@@ -15,6 +15,8 @@ import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
 import { SaveToIdeabook } from "@/components/SaveToIdeabook";
+import type { PhotoToSave } from "@/components/ideabookSave/saveSheetEngine";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { ModerationMenu } from "@/components/ModerationMenu";
 
 export const revalidate = 3600;
@@ -63,6 +65,12 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function IdeaPhotoPage({ params }: Params) {
   const { view: photo, more } = await pageFor((await params).id);
+  // The sheet saves with the build's sign-in, so it is handed the photo that sign-in saves: N3's item on the new
+  // backend (a Postgres page's bookKey), Firestore's whole photo otherwise (a Firestore page's saveKey). A page whose
+  // database the build does not save into draws no button.
+  const toSave: PhotoToSave | null = signInFrom(process.env) === "api"
+    ? (photo.bookKey ? { from: "api", draft: photo.bookKey } : null)
+    : (photo.saveKey ? { from: "firestore", photo: photo.saveKey } : null);
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -164,11 +172,11 @@ export default async function IdeaPhotoPage({ params }: Params) {
               اطلب عملاً مشابهاً
             </Link>
 
-            {/* Client-gated on the uid cookie, so this page stays a shared
+            {/* Client-gated on the sign-in cookie, so this page stays a shared
                 hourly render and a crawler never loads the Firebase SDK. */}
-            {photo.saveKey && (
+            {toSave && (
               <div className="mt-2.5">
-                <SaveToIdeabook photo={photo.saveKey} />
+                <SaveToIdeabook photo={toSave} />
               </div>
             )}
 

@@ -12,75 +12,63 @@
  * at `/ideas`, which is a browse surface with no save control on it. Both
  * halves are here.
  *
- * ## Why the whole book is written, not one array element
- *
- * Firestore cannot edit one element of an array in place, and every mutation
- * the UI offers — save, unsave, note, rename — changes `items`. The book is
- * small by construction (60 items, the cap the rules enforce and the reason a
- * book stays clear of the 1 MB document ceiling), so this is one small write
- * either way. `IdeabooksFirestore.save` does exactly the same thing.
- *
- * ## Photos are embedded, not referenced
- *
- * Unlike the shortlists, a book carries the photo itself — so it survives the
- * contractor editing or deleting the project it was saved from. That is what
- * makes a book a record of what somebody is planning rather than a list of
- * links that rot.
+ * The reads and writes are the build's engine's (`ideabookSave/saveSheetChoice.ts`,
+ * W-4c): Firebase's writes the whole book document, as this file did, with its
+ * reasons; the new backend's asks N1 with the photo's picture and saves through
+ * N2/N3. The sheet, its words and its caps are the same in both.
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, getDocs, limit as fbLimit, query, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { useSession } from "@/lib/auth/useSession";
-import {
-  MAX_IDEABOOK_ITEMS,
-  ideabookFromJson,
-  photoIdFor,
-  type Ideabook,
-  type IdeaPhoto,
-} from "@/lib/models/idea";
+import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
+import { loadSaveSheetEngine } from "./ideabookSave/saveSheetChoice";
+import { MAX_BOOKS, type PhotoToSave, type Refusal, type ShelfBook } from "./ideabookSave/saveSheetEngine";
 
-/** `kMaxIdeabooks`. */
-const MAX_BOOKS = 20;
 /** `isString('title', 60)`. */
 const MAX_TITLE = 60;
 
-const stamp = (): string =>
-  new Date().toISOString().replace("T", " ").replace("Z", "");
+/** The sheet's sentence for each refusal, as it was. */
+const SAID: Record<Refusal, string> = {
+  book_full: `وصل الدفتر إلى الحد الأقصى ${MAX_IDEABOOK_ITEMS} صورة`,
+  shelf_full: `وصلت إلى الحد الأقصى ${MAX_BOOKS} دفاتر`,
+  not_saved: "تعذر حفظ الصورة",
+  not_created: "تعذر إنشاء الدفتر",
+};
 
-export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
+export function SaveToIdeabookLive({ photo }: { photo: PhotoToSave }) {
   const router = useRouter();
-  const { phone, loading } = useSession();
+  // Null until the engine says whether anybody is signed in: the button waits for it, as it waited for the session.
+  const [who, setWho] = useState<boolean | null>(null);
 
-  const [books, setBooks] = useState<Ideabook[] | null>(null);
+  const [books, setBooks] = useState<ShelfBook[] | null>(null);
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
+  useEffect(() => {
+    let live = true;
+    void loadSaveSheetEngine()
+      .then((engine) => engine.signedIn())
+      .then((on) => {
+        if (live) setWho(on);
+      }, () => {
+        if (live) setWho(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
+
   // The books, read once when the sheet is first opened — not on page load, so
   // a visitor who never saves anything pays nothing.
-  //
-  // Capped at MAX_BOOKS, which is also what this component enforces on create,
-  // so the cap bounds the read without ever truncating a list somebody
-  // legitimately built. The cap is client-side on both front ends — nothing in
-  // `firestore.rules` bounds the collection — so an unlimited query here is
-  // billable without limit. `ideabooks_firestore.dart:39` caps the same read at
-  // `kMaxIdeabooks`, which is the same 20.
   useEffect(() => {
-    if (!open || !phone || books !== null) return;
+    if (!open || !who || books !== null) return;
     let live = true;
-    getDocs(
-      query(collection(db, "users", phone, "ideabooks"), fbLimit(MAX_BOOKS)),
-    )
-      .then((snap) => {
-        if (!live) return;
-        setBooks(
-          snap.docs
-            .map((d) => ideabookFromJson(d.data() as Record<string, unknown>, d.id))
-            .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
-        );
+    loadSaveSheetEngine()
+      .then((engine) => engine.shelf(photo))
+      .then((shelf) => {
+        if (live) setBooks(shelf);
       })
       .catch(() => {
         if (live) setBooks([]);
@@ -88,54 +76,26 @@ export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
     return () => {
       live = false;
     };
-  }, [open, phone, books]);
+  }, [open, who, books, photo]);
 
-  if (loading || !phone) return null;
+  if (!who) return null;
 
-  const itemId = photoIdFor(photo.imageUrl);
-
-  async function writeBook(book: Ideabook, items: Ideabook["items"]) {
-    if (!phone) return;
-    await setDoc(doc(db, "users", phone, "ideabooks", book.id), {
-      title: book.title,
-      createdAt: book.createdAt,
-      updatedAt: stamp(),
-      items: items.map((it) => ({
-        id: it.id,
-        savedAt: it.savedAt,
-        photo: it.photo,
-      })),
-    });
-  }
-
-  async function toggleIn(book: Ideabook) {
+  async function toggleIn(book: ShelfBook) {
     setBusy(true);
     setError(null);
     try {
-      const already = book.items.some((it) => it.id === itemId);
-      if (already) {
-        await writeBook(
-          book,
-          book.items.filter((it) => it.id !== itemId),
-        );
-        setSaved(null);
-      } else {
-        if (book.items.length >= MAX_IDEABOOK_ITEMS) {
-          setError(`وصل الدفتر إلى الحد الأقصى ${MAX_IDEABOOK_ITEMS} صورة`);
-          return;
-        }
-        await writeBook(book, [
-          ...book.items,
-          { id: itemId, savedAt: stamp(), photo },
-        ]);
-        setSaved(book.title);
+      const done = await (await loadSaveSheetEngine()).toggle(book, photo);
+      if (!done.ok) {
+        setError(SAID[done.why]);
+        return;
       }
+      setSaved(done.saved ? book.title : null);
       // Re-read on next open rather than patching the local copy: another tab
       // or the phone may have changed the same book.
       setBooks(null);
       router.refresh();
     } catch {
-      setError("تعذر حفظ الصورة");
+      setError(SAID.not_saved);
     } finally {
       setBusy(false);
     }
@@ -144,28 +104,25 @@ export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
   async function createBook(e: React.FormEvent) {
     e.preventDefault();
     const name = title.trim().slice(0, MAX_TITLE);
-    if (!phone || !name || busy) return;
+    if (!name || busy) return;
     if ((books?.length ?? 0) >= MAX_BOOKS) {
-      setError(`وصلت إلى الحد الأقصى ${MAX_BOOKS} دفاتر`);
+      setError(SAID.shelf_full);
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const id = doc(collection(db, "users", phone, "ideabooks")).id;
-      const now = stamp();
-      await setDoc(doc(db, "users", phone, "ideabooks", id), {
-        title: name,
-        createdAt: now,
-        updatedAt: now,
-        items: [{ id: itemId, savedAt: now, photo }],
-      });
+      const done = await (await loadSaveSheetEngine()).create(name, photo);
+      if (!done.ok) {
+        setError(SAID[done.why]);
+        return;
+      }
       setSaved(name);
       setTitle("");
       setBooks(null);
       router.refresh();
     } catch {
-      setError("تعذر إنشاء الدفتر");
+      setError(SAID.not_created);
     } finally {
       setBusy(false);
     }
@@ -201,7 +158,7 @@ export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
       ) : (
         <ul className="mt-4 flex flex-col gap-1.5">
           {books.map((b) => {
-            const inBook = b.items.some((it) => it.id === itemId);
+            const inBook = b.holds;
             return (
               <li key={b.id}>
                 <button
@@ -216,7 +173,7 @@ export function SaveToIdeabookLive({ photo }: { photo: IdeaPhoto }) {
                 >
                   <span className="truncate font-medium">{b.title}</span>
                   <span className="shrink-0 text-xs tabular-nums text-ink-faint">
-                    {inBook ? "محفوظ ✓" : `${b.items.length}`}
+                    {inBook ? "محفوظ ✓" : `${b.count}`}
                   </span>
                 </button>
               </li>

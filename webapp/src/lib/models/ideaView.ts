@@ -26,10 +26,19 @@
  * ## What only a Firestore page carries, until the write flip
  *
  *  - `saveKey`: the photo as SaveToIdeabook writes it into an ideabook, maker's phone
- *    included. `null` on Postgres, so the button is not drawn.
+ *    included. `null` on Postgres.
  *  - `reportKey`: the maker's phone, which the report menu writes by.
+ *
+ * ## What only a Postgres page carries
+ *
+ *  - `bookKey`: the photo as SaveToIdeabook saves it on the new backend (W-4c), N3's item:
+ *    what the page draws of it and its own id as the live link (`portfolioId`). No maker id:
+ *    C8 names the maker by slug and name, and the book's copy needs neither. `null` on
+ *    Firestore, and on a photo whose picture N1 and N3 do not take (`isIdeabookPicture`).
+ *    The page hands the sheet whichever one the build's sign-in saves with.
  */
 import type { IdeaPhoto } from "./idea";
+import type { IdeabookPhotoDraft } from "../api/ideabooks";
 import type { IdeaPhoto as CorePhoto } from "../../../../backend/core/src/ideas.ts";
 import type { PortfolioItem as CoreWork } from "../../../../backend/core/src/contractor-reviews.ts";
 
@@ -52,12 +61,27 @@ export interface IdeaDetailView {
   trades: string[];
   /** Firestore only: the photo SaveToIdeabook writes. */
   saveKey: IdeaPhoto | null;
+  /** Postgres only: the photo SaveToIdeabook saves through N3. */
+  bookKey: IdeabookPhotoDraft | null;
   /** Firestore only: what the report menu writes by. */
   reportKey: { makerPhone: string; photoId: string } | null;
 }
 
 /** The name a maker without one reads by, on Postgres. */
 export const NO_MAKER = "مقاول";
+
+/** The first `n` characters of `s`, counted as Postgres counts a text's length (code points, not UTF-16 units). */
+const upTo = (s: string, n: number): string => Array.from(s).slice(0, n).join("");
+
+/**
+ * A picture N1 asks by (`?image=`) and N3 saves (an item's imageUrl and contractorImageUrl): `https://` and something
+ * after it, at most 800 characters by code point, as the API's schema counts them. The app's `_isPicture`
+ * (ideabooks_api.dart), condition for condition, and neither trims: a stored address with a space before it is not one.
+ */
+export function isIdeabookPicture(url: string): boolean {
+  const length = Array.from(url).length;
+  return url.startsWith("https://") && length > "https://".length && length <= 800;
+}
 
 /** A Firestore photo, as the live tile showed it. */
 export function tileFromIdea(p: IdeaPhoto): IdeaTileView {
@@ -86,6 +110,7 @@ export function detailFromIdea(p: IdeaPhoto): IdeaDetailView {
     },
     trades: p.trades,
     saveKey: p,
+    bookKey: null,
     reportKey: { makerPhone: p.contractorPhone, photoId: p.id },
   };
 }
@@ -134,6 +159,26 @@ export function ideaDetailFromCore(
     },
     trades: names.trades,
     saveKey: null,
+    // What the page draws, as the book's copy: the maker's name as stored (a book's tile
+    // falls back to «مقاول» itself), the place and trade labels shown here. The photo's
+    // own words are the item's photoNote (0150: `.note -> photo_note`); its `note` is the
+    // saver's, and a new save has none. Each text is cut to its column's cap (0150), by
+    // character as the column counts, as the app's sheet cuts them: N3 refuses a longer one,
+    // and a refusal is the whole book's. A portfolio title may run to 200 and an item's 120.
+    // The pictures go as N3 takes them, as the app's ideabookDraftOf sends them: a photo whose
+    // own is not one has no save (the app saves no book holding it), and a maker's that is not
+    // one goes as none, which N3 stores as '' on a new photo — the only kind sent whole here.
+    bookKey: !isIdeabookPicture(p.imageUrl) ? null : {
+      imageUrl: p.imageUrl,
+      title: upTo(p.title, 120),
+      photoNote: upTo(p.note, 2000),
+      contractorName: upTo(p.contractorName, 120),
+      contractorImageUrl: isIdeabookPicture(p.contractorImageUrl) ? p.contractorImageUrl : null,
+      contractorLocation: upTo(names.place ?? "", 60),
+      contractorVerified: p.contractorVerified,
+      trades: names.trades.slice(0, 20).map((t) => upTo(t, 80)),
+      portfolioId: p.id,
+    },
     reportKey: null,
   };
 }

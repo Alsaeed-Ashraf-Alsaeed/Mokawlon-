@@ -1,9 +1,11 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  detailFromIdea, ideaDetailFromCore, ideaTileFromCore, NO_MAKER, tileFromIdea, workTileFromCore,
+  detailFromIdea, ideaDetailFromCore, ideaTileFromCore, isIdeabookPicture, NO_MAKER, tileFromIdea, workTileFromCore,
 } from "@/lib/models/ideaView";
 import type { IdeaPhoto } from "@/lib/models/idea";
 import { galleryFromPostgres, ideaPageFromPostgres, MORE_WORKS } from "@/lib/data/ideaSurfacesPostgres";
@@ -14,7 +16,9 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE IDEAS SURFACES (10), written out: editing either changes what the gallery and the page publish. */
 const TILE_KEYS = ["href", "imageUrl", "maker", "title", "verified"];
-const DETAIL_KEYS = ["canonicalPath", "imageUrl", "maker", "note", "reportKey", "saveKey", "title", "trades"];
+const DETAIL_KEYS = ["bookKey", "canonicalPath", "imageUrl", "maker", "note", "reportKey", "saveKey", "title", "trades"];
+/** What the save sheet sends N3 for a Postgres photo (W-4c): N3's item, no maker id. */
+const BOOK_KEYS = ["contractorImageUrl", "contractorLocation", "contractorName", "contractorVerified", "imageUrl", "photoNote", "portfolioId", "title", "trades"];
 const MAKER_KEYS = ["href", "imageUrl", "name", "place", "verified"];
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -53,6 +57,7 @@ describe("a Firestore photo says what the live gallery and page said", () => {
     const v = detailFromIdea(p);
     expect(v.maker.href).toBe(`/contractor/${encodeURIComponent(PHONE)}`);
     expect(v.saveKey).toBe(p);
+    expect(v.bookKey).toBeNull();
     expect(v.reportKey).toEqual({ makerPhone: PHONE, photoId: p.id });
   });
 });
@@ -66,6 +71,62 @@ describe("a Postgres photo names its maker by name and address, never by number"
     expect([v.canonicalPath, v.maker.href, v.maker.place, v.saveKey, v.reportKey])
       .toEqual([`/ideas/${ID}`, "/contractor/moassasat-albinaa-7h3k", "الرياض", null, null]);
     expect(JSON.stringify(v)).not.toMatch(/552170015|\+966/);
+  });
+
+  it("the photo the save sheet sends N3: what the page draws, its words as the item's photoNote, its id as the live link, no maker id", () => {
+    const v = ideaDetailFromCore(corePhoto(), { trades: ["نجار"], place: "الرياض" });
+    expect(Object.keys(v.bookKey!).sort()).toEqual(BOOK_KEYS);
+    expect(v.bookKey).toEqual({
+      imageUrl: "https://x/a.webp", title: "مطبخ", photoNote: "تشطيب", contractorName: "مؤسسة البناء",
+      contractorImageUrl: null, contractorLocation: "الرياض", contractorVerified: true, trades: ["نجار"], portfolioId: ID,
+    });
+    // No place is no place; a nameless maker is sent as stored (a book's tile draws «مقاول» itself).
+    const bare = ideaDetailFromCore(corePhoto({ contractorName: " " }), { trades: [], place: null }).bookKey!;
+    expect([bare.contractorLocation, bare.contractorName, bare.trades]).toEqual(["", " ", []]);
+  });
+
+  it("the pictures as N1 and N3 take them: a photo whose own is not one has no save, a maker's that is not one goes as none", () => {
+    const key = (over: Partial<CorePhoto>) => ideaDetailFromCore(corePhoto(over), { trades: [], place: null }).bookKey;
+    const at = (n: number) => "https://" + "😀".repeat(n - "https://".length);
+    // The photo's own: as stored, never trimmed, so a space before it is no picture, as in the app.
+    expect([" https://x/a.webp", "http://x/a.webp", "https://", "", at(801)].map((imageUrl) => key({ imageUrl })))
+      .toEqual([null, null, null, null, null]);
+    // 800 characters by code point is one, though it is 1592 UTF-16 units.
+    expect([key({ imageUrl: at(800) })?.imageUrl.length, key({ imageUrl: "https://x" })?.imageUrl]).toEqual([1592, "https://x"]);
+    // The maker's: kept when it is one, else none (N3 stores '' for a new photo's none).
+    expect([" https://x/m.webp", "http://x/m.webp", "https://", "", at(801), at(800), "https://x/m.webp"]
+      .map((contractorImageUrl) => key({ contractorImageUrl })?.contractorImageUrl))
+      .toEqual([null, null, null, null, null, at(800), "https://x/m.webp"]);
+  });
+
+  it("the picture test is the app's _isPicture and the API's schema, read from both", () => {
+    const repo = (f: string) => readFileSync(join(__dirname, "..", "..", "..", "..", f), "utf8");
+    const app = repo("mobile-app/lib/data/api/ideabooks_api.dart");
+    expect(app).toContain(`bool _isPicture(String url) {
+  final int length = url.runes.length;
+  return url.startsWith('https://') && length > 'https://'.length && length <= 800;
+}`);
+    expect(app).toContain(`if (!_isPicture(p.imageUrl)) return null;`);
+    expect(app).toContain(`'contractorImageUrl': _isPicture(p.contractorImageUrl) ? p.contractorImageUrl : null,`);
+    const api = repo("backend/api/src/social-routes.ts");
+    expect(api).toContain(`image: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 }`);
+    expect(api).toContain(`imageUrl: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 }`);
+    expect(api).toContain(`contractorImageUrl: { type: ['string', 'null'], pattern: '^(?:https://|$)', maxLength: 800 }`);
+    // A literal witness of the three conditions.
+    expect(["https://x", "https://", "http://x", " https://x", "https://" + "a".repeat(792), "https://" + "a".repeat(793)]
+      .map(isIdeabookPicture)).toEqual([true, false, false, false, true, false]);
+  });
+
+  it("each text cut to its item column's cap, counted by character as the column counts: title 120, the photo's words 2000, the maker's name 120, the place 60, the first 20 trades at 80", () => {
+    const long = (n: number) => "م".repeat(n - 1) + "😀" + "زائد";
+    const k = ideaDetailFromCore(corePhoto({ title: long(120), note: long(2000), contractorName: long(120) }),
+      { trades: Array.from({ length: 22 }, (_, i) => (i === 0 ? long(80) : `حرفة ${i}`)), place: long(60) }).bookKey!;
+    const ends = (s: string | null | undefined, n: number) => [Array.from(s ?? "").length, (s ?? "").endsWith("😀")].join(" ") === `${n} true`;
+    expect([ends(k.title, 120), ends(k.photoNote, 2000), ends(k.contractorName, 120), ends(k.contractorLocation, 60), ends(k.trades![0], 80)])
+      .toEqual([true, true, true, true, true]);
+    expect([k.trades!.length, k.trades![19]]).toEqual([20, "حرفة 19"]);
+    const short = ideaDetailFromCore(corePhoto({ title: "قصير" }), { trades: ["نجار"], place: "جدة" }).bookKey!;
+    expect([short.title, short.photoNote, short.contractorName, short.contractorLocation, short.trades]).toEqual(["قصير", "تشطيب", "مؤسسة البناء", "جدة", ["نجار"]]);
   });
 
   it("a nameless maker reads «مقاول»; one with no page links the directory", () => {
