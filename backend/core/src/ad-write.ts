@@ -304,13 +304,18 @@ export interface MyAd {
   photos: MyAdPhoto[];
   postedAt: string;
   expiresAt: string | null;
+  /**
+   * The number on the advert, E.164, or null for none: the publisher's own, for the edit form, which sends it back
+   * (W-5b). It is the number the live page dials (I2 publishes it), never the login number.
+   */
+  contactPhone: string | null;
 }
 
 /** The columns `/me/ads` and the queue both read. The app role cannot SELECT
  *  `legacy_key`, `legacy_contact_phone` or `location_raw` at all (0100), so `SELECT *` fails. */
 const AD_COLUMNS = `a.id, a.slug, a.title, a.details, a.kind::text AS kind, a.price_text,
             a.price, a.status::text AS status, a.review_note, a.is_active, a.owner_visible,
-            a.city_id, a.posted_at, a.expires_at,
+            a.city_id, a.posted_at, a.expires_at, a.contact_phone,
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
                         FROM sponsored_ad_images i WHERE i.ad_id = a.id), '[]'::json) AS photos,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
@@ -335,6 +340,7 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
   postedAt: new Date(r.posted_at as string).toISOString(),
   expiresAt: r.expires_at === null || r.expires_at === undefined
     ? null : new Date(r.expires_at as string).toISOString(),
+  contactPhone: r.contact_phone === null || r.contact_phone === undefined ? null : String(r.contact_phone),
 });
 
 /**

@@ -38,12 +38,12 @@ const coreCard = (over: Partial<CoreCard> = {}): CoreCard => ({
   coverImage: "https://x/a.webp", tradeIds: [7, 9, 3], ...over,
 });
 // The publisher's own (I8): what a card must not carry is all here — the details, the review note, the run's end, whether
-// the owner shows it.
+// the owner shows it, the number on the advert.
 const myAd = (over: Partial<MyAd> = {}): MyAd => ({
   id: "01890a5d-ac96-774b-bcce-b302099e0002", slug: "khasm-al-azl-8j4m", title: "خصم على العزل", details: "تفاصيل",
   kind: "offering", priceText: "٥٠٠ ريال", price: 500, status: "rejected", reviewNote: "الصورة غير واضحة", isActive: true,
   ownerVisible: false, cityId: 1, tradeIds: [7], photos: [{ uploadId: null, url: "https://x/a.webp" }],
-  postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", ...over,
+  postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", contactPhone: CONTACT, ...over,
 });
 const coreDetail = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   ...coreCard(), contactPhone: CONTACT, locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,

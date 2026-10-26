@@ -441,11 +441,17 @@ describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
     assert.equal(row.status, 'pending');
     assert.deepEqual(row.tradeIds, [trades[0], trades[1]]);
     assert.equal(Number(row.price), 1250, 'the generated price is not published');
+    // The number on the advert, the publisher's own, which the edit form sends back (W-5b).
+    assert.equal(row.contactPhone, '+966552170098');
 
     // I9 — one by id, and a stranger's is a 404 rather than a different answer.
     const one = await app.inject({ method: 'GET', url: `/api/v1/me/ads/${id}`, headers: me.headers });
     assert.equal(one.statusCode, 200);
     assert.equal(one.json().id, id);
+    assert.equal(one.json().contactPhone, '+966552170098');
+    // None is null, not the publisher's login number.
+    const bare = (await post(app, draft({ contactPhone: null }))).json().id as string;
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/ads/${bare}`, headers: me.headers })).json().contactPhone, null);
     assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/ads/${theirs}`,
       headers: me.headers })).statusCode, 404, 'a stranger\'s announcement was readable by id');
     await app.close();
@@ -516,6 +522,9 @@ describe('the moderator\'s queue and decision (I10, I11)', () => {
       const row = queue.items.find((i: { id: string }) => i.id === first);
       assert.equal(row.publisherId, me.id);
       assert.ok(typeof row.updatedAt === 'string');
+      // The number the moderator approves for publication (I2 dials it once the ad is live), as the app's queue
+      // opens the ad's page with it (W-5b).
+      assert.equal(row.contactPhone, '+966552170098');
       // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
       // no other status; approved and rejected come back with a history's shape and its own index.
       for (const s of ['approved', 'rejected'])
