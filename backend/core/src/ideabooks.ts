@@ -86,7 +86,9 @@ export async function ideabook(tx: Queryer, id: string): Promise<Ideabook | null
   };
 }
 
-export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shelf_full' | 'duplicate_photo' | 'unknown' | 'unknown_subject' };
+/** `unknown_subject` names the link that was not there, as it was sent: one, the first the database refused (W-4e). */
+export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shelf_full' | 'duplicate_photo' | 'unknown' }
+  | { outcome: 'unknown_subject'; portfolioId: string } | { outcome: 'unknown_subject'; contractorId: string };
 
 /**
  * N3. Create or replace: the book's id is the client's (a uuid), the title set, the photos
@@ -99,12 +101,20 @@ export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shel
  * source of who made it. A contractorId sent beside it is not applied, as a kept photo's links
  * are not; the row is read under the saver's row security, so a work they cannot see links no
  * contractor. With no portfolioId, a contractorId sent stands, as before.
+ *
+ * A link that is not there (a work deleted while a phone held the photo to send) refuses the whole
+ * replace, as it must, and names the one refused: the new photo being inserted when the foreign key
+ * fired, and which of its two links, as the client sent it — its own input back, so a client can
+ * drop that link alone and send again. Only a new photo can be refused: a kept one's links are never
+ * written, so a work deleted after a save never refuses that book again.
  */
 export async function putIdeabook(tx: Queryer, id: string, title: string, photos: IdeabookPhotoDraft[]): Promise<PutOutcome> {
   // A kept picture is updated, not inserted, so UNIQUE (book_id, image_url) never sees it twice:
   // the same picture twice in one replace is refused here, before anything is written.
   if (new Set(photos.map((p) => p.imageUrl)).size !== photos.length) return { outcome: 'duplicate_photo' };
   await tx.query('SAVEPOINT ideabook_put');
+  // The new photo whose INSERT is running, so a foreign key it trips is named by what that photo sent.
+  let inserting: IdeabookPhotoDraft | null = null;
   try {
     // UPDATE when the book is mine, INSERT only for a new one: the shelf's BEFORE INSERT cap
     // fires before an upsert's conflict is seen, so an upsert on a full shelf refused a
@@ -123,6 +133,7 @@ export async function putIdeabook(tx: Queryer, id: string, title: string, photos
     const held = new Set(kept.map((r) => String(r.image_url)));
     for (let i = 0; i < photos.length; i++) {
       const p = photos[i];
+      inserting = null;
       if (held.has(p.imageUrl)) {
         await tx.query(
           `UPDATE ideabook_items SET ordinal = $3, title = coalesce($4, title), note = coalesce($5, note), photo_note = coalesce($6, photo_note),
@@ -134,6 +145,7 @@ export async function putIdeabook(tx: Queryer, id: string, title: string, photos
            p.contractorLocation ?? null, p.contractorVerified ?? null, p.trades ?? null]);
         continue;
       }
+      inserting = p;
       await tx.query(
         `INSERT INTO ideabook_items (book_id, ordinal, image_url, title, note, photo_note, contractor_id, contractor_name, contractor_image_url,
                                      contractor_location, contractor_verified, trades, portfolio_id)
@@ -150,8 +162,9 @@ export async function putIdeabook(tx: Queryer, id: string, title: string, photos
     const e = err as { code?: string; constraint?: string } | null;
     if (e?.constraint === 'ideabook_items_book_id_image_url_key') return { outcome: 'duplicate_photo' };
     if (e?.constraint === 'shelf_full') return { outcome: 'shelf_full' };
-    // The book is mine and found; a photo's contractor or portfolio row is not there (c8, batch 48).
-    if (e?.constraint === 'ideabook_items_contractor_id_fkey' || e?.constraint === 'ideabook_items_portfolio_id_fkey') return { outcome: 'unknown_subject' };
+    // The book is mine and found; a photo's contractor or portfolio row is not there (c8, batch 48), named (W-4e).
+    if (e?.constraint === 'ideabook_items_portfolio_id_fkey' && inserting?.portfolioId) return { outcome: 'unknown_subject', portfolioId: inserting.portfolioId };
+    if (e?.constraint === 'ideabook_items_contractor_id_fkey' && inserting?.contractorId) return { outcome: 'unknown_subject', contractorId: inserting.contractorId };
     if (e?.code === '23503' || e?.code === '23505') return { outcome: 'unknown' };
     throw err;
   }

@@ -125,6 +125,13 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       'contractorVerified', 'trades', 'portfolioId', 'stillPublished', 'savedAt'],
   } as const;
   const BOOK = { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'array', items: PHOTO } }, required: ['id', 'title', 'updatedAt', 'photos'] } as const;
+  // N3's 409: a duplicate picture, or a link that is not there, named as it was sent (W-4e). The serializer drops what
+  // a schema does not name, so the two links are named here.
+  const UNKNOWN_SUBJECT = {
+    type: 'object',
+    properties: { error: { type: 'object', properties: { code: { type: 'string' }, reason: { type: 'string' }, portfolioId: { type: 'string' }, contractorId: { type: 'string' } }, required: ['code'] } },
+    required: ['error'],
+  } as const;
   // `?image=` asks each book whether it holds that picture (`holds`), for a save sheet that marks
   // the books it is already in; without it, no holds.
   app.get('/api/v1/me/ideabooks', {
@@ -159,7 +166,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
             photoNote: { type: ['string', 'null'], maxLength: 2000 }, contractorId: { ...UUID, type: ['string', 'null'] }, contractorName: { type: ['string', 'null'], maxLength: 120 },
             contractorImageUrl: { type: ['string', 'null'], pattern: '^(?:https://|$)', maxLength: 800 }, contractorLocation: { type: ['string', 'null'], maxLength: 60 }, contractorVerified: { type: ['boolean', 'null'] },
             trades: { type: ['array', 'null'], maxItems: 20, items: { type: 'string', maxLength: 80 } }, portfolioId: { ...UUID, type: ['string', 'null'] } } } } } },
-      response: { 200: BOOK, ...REFUSALS, 422: ERROR_ONLY },
+      response: { 200: BOOK, ...REFUSALS, 409: UNKNOWN_SUBJECT, 422: ERROR_ONLY },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -170,7 +177,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'shelf_full': return fail(reply, 422, 'shelf_full', { reason: 'twenty' });
       case 'duplicate_photo': return fail(reply, 409, 'conflict', { reason: 'duplicate_photo' });
-      case 'unknown_subject': return fail(reply, 409, 'conflict', { reason: 'unknown_subject' });
+      // The link refused, as it was sent (W-4e): the client drops that one and sends again.
+      case 'unknown_subject': return fail(reply, 409, 'conflict', { reason: 'unknown_subject', ...('portfolioId' in out ? { portfolioId: out.portfolioId } : { contractorId: out.contractorId }) });
     }
   });
   app.delete('/api/v1/me/ideabooks/:id', {

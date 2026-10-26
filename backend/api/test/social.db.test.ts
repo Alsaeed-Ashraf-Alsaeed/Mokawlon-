@@ -327,10 +327,18 @@ describe('دفاتر الأفكار (N1–N4)', () => {
         ]);
         // N3's answer says the same.
         assert.deepEqual(saved.json().photos.map((p: { contractorId: string | null }) => p.contractorId), [contractor.id, null, other.id, null]);
-        // A work that is not there is still nobody's to name: the foreign key refuses it, as before.
-        const gone = await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${randomUUID()}`, headers: me.headers,
-          payload: { title: 'x', items: [{ imageUrl: img('gone'), portfolioId: randomUUID() }] } });
-        assert.deepEqual([gone.statusCode, gone.json().error?.reason], [409, 'unknown_subject']);
+        // A work that is not there is still nobody's to name: the foreign key refuses it, as before, and the refusal names
+        // the link as it was sent (W-4e) — the first refused, in the order sent; a photo before it, whole, refuses nothing.
+        const missing = randomUUID(), nobody = randomUUID(), later = randomUUID();
+        const put = (items: Record<string, unknown>[]) => app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${randomUUID()}`, headers: me.headers, payload: { title: 'x', items } });
+        const gone = await put([{ imageUrl: img('fine'), portfolioId: shown }, { imageUrl: img('gone'), portfolioId: missing, contractorId: contractor.id },
+          { imageUrl: img('later'), portfolioId: later }]);
+        assert.deepEqual([gone.statusCode, gone.json()], [409, { error: { code: 'conflict', reason: 'unknown_subject', portfolioId: missing } }]);
+        const noOne = await put([{ imageUrl: img('nobody'), contractorId: nobody }]);
+        assert.deepEqual([noOne.statusCode, noOne.json()], [409, { error: { code: 'conflict', reason: 'unknown_subject', contractorId: nobody } }]);
+        // Dropping the named link and sending again saves: the client's retry.
+        const again = await put([{ imageUrl: img('fine'), portfolioId: shown }, { imageUrl: img('gone'), portfolioId: null, contractorId: contractor.id }]);
+        assert.equal(again.statusCode, 200);
       } finally {
         await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
         await owner!.query('DELETE FROM contractor_portfolio WHERE id = ANY ($1::uuid[])', [[shown, hidden]]);
