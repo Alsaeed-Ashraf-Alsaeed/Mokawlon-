@@ -24,6 +24,7 @@
 import { AD_KIND_LABEL, type AdKind, type SponsoredAd } from "./sponsoredAd";
 import { parseStamp } from "./askedService";
 import type { AdCard as CoreCard } from "../../../../backend/core/src/ads.ts";
+import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
 
 export interface AdCardView {
   /** The advert's page, which is also the card's React key. */
@@ -84,6 +85,26 @@ export function adPriceOf(price: number | null, priceText: string): string | nul
   const words = given(priceText);
   if (words) return words;
   return price !== null && price > 0 ? Math.trunc(price).toLocaleString("en-US") : null;
+}
+
+/**
+ * One of the publisher's own adverts on the new backend (core's I8, W-5a), as a card: what a Postgres card draws, from
+ * the row the publisher's list reads. It links by the slug, the public address, which answers the page while the
+ * advert is live and is not found while it is not (pending, refused, paused, past its run): never a redirect, so a
+ * prefetch of it settles.
+ */
+export function adCardFromMine(m: MyAd, names: { trades: string[]; place: string | null }): AdCardView {
+  return {
+    href: `/ads/${encodeURIComponent(m.slug)}`,
+    title: m.title,
+    coverImage: m.photos[0]?.url ?? null,
+    publisher: NO_PUBLISHER,
+    kindLabel: kindLabelOf(m.kind),
+    postedAt: stampOf(m.postedAt),
+    price: adPriceOf(m.price, m.priceText),
+    place: names.place,
+    trades: names.trades.slice(0, 2),
+  };
 }
 
 /** A Postgres advert (core's I1), as a card: with its trade labels and its place. */

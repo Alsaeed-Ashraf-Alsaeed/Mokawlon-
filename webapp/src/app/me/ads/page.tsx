@@ -4,21 +4,66 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { myAds } from "@/lib/data/ads";
+import { myAds as myAdsOnTheNewBackend } from "../../../../../backend/core/src/ad-write.ts";
+import { places } from "@/lib/data/placeCatalogue";
+import { trades } from "@/lib/data/tradeCatalogue";
 import { AdCard } from "@/components/AdCard";
-import { cardFromAd } from "@/lib/models/adCard";
+import { adCardFromMine, cardFromAd, type AdCardView } from "@/lib/models/adCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
-import { AD_STATUS_LABEL } from "@/lib/models/sponsoredAd";
+import { AD_STATUS_LABEL, statusFrom, type AdStatus } from "@/lib/models/sponsoredAd";
 import { Notice } from "@/components/me/Notice";
 import { MyAdActions } from "@/components/me/MyAdActions";
 
 export const dynamic = "force-dynamic";
 
-export default async function MyAdsPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fads");
+/** One of the publisher's ads, from whichever sign-in this build runs: what the page, its card and its controls read. */
+interface Mine {
+  id: string;
+  title: string;
+  status: AdStatus;
+  reviewNote: string;
+  isActive: boolean;
+  card: AdCardView;
+}
 
-  const ads = await myAds(phone);
+async function firebaseMine(): Promise<Mine[] | null> {
+  const phone = await currentPhone();
+  if (!phone) return null;
+  return (await myAds(phone)).map((a) => ({
+    id: a.id, title: a.title, status: a.status, reviewNote: a.reviewNote, isActive: a.isActive, card: cardFromAd(a),
+  }));
+}
+
+/**
+ * The same on the new backend (W-5a): the publisher's ads in every status, newest first, fifty at most, read as the
+ * signed-in visitor (core's myAds, the API's GET /me/ads, as the app's API build reads «إعلاناتي»). Each card is a
+ * Postgres card (adCardFromMine): the city's name and the trades' labels from the catalogues, the advertiser's words for
+ * the price, the first photo the cover, linked by the slug.
+ */
+async function apiMine(): Promise<Mine[] | null> {
+  const found = await asVisitor((tx) => myAdsOnTheNewBackend(tx, 50));
+  if (!found) return null;
+  const pl = places();
+  const tr = trades();
+  return Promise.all(found.value.map(async (m) => {
+    const [names, place] = await Promise.all([
+      tr.tradeNames(m.tradeIds),
+      pl.cardPlaceNames({ cityId: m.cityId, districtId: null }),
+    ]);
+    return {
+      id: m.id, title: m.title, status: statusFrom(m.status), reviewNote: m.reviewNote, isActive: m.isActive,
+      card: adCardFromMine(m, { trades: names, place: place.city }),
+    };
+  }));
+}
+
+export default async function MyAdsPage() {
+  const ads = signInFrom(process.env) === "api" ? await apiMine() : await firebaseMine();
+  if (!ads) redirect("/login?next=%2Fme%2Fads");
+
   const rejected = ads.filter((a) => a.status === "rejected" && a.reviewNote);
 
   return (
@@ -62,9 +107,10 @@ export default async function MyAdsPage() {
                   list rather than nested — the actions belong to the row, not
                   inside the card, which is a link. */}
               <ul>
-                <AdCard ad={cardFromAd(a)} index={i} status={a.status} />
+                <AdCard ad={a.card} index={i} status={a.status} />
               </ul>
-              <MyAdActions ad={a} />
+              {/* Handed only what they use: a client component's props are in the page. */}
+              <MyAdActions ad={{ id: a.id, isActive: a.isActive }} />
             </li>
           ))}
         </ul>

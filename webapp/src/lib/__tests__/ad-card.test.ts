@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { adCardFromCore, adPriceOf, cardFromAd, kindLabelOf, NO_PUBLISHER } from "@/lib/models/adCard";
+import { adCardFromCore, adCardFromMine, adPriceOf, cardFromAd, kindLabelOf, NO_PUBLISHER } from "@/lib/models/adCard";
 import { adDetailFromCore, detailFromAd } from "@/lib/models/adDetail";
 import { adFromJson } from "@/lib/models/sponsoredAd";
 import { userFromJson } from "@/lib/models/user";
@@ -10,6 +10,7 @@ import { adPageFromPostgres, adStripFromPostgres } from "@/lib/data/adSurfacesPo
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import type { AdCard as CoreCard, AdDetail as CoreDetail } from "../../../../backend/core/src/ads.ts";
+import type { MyAd } from "../../../../backend/core/src/ad-write.ts";
 import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE AD CARD'S AND PAGE'S PUBLIC SURFACES (9a, 9b), written out: editing either changes what is published. */
@@ -36,6 +37,14 @@ const coreCard = (over: Partial<CoreCard> = {}): CoreCard => ({
   price: 500, priceText: "٥٠٠ ريال", postedAt: "2026-09-01T07:00:00.000Z", expiresAt: null,
   coverImage: "https://x/a.webp", tradeIds: [7, 9, 3], ...over,
 });
+// The publisher's own (I8): what a card must not carry is all here — the details, the review note, the run's end, whether
+// the owner shows it.
+const myAd = (over: Partial<MyAd> = {}): MyAd => ({
+  id: "01890a5d-ac96-774b-bcce-b302099e0002", slug: "khasm-al-azl-8j4m", title: "خصم على العزل", details: "تفاصيل",
+  kind: "offering", priceText: "٥٠٠ ريال", price: 500, status: "rejected", reviewNote: "الصورة غير واضحة", isActive: true,
+  ownerVisible: false, cityId: 1, tradeIds: [7], photos: [{ uploadId: null, url: "https://x/a.webp" }],
+  postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", ...over,
+});
 const coreDetail = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   ...coreCard(), contactPhone: CONTACT, locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,
 });
@@ -44,6 +53,7 @@ describe("the ad card and page carry exactly their pinned keys, on both database
   it("a card", () => {
     expect(Object.keys(cardFromAd(fsAd())).sort()).toEqual(CARD_KEYS);
     expect(Object.keys(adCardFromCore(coreCard(), { trades: [], place: null })).sort()).toEqual(CARD_KEYS);
+    expect(Object.keys(adCardFromMine(myAd(), { trades: [], place: null })).sort()).toEqual(CARD_KEYS);
   });
   it("a page", () => {
     expect(Object.keys(detailFromAd(fsAd(), null)).sort()).toEqual(DETAIL_KEYS);

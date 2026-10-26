@@ -55,7 +55,8 @@ export interface SponsoredAd {
 const kindFrom = (v: unknown): AdKind =>
   asString(v) === "seeking" ? "seeking" : "offering";
 
-const statusFrom = (v: unknown): AdStatus => {
+/** A stored status as one of the three; anything else is waiting for review. */
+export const statusFrom = (v: unknown): AdStatus => {
   const s = asString(v);
   return s === "approved" || s === "rejected" ? s : "pending";
 };

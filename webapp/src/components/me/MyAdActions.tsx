@@ -19,29 +19,32 @@
  *  * **edit** is the composer, which writes `status: 'pending'` because the
  *    other author branch requires it;
  *  * **delete** is `isOwner(resource.data.publisherPhone) || isModerator()`.
+ *
+ * Those are Firebase's writes. What each write is, is the build's engine's
+ * (`./myAdChoice`): Firebase's document, or the new backend's active route and
+ * withdrawal (W-5a), which keep the same two rules — a pause is no edit, and
+ * an edit returns the ad to review.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
-import { deleteDoc, doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import type { SponsoredAd } from "@/lib/models/sponsoredAd";
+import { loadMyAdEngine } from "./myAdChoice";
+import { DELETE_FAILED, UPDATE_FAILED, type MyAdRow } from "./myAdEngine";
 
-export function MyAdActions({ ad }: { ad: SponsoredAd }) {
+export function MyAdActions({ ad }: { ad: MyAdRow }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const ref = doc(db, "sponsoredAds", ad.id);
 
   async function setActive(isActive: boolean) {
     setBusy(true);
     setError(null);
     try {
-      await updateDoc(ref, { isActive });
-      router.refresh();
+      const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذر تحديث الإعلان");
+      setError(UPDATE_FAILED);
     } finally {
       setBusy(false);
     }
@@ -54,10 +57,11 @@ export function MyAdActions({ ad }: { ad: SponsoredAd }) {
     setBusy(true);
     setError(null);
     try {
-      await deleteDoc(ref);
-      router.refresh();
+      const done = await (await loadMyAdEngine()).remove(ad.id);
+      if (done.ok) router.refresh();
+      else setError(done.message);
     } catch {
-      setError("تعذر حذف الإعلان");
+      setError(DELETE_FAILED);
     } finally {
       setBusy(false);
     }
