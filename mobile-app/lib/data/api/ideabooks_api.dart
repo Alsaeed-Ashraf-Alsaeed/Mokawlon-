@@ -87,19 +87,20 @@ class IdeabooksApi implements IdeabooksRemote {
     drafts.retainWhere((Map<String, dynamic>? d) => seen.add(d!['imageUrl'] as String));
     if (drafts.length > kMaxIdeabookItems) return null;
     final Map<String, dynamic> body = <String, dynamic>{'title': _titleOf(book.title), 'items': drafts};
-    try {
-      return await _put(book.id, body);
-    } on ApiException catch (e) {
-      // A photograph saved here whose maker deleted its portfolio row before this book was sent:
-      // N3 links a new photograph to no row that is gone (409 unknown_subject, for the whole book),
-      // so the book could never be sent again. Sent once more naming no row and no maker — a kept
-      // photograph keeps its own either way (0336), and the copied name, picture and place still go.
-      if (e.status != 409 || e.reason != 'unknown_subject') rethrow;
-      for (final Map<String, dynamic>? draft in drafts) {
-        draft!['portfolioId'] = null;
-        draft['contractorId'] = null;
+    // A photograph saved here whose maker deleted its portfolio row before this book was sent:
+    // N3 links a new photograph to no row that is gone (409 unknown_subject, for the whole book),
+    // so the book could never be sent again. The refusal names the link (W-4e: the first the
+    // database refused, as it was sent), and the book is sent again without it, on the photographs
+    // that carry it — the others keep theirs. A kept photograph keeps its own either way (0336), and
+    // the copied name, picture and place still go. Each retry leaves out a link that was there, so
+    // it ends; the count is a second bound.
+    for (int retries = 0;; retries++) {
+      try {
+        return await _put(book.id, body);
+      } on ApiException catch (e) {
+        if (e.status != 409 || e.reason != 'unknown_subject' || retries == drafts.length * 2) rethrow;
+        if (!_unlink(drafts, e.extra)) rethrow;
       }
-      return _put(book.id, body);
     }
   }
 
@@ -157,6 +158,23 @@ Map<String, dynamic>? ideabookDraftOf(IdeaItem item) {
     'trades': p.trades.isEmpty ? null : p.trades.map((String t) => _cut(t, 80)).where((String t) => t.isNotEmpty).take(20).toList(),
     'portfolioId': fromRow ? p.portfolioId : null,
   };
+}
+
+/// Leaves out of [drafts] the link a 409 named as gone — a portfolio row (`portfolioId`) or an
+/// account (`contractorId`) — on every photograph that carries it, and says whether any did. A
+/// refusal naming nothing these drafts carry is not answered by leaving out links blind.
+bool _unlink(List<Map<String, dynamic>?> drafts, Map<String, dynamic> refusal) {
+  bool unlinked = false;
+  for (final String link in const <String>['portfolioId', 'contractorId']) {
+    final Object? gone = refusal[link];
+    if (gone is! String) continue;
+    for (final Map<String, dynamic>? draft in drafts) {
+      if (draft![link] != gone) continue;
+      draft[link] = null;
+      unlinked = true;
+    }
+  }
+  return unlinked;
 }
 
 /// An address N3 takes for a picture: `https://` and something after it, at most 800 characters

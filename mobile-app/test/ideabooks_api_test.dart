@@ -278,46 +278,85 @@ void main() {
       expect((await sent(book(<IdeaItem>[_saved()], title: 'مطبخي')))!['title'], 'مطبخي');
     });
 
-    test('A PORTFOLIO ROW DELETED before the book was sent: sent once more naming no row and no maker, not refused forever', () async {
+    test('A LINK THAT IS GONE (W-4e names it) is left out of the photographs that carry it, and the book sent again', () async {
+      const String p2 = '01a0c1d2-0000-7000-8000-0000000000f2';
+      const String c2 = '01a0c1d2-0000-7000-8000-00000000cc73';
+      http.Response gone(String link, String id) => http.Response(
+          jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'unknown_subject', link: id}}), 409,
+          headers: _json);
       http.Response Function(http.Request) answering(List<http.Response> answers) {
         int n = 0;
         return (_) => answers[n++];
       }
       Ideabook book() => Ideabook(id: _b1, title: 'x', createdAt: '', updatedAt: '', items: <IdeaItem>[
             _saved(portfolioId: _p1),
-            _saved(imageUrl: 'https://files.example.invalid/ideas/2.webp', contractorId: _c1),
+            _saved(imageUrl: 'https://files.example.invalid/ideas/2.webp', portfolioId: p2),
+            _saved(imageUrl: 'https://files.example.invalid/ideas/3.webp', contractorId: _c1),
+            _saved(imageUrl: 'https://files.example.invalid/ideas/4.webp', contractorId: c2),
           ]);
-      List<Map<String, dynamic>> itemsOf(http.Request r) =>
-          ((jsonDecode(r.body) as Map<String, dynamic>)['items'] as List<dynamic>).cast<Map<String, dynamic>>();
+      List<Object?> links(http.Request r, String link) =>
+          ((jsonDecode(r.body) as Map<String, dynamic>)['items'] as List<dynamic>).map((dynamic i) => (i as Map<String, dynamic>)[link]).toList();
+      const String stamp = '2026-10-26T09:00:00.000Z';
 
-      final _Server gone = _Server(answering(<http.Response>[
-        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'duplicate_photo'}}), 409,
-            headers: _json),
-        _ok(_book(_b1, '2026-10-26T09:00:00.000Z')),
+      // One row gone: that photograph alone loses its link; the others keep theirs, the copy still goes.
+      final _Server one = _Server(answering(<http.Response>[gone('portfolioId', _p1), _ok(_book(_b1, stamp))]));
+      expect(await one.api().save(ownerPhone: _phone, book: book()), stamp);
+      expect(one.asked, <String>['PUT /me/ideabooks/$_b1', 'PUT /me/ideabooks/$_b1']);
+      expect(links(one.requests.last, 'portfolioId'), <Object?>[null, p2, null, null]);
+      expect(links(one.requests.last, 'contractorId'), <Object?>[null, null, _c1, c2]);
+      expect(((jsonDecode(one.requests.last.body) as Map<String, dynamic>)['items'] as List<dynamic>).first['contractorName'], 'مؤسسة الاختبار');
+
+      // Two rows and an account gone, named one refusal at a time: one retry each, then saved.
+      final _Server three = _Server(answering(<http.Response>[
+        gone('portfolioId', p2), gone('contractorId', c2), gone('portfolioId', _p1), _ok(_book(_b1, stamp)),
       ]));
-      // The envelope's reason rides beside the code.
-      final _Server goneWithReason = _Server(answering(<http.Response>[
+      expect(await three.api().save(ownerPhone: _phone, book: book()), stamp);
+      expect(three.requests, hasLength(4));
+      expect(links(three.requests.last, 'portfolioId'), <Object?>[null, null, null, null]);
+      expect(links(three.requests.last, 'contractorId'), <Object?>[null, null, _c1, null]);
+
+      // One work, several pictures: a row or an account gone that several photographs carry is left out of every one of
+      // them, so each link gone costs one resend, not one per photograph. Answered from the body, as N3 answers: the
+      // first photograph sent that carries a dead link is the one refused.
+      const Set<String> dead = <String>{_p1, c2};
+      final _Server shared = _Server((http.Request r) {
+        for (final dynamic item in (jsonDecode(r.body) as Map<String, dynamic>)['items'] as List<dynamic>) {
+          for (final String link in const <String>['portfolioId', 'contractorId']) {
+            final Object? id = (item as Map<String, dynamic>)[link];
+            if (dead.contains(id)) return gone(link, id! as String);
+          }
+        }
+        return _ok(_book(_b1, stamp));
+      });
+      expect(
+          await shared.api().save(ownerPhone: _phone, book: Ideabook(id: _b1, title: 'x', createdAt: '', updatedAt: '', items: <IdeaItem>[
+                _saved(portfolioId: _p1),
+                _saved(imageUrl: 'https://files.example.invalid/ideas/2.webp', portfolioId: p2),
+                _saved(imageUrl: 'https://files.example.invalid/ideas/3.webp', portfolioId: _p1),
+                _saved(imageUrl: 'https://files.example.invalid/ideas/4.webp', contractorId: c2),
+                _saved(imageUrl: 'https://files.example.invalid/ideas/5.webp', contractorId: c2),
+              ])),
+          stamp);
+      expect(shared.requests, hasLength(3), reason: 'two links gone: the first send, then one resend for each');
+      expect(links(shared.requests.last, 'portfolioId'), <Object?>[null, p2, null, null, null]);
+      expect(links(shared.requests.last, 'contractorId'), <Object?>[null, null, null, null, null]);
+
+      // A refusal naming nothing these photographs carry, or naming nothing at all, is not answered blind.
+      for (final http.Response refusal in <http.Response>[
+        gone('portfolioId', '01a0c1d2-0000-7000-8000-0000000000ff'),
         http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'unknown_subject'}}), 409,
             headers: _json),
-        _ok(_book(_b1, '2026-10-26T09:00:00.000Z')),
-      ]));
-      expect(await goneWithReason.api().save(ownerPhone: _phone, book: book()), '2026-10-26T09:00:00.000Z');
-      expect(goneWithReason.asked, <String>['PUT /me/ideabooks/$_b1', 'PUT /me/ideabooks/$_b1']);
-      expect(itemsOf(goneWithReason.requests.first).map((Map<String, dynamic> i) => i['portfolioId'] ?? i['contractorId']), <String>[_p1, _c1]);
-      for (final Map<String, dynamic> item in itemsOf(goneWithReason.requests.last)) {
-        expect(item['portfolioId'], isNull);
-        expect(item['contractorId'], isNull);
-        expect(item['contractorName'], 'مؤسسة الاختبار', reason: 'the copy still goes');
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'duplicate_photo'}}), 409,
+            headers: _json),
+        // Only unknown_subject is answered by leaving a link out, whatever else a refusal carries.
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'duplicate_photo', 'portfolioId': _p1}}),
+            409, headers: _json),
+      ]) {
+        final _Server s = _Server((_) => refusal);
+        await expectLater(s.api().save(ownerPhone: _phone, book: book()),
+            throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 409)));
+        expect(s.requests, hasLength(1));
       }
-      // Another 409 (a reason not this one) is not sent again, nor is a second refusal: one retry, never a loop.
-      await expectLater(gone.api().save(ownerPhone: _phone, book: book()), throwsA(isA<ApiException>()));
-      expect(gone.requests, hasLength(1));
-      final http.Response subject =
-          http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'unknown_subject'}}), 409, headers: _json);
-      final _Server twice = _Server((_) => subject);
-      await expectLater(twice.api().save(ownerPhone: _phone, book: book()),
-          throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 409)));
-      expect(twice.requests, hasLength(2));
     });
 
     test("ANOTHER ACCOUNT'S ID is said as IdeabookIdTaken; any other refusal is the store's to log", () async {
