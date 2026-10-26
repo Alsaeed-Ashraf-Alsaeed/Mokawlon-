@@ -44,15 +44,18 @@ function fakeDb(rows: Record<string, unknown>[], failFirstWith?: Error) {
 }
 
 /** The directory's own WHERE, between the view and the ORDER BY: the card's aggregates have their own. */
+const BLOCKS = "NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = d.id)";
 const whereOf = (sql: string) => sql.slice(sql.indexOf("FROM contractor_directory d"), sql.lastIndexOf("ORDER BY"));
 
 describe("the directory's filters reach core translated", () => {
-  it("THE BOARD AS THE PAGE CALLS IT — nothing chosen — is an unfiltered newest board", async () => {
+  it("THE BOARD AS THE PAGE CALLS IT — nothing chosen — is the newest board, its two standing clauses the caller's blocks and the public set", async () => {
     const { db, seen } = fakeDb([]);
     await contractorCardsFromPostgres(db, places, trades, {
       service: null, location: null, byRating: false, verifiedOnly: false, minRating: null, joinedAfter: null, cursor: null,
     });
-    expect(whereOf(seen[0].sql)).not.toMatch(/\bWHERE\b/);
+    // core leaves out a contractor the caller blocked (W-8b), and states the public set (0338), which row security alone
+    // stated while every reader was nobody. The site reads as a guest: its blocks are none, and the public set is its own.
+    expect(whereOf(seen[0].sql).replace(/\s+/g, " ").trim()).toBe(`FROM contractor_directory d WHERE ${BLOCKS} AND d.owner_visible`);
     expect(seen[0].sql).toContain("ORDER BY d.created_at DESC");
     expect(seen[0].params).toEqual([16]);
   });

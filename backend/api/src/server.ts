@@ -364,6 +364,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // is the one place this route could return an unfiltered object.
       response: {
         200: CONTRACTOR_PAGE_SCHEMA,
+        // A token that does not verify: the app refreshes and asks again.
+        401: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
@@ -371,11 +373,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // Refuses rather than pretending, like the other two: a directory served
     // from no database is an empty directory, which reads as "no contractors".
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks (W-8b), as D1 and G1 are: the directory leaves out the contractors the caller blocked, so the
+    // answer is the caller's and is kept out of every shared cache.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
       trade?: number; city?: number; region?: number; verified?: boolean; minRating?: number; joinedAfter?: string;
       sort?: Sort; limit?: number; cursor?: string;
     };
-    return listContractors(deps.db, q);
+    return asCaller(who, deps.db, (db) => listContractors(db, q));
   });
 
   // ---------------------------------------------------------------- C2

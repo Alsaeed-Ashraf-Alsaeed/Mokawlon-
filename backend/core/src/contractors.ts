@@ -270,6 +270,18 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   }
   if (q.verified) where.push("d.verification_status = 'verified'");
   if (q.minRating !== undefined) add('d.rating_score >= ?', q.minRating);
+  // THE VIEWER'S OWN BLOCKS (W-8b): a contractor the caller blocked is off their directory, as the app's directory
+  // left them out on Firebase (UsersCubit's worker lists, by the worker's number). The API sends a card no phone, so
+  // the filter is here or it is lost. The request board's rule and reasons (requests.ts, H5-0b-1; W-8a for the
+  // property board): ONE DIRECTION, so a contractor cannot learn they were blocked by comparing their directory with
+  // a visitor's (row security keeps the block out of their sight anyway: blocks_own); NULL for a guest
+  // (`app_account_id()`), so a guest's directory, and the website's shared one, is untouched.
+  where.push('NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = d.id)');
+  // THE PUBLIC DIRECTORY, WHOEVER ASKS. Read as nobody, row security alone kept a hidden profile out
+  // (`contractor_profiles_read`: `owner_visible`). Read as the caller, which the blocks above need, its own arm
+  // admits a contractor's hidden profile to themselves and its moderator's arm admits every hidden profile to an
+  // elevated moderator, so the public set is stated here (0338 puts the flag on the view), never inherited.
+  where.push('d.owner_visible');
 
   let cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
   // THE NEWEST CURSOR CARRIES ONLY THE ID. Its key would be the account's exact creation
