@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/saved_remote.dart' show isApiId;
+import '../../../data/models/company_model.dart';
 import '../../../data/models/content_report_model.dart';
 import '../../../logic/moderation/blocked_users.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
@@ -24,10 +25,25 @@ import 'report_sheet.dart';
 ///
 /// Hides itself on your own content: there is nothing to report or block, and
 /// a block button on your own listing is a bug report waiting to happen.
+///
+/// Who it reports and blocks depends on the build: the author's phone on a
+/// Firebase build, the author's account on an API build, where the server
+/// holds the block list ([BlockedUsers.serverHoldsTheList]) and files the
+/// report (O1) — both by account, never by a phone (a profile's C2 carries
+/// one; neither takes it), so a screen there passes [authorId], or
+/// [lookUpAuthorId] where it holds only an address. With
+/// neither, the menu hides itself on that build: there is nobody to name. A
+/// guest there is offered the report alone: the block list is an account's. A
+/// screen still read from Firestore there (the chat, a sponsored ad, a good)
+/// holds only a phone, so it shows none: O1 cannot file against a phone, the block list cannot keep one,
+/// and Firestore's own rule refuses a report from a build with no Firebase
+/// session (`reporterPhone == request.auth.uid`).
 class ModerationMenu extends StatelessWidget {
   const ModerationMenu({
     super.key,
     required this.authorPhone,
+    this.authorId = '',
+    this.lookUpAuthorId,
     required this.authorName,
     required this.kind,
     this.contentId = '',
@@ -36,8 +52,18 @@ class ModerationMenu extends StatelessWidget {
     this.iconColor,
   });
 
-  /// Phone of whoever posted the content. Blocking keys on this.
+  /// Phone of whoever posted the content. A Firebase build blocks and reports
+  /// by this.
   final String authorPhone;
+
+  /// The author's account as the API names it, '' where the screen holds none.
+  /// An API build blocks (M2) and reports (O1) by this — only an id of the
+  /// API's ([isApiId]), which is all the block list and O1 take.
+  final String authorId;
+
+  /// Where the screen holds only the author's address (a gallery photograph's
+  /// slug): how to find the account, once, when a report or a block needs it.
+  final Future<String> Function()? lookUpAuthorId;
 
   /// Shown in the block confirmation, so the user knows who they are blocking.
   final String authorName;
@@ -52,19 +78,46 @@ class ModerationMenu extends StatelessWidget {
 
   final Color? iconColor;
 
-  bool get _isMine => authorPhone.isNotEmpty && authorPhone == userPhone;
+  static bool get _byAccount => BlockedUsers.instance.serverHoldsTheList;
 
-  /// Whether this build's block list can hold the author: any phone on a
-  /// Firebase build; only an account of the API's where the server holds the
-  /// list. A screen still read from Firestore on an API build (the chat) has a
-  /// phone, so it offers a report and no block, rather than a block the list
-  /// cannot keep (`BlockedUsers.block`).
-  bool get _canBlock =>
-      !BlockedUsers.instance.serverHoldsTheList || isApiId(authorPhone);
+  bool get _named => _byAccount
+      ? isApiId(authorId) || lookUpAuthorId != null
+      : authorPhone.isNotEmpty;
+
+  /// The signed-in user as B1 named them, or null: a guest, or no cubit above
+  /// this screen.
+  static UserModel? _me(BuildContext context) {
+    try {
+      return BlocProvider.of<UsersCubit>(context).currentUserModel;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Whether [account] is the signed-in user's own: by phone on a Firebase
+  /// build, by the account B1 named on an API build. With nobody to compare
+  /// with, the server refuses a report of yourself (409 self) all the same.
+  static bool _isOwn(BuildContext context, String account) {
+    if (account.isEmpty) return false;
+    if (!_byAccount) return account == userPhone;
+    final UserModel? me = _me(context);
+    return me != null && me.apiId == account;
+  }
+
+  /// Whether a block is offered. On an API build only to a signed-in account
+  /// (the phone lane's reviewer, P22b-1): the server holds the list per
+  /// account, so a guest's block would be kept by nobody, hide nothing, and be
+  /// sent later as whichever account signs in next — and with no account
+  /// loaded, the user's own content cannot be told from anybody's. A guest is
+  /// offered the report alone, which O1 takes from nobody (0120).
+  static bool _canBlock(BuildContext context) =>
+      !_byAccount || (_me(context)?.apiId ?? '').isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
-    if (authorPhone.isEmpty || _isMine) return const SizedBox.shrink();
+    if (!_named || _isOwn(context, _byAccount ? authorId : authorPhone)) {
+      return const SizedBox.shrink();
+    }
 
     return PopupMenuButton<_ModerationAction>(
       icon: Icon(Icons.more_vert, color: iconColor ?? Colors.white, size: 22.r),
@@ -86,7 +139,7 @@ class ModerationMenu extends StatelessWidget {
             ],
           ),
         ),
-        if (_canBlock)
+        if (_canBlock(context))
           PopupMenuItem<_ModerationAction>(
             value: _ModerationAction.block,
             child: Row(
@@ -116,10 +169,44 @@ class ModerationMenu extends StatelessWidget {
     }
   }
 
+  /// Whom a report or a block names on this build: the phone, or the account —
+  /// looked up now where the screen holds only an address. '' when there is
+  /// nobody to name, or it is the user's own (both told, so the tap is not
+  /// silently lost). On an API build only an id of the API's is named: the
+  /// block list refuses anything else silently (`BlockedUsers.block`), and a
+  /// block it refused would still be announced «تم حظر …».
+  Future<String> _subject(BuildContext context) async {
+    if (!_byAccount) return authorPhone;
+    String id = isApiId(authorId) ? authorId : '';
+    if (id.isEmpty) {
+      try {
+        id = await lookUpAuthorId?.call() ?? '';
+      } catch (e, s) {
+        debugPrint('ModerationMenu: the author could not be looked up: $e');
+        debugPrintStack(stackTrace: s);
+        id = '';
+      }
+    }
+    if (!context.mounted) return '';
+    if (!isApiId(id)) {
+      showAlertToast(
+          'تعذر الوصول إلى هذا الحساب الآن، برجاء المحاولة لاحقا', context);
+      return '';
+    }
+    if (_isOwn(context, id)) {
+      showAlertToast('لا يمكنك التعامل مع حسابك', context);
+      return '';
+    }
+    return id;
+  }
+
   Future<void> _report(BuildContext context) async {
+    final String subject = await _subject(context);
+    if (subject.isEmpty || !context.mounted) return;
     final bool sent = await showReportSheet(
       context,
       reportedPhone: authorPhone,
+      reportedId: _byAccount ? subject : '',
       kind: kind,
       contentId: contentId,
       contentSummary: contentSummary,
@@ -127,17 +214,18 @@ class ModerationMenu extends StatelessWidget {
     if (!sent || !context.mounted) return;
 
     showReportSentToast(context);
-    if (!_canBlock) return;
 
     // Offered, never forced: someone reporting a scam usually also wants the
     // account out of their feed, but Apple requires the two to be independent.
+    // Not to a guest on an API build ([_canBlock]).
+    if (!_canBlock(context)) return;
     final bool alsoBlock = await confirmBlock(
       context,
       phone: authorPhone,
       displayName: authorName,
     );
     if (!alsoBlock || !context.mounted) return;
-    await _applyBlock(context);
+    await _applyBlock(context, subject);
   }
 
   Future<void> _block(BuildContext context) async {
@@ -147,15 +235,20 @@ class ModerationMenu extends StatelessWidget {
       displayName: authorName,
     );
     if (!confirmed || !context.mounted) return;
-    await _applyBlock(context);
+    final String subject = await _subject(context);
+    if (subject.isEmpty || !context.mounted) return;
+    await _applyBlock(context, subject);
   }
 
-  Future<void> _applyBlock(BuildContext context) async {
+  /// Blocks [subject] — the phone, or the account on an API build, with the
+  /// name «المحظورون» will show for it.
+  Future<void> _applyBlock(BuildContext context, String subject) async {
     // Read the cubit before the await: `context` may be gone afterwards, and
     // the feeds have to be purged even if this screen is the one popping.
     final UsersCubit usersCubit = context.read<UsersCubit>();
 
-    await BlockedUsers.instance.block(authorPhone, ownerPhone: userPhone ?? '');
+    await BlockedUsers.instance
+        .block(subject, ownerPhone: userPhone ?? '', name: authorName);
 
     // Lists loaded before the block still hold this author's cards.
     usersCubit.purgeBlockedFromLoadedLists();

@@ -10,17 +10,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/idea_photo_page.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050';
@@ -66,7 +73,28 @@ class _Reads implements ContractorsReads {
   Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
 }
 
-IdeaPhoto _photo({String phone = '', String slug = '', String id = ''}) => IdeaPhoto(
+/// Where the report sheet files: what it was given.
+class _Filer implements ReportFiler {
+  final List<String> filed = <String>[];
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async =>
+      filed.add('${report.kind.name}|$reportedId|${report.contentId}');
+}
+
+/// M2 as the block list sees it, where the server holds the list (the API build).
+class _Blocks implements BlockedRemote {
+  final List<String> calls = <String>[];
+  @override
+  bool get holdsTheList => true;
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
+}
+
+IdeaPhoto _photo({String phone = '', String slug = '', String id = '', String portfolioId = ''}) => IdeaPhoto(
       imageUrl: 'https://files.example.invalid/ideas/1.webp',
       title: 'مجلس',
       note: '',
@@ -76,6 +104,7 @@ IdeaPhoto _photo({String phone = '', String slug = '', String id = ''}) => IdeaP
       contractorLocation: 'الخرج',
       contractorSlug: slug,
       contractorId: id,
+      portfolioId: portfolioId,
     );
 
 Future<void> _pump(WidgetTester tester, UsersCubit cubit, IdeaPhoto photo) async {
@@ -177,5 +206,90 @@ void main() {
     expect(find.byType(EachWorkerPage), findsNothing);
     await tester.pump(const Duration(seconds: 6));
     await cubit.close();
+  });
+
+  /// A signed-in account as B1 names it: on an API build a block is offered to an account only.
+  UserModel signedInAccount() =>
+      UserModel.fromJson(<String, dynamic>{'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': '+966552160053', 'wasCustomer': true});
+
+  group('ON THE API BUILD the menu names the maker by account', () {
+    late _Blocks blocks;
+    setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      blocks = _Blocks();
+      BlockedUsers.instance.remoteForTesting = blocks;
+      BlockedUsers.instance.clearInMemory();
+      // Declared in backend/etl/fixtures/known-numbers.txt.
+      userPhone = '+966552160053';
+      await BlockedUsers.instance.load(owner: userPhone!);
+    });
+    tearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+      userPhone = null;
+    });
+
+    // Timed pumps: the photograph's loading never settles.
+    Future<void> block(WidgetTester tester) async {
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await _settle(tester);
+      await tester.tap(find.text('حظر هذا الحساب'));
+      await _settle(tester);
+      await tester.tap(find.text('حظر'));
+      await _settle(tester);
+    }
+
+    testWidgets('A GALLERY PHOTOGRAPH, which names only the profile\'s address, looks the account up through C2 at the tap — once, not on opening — and blocks it', (WidgetTester tester) async {
+      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
+      final _Reads reads = _Reads(<String, UserModel>{_slug: profile});
+      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+        ..currentUserModel = signedInAccount()
+        ..contractorsReads = reads
+        ..contractorReviews = _NoStanding();
+      await _pump(tester, cubit, _photo(slug: _slug));
+      expect(reads.asked, isEmpty, reason: 'a photograph opened is not a contractor read');
+      await block(tester);
+      expect(reads.asked, <String>[_slug]);
+      expect(blocks.calls, <String>['PUT $_c1']);
+      await tester.pump(const Duration(seconds: 6));
+      await cubit.close();
+    });
+
+    testWidgets('A REPORT of a gallery photograph is filed against its maker\'s account, with its portfolio row as the content', (WidgetTester tester) async {
+      const String row = '01a0c1d2-0000-7000-8000-0000000000f7';
+      final _Filer filer = _Filer();
+      debugReportFiler = filer;
+      addTearDown(() => debugReportFiler = null);
+      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
+      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+        ..currentUserModel = signedInAccount()
+        ..contractorsReads = _Reads(<String, UserModel>{_slug: profile})
+        ..contractorReviews = _NoStanding();
+      await _pump(tester, cubit, _photo(slug: _slug, portfolioId: row));
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await _settle(tester);
+      await tester.tap(find.textContaining('الإبلاغ عن'));
+      await _settle(tester);
+      await tester.tap(find.text('إرسال البلاغ'));
+      await _settle(tester);
+      expect(filer.filed, <String>['ideaPhoto|$_c1|$row']);
+      await tester.tap(find.text('إلغاء'));
+      await tester.pump(const Duration(seconds: 6));
+      await cubit.close();
+    });
+
+    testWidgets("A BOOK'S COPY names the account itself: blocked by it, with no read", (WidgetTester tester) async {
+      final _Reads reads = _Reads(<String, UserModel>{});
+      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+        ..currentUserModel = signedInAccount()
+        ..contractorsReads = reads
+        ..contractorReviews = _NoStanding();
+      await _pump(tester, cubit, _photo(id: _c1));
+      await block(tester);
+      expect(reads.asked, isEmpty);
+      expect(blocks.calls, <String>['PUT $_c1']);
+      await tester.pump(const Duration(seconds: 6));
+      await cubit.close();
+    });
   });
 }

@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../../api/blocked_remote.dart';
+import '../../api/reports_api.dart';
 import '../../models/content_report_model.dart';
 
 /// Data access for the two App Store Guideline 1.2 obligations that need to
@@ -23,7 +24,7 @@ import '../../models/content_report_model.dart';
 /// This app has no Firebase Auth, so `reporterPhone` and the owning phone of a
 /// block list are both self-asserted from SharedPreferences, like every other
 /// write in this codebase. Neither is a security boundary; see `firestore.rules`.
-class ModerationFirestore implements BlockedRemote {
+class ModerationFirestore implements BlockedRemote, ReportFiler {
   ModerationFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -53,6 +54,11 @@ class ModerationFirestore implements BlockedRemote {
   Future<void> submitReport(ContentReport report) async {
     await _reports.add(report.toJson());
   }
+
+  /// [submitReport], as the report sheet files on a Firebase build: the report
+  /// names the phone, so [reportedId] is not read.
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) => submitReport(report);
 
   /// A mirror the app unions into, never the whole list: the app filters by
   /// its own copy ([BlockedRemote.holdsTheList]).

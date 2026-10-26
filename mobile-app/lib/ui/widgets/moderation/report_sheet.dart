@@ -4,6 +4,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_client.dart';
+import '../../../data/api/api_config.dart';
+import '../../../data/api/api_messages.dart';
+import '../../../data/api/reports_api.dart';
 import '../../../data/models/content_report_model.dart';
 import '../../../data/web_services/users_firestore/moderation_firestore.dart';
 import '../../../main.dart' show userPhone;
@@ -19,12 +23,19 @@ import '../../../styles/my_style.dart';
 ///
 /// Returns `true` when a report was actually written. The caller uses that to
 /// decide whether to offer blocking as a follow-up.
+///
+/// [reportedId] is the reported account as the API names it, which is what an
+/// API build files against (O1); a Firebase build files against
+/// [reportedPhone]. [filer] is for a test; a screen leaves it to the build
+/// ([reportFilerForBuild]).
 Future<bool> showReportSheet(
   BuildContext context, {
   required String reportedPhone,
+  String reportedId = '',
   required ReportedContentKind kind,
   String contentId = '',
   String contentSummary = '',
+  ReportFiler? filer,
 }) async {
   final bool? sent = await showModalBottomSheet<bool>(
     context: context,
@@ -32,13 +43,25 @@ Future<bool> showReportSheet(
     backgroundColor: Colors.transparent,
     builder: (BuildContext sheetContext) => _ReportSheet(
       reportedPhone: reportedPhone,
+      reportedId: reportedId,
       kind: kind,
       contentId: contentId,
       contentSummary: contentSummary,
+      filer: filer ?? reportFilerForBuild(),
     ),
   );
   return sent ?? false;
 }
+
+/// Where this build files a report: the API's O1 on an API build, Firestore's
+/// `reports` otherwise.
+ReportFiler reportFilerForBuild() =>
+    debugReportFiler ?? (ApiConfig.enabled ? ReportsApi.fromEnvironment() : ModerationFirestore());
+
+/// For a widget test of a screen whose menu files a report: where it goes.
+/// Null outside a test.
+@visibleForTesting
+ReportFiler? debugReportFiler;
 
 /// Published alongside the report form and repeated in the App Store listing's
 /// support page. Apple reads this as the developer's stated SLA.
@@ -48,15 +71,19 @@ const String kModerationResponseTime =
 class _ReportSheet extends StatefulWidget {
   const _ReportSheet({
     required this.reportedPhone,
+    required this.reportedId,
     required this.kind,
     required this.contentId,
     required this.contentSummary,
+    required this.filer,
   });
 
   final String reportedPhone;
+  final String reportedId;
   final ReportedContentKind kind;
   final String contentId;
   final String contentSummary;
+  final ReportFiler filer;
 
   @override
   State<_ReportSheet> createState() => _ReportSheetState();
@@ -66,7 +93,6 @@ class _ReportSheetState extends State<_ReportSheet> {
   static const int _detailsLimit = 500;
 
   final TextEditingController _details = TextEditingController();
-  final ModerationFirestore _moderation = ModerationFirestore();
 
   ReportReason _reason = ReportReason.offensive;
   bool _sending = false;
@@ -99,14 +125,17 @@ class _ReportSheetState extends State<_ReportSheet> {
     );
 
     try {
-      await _moderation.submitReport(report);
+      await widget.filer.file(report, reportedId: widget.reportedId);
     } catch (e) {
       if (!mounted) return;
       // Deliberately kept open on failure. A report that reports nothing but
-      // still says "تم الإرسال" is the one failure mode worth ruling out.
+      // still says "تم الإرسال" is the one failure mode worth ruling out. The
+      // API says why where it refused (too many reports, the account gone).
       setState(() {
         _sending = false;
-        _error = 'تعذر إرسال البلاغ, برجاء المحاولة مرة أخرى';
+        _error = e is ApiException && e.status != 0
+            ? apiMessage(e)
+            : 'تعذر إرسال البلاغ, برجاء المحاولة مرة أخرى';
       });
       return;
     }
@@ -123,136 +152,139 @@ class _ReportSheetState extends State<_ReportSheet> {
         padding: EdgeInsets.only(
           bottom: MediaQuery.of(context).viewInsets.bottom,
         ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
-          ),
-          padding: EdgeInsets.fromLTRB(
-              18.w, 14.h, 18.w, 18.h + MediaQuery.paddingOf(context).bottom),
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Center(
-                  child: Container(
-                    width: 44.w,
-                    height: 4.h,
-                    decoration: BoxDecoration(
-                      color: Colors.black26,
-                      borderRadius: BorderRadius.circular(4.r),
+        // A Material, not a coloured box: the reasons are ListTiles, which
+        // paint their ink and their selected colour on the nearest Material,
+        // and a coloured box between them hid both.
+        child: Material(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+                18.w, 14.h, 18.w, 18.h + MediaQuery.paddingOf(context).bottom),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Center(
+                    child: Container(
+                      width: 44.w,
+                      height: 4.h,
+                      decoration: BoxDecoration(
+                        color: Colors.black26,
+                        borderRadius: BorderRadius.circular(4.r),
+                      ),
                     ),
                   ),
-                ),
-                SizedBox(height: 14.h),
-                Text(
-                  'الإبلاغ عن ${widget.kind.label}',
-                  style: MyStyles.textsmall.copyWith(
-                    color: Colors.black,
-                    fontSize: 19.r,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                SizedBox(height: 6.h),
-                Text(
-                  kModerationResponseTime,
-                  style: MyStyles.textsmall
-                      .copyWith(color: Colors.black54, fontSize: 13.r),
-                ),
-                SizedBox(height: 14.h),
-                // Selection state moved from each tile onto a RadioGroup
-                // ancestor. The inner Column repeats the parent's mainAxisSize
-                // and crossAxisAlignment so wrapping the tiles does not shift
-                // the layout of this sheet.
-                RadioGroup<ReportReason>(
-                  groupValue: _reason,
-                  // RadioGroup.onChanged is non-nullable, so "disabled while
-                  // sending" cannot be expressed by passing null the way it was
-                  // on the individual tiles. The guard moves into the callback,
-                  // and `enabled` on each tile keeps the greyed-out appearance.
-                  onChanged: (ReportReason? picked) {
-                    if (_sending || picked == null) return;
-                    setState(() => _reason = picked);
-                  },
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: ReportReason.values
-                        .map(
-                          (ReportReason reason) => RadioListTile<ReportReason>(
-                            value: reason,
-                            enabled: !_sending,
-                            activeColor: MyStyles.c2,
-                            contentPadding: EdgeInsets.zero,
-                            dense: true,
-                            title: Text(
-                              reason.label,
-                              style: MyStyles.textsmall.copyWith(
-                                  color: Colors.black, fontSize: 15.r),
-                            ),
-                          ),
-                        )
-                        .toList(),
-                  ),
-                ),
-                SizedBox(height: 8.h),
-                TextField(
-                  controller: _details,
-                  enabled: !_sending,
-                  maxLines: 3,
-                  maxLength: _detailsLimit,
-                  style: MyStyles.textsmall.copyWith(color: Colors.black),
-                  decoration: InputDecoration(
-                    hintText: 'تفاصيل إضافية (اختياري)',
-                    hintStyle: MyStyles.textsmall
-                        .copyWith(color: Colors.black38, fontSize: 14.r),
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10.r),
+                  SizedBox(height: 14.h),
+                  Text(
+                    'الإبلاغ عن ${widget.kind.label}',
+                    style: MyStyles.textsmall.copyWith(
+                      color: Colors.black,
+                      fontSize: 19.r,
+                      fontWeight: FontWeight.bold,
                     ),
                   ),
-                ),
-                if (_error != null) ...<Widget>[
                   SizedBox(height: 6.h),
                   Text(
-                    _error!,
+                    kModerationResponseTime,
                     style: MyStyles.textsmall
-                        .copyWith(color: Colors.red, fontSize: 13.r),
+                        .copyWith(color: Colors.black54, fontSize: 13.r),
                   ),
-                ],
-                SizedBox(height: 12.h),
-                SizedBox(
-                  height: 44.h,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: MyStyles.c2,
-                      shape: RoundedRectangleBorder(
+                  SizedBox(height: 14.h),
+                  // Selection state moved from each tile onto a RadioGroup
+                  // ancestor. The inner Column repeats the parent's mainAxisSize
+                  // and crossAxisAlignment so wrapping the tiles does not shift
+                  // the layout of this sheet.
+                  RadioGroup<ReportReason>(
+                    groupValue: _reason,
+                    // RadioGroup.onChanged is non-nullable, so "disabled while
+                    // sending" cannot be expressed by passing null the way it was
+                    // on the individual tiles. The guard moves into the callback,
+                    // and `enabled` on each tile keeps the greyed-out appearance.
+                    onChanged: (ReportReason? picked) {
+                      if (_sending || picked == null) return;
+                      setState(() => _reason = picked);
+                    },
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: ReportReason.values
+                          .map(
+                            (ReportReason reason) => RadioListTile<ReportReason>(
+                              value: reason,
+                              enabled: !_sending,
+                              activeColor: MyStyles.c2,
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text(
+                                reason.label,
+                                style: MyStyles.textsmall.copyWith(
+                                    color: Colors.black, fontSize: 15.r),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
+                  SizedBox(height: 8.h),
+                  TextField(
+                    controller: _details,
+                    enabled: !_sending,
+                    maxLines: 3,
+                    maxLength: _detailsLimit,
+                    style: MyStyles.textsmall.copyWith(color: Colors.black),
+                    decoration: InputDecoration(
+                      hintText: 'تفاصيل إضافية (اختياري)',
+                      hintStyle: MyStyles.textsmall
+                          .copyWith(color: Colors.black38, fontSize: 14.r),
+                      border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10.r),
                       ),
                     ),
-                    onPressed: _sending ? null : _submit,
-                    child: _sending
-                        ? SizedBox(
-                            width: 20.r,
-                            height: 20.r,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : Text('إرسال البلاغ', style: MyStyles.textsmall),
                   ),
-                ),
-                SizedBox(height: 6.h),
-                TextButton(
-                  onPressed:
-                      _sending ? null : () => Navigator.of(context).pop(false),
-                  child: Text(
-                    'إلغاء',
-                    style: MyStyles.textsmall.copyWith(color: Colors.black54),
+                  if (_error != null) ...<Widget>[
+                    SizedBox(height: 6.h),
+                    Text(
+                      _error!,
+                      style: MyStyles.textsmall
+                          .copyWith(color: Colors.red, fontSize: 13.r),
+                    ),
+                  ],
+                  SizedBox(height: 12.h),
+                  SizedBox(
+                    height: 44.h,
+                    child: ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: MyStyles.c2,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10.r),
+                        ),
+                      ),
+                      onPressed: _sending ? null : _submit,
+                      child: _sending
+                          ? SizedBox(
+                              width: 20.r,
+                              height: 20.r,
+                              child: const CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
+                          : Text('إرسال البلاغ', style: MyStyles.textsmall),
+                    ),
                   ),
-                ),
-              ],
+                  SizedBox(height: 6.h),
+                  TextButton(
+                    onPressed:
+                        _sending ? null : () => Navigator.of(context).pop(false),
+                    child: Text(
+                      'إلغاء',
+                      style: MyStyles.textsmall.copyWith(color: Colors.black54),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

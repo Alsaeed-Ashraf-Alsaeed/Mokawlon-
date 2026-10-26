@@ -15,19 +15,25 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart' show debugReportFiler;
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053';
@@ -144,6 +150,10 @@ class _Told extends NotificationsCubit {
 
 /// A directory card from the API: the contractor's account, their name, no phone.
 UserModel _apiCard() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false});
+
+/// [cubit]'s customer as B1 names a signed-in account: on an API build a block is offered to an account only.
+void _asAccount(UsersCubit cubit) => cubit.currentUserModel =
+    UserModel.fromJson(<String, dynamic>{'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true});
 
 /// The profile C2 answers: the same account, and the phone the owner decided to publish.
 UserModel _apiProfile() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
@@ -353,4 +363,95 @@ void main() {
     expect(stand.filed, <String>['$_contractor|$date|stamped $date|1.0']);
     await _drainToasts(tester);
   });
+
+  testWidgets("ON THE API BUILD the profile's menu blocks the contractor by the account the page holds, even with no phone (M2)", (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final _Blocks blocks = _Blocks();
+    BlockedUsers.instance.remoteForTesting = blocks;
+    addTearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+    });
+    BlockedUsers.instance.clearInMemory();
+    await BlockedUsers.instance.load(owner: _customer);
+    final _Customer card = _Customer(_Stand(), fetched: _apiCard());
+    _asAccount(card);
+    await _pump(tester, card, _apiCard());
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.more_vert)));
+    await _settle(tester);
+    await tester.tap(find.text('حظر هذا الحساب'));
+    await _settle(tester);
+    await tester.tap(find.text('حظر'));
+    await _settle(tester);
+    expect(blocks.calls, <String>['PUT $_c1']);
+    expect(BlockedUsers.instance.nameOf(_c1), 'مقاول الاختبار');
+    await _drainToasts(tester);
+  });
+
+  testWidgets("ON THE API BUILD the profile's report names its account as the content, never the phone C2 carries (O1 would keep it in the report)", (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final _Blocks blocks = _Blocks();
+    final _Reports reports = _Reports();
+    BlockedUsers.instance.remoteForTesting = blocks;
+    debugReportFiler = reports;
+    addTearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+      debugReportFiler = null;
+    });
+    BlockedUsers.instance.clearInMemory();
+    await BlockedUsers.instance.load(owner: _customer);
+    final _Customer card = _Customer(_Stand(), fetched: _apiProfile());
+    _asAccount(card);
+    await _pump(tester, card, _apiProfile());
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.more_vert)));
+    await _settle(tester);
+    await tester.tap(find.text('الإبلاغ عن حساب'));
+    await _settle(tester);
+    await tester.tap(find.text('إرسال البلاغ'));
+    await _settle(tester);
+    expect(reports.filed, <String>['profile|$_c1|$_c1']);
+    await tester.tap(find.text('إلغاء'));
+    await _settle(tester);
+    expect(blocks.calls, isEmpty);
+    await _drainToasts(tester);
+  });
+
+  testWidgets("ON A FIREBASE BUILD the profile's report names the phone the document is filed under, as it always has", (WidgetTester tester) async {
+    final _Reports reports = _Reports();
+    debugReportFiler = reports;
+    addTearDown(() => debugReportFiler = null);
+    await _pump(tester, _Customer(_Stand(), fetched: _firestoreDoc()), _firestoreDoc());
+    await tester.tap(find.descendant(of: find.byType(AppBar), matching: find.byIcon(Icons.more_vert)));
+    await _settle(tester);
+    await tester.tap(find.text('الإبلاغ عن حساب'));
+    await _settle(tester);
+    await tester.tap(find.text('إرسال البلاغ'));
+    await _settle(tester);
+    expect(reports.filed, <String>['profile||$_contractor']);
+    await tester.tap(find.text('إلغاء'));
+    await _settle(tester);
+    await _drainToasts(tester);
+  });
+}
+
+/// O1 as the report sheet sees it: the kind, the account, the content.
+class _Reports implements ReportFiler {
+  final List<String> filed = <String>[];
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async =>
+      filed.add('${report.kind.name}|$reportedId|${report.contentId}');
+}
+
+/// M2 as the block list sees it, where the server holds the list (the API build).
+class _Blocks implements BlockedRemote {
+  final List<String> calls = <String>[];
+  @override
+  bool get holdsTheList => true;
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
 }

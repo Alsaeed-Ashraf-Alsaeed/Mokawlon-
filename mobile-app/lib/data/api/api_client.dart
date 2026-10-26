@@ -160,6 +160,12 @@ class ApiClient {
         auth: auth, optional: authIfSignedIn);
   }
 
+  /// Whether a session is held now: tokens in the store. For a write a guest
+  /// may make too (a report, O1), which goes signed when there is one — so a
+  /// session that ends on the way fails the write, saying so, rather than
+  /// filing it as nobody (the phone lane's reviewer, P22b-2).
+  Future<bool> hasSession() async => await tokens?.read() != null;
+
   /// `POST path` with a JSON body, decoded. [auth] attaches the bearer; a
   /// [noContent] call (204) answers an empty map.
   Future<Map<String, dynamic>> postJson(String path, Map<String, dynamic> body, {bool auth = false, bool noContent = false}) =>

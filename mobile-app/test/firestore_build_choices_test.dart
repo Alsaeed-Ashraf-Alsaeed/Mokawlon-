@@ -45,6 +45,7 @@ import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -128,6 +129,10 @@ void main() {
     BlockedUsers.instance.clearInMemory();
     await BlockedUsers.instance.load();
     expect(BlockedUsers.instance.all, held, reason: 'a Firebase build dropped phones it wrote itself');
+  });
+
+  test('REPORTS: a report is filed into Firestore\'s reports, by phone, as it always was', () {
+    expect(reportFilerForBuild(), isA<ModerationFirestore>());
   });
 
   test('IDEABOOKS: the shelf mirrors to Firestore, under the ids the device mints as it always has', () {

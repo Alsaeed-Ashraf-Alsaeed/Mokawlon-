@@ -188,7 +188,9 @@ class ContentReport {
   /// Who filed it. Empty for a guest — guests can browse, so they can report.
   final String reporterPhone;
 
-  /// Whose content it is. This is what [BlockedUsers] blocks on.
+  /// Whose content it is, by phone. A Firebase build blocks on this
+  /// ([BlockedUsers]); an API build blocks and reports the account instead
+  /// (ModerationMenu), and O1 is never sent the phone.
   final String reportedPhone;
 
   final ReportedContentKind kind;

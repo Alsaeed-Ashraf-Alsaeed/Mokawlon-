@@ -240,7 +240,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
             contentId: widget.chatId,
             // One-to-one chat is the surface Apple probes hardest on 1.2, and
             // the moderator needs the thread id to read what was actually sent.
-            contentSummary: 'محادثة بين ${widget.myPhone} و ${widget.otherPhone}',
+            // The site's sentence; no phone — the report names both parties
+            // already, and a summary is kept as it was written.
+            contentSummary: 'محادثة مع ${widget.otherName}',
             onBlocked: () => Navigator.of(context).maybePop(),
           ),
         ],

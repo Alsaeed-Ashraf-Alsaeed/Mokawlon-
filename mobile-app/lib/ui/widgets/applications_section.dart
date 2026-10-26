@@ -22,6 +22,8 @@ import '../../data/web_services/users_firestore/chat_firestore.dart';
 import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
+import '../../data/api/saved_remote.dart' show isApiId;
+import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
@@ -172,6 +174,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// store's own address ([_canReview], H6).
   static bool _phoneKeyed(ServiceApplication application) =>
       application.contractorPhone.isNotEmpty;
+
+  /// Whether a report and a block of [application]'s contractor name somebody on
+  /// this build: the phone on a Firebase build, the account where the server
+  /// holds the block list and files the report (an API build).
+  static bool _reportable(ServiceApplication application) => BlockedUsers.instance.serverHoldsTheList
+      ? isApiId(application.contractorId)
+      : _phoneKeyed(application);
 
   /// Whether this build's review store can review [application]'s contractor (H6) — by phone on
   /// Firestore, by account on the API (`ProjectReviews.canAddress`).
@@ -1679,15 +1688,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
               // Hides itself on your own content, so a contractor viewing
               // their own offer elsewhere never sees it. Not drawn at all for a
-              // quote with no phone (H5-1b-3): the report is filed against the
-              // phone, and this gate — not only the widget's own empty-phone
+              // quote with nobody to file against (H5-1b-3): a Firebase build
+              // files against the phone, an API build against the contractor's
+              // account (O1, M2), and this gate — not only the widget's own
               // guard — is what keeps that door shut (rev, H5-1c).
-              if (_phoneKeyed(application))
+              if (_reportable(application))
                 ModerationMenu(
                   authorPhone: application.contractorPhone,
+                  authorId: application.contractorId,
                   authorName: application.contractorName,
                   kind: ReportedContentKind.offer,
-                  contentId: application.contractorPhone,
+                  // The quote itself where the API names it, else the phone the
+                  // Firestore build has always filed.
+                  contentId: application.apiId.isNotEmpty ? application.apiId : application.contractorPhone,
                   contentSummary: application.message,
                   onBlocked: _load,
                 ),

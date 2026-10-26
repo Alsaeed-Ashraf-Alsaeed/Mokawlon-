@@ -203,9 +203,19 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
           // `purgeBlockedFromLoadedLists` re-emits the list already loaded.
           ModerationMenu(
             authorPhone: _photo.contractorPhone,
+            // A copy kept in a دفتر أفكار names the account; a gallery
+            // photograph names only the profile's address, so the account is
+            // asked for (C2) when a report or a block needs it — not on every
+            // photograph opened.
+            authorId: _photo.contractorId,
+            lookUpAuthorId: _photo.contractorAddress.isEmpty
+                ? null
+                : () async => (await _cubit.loadProfile(_photo.contractorAddress))?.apiId ?? '',
             authorName: _photo.contractorName,
             kind: ReportedContentKind.ideaPhoto,
-            contentId: _photo.id,
+            // The portfolio row where the API served one (O1 files it as the
+            // content), else the photograph's own key.
+            contentId: _photo.portfolioId.isNotEmpty ? _photo.portfolioId : _photo.id,
             contentSummary: _photo.title,
             // The photo the user just blocked cannot stay on screen.
             onBlocked: () => Navigator.of(context).maybePop(),

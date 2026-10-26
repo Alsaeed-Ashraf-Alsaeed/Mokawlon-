@@ -157,7 +157,10 @@ class BlockedUsers extends ChangeNotifier {
   /// account on the handset inherits the ids without the marks, so the server
   /// is not told that every account on it blocked them (each block closes a
   /// thread and refuses messages). Saved under the account at once, so a
-  /// handover whose first send fails is not lost with the guest's marks.
+  /// handover whose first send fails is not lost with the guest's marks. No
+  /// path on that build makes a guest's block now — the menu offers a guest
+  /// the report alone — so this is the rule for marks a guest list holds, not
+  /// a way in.
   ///
   /// An API build's list holds the API's ids alone; anything else names
   /// nothing the API serves and is dropped here, once, as the shortlists do.

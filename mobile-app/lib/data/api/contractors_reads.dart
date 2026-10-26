@@ -20,8 +20,8 @@ import 'page.dart';
 ///      block list is the server's, by account (P-22a), and the directory
 ///      leaves a blocked person out on the server (the site lane's batch, not
 ///      yet landed). The save button keys an API row by its account
-///      (`SavedContractors.idOf`); the report sheet is keyed by phone, inert on
-///      API rows until it files through the API. Stated, not papered.
+///      (`SavedContractors.idOf`), and the report menu by account too (O1 and
+///      M2 by `UserModel.apiId`, P-22b). Stated, not papered.
 ///   2. `service` is an Arabic label on both; the API twin turns it into a
 ///      trade id through the catalogue — an unknown label matches NOTHING,
 ///      as an unknown place does, never the whole directory.

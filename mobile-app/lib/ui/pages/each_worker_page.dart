@@ -436,9 +436,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
             SaveContractorButton(contractor: eachWorker!),
           ModerationMenu(
             authorPhone: eachWorker!.phone,
+            authorId: eachWorker!.apiId,
             authorName: eachWorker!.name,
             kind: ReportedContentKind.profile,
-            contentId: eachWorker!.phone,
+            // The profile's own key: its account where the API names one, the
+            // phone a Firestore profile is filed under otherwise.
+            contentId: eachWorker!.apiId.isNotEmpty ? eachWorker!.apiId : eachWorker!.phone,
             contentSummary: eachWorker!.aboutMe,
             iconColor: Colors.black87,
             // The profile being blocked is the one on screen, so staying here

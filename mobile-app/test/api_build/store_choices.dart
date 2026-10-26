@@ -47,6 +47,7 @@ import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/push_tokens_api.dart';
 import 'package:real_state/data/api/quotes_api.dart';
+import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_writes.dart';
@@ -83,6 +84,7 @@ import 'package:real_state/ui/pages/customer_login_page.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
 import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:real_state/ui/widgets/auth/auth_widgets.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
@@ -136,6 +138,8 @@ const Map<String, int> _asks = <String, int>{
   // The block list's server and its preferences key (BLOCKED), both halves; and the API build's
   // drop of an id the API cannot name, at load (BLOCKED, AT LOAD), both halves.
   'lib/logic/moderation/blocked_users.dart': 3,
+  // Where a report is filed (REPORTS), both halves.
+  'lib/ui/widgets/moderation/report_sheet.dart': 1,
 };
 
 void main() {
@@ -265,6 +269,10 @@ void main() {
     expect(BlockedUsers.instance.all, <String>[apiId], reason: 'a phone names nothing the API serves');
     expect((await SharedPreferences.getInstance()).getStringList('blockedPhones.api'), <String>[apiId],
         reason: 'the drop was not written back, so it repeats on every launch');
+  });
+
+  test('REPORTS: a report is filed through O1, against the account — not into Firestore, which no session of this build can write', () {
+    expect(reportFilerForBuild(), isA<ReportsApi>());
   });
 
   test('PUSH: the device token is filed through V1/V2, under the bearer', () {

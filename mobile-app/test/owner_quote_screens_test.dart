@@ -18,22 +18,27 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/project_reviews.dart';
+import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
@@ -172,6 +177,26 @@ ServiceApplication _apiQuote(String id, {String status = 'pending', int hoursAgo
       'message': 'عرض $id', 'price': 40000, 'date': _hoursAgo(hoursAgo),
     });
 
+/// Where the report sheet files: what it was given.
+class _Filer implements ReportFiler {
+  final List<String> filed = <String>[];
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async =>
+      filed.add('${report.kind.name}|$reportedId|${report.contentId}');
+}
+
+/// A block list the server holds: the API build's, for the section's gate.
+class _HoldsTheList implements BlockedRemote {
+  @override
+  bool get holdsTheList => true;
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {}
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
+}
+
 /// As Firestore holds it: addressed by the contractor's phone.
 ServiceApplication _phoneQuote(String phone, {String status = 'pending', int hoursAgo = 1}) => ServiceApplication.fromJson(<String, dynamic>{
       'contractorPhone': phone, 'contractorName': 'مقاول $phone', 'status': status, 'message': 'عرض', 'price': 40000,
@@ -243,6 +268,37 @@ void main() {
     expect(find.byType(SiteVisitCard), findsNothing, reason: 'a visit proposal would be written to Firestore');
     expect(find.byType(NegotiationThread), findsNothing);
     expect(find.text('قدّم سعراً مقابلاً'), findsNothing, reason: 'a counter would be written to Firestore');
+  });
+
+  testWidgets('ON THE API BUILD a quote whose contractor the API names by account carries the report menu, which files and blocks by that account; a contractor named otherwise, none', (WidgetTester tester) async {
+    BlockedUsers.instance.remoteForTesting = _HoldsTheList();
+    addTearDown(() => BlockedUsers.instance.remoteForTesting = null);
+    final ServiceApplication named = ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'b', 'contractorId': '01a0c1d2-0000-7000-8000-00000000c0b1', 'contractorName': 'مقاول b', 'contractorPhone': '',
+      'status': 'pending', 'message': 'عرض b', 'price': 40000, 'date': _hoursAgo(1),
+    });
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[named, _apiQuote('a', hoursAgo: 2)]);
+    // Signed in as an account (B1's): on an API build a block is offered to an account only.
+    final _Owner owner = _Owner(quotes)
+      ..currentUserModel = UserModel.fromJson(
+          <String, dynamic>{'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'location': 'الرياض', 'wasCustomer': true});
+    await _pump(tester, _ownApiRow(), owner);
+    expect(find.byType(ModerationMenu), findsOneWidget,
+        reason: 'the section\'s own gate: drawn for the account O1 and M2 take, not for "c-a"');
+    expect(_menuButton(), findsOneWidget);
+    // Its report names that account, with the quote itself as the content.
+    final _Filer filer = _Filer();
+    debugReportFiler = filer;
+    addTearDown(() => debugReportFiler = null);
+    await tester.tap(_menuButton());
+    await _settle(tester);
+    await tester.tap(find.textContaining('الإبلاغ عن'));
+    await _settle(tester);
+    await tester.tap(find.text('إرسال البلاغ'));
+    await _settle(tester);
+    expect(filer.filed, <String>['offer|01a0c1d2-0000-7000-8000-00000000c0b1|b']);
+    await tester.tap(find.text('إلغاء'));
+    await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('THE CONTROL — quotes with phones on a store that negotiates: the instrument sees the report menu, «مراسلة», the site visit, the thread and the counter', (WidgetTester tester) async {

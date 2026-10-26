@@ -11,6 +11,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -19,7 +20,9 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_api.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
@@ -328,19 +331,24 @@ void main() {
       userPhone = null;
     });
 
-    testWidgets('where the server holds the list, a phone (the chat, still read from Firestore) is offered a report and no block; an account both', (WidgetTester tester) async {
+    testWidgets('where the server holds the list, a phone alone (the chat, still read from Firestore) shows no menu, nor an account the API does not name; an account of the API\'s is offered both', (WidgetTester tester) async {
       BlockedUsers.instance.remoteForTesting = _Server();
       userPhone = _me;
-      await _openMenu(tester, _other);
+      await _openMenu(tester, authorPhone: _other);
+      expect(find.byIcon(Icons.more_vert), findsNothing,
+          reason: 'O1 cannot file against a phone, and the list cannot keep one: a block refused and announced «تم حظر»');
+      await _openMenu(tester, authorPhone: _other, authorId: 'contractor-slug');
+      expect(find.byIcon(Icons.more_vert), findsNothing, reason: 'an id of another shape names nobody M2 or O1 takes');
+      await _openMenu(tester, authorPhone: _other, authorId: _a);
       expect(find.textContaining('الإبلاغ عن'), findsOneWidget);
-      expect(find.text('حظر هذا الحساب'), findsNothing, reason: 'a block M2 refuses and the next read drops');
-      await _openMenu(tester, _a);
       expect(find.text('حظر هذا الحساب'), findsOneWidget, reason: 'the control: an account of the API\'s');
     });
 
-    testWidgets('on a Firebase build a phone is offered both, as it always was', (WidgetTester tester) async {
+    testWidgets('on a Firebase build a phone is offered both, as it always was, and an account alone names nobody', (WidgetTester tester) async {
       userPhone = _me;
-      await _openMenu(tester, _other);
+      await _openMenu(tester, authorId: _a);
+      expect(find.byIcon(Icons.more_vert), findsNothing, reason: 'a Firebase build files and blocks by phone');
+      await _openMenu(tester, authorPhone: _other);
       expect(find.textContaining('الإبلاغ عن'), findsOneWidget);
       expect(find.text('حظر هذا الحساب'), findsOneWidget);
     });
@@ -396,20 +404,28 @@ void main() {
   });
 }
 
-/// What the menu offers, opened.
-Future<void> _openMenu(WidgetTester tester, String authorPhone) async {
+/// The menu on a screen that holds [authorPhone] and [authorId]; opened when it shows.
+/// Opened by a signed-in account (B1 named it): on an API build a block is offered to an account only.
+Future<void> _openMenu(WidgetTester tester, {String authorPhone = '', String authorId = ''}) async {
+  final UsersCubit users = UsersCubit()
+    ..currentUserModel = UserModel.fromJson(<String, dynamic>{'apiId': _c, 'name': 'عميل', 'phone': _me, 'wasCustomer': true});
+  addTearDown(users.close);
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
     // A new app for each opening: the last one's menu would still be open over it.
     builder: (BuildContext context, Widget? _) => MaterialApp(
-      key: ValueKey<String>(authorPhone),
-      home: Scaffold(
-        appBar: AppBar(actions: <Widget>[
-          ModerationMenu(authorPhone: authorPhone, authorName: 'مقاول', kind: ReportedContentKind.profile),
-        ]),
+      key: ValueKey<String>('$authorPhone|$authorId'),
+      home: BlocProvider<UsersCubit>.value(
+        value: users,
+        child: Scaffold(
+          appBar: AppBar(actions: <Widget>[
+            ModerationMenu(authorPhone: authorPhone, authorId: authorId, authorName: 'مقاول', kind: ReportedContentKind.profile),
+          ]),
+        ),
       ),
     ),
   ));
+  if (find.byIcon(Icons.more_vert).evaluate().isEmpty) return;
   await tester.tap(find.byIcon(Icons.more_vert));
   await tester.pumpAndSettle();
 }
