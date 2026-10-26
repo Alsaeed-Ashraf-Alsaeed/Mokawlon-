@@ -42,8 +42,8 @@
  * ## What only a Postgres page carries
  *
  *  - `saveKey`: the contractor's account id, what the save toggle saves while visitors sign in
- *    on the new backend (W-2u: L2 and L3 by the API's own id), and who the review form reviews
- *    there (W-6a: B7 and F1). The directory's API answers it
+ *    on the new backend (W-2u: L2 and L3 by the API's own id), who the review form reviews
+ *    there (W-6a: B7 and F1), and whose reply widget it is (W-6b: B1 and F3). The directory's API answers it
  *    to anybody, and the page's own address falls back to it when there is no slug. `null` on
  *    Firestore.
  */
@@ -127,15 +127,15 @@ export interface PageActions {
  * The page decides its widgets here, where a test reaches the decision. All six write
  * Firestore keyed by the contractor's phone, so all six stand or fall with the write key.
  * The call and WhatsApp LINKS are not widgets: they are the number itself, and stay. In a
- * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so is
- * the review form (W-6a, B7 and F1), each by the contractor's id, so they stand with
+ * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so are
+ * the review form (W-6a, B7 and F1) and the reply (W-6b, F3), each by the contractor's id, so they stand with
  * `saveKey`: a Firestore page there has no id to address, and a Postgres page in a Firebase
  * build no document.
  */
 export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
-    review: signIn === "api" ? v.saveKey !== null : writable, reply: writable, leadCounter: writable,
+    review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable, leadCounter: writable,
     chat: writable, save: signIn === "api" ? v.saveKey !== null : writable, report: writable,
   };
 }

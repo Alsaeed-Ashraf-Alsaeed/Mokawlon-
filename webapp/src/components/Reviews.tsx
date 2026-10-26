@@ -7,6 +7,7 @@ import { agoLabel } from "@/lib/models/time";
 import type { ReviewView } from "@/lib/models/contractorDetail";
 import { safeImageUrl } from "@/lib/safe";
 import { ReviewReply } from "@/components/ReviewReply";
+import type { ReplySubject } from "@/components/reviewReply/replyEngine";
 
 /**
  * The written reviews on a profile, matching the app's `_reviewsSection`.
@@ -19,19 +20,22 @@ import { ReviewReply } from "@/components/ReviewReply";
  * right of reply, not a thread — the rules cap it at one — so the layout does
  * not pretend otherwise.
  *
- * It takes `ReviewView`s (8c), which both databases map into. The reply widget writes
- * Firestore keyed by the contractor's phone and the reviewer's, so it renders only when the
- * page hands it `replyAs` (a Firestore page) and the review carries its reviewer's key. A
- * Postgres page hands it nothing, and no phone reaches the client component.
+ * It takes `ReviewView`s (8c), which both databases map into. The reply widget is the
+ * build's (W-6b): on Firebase it writes Firestore keyed by the contractor's phone and tells
+ * the reviewer by theirs, so it renders only when the page hands it `replyAs` by phone (a
+ * Firestore page) and the review carries its reviewer's key; on the new backend it answers
+ * through F3 by the review's id, so a Postgres page hands it the contractor's account and no
+ * phone reaches the client component.
  */
 export function Reviews({
   reviews,
   replyAs,
 }: {
   reviews: ReviewView[];
-  /** Firestore pages only: the reviewed contractor, whom the reply widget is keyed by. The
-   *  name is carried down so a reply can say who it is from without a second read. */
-  replyAs: { subjectPhone: string; subjectName: string } | null;
+  /** The reviewed contractor, as the build's reply widget addresses them: by phone, with the
+   *  name a notice carries, on a Firestore page; by account on a Postgres page in a build for
+   *  the new backend. None where the page has no such key. */
+  replyAs: ReplySubject | null;
 }) {
   if (reviews.length === 0) {
     return (
@@ -79,15 +83,10 @@ export function Reviews({
                   {r.reply}
                 </p>
               </div>
-            ) : replyAs && r.raterKey !== null ? (
+            ) : replyAs && (replyAs.from === "api" || r.raterKey !== null) ? (
               // The right of reply, offered only to the reviewed party — and
-              // only while it is unused, because the rules allow exactly one.
-              <ReviewReply
-                subjectPhone={replyAs.subjectPhone}
-                subjectName={replyAs.subjectName}
-                reviewId={r.id}
-                raterPhone={r.raterKey}
-              />
+              // only while it is unused, because both stores allow exactly one.
+              <ReviewReply subject={replyAs} review={{ id: r.id, raterKey: r.raterKey }} />
             ) : null}
           </li>
         );

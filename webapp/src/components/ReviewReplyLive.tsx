@@ -6,76 +6,71 @@
 /**
  * The reviewed contractor's one public answer.
  *
- * A right of reply, not a comment section — `firestore.rules` allows exactly one
- * update, touching only `reply` and `replyDate`, and refuses it once `reply` is
- * already on the document. So this is not editable into a thread, and the layout
- * does not pretend otherwise.
- *
- * It writes into the contractor's OWN subtree (`users/{me}/reviews/{id}`), which
- * is why replying survives an owner-only ruleset while filing a review does not.
+ * A right of reply, not a comment section: one answer, never edited into a
+ * thread, and the layout does not pretend otherwise. Whether the visitor is the
+ * reviewed contractor, and the answer itself, are the build's engine's
+ * (`./reviewReply`, W-6b; import() alone): Firebase's checks the session against
+ * the contractor's phone, writes into their own subtree and tells the reviewer;
+ * the new backend's checks the signed-in account (B1) against the page's and
+ * sends F3, which tells the reviewer itself.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { doc, updateDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
-import { useSession } from "@/lib/auth/useSession";
-import { reviewReplied } from "@/lib/notifications/events";
-import { notify } from "@/lib/notifications/send";
+import { loadReplyEngine } from "./reviewReply/replyChoice";
+import { MAX_REPLY, type ReplySubject, type ReplyTarget } from "./reviewReply/replyEngine";
 
-/** `firestore.rules`: `reply.size() > 0 && reply.size() <= 300`. */
-const MAX_REPLY = 300;
+/** The app's sentence for a reply that did not land: here, an engine that did not load. */
+const NOT_SENT = "تعذر نشر الرد، حاول مرة أخرى";
 
 export function ReviewReplyLive({
-  subjectPhone,
-  subjectName,
-  reviewId,
-  raterPhone,
+  subject,
+  review,
 }: {
-  subjectPhone: string;
-  /** The replying contractor's own name, for the notification body. */
-  subjectName: string;
-  reviewId: string;
-  /** Who wrote the review — the one person waiting on this answer. */
-  raterPhone: string;
+  subject: ReplySubject;
+  review: ReplyTarget;
 }) {
   const router = useRouter();
-  const { phone, loading } = useSession();
+  const [allowed, setAllowed] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Only the reviewed party, and only their own subtree.
-  if (loading || !phone || phone !== subjectPhone) return null;
+  // Only the reviewed party: nothing is drawn until the engine says the visitor is them.
+  const key = subject.from === "api" ? subject.account : subject.phone;
+  useEffect(() => {
+    let live = true;
+    loadReplyEngine()
+      .then((engine) => engine.mayReply(subject))
+      .catch(() => false)
+      .then((may) => {
+        if (live) setAllowed(may);
+      });
+    return () => {
+      live = false;
+    };
+    // The subject is a fresh object each render; what it names is the key.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subject.from, key]);
+
+  if (!allowed) return null;
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    const reply = text.trim();
-    if (!reply || busy) return;
+    if (!text.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
-      await updateDoc(doc(db, "users", subjectPhone, "reviews", reviewId), {
-        reply: reply.slice(0, MAX_REPLY),
-        replyDate: new Date().toISOString().replace("T", " ").replace("Z", ""),
-      });
-
-      // The reviewer is the one person waiting on this. Without it a customer
-      // who writes a review and gets answered a week later has no way to find
-      // out short of reopening the profile — the gap `reviewReplied` was added
-      // to the catalogue to close.
-      void notify(
-        raterPhone,
-        reviewReplied({
-          contractorName: subjectName,
-          contractorPhone: subjectPhone,
-          reply,
-        }),
-      );
-
+      const engine = await loadReplyEngine();
+      const sent = await engine.reply(subject, review, text);
+      if (!sent.ok) {
+        setError(sent.message);
+        setBusy(false);
+        return;
+      }
       router.refresh();
     } catch {
-      setError("تعذر نشر الرد. الرد مسموح مرة واحدة فقط.");
+      setError(NOT_SENT);
       setBusy(false);
     }
   }
@@ -94,11 +89,11 @@ export function ReviewReplyLive({
 
   return (
     <form onSubmit={send} className="mt-3">
-      <label className="sr-only" htmlFor={`reply-${reviewId}`}>
+      <label className="sr-only" htmlFor={`reply-${review.id}`}>
         ردك
       </label>
       <textarea
-        id={`reply-${reviewId}`}
+        id={`reply-${review.id}`}
         rows={3}
         autoFocus
         maxLength={MAX_REPLY}

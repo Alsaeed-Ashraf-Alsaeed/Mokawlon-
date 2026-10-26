@@ -12,6 +12,7 @@ import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
 import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
+import type { ReplySubject } from "@/components/reviewReply/replyEngine";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
@@ -119,6 +120,10 @@ export default async function ContractorPage({ params }: Params) {
   const reviewSubject: ReviewSubject | null = signIn === "api"
     ? (worker.saveKey ? { from: "api", account: worker.saveKey } : null)
     : (worker.writeKey ? { from: "firestore", phone: worker.writeKey.phone } : null);
+  // Whom the reply under each review answers for (W-6b): the same id on the new backend, the phone and name on Firebase.
+  const replySubject: ReplySubject | null = signIn === "api"
+    ? (worker.saveKey ? { from: "api", account: worker.saveKey } : null)
+    : (worker.writeKey ? { from: "firestore", phone: worker.writeKey.phone, name: worker.name } : null);
 
   const rating = worker.rating;
   const response = worker.response;
@@ -363,9 +368,7 @@ export default async function ContractorPage({ params }: Params) {
             )}
             <Reviews
               reviews={reviews}
-              replyAs={actions.reply && worker.writeKey
-                ? { subjectPhone: worker.writeKey.phone, subjectName: worker.name }
-                : null}
+              replyAs={actions.reply ? replySubject : null}
             />
           </Section>
         </div>
