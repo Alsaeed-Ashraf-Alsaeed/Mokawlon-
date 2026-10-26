@@ -955,8 +955,11 @@ const kMaxIdeaReferenceImages = 6;  // matches kMaxRequestImages
 const IDEABOOK_DEFAULT_TITLE = 'أفكاري';
 ```
 
-`IdeaPhoto` is a **projection, never a stored document** — it is built from a
-contractor's `projects` array. `fromContractor(user)`: returns `[]` for a customer;
+`IdeaPhoto` is a **projection, never a stored document** — on the Firebase build it
+is built from a contractor's `projects` array; on the build for the new backend from
+C7's items (`ideaPhotoFromApi`, `ideas_api.dart`, P-16), where it also carries the
+maker's slug (`contractorSlug`) and its own id (`portfolioId`), each written to its
+JSON only when non-empty, so a book saved from it carries them. `fromContractor(user)`: returns `[]` for a customer;
 `trades` = the user's `services`, stringified, trimmed, non-empty; skips project
 entries that are not Maps or have a blank `imageUrl`; **deduplicates by
 `IdeaPhoto.idFor(imageUrl)`**; sorts `b.date.compareTo(a.date)`.

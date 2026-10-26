@@ -14,6 +14,12 @@ images. There is no `ideas` collection and no `photos` collection anywhere in
 the database. `IdeaPhoto` is a **projection**, never a stored document
 (`idea_model.dart:48-53`).
 
+That is the Firebase build. The app's build for the new backend (P-16) reads the
+gallery from C7, `GET /ideas`: a page of `IdeasApi.pageSize = 24` (C7's own
+default), the server's `nextCursor` carried opaquely per filter shape, each item
+mapped by `ideaPhotoFromApi` (`ideas_api.dart`). There the photo carries the
+maker's slug (`contractorSlug`) and its own id (`portfolioId`), and no phone.
+
 Files this area is made of:
 
 | File | Role |
@@ -149,7 +155,7 @@ themselves in an explicit `Directionality(rtl)`, the gallery page does not.
 2. If a phone is stored, `unawaited(Ideabooks.instance.syncFromServer(userPhone!))`
    (`main.dart:101`) — never awaited, so a slow network cannot delay frame 0.
 3. `HomePage.initState` fires `usersCubit.paginateIdeas(minPhotos: UsersCubit.homeIdeasMinPhotos)`
-   — `minPhotos: 3` (`home_page.dart:76`, constant at `user_cubit.dart:448`).
+   — `minPhotos: 3` (`HomePage.initState` in `home_page.dart`; the constant `homeIdeasMinPhotos` in `user_cubit.dart`).
 4. `IdeasCarousel` rebuilds on `IdeasStates` only (`buildWhen: current is IdeasStates`).
    * before any `IdeasStates` → `SkeletonCarousel(height: 170.w, itemWidth: 140.w)`;
    * `ideas.isEmpty && state.error != null` → `SectionPlaceholder('تعذر تحميل المعرض — اسحب لأسفل لإعادة المحاولة', icon: wifi_off_outlined)`;
@@ -473,12 +479,16 @@ truncated to `kMaxRequestImages = 6` **in the constructor**
 
 ### 2.19 Opening the contractor from the viewer
 
-`_openProfile` (`idea_photo_page.dart:74-104`):
+`_openProfile` (`idea_photo_page.dart`, by name), on both builds:
 1. return if `_openingProfile`;
-2. `isGuestUser` → `showAlertToast('الرجاء تسجيل الدخول لعرض ملف المقاول')`;
-3. `_openingProfile = true`, then one document read via
-   `_cubit.getEachWorkerDataFromCubit(photo.contractorPhone)`;
-4. `worker.phone.trim().isEmpty` → `showAlertToast('لم يعد هذا الحساب متاحا')`;
+2. open to guests: no sign-in is asked for (the handler's comment: the tap the
+   gallery exists to invite);
+3. `_openingProfile = true`, then one read via
+   `_cubit.loadProfile(_photo.contractorAddress)` — the address the build's store
+   answers to: the slug the API served the photo with, else the phone
+   (`IdeaPhoto.contractorAddress`);
+4. `worker == null`, or both `worker.phone` and `worker.apiId` blank →
+   `showAlertToast('لم يعد هذا الحساب متاحا')`;
 5. otherwise push `EachWorkerPage(worker: worker)`;
 6. any throw → `showAlertToast('تعذر فتح ملف المقاول')`;
 7. `finally`: clear the flag if mounted.
@@ -700,9 +710,10 @@ carousel shows `SkeletonCarousel`), and the page-local `_loadingMore` boolean.
 | `Map<String, bool> _completedByKey` | exhaustion per cache key | `:95` |
 | `Map<String, Completer<void>> _inFlight` | mutual exclusion per list **family** | `:119` |
 
-Constants: `cacheTtl = 5 minutes` (`:92`), `_ideasKey = 'ideas'` (`:419`),
-`_ideasMaxRoundsPerCall = 5` (`:430`), `homeIdeasMinPhotos = 3` (`:448`),
-`UsersFirestore.pageSize = 15` (`users_firestore.dart:84`).
+Constants, by name in `user_cubit.dart`: `cacheTtl = 5 minutes`, `_ideasKey = 'ideas'`,
+`_ideasMaxRoundsPerCall = 5`, `homeIdeasMinPhotos = 3`; and the page,
+`UsersFirestore.pageSize = 15` (`users_firestore.dart`) on the Firebase build,
+`IdeasApi.pageSize = 24` on the build for the new backend (C7's default, `ideas_api.dart`).
 
 Cache key: `'ideas|{trade ?? "all"}|{city ?? "all"}'` (`:451-452`, `:479`).
 The in-flight guard is keyed on the **family** `'ideas'`, not the cache key,
@@ -1371,11 +1382,14 @@ anyone may read one.
     signed-in *customer* who reaches an entirely empty gallery is told
     `'أضف صور أعمالك السابقة من حسابي لتظهر هنا لكل العملاء.'`, which is advice
     they cannot act on (`idea_gallery_page.dart:565-571`).
-15. **A missing contractor document throws.** `getEachWorkerData` raises
-    `StateError` when the doc is absent (`users_firestore.dart:420-422`), so the
-    viewer's `catch` shows `'تعذر فتح ملف المقاول'`; the
-    `worker.phone.trim().isEmpty` branch (`'لم يعد هذا الحساب متاحا'`) fires
-    only for a document that exists but carries no `phone` field.
+15. **A missing contractor is "no longer available", on both builds.** The
+    viewer asks `loadProfile`, whose store answers a missing contractor with
+    null: Firebase's `fetchProfile` catches the `StateError` `getEachWorkerData`
+    raises for an absent document, and the API's answers C2's 404 with null
+    (`users_firestore.dart`, `contractors_api.dart`, each `fetchProfile`). So
+    the viewer shows `'لم يعد هذا الحساب متاحا'`, and `'تعذر فتح ملف المقاول'`
+    only for any other failure. Until P-16 the viewer read `getEachWorkerData`
+    directly, so an absent document threw and drew the second sentence.
 16. **`deleteAccount` does not clear the device.** It purges
     `users/{phone}/ideabooks` server-side but nothing clears
     `SharedPreferences['ideabooks']` or `IdeabooksStore._books`, and the
