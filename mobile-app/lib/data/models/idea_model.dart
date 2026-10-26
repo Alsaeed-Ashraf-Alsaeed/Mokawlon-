@@ -361,6 +361,16 @@ class Ideabook {
 
   bool get isFull => items.length >= kMaxIdeabookItems;
 
+  /// A book's time as a time. A copy a phone wrote carries
+  /// `DateTime.toString()` — local, no zone, a space before the hour — and a
+  /// copy the API serves carries ISO 8601 in UTC, a `T` there. Compared as
+  /// strings the `T` sorts after every space, so a server copy read as newer
+  /// than any edit made on the phone that day, whatever the hours said. One
+  /// that does not parse is the oldest there is.
+  static DateTime timeOf(String at) => DateTime.tryParse(at.trim()) ?? _never;
+
+  static final DateTime _never = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
   /// The most recently saved photo, drawn as the book's cover.
   String get coverUrl => items.isEmpty ? '' : items.first.photo.imageUrl;
 

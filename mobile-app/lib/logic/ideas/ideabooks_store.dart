@@ -145,7 +145,7 @@ class IdeabooksStore extends ChangeNotifier {
           changed = true;
           continue;
         }
-        if (theirs.updatedAt.compareTo(_books[index].updatedAt) > 0) {
+        if (Ideabook.timeOf(theirs.updatedAt).isAfter(Ideabook.timeOf(_books[index].updatedAt))) {
           _books[index] = theirs;
           changed = true;
         }
@@ -310,8 +310,9 @@ class IdeabooksStore extends ChangeNotifier {
   /// Most recently touched first — a book you just saved into should be the one
   /// at the top of the save sheet next time.
   void _sort() {
-    _books.sort((Ideabook a, Ideabook b) => b.updatedAt.compareTo(a.updatedAt));
+    _books.sort((Ideabook a, Ideabook b) => Ideabook.timeOf(b.updatedAt).compareTo(Ideabook.timeOf(a.updatedAt)));
   }
+
 
   void _reindex() {
     _savedIds

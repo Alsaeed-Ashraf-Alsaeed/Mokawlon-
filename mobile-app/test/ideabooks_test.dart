@@ -459,6 +459,31 @@ void main() {
       expect(book.items.single.note.length, kMaxIdeaNoteLength);
     });
 
+    test("a book's time is read as a time, whichever way it was written", () async {
+      // This device writes `DateTime.toString()` (a space, no zone); the API
+      // writes ISO 8601 in UTC (a `T`, a `Z`). The API's copy here is the
+      // OLDER one in every zone the app runs in, and the newer as a string.
+      const String apis = '2026-10-25T01:00:00.000Z';
+      const String mine = '2026-10-25 23:00:00.000';
+      expect(apis.compareTo(mine) > 0, isTrue, reason: 'the control: as strings the API copy sorts later');
+      expect(Ideabook.timeOf(apis).isBefore(Ideabook.timeOf(mine)), isTrue);
+      expect(Ideabook.timeOf('').isBefore(Ideabook.timeOf(apis)), isTrue,
+          reason: 'one that does not parse is the oldest');
+
+      // The shelf's order, after a restart, is the times' order.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'ideabooks': <String>[
+          Ideabook(id: 'served', title: 'من الخادم', createdAt: '', updatedAt: apis).encode(),
+          Ideabook(id: 'local', title: 'من هنا', createdAt: '', updatedAt: mine).encode(),
+        ],
+      });
+      Ideabooks.instance.clearInMemory();
+      await Ideabooks.instance.load();
+      await Ideabooks.instance.createBook('جديد', ownerPhone: '');
+      expect(Ideabooks.instance.books.map((Ideabook b) => b.title).toList(),
+          <String>['جديد', 'من هنا', 'من الخادم']);
+    });
+
     test('a saved photo keeps its own copy of the contractor', () async {
       // The whole difference between a shortlist and a mood board: a contractor
       // deleting a project must not silently empty the customer's book.
