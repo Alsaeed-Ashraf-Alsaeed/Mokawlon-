@@ -1,4 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/ideabooks_remote.dart';
+import 'package:real_state/data/api/saved_remote.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
@@ -55,6 +59,64 @@ IdeaPhoto photo(String objectId) => IdeaPhoto(
       contractorLocation: 'الرياض',
       trades: const <String>['نجار'],
     );
+
+/// A mirror the test drives: what a pull answers (or holds), which ids were sent, and which ids
+/// the server says are another account's.
+class _Mirror implements IdeabooksRemote {
+  _Mirror({this.apiIds = true});
+  final bool apiIds;
+  IdeabooksPull next = const IdeabooksPull();
+  Completer<IdeabooksPull>? held;
+  final List<Completer<String?>> saves = <Completer<String?>>[];
+  bool holdSaves = false;
+  bool offline = false;
+  String? stamp;
+  final Set<String> taken = <String>{};
+  final List<String> sent = <String>[];
+  final List<Map<String, String>> asked = <Map<String, String>>[];
+
+  @override
+  bool get keysAreApiIds => apiIds;
+
+  @override
+  Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine) {
+    asked.add(Map<String, String>.of(mine));
+    return held?.future ?? Future<IdeabooksPull>.value(next);
+  }
+
+  @override
+  Future<String?> save({required String ownerPhone, required Ideabook book}) async {
+    if (taken.contains(book.id)) {
+      sent.add('taken ${book.id}');
+      throw IdeabookIdTaken(book.id);
+    }
+    if (offline) throw Exception('offline');
+    sent.add(book.id);
+    if (!holdSaves) return stamp;
+    final Completer<String?> c = Completer<String?>();
+    saves.add(c);
+    return c.future;
+  }
+
+  @override
+  Future<void> delete({required String ownerPhone, required String bookId}) async {}
+}
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _owner = '+966552160052';
+const String _b1 = '01a0c1d2-0000-7000-8000-0000000000b1';
+
+Ideabook _book(String id, String updatedAt, {String title = 'كتاب', String createdAt = '', List<IdeaItem>? items}) =>
+    Ideabook(id: id, title: title, createdAt: createdAt, updatedAt: updatedAt, items: items);
+
+Future<IdeabooksStore> _shelf(_Mirror mirror, List<Ideabook> books) async {
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    'ideabooks|$_owner': books.map((Ideabook b) => b.encode()).toList(),
+  });
+  final IdeabooksStore store = IdeabooksStore(remote: mirror);
+  await store.load(owner: _owner);
+  return store;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -492,6 +554,268 @@ void main() {
       await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
       expect(book.items.single.photo.contractorName, 'مقاول');
       expect(book.items.single.photo.imageUrl, storageUrl('t2_a.webp'));
+    });
+  });
+
+  group('IdeabooksStore against its mirror', () {
+    test('THE NEWER COPY WINS by its time, not its spelling, and keeps the creation time only this device knows', () async {
+      final _Mirror mirror = _Mirror(apiIds: false);
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[
+        _book('b', '2026-10-25 23:00:00.000', title: 'من هنا', createdAt: '2026-10-01 09:00:00.000'),
+      ]);
+      mirror.next = IdeabooksPull(books: <Ideabook>[_book('b', '2026-10-25T01:00:00.000Z', title: 'من الخادم')]);
+      await store.syncFromServer(_owner, force: true);
+      expect(store.bookById('b')!.title, 'من هنا', reason: "the server's copy is the older, though it sorts later as a string");
+      mirror.next = IdeabooksPull(books: <Ideabook>[_book('b', '2026-10-27T12:00:00.000Z', title: 'من الخادم')]);
+      await store.syncFromServer(_owner, force: true);
+      expect(store.bookById('b')!.title, 'من الخادم');
+      expect(store.bookById('b')!.createdAt, '2026-10-01 09:00:00.000');
+    });
+
+    test('A MIGRATED BOOK takes its server id, once, and the shelf never holds it twice', () async {
+      final _Mirror mirror = _Mirror();
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[
+        _book('lx3k9a1', '2026-10-20 09:00:00.000', title: 'مطبخي', items: <IdeaItem>[IdeaItem(photo: photo('a'))]),
+      ]);
+      mirror.next = IdeabooksPull(migrated: <String, String>{'lx3k9a1': _b1}, mayMint: true,
+          books: <Ideabook>[_book(_b1, '2026-10-25T08:00:00.000Z', title: 'مطبخي الجديد', items: <IdeaItem>[IdeaItem(photo: photo('a'))])]);
+      await store.syncFromServer(_owner, force: true);
+      expect(mirror.asked.single.keys, <String>['lx3k9a1']);
+      expect(store.books.map((Ideabook b) => b.id), <String>[_b1]);
+      expect(store.bookById(_b1)!.title, 'مطبخي الجديد');
+      expect(store.isSaved(photo('a').id), isTrue);
+
+      // The same answer again (a second sync, a race): still one book.
+      await store.syncFromServer(_owner, force: true);
+      expect(store.bookCount, 1);
+      // And on disk.
+      final IdeabooksStore reloaded = IdeabooksStore(remote: mirror);
+      await reloaded.load(owner: _owner);
+      expect(reloaded.books.map((Ideabook b) => b.id), <String>[_b1]);
+    });
+
+    test('ITS COPY ALREADY HERE: the old-id book and the copy are one book, the newer of the two', () async {
+      final _Mirror mirror = _Mirror();
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[
+        _book('lx3k9a1', '2026-10-25 23:00:00.000', title: 'عدّلته هنا'),
+        _book(_b1, '2026-10-25T01:00:00.000Z', title: 'نسخة الخادم'),
+      ]);
+      mirror.next = const IdeabooksPull(migrated: <String, String>{'lx3k9a1': _b1});
+      await store.syncFromServer(_owner, force: true);
+      expect(store.books.map((Ideabook b) => '${b.id} ${b.title}'), <String>['$_b1 عدّلته هنا']);
+    });
+
+    test('A BOOK THE SERVER NEVER HAD is minted an id only once the server has said, and keeps it from then on', () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book('lx3k9a1', '2026-10-20 09:00:00.000')]);
+      mirror.next = const IdeabooksPull(mayMint: false);
+      await store.syncFromServer(_owner, force: true);
+      expect(store.books.single.id, 'lx3k9a1', reason: 'a server that does not say might hold its migrated copy');
+
+      mirror.next = const IdeabooksPull(mayMint: true);
+      await store.syncFromServer(_owner, force: true);
+      final String minted = store.books.single.id;
+      expect(isApiId(minted), isTrue);
+
+      // Kept on disk before anything is sent, and the same id for every send after.
+      final IdeabooksStore reloaded = IdeabooksStore(remote: mirror);
+      await reloaded.load(owner: _owner);
+      expect(reloaded.books.single.id, minted);
+      expect(mirror.sent, <String>[minted], reason: 'the server never had it: the sync that minted its id sends it');
+      await reloaded.renameBook(minted, 'أول', ownerPhone: _owner);
+      await reloaded.renameBook(minted, 'ثان', ownerPhone: _owner);
+      await reloaded.syncFromServer(_owner, force: true);
+      expect(mirror.sent, <String>[minted, minted, minted], reason: 'nothing pending is sent again');
+      expect(reloaded.books.single.id, minted);
+    });
+
+    test('A SYNC THAT ANSWERS AFTER THE SHELF CHANGED HANDS is dropped — even when the same phone signed back in', () async {
+      final _Mirror mirror = _Mirror(apiIds: false);
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[]);
+      // Signed out, and the answer lands before anyone signs in: the shelf in memory is nobody's.
+      mirror.held = Completer<IdeabooksPull>();
+      final Future<void> afterSignOut = store.syncFromServer(_owner, force: true);
+      store.clearInMemory();
+      mirror.held!.complete(IdeabooksPull(books: <Ideabook>[_book('x', '2026-10-25T08:00:00.000Z')]));
+      await afterSignOut;
+      expect(store.isEmpty, isTrue, reason: "the last account's books drawn for whoever holds the phone next");
+
+      await store.load(owner: _owner);
+      mirror.held = Completer<IdeabooksPull>();
+      final Future<void> late = store.syncFromServer(_owner, force: true);
+      // Signed out, then the same account back in: the same phone, a shelf loaded since.
+      store.clearInMemory();
+      await store.load(owner: _owner);
+      mirror.held!.complete(IdeabooksPull(books: <Ideabook>[_book('x', '2026-10-25T08:00:00.000Z')]));
+      await late;
+      expect(store.isEmpty, isTrue);
+      // The control: the same answer to a sync begun on this shelf is merged.
+      mirror.held = null;
+      mirror.next = IdeabooksPull(books: <Ideabook>[_book('x', '2026-10-25T08:00:00.000Z')]);
+      await store.syncFromServer(_owner, force: true);
+      expect(store.bookCount, 1);
+    });
+
+    test("A SYNC WHOSE SHELF CHANGED HANDS during its pull sends nothing of the next shelf's", () async {
+      // Declared in backend/etl/fixtures/known-numbers.txt.
+      const String other = '+966552160053';
+      const String theirs = '01a0c1d2-0000-7000-8000-0000000000b2';
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'ideabooks|$_owner': <String>[_book(_b1, '2026-10-20 09:00:00.000').encode()],
+        'ideabooks|$other': <String>[(_book(theirs, '2026-10-21 09:00:00.000')..pending = true).encode()],
+      });
+      final IdeabooksStore store = IdeabooksStore(remote: mirror);
+      await store.load(owner: _owner);
+      mirror.held = Completer<IdeabooksPull>();
+      final Future<void> late = store.syncFromServer(_owner, force: true);
+      // Signed out, and another account in, while the first account's pull is out.
+      store.clearInMemory();
+      await store.load(owner: other);
+      mirror.held!.complete(const IdeabooksPull());
+      await late;
+      expect(mirror.sent, isEmpty, reason: "the next account's edit, sent by the last one's sync");
+      expect(store.books.single.pending, isTrue);
+      // The control: its own sync sends it.
+      mirror.held = null;
+      await store.syncFromServer(other, force: true);
+      expect(mirror.sent, <String>[theirs]);
+    });
+
+    test("ANOTHER ACCOUNT'S ID: this copy is minted one of its own, once, and sent again", () async {
+      final _Mirror mirror = _Mirror();
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+      mirror.taken.add(_b1);
+      await store.renameBook(_b1, 'دفتري', ownerPhone: _owner);
+      final String moved = store.books.single.id;
+      expect(moved, isNot(_b1));
+      expect(isApiId(moved), isTrue);
+      expect(mirror.sent, <String>['taken $_b1', moved]);
+    });
+
+    test("THE SERVER'S STAMP is this copy's after a send — not when the book was edited again meanwhile", () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+      await store.renameBook(_b1, 'أول', ownerPhone: _owner);
+      expect(store.books.single.updatedAt, '2026-10-26T09:00:00.000Z');
+
+      mirror.holdSaves = true;
+      final Future<void> first = store.renameBook(_b1, 'ثان', ownerPhone: _owner);
+      await Future<void>.delayed(Duration.zero);
+      final Future<void> second = store.renameBook(_b1, 'ثالث', ownerPhone: _owner);
+      await Future<void>.delayed(Duration.zero);
+      final String edited = store.books.single.updatedAt;
+      mirror.saves.first.complete('2026-10-26T09:01:00.000Z');
+      await first;
+      expect(store.books.single.updatedAt, edited, reason: "the first send's stamp is older than the edit after it");
+      mirror.saves.last.complete('2026-10-26T09:02:00.000Z');
+      await second;
+      expect(store.books.single.updatedAt, '2026-10-26T09:02:00.000Z');
+    });
+
+    test("AN OFFLINE EDIT after the server's stamp is newer than it, whatever the two clocks say, and the next sync sends it", () async {
+      // rev2's P18-3: the copy took the server's stamp; a phone whose clock is behind then stamped
+      // the next edit EARLIER, and the sync put the server's copy of the edit before it back.
+      for (final Duration skew in <Duration>[const Duration(minutes: 10), const Duration(minutes: -1)]) {
+        final _Mirror mirror = _Mirror()..stamp = DateTime.now().toUtc().add(skew).toIso8601String();
+        final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+        await store.renameBook(_b1, 'الأول', ownerPhone: _owner);
+        final String serverStamp = store.books.single.updatedAt;
+        expect(store.books.single.pending, isFalse, reason: 'skew $skew');
+
+        mirror.offline = true;
+        await store.renameBook(_b1, 'الثاني', ownerPhone: _owner);
+        expect(store.books.single.pending, isTrue, reason: 'skew $skew');
+        expect(Ideabook.timeOf(store.books.single.updatedAt).isAfter(Ideabook.timeOf(serverStamp)), isTrue, reason: 'skew $skew');
+
+        mirror.offline = false;
+        // The server's copy is still the first edit; served because, to a sync, it may be the newer.
+        mirror.next = IdeabooksPull(books: <Ideabook>[_book(_b1, serverStamp, title: 'الأول')], stamps: <String, String>{_b1: serverStamp});
+        await store.syncFromServer(_owner, force: true);
+        expect(store.books.single.title, 'الثاني', reason: 'skew $skew: the last edit made here was undone');
+        expect(mirror.sent.last, _b1, reason: 'skew $skew');
+        expect(store.books.single.pending, isFalse, reason: 'skew $skew');
+      }
+    });
+
+    test('A PENDING EDIT survives a restart and is sent inside the sync window, where nothing is pulled', () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+      await store.syncFromServer(_owner, force: true);
+      mirror.offline = true;
+      await store.renameBook(_b1, 'بلا شبكة', ownerPhone: _owner);
+      mirror.offline = false;
+
+      final IdeabooksStore restarted = IdeabooksStore(remote: mirror);
+      await restarted.load(owner: _owner);
+      expect(restarted.books.single.pending, isTrue, reason: "kept in this device's copy");
+      final int pulls = mirror.asked.length;
+      await restarted.syncFromServer(_owner);
+      expect(mirror.asked.length, pulls, reason: 'inside the window: no pull');
+      expect(mirror.sent.last, _b1);
+      expect(restarted.books.single.pending, isFalse);
+      // Firestore's mirror writes toJson, which never carries the mark.
+      expect((restarted.books.single..pending = true).toJson().containsKey('pending'), isFalse);
+    });
+
+    test('A RE-KEYED BOOK edited here after its migrated copy is sent; one that is not, is not', () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[
+        _book('lx3k9a1', '2026-10-25 23:00:00.000', title: 'عدّلته بعد الترحيل'),
+        _book('lx3k9a2', '2026-10-01 09:00:00.000', title: 'كما رُحّل'),
+      ]);
+      const String b2 = '01a0c1d2-0000-7000-8000-0000000000b2';
+      mirror.next = const IdeabooksPull(
+        migrated: <String, String>{'lx3k9a1': _b1, 'lx3k9a2': b2},
+        stamps: <String, String>{_b1: '2026-10-25T01:00:00.000Z', b2: '2026-10-02T09:00:00.000Z'},
+        mayMint: true,
+      );
+      await store.syncFromServer(_owner, force: true);
+      expect(mirror.sent, <String>[_b1]);
+      expect(store.books.every((Ideabook b) => !b.pending), isTrue);
+    });
+
+    test("ANOTHER ACCOUNT'S ID: the mark stays with the book under its new id until a send is taken", () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+      mirror.taken.add(_b1);
+      await store.renameBook(_b1, 'دفتري', ownerPhone: _owner);
+      final String moved = store.books.single.id;
+      expect(mirror.sent, <String>['taken $_b1', moved]);
+      expect(store.books.single.pending, isFalse, reason: 'the send under the new id was taken');
+
+      // Taken, and the send under the new id fails: the mark stays, under that id, across a restart.
+      final _Mirror both = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore other = await _shelf(both, <Ideabook>[_book(_b1, '2026-10-20 09:00:00.000')]);
+      both
+        ..taken.add(_b1)
+        ..offline = true;
+      await other.renameBook(_b1, 'دفتري', ownerPhone: _owner);
+      final String movedAgain = other.books.single.id;
+      expect(movedAgain, isNot(_b1));
+      expect(both.sent, <String>['taken $_b1']);
+      final IdeabooksStore restarted = IdeabooksStore(remote: both);
+      await restarted.load(owner: _owner);
+      expect(restarted.books.single.id, movedAgain);
+      expect(restarted.books.single.pending, isTrue);
+      both.offline = false;
+      await restarted.syncFromServer(_owner, force: true);
+      expect(both.sent, <String>['taken $_b1', movedAgain]);
+      expect(restarted.books.single.pending, isFalse);
+    });
+
+    test('THE FIREBASE BUILD keeps no mark: Firestore queues its own writes', () async {
+      final _Mirror mirror = _Mirror(apiIds: false)..offline = true;
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book('lx3k9a1', '2026-10-20 09:00:00.000')]);
+      await store.renameBook('lx3k9a1', 'x', ownerPhone: _owner);
+      expect(store.books.single.pending, isFalse);
+    });
+
+    test("A NEW BOOK's id is the API's where the mirror keys by it, and the device's own otherwise", () async {
+      final IdeabooksStore api = await _shelf(_Mirror(), <Ideabook>[]);
+      expect(isApiId((await api.createBook('أ', ownerPhone: ''))!.id), isTrue);
+      final IdeabooksStore firestore = await _shelf(_Mirror(apiIds: false), <Ideabook>[]);
+      expect(isApiId((await firestore.createBook('ب', ownerPhone: ''))!.id), isFalse);
     });
   });
 }

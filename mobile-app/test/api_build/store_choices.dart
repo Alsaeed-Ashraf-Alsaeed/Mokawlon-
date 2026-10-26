@@ -33,6 +33,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
 import 'package:real_state/data/api/contractors_api.dart';
+import 'package:real_state/data/api/ideabooks_api.dart';
 import 'package:real_state/data/api/ideas_api.dart';
 import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
@@ -66,6 +67,7 @@ import 'package:real_state/data/web_services/users_firestore/sponsored_ads_fires
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -127,6 +129,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/logic/session/account_deletion.dart': 1,
   // Which build starts a نفاذ verification (NAFATH START), both halves.
   'lib/data/nafath/nafath_start.dart': 1,
+  // Where the دفاتر أفكار are mirrored (IDEABOOKS), both halves.
+  'lib/logic/ideas/ideabooks_store.dart': 1,
 };
 
 void main() {
@@ -217,6 +221,12 @@ void main() {
       expect(chosen['remote'], isA<SavedApi>().having((SavedApi a) => a.kind, 'kind', kind), reason: key);
       expect(chosen['prefsKey'], '$key.api', reason: 'an API build\'s ids would mix with a Firebase-era list');
     }
+  });
+
+  test('IDEABOOKS: the shelf mirrors to N1–N4, which key a book by an id of the API\'s', () {
+    final Object remote = ideabooksStore.chosenStores['remote']!;
+    expect(remote, isA<IdeabooksApi>());
+    expect((remote as IdeabooksApi).keysAreApiIds, isTrue);
   });
 
   test('SAVED, AT LOAD: an API build keeps only the API\'s ids, and writes the list back without the rest', () async {

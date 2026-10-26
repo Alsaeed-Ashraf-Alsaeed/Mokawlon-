@@ -26,6 +26,7 @@ import 'package:real_state/data/web_services/users_firestore/app_version_gate.da
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/ideabooks_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
@@ -34,6 +35,7 @@ import 'package:real_state/data/web_services/users_firestore/sponsored_ads_fires
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
+import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
@@ -109,6 +111,12 @@ void main() {
     savedContractorsStore.clearInMemory();
     await savedContractorsStore.load();
     expect(savedContractorsStore.all, held, reason: 'a Firebase build dropped ids it wrote itself');
+  });
+
+  test('IDEABOOKS: the shelf mirrors to Firestore, under the ids the device mints as it always has', () {
+    final Object remote = ideabooksStore.chosenStores['remote']!;
+    expect(remote, isA<IdeabooksFirestore>());
+    expect((remote as IdeabooksFirestore).keysAreApiIds, isFalse);
   });
 
   test('PUSH: the device token is filed in Firestore, under the phone', () {

@@ -6,6 +6,10 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/api/api_config.dart';
+import '../../data/api/ideabooks_api.dart';
+import '../../data/api/ideabooks_remote.dart';
+import '../../data/api/saved_remote.dart';
 import '../../data/models/idea_model.dart';
 import '../../data/web_services/users_firestore/ideabooks_firestore.dart';
 
@@ -28,8 +32,7 @@ import '../../data/web_services/users_firestore/ideabooks_firestore.dart';
 /// the photo viewer, the contractor profile and the request sheet all consult
 /// it, and some of them from widgets with no provider in scope.
 class IdeabooksStore extends ChangeNotifier {
-  IdeabooksStore({IdeabooksFirestore? remote})
-      : _remote = remote ?? IdeabooksFirestore();
+  IdeabooksStore({IdeabooksRemote? remote}) : _injectedRemote = remote;
 
   static const String _prefsKey = 'ideabooks';
 
@@ -37,7 +40,25 @@ class IdeabooksStore extends ChangeNotifier {
   /// a sync inside the window can still matter — but not every launch.
   static const Duration syncInterval = Duration(hours: 24);
 
-  final IdeabooksFirestore _remote;
+  final IdeabooksRemote? _injectedRemote;
+  IdeabooksRemote? _chosenRemote;
+
+  /// Where the shelf is mirrored, chosen on first use: the API's N1–N4 on an API build,
+  /// Firestore's per-user collection otherwise. Lazily, so building a store needs neither a
+  /// client nor Firebase.
+  IdeabooksRemote get _remote => _chosenRemote ??=
+      _injectedRemote ?? (ApiConfig.enabled ? IdeabooksApi.fromEnvironment() : IdeabooksFirestore());
+
+  /// What this build chose, for the two build tests (`test/api_build/store_choices.dart` and
+  /// `test/firestore_build_choices_test.dart`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'remote': _remote};
+
+  /// Moves on every change of whose shelf is in memory ([load], [clearInMemory]). A sync that
+  /// started on one shelf and answers on another is dropped: the server's books are one
+  /// account's, and the phone alone cannot tell — an account signed out and back in is the same
+  /// phone on a shelf loaded since.
+  int _generation = 0;
 
   /// Whose shelf is in memory: a phone, or `''` for the device's guest shelf.
   /// Keyed per account, as [BlockedUsers] is: a book is a plan for somebody's
@@ -96,6 +117,7 @@ class IdeabooksStore extends ChangeNotifier {
   /// preferences must still launch, and the cost is an empty shelf until next
   /// time.
   Future<void> load({String owner = ''}) async {
+    _generation++;
     try {
       _owner = owner;
       _prefs = await SharedPreferences.getInstance();
@@ -127,17 +149,71 @@ class IdeabooksStore extends ChangeNotifier {
   ///
   /// A book present only locally is kept — it has not been mirrored yet, and
   /// discarding it would lose work.
+  ///
+  /// On an API build a book can still be held here under the id it had on
+  /// Firestore. The ETL migrated each such book under a new id; this is where
+  /// it takes that id (`IdeabooksPull.migrated`), so the shelf does not show the
+  /// same book twice. One the server never had (a guest's) is minted an id of
+  /// the API's, once, and only when the server has said which old id every one
+  /// of its books came from (`IdeabooksPull.mayMint`). Until then nothing about
+  /// such a book is sent (`IdeabooksApi.save`).
+  ///
+  /// Then every book holding an edit the API's mirror has not taken
+  /// ([Ideabook.pending]) is sent — inside the sync window too, where nothing is
+  /// pulled: an edit whose N3 failed would otherwise wait for the book's next
+  /// edit, and a book minted or re-keyed here for one that may never come.
   Future<void> syncFromServer(String ownerPhone, {bool force = false}) async {
     if (ownerPhone.isEmpty) return;
-    if (!force && _syncedRecently) return;
+    final int generation = _generation;
+    if (force || !_syncedRecently) {
+      await _pull(ownerPhone, generation);
+      if (generation != _generation) return;
+    }
+    for (final Ideabook book in List<Ideabook>.of(_books)) {
+      if (!book.pending || !isApiId(book.id) || !_books.contains(book)) continue;
+      await _send(book, ownerPhone);
+      if (generation != _generation) return;
+    }
+  }
+
+  Future<void> _pull(String ownerPhone, int generation) async {
     try {
-      final List<Ideabook> remote = await _remote.fetchAll(ownerPhone);
+      final IdeabooksPull pull = await _remote.pull(
+          ownerPhone, <String, String>{for (final Ideabook b in _books) b.id: b.updatedAt});
+      if (generation != _generation) return;
       await _prefs?.setInt(
           _syncedAtKey, DateTime.now().millisecondsSinceEpoch);
-      if (remote.isEmpty) return;
 
       bool changed = false;
-      for (final Ideabook theirs in remote) {
+      // Looked up again here, not where the pull began: a book may have been
+      // renamed, deleted or re-keyed by an edit or another sync since.
+      pull.migrated.forEach((String old, String id) {
+        final int index = _books.indexWhere((Ideabook b) => b.id == old);
+        if (index < 0) return;
+        final int there = _books.indexWhere((Ideabook b) => b.id == id);
+        final Ideabook mine = _books[index];
+        // Edited here after the copy the server holds: that edit is still to be sent.
+        if (Ideabook.timeOf(mine.updatedAt).isAfter(Ideabook.timeOf(pull.stamps[id] ?? ''))) mine.pending = true;
+        if (there < 0) {
+          _books[index] = mine.copyWith(id: id);
+        } else {
+          // Its migrated copy is already here: one book, the newer of the two.
+          if (Ideabook.timeOf(mine.updatedAt).isAfter(Ideabook.timeOf(_books[there].updatedAt))) {
+            _books[there] = mine.copyWith(id: id);
+          }
+          _books.removeAt(index);
+        }
+        changed = true;
+      });
+      if (_remote.keysAreApiIds && pull.mayMint) {
+        for (int i = 0; i < _books.length; i++) {
+          if (isApiId(_books[i].id)) continue;
+          // The server never had it (or it would have been migrated): it is all still to send.
+          _books[i] = _books[i].copyWith(id: mintApiId())..pending = true;
+          changed = true;
+        }
+      }
+      for (final Ideabook theirs in pull.books) {
         final int index =
             _books.indexWhere((Ideabook mine) => mine.id == theirs.id);
         if (index < 0) {
@@ -146,7 +222,8 @@ class IdeabooksStore extends ChangeNotifier {
           continue;
         }
         if (Ideabook.timeOf(theirs.updatedAt).isAfter(Ideabook.timeOf(_books[index].updatedAt))) {
-          _books[index] = theirs;
+          // The API does not serve when a book was made; this device's copy knows.
+          _books[index] = theirs.createdAt.isEmpty ? theirs.copyWith(createdAt: _books[index].createdAt) : theirs;
           changed = true;
         }
       }
@@ -171,7 +248,7 @@ class IdeabooksStore extends ChangeNotifier {
 
     final String now = DateTime.now().toString();
     final Ideabook book = Ideabook(
-      id: _newId(),
+      id: _remote.keysAreApiIds ? mintApiId() : _newId(),
       title: Ideabook.cleanTitle(title),
       createdAt: now,
       updatedAt: now,
@@ -284,27 +361,77 @@ class IdeabooksStore extends ChangeNotifier {
   /// would mean signing out silently destroys work the server may never have
   /// seen.
   void clearInMemory() {
+    _generation++;
     _books.clear();
     _savedIds.clear();
     notifyListeners();
   }
 
   /// Persists, announces, then mirrors. In that order, always: the bookmark
-  /// fills immediately and the save survives a failed mirror.
+  /// fills immediately and the save survives a failed mirror — on the API
+  /// build marked [Ideabook.pending], and sent again at the next sync.
   Future<void> _commit(Ideabook book, {required String ownerPhone}) async {
-    book.updatedAt = DateTime.now().toString();
+    book.updatedAt = _stampAfter(book.updatedAt);
+    if (_remote.keysAreApiIds) book.pending = true;
     _sort();
     _reindex();
     await _persist();
     notifyListeners();
 
     if (ownerPhone.isEmpty) return;
+    await _send(book, ownerPhone);
+  }
+
+  /// An edit's stamp: now, or a millisecond after the book's last one, whichever is
+  /// later. A book can carry the SERVER's stamp ([_mirror]), and a phone whose clock
+  /// is behind the server's would otherwise stamp the next edit earlier than the one
+  /// before it — and a sync, reading the server's copy of that earlier edit as the
+  /// newer, would put it back over this one.
+  static String _stampAfter(String previous) {
+    final DateTime now = DateTime.now();
+    final DateTime floor = Ideabook.timeOf(previous).add(const Duration(milliseconds: 1));
+    return (now.isAfter(floor) ? now : floor.toLocal()).toString();
+  }
+
+  Future<void> _send(Ideabook book, String ownerPhone) async {
     try {
-      await _remote.save(ownerPhone: ownerPhone, book: book);
+      await _mirror(book, ownerPhone);
+    } on IdeabookIdTaken {
+      // Another account holds this id on the server: a guest shelf two accounts
+      // on this handset each inherited (see [load]). This account's copy takes
+      // an id of its own, once, kept here before it is sent.
+      final int index = _books.indexOf(book);
+      if (index < 0) return;
+      final Ideabook moved = book.copyWith(id: mintApiId());
+      _books[index] = moved;
+      await _persist();
+      notifyListeners();
+      try {
+        await _mirror(moved, ownerPhone);
+      } catch (e, s) {
+        debugPrint('IdeabooksStore mirror failed: $e');
+        debugPrintStack(stackTrace: s);
+      }
     } catch (e, s) {
       debugPrint('IdeabooksStore mirror failed: $e');
       debugPrintStack(stackTrace: s);
     }
+  }
+
+  /// Sends [book]; where the server stamps it, this copy takes that stamp, so the
+  /// next sync does not read the server's copy of this very edit as newer and
+  /// fetch it back. Not when the book was edited again meanwhile: that edit is
+  /// the newer, and its own mirror is on its way.
+  /// Taken means the server answered with its stamp: the edit is no longer
+  /// pending. A null answer took nothing (Firestore's mirror, which keeps no mark,
+  /// or a book the API's would not send), so a pending book stays pending.
+  Future<void> _mirror(Ideabook book, String ownerPhone) async {
+    final String sent = book.updatedAt;
+    final String? stamped = await _remote.save(ownerPhone: ownerPhone, book: book);
+    if (stamped == null || book.updatedAt != sent || !_books.contains(book)) return;
+    book.updatedAt = stamped;
+    book.pending = false;
+    await _persist();
   }
 
   /// Most recently touched first — a book you just saved into should be the one

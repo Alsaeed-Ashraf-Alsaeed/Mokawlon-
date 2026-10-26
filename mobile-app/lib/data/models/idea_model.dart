@@ -353,6 +353,7 @@ class Ideabook {
     required this.createdAt,
     required this.updatedAt,
     List<IdeaItem>? items,
+    this.pending = false,
   }) : items = <IdeaItem>[...?items];
 
   /// Document id under `users/{phone}/ideabooks`. Generated on the device so a
@@ -364,6 +365,12 @@ class Ideabook {
   final String createdAt;
   String updatedAt;
 
+  /// An edit made here that the API's mirror has not taken yet — its N3 failed, or it has
+  /// not been sent: a book minted an id at a sync, or one re-keyed while this copy was the
+  /// newer. Sent at the next sync. Kept with this device's copy ([encode]) and never in
+  /// [toJson], which is also what Firestore's mirror writes.
+  bool pending;
+
   /// Newest save first — the order the book is rendered in, and the order the
   /// cover is taken from.
   final List<IdeaItem> items;
@@ -373,6 +380,17 @@ class Ideabook {
   bool get isEmpty => items.isEmpty;
 
   bool get isFull => items.length >= kMaxIdeabookItems;
+
+  /// This book under another id, or with another creation time — the same
+  /// title, times and photos otherwise.
+  Ideabook copyWith({String? id, String? createdAt}) => Ideabook(
+        id: id ?? this.id,
+        title: title,
+        createdAt: createdAt ?? this.createdAt,
+        updatedAt: updatedAt,
+        items: items,
+        pending: pending,
+      );
 
   /// A book's time as a time. A copy a phone wrote carries
   /// `DateTime.toString()` — local, no zone, a space before the hour — and a
@@ -456,6 +474,7 @@ class Ideabook {
         title: asString(e['title']),
         createdAt: asString(e['createdAt']),
         updatedAt: asString(e['updatedAt']),
+        pending: e['pending'] == true,
         items: asList(e['items'])
             .whereType<Map<dynamic, dynamic>>()
             .map(IdeaItem.fromJson)
@@ -466,7 +485,7 @@ class Ideabook {
             .toList(),
       );
 
-  String encode() => jsonEncode(toJson());
+  String encode() => jsonEncode(<String, dynamic>{...toJson(), if (pending) 'pending': true});
 
   static Ideabook? decode(String raw) {
     try {

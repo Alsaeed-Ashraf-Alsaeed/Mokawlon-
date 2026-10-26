@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:math';
 
 /// Where a saved-items list is mirrored beyond this device. The list itself is `SavedIdStore`'s,
 /// device-local first: a card decides whether to draw a filled heart or bookmark synchronously, and
@@ -24,3 +25,17 @@ bool isApiId(String id) => _apiId.hasMatch(id);
 
 final RegExp _apiId =
     RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);
+
+/// A new id of that shape, minted on the device for a thing the client names before the server
+/// has seen it (a دفتر أفكار: N3 creates the book under the id it is sent). A version-4 uuid from
+/// the platform's secure generator: 122 random bits, so two devices do not collide.
+String mintApiId() {
+  final List<int> b = List<int>.generate(16, (_) => _secure.nextInt(256));
+  b[6] = (b[6] & 0x0f) | 0x40;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  final String hex = b.map((int x) => x.toRadixString(16).padLeft(2, '0')).join();
+  return '${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-'
+      '${hex.substring(16, 20)}-${hex.substring(20)}';
+}
+
+final Random _secure = Random.secure();

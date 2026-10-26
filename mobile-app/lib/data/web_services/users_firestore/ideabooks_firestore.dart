@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/ideabooks_remote.dart';
 import '../../models/idea_model.dart';
 
 /// Mirror of one user's دفاتر أفكار, at `users/{phone}/ideabooks/{bookId}`.
@@ -16,7 +17,9 @@ import '../../models/idea_model.dart';
 /// book would be the textbook shape and would cost a read per photo on every
 /// open; a book is bounded at [kMaxIdeabookItems] precisely so it does not have
 /// to be.
-class IdeabooksFirestore {
+///
+/// The Firebase build's [IdeabooksRemote]; the API build's is `IdeabooksApi`.
+class IdeabooksFirestore implements IdeabooksRemote {
   IdeabooksFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -27,6 +30,16 @@ class IdeabooksFirestore {
 
   CollectionReference<Map<String, dynamic>> _books(String ownerPhone) =>
       dB.collection('users').doc(ownerPhone).collection('ideabooks');
+
+  /// A book's id here is the document's, minted on the device as it always was.
+  @override
+  bool get keysAreApiIds => false;
+
+  /// Every book, as [fetchAll] reads them — one query, the same documents as before; the store
+  /// keeps the newer of each pair. Nothing here was migrated, so no id maps to another.
+  @override
+  Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine) async =>
+      IdeabooksPull(books: await fetchAll(ownerPhone));
 
   /// Every book this user has, newest first.
   ///
@@ -50,14 +63,17 @@ class IdeabooksFirestore {
   /// the UI offers — save, unsave, note, rename — changes the `items` array,
   /// and Firestore has no way to edit one element of an array in place. The
   /// book is small by construction, so this is one small write either way.
-  Future<void> save({
+  @override
+  Future<String?> save({
     required String ownerPhone,
     required Ideabook book,
   }) async {
-    if (ownerPhone.isEmpty || book.id.isEmpty) return;
+    if (ownerPhone.isEmpty || book.id.isEmpty) return null;
     await _books(ownerPhone).doc(book.id).set(book.toJson());
+    return null;
   }
 
+  @override
   Future<void> delete({
     required String ownerPhone,
     required String bookId,
