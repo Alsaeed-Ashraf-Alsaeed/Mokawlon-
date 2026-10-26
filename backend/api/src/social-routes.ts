@@ -126,15 +126,15 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
   } as const;
   const BOOK = { type: 'object', properties: { id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'array', items: PHOTO } }, required: ['id', 'title', 'updatedAt', 'photos'] } as const;
   // `?image=` asks each book whether it holds that picture (`holds`), for a save sheet that marks
-  // the books it is already in; without it the shape is as before.
+  // the books it is already in; without it, no holds.
   app.get('/api/v1/me/ideabooks', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: { image: { type: 'string', pattern: '^https://', minLength: 9, maxLength: 800 } } },
       response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
         id: { type: 'string' }, title: { type: 'string' }, updatedAt: { type: 'string' }, photos: { type: 'integer' }, coverUrl: { type: ['string', 'null'] },
-        holds: { type: 'boolean' } },
-        required: ['id', 'title', 'updatedAt', 'photos', 'coverUrl'] } } }, required: ['items'] }, ...REFUSALS },
+        legacyKey: { type: ['string', 'null'] }, holds: { type: 'boolean' } },
+        required: ['id', 'title', 'updatedAt', 'photos', 'coverUrl', 'legacyKey'] } } }, required: ['items'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;

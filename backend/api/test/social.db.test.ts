@@ -298,7 +298,69 @@ describe('دفاتر الأفكار (N1–N4)', () => {
       { outcome: 'unknown_subject', collision: refused });
   });
 
-  test('the shelf asked with a picture says which books hold it; without one the shape is as before; a bad picture or another key is 400', async (t) => {
+  test('a new photo takes its contractor from its portfolio row: a contractorId sent beside it is not applied, a work the saver cannot see links none even then, and without a portfolioId the sent one stands (W-4d)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+      const img = (n: string) => `https://files.mokawlon.com/public/images/w4d-${n}.webp`;
+      const work = async (n: string, hidden: boolean) => (await owner!.query(
+        `INSERT INTO contractor_portfolio (account_id, ordinal, title, image_url, is_hidden)
+         VALUES ($1, (SELECT coalesce(max(ordinal), 0) + 1 FROM contractor_portfolio WHERE account_id = $1), 'مطبخ', $2, $3) RETURNING id`,
+        [contractor.id, img(n), hidden])).rows[0].id as string;
+      const shown = await work('shown', false), hidden = await work('hidden', true);
+      try {
+        const id = randomUUID();
+        const saved = await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${id}`, headers: me.headers, payload: { title: 'روابط', items: [
+          { imageUrl: img('shown'), portfolioId: shown, contractorId: other.id },
+          { imageUrl: img('hidden'), portfolioId: hidden, contractorId: other.id },
+          { imageUrl: img('none'), contractorId: other.id },
+          { imageUrl: img('bare') },
+        ] } });
+        assert.equal(saved.statusCode, 200, saved.body);
+        const links = (await owner!.query('SELECT image_url, contractor_id, portfolio_id FROM ideabook_items WHERE book_id = $1 ORDER BY ordinal', [id])).rows
+          .map((r) => [String(r.image_url).split('/').pop(), r.contractor_id, r.portfolio_id]);
+        assert.deepEqual(links, [
+          ['w4d-shown.webp', contractor.id, shown],
+          ['w4d-hidden.webp', null, hidden],
+          ['w4d-none.webp', other.id, null],
+          ['w4d-bare.webp', null, null],
+        ]);
+        // N3's answer says the same.
+        assert.deepEqual(saved.json().photos.map((p: { contractorId: string | null }) => p.contractorId), [contractor.id, null, other.id, null]);
+        // A work that is not there is still nobody's to name: the foreign key refuses it, as before.
+        const gone = await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${randomUUID()}`, headers: me.headers,
+          payload: { title: 'x', items: [{ imageUrl: img('gone'), portfolioId: randomUUID() }] } });
+        assert.deepEqual([gone.statusCode, gone.json().error?.reason], [409, 'unknown_subject']);
+      } finally {
+        await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);
+        await owner!.query('DELETE FROM contractor_portfolio WHERE id = ANY ($1::uuid[])', [[shown, hidden]]);
+      }
+    } finally { await app.close(); }
+  });
+
+  test('N1 gives each book its Firestore-era id: the load\'s legacy_key, null for a book made since; only the caller\'s own books (W-4d)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = ANY ($1::uuid[])', [[me.id, other.id]]);
+      const made = randomUUID(), migrated = randomUUID(), theirs = randomUUID();
+      for (const [who, id] of [[me, made], [me, migrated], [other, theirs]] as const) {
+        assert.equal((await app.inject({ method: 'PUT', url: `/api/v1/me/ideabooks/${id}`, headers: who.headers, payload: { title: 'دفتر', items: [] } })).statusCode, 200);
+      }
+      // As the load sets it: the app role cannot write legacy_key (0150's lock).
+      await owner!.query("UPDATE ideabooks SET legacy_key = 'lx3k9w2a' WHERE id = $1", [migrated]);
+      await owner!.query("UPDATE ideabooks SET legacy_key = 'theirs01' WHERE id = $1", [theirs]);
+      const items = (await app.inject({ method: 'GET', url: '/api/v1/me/ideabooks', headers: me.headers })).json().items as { id: string; legacyKey: unknown }[];
+      assert.deepEqual(Object.fromEntries(items.map((b) => [b.id, b.legacyKey])), { [made]: null, [migrated]: 'lx3k9w2a' });
+      // Asked with a picture, the same field rides along.
+      const asked = (await app.inject({ method: 'GET', url: `/api/v1/me/ideabooks?image=${encodeURIComponent('https://files.mokawlon.com/public/images/x.webp')}`, headers: me.headers })).json().items as { id: string; legacyKey: unknown }[];
+      assert.equal(asked.find((b) => b.id === migrated)?.legacyKey, 'lx3k9w2a');
+    } finally {
+      await owner!.query('DELETE FROM ideabooks WHERE account_id = ANY ($1::uuid[])', [[me.id, other.id]]);
+      await app.close();
+    }
+  });
+
+  test('the shelf asked with a picture says which books hold it; without one, no holds; a bad picture or another key is 400', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       await owner!.query('DELETE FROM ideabooks WHERE account_id = $1', [me.id]);

@@ -13,13 +13,18 @@
 // sends as null) stays as it was, and an empty string clears a text ([] the trades). The lock is
 // on the links alone: the copy under a picture (the contractor's name, mark, picture and place)
 // is the row's own and the saver's to rewrite; and a photo one save takes out and another puts back
-// is a new row, linked as its draft says. Until 0336 every replace deleted the book's rows and inserted
+// is a new row, linked as its draft says — its contractor taken from the work it names, when it names
+// one (N3, below). Until 0336 every replace deleted the book's rows and inserted
 // the drafts, so a rename restamped every photo's saved date, dropped the migrated texts, and
 // blanked the contractor's picture and place, which N2 did not return for a client to send back.
 import type { Queryer } from './properties.ts';
 
 export interface IdeabookSummary {
   id: string; title: string; updatedAt: string; photos: number; coverUrl: string | null;
+  /** The Firestore-era id of a book the load brought over (0150's legacy_key; the app keeps its books locally under
+   *  those ids), null for one made since: what an upgrading phone matches its local books by, so a migrated book is
+   *  adopted rather than shown twice. The caller's own book's, under its row security. */
+  legacyKey: string | null;
   /** Asked with a picture: whether this book holds it. Absent when not asked. */
   holds?: boolean;
 }
@@ -44,7 +49,7 @@ const iso = (v: unknown): string => new Date(v as string).toISOString();
  */
 export async function myIdeabooks(tx: Queryer, image?: string): Promise<IdeabookSummary[]> {
   const { rows } = await tx.query(
-    `SELECT b.id, b.title, b.updated_at, count(i.ordinal)::int AS photos,
+    `SELECT b.id, b.title, b.updated_at, b.legacy_key, count(i.ordinal)::int AS photos,
             (SELECT i2.image_url FROM ideabook_items i2 WHERE i2.book_id = b.id ORDER BY i2.ordinal LIMIT 1) AS cover,
             EXISTS (SELECT 1 FROM ideabook_items h WHERE h.book_id = b.id AND h.image_url = $1::text) AS holds
        FROM ideabooks b LEFT JOIN ideabook_items i ON i.book_id = b.id
@@ -52,6 +57,7 @@ export async function myIdeabooks(tx: Queryer, image?: string): Promise<Ideabook
   return rows.map((r) => ({
     id: String(r.id), title: String(r.title), updatedAt: iso(r.updated_at), photos: Number(r.photos),
     coverUrl: r.cover === null || r.cover === undefined ? null : String(r.cover),
+    legacyKey: r.legacy_key === null || r.legacy_key === undefined ? null : String(r.legacy_key),
     ...(image === undefined ? {} : { holds: r.holds === true }),
   }));
 }
@@ -87,6 +93,12 @@ export type PutOutcome = { outcome: 'saved'; book: Ideabook } | { outcome: 'shel
  * replaced whole in the order sent. A twenty-first book is `shelf_full` (the trigger's word);
  * the same picture twice in one book is `duplicate_photo`. A picture already in the book keeps
  * its row (see the header).
+ *
+ * A new photo that names its portfolio row takes its contractor from that row: neither client
+ * has the maker's id to send (C7 and C8 name the maker by slug and name), and the row is the one
+ * source of who made it. A contractorId sent beside it is not applied, as a kept photo's links
+ * are not; the row is read under the saver's row security, so a work they cannot see links no
+ * contractor. With no portfolioId, a contractorId sent stands, as before.
  */
 export async function putIdeabook(tx: Queryer, id: string, title: string, photos: IdeabookPhotoDraft[]): Promise<PutOutcome> {
   // A kept picture is updated, not inserted, so UNIQUE (book_id, image_url) never sees it twice:
@@ -125,7 +137,9 @@ export async function putIdeabook(tx: Queryer, id: string, title: string, photos
       await tx.query(
         `INSERT INTO ideabook_items (book_id, ordinal, image_url, title, note, photo_note, contractor_id, contractor_name, contractor_image_url,
                                      contractor_location, contractor_verified, trades, portfolio_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::text[], $13)`,
+         VALUES ($1, $2, $3, $4, $5, $6,
+                 CASE WHEN $13::uuid IS NULL THEN $7::uuid ELSE (SELECT w.account_id FROM contractor_portfolio w WHERE w.id = $13::uuid) END,
+                 $8, $9, $10, $11, $12::text[], $13)`,
         [id, i + 1, p.imageUrl, p.title ?? '', p.note ?? '', p.photoNote ?? '', p.contractorId ?? null, p.contractorName ?? '', p.contractorImageUrl ?? '',
          p.contractorLocation ?? '', p.contractorVerified === true, p.trades ?? [], p.portfolioId ?? null]);
     }
