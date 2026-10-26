@@ -114,7 +114,7 @@ describe('G2, the home strip', () => {
     assert.ok(seen[0].sql.includes('LIMIT $1'));
   });
 
-  test('NO FILTER AT ALL — the strip is a sample of the board, not a tab of it', async () => {
+  test('NO FILTER BUT THE CALLER\'S BLOCKS — the strip is a sample of the board, not a tab of it (W-8a)', async () => {
     // The first version of this asserted `!sql.includes('offer_group')` and went
     // red on its own correct code: `offer_group` is a SELECTED column, so the
     // substring is present whether or not anything filters on it. Reading a
@@ -123,7 +123,9 @@ describe('G2, the home strip', () => {
     const { db, seen } = spy();
     await propertyStrip(db);
     const sql = seen[0].sql;
-    assert.ok(!/\bWHERE\b/i.test(sql.slice(sql.indexOf('FROM properties_live'))),
+    // Its one clause is the caller's own blocks, as G1's (W-8a): nothing for a guest, and no offer, city or type.
+    const where = sql.slice(sql.indexOf('FROM properties_live'), sql.lastIndexOf('ORDER BY')).replace(/\s+/g, ' ').trim();
+    assert.equal(where, 'FROM properties_live p WHERE NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.owner_id)',
       `the strip filters, and G1 is where a filter belongs: ${sql}`);
     // The control: the same slice DOES contain the clauses it should, so an
     // absent WHERE is a fact about the query rather than about the slice.

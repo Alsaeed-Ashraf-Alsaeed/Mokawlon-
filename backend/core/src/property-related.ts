@@ -9,9 +9,10 @@
 //
 // ## What each is for
 //
-// G2 is the home strip — the newest live adverts, six of them, no filters. It
-// is the first thing a visitor sees and the reason `properties-are-the-lead-
-// product` puts the board above the contractor directory.
+// G2 is the home strip — the newest live adverts, six of them, with no filter
+// but the caller's own blocks (W-8a). It is the first thing a visitor sees and
+// the reason `properties-are-the-lead-product` puts the board above the
+// contractor directory.
 //
 // G6 is the rail under one advert: other properties of the same type, same
 // offer group, same city. It exists because a buyer who has rejected this villa
@@ -63,6 +64,9 @@ export const SIMILAR_LIMIT = 4;
  * NO OFFER FILTER, DELIBERATELY. The home strip is a sample of the board, not a
  * tab of it — a visitor who has not chosen «للبيع» or «للإيجار» should see
  * whichever adverts are newest. G1 is where the choice is made.
+ *
+ * As the caller, like G1 (W-8a): an advertiser the caller blocked is left out, as the app's strip left them out on
+ * Firebase (PropertiesCubit.visibleStrip), in one direction, and a guest's strip is untouched.
  */
 export async function propertyStrip(
   db: Queryer, limit: number = STRIP_LIMIT,
@@ -71,6 +75,8 @@ export async function propertyStrip(
   const { rows } = await db.query(
     `SELECT ${CARD_COLUMNS}
        FROM properties_live p
+      WHERE NOT EXISTS (SELECT 1 FROM blocks bl
+                       WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.owner_id)
       ORDER BY p.posted_at DESC, p.id DESC
       LIMIT $1`, [n]);
   return rows.map(card);

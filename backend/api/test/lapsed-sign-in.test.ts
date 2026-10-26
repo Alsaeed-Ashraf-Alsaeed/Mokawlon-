@@ -3,7 +3,9 @@
 // `mk_at` lives fifteen minutes and the browser drops it then; `mk_in`, the mark, lives as long as `mk_rt`. Every route
 // that takes guests — G11, H8, I7, D8, O1, D1, D2 — took the mark without its token for a guest, so a signed-in
 // visitor's view counted nobody (the W-2x review's F1). Each now answers it 401 `unauthenticated`, before any query,
-// which is why no database is needed to see it; the website then refreshes once and asks again.
+// which is why no database is needed to see it; the website then refreshes once and asks again. G1 and G2 joined them
+// when they began to leave out the caller's blocked advertisers (W-8a), and the list is held to every route that reads
+// a viewer, below.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -28,7 +30,11 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['O1', 'POST', '/api/v1/reports', { reportedUserId: ID, kind: 'profile', reason: 'spam' }],
   ['D1', 'GET', '/api/v1/requests', undefined],
   ['D2', 'GET', `/api/v1/requests/${ID}`, undefined],
+  ['G1', 'GET', '/api/v1/properties', undefined],
+  ['G2', 'GET', '/api/v1/properties/strip', undefined],
 ];
+// The reads among them: from another site a read answers a guest, where the others refuse.
+const READS = new Set(['D1', 'D2', 'G1', 'G2']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});
@@ -72,10 +78,24 @@ describe('the API\'s mark without its token, on every route that also takes gues
     try {
       for (const [name, method, url, payload] of ROUTES) {
         const res = await app.inject({ method, url, headers: { 'sec-fetch-site': 'cross-site', cookie: 'mk_in=1' }, ...(payload ? { payload } : {}) });
-        if (name === 'D1' || name === 'D2') assert.equal(res.statusCode, 500, `${name}: a cross-site read is a guest's (${res.body})`);
+        if (READS.has(name)) assert.equal(res.statusCode, 500, `${name}: a cross-site read is a guest's (${res.body})`);
         else assert.deepEqual([res.statusCode, res.json()], [403, { error: { code: 'cross_site' } }], name);
       }
     } finally { await app.close(); }
+  });
+});
+
+describe('the list is the set', () => {
+  test('every route of server.ts that reads a viewer is in the list above', () => {
+    const src = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
+    const routes = src.split(/(?=\bapp\.(?:get|post|put|patch|delete)\(')/).filter((r) => /^app\./.test(r));
+    const viewers = routes.filter((r) => /\bviewer\(req\b/.test(r)).map((r) => /^app\.\w+\('([^']+)'/.exec(r)![1]);
+    assert.ok(routes.length > 20 && viewers.includes('/api/v1/requests'), `CONTROL: the walk reads the routes (${routes.length}, ${viewers})`);
+    const missing = viewers.filter((path) => {
+      const shape = new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`);
+      return !ROUTES.some(([, method, url]) => method === 'GET' && shape.test(url));
+    });
+    assert.deepEqual(missing, [], 'a route that reads a viewer takes the mark, and is tested for it here');
   });
 });
 

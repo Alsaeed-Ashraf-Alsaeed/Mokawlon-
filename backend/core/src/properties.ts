@@ -520,6 +520,15 @@ export async function listProperties(
     where.push(`p.bathrooms >= ${n} AND ${publishedCount('bathrooms')} >= ${n}`);
   }
 
+  // THE VIEWER'S OWN BLOCKS (W-8a): an advertiser the caller blocked is off their board, as the app's board left
+  // them out on Firebase (PropertiesCubit.visibleBoard, by the owner's number). The API sends no owner, so the phone
+  // cannot: the filter is here or it is lost. The request board's rule and reasons (requests.ts, H5-0b-1): ONE
+  // DIRECTION, so an advertiser cannot learn they were blocked by comparing their board with a visitor's; NULL for a
+  // guest (`app_account_id()`), so a guest's board, and the website's shared one, is untouched. `owner_id` is read
+  // here and never selected: the card still leaves it out (above).
+  where.push(`NOT EXISTS (SELECT 1 FROM blocks bl
+                           WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.owner_id)`);
+
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
   if (q.cursor !== undefined && cursor === null) {
     // A cursor this route did not mint, or one minted under another ordering.

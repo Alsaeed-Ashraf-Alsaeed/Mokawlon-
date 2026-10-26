@@ -186,10 +186,18 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
    */
   const topLevelWhere = (sql: string) =>
     sql.slice(sql.indexOf('FROM properties_live p'), sql.lastIndexOf('ORDER BY'));
+  /** The one clause every board query carries (W-8a): the caller's own blocks, with no parameter, and nothing for a
+   *  guest. A filter asked for is the clause before it. */
+  const BLOCKS = 'NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.owner_id)';
+  const filterOf = (sql: string): string => {
+    const where = topLevelWhere(sql).replace('FROM properties_live p', '').trim().replace(/\s+/g, ' ');
+    assert.ok(where.endsWith(BLOCKS), `the board lost the caller's blocks: ${where}`);
+    return where.slice(0, -BLOCKS.length).replace(/ AND $/, '').trim();
+  };
 
-  test('an absent filter adds no predicate and no parameter', async () => {
+  test('an absent filter adds no predicate and no parameter: the caller\'s own blocks are the one clause that stands (W-8a)', async () => {
     const { sql, params } = await asked({});
-    assert.ok(!topLevelWhere(sql).includes('WHERE'),
+    assert.equal(filterOf(sql), 'WHERE',
       `an empty query still filtered: ${topLevelWhere(sql)}`);
     // One parameter, the LIMIT. A stray parameter here means a filter defaulted
     // to something rather than being absent.
@@ -255,9 +263,7 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       [{ areaMax: 100 }, 'WHERE nullif(p.area, 0) <= $1'],
     ] as const) {
       const { sql } = await asked(q);
-      const where = topLevelWhere(sql).replace('FROM properties_live p', '')
-        .trim().replace(/\s+/g, ' ');
-      assert.equal(where, clause,
+      assert.equal(filterOf(sql), clause,
         `${Object.keys(q)[0]} does not compare the stated value — and an index `
         + 'covers only the exact expression, so any wrapping is a silent seq scan');
     }
@@ -276,8 +282,7 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
       [{ baths: 2 }, one(`WHERE p.bathrooms >= $1 AND ${publishedCount('bathrooms')} >= $1`)],
     ] as const) {
       const { sql, params } = await asked(q);
-      const where = topLevelWhere(sql).replace('FROM properties_live p', '').trim().replace(/\s+/g, ' ');
-      assert.equal(where, clause);
+      assert.equal(filterOf(sql), clause);
       assert.equal(params[0], Object.values(q)[0]);
     }
   });

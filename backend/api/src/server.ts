@@ -946,11 +946,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           }, required: ['code'] } },
           required: ['error'],
         },
+        // A token that does not verify: the app refreshes and asks again.
+        401: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks (W-8a), as D1 is: the board leaves out the advertisers the caller blocked, so the answer is
+    // the caller's and is kept out of every shared cache.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
       offerGroup?: string; type?: string; types?: string[]; city?: number; region?: number;
       district?: number; priceMin?: number; priceMax?: number; areaMin?: number;
@@ -958,7 +964,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       limit?: number; cursor?: string;
     };
     try {
-      return await listProperties(deps.db, q);
+      return await asCaller(who, deps.db, (db) => listProperties(db, q));
     } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: err.code } });
@@ -1279,13 +1285,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       },
       response: {
         200: PROPERTY_LIST_SCHEMA,
+        401: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks, like G1 (W-8a).
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const { limit } = req.query as { limit?: number };
-    return { items: await propertyStrip(deps.db, limit) };
+    return { items: await asCaller(who, deps.db, (db) => propertyStrip(db, limit)) };
   });
 
   // G6. The subject is resolved the same way G5 resolves it, so a legacy address
