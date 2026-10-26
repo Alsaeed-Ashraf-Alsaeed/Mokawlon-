@@ -32,6 +32,7 @@ import 'package:real_state/data.dart' show jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
+import 'package:real_state/data/api/blocked_api.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/ideabooks_api.dart';
 import 'package:real_state/data/api/ideas_api.dart';
@@ -69,6 +70,7 @@ import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
@@ -131,6 +133,9 @@ const Map<String, int> _asks = <String, int>{
   'lib/data/nafath/nafath_start.dart': 1,
   // Where the دفاتر أفكار are mirrored (IDEABOOKS), both halves.
   'lib/logic/ideas/ideabooks_store.dart': 1,
+  // The block list's server and its preferences key (BLOCKED), both halves; and the API build's
+  // drop of an id the API cannot name, at load (BLOCKED, AT LOAD), both halves.
+  'lib/logic/moderation/blocked_users.dart': 3,
 };
 
 void main() {
@@ -240,6 +245,25 @@ void main() {
     await savedContractorsStore.load();
     expect(savedContractorsStore.all, <String>[apiId], reason: 'an id the API cannot name stayed on an API build');
     expect((await SharedPreferences.getInstance()).getStringList('savedContractors.api'), <String>[apiId],
+        reason: 'the drop was not written back, so it repeats on every launch');
+  });
+
+  test('BLOCKED: the list is the API\'s M1–M3, under the bearer — the whole list, not a mirror — in preferences of its own', () {
+    final Map<String, Object> chosen = BlockedUsers.instance.chosenStores;
+    expect(chosen['remote'], isA<BlockedApi>());
+    expect(BlockedUsers.instance.serverHoldsTheList, isTrue, reason: 'the boards hide a blocked person on the server, by its list');
+    expect(chosen['prefsKey'], 'blockedPhones.api', reason: 'an API build\'s ids would mix with a Firebase-era list of phones');
+  });
+
+  test('BLOCKED, AT LOAD: an API build keeps only the API\'s ids, and writes the list back without the rest', () async {
+    const String apiId = '01a0c1d2-0000-7000-8000-00000000dd02';
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'blockedPhones.api': <String>['+966500000001', apiId],
+    });
+    BlockedUsers.instance.clearInMemory();
+    await BlockedUsers.instance.load();
+    expect(BlockedUsers.instance.all, <String>[apiId], reason: 'a phone names nothing the API serves');
+    expect((await SharedPreferences.getInstance()).getStringList('blockedPhones.api'), <String>[apiId],
         reason: 'the drop was not written back, so it repeats on every launch');
   });
 

@@ -28,6 +28,7 @@ import 'package:real_state/data/web_services/users_firestore/reviews_firestore.d
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/ideabooks_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/moderation_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/push_tokens_firestore.dart';
@@ -37,6 +38,7 @@ import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
@@ -111,6 +113,21 @@ void main() {
     savedContractorsStore.clearInMemory();
     await savedContractorsStore.load();
     expect(savedContractorsStore.all, held, reason: 'a Firebase build dropped ids it wrote itself');
+  });
+
+  test('BLOCKED: the list is mirrored to Firestore under the phone, and filtered here — in the preferences it always used', () {
+    final Map<String, Object> chosen = BlockedUsers.instance.chosenStores;
+    expect(chosen['remote'], isA<ModerationFirestore>());
+    expect(BlockedUsers.instance.serverHoldsTheList, isFalse, reason: 'a Firebase build filters by its own copy');
+    expect(chosen['prefsKey'], 'blockedPhones', reason: 'a Firebase build lost the list it already holds');
+  });
+
+  test('BLOCKED, AT LOAD: a Firebase build keeps every phone it holds', () async {
+    const List<String> held = <String>['+966500000001', '+966500000002'];
+    SharedPreferences.setMockInitialValues(<String, Object>{'blockedPhones': held});
+    BlockedUsers.instance.clearInMemory();
+    await BlockedUsers.instance.load();
+    expect(BlockedUsers.instance.all, held, reason: 'a Firebase build dropped phones it wrote itself');
   });
 
   test('IDEABOOKS: the shelf mirrors to Firestore, under the ids the device mints as it always has', () {

@@ -15,10 +15,13 @@ import 'page.dart';
 ///
 /// WHERE THE TWO IMPLEMENTATIONS DIFFER, ON PURPOSE (the list a fourth joins):
 ///   1. a card from the API carries NO phone (the directory withholds it by
-///      design — bulk harvest) and no `jobsDone` list; the blocked-users skip,
-///      the save button and the report sheet are keyed by phone today and are
-///      inert on API rows until the saved/blocked lists move to the API and
-///      re-key by id (the plan's L/M batch). Stated, not papered.
+///      design — bulk harvest) and no `jobsDone` list. The blocked-users skip
+///      is keyed by phone and stays inert on API rows by design: there the
+///      block list is the server's, by account (P-22a), and the directory
+///      leaves a blocked person out on the server (the site lane's batch, not
+///      yet landed). The save button keys an API row by its account
+///      (`SavedContractors.idOf`); the report sheet is keyed by phone, inert on
+///      API rows until it files through the API. Stated, not papered.
 ///   2. `service` is an Arabic label on both; the API twin turns it into a
 ///      trade id through the catalogue — an unknown label matches NOTHING,
 ///      as an unknown place does, never the whole directory.

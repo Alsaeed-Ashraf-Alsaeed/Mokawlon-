@@ -20,21 +20,49 @@ import '../widgets/home/animations.dart';
 ///
 /// Listens to [BlockedUsers] directly rather than going through a cubit: the
 /// list is a local set, and an unblock has to remove the row immediately.
-class BlockedAccountsPage extends StatelessWidget {
+///
+/// Where the server holds the list (an API build) it is read again each time
+/// the page opens — one M1 — so a block made or lifted on another device or on
+/// the site is here, and each row is the account's name as the API gives it
+/// («حساب» where it gives none), not a number the API never publishes.
+class BlockedAccountsPage extends StatefulWidget {
   const BlockedAccountsPage({super.key});
 
-  /// Unblocks [phone] and offers an undo.
+  @override
+  State<BlockedAccountsPage> createState() => _BlockedAccountsPageState();
+}
+
+class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
+  @override
+  void initState() {
+    super.initState();
+    if (BlockedUsers.instance.serverHoldsTheList) {
+      BlockedUsers.instance.syncFromServer(userPhone ?? '', force: true);
+    }
+  }
+
+  /// What a row says for [id]: the number on a Firebase build, the name on an
+  /// API build.
+  static String _labelOf(String id) {
+    if (!BlockedUsers.instance.serverHoldsTheList) return id;
+    final String name = BlockedUsers.instance.nameOf(id);
+    return name.isEmpty ? 'حساب' : name;
+  }
+
+  /// Unblocks [id] and offers an undo.
   ///
-  /// Unblocking is one tap next to a phone number in a list, with no
+  /// Unblocking is one tap next to a name or a number in a list, with no
   /// confirmation — which is the right call for an action this reversible, but
   /// only if it really is reversible from where the user is standing. The
   /// snackbar is that: the row disappears immediately, and the way back is in
   /// the same place their eye already is.
-  Future<void> _unblock(BuildContext context, String phone) async {
+  Future<void> _unblock(BuildContext context, String id) async {
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
     final String owner = userPhone ?? '';
+    final String label = _labelOf(id);
+    final String name = BlockedUsers.instance.nameOf(id);
 
-    await BlockedUsers.instance.unblock(phone, ownerPhone: owner);
+    await BlockedUsers.instance.unblock(id, ownerPhone: owner);
 
     messenger
       ..hideCurrentSnackBar()
@@ -49,7 +77,7 @@ class BlockedAccountsPage extends StatelessWidget {
           content: Directionality(
             textDirection: TextDirection.rtl,
             child: Text(
-              'تم إلغاء حظر $phone',
+              'تم إلغاء حظر $label',
               style: TextStyle(fontSize: 13.r, color: Colors.white),
             ),
           ),
@@ -57,7 +85,7 @@ class BlockedAccountsPage extends StatelessWidget {
             label: 'تراجع',
             textColor: AppTheme.tint,
             onPressed: () =>
-                BlockedUsers.instance.block(phone, ownerPhone: owner),
+                BlockedUsers.instance.block(id, ownerPhone: owner, name: name),
           ),
         ),
       );
@@ -98,13 +126,14 @@ class BlockedAccountsPage extends StatelessWidget {
                       itemCount: blocked.length,
                       separatorBuilder: (_, __) => SizedBox(height: 10.h),
                       itemBuilder: (BuildContext context, int index) {
-                        final String phone = blocked[index];
+                        final String id = blocked[index];
                         return EntranceAnimation(
                           index: index,
                           horizontal: false,
                           child: _BlockedRow(
-                            phone: phone,
-                            onUnblock: () => _unblock(context, phone),
+                            label: _labelOf(id),
+                            isNumber: !BlockedUsers.instance.serverHoldsTheList,
+                            onUnblock: () => _unblock(context, id),
                           ),
                         );
                       },
@@ -149,11 +178,14 @@ class _CountBar extends StatelessWidget {
   }
 }
 
-/// One blocked number, as a card rather than a bare list row.
+/// One blocked account, as a card rather than a bare list row.
 class _BlockedRow extends StatelessWidget {
-  const _BlockedRow({required this.phone, required this.onUnblock});
+  const _BlockedRow({required this.label, required this.isNumber, required this.onUnblock});
 
-  final String phone;
+  final String label;
+
+  /// A phone number reads left-to-right; a name reads as the page does.
+  final bool isNumber;
   final VoidCallback onUnblock;
 
   @override
@@ -177,10 +209,10 @@ class _BlockedRow extends StatelessWidget {
           SizedBox(width: 12.w),
           Expanded(
             child: Text(
-              phone,
-              // The number itself is Latin digits and reads left-to-right even
-              // inside this RTL page.
-              textDirection: TextDirection.ltr,
+              label,
+              // A number is Latin digits and reads left-to-right even inside
+              // this RTL page.
+              textDirection: isNumber ? TextDirection.ltr : TextDirection.rtl,
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: 15.r,

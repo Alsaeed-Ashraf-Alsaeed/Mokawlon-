@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import '../../api/blocked_remote.dart';
 import '../../models/content_report_model.dart';
 
 /// Data access for the two App Store Guideline 1.2 obligations that need to
@@ -22,7 +23,7 @@ import '../../models/content_report_model.dart';
 /// This app has no Firebase Auth, so `reporterPhone` and the owning phone of a
 /// block list are both self-asserted from SharedPreferences, like every other
 /// write in this codebase. Neither is a security boundary; see `firestore.rules`.
-class ModerationFirestore {
+class ModerationFirestore implements BlockedRemote {
   ModerationFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -53,39 +54,48 @@ class ModerationFirestore {
     await _reports.add(report.toJson());
   }
 
-  /// Records that [ownerPhone] no longer wants to see [blockedPhone].
+  /// A mirror the app unions into, never the whole list: the app filters by
+  /// its own copy ([BlockedRemote.holdsTheList]).
+  @override
+  bool get holdsTheList => false;
+
+  /// Records that [ownerPhone] no longer wants to see [blockedId], a phone.
   ///
   /// Best effort by design: the local list has already been updated by the time
   /// this runs, so a failed write costs the user a block that does not follow
   /// them to their next device, not a block that does not work.
+  @override
   Future<void> block({
     required String ownerPhone,
-    required String blockedPhone,
+    required String blockedId,
   }) async {
-    if (ownerPhone.isEmpty || blockedPhone.isEmpty) return;
-    await _blocked(ownerPhone).doc(blockedPhone).set(<String, dynamic>{
-      'phone': blockedPhone,
+    if (ownerPhone.isEmpty || blockedId.isEmpty) return;
+    await _blocked(ownerPhone).doc(blockedId).set(<String, dynamic>{
+      'phone': blockedId,
       'createdAt': DateTime.now().toIso8601String(),
     });
   }
 
+  @override
   Future<void> unblock({
     required String ownerPhone,
-    required String blockedPhone,
+    required String blockedId,
   }) async {
-    if (ownerPhone.isEmpty || blockedPhone.isEmpty) return;
-    await _blocked(ownerPhone).doc(blockedPhone).delete();
+    if (ownerPhone.isEmpty || blockedId.isEmpty) return;
+    await _blocked(ownerPhone).doc(blockedId).delete();
   }
 
   /// The phones [ownerPhone] has blocked, for seeding the local list at sign-in.
+  /// No names: the list's screen shows the number itself.
   ///
   /// Bounded, like every other sync in the app (`favourites_firestore.dart`
   /// caps at 200, `ideabooks_firestore.dart` at `kMaxIdeabooks`). This was
   /// the one unbounded query in the client, and it ran on every cold start.
-  Future<List<String>> fetchBlocked(String ownerPhone) async {
-    if (ownerPhone.isEmpty) return <String>[];
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async {
+    if (ownerPhone.isEmpty) return <BlockedAccount>[];
     final QuerySnapshot<Map<String, dynamic>> snapshot =
         await _blocked(ownerPhone).limit(200).get();
-    return snapshot.docs.map((doc) => doc.id).toList();
+    return snapshot.docs.map((doc) => BlockedAccount(doc.id)).toList();
   }
 }

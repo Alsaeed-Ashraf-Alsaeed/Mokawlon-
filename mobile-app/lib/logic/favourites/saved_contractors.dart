@@ -89,7 +89,9 @@ class SavedIdStore extends ChangeNotifier {
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'remote': _remote, 'prefsKey': _base};
 
-  /// See [BlockedUsers.syncInterval] — same union, same reason.
+  /// How long a server sync is trusted before it is repeated. The list is a
+  /// union that never removes, so a launch inside the window buys nothing —
+  /// and every launch used to pay the query anyway.
   static const Duration syncInterval = Duration(hours: 24);
 
   final Set<String> _saved = <String>{};

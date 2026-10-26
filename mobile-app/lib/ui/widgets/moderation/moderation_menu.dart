@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/saved_remote.dart' show isApiId;
 import '../../../data/models/content_report_model.dart';
 import '../../../logic/moderation/blocked_users.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
@@ -53,6 +54,14 @@ class ModerationMenu extends StatelessWidget {
 
   bool get _isMine => authorPhone.isNotEmpty && authorPhone == userPhone;
 
+  /// Whether this build's block list can hold the author: any phone on a
+  /// Firebase build; only an account of the API's where the server holds the
+  /// list. A screen still read from Firestore on an API build (the chat) has a
+  /// phone, so it offers a report and no block, rather than a block the list
+  /// cannot keep (`BlockedUsers.block`).
+  bool get _canBlock =>
+      !BlockedUsers.instance.serverHoldsTheList || isApiId(authorPhone);
+
   @override
   Widget build(BuildContext context) {
     if (authorPhone.isEmpty || _isMine) return const SizedBox.shrink();
@@ -61,7 +70,8 @@ class ModerationMenu extends StatelessWidget {
       icon: Icon(Icons.more_vert, color: iconColor ?? Colors.white, size: 22.r),
       tooltip: 'خيارات',
       onSelected: (_ModerationAction action) => _handle(context, action),
-      itemBuilder: (BuildContext context) => <PopupMenuEntry<_ModerationAction>>[
+      itemBuilder: (BuildContext context) =>
+          <PopupMenuEntry<_ModerationAction>>[
         PopupMenuItem<_ModerationAction>(
           value: _ModerationAction.report,
           child: Row(
@@ -76,20 +86,21 @@ class ModerationMenu extends StatelessWidget {
             ],
           ),
         ),
-        PopupMenuItem<_ModerationAction>(
-          value: _ModerationAction.block,
-          child: Row(
-            children: <Widget>[
-              Icon(Icons.block, size: 18.r, color: Colors.red),
-              SizedBox(width: 8.w),
-              Text(
-                'حظر هذا الحساب',
-                style: MyStyles.textsmall
-                    .copyWith(color: Colors.red, fontSize: 14.r),
-              ),
-            ],
+        if (_canBlock)
+          PopupMenuItem<_ModerationAction>(
+            value: _ModerationAction.block,
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.block, size: 18.r, color: Colors.red),
+                SizedBox(width: 8.w),
+                Text(
+                  'حظر هذا الحساب',
+                  style: MyStyles.textsmall
+                      .copyWith(color: Colors.red, fontSize: 14.r),
+                ),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }
@@ -116,6 +127,7 @@ class ModerationMenu extends StatelessWidget {
     if (!sent || !context.mounted) return;
 
     showReportSentToast(context);
+    if (!_canBlock) return;
 
     // Offered, never forced: someone reporting a scam usually also wants the
     // account out of their feed, but Apple requires the two to be independent.
