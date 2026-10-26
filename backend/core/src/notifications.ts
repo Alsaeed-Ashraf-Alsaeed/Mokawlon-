@@ -28,8 +28,11 @@ export interface Notification {
   // for the database's own rules, but no reader of the inbox or the stream is given it: it carried
   // the CUSTOMER's account id to a contractor on every pre-hire notice (a counter, a proposed visit)
   // and, through 0264's announcement, to contractors who had never dealt with that customer —
-  // pairing a customer with a project, which D1 withholds. Nothing read the field (no client did);
-  // a reader that needs an actor names that need, and the disclosure is decided then. It also
+  // pairing a customer with a project, which D1 withholds. No client of the API read the field; the
+  // store it replaces had one that did — the app's inbox hides every row whose actor the reader has
+  // blocked (NotificationsCubit._visible) and counts its badge after that — so that use, which is no
+  // display, is the server's now: K1, K2 and K3 leave those rows out (0337), and the field is still not
+  // published. A reader that needs an actor names that need, and the disclosure is decided then. It also
   // closes one of the two paths by which a moderator's id reached the party they decided on; the
   // other is `reviewed_by` on the person's own row, by column grant.
 }
@@ -58,6 +61,14 @@ const row = (r: Record<string, unknown>): Notification => {
  * is the last id of the page, served by `notifications_inbox (account_id, id DESC)` under
  * the policy's equality on `account_id`.
  *
+ * A row whose actor the caller has blocked is left out, inside the query, so a page of fifty is
+ * still fifty, and kept, so an unblock brings it back — the app's inbox, which hid it on the phone
+ * (NotificationsCubit._visible; webapp/spec/notifications.md, the block table). The question is
+ * about the caller's own block, which is exactly the row `blocks_own` shows the caller, by an index
+ * probe into blocks. A row with no actor (the welcome, a verification, an ad's decision, anything the
+ * system wrote) is never hidden. The badge (K2) and the live inbox (K3, notificationById) leave out the
+ * same rows.
+ *
  * MEASURED (batch 42, `EXPLAIN (ANALYZE, BUFFERS)` as `mokawlon_app` with the actor set):
  * 300 accounts × 300 rows interleaved, the measured account ordinary. Both the first page
  * and a mid-cursor page are `Index Scan using notifications_inbox` with the policy's
@@ -72,14 +83,15 @@ export async function myNotifications(tx: Queryer, opts: { cursor?: string | nul
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   if (opts.cursor && !UUID.test(opts.cursor)) throw new BadCursorError();
   const { rows } = await tx.query(
-    `SELECT id, type, title, body, read, created_at, target_type, target_id
-       FROM notifications
-      WHERE $1::uuid IS NULL OR id < $1::uuid
-      ORDER BY id DESC LIMIT $2`, [opts.cursor ?? null, limit + 1]);
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id
+       FROM notifications n
+      WHERE ($1::uuid IS NULL OR n.id < $1::uuid)
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)
+      ORDER BY n.id DESC LIMIT $2`, [opts.cursor ?? null, limit + 1]);
   return { items: rows.slice(0, limit).map(row), nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null };
 }
 
-/** K2. The badge: counts to twenty-one and says twenty-plus (0160). */
+/** K2. The badge: counts to twenty-one and says twenty-plus (0160), leaving out what K1 leaves out (0337). */
 export async function unreadBadge(tx: Queryer): Promise<{ count: number; capped: boolean }> {
   const { rows: [r] } = await tx.query('SELECT count, capped FROM notifications_unread_count()');
   return { count: Number(r.count), capped: r.capped === true };
@@ -102,9 +114,12 @@ export async function deleteNotification(tx: Queryer, id: string): Promise<void>
 }
 
 
-/** K3. One of the caller's notifications by id (the policy's), or null: what the stream writes. */
+/** K3. One of the caller's notifications by id (the policy's), or null: what the stream writes. Null too for a row
+ * whose actor the caller has blocked, as K1 leaves it out (0337): the stream then writes only the badge. */
 export async function notificationById(tx: Queryer, id: string): Promise<Notification | null> {
   const { rows: [r] } = await tx.query(
-    'SELECT id, type, title, body, read, created_at, target_type, target_id FROM notifications WHERE id = $1', [id]);
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id FROM notifications n
+      WHERE n.id = $1
+        AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)`, [id]);
   return r ? row(r) : null;
 }

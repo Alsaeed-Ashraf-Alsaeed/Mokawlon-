@@ -159,3 +159,38 @@ describe('the badge, the marks and the delete (K2, K4, K5, K6)', () => {
     assert.deepEqual(await withActor(pool!, asB, (tx) => unreadBadge(tx)), { count: 1, capped: false });
   });
 });
+
+describe('a blocked person\'s notifications are left out, and kept (K1, K2; 0337)', () => {
+  test('the reader\'s block hides the actor\'s rows inside the page and off the badge; lifting it brings them back; the one blocked loses nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const blockB = (method: 'PUT' | 'DELETE') => app.inject({ method, url: `/api/v1/me/blocked/${b.id}`, headers: a.headers });
+    try {
+      // Every row a has so far is read (the badge's case above), so the badge counts these four alone.
+      const b1 = await notify(a, { title: 'من بدر ١', actor: b.id });
+      const v1 = await notify(a, { title: 'من النظام ١' });
+      const b2 = await notify(a, { title: 'من بدر ٢', actor: b.id });
+      const v2 = await notify(a, { title: 'من النظام ٢' });
+      const ids = (body: { items: { id: string }[] }) => body.items.map((n) => n.id);
+      assert.deepEqual(ids((await list(app, a, '?limit=4')).json()), [v2, b2, v1, b1], 'CONTROL: before the block, b\'s rows are a\'s');
+      assert.deepEqual((await badge(app, a)).json(), { count: 4, capped: false });
+      assert.equal((await blockB('PUT')).statusCode, 204);
+      // Inside the query: a page of two is two of what is shown, b2 skipped rather than taking a place.
+      const p1 = (await list(app, a, '?limit=2')).json();
+      assert.deepEqual(ids(p1), [v2, v1]);
+      assert.equal(p1.nextCursor, v1, 'the cursor is the last row shown');
+      const whole = (await list(app, a, '?limit=50')).json();
+      const fromB = (await owner!.query('SELECT id FROM notifications WHERE account_id = $1 AND actor_id = $2', [a.id, b.id])).rows.map((r) => r.id as string);
+      assert.ok(fromB.length >= 3, 'CONTROL: a holds rows from b (the resolved one above, b1, b2)');
+      assert.deepEqual(ids(whole).filter((id) => fromB.includes(id)), [], 'a row of the blocked actor is in the inbox');
+      assert.equal(whole.items.length, Number((await owner!.query('SELECT count(*) AS n FROM notifications WHERE account_id = $1', [a.id])).rows[0].n) - fromB.length);
+      assert.deepEqual((await badge(app, a)).json(), { count: 2, capped: false });
+      // The one blocked keeps their own inbox.
+      assert.deepEqual((await list(app, b)).json().items.map((n: { title: string }) => n.title), ['لبدر']);
+      assert.deepEqual((await badge(app, b)).json(), { count: 1, capped: false });
+      // Kept, not deleted: the block lifted, the rows are back where they were.
+      assert.equal((await blockB('DELETE')).statusCode, 204);
+      assert.deepEqual(ids((await list(app, a, '?limit=4')).json()), [v2, b2, v1, b1]);
+      assert.deepEqual((await badge(app, a)).json(), { count: 4, capped: false });
+    } finally { await blockB('DELETE'); await app.close(); }
+  });
+});

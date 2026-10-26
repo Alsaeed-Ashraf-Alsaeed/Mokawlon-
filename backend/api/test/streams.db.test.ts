@@ -235,6 +235,33 @@ describe('K3 — the inbox, live', () => {
       f.cancel();
     } finally { await s.close(); }
   });
+
+  test('a row whose actor the reader has blocked is not written, only the badge; a row with no actor is (0337)', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    const asA = async (sql: string) => {
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [a.id]);
+      await owner!.query(sql, [a.id, b.id]); await owner!.query('COMMIT');
+    };
+    await asA('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING');
+    try {
+      const res = await stream(s.base, a, '/api/v1/notifications/stream'); const f = frames(res);
+      // The case above left a's row from b unread; blocked, the badge does not count it.
+      assert.deepEqual(await f.next(), { event: 'unread', data: { count: 0, capped: false } });
+      await owner!.query("INSERT INTO notifications (account_id, type, title, body, actor_id) VALUES ($1, 'system', 'من محظور', 'نص', $2)", [a.id, b.id]);
+      assert.deepEqual(await f.next(), { event: 'unread', data: { count: 0, capped: false } }, 'the blocked actor\'s row was written to the stream');
+      await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'من النظام', 'نص')", [a.id]);
+      const n = await f.next(); assert.equal(n!.event, 'notification'); assert.equal((n!.data as { title: string }).title, 'من النظام');
+      assert.deepEqual(await f.next(), { event: 'unread', data: { count: 1, capped: false } });
+      f.cancel();
+      // In-process too: the row by its id is none while the block stands.
+      const blocked = (await owner!.query("SELECT id FROM notifications WHERE account_id = $1 AND title = 'من محظور'", [a.id])).rows[0].id as string;
+      const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [a.id])).rows[0].id as string;
+      assert.equal(await withActor(pool!, { role: 'user', accountId: a.id, sessionId: session }, (tx) => notificationById(tx, blocked)), null);
+    } finally {
+      await asA('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2');
+      await s.close();
+    }
+  });
 });
 
 describe('the hub and the clock', () => {
