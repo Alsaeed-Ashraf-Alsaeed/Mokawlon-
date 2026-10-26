@@ -6,8 +6,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { collection, doc, setDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase/client";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateCity } from "@/lib/phone";
@@ -18,12 +16,11 @@ import {
   type AdKind,
   type SponsoredAd,
 } from "@/lib/models/sponsoredAd";
-import { ACCEPTED, uploadPublicImage } from "@/lib/uploadImage";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { MODERATOR_PHONES } from "@/lib/auth/moderators";
-import { sponsoredAdSubmitted } from "@/lib/notifications/events";
-import { notifyMany } from "@/lib/notifications/send";
+import { ACCEPTED } from "@/lib/imageAccept";
+import { UploadRefused } from "@/lib/uploadRefused";
 import { BusyLabel } from "@/components/Busy";
+import { loadAdFormEngine } from "./adFormChoice";
+import { PUBLISH_FAILED, UPLOAD_FAILED, type AdFields, type AdOwner } from "./adFormEngine";
 
 /**
  * Publishing a sponsored announcement.
@@ -33,11 +30,11 @@ import { BusyLabel } from "@/components/Busy";
  * more than the rules allow produces a publish that fails at the very last step
  * with nothing useful to say to the person who just typed it all.
  *
- * The write is deliberately minimal. `status` is pinned to `'pending'` — an ad
- * is born awaiting review, and the rules refuse anything else on create — and
- * `views`, `reviewNote`, `reviewedAt` and `reviewedBy` are **omitted entirely**
- * rather than sent as empty strings, because the rules check for their absence
- * (`!('views' in request.resource.data)`), not for their emptiness.
+ * What a publish writes is the build's engine's (`./adFormChoice`, W-5b):
+ * Firebase's document, born pending with the rules' omissions and rung to the
+ * moderators (`./firebaseAdFormEngine`, where its reasons moved), or the new
+ * backend's I3, drafted as the app's API build drafts it, the moderators told
+ * by the database (`./apiAdFormEngine`).
  *
  * ## Editing
  *
@@ -46,24 +43,36 @@ import { BusyLabel } from "@/components/Busy";
  * so somebody who mistyped a price on the site could see it published and do
  * nothing but delete the ad and start again.
  *
- * An edit returns the ad to `pending`, which is not a choice: the rules only
- * let an author write an ad they own when the result is pending, because the
- * copy a moderator approved is the copy that may run. `publisherPhone` and
- * `date` are pinned by `serverOwnedOnUpdate`, so an edit can neither reassign
- * an ad nor backdate it to jump the queue — which is why they are carried from
- * the loaded copy rather than recomputed.
+ * An edit returns the ad to `pending`, which is not a choice: on Firebase the
+ * rules only let an author write an ad they own when the result is pending, and
+ * the new backend's I4 sends it back to review, because the copy a moderator
+ * approved is the copy that may run. On the new backend each photo is sent back
+ * as the upload behind it (`existingUploads`, by address), or kept by its
+ * address when the migration carried it over with none.
+ *
+ * ## The contact number
+ *
+ * The field starts as the app's does (`_contact` in
+ * `sponsored_ad_form_page.dart`): the ad's own number on an edit, empty
+ * otherwise, never the publisher's login number. On the new backend an advert
+ * with none shows no call button (0100's note, the owner's decision BC), so a
+ * field filled with the login number would publish it by a save that typed
+ * nothing (the W-5b review's F1). On Firebase the app's ad page dials the
+ * publisher for an empty number (callablePhone); the site's own /ads/[id] draws
+ * no call button for it, as it already does for the ads the app posts with the
+ * field empty.
  */
 export function AdForm({
-  phone,
-  publisherName,
-  publisherImageUrl,
+  owner,
   existing,
+  existingUploads,
 }: {
-  phone: string;
-  publisherName: string;
-  publisherImageUrl: string;
+  /** Firebase's snapshot of the publisher, written into the ad; none on the new backend. */
+  owner: AdOwner | null;
   /** The ad being edited, or undefined when publishing a new one. */
   existing?: SponsoredAd;
+  /** On the new backend, the upload behind each of the edited ad's photos, by its address. */
+  existingUploads?: Record<string, string>;
 }) {
   const router = useRouter();
 
@@ -72,11 +81,11 @@ export function AdForm({
   const [details, setDetails] = useState(existing?.details ?? "");
   const [price, setPrice] = useState(existing?.price ?? "");
   const [location, setLocation] = useState(existing?.location ?? "");
-  const [contactPhone, setContactPhone] = useState(
-    existing?.contactPhone || phone,
-  );
+  const [contactPhone, setContactPhone] = useState(existing?.contactPhone ?? "");
   const [services, setServices] = useState<string[]>(existing?.services ?? []);
-  const [images, setImages] = useState<string[]>(existing?.images ?? []);
+  const [photos, setPhotos] = useState<AdFields["photos"]>(
+    (existing?.images ?? []).map((url) => ({ url, uploadId: existingUploads?.[url] ?? null })),
+  );
 
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -84,19 +93,22 @@ export function AdForm({
 
   async function addImages(files: FileList | null) {
     if (!files?.length) return;
-    const room = AD_LIMITS.images - images.length;
+    const room = AD_LIMITS.images - photos.length;
     if (room <= 0) {
       setError(`الحد الأقصى ${AD_LIMITS.images} صور`);
       return;
     }
+    // Copied before anything is awaited: the input is cleared as soon as it hands the files over, and the FileList it
+    // handed is the live one, so read after an await it is empty and nothing is sent.
+    const picked = Array.from(files).slice(0, room);
     setUploading(true);
     setError(null);
     try {
-      const picked = Array.from(files).slice(0, room);
-      const urls = await Promise.all(picked.map((f) => uploadPublicImage(f)));
-      setImages((prev) => [...prev, ...urls.map((u) => u.url)]);
-    } catch {
-      setError("تعذر رفع الصورة، برجاء المحاولة مرة أخرى");
+      const engine = await loadAdFormEngine();
+      const sent = await Promise.all(picked.map((f) => engine.upload(f)));
+      setPhotos((prev) => [...prev, ...sent]);
+    } catch (e) {
+      setError(e instanceof UploadRefused ? e.message : UPLOAD_FAILED);
     } finally {
       setUploading(false);
     }
@@ -124,74 +136,15 @@ export function AdForm({
     setBusy(true);
     setError(null);
     try {
-      // The document id is generated client-side so the write is a `set` on a
-      // known path — an `addDoc` would need the collection to be listable, and
-      // the id is never meaningful here the way a phone or a date is elsewhere.
-      const id = existing?.id ?? doc(collection(db, "sponsoredAds")).id;
-      // Riyadh, like every other date in this database — `isLive` reads
-      // `expiresAt` back through `parseStamp`, which assumes that clock.
-      const now = new Date();
-      const expires = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-
-      await setDoc(
-        doc(db, "sponsoredAds", id),
-        {
-          title: title.trim(),
-          details: details.trim(),
-          kind,
-          publisherPhone: phone,
-          publisherName,
-          publisherImageUrl,
-          contactPhone: contactPhone.trim(),
-          location,
-          services,
-          price: price.trim(),
-          images,
-          // Pinned by `serverOwnedOnUpdate` — an edit may not backdate an ad
-          // to jump the queue, so the original stamp is carried, not remade.
-          date: existing?.date ?? riyadhStamp(now),
-          // The run restarts from the decision, not from the first submission:
-          // an ad that waited in the queue should not be shorter for it.
-          expiresAt: riyadhStamp(expires),
-          isActive: true,
-          // Pinned. The rules refuse any other value on create, and on an
-          // author's update they refuse anything BUT this — the copy a
-          // moderator approved is the copy that may run.
-          status: "pending",
-          // views / reviewNote / reviewedAt / reviewedBy are intentionally not
-          // written on create: the rules require their *absence*, not an empty
-          // value. A merge leaves whatever the stored ad already carries.
-        },
-        // Merged on an edit so the view counter and the previous decision are
-        // not wiped by a form that never loaded them.
-        existing ? { merge: true } : {},
-      );
-
-      // The review queue's doorbell. Without it an admin has to *remember* to
-      // open the panel, and an ad published on a Friday sits unseen until they
-      // do — which, from the author's side, is indistinguishable from a
-      // refusal. An admin publishing their own ad is excluded by `notifyMany`,
-      // which drops the actor.
-      // Rings for a resubmission too, and should: an edited ad is back in the
-      // queue and nobody has been told to look at it.
-      void notifyMany(
-        MODERATOR_PHONES,
-        sponsoredAdSubmitted({
-          adId: id,
-          title: title.trim(),
-          publisherName,
-          publisherPhone: phone,
-        }),
-      );
-
-      router.replace("/me/ads");
-    } catch (e) {
-      const code = (e as { code?: string }).code ?? "";
-      setError(
-        code === "permission-denied"
-          ? "تعذر النشر: تأكد من أنك مسجل الدخول وأن البيانات ضمن الحدود المسموحة"
-          : "تعذر النشر، برجاء المحاولة مرة أخرى",
-      );
+      const fields: AdFields = { kind, title, details, price, location, contactPhone, services, photos };
+      const engine = await loadAdFormEngine();
+      const done = existing
+        ? await engine.resubmit(existing, fields, owner)
+        : await engine.publish(fields, owner);
+      if (done.ok) router.replace("/me/ads");
+      else setError(done.message);
+    } catch {
+      setError(PUBLISH_FAILED);
     } finally {
       setBusy(false);
     }
@@ -330,9 +283,9 @@ export function AdForm({
           </span>
         </h2>
 
-        {images.length > 0 && (
+        {photos.length > 0 && (
           <ul className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {images.map((src, i) => (
+            {photos.map(({ url: src }, i) => (
               <li key={src} className="relative">
                 <Image
                   src={src}
@@ -343,7 +296,7 @@ export function AdForm({
                 />
                 <button
                   type="button"
-                  onClick={() => setImages((p) => p.filter((_, j) => j !== i))}
+                  onClick={() => setPhotos((p) => p.filter((_, j) => j !== i))}
                   aria-label="حذف الصورة"
                   className="absolute end-1 top-1 grid size-6 place-items-center rounded-full bg-black/60 text-xs text-white"
                 >
@@ -354,7 +307,7 @@ export function AdForm({
           </ul>
         )}
 
-        {images.length < AD_LIMITS.images && (
+        {photos.length < AD_LIMITS.images && (
           <label className="btn btn-outline mt-3 cursor-pointer px-4 py-2 text-sm">
             {uploading ? "جاري الرفع..." : "إضافة صورة"}
             <input

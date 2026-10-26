@@ -1,5 +1,5 @@
-// منصة مقاولون — the publisher's writes to their own sponsored ads on the new backend (W-5a), as the app's API build
-// sends them (mobile-app/lib/data/api/sponsored_ads_writes.dart): pausing and resuming an ad, and the withdrawal.
+// منصة مقاولون — the publisher's writes to their own sponsored ads on the new backend (W-5a, W-5b), as the app's API build
+// sends them (mobile-app/lib/data/api/sponsored_ads_writes.dart): publishing, the edit, pausing and resuming, the withdrawal.
 import { apiRequest, type ApiResult } from "./client";
 
 /** PATCH /ads/:id/active (I5): answers the ad's flag. Not an edit: an approved ad keeps its approval. */
@@ -10,4 +10,14 @@ export function patchAdActive(id: string, isActive: boolean, fetcher?: typeof fe
 /** DELETE /ads/:id (I6): the ad withdrawn, off the strip and the publisher's list, its photos let go; 204. */
 export function deleteAd(id: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiRequest("DELETE", `/ads/${encodeURIComponent(id)}`, undefined, fetcher);
+}
+
+/** POST /ads (I3): a new ad, born pending; answers its id, slug and status. */
+export function postAd(body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+  return apiRequest("POST", "/ads", body, fetcher);
+}
+
+/** PUT /ads/:id (I4): the publisher's edit, which sends the ad back to review. */
+export function putAd(id: string, body: Record<string, unknown>, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("PUT", `/ads/${encodeURIComponent(id)}`, body, fetcher);
 }
