@@ -1494,8 +1494,10 @@ have no inputs. The constraints that exist are producer-side, in
 `NotificationEvents`:
 
 * `_name(raw)`: trim; empty → `'أحد المستخدمين'`.
-* `_excerpt(raw, {max = 60})`: trim; `length <= max` → as-is; else
-  `substring(0, max) + '...'`.
+* `_excerpt(raw, {max = 60})`: trim; `length <= max` (UTF-16 units) → as-is;
+  else `cutText(trimmed, max) + '...'` — at most `max` units, cut between
+  characters, never inside one (`data/text_cut.dart`, P-19; until then
+  `substring(0, max)`, which could end the excerpt in half an emoji).
 * `_riyals(amount)`: `amount.round()`, then `abs().toString()` grouped in threes
   with `,`, then `' ريال'`. **A negative amount silently loses its sign.**
 * `test/notification_events_test.dart` asserts, for every catalogue entry:

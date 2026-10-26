@@ -150,7 +150,7 @@ Full inventory of every implicit/explicit animation widget in `lib/`:
 | `AnimatedBuilder` | 17 | 5 are real animations (`motion.dart` ×2, `splash_page.dart`, `home_page.dart`, `animations.dart`); the other 12 are `Listenable` rebuild plumbing over `ChangeNotifier` singletons — see § 9.7 |
 | `AnimatedContainer` | 5 | `otp_page.dart:462`, `auth_widgets.dart:286`, `constructor_login_page.dart:236`, `sponsored_strip.dart:219`, `sponsored_ad_page.dart:703` |
 | `AnimatedSize` | 4 | `auth_widgets.dart:309`, `welcome_screen.dart:152`, `cost_estimator_page.dart:152`, `project_plan_editor_page.dart:196` |
-| `AnimatedSwitcher` | 5 | `cost_estimator_page.dart:156`, `otp_page.dart:516`, `blocked_accounts_page.dart:232`, `idea_tile.dart:186`, `remote_image.dart:241` |
+| `AnimatedSwitcher` | 5 | `cost_estimator_page.dart:156`, `otp_page.dart:516`, `blocked_accounts_page.dart` (`_UnblockButtonState`), `idea_tile.dart:186`, `remote_image.dart:241` |
 | `AnimatedScale` | 2 | `animations.dart:108` (PressableCard), `chat_room_page.dart:458` |
 | `AnimatedOpacity` | 2 | `animations.dart:112` (PressableCard), `chat_room_page.dart:462` |
 | `TweenAnimationBuilder` | 5 | `animations.dart:48` (Entrance), `animations.dart:353` (Count), `animations.dart:388` (FadeSlideIn), `home_page.dart:425` (`_LiftedIcon`), `empty_state.dart:146` (`_Disc`) |
@@ -429,7 +429,7 @@ React these become CSS transitions on the corresponding property.
 | Bookmark | `Ideabooks.instance.isSaved(photoId)` | `idea_tile.dart:165` |
 | Estimator card | `_estimate == null` | `cost_estimator_page.dart:159-161` |
 | Resend row | `busy`, `secondsLeft > 0` | `otp_page.dart:516-546` |
-| Unblock button | `_busy` | `blocked_accounts_page.dart:209-249` |
+| Unblock button | `_busy` | `blocked_accounts_page.dart` (`_UnblockButton`) |
 
 ### 3.2 `TweenAnimationBuilder` — fire-on-build, no controller
 
@@ -471,7 +471,7 @@ everything else uses `SingleTickerProviderStateMixin`.
 | `_autoAdvance` | `Timer?` | `_StripState` | The 6 s rotation timer |
 | `currentIndex` | `int` | `_HomePageState` | Selected tab |
 | `visitedTabs` | `Set<int>` | `_HomePageState` | Tabs are built on first visit and kept alive after |
-| `_busy` | `bool` | `_UnblockButtonState` | Double-tap guard, held for exactly `AppMotion.medium` (260 ms) — `blocked_accounts_page.dart:217` |
+| `_busy` | `bool` | `_UnblockButtonState` | Double-tap guard, held for exactly `AppMotion.medium` (260 ms) — `blocked_accounts_page.dart` (`_UnblockButtonState._run`) |
 
 ### 3.5 Ambient state read by motion
 
@@ -541,11 +541,11 @@ with the exact Arabic:
 | Sponsored strip heading | static | `'إعلانات ممولة'` | `sponsored_strip.dart:245` |
 | Section header "see more" pill (animated by `PressableCard` scale 0.94) | 140 ms `easeOutCubic` | `'الكل'` | `section_header.dart:94-125` |
 | Bookmark semantics label (swapped under the `ScaleTransition`) | 140 ms | `'محفوظ في دفتر أفكار'` / `'حفظ في دفتر أفكار'` | `idea_tile.dart:168` |
-| Blocked-accounts unblock button | `AnimatedSwitcher` 140 ms fade between spinner and label | `'إلغاء الحظر'` | `blocked_accounts_page.dart:232-248` |
+| Blocked-accounts unblock button | `AnimatedSwitcher` 140 ms fade between spinner and label | `'إلغاء الحظر'` | `blocked_accounts_page.dart` (`_UnblockButtonState`, its `AnimatedSwitcher`) |
 | OTP resend row | `AnimatedSwitcher` 260 ms fade between three keyed children | `'لم يصلك الرمز؟'` (static header), `'يمكنك طلب رمز جديد بعد $secondsLeft ثانية'`, `'إعادة إرسال الرمز'` | `otp_page.dart:505-546` |
 | Chat send button | `AnimatedScale` + `AnimatedOpacity`, both 140 ms | placeholder `'اكتب رسالتك'` | `chat_room_page.dart:443-472` |
 | Chat empty state | `AppEmptyState` (disc pop + 3 fade-slides) | `'ابدأ المحادثة برسالة'` / `'اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فوراً.'` | `chat_room_page.dart:271-275` |
-| Blocked-accounts empty state | same | `'لم تحظر أي حساب'` / `'يمكنك حظر أي حساب من زر الخيارات على ملفه الشخصي أو على إعلاناته، وسيختفي كل ما ينشره من أمامك.'` | `blocked_accounts_page.dart:78-84` |
+| Blocked-accounts empty state | same | `'لم تحظر أي حساب'` / `'يمكنك حظر أي حساب من زر الخيارات على ملفه الشخصي أو على إعلاناته، وسيختفي كل ما ينشره من أمامك.'` | `blocked_accounts_page.dart` (its `AppEmptyState`) |
 
 Note the two clamps that exist purely to stop an overshooting curve from
 producing an illegal value:
@@ -805,7 +805,7 @@ Every call site, with axis:
 | `recently_viewed.dart:153` | horizontal `ListView.separated`, avatar width `64.w` | horizontal |
 | `notifications_page.dart:357` | vertical `ListView.builder`, wraps a `Dismissible` | vertical |
 | `project_plan_editor_page.dart:165` | `ListView` children, `key: ValueKey<Object>(_drafts[i])` | vertical |
-| `blocked_accounts_page.dart:99` | `ListView.separated` | vertical |
+| `blocked_accounts_page.dart` (the list, `ListView.separated`) | `ListView.separated` | vertical |
 | `idea_gallery_page.dart:519` | `SliverGrid`, 2 columns, `childAspectRatio: 0.80` | vertical |
 | `chats_page.dart:218` | `ListView` | vertical |
 | `workers_by_ratings_oage.dart:179` | `ListView` | vertical |
@@ -1121,7 +1121,7 @@ centred `Stack` holding the outgoing and incoming children together.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `cost_estimator_page.dart:156-162` | `_estimate == null` flips | `260 ms` | `easeOutCubic` | default `linear` | fade | implicit (different widget types) |
 | 2 | `otp_page.dart:516-546` | `busy` / `secondsLeft > 0` change | `260 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner, `18.r`, `strokeWidth: 2`, `MyStyles.c2`), `'waiting'` (`'يمكنك طلب رمز جديد بعد $secondsLeft ثانية'`), `'resend'` (`TextButton` `'إعادة إرسال الرمز'`) |
-| 3 | `blocked_accounts_page.dart:232-248` | `_busy` flips | `140 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner `15.r`, `strokeWidth: 2`), `'label'` (`'إلغاء الحظر'`) |
+| 3 | `blocked_accounts_page.dart` (`_UnblockButtonState`, its `AnimatedSwitcher`) | `_busy` flips | `140 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner `15.r`, `strokeWidth: 2`), `'label'` (`'إلغاء الحظر'`) |
 | 4 | `idea_tile.dart:186-196` | `Ideabooks.instance.isSaved(photoId)` flips | `140 ms` | default `linear` | default `linear` | **`ScaleTransition(scale: anim)`** — outgoing `1 → 0`, incoming `0 → 1` | `ValueKey<bool>(saved)`; icon `Icons.bookmark` ↔ `Icons.bookmark_border`, `size: dimension × 0.58`, `color: AppTheme.accent` |
 | 5 | `remote_image.dart:241-255` | first decoded image frame | `260 ms` | `easeOutCubic` | default `linear` | fade | `'placeholder'` / `'image'` |
 
@@ -1347,7 +1347,7 @@ singleton as their `animation` and animate **nothing** — they are a compact
 
 | File:line | `animation:` |
 | --- | --- |
-| `blocked_accounts_page.dart:73` | `BlockedUsers.instance` |
+| `blocked_accounts_page.dart` (`AnimatedBuilder` over `BlockedUsers.instance`) | `BlockedUsers.instance` |
 | `notification_settings_page.dart:37` | `NotificationPrefs.instance` |
 | `idea_gallery_page.dart:285` | `Ideabooks.instance` |
 | `ideabook_page.dart:212` | `Ideabooks.instance` |
@@ -1401,7 +1401,7 @@ than the curve:
 
 ### 9.11 `_UnblockButton` double-tap window
 
-`blocked_accounts_page.dart:213-219`: `_busy` is held for exactly
+`blocked_accounts_page.dart` (`_UnblockButtonState._run`): `_busy` is held for exactly
 `AppMotion.medium` (260 ms) via `await Future.delayed(AppMotion.medium)` and
 then cleared if still mounted. This is a *duration token used as a debounce*, not
 an animation — but it is coupled to the motion vocabulary, so changing

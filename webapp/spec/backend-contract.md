@@ -972,7 +972,11 @@ download URL, fall back to `'u' + hashCode.toUnsigned(32).toRadixString(36)`
 
 Fields (all `asString`/`asBool`/`asList` tolerant): `imageUrl`, `title`, `note`,
 `contractorPhone`, `contractorName`, `contractorImageUrl`, `contractorLocation`,
-`contractorVerified` (`asBool`), `trades` (non-blank), `date`.
+`contractorVerified` (`asBool`), `trades` (non-blank), `date`, and on the build for the new
+backend `contractorSlug`, `portfolioId` and `contractorId` (the maker's account, as a book's copy
+carries it from N2; '' on a Firestore projection and for a maker since gone), each written only
+when non-empty. `contractorAddress` is what the maker's profile is opened by: the slug, else the
+account, else the phone (P-18).
 
 `matchesTrade(t)` — `null`/blank matches everything; compares `normalizeArabic(mine.trim())`.
 `matchesCity(c)` — `null`, blank, or `AllCities.cities.first` (`'الكل'`) matches everything.
@@ -981,16 +985,22 @@ Fields (all `asString`/`asBool`/`asList` tolerant): `imageUrl`, `title`, `note`,
 stored **by value**, so a contractor deleting a project does not empty a customer's
 book. `id` = `photo.id`.
 
-`Ideabook` — `users/{phone}/ideabooks/{id}`, id generated on the device so a book
-created offline keeps its identity. `{id, title, createdAt, updatedAt, items[]}`.
+`Ideabook` — `users/{phone}/ideabooks/{id}` on Firebase, N1–N4 on the build for the new
+backend; the id is generated on the device so a book created offline keeps its identity (a v4
+uuid, `mintApiId()`, on the API build; a book held under a Firestore id takes its migrated id from
+N1's `legacyKey` at the next sync, ideas.md §3.6). `{id, title, createdAt, updatedAt, items[]}`,
+and on this device's copy only `pending` (an edit the API's mirror has not taken yet): `encode()`
+adds it, `toJson()` — which Firestore's mirror writes — never does. Stamps are compared parsed
+(`Ideabook.timeOf`): a phone writes `DateTime.toString()`, the API serves ISO 8601.
 `fromJson` **drops any item whose photo has a blank `imageUrl`** — that is how a
 partially written document heals itself on the next save.
 Derived: `count`, `isEmpty`, `isFull` (`>= 60`), `coverUrl` (`items[0].photo.imageUrl`),
 `contains(id)`, `itemFor(id)`, `trades` (every trade in the book, **most common
 first**), `referenceImages` (first 6 non-empty image URLs), `contractorPhones` (in
 save order, no repeats).
-`cleanTitle(raw)` — trim, collapse whitespace, blank → `'أفكاري'`, cut at 60.
-`cleanNote(raw)` — trim, collapse whitespace, cut at 200.
+`cleanTitle(raw)` — trim, collapse whitespace, blank → `'أفكاري'`, cut at 60 by `cutText`.
+`cleanNote(raw)` — trim, collapse whitespace, cut at 200 by `cutText` (at most that many UTF-16
+units, between characters, never inside one; P-19).
 `encode()`/`decode()` — JSON for `shared_preferences`; `decode` returns `null` on a
 throw or an empty id, so one unreadable book does not cost the others.
 

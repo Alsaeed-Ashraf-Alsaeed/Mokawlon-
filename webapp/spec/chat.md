@@ -359,7 +359,7 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * `reportedPhone: otherPhone`
    * `kind: ReportedContentKind.chatMessage`
    * `contentId: chatId`
-   * `contentSummary: 'محادثة بين ${myPhone} و ${otherPhone}'`
+   * `contentSummary: 'محادثة مع ${otherName}'` (P-22b; it named both phones before, the reporter's own included)
      (`chat_room_page.dart:240`)
 3. The sheet (`report_sheet.dart`): drag handle, title `الإبلاغ عن محادثة`
    (`19.r` bold black), the SLA line
@@ -382,7 +382,10 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * Title: `حظر {otherName}` (18.r, black)
    * Body: `لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر في أي وقت من صفحة "الحسابات المحظورة" داخل حسابي.` (14.r, black87)
    * Actions: `إلغاء` (black54) → false, `حظر` (red) → true
-3. `_applyBlock` (`moderation_menu.dart:138-151`):
+3. `_applyBlock` (`moderation_menu.dart`), on the Firebase build. On the API build (P-22a) the
+   menu offers a block only for an author named by an account id (`_canBlock`: `isApiId(authorPhone)`),
+   because that build's list is the server's (M1–M3, by account); the room's other party is still a
+   Firestore phone, so the room offers a report and no block there:
    * `BlockedUsers.instance.block(otherPhone, ownerPhone: userPhone ?? '')`
      — writes the local set first, persists to `SharedPreferences`, calls
      `notifyListeners()`, then best-effort mirrors to
@@ -781,6 +784,10 @@ jump it to the wrong end of the list (`test/chat_test.dart:237-246`).
 | `users/{owner}/blocked/{blockedPhone}` | `set {phone, createdAt: ISO}` | `ModerationFirestore.block` |
 | `users/{owner}/blocked/{blockedPhone}` | `delete` | `ModerationFirestore.unblock` |
 | `users/{owner}/blocked` | `getDocs` (ids only) | `BlockedUsers.syncFromServer` at sign-in |
+
+The three `blocked` rows are the Firebase build's. On the API build (P-22a) the list is the server's: M1
+(`GET /api/v1/me/blocked`) at sign-in and each time «المحظورون» opens, with what is still to send laid over it,
+and M2/M3 (`PUT`/`DELETE /api/v1/me/blocked/:id`) for a block and an unblock, kept until taken.
 | `reports/{auto}` | `add(...)` | report sheet |
 | `users/{phone}/fcmTokens/*` | read (Admin SDK) | `backend/functions/index.js:tokensFor` |
 | `users/{recipient}/blocked/{sender}` | read (Admin SDK) | `backend/functions/index.js:hasBlocked` |
@@ -1012,7 +1019,7 @@ numeral entirely**. A naive `منذ $n دقيقة` is wrong for every value exce
 | `خيارات` | ⋮ tooltip |
 | `الإبلاغ عن محادثة` | ⋮ menu item and report-sheet title |
 | `حظر هذا الحساب` | ⋮ menu item |
-| `محادثة بين {myPhone} و {otherPhone}` | `contentSummary` written into the report |
+| `محادثة مع {otherName}` | `contentSummary` written into the report |
 
 **Entry points (`applications_section.dart`)**
 
@@ -1306,7 +1313,7 @@ Firebase Auth on this path, so `request.auth` is null and no rule can express
 | Guest | **No chats tab at all** (`home_page.dart:186`) | no route in |
 | Signed-in customer | their own threads (`array-contains` their phone) | any thread they can navigate to |
 | Signed-in contractor | same | same |
-| Moderator | no special chat powers; the ⋮ report captures `chatId` + `'محادثة بين A و B'` so a human can look the thread up in the console | — |
+| Moderator | no special chat powers; the ⋮ report captures `chatId` + `'محادثة مع {otherName}'` so a human can look the thread up in the console | — |
 
 ### 8.3 Who can act
 
@@ -1314,7 +1321,9 @@ Firebase Auth on this path, so `request.auth` is null and no rule can express
   both inside `applications_section.dart`, which is rendered under the
   customer's own project.
 * **Either party can send** once the thread exists.
-* **Either party can block**, from the ⋮ in the room. Blocking is
+* **Either party can block**, from the ⋮ in the room, on the Firebase build (on the
+  API build the room offers a report and no block, P-22a: its list is by account, and the
+  room's party is a phone). Blocking is
   device-local-first (`BlockedUsers`), mirrored to
   `users/{owner}/blocked/{blocked}` for signed-in users, and honoured by
   `onChatMessageCreated` for push suppression.
@@ -1528,7 +1537,7 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 | `ui.ImageDescriptor.encoded` (header-only pixel size) | `createImageBitmap(blob)` then read `.width/.height`, or `img.decode()`. There is no header-only read; you will decode. Budget memory accordingly. |
 | `firebase_messaging` + APNs/FCM channels | A service worker (`firebase-messaging-sw.js`) plus a VAPID key, and the deployed origin added to Firebase Auth's authorised domains. Web push has no `channelId`, no `apns` block, and no foreground/background distinction in the same shape — `onMessage` fires only while a tab is focused. |
 | `PushBanner` overlay (Android-only workaround) | On web there is no OS banner while the tab is focused, so the in-app banner becomes the **only** foreground notification on every platform, not just Android. Drop the `Platform.isIOS` branch and always draw it. |
-| `SharedPreferences` for `BlockedUsers` | `localStorage` (key `blockedPhones`, a JSON string array). Keep the "local first, mirror second, union on sync" semantics exactly — a block made offline must survive a later `syncFromServer`. |
+| `SharedPreferences` for `BlockedUsers` | `localStorage` (key `blockedPhones`, a JSON string array). Keep the "local first, mirror second, union on sync" semantics exactly on the Firebase build — a block made offline must survive a later `syncFromServer`. On the new backend the list is the server's (M1–M3), as the site's /me/blocked reads it (W-2e) and the app's API build does (P-22a). |
 | Reversed `ListView` (`reverse: true`) | A flex column with `flex-direction: column-reverse` and `overflow-y: auto`, or a virtualiser configured for reverse. Note that `scrollTop` semantics invert: `_onScroll`'s `pixels >= maxScrollExtent - 200` becomes "within 200px of the top" in a `column-reverse` container. |
 | `RefreshIndicator` (pull to refresh) | No native equivalent. Replace with a visible refresh button in the المحادثات header, or a touch-only pull gesture. Do **not** silently drop the refresh path — it is the only thing that clears a stale unread badge after leaving a room. |
 | `showModalBottomSheet` | A bottom sheet component (Radix Dialog / Vaul). Keep the RTL direction and the `18.r` top radius. |

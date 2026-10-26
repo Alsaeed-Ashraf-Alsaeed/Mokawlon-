@@ -339,11 +339,13 @@ Expanded(_viewer()), _details() ]`.
 3. Header: a 46.r thumbnail of the photo, `'احفظ في دفتر أفكار'` (`AppTheme.title`)
    and `'اجمع الصور التي تعجبك، ثم أرسل الدفتر كله في طلب واحد'` (caption).
 4. The user edits the name (or leaves 'أفكاري') and taps
-   **'أنشئ واحفظ'** → `_createAndSave` (`:91-119`):
+   **'أنشئ واحفظ'** → `_createAndSave`:
    * returns immediately if `_busy`;
    * if `Ideabooks.instance.isFull` → toast `'وصلت إلى الحد الأقصى 20 دفاتر'` and return;
-   * `_busy = true`; `createBook(_title.text, ownerPhone:)`; if non-null,
-     `save(photo, book.id, ownerPhone:)`;
+   * `_busy = true`; `createBook(_title.text, ownerPhone:, photo: widget.photo)`, which makes the
+     book already holding the photo: one write to the mirror, as the site's sheet makes it (P-20;
+     until then the book was made and then saved into — two N3s on the API build, two `set()`s on
+     Firestore — for one tap);
    * `setState`: `_busy = false`, `_creating = false`, `_title.text = 'أفكاري'`;
    * if the book exists: `showDoneToast('حُفظت في «{book.title}»')` then
      `Navigator.maybePop()`.
@@ -815,7 +817,7 @@ Internal state: `List<Ideabook> _books`, `Set<String> _savedIds`,
 | `bookById(id)` | linear scan, `null` when gone |
 | `load()` | reads prefs, decodes, `_reindex()`. Never throws (`:88-91`) |
 | `syncFromServer(ownerPhone)` | see §3.6 |
-| `createBook(title, ownerPhone:)` | `null` if `isFull`; else new id, `cleanTitle`, `createdAt = updatedAt = DateTime.now().toString()`, **inserted at index 0**, `_commit` |
+| `createBook(title, ownerPhone:, photo:)` | `null` if `isFull`; else new id (`mintApiId()` on the API build, `_newId()` on Firebase), `cleanTitle`, `createdAt = updatedAt = DateTime.now().toString()`, holding `photo` as its one item when given (P-20: «أنشئ واحفظ» is one write), **inserted at index 0**, `_commit` |
 | `renameBook(id, title, ownerPhone:)` | no-op if missing or unchanged |
 | `deleteBook(id, ownerPhone:)` | removes locally → `_reindex` → `_persist` → `notifyListeners` → **then** remote delete in a try/catch |
 | `save(photo, bookId, ownerPhone:)` | `false` if book missing; **`true` if already present (idempotent)**; `false` if `book.isFull`; else insert at index 0 with `savedAt = DateTime.now().toString()` and `_commit` |
@@ -824,27 +826,49 @@ Internal state: `List<Ideabook> _books`, `Set<String> _savedIds`,
 | `setNote(photoId, bookId, note, ownerPhone:)` | no-op if missing or unchanged; `cleanNote` first |
 | `clearInMemory()` | clears `_books` and `_savedIds`, notifies, **does not persist** — no production callers |
 
-`_commit(book, ownerPhone:)` (`:266-280`) is the single write path and its
-order is fixed: `book.updatedAt = now` → `_sort()` → `_reindex()` →
-`await _persist()` → `notifyListeners()` → **then**, only if `ownerPhone` is
-non-empty, `await _remote.save(...)` inside a try/catch that swallows. "The
-bookmark fills immediately and the save survives a failed mirror."
+`_commit(book, ownerPhone:)` is the single write path and its order is fixed:
+`book.updatedAt = _stampAfter(...)` (now, or a millisecond after the book's last
+stamp, whichever is later: a book can carry the server's stamp, and a phone whose
+clock is behind would otherwise stamp the next edit before the last one) → on the
+API build `book.pending = true` → `_sort()` → `_reindex()` → `await _persist()` →
+`notifyListeners()` → **then**, only if `ownerPhone` is non-empty, `_send(book)`:
+`_remote.save(...)`, its failure swallowed. "The bookmark fills immediately and the
+save survives a failed mirror" — on the API build the book stays `pending` and is
+sent again at the next sync. Where the server answers with its stamp (N3), the copy
+takes it and is no longer pending, unless it was edited again meanwhile. An id the
+server says another account holds (`IdeabookIdTaken`: a guest shelf two accounts on
+one handset both inherited) is minted afresh once and sent again.
 
-`_sort()` orders by `b.updatedAt.compareTo(a.updatedAt)` — most recently touched
-first. `_reindex()` rebuilds `_savedIds` from every item of every book.
-`_persist()` writes `_books.map(encode)` to the prefs key `'ideabooks'`.
-`_newId()` = `millisecondsSinceEpoch.toRadixString(36) + Random().nextInt(1<<20).toRadixString(36)`
-— generated on the device so a book created offline or by a guest keeps one
-identity for its whole life (`:308-314`).
+`_sort()` orders by `Ideabook.timeOf(updatedAt)`, newest first — the stamp parsed,
+because the API's stamps (ISO-8601) and the phone's (`DateTime.now().toString()`)
+do not order as strings. `_reindex()` rebuilds `_savedIds` from every item of every
+book. `_persist()` writes `_books.map(encode)` (each with its `pending` mark) to the
+prefs key `'ideabooks'`. A new book's id is made on the device, once, for its whole
+life — offline or as a guest too: on the API build `mintApiId()` (a v4 uuid,
+`saved_remote.dart`), the id the server keeps; on Firebase `_newId()` =
+`millisecondsSinceEpoch.toRadixString(36) + Random().nextInt(1<<20).toRadixString(36)`.
 
 ### 3.6 `syncFromServer` — the merge rule
 
-`ideabooks_store.dart:105-135`. Returns immediately if `ownerPhone` is empty.
-Fetches every remote book; **returns immediately if the remote list is empty**.
-Then, per remote book:
+`IdeabooksStore.syncFromServer(ownerPhone, {force})`. Returns immediately if
+`ownerPhone` is empty. Unless `force`, it pulls at most once per sync window; then,
+pulled or not, it sends every book still `pending` under an id of the API's (an
+edit whose N3 failed would otherwise wait for the book's next edit).
 
-* not present locally → append, `changed = true`;
-* present → replace **only if `theirs.updatedAt.compareTo(mine.updatedAt) > 0`**.
+The pull (`_remote.pull`, handed every local book's id and stamp: `IdeabooksApi` on
+the API build — N1 for the shelf, N2 for each book new or newer than this device's
+copy — and `IdeabooksFirestore` on Firebase), then, in order:
+
+* migrated: a book still held under its Firestore id takes the id the ETL gave it
+  (`pull.migrated`, by each book's `legacyKey`); edited here after the server's copy,
+  it is marked pending; when its migrated copy is already here, the two are one
+  book, the newer kept;
+* minted: on the API build, once the server has said which old id every one of its
+  books came from (`pull.mayMint`), a book the server never had (a guest's) takes a
+  fresh `mintApiId()` and is marked pending; until then nothing about it is sent;
+* then per remote book: not present locally → append; present → replaced **only if
+  its `timeOf(updatedAt)` is after the local copy's**, keeping the local
+  `createdAt` where the API serves none.
 
 If nothing changed it returns without persisting or notifying. Otherwise
 `_sort()`, `_reindex()`, `_persist()`, `notifyListeners()`.
@@ -852,10 +876,9 @@ If nothing changed it returns without persisting or notifying. Otherwise
 A book present only locally is always kept — it may not have been mirrored yet.
 Last-edit-wins differs from `SavedIdStore`, which unions sets and can never
 remove anything: a book is *edited*, so "keep whatever is local" would undo a
-rename made on another device on every sync (`:96-104`). The comparison is a
-**string** compare over `DateTime.now().toString()` values
-(`2026-09-02 14:07:12.123456`), which orders correctly only because every
-writer uses that exact format.
+rename made on another device on every sync. The comparison is over the stamps
+parsed (`Ideabook.timeOf`), not as strings: until P-18 it was a string compare over
+`DateTime.now().toString()` values, which the API's ISO-8601 stamps do not share.
 
 ### 3.7 `IdeaPhoto` identity
 
@@ -1069,15 +1092,20 @@ try/catch → `showAlertToast('تعذر حذف الحساب, برجاء المح
 |---|---|---|---|
 | Photos per book | `kMaxIdeabookItems = 60` | `idea_model.dart:19`; `Ideabook.isFull`; `store.save`; `firestore.rules:402` (`isBoundedList('items', 60)`) | `save` returns `false` → sheet toasts |
 | Books per account | `kMaxIdeabooks = 20` | `idea_model.dart:25`; `store.isFull`; `fetchAll(...).limit(20)` | `createBook` returns `null`; callers toast |
-| Book title length | `kMaxIdeabookTitleLength = 60` | `idea_model.dart:28`; `TextField maxLength`; `cleanTitle` substring; `firestore.rules:399` (`isString('title', 60)`) | silently truncated |
-| Note length | `kMaxIdeaNoteLength = 200` | `idea_model.dart:29`; `TextField maxLength`; `cleanNote` substring | silently truncated |
+| Book title length | `kMaxIdeabookTitleLength = 60` | `idea_model.dart`; `TextField maxLength`; `cleanTitle` (`cutText`); `firestore.rules` (`isString('title', 60)`) | silently truncated, between characters |
+| Note length | `kMaxIdeaNoteLength = 200` | `idea_model.dart`; `TextField maxLength`; `cleanNote` (`cutText`) | silently truncated, between characters |
 | References into a request | `kMaxIdeaReferenceImages = 6` | `idea_model.dart:37`; `referenceImages.take(6)`; `AskedService` constructor; rules cap `inspirationImages` at 6 | silently truncated, and the bottom bar says so |
 | `createdAt` / `updatedAt` | ≤ 40 chars | `firestore.rules:400-401` | write refused |
 | Document field count | `< 60` | `firestore.rules:73-75` (`sizeOk`) | write refused |
 
-`cleanTitle(raw)` (`idea_model.dart:439-445`): `trim()`, collapse `\s+` to a
-single space, `''` → `'أفكاري'`, then `substring(0, 60)`.
-`cleanNote(raw)` (`:447-452`): same trim/collapse, then `substring(0, 200)`.
+`Ideabook.cleanTitle(raw)` (`idea_model.dart`): `trim()`, collapse `\s+` to a
+single space, `''` → `'أفكاري'`, then `cutText(…, 60)`.
+`Ideabook.cleanNote(raw)`: same trim/collapse, then `cutText(…, 200)`.
+`cutText` (`data/text_cut.dart`, P-19) keeps at most that many UTF-16 units — what
+`String.length` and the rules' `size()` count — at a boundary between characters
+(grapheme clusters), leaving the character across the cap out whole. Until P-19 it
+was `substring(0, n)`, which could keep half of an emoji (stored as «�») or split a
+flag or a letter from its marks.
 An empty note is legal.
 
 ### 6.2 Every Arabic string this area shows
@@ -1350,10 +1378,13 @@ anyone may read one.
    first and swallows too. The consequence: a delete whose remote leg failed is
    **resurrected by the next `syncFromServer`**, because the merge only ever
    adds remote-only books (`:112-118`).
-7. **`syncFromServer` returns early on an empty remote list** (`:109`). A user
-   who deleted every book on another device keeps them on this one.
-8. **Clock skew decides merges.** `updatedAt` is compared as a string over
-   `DateTime.now().toString()`; a device with a wrong clock wins every merge.
+7. **A book deleted on another device stays on this one.** The merge keeps every
+   book present only locally (it may not have been mirrored yet), so a pull never
+   removes one. (Until P-18 the pull also returned early on an empty remote list.)
+8. **Clock skew still decides merges between devices.** Stamps are compared
+   parsed (`Ideabook.timeOf`), and an edit is stamped no earlier than a millisecond
+   after the book's last stamp (`_stampAfter`), so a phone behind the server cannot
+   undo its own edit; but a device whose clock runs ahead wins every merge.
 9. **`fetchAll` has no `orderBy`.** With more than 20 books server-side, which
    20 you get is `__name__` order — effectively arbitrary. Unreachable through
    the UI because `createBook` caps at 20 locally, but reachable across devices.

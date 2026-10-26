@@ -99,9 +99,11 @@ Layout: `Column[ _filterBar(), Expanded(_body()) ]` inside `SafeArea`.
 
 Entry point: **حسابي → الحساب group → "الحسابات المحظورة"**
 (`lib/ui/pages/profile_page.dart:446-451`), tile value `إدارة من حظرتهم`,
-icon `Icons.block`. **Reachable for guests too** — comment at
+icon `Icons.block`. **Reachable for guests too** on the Firebase build — comment at
 `profile_page.dart:527-528`: "browsing is possible without an account, so the
-block list has to be manageable without one."
+block list has to be manageable without one." On the API build the list is the
+server's, by account (P-22a), and the menu offers a guest the report alone (P-22b):
+a guest's block would be kept by nobody and sent later as whoever signs in next.
 
 ### 1.6 `ModerationMenu` — the ⋮ overflow
 `lib/ui/widgets/moderation/moderation_menu.dart`
@@ -112,22 +114,26 @@ A `PopupMenuButton<_ModerationAction>` with `Icons.more_vert` 22px
 * `الإبلاغ عن {kind.label}` — `Icons.flag_outlined` 18px, `Colors.black87`, 14px text
 * `حظر هذا الحساب` — `Icons.block` 18px, `Colors.red` (`#F44336`), 14px red text
 
-**Self-hiding guard** (`moderation_menu.dart:51,55`):
-```dart
-bool get _isMine => authorPhone.isNotEmpty && authorPhone == userPhone;
-if (authorPhone.isEmpty || _isMine) return const SizedBox.shrink();
-```
+**Self-hiding guard** (`ModerationMenu.build`): the menu draws nothing when it has
+nobody to name (`_named`: a phone on the Firebase build; an API account, or a C2
+lookup by the maker's address, on the API build) or when the content is the user's
+own (`_isOwn`: by phone, `userPhone`, on the Firebase build; by the account B1 named
+on the API build). P-22b replaced the phone-only `_isMine` with these two.
 
-All eight mount points, with the exact props each passes:
+All ten mount points, with the exact props each passes (on the API build three of
+them name the author by account, `authorId`, and the gallery photo can look the
+maker up by slug):
 
 | Surface | file:line | `kind` | `contentId` | `contentSummary` | `onBlocked` |
 |---|---|---|---|---|---|
-| Contractor profile | `each_worker_page.dart:405` | `profile` | `worker.phone` | `worker.aboutMe` | `Navigator.maybePop()` |
+| Contractor profile | `each_worker_page.dart` | `profile` | `worker.apiId` where it has one, else `worker.phone` (`authorId: worker.apiId`) | `worker.aboutMe` | `Navigator.maybePop()` |
 | Product detail | `full_good_page.dart:147` | `good` | `good.date` | `'${good.name} — ${good.comment}'` | `Navigator.maybePop()` |
 | Project request detail | `full_asked_service_page.dart:148` | `askedService` | `askedService.date` | `serviceDetails` | `Navigator.maybePop()` |
-| Chat room | `chat_room_page.dart:233` | `chatMessage` | `chatId` | `'محادثة بين {myPhone} و {otherPhone}'` | `Navigator.maybePop()` |
-| Contractor's offer/bid card | `applications_section.dart:1216` | `offer` | `application.contractorPhone` | `application.message` | `_load` (reload list) |
-| Idea-gallery photo | `idea_photo_page.dart:200` | `ideaPhoto` | `photo.id` | `photo.title` | `Navigator.maybePop()` |
+| Chat room | `chat_room_page.dart` | `chatMessage` | `chatId` | `'محادثة مع {otherName}'` (P-22b; it named both phones before, the reporter's own included) | `Navigator.maybePop()` |
+| Contractor's offer/bid card | `applications_section.dart` | `offer` | `application.apiId` where it has one, else `application.contractorPhone` (`authorId: application.contractorId`) | `application.message` | `_load` (reload list) |
+| Idea-gallery photo | `idea_photo_page.dart` | `ideaPhoto` | `photo.portfolioId` where it has one, else `photo.id` (`authorId: photo.contractorId`, and a C2 lookup by the slug when it has none) | `photo.title` | `Navigator.maybePop()` |
+| Listing (goods) page | `listing_page.dart` | `good` | `listing.id` | `listing.title` | `Navigator.maybePop()` |
+| Property page | `property_page.dart` | `property` | `property.id` | `property.title` | `Navigator.maybePop()` |
 | Sponsored ad detail | `sponsored_ad_page.dart:197` | `sponsoredAd` | `ad.id` | `ad.title` | `Navigator.maybePop()` |
 | Customer review card | `review_widgets.dart:204` | `review` | `review.id` | `review.body` | *(none)* |
 
@@ -135,7 +141,7 @@ All eight mount points, with the exact props each passes:
 `reportable && review.rateAdderPhone.isNotEmpty`.
 
 `ReportedContentKind.comment` exists in the model but **has no mount point** —
-grep for `ReportedContentKind.` finds only the eight above.
+grep for `ReportedContentKind.` in `lib/ui` finds only the ten above.
 
 The sponsored-ad and profile mounts pass `iconColor: AppTheme.textPrimary` /
 `Colors.black87` because they sit on white chrome; the product-detail mount wraps
@@ -145,7 +151,10 @@ over the photo (`full_good_page.dart:143-146`) — radius 24 not 20 because a
 
 ### 1.7 `ReportSheet` — "الإبلاغ عن …"
 `lib/ui/widgets/moderation/report_sheet.dart`, opened by
-`showReportSheet(context, reportedPhone:, kind:, contentId:, contentSummary:)`
+`showReportSheet(context, reportedPhone:, reportedId:, kind:, contentId:, contentSummary:, filer:)`,
+which files through `filer ?? reportFilerForBuild()`: O1 (`ReportsApi`) on the API build,
+which never sends a `contentKey` and sends the content as `contentId` only when it is an
+id of the API's; Firestore's `reports` otherwise (P-22b). It opens
 as a `showModalBottomSheet<bool>` with `isScrollControlled: true`,
 `backgroundColor: Colors.transparent`. Returns `true` iff a report was written.
 
@@ -238,7 +247,9 @@ failure mode worth ruling out."
 
 1. `final usersCubit = context.read<UsersCubit>();` — **read before the await**;
    the comment records that `context` may be gone afterwards.
-2. `await BlockedUsers.instance.block(authorPhone, ownerPhone: userPhone ?? '')`:
+2. `await BlockedUsers.instance.block(subject, ownerPhone: userPhone ?? '', name: authorName)`,
+   where `subject` is the author's phone on the Firebase build and their account on the
+   API build (P-22b). On the Firebase build:
    * no-op if `phone.isEmpty` or already blocked
    * adds to the in-memory `Set`, `await _persist()` (SharedPreferences
      `setStringList('blockedPhones', ...)`), `notifyListeners()`
@@ -1430,7 +1441,8 @@ The only server-side enforcement is push suppression (§5.4).
 32. **`delivered: 0`** in the function log is the documented signal that no
     moderator has a live FCM token (`APP_STORE_REVIEW_NOTES.md` records that only
     one of the two numbers currently has one).
-33. **The `_isMine` check uses `userPhone`, not `Session.phone`.** After a
+33. **The own-content check (`_isOwn`) uses `userPhone` on the Firebase build, not
+    `Session.phone`** (the API build compares B1's account instead). After a
     sign-out (which does not clear `userPhone` in memory) a guest could see the ⋮
     hidden on content they no longer own.
 34. **`ContentReport.fromJson` never throws.** Wrong types map to defaults so one
@@ -1542,7 +1554,7 @@ The only server-side enforcement is push suppression (§5.4).
 * **Give the filter change a request generation id** so a slow page for filter A
   cannot land in filter B's list (#17).
 * **Consider one shared `<ModerationMenu>` component** taking exactly the props in
-  the §1.6 table; the eight call sites differ only in `kind`, `contentId`,
+  the §1.6 table; the ten call sites differ only in `kind`, `contentId`,
   `contentSummary`, `iconColor` and `onBlocked`.
 
 ### Open questions

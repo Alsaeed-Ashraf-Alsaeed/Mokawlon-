@@ -266,7 +266,15 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
      toast `تعذر فتح واتساب، تأكد من تثبيته`.
    - **`اتصال`** → `tel:{ad.callablePhone}`. On failure: toast `تعذر فتح تطبيق الاتصال`.
    - `callablePhone` = `contactPhone.trim()` when non-empty, else `publisherPhone`
-     (`sponsored_ad_model.dart:298-299`).
+     (`SponsoredAd.callablePhone`). That fallback is Firebase's, and the app still uses it in
+     both builds: it reads the public strip from Firestore (`SponsoredCubit`'s
+     `SponsoredAdsFirestore`; the API build's `data/api` has the owner's reads and the writes
+     only), and its contact bar is drawn for every advert not the reader's own
+     (`_isMine ? null : _contactBar()`), dialling `callablePhone` with no empty check. On the
+     new backend's data an advert may have no number (none is NULL; the API serves no login
+     number: 0100's note, the owner's decision BC), and the site's own /ads/[id] draws no call
+     button for it. When the app reads I2, its bar must be drawn only for a callable number:
+     outstanding, the phone lane's.
 4. **Share** (app bar, always available, `sponsored_ad_page.dart:134-152`) composes:
    ```
    إعلان من تطبيق مقاولون:
@@ -653,7 +661,7 @@ Written by the client (`SponsoredAd.toJson`, `:393-411`):
 | `publisherPhone` | string | `+` then 6–15 digits; **must equal `request.auth.uid`** on create |
 | `publisherName` | string | ≤ 120; a snapshot at publish time |
 | `publisherImageUrl` | string | ≤ 800; may be `''` |
-| `contactPhone` | string | ≤ 20; `''` means "use `publisherPhone`" |
+| `contactPhone` | string | ≤ 20; `''` means "use `publisherPhone`" on Firebase's app page; on the new backend none is NULL and means no number to call |
 | `location` | string | ≤ 60; one of `AllCities.cities` (139 entries incl. the `الكل` sentinel, which is never offered here) |
 | `services` | string[] | ≤ 3, drawn from `jobs` (81 entries in `data.dart:400`) |
 | `price` | string | ≤ 40; free text (`'5000'`, `'حسب الاتفاق'`) |

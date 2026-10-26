@@ -459,9 +459,11 @@ Column:
    * **Branch C** — stored phone but **no** Firebase session → the pref is
      removed and `userPhone = null` (`main.dart:311-315`). The user is silently
      signed out.
-4. Device-local stores load; if `userPhone != null`, five un-awaited
-   `syncFromServer(userPhone!)` calls fire (`BlockedUsers`, `SavedContractors`,
-   `SavedGoods`, `SavedRequests`, `Ideabooks`).
+4. Device-local stores load for the stored account (`loadDeviceStores(owner:)`, awaited:
+   `BlockedUsers`, `SavedContractors`, `SavedGoods`, `SavedRequests`, `SavedProperties`,
+   `NotificationPrefs`, `Ideabooks`); if `userPhone != null`, one un-awaited
+   `syncDeviceStores(userPhone!)` pulls six of them in a `Future.wait` (every one but
+   `NotificationPrefs`), not forced, so each skips its query inside its own sync window.
 5. `PushService.initialize()` with a 5s timeout; failure is swallowed.
 6. `runApp` → route `'/'`.
    * If `appVersionStatus.mustUpdate` → `UpdateRequiredPage`, dead end
@@ -579,11 +581,15 @@ Column:
       and return **without** navigating and **without** storing the phone.
       This ordering is deliberate (comment at lines 329-332): the account
       document must exist before the route is torn down.
-   5. `SharedPreferences.setString('phone', widget.phone)`.
-   6. `unawaited(Ideabooks.instance.syncFromServer(widget.phone))` — fire and
-      forget so a slow network cannot sit between "تأكيد" and the home screen.
+   5. `await rememberSignedIn(signedInPhone)`: `SharedPreferences.setString('phone', …)` and the
+      in-memory `userPhone`, which the API build's forms and the ended-session listener read.
+   6. `await loadDeviceStores(owner: signedInPhone)` switches every store to this account's
+      lists (awaited: one preferences read each, and the home feeds filter on them
+      synchronously), then `unawaited(syncDeviceStores(signedInPhone, force: true))` pulls the
+      server copies, forced past each store's sync window (a new sign-in on this device) and
+      not awaited, so a slow network cannot sit between "تأكيد" and the home screen.
    7. `if (!mounted) return;` then
-      `navigator.pushAndRemoveUntil(HomePage(phone: widget.phone), (_) => false)`
+      `_goHome(navigator, signedInPhone)`: `navigator.pushAndRemoveUntil(HomePage(phone: signedInPhone), (_) => false)`
       — the whole stack is discarded, so there is no way back to the auth flow.
 
 ### Journey 6 — Resend
@@ -827,7 +833,7 @@ the `SharedPreferences` key. So for the remainder of that app session
 (`save_contractor_button.dart:54`, `save_good_button.dart:53`,
 `save_request_button.dart:62`, `plan_entry_card.dart:63`,
 `applications_section.dart:513…1268`, `moderation_menu.dart:51,143`,
-`blocked_accounts_page.dart:32`) sees the empty string. It corrects itself on
+`blocked_accounts_page.dart`'s `_unblock`) sees the empty string. It corrects itself on
 the next cold start. A web rebuild must not reproduce this.
 
 ---
@@ -929,12 +935,17 @@ write, best-effort inside a try/catch:
 
 ### 4.5 Ideabooks sync — read (fired from the OTP success path)
 
-`Ideabooks.instance.syncFromServer(phone)` → `IdeabooksFirestore.fetchAll`:
+`Ideabooks.instance.syncFromServer(phone)`, un-awaited from the OTP success path, merged into
+the local store by book id keeping the newer stamp (compared parsed, `Ideabook.timeOf`; ideas.md
+§3.6). The read is the build's mirror's:
 
-* Path: `users/{ownerPhone}/ideabooks`
-* `limit(kMaxIdeabooks)`, no `where`, no `orderBy`, no cursor.
-* Un-awaited (`otp_page.dart:363`), merged into the local store by book id
-  keeping the newer `updatedAt`.
+* Firebase (`IdeabooksFirestore.fetchAll`): `users/{ownerPhone}/ideabooks`, `limit(kMaxIdeabooks)`,
+  no `where`, no `orderBy`, no cursor.
+* The API build (`IdeabooksApi`, P-18): N1 under the bearer for the shelf's heads (each book's id,
+  stamp and `legacyKey`, the Firestore id it was migrated from), then N2 for each book new or newer
+  than this device's copy. A book still held under its Firestore id takes its migrated id; one the
+  server never had takes a v4 id minted on the phone; then every book marked `pending` (an edit the
+  server has not taken) is sent by N3.
 
 ### 4.6 Launch-time version gate — read
 
