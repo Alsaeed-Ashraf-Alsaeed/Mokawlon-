@@ -15,9 +15,18 @@
  * ISR page and the crawler's main target; the 668 KB Firebase SDK is fetched
  * only when the session cookie says there is somebody who might be eligible.
  * Same shape as `StartChatButton`.
+ *
+ * In a build for the new backend (W-6a) the cookie read is the API's sign-in
+ * mark (`mk_in`, `@/lib/auth/signedInMark`), as the save toggle's gate reads it,
+ * and the Live half asks the API — no Firebase at all. The mark names no
+ * account, so one's own profile is told by B7, which names no job there.
  */
+import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
+import type { ReviewSubject } from "./reviewForm/reviewFormEngine";
 
 const Live = dynamic(
   () => import("./ReviewFormLive").then((m) => m.ReviewFormLive),
@@ -25,10 +34,11 @@ const Live = dynamic(
 );
 
 export function ReviewForm(props: {
-  subjectPhone: string;
+  subject: ReviewSubject;
   subjectName: string;
 }) {
   const uid = useUidCookie();
-  if (!uid || uid === props.subjectPhone) return null;
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  if (builtSignIn === "api" ? !marked : !uid || (props.subject.from === "firestore" && uid === props.subject.phone)) return null;
   return <Live {...props} />;
 }

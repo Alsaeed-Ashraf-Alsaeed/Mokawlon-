@@ -1,0 +1,26 @@
+// منصة مقاولون — what the review form on a contractor's page asks of the sign-in the build runs (W-6a): which of the
+// visitor's jobs with this contractor may be reviewed now, and filing one. Firebase's engine makes the form's own
+// reads and write; the new backend's asks B7 and F1. Chosen by reviewFormChoice.ts.
+
+/** Who is reviewed, as the build's engine addresses them: Firestore's phone, or the new backend's account id. */
+export type ReviewSubject = { from: "firestore"; phone: string } | { from: "api"; account: string };
+
+/** A job the visitor may review: the engine's own address for it, and how the form names it. */
+export interface ReviewProject { id: string; label: string }
+
+export type ReviewFiled = { ok: true } | { ok: false; message: string };
+
+export interface ReviewFormEngine {
+  /** The jobs that may be reviewed now, at most MAX_PROJECTS; none for nobody, for one's own profile, or when a read
+   *  fails — the form is then not drawn, the safe direction. */
+  open(subject: ReviewSubject): Promise<ReviewProject[]>;
+  /** Files the review of `project`: the stars, and the text cut to MAX_BODY. */
+  file(subject: ReviewSubject, project: string, rate: number, body: string): Promise<ReviewFiled>;
+}
+
+/** `firestore.rules`' `isString('body', 400)`, and F1's maxLength. */
+export const MAX_BODY = 400;
+
+/** How many jobs one pair can have open for review at once. A hire record holding more than this is a pair who have
+ *  worked together a lot; the oldest are reachable from the app. Bounds the reads Firebase's engine makes. */
+export const MAX_PROJECTS = 10;

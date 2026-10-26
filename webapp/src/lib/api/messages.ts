@@ -97,6 +97,9 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   duplicate_stage: "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى",
   too_many_stages: "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى",
   withdraw_limit: "سحبت هذا العرض وأعدته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
+  // A review of a contractor (F1, W-6a), as the app's page reads its refusal (apiMessage over the code): no hire for
+  // that job, whatever the reason. Already written is the page's own sentence, not the table's.
+  not_hired: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة",
 };
 
 /** The reasons a `conflict` carries on these routes. */

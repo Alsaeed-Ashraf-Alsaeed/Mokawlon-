@@ -168,8 +168,8 @@ describe("the gates that draw by the mark", () => {
     const readers = filesWhere(SRC, (abs) => /\bholdsSignIn\b/.test(readFileSync(abs, "utf8"))).filter((p) => p !== "lib/auth/signedInMark.ts");
     // Written out, never derived: a reader added or lost changes this list, and whoever changes it reads the new one.
     expect(readers, "every reader of the mark").toEqual([
-      "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/OfferForm.tsx", "components/SaveToIdeabook.tsx",
-      "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx", "components/auth/SignInEnded.tsx",
+      "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/OfferForm.tsx", "components/ReviewForm.tsx",
+      "components/SaveToIdeabook.tsx", "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx", "components/auth/SignInEnded.tsx",
     ]);
     // The header reads it once, at render, by design (its comment), and the page's sentence of an ended sign-in once,
     // when a page is drawn, to know whether there was a sign-in to end (F3): the two readers that are not gates.

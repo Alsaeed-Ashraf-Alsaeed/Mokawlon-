@@ -11,6 +11,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
 import { ReviewForm } from "@/components/ReviewForm";
+import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
@@ -114,6 +115,10 @@ export default async function ContractorPage({ params }: Params) {
   const actions = pageActions(worker, signIn);
   // What the save toggle saves: the contractor's id on the new backend (W-2u), their phone on Firebase.
   const saveId = signIn === "api" ? worker.saveKey : worker.writeKey?.phone ?? null;
+  // Who the review form reviews (W-6a): by the same id on the new backend, by phone on Firebase.
+  const reviewSubject: ReviewSubject | null = signIn === "api"
+    ? (worker.saveKey ? { from: "api", account: worker.saveKey } : null)
+    : (worker.writeKey ? { from: "firestore", phone: worker.writeKey.phone } : null);
 
   const rating = worker.rating;
   const response = worker.response;
@@ -353,8 +358,8 @@ export default async function ContractorPage({ params }: Params) {
                 nothing for a signed-out visitor, so this page stays a shared
                 hourly ISR render and never loads the Firebase SDK for a
                 crawler. See `ReviewForm`. */}
-            {actions.review && worker.writeKey && (
-              <ReviewForm subjectPhone={worker.writeKey.phone} subjectName={worker.name} />
+            {actions.review && reviewSubject && (
+              <ReviewForm subject={reviewSubject} subjectName={worker.name} />
             )}
             <Reviews
               reviews={reviews}
