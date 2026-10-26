@@ -371,6 +371,16 @@ export async function listIdeas(db: Queryer, q: IdeaQuery = {}): Promise<IdeaPag
                                     WHERE ct.account_id = p.account_id
                                       AND ct.trade_id = ${t}::smallint) END)`);
   }
+  // THE VIEWER'S OWN BLOCKS (W-8c): a contractor the caller blocked has no photograph in their gallery, as the app's
+  // gallery skipped them on Firebase (UsersCubit, by the photograph's contractor number). The API sends no phone, so
+  // the filter is here or it is lost. The rule and reasons of the request board, the property board and the directory
+  // (H5-0b-1, W-8a, W-8b): ONE DIRECTION (row security keeps the block out of the blocked person's sight anyway:
+  // blocks_own); NULL for a guest, so a guest's gallery, and the website's shared one, is untouched.
+  where.push('NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.account_id)');
+  // THE PUBLIC GALLERY, WHOEVER ASKS: the directory's own reason (contractors.ts, 0338). Read as the caller, the
+  // profile's own arm and an elevated moderator's arm admit a contractor who is not `owner_visible`; the photograph's
+  // own arm is already closed by `NOT p.is_hidden` above.
+  where.push('d.owner_visible');
   if (q.cursor !== undefined) {
     const c = decodeCursor(q.cursor, 'newest');
     if (c === null || c.key === null) throw new BadCursorError();

@@ -765,12 +765,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           cursor: { type: 'string', minLength: 1, maxLength: 400 },
         },
       },
-      response: { 200: IDEA_PAGE_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      // 401: a token that does not verify; the app refreshes and asks again.
+      response: { 200: IDEA_PAGE_SCHEMA, 400: ERROR_ONLY, 401: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks (W-8c), as D1, G1 and C1 are: the gallery leaves out the contractors the caller blocked, so the
+    // answer is the caller's and is kept out of every shared cache.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     try {
-      return await listIdeas(deps.db, req.query as Record<string, never>);
+      return await asCaller(who, deps.db, (db) => listIdeas(db, req.query as Record<string, never>));
     } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: 'bad_cursor' } });

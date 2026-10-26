@@ -5,7 +5,8 @@
 // visitor's view counted nobody (the W-2x review's F1). Each now answers it 401 `unauthenticated`, before any query,
 // which is why no database is needed to see it; the website then refreshes once and asks again. G1 and G2 joined them
 // when they began to leave out the caller's blocked advertisers (W-8a), C1 when the directory left out the caller's
-// blocked contractors (W-8b), and the list is held to every route that reads a viewer, below.
+// blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), and the list is held to every
+// route that reads a viewer, below.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -33,9 +34,10 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['G1', 'GET', '/api/v1/properties', undefined],
   ['G2', 'GET', '/api/v1/properties/strip', undefined],
   ['C1', 'GET', '/api/v1/contractors', undefined],
+  ['C7', 'GET', '/api/v1/ideas', undefined],
 ];
 // The reads among them: from another site a read answers a guest, where the others refuse.
-const READS = new Set(['D1', 'D2', 'G1', 'G2', 'C1']);
+const READS = new Set(['D1', 'D2', 'G1', 'G2', 'C1', 'C7']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});
