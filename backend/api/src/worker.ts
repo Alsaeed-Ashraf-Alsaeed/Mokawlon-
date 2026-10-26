@@ -38,6 +38,12 @@ import pg from 'pg';
 import { logPushSender, type PushSender, type PushTarget } from './push-sender.ts';
 import type { ObjectStore } from './object-store.ts';
 import { RUNGS, rungKey } from '../../core/src/me.ts';
+import { cutText } from '../../core/src/text.ts';
+
+/** A dead token's reason as the database keeps it: push_tokens.dead_reason's CHECK (0160), and push_token_bury's own
+ *  `left(…, 60)`. Cut here first, between characters, so the door's code-point cut never splits one. Held to the
+ *  column's CHECK by push-delivery.db.test.ts. */
+export const DEAD_REASON_MAX = 60;
 
 export interface Sweep { name: string; sql: string }
 
@@ -206,7 +212,7 @@ export async function deliverPushes(
     for (const r of results) {
       if (r.ok || !r.dead) continue;
       // Dead by the gateway's word: retire it, so the next push is not sent into the dark.
-      await db.query(`SELECT push_token_bury(${literal(r.token)}, ${literal(r.why.slice(0, 200))})`);
+      await db.query(`SELECT push_token_bury(${literal(r.token)}, ${literal(cutText(r.why, DEAD_REASON_MAX))})`);
       out.retired++;
     }
     if (results.some((r) => r.ok)) {
@@ -216,7 +222,7 @@ export async function deliverPushes(
     } else {
       // Every device refused, and not because the tokens are dead: try the event again.
       const why = results.find((r) => !r.ok && !r.dead);
-      const reason = why && !why.ok ? why.why.slice(0, 200) : 'every device refused';
+      const reason = why && !why.ok ? cutText(why.why, 200) : 'every device refused';
       await db.query(`SELECT outbox_fail('${id}', ${literal(reason)})`);
       out.retried++;
     }
@@ -324,7 +330,7 @@ export async function bindIdentities(db: Db, report: (line: string) => void = ()
     if (!shaped) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
     try {
       const { rows: [r] } = await db.query(
-        `SELECT nafath_bind('${p.transaction}', decode('${p.hmac}', 'hex'), decode('${p.enc}', 'base64'), ${typeof p.name === 'string' ? literal(p.name.slice(0, 200)) : 'NULL'}) AS verdict`);
+        `SELECT nafath_bind('${p.transaction}', decode('${p.hmac}', 'hex'), decode('${p.enc}', 'base64'), ${typeof p.name === 'string' ? literal(cutText(p.name, 200)) : 'NULL'}) AS verdict`);
       const verdict = String(r?.verdict ?? 'nothing');
       await db.query(`SELECT outbox_ack('${id}')`);
       if (verdict === 'verified') out.bound++; else if (verdict === 'nothing') out.nothing++; else out.refused++;

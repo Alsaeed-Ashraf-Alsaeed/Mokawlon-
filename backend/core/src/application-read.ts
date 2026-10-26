@@ -16,6 +16,7 @@ import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf } from './application-write.ts';
 import { threadsOf, type QuoteRound } from './quote-rounds.ts';
+import { cutText } from './text.ts';
 
 /** What the customer's comparison card and the contractor's «عروضي» tile both need. */
 export interface QuoteRow {
@@ -190,7 +191,7 @@ export async function myOffers(
     ...quoteRow(r),
     request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
       id: String(r.request_id_seen), slug: String(r.request_slug),
-      details: String(r.request_details ?? '').slice(0, 200),
+      details: cutText(String(r.request_details ?? ''), 200),
       status: String(r.request_status),
       cityId: r.request_city === null || r.request_city === undefined ? null : Number(r.request_city),
     },

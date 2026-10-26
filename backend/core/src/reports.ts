@@ -6,6 +6,7 @@
 // the answer is the id and nothing more. The moderators are told by 0288's trigger.
 import { randomUUID } from 'node:crypto';
 import type { Queryer } from './properties.ts';
+import { cutText } from './text.ts';
 
 export const REPORT_KINDS = ['profile', 'good', 'askedService', 'chatMessage', 'comment', 'offer', 'ideaPhoto', 'review', 'sponsoredAd', 'property'] as const;
 export const REPORT_REASONS = ['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'other'] as const;
@@ -37,8 +38,8 @@ export async function fileReport(tx: Queryer, draft: ReportDraft, ip: string | n
     await tx.query(
       `INSERT INTO reports (id, reporter_id, reported_id, kind, reason, details, content_id, content_key, content_summary)
        VALUES ($8, app_account_id(), $1, $2::report_kind, $3::report_reason, $4, $5, $6, $7)`,
-      [draft.reportedUserId, draft.kind, draft.reason, (draft.details ?? '').slice(0, 500), draft.contentId ?? null,
-       draft.contentKey === null || draft.contentKey === undefined ? null : draft.contentKey.slice(0, 200), (draft.contentSummary ?? '').slice(0, 1000), id]);
+      [draft.reportedUserId, draft.kind, draft.reason, cutText(draft.details ?? '', 500), draft.contentId ?? null,
+       draft.contentKey === null || draft.contentKey === undefined ? null : cutText(draft.contentKey, 200), cutText(draft.contentSummary ?? '', 1000), id]);
     await tx.query('RELEASE SAVEPOINT report_file');
     return { outcome: 'filed', id };
   } catch (err) {

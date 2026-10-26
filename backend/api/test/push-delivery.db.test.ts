@@ -5,7 +5,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { deliverPushes } from '../src/worker.ts';
+import { DEAD_REASON_MAX, deliverPushes } from '../src/worker.ts';
 import type { PushMessage, PushResult, PushSender, PushTarget } from '../src/push-sender.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
@@ -159,6 +159,22 @@ describe('the worker delivering pushes, as the worker role', () => {
     const again = await deliverPushes(worker!, sender(), () => {});
     assert.deepEqual([again.sent, again.nothing], [0, 1]);
     assert.equal((await eventOf(id)).status, 'done');
+    await owner!.query("UPDATE push_tokens SET dead_at = NULL, dead_reason = NULL WHERE token = 'reader-phone-000000000001'");
+  });
+
+  test('a dead token\'s reason is cut where its column caps it, between characters, never inside one (W-7a)', async (t) => {
+    if (needDb(t)) return;
+    // The cap is the column's, read from its CHECK, and the worker's constant is held to it.
+    const { rows: [c] } = await owner!.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint
+      WHERE conrelid = 'push_tokens'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%dead_reason%'`);
+    assert.equal(Number(/<= (\d+)/.exec(String(c?.d))?.[1]), DEAD_REASON_MAX, String(c?.d));
+    await emptyQueue();
+    await notify();
+    // A flag across the cap: cut at the column's 60 by code point, its first regional letter would be kept alone.
+    const reason = 'x'.repeat(DEAD_REASON_MAX - 1) + '🇸🇦' + 'y';
+    await deliverPushes(worker!, sender((tk) => ({ token: tk.token, ok: false, dead: true, why: reason })), () => {});
+    const tok = (await owner!.query("SELECT dead_reason FROM push_tokens WHERE token = 'reader-phone-000000000001'")).rows[0];
+    assert.equal(tok.dead_reason, 'x'.repeat(DEAD_REASON_MAX - 1));
     await owner!.query("UPDATE push_tokens SET dead_at = NULL, dead_reason = NULL WHERE token = 'reader-phone-000000000001'");
   });
 

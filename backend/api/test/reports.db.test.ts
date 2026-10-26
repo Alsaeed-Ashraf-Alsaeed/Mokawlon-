@@ -119,6 +119,24 @@ describe('a report is filed (O1)', () => {
       assert.deepEqual(refusal(eleventh), { status: 429, code: 'rate_limited' }); assert.equal(eleventh.headers['retry-after'], '3600');
     } finally { await app.close(); }
   });
+
+  test('the texts are stored as the schema let them through, and past a cap cut between characters, never inside one (W-7a)', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      // At the schema's 500 by its own count (code points), 529 UTF-16 units: a slice to 500 kept half the
+      // twenty-ninth emoji, which the driver wrote as U+FFFD, and dropped the rest without a word to the filer.
+      const details = 'م'.repeat(471) + '😀'.repeat(29);
+      const filed = await file(app, WEB, { reportedUserId: reported.id, kind: 'profile', reason: 'other', details });
+      assert.equal(filed.statusCode, 200, filed.body);
+      assert.equal((await owner!.query('SELECT details FROM reports WHERE id = $1', [filed.json().id])).rows[0].details, details);
+      // Core called in-process, as the website's server code calls it, with no schema in front: one past the cap
+      // loses the flag across it whole, where a slice left its first regional letter half-written.
+      const viaCore = await withActor(pool!, { role: 'anon' }, (tx) => fileReport(tx, { reportedUserId: reported.id, kind: 'review', reason: 'other',
+        contentKey: 'a'.repeat(199) + '🇸🇦', contentSummary: 'ص'.repeat(999) + '😀' + 'ق' }, null));
+      const { rows: [r] } = await owner!.query('SELECT content_key, content_summary FROM reports WHERE id = $1', [(viaCore as { id: string }).id]);
+      assert.deepEqual([r.content_key, r.content_summary], ['a'.repeat(199), 'ص'.repeat(999) + '😀']);
+    } finally { await app.close(); }
+  });
 });
 
 describe('the queue, the verdict and its undo (O2, O3)', () => {
