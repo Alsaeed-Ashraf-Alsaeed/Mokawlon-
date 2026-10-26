@@ -811,6 +811,21 @@ void main() {
       expect(store.books.single.pending, isFalse);
     });
 
+    test('«أنشئ واحفظ» IS ONE WRITE: a book made holding a photo is sent once, holding it', () async {
+      final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
+      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[]);
+      final Ideabook? book = await store.createBook('مطبخي', ownerPhone: _owner, photo: photo('a'));
+      expect(mirror.sent, <String>[book!.id]);
+      expect(book.items.single.photo.id, photo('a').id);
+      expect(store.isSaved(photo('a').id), isTrue);
+      expect(book.items.single.savedAt, book.createdAt, reason: 'saved as the book was made');
+      expect(book.pending, isFalse, reason: 'the one send was taken');
+      // The control: made, then saved into, is two.
+      final Ideabook? other = await store.createBook('حمامي', ownerPhone: _owner);
+      await store.save(photo('b'), other!.id, ownerPhone: _owner);
+      expect(mirror.sent, <String>[book.id, other.id, other.id]);
+    });
+
     test("A NEW BOOK's id is the API's where the mirror keys by it, and the device's own otherwise", () async {
       final IdeabooksStore api = await _shelf(_Mirror(), <Ideabook>[]);
       expect(isApiId((await api.createBook('أ', ownerPhone: ''))!.id), isTrue);

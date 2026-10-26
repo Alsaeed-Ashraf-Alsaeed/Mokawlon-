@@ -239,10 +239,14 @@ class IdeabooksStore extends ChangeNotifier {
     }
   }
 
-  /// Creates a book and returns it, or `null` when the shelf is full.
+  /// Creates a book and returns it, or `null` when the shelf is full. With
+  /// [photo] the book is made holding it: «أنشئ واحفظ» is one write to the
+  /// mirror, as the site's sheet makes it, where a book made and then saved
+  /// into was two — two N3s on the API build, two `set()`s on Firestore.
   Future<Ideabook?> createBook(
     String title, {
     required String ownerPhone,
+    IdeaPhoto? photo,
   }) async {
     if (isFull) return null;
 
@@ -252,6 +256,7 @@ class IdeabooksStore extends ChangeNotifier {
       title: Ideabook.cleanTitle(title),
       createdAt: now,
       updatedAt: now,
+      items: photo == null ? null : <IdeaItem>[IdeaItem(photo: photo, savedAt: now)],
     );
     _books.insert(0, book);
 

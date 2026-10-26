@@ -101,11 +101,7 @@ class _SaveSheetState extends State<_SaveSheet> {
     setState(() => _busy = true);
 
     final Ideabook? book = await Ideabooks.instance
-        .createBook(_title.text, ownerPhone: widget.ownerPhone);
-    if (book != null) {
-      await Ideabooks.instance
-          .save(widget.photo, book.id, ownerPhone: widget.ownerPhone);
-    }
+        .createBook(_title.text, ownerPhone: widget.ownerPhone, photo: widget.photo);
 
     if (!mounted) return;
     setState(() {
