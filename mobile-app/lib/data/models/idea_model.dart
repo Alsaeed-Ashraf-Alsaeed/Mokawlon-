@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../../data.dart';
 import '../arabic_text.dart';
+import '../text_cut.dart';
 import 'company_model.dart';
 import 'json_parsing.dart';
 import 'project.dart';
@@ -508,16 +509,12 @@ class Ideabook {
   static String cleanTitle(String raw) {
     final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (trimmed.isEmpty) return defaultTitle;
-    return trimmed.length <= kMaxIdeabookTitleLength
-        ? trimmed
-        : trimmed.substring(0, kMaxIdeabookTitleLength);
+    return cutText(trimmed, kMaxIdeabookTitleLength);
   }
 
   static String cleanNote(String raw) {
     final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return trimmed.length <= kMaxIdeaNoteLength
-        ? trimmed
-        : trimmed.substring(0, kMaxIdeaNoteLength);
+    return cutText(trimmed, kMaxIdeaNoteLength);
   }
 
   static const String defaultTitle = 'أفكاري';

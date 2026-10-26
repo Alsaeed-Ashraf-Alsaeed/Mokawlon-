@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../text_cut.dart';
 import 'json_parsing.dart';
 
 /// Where one stage of the work has got to.
@@ -63,8 +64,7 @@ const String kPlanPaidAwaitingAcceptance = 'كل الدفعات مسددة، و�
 /// Bounds a note to [ProjectStage.maxNoteLength], collapsing whitespace.
 String _clampNote(String raw) {
   final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  if (trimmed.length <= ProjectStage.maxNoteLength) return trimmed;
-  return trimmed.substring(0, ProjectStage.maxNoteLength);
+  return cutText(trimmed, ProjectStage.maxNoteLength);
 }
 
 StageStatus _statusFrom(dynamic value) {

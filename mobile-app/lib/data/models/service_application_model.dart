@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../text_cut.dart';
 import 'json_parsing.dart';
 
 /// Outcome of a contractor's application to a service request.
@@ -329,9 +330,7 @@ class QuoteRound {
 /// Bounds a note to [QuoteRound.maxNoteLength], collapsing whitespace.
 String clampRoundNote(String raw) {
   final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
-  return trimmed.length <= QuoteRound.maxNoteLength
-      ? trimmed
-      : trimmed.substring(0, QuoteRound.maxNoteLength);
+  return cutText(trimmed, QuoteRound.maxNoteLength);
 }
 
 RoundBy _roundByFrom(dynamic value) {

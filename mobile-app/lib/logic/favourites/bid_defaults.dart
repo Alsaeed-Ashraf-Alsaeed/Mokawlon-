@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/service_application_model.dart';
+import '../../data/text_cut.dart';
 
 /// The contractor's standing answers on the offer form.
 ///
@@ -108,10 +109,7 @@ class BidDefaults extends ChangeNotifier {
       );
 
   static String _clampMessage(String raw) {
-    final String trimmed = raw.trim();
-    return trimmed.length <= maxMessageLength
-        ? trimmed
-        : trimmed.substring(0, maxMessageLength);
+    return cutText(raw.trim(), maxMessageLength);
   }
 
   static int _clampDays(int raw) {

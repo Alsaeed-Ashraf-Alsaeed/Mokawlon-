@@ -17,6 +17,7 @@ import '../../data/models/my_offer.dart';
 import '../../data/models/quote_comparison.dart';
 import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
+import '../../data/text_cut.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
 import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -52,6 +53,14 @@ UserModel contractorCardOf(ServiceApplication application) => UserModel.fromJson
       'name': application.contractorName,
       'imageUrl': application.contractorImageUrl,
     });
+
+/// A one-line label for a project's chats: its details on one line, at most 80 characters and an
+/// ellipsis, never half an emoji ([cutText]).
+@visibleForTesting
+String projectLabelOf(String serviceDetails) {
+  final String raw = serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' ');
+  return raw.length <= 80 ? raw : '${cutText(raw, 80)}...';
+}
 
 /// The apply / review / approve loop on a service request.
 ///
@@ -175,11 +184,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// offer the payment schedule costs no extra Firestore reads.
   /// A one-line label for the project these chats are about, so a customer
   /// running three villas can tell their conversations apart.
-  String get _projectLabel {
-    final String raw =
-        widget.askedService.serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' ');
-    return raw.length <= 80 ? raw : '${raw.substring(0, 80)}...';
-  }
+  String get _projectLabel => projectLabelOf(widget.askedService.serviceDetails);
 
   /// Whether the customer stated a budget worth measuring offers against.
   bool get askedServiceHasBudget => widget.askedService.hasBudget;

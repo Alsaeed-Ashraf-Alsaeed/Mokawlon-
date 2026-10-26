@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/notification_model.dart';
+import '../text_cut.dart';
 
 /// One notification, fully composed and ready to write.
 ///
@@ -83,7 +84,7 @@ class NotificationEvents {
   static String _excerpt(String raw, {int max = 60}) {
     final String trimmed = raw.trim();
     if (trimmed.length <= max) return trimmed;
-    return '${trimmed.substring(0, max)}...';
+    return '${cutText(trimmed, max)}...';
   }
 
   // ===========================================================================

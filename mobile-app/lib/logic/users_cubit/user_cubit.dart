@@ -27,6 +27,7 @@ import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/arabic_text.dart';
+import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
@@ -1276,8 +1277,13 @@ class UsersCubit extends Cubit<UserStates> {
   static String _excerpt(String raw, {int max = 120}) {
     final String trimmed = raw.trim().replaceAll(RegExp(r'\s+'), ' ');
     if (trimmed.length <= max) return trimmed;
-    return '${trimmed.substring(0, max)}...';
+    return '${cutText(trimmed, max)}...';
   }
+
+  /// [_excerpt], for test/text_cut_test.dart. The private name stays: the site's offers test pins
+  /// this file's `title: _excerpt(askedService.serviceDetails, max: 60)` by its spelling.
+  @visibleForTesting
+  static String excerptOf(String raw, {int max = 120}) => _excerpt(raw, max: max);
 
   /// Files the signed-in contractor's offer for [askedService].
   ///
