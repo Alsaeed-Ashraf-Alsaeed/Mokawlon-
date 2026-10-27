@@ -23,6 +23,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -53,6 +54,7 @@ import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/saved_api.dart';
+import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/api/tokens.dart';
@@ -60,6 +62,7 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
+import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/web_services/functions_api.dart' show NafathStartFailure;
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
@@ -186,6 +189,44 @@ void main() {
     TradesApi.forgetShared();
   });
 
+
+  // P-22c: the property board, the home strip, the directory and the gallery leave out whoever the caller
+  // blocked, and only a signed request says who that is. Each reader as the app builds it — its own
+  // factory, its own token store — read at the request it sends: a reader built with no store has no
+  // session to read and asks as a guest whatever the device holds (found on the device, P-22c).
+  group('SIGNED READS: G1, G2, C1 and C7, as the app builds them, ask as whoever is signed in, and as a guest when nobody is', () {
+    final Map<String, (String, Future<void> Function())> reads = <String, (String, Future<void> Function())>{
+      'G1, the property board': ('/properties', () => PropertiesApi.fromEnvironment().fetchBoard(offerGroup: PropertyOfferGroup.sale)),
+      'G2, the home strip': ('/properties/strip', () => PropertiesApi.fromEnvironment().fetchStrip()),
+      "C1, the contractors' directory": ('/contractors', () => ContractorsApi.fromEnvironment().paginateAllWorkers(reset: true)),
+      'C7, the gallery': ('/ideas', () => IdeasApi.fromEnvironment().paginateIdeas(reset: true)),
+    };
+    tearDown(() => FlutterSecureStorage.setMockInitialValues(<String, String>{}));
+    for (final MapEntry<String, (String, Future<void> Function())> read in reads.entries) {
+      for (final bool signedIn in <bool>[true, false]) {
+        test('${read.key}: ${signedIn ? 'SIGNED IN, the bearer goes' : 'A GUEST sends none'}', () async {
+          PlacesApi.forgetShared();
+          TradesApi.forgetShared();
+          final Tokens? session = await _liveSession().read();
+          FlutterSecureStorage.setMockInitialValues(
+              signedIn ? <String, String>{SecureTokenStore.key: jsonEncode(session!.toJson())} : <String, String>{});
+          final List<http.Request> asked = <http.Request>[];
+          await http.runWithClient(read.value.$2, () => MockClient((http.Request request) async {
+                asked.add(request);
+                final String path = request.url.path;
+                if (path.endsWith('/places')) {
+                  return _jsonAnswer(200, <String, Object?>{'regions': <Object?>[], 'cities': <Object?>[], 'districts': <Object?>[]});
+                }
+                if (path.endsWith('/trades')) return _jsonAnswer(200, <String, Object?>{'items': <Object?>[]});
+                return _jsonAnswer(200, <String, Object?>{'items': <Object?>[], 'nextCursor': null});
+              }));
+          final String wanted = '${Uri.parse(ApiConfig.baseUrl).path}${read.value.$1}';
+          final http.Request at = asked.singleWhere((http.Request r) => r.url.path == wanted);
+          expect(at.headers['authorization'], signedIn ? 'Bearer acc' : isNull);
+        });
+      }
+    }
+  });
   test('USERS: every store is the API\'s — one QuotesApi for all three quote seams, one ReviewsApi for both review seams', () {
     final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
     final Map<String, Object> chosen = cubit.chosenStores;

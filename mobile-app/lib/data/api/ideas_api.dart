@@ -7,6 +7,7 @@ import '../models/json_parsing.dart';
 import 'api_client.dart';
 import 'ideas_reads.dart';
 import 'places_api.dart';
+import 'secure_token_store.dart';
 import 'trades_api.dart';
 
 /// The gallery over the API (C7, `GET /ideas`), answering the same
@@ -19,7 +20,8 @@ class IdeasApi implements IdeasReads {
   IdeasApi(this._client, this._places, this._trades);
 
   factory IdeasApi.fromEnvironment() {
-    final ApiClient client = ApiClient.fromEnvironment();
+    // A token store, or the optional sign-in has no session to read and every read goes as a guest.
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
     return IdeasApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
@@ -48,7 +50,7 @@ class IdeasApi implements IdeasReads {
     final int? tradeId = label.isEmpty ? null : trades.idOf(label);
     if (label.isNotEmpty && tradeId == null) { position.exhausted = true; return IdeasPage.end; }
 
-    final Map<String, dynamic> json = await _client.getJson('/ideas', query: <String, Object?>{
+    final Map<String, dynamic> json = await _client.getJson('/ideas', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) 'city': '$cityId',
       if (position.cursor != null) 'cursor': position.cursor,

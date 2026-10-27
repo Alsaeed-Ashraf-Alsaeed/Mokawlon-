@@ -123,7 +123,10 @@ class ApiClient {
   ///
   /// [authIfSignedIn] is the OPTIONAL sign-in (H5-0b-2a), for a public read whose
   /// answer depends on who asks — the projects board, which leaves out the caller's
-  /// blocked customers, and a project's page, which a party opens after the board.
+  /// blocked customers, and a project's page, which a party opens after the board;
+  /// the property board and the home strip (G1, G2), the contractors' directory (C1)
+  /// and the gallery (C7), which leave out the advertisers and contractors the caller
+  /// blocked.
   /// The bearer goes when there is a
   /// session and nothing goes when there is not; the refresh rules are [auth]'s.
   /// What differs is the end: a session the refresh or the database ends is ended

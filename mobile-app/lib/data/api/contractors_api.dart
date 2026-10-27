@@ -8,6 +8,7 @@ import 'api_client.dart';
 import 'contractors_reads.dart';
 import 'page.dart';
 import 'places_api.dart';
+import 'secure_token_store.dart';
 import 'trades_api.dart';
 
 /// The directory over the API (C1), answering the SAME `QueryPage` of rows
@@ -21,7 +22,8 @@ class ContractorsApi implements ContractorsReads {
   ContractorsApi(this._client, this._places, this._trades);
 
   factory ContractorsApi.fromEnvironment() {
-    final ApiClient client = ApiClient.fromEnvironment();
+    // A token store, or the optional sign-in has no session to read and every read goes as a guest.
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
     return ContractorsApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
@@ -57,7 +59,7 @@ class ContractorsApi implements ContractorsReads {
     final int? tradeId = label.isEmpty ? null : trades.idOf(label);
     if (label.isNotEmpty && tradeId == null) { position.exhausted = true; return QueryPage.end; }
 
-    final Map<String, dynamic> json = await _client.getJson('/contractors', query: <String, Object?>{
+    final Map<String, dynamic> json = await _client.getJson('/contractors', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       'sort': sortByRating ? 'rating' : 'newest',

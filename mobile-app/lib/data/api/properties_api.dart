@@ -9,6 +9,7 @@ import 'api_client.dart';
 import 'page.dart';
 import 'places_api.dart';
 import 'properties_reads.dart';
+import 'secure_token_store.dart';
 
 /// قسم العقارات over the API — G1 board, G2 strip, G5 detail, G6 similar —
 /// answering the SAME `PropertiesPage` and `Property` the cubit and widgets
@@ -21,7 +22,8 @@ class PropertiesApi implements PropertiesReads {
   PropertiesApi(this._client, this._places);
 
   factory PropertiesApi.fromEnvironment() {
-    final ApiClient client = ApiClient.fromEnvironment();
+    // A token store, or the optional sign-in has no session to read and every read goes as a guest.
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
     return PropertiesApi(client, PlacesApi.shared());
   }
 
@@ -54,7 +56,7 @@ class PropertiesApi implements PropertiesReads {
     final bool region = cityId != null && names.isRegion(cityId);
     final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
     final bool priced = sort != PropertySort.newest;
-    final Map<String, dynamic> json = await _client.getJson('/properties', query: <String, Object?>{
+    final Map<String, dynamic> json = await _client.getJson('/properties', authIfSignedIn: true, query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       if (districtId != null) 'district': '$districtId',
@@ -81,7 +83,8 @@ class PropertiesApi implements PropertiesReads {
   @override
   Future<PropertiesPage> fetchStrip({int? limit}) async {
     final PlaceNames names = await _places.catalogue();
-    final Map<String, dynamic> json = await _client.getJson('/properties/strip', query: <String, Object?>{'limit': '${limit ?? stripSize}'});
+    final Map<String, dynamic> json =
+        await _client.getJson('/properties/strip', authIfSignedIn: true, query: <String, Object?>{'limit': '${limit ?? stripSize}'});
     final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
     return PropertiesPage(properties: _rows(items, names), cursor: null, exhausted: true);
   }
