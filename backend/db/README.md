@@ -449,6 +449,11 @@ cannot be rebuilt to settle a disagreement, and it was the one a dev-only
 recorder would never have covered. That deploy's rollback is
 `docker compose up -d` on the previous tag — which is only safe because the new
 schema still serves the old code.
+And `npm run migrate` first refuses a session with `standard_conforming_strings`
+off (`sql/preflight.mjs`, N1): a migration stores what it parsed — a view's
+constants, a CHECK, a DEFAULT, a generated column — and with the setting off
+`'\d'` is stored as `'d'` with no error. The refusal prints the remedy for where
+the setting came from, as the API's does.
 
 ## The closed vocabularies
 

@@ -6,7 +6,7 @@
   "description": "Postgres schema for Mokawlon: bootstrap, forward-only SQL migrations, and the tests that pin them against the Firebase code they are ported from.",
   "scripts": {
     "bootstrap": "psql \"$DATABASE_URL_SUPER\" -v ON_ERROR_STOP=1 -f sql/bootstrap.sql",
-    "migrate": "node-pg-migrate up -m migrations && node sql/record-migrations.mjs",
+    "migrate": "node sql/preflight.mjs && node-pg-migrate up -m migrations && node sql/record-migrations.mjs",
     "migrate:status": "node-pg-migrate --dry-run up -m migrations",
     "db:types": "kysely-codegen --runtime-enums --camel-case --exclude-pattern=\"public.(migration_*|app_write_surface|pgmigrations)\" --out-file schema.ts",
     "test": "export MK_PROBE_LOG=.null-probe.jsonl; rm -f \"$MK_PROBE_LOG\"; MK_FULL_SUITE=1 node --import ./seeds/ts-alias-hook.mjs --import ./test/null-probe-hook.mjs --test --test-concurrency=1 --test-force-exit \"test/**/*.test.mjs\"; node test/null-probe-floor.mjs $?",
