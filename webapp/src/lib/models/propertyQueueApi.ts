@@ -1,0 +1,123 @@
+// منصة مقاولون — the property queue on the new backend (W-12e): what a row shows, what a decision sends to the API's
+// G14, and what its answer means. PropertyQueueApi draws these and decides nothing.
+//
+// The Firebase half (PropertyQueue) is the model: the advertisements waiting, oldest first, each with what an approval
+// vouches for on the row — the type and offer, the city and district, the price and the counts, the description, the
+// photographs, and the compliance facts: the advertiser and their role, the REGA licence present and unexpired, the
+// فال number, a dispute the owner disclosed — approved («اعتماد ونشر») for a run the moderator picks, or refused
+// («رفض») with a reason the owner reads, one of the catalogue's or typed; in its words. On the new backend the decision
+// tells the owner in the same transaction (G14's 0249), as the Firebase half's trigger does.
+import type { ApiResult } from "../api/client";
+import { PROPERTY_DURATION_DAYS } from "../generated/propertySchema";
+import { ADVERTISER_ROLE_LABEL, cardOfferLabel, formatMetaLine, priceLabel, typeLabel, type AdvertiserRole, type OfferGroup } from "./property";
+import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
+
+/**
+ * One row as the page draws it: only what is shown, so nothing else reaches the browser — not the owner's id, the
+ * review or the dates. No link to the advertisement's page, as the Firebase half has («فتح الإعلان»): on the new
+ * backend that page reads `properties_live`, approved only, so one waiting here would open as «not found».
+ */
+export interface PropertyRowApi {
+  id: string;
+  title: string;
+  description: string;
+  photos: string[];
+  typeLabel: string;
+  /** null where the row names no offer the catalogue knows, as the card draws no chip for it. */
+  offerLabel: string | null;
+  city: string | null;
+  district: string | null;
+  price: string;
+  /** The counts and the area, as the card's scan line; "" where the advertisement states none. */
+  meta: string;
+  advertiser: string;
+  /** The number the advertisement publishes for contact, which the review checks is the advertiser's. */
+  contactPhone: string | null;
+  /** The licence line; null for a «مطلوب», which needs none. */
+  licence: { lapsed: true } | { lapsed: false; number: string; until: string } | null;
+  fal: string | null;
+  /** What the owner disclosed of a dispute; null where they disclosed none. */
+  dispute: string | null;
+}
+
+const OFFER_GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
+const ROLES: readonly AdvertiserRole[] = ["owner", "broker", "agent"];
+const oneOf = <T extends string>(allowed: readonly T[], v: string): T | null =>
+  (allowed as readonly string[]).includes(v) ? (v as T) : null;
+const given = (s: string | null | undefined): string | null => (s && s.trim() ? s.trim() : null);
+
+/** Core's G13 row, narrowed to the row (`PropertyRowApi`), labelled as the site's cards label core's advertisements. */
+export function propertyRow(
+  p: {
+    id: string; title: string; description: string; propertyType: string; offerType: string; offerGroup: string;
+    price: number | null; area: number; rooms: number | null; bedrooms: number | null; bathrooms: number | null;
+    floors: number | null; contactPhone: string | null; hasDisputes: boolean; rightsNotes: string;
+    adLicenseNumber: string; adLicenseExpiry: string | null; licenceLapsed: boolean; advertiserRole: string;
+    falLicenseNumber: string; photos: string[]; ownerName: string;
+  },
+  place: { city: string | null; district: string | null },
+): PropertyRowApi {
+  const group = oneOf(OFFER_GROUPS, p.offerGroup);
+  const role = oneOf(ROLES, p.advertiserRole);
+  return {
+    id: p.id,
+    title: p.title,
+    description: p.description,
+    photos: p.photos,
+    typeLabel: typeLabel({ propertyType: given(p.propertyType) }),
+    offerLabel: cardOfferLabel({ offerType: given(p.offerType), offerGroup: group }),
+    city: place.city,
+    district: place.district,
+    price: priceLabel({ price: p.price }),
+    meta: formatMetaLine({
+      rooms: p.rooms, bedrooms: p.bedrooms, bathrooms: p.bathrooms, floors: p.floors, area: p.area > 0 ? p.area : null,
+    }),
+    advertiser: `${given(p.ownerName) ?? PROPERTY_QUEUE_COPY.noName}${role === null ? "" : ` (${ADVERTISER_ROLE_LABEL[role]})`}`,
+    contactPhone: given(p.contactPhone),
+    licence: group === "wanted" ? null
+      : p.licenceLapsed || p.adLicenseExpiry === null ? { lapsed: true }
+      : { lapsed: false, number: p.adLicenseNumber, until: p.adLicenseExpiry },
+    fal: given(p.falLicenseNumber),
+    dispute: p.hasDisputes ? given(p.rightsNotes) ?? PROPERTY_QUEUE_COPY.noDetails : null,
+  };
+}
+
+/** The runs a moderator can choose: the Firebase half's, its default — the composer's own — in the middle. */
+export const RUN_OPTIONS = [7, 14, 30, PROPERTY_DURATION_DAYS, 90, 180] as const;
+
+/** The queue's sentences: the Firebase half's, word for word, and this half's own where that half has none. */
+export const PROPERTY_QUEUE_COPY = {
+  empty: "لا توجد إعلانات عقارية بانتظار المراجعة",
+  approve: "اعتماد ونشر",
+  reject: "رفض",
+  run: "مدة النشر",
+  notePlaceholder: "سبب الرفض (يصل لصاحب الإعلان)",
+  noteLabel: "سبب الرفض",
+  noName: "بدون اسم",
+  noDetails: "بدون تفاصيل",
+  licenceLapsed: "⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة",
+  disputePrefix: "⚠ أفصح عن نزاع: ",
+  // This half's own: the number the advertisement publishes, where the Firebase half shows the account's.
+  contact: "رقم التواصل",
+  // This half's own: an advertisement another moderator decided meanwhile, or withdrawn (G14's 404).
+  gone: "لم يعد هذا الإعلان بانتظار المراجعة",
+} as const;
+
+/** The licence line's words, the Firebase half's. */
+export const licenceLine = (l: { number: string; until: string }): string => `الترخيص: ${l.number} حتى ${l.until}`;
+
+/**
+ * G14's body: an approval for its run, which G14 counts from the decision; a refusal with its reason, which the owner
+ * reads — or none, as the Firebase half sends an empty one, and the owner is then told it was not accepted and may edit
+ * it (property_review's own sentence).
+ */
+export function propertyDecisionBody(
+  status: "approved" | "rejected", reason: string, runDays: number,
+): { status: "approved"; runDays: number } | { status: "rejected"; note: string | null } {
+  return status === "approved" ? { status, runDays } : { status, note: decisionNote(reason) };
+}
+
+/** G14's answer (`adminDecision`): not waiting any more on 404 alone; the Firebase halves' failure line. */
+export function propertyDecisionAnswered(r: ApiResult<unknown>): Decided {
+  return answered(r, { gone: PROPERTY_QUEUE_COPY.gone });
+}

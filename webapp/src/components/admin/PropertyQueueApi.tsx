@@ -1,0 +1,162 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * Reviewing property advertisements on the new backend (W-12e): PropertyQueue's rows, compliance facts, reasons and
+ * run, the decision sent to the API's G14 by the moderator's own sign-in, which tells the owner in the same
+ * transaction. What each answer means is decided in `lib/models/propertyQueueApi.ts`; this file draws it.
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { apiPost } from "@/lib/api/client";
+import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
+import { NOTE_MAX } from "@/lib/models/adminDecision";
+import {
+  PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody,
+  type PropertyRowApi,
+} from "@/lib/models/propertyQueueApi";
+import { safeImageUrl } from "@/lib/safe";
+
+export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
+  const router = useRouter();
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [runDays, setRunDays] = useState<Record<string, number>>({});
+  // Per row: a message above a tall list is off-screen.
+  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+
+  async function decide(id: string, status: "approved" | "rejected") {
+    if (busy) return;
+    setBusy(id);
+    setError(null);
+    try {
+      const body = propertyDecisionBody(status, notes[id] ?? "", runDays[id] ?? PROPERTY_DURATION_DAYS);
+      const out = propertyDecisionAnswered(await apiPost(`/admin/properties/${encodeURIComponent(id)}/decision`, body));
+      if (out.kind === "stepUp") {
+        router.refresh();
+        return;
+      }
+      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
+  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+
+  if (rows.length === 0) {
+    return (
+      <>
+        {above}
+        <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {above}
+      <ul className="flex flex-col gap-4">
+        {rows.map((p) => (
+          <li key={p.id} className="card p-6">
+            <p className="text-xs text-ink-faint">
+              {p.typeLabel}
+              {p.offerLabel && <> · {p.offerLabel}</>}
+              {p.city && <> · {p.city}</>}
+              {p.district && <> — {p.district}</>}
+            </p>
+            <p className="mt-0.5 font-semibold">{p.title}</p>
+            <p className="mt-1 text-sm text-ink-muted">
+              {p.price}
+              {p.meta && <> · {p.meta}</>}
+            </p>
+            {p.description && (
+              <p className="mt-1 line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-ink-muted">{p.description}</p>
+            )}
+
+            {p.photos.length > 0 && (
+              <ul className="mt-3 flex gap-2 overflow-x-auto">
+                {p.photos.map((src) => (
+                  <li key={src}>
+                    <Image src={safeImageUrl(src)} alt="" width={120} height={120} className="size-24 shrink-0 rounded-lg bg-tint object-cover" />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {/* The compliance facts, surfaced instead of remembered. */}
+            <div className={`mt-3 rounded-card p-3 text-xs leading-relaxed ${p.licence?.lapsed ? "bg-red-50 text-red-900" : "bg-tint/40 text-ink-muted"}`}>
+              <p>المعلن: {p.advertiser}</p>
+              {p.contactPhone && (
+                <p>
+                  {COPY.contact}: <span dir="ltr">{p.contactPhone}</span>
+                </p>
+              )}
+              {p.licence && <p>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</p>}
+              {p.fal && <p>فال: {p.fal}</p>}
+              {p.dispute && <p>{COPY.disputePrefix}{p.dispute}</p>}
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {PROPERTY_REJECT_REASONS.map((reason) => (
+                <button
+                  key={reason}
+                  type="button"
+                  disabled={busy !== null}
+                  className="rounded-full border border-line bg-card px-3 py-1 text-[11px] text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent"
+                  onClick={() => setNotes((n) => ({ ...n, [p.id]: reason }))}
+                >
+                  {reason}
+                </button>
+              ))}
+            </div>
+
+            <label className="mt-2 block">
+              <span className="sr-only">{COPY.noteLabel}</span>
+              <input
+                value={notes[p.id] ?? ""}
+                disabled={busy !== null}
+                onChange={(e) => setNotes((n) => ({ ...n, [p.id]: e.target.value }))}
+                maxLength={NOTE_MAX}
+                placeholder={COPY.notePlaceholder}
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 text-sm text-ink-muted">
+                <span>{COPY.run}</span>
+                <select
+                  value={runDays[p.id] ?? PROPERTY_DURATION_DAYS}
+                  disabled={busy !== null}
+                  onChange={(e) => setRunDays((r) => ({ ...r, [p.id]: Number(e.target.value) }))}
+                  className="rounded-xl border border-line bg-surface px-3 py-2 text-sm text-ink outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-60"
+                >
+                  {RUN_OPTIONS.map((d) => (
+                    <option key={d} value={d}>
+                      {d} يوماً
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button type="button" disabled={busy !== null} onClick={() => decide(p.id, "approved")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
+                {COPY.approve}
+              </button>
+              <button type="button" disabled={busy !== null} onClick={() => decide(p.id, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+                {COPY.reject}
+              </button>
+            </div>
+
+            {error?.id === p.id && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

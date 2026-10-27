@@ -647,7 +647,20 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
       // ordering, its status filter and its exclusions are all unmeasurable — three mutants
       // survived on the listings side until these existed. So: a second pending one that is
       // NEWER, one already approved, and one withdrawn.
-      const second = (await post(app, await draft(await three(app), { title: 'فيلا ثانية للبيع' }))).json().id;
+      // W-12e: the second states what an approval vouches for beyond the licence — counts, a district, a dispute —
+      // so each is read back as it was stated; the first states none of them, the other arm.
+      const place = await regionEntryWithADistrict();
+      const second = (await post(app, await draft(await three(app), {
+        title: 'فيلا ثانية للبيع', cityId: place.id, districtId: place.district,
+        specs: { rooms: 5, bathrooms: 4, floors: 2 },
+        hasDisputes: true, rightsNotes: 'نزاع على حد الأرض مع الجار',
+      }))).json().id;
+      assert.ok(second, 'the second advertisement was refused, so nothing below is measured'); // CONTROL
+      // A count the TYPE does not declare, written as the migration may have carried one (G7's filterSpecs strips it):
+      // the queue shows what the advertisement will publish, never the raw column.
+      await owner!.query(`UPDATE properties SET specs = specs || '{"bedrooms": 3}'::jsonb WHERE id = $1`, [second]);
+      assert.equal((await owner!.query('SELECT bedrooms FROM properties WHERE id = $1', [second])).rows[0].bedrooms, 3,
+        'the raw column does not hold the undeclared count, so its absence below proves nothing'); // CONTROL
       const done = (await post(app, await draft(await three(app), { title: 'فيلا ثالثة للبيع' }))).json().id;
       await approveInDb(done);
       const gone = (await post(app, await draft(await three(app), { title: 'فيلا رابعة للبيع' }))).json().id;
@@ -667,6 +680,17 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
       assert.equal(row.licenceLapsed, false);
       assert.equal(row.advertiserRole, 'owner');
       assert.equal(row.photos.length, 3);
+      // What else an approval vouches for (W-12e), as each was stated: none on the first, all on the second. A villa
+      // declares rooms, bathrooms and floors and no bedrooms, so the bedrooms written above are not a count it publishes.
+      assert.deepEqual(
+        [row.offerGroup, row.contactPhone, row.districtId, row.hasDisputes, row.rightsNotes,
+         row.rooms, row.bedrooms, row.bathrooms, row.floors],
+        ['sale', '+966552170093', null, false, '', null, null, null, null]);
+      const stated = queue.items.find((i: { id: string }) => i.id === second);
+      assert.deepEqual(
+        [stated.offerGroup, stated.contactPhone, stated.districtId, stated.hasDisputes, stated.rightsNotes,
+         stated.rooms, stated.bedrooms, stated.bathrooms, stated.floors],
+        ['sale', '+966552170093', place.district, true, 'نزاع على حد الأرض مع الجار', 5, null, 4, 2]);
       // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
       // no other status; approved and rejected come back with a history's shape and its own index.
       for (const s of ['approved', 'rejected'])

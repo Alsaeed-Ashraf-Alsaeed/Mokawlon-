@@ -1,0 +1,173 @@
+// منصة مقاولون — the property queue on the new backend (W-12e): core's G13 read in-process as the moderator, narrowed to
+// what a row shows — the compliance facts an approval vouches for among them — and labelled as the site's cards label
+// core's advertisements; the decision to the API's G14 — a run on an approval, a reason or none on a refusal — in the
+// Firebase half's words; the page by build.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { staticReach } from "./codeScan";
+import type { ApiResult } from "@/lib/api/client";
+import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
+import {
+  PROPERTY_QUEUE_COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, propertyRow,
+} from "@/lib/models/propertyQueueApi";
+import { DECISION_FAILED } from "@/lib/models/adminDecision";
+import type { QueuedProperty } from "../../../../backend/core/src/property-write.ts";
+
+const core = vi.hoisted(() => ({ asked: [] as unknown[], visitor: true }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => (core.visitor ? { value: await read({}) } : null),
+}));
+const QUEUED = vi.hoisted((): QueuedProperty => ({
+  id: "01890a5d-ac96-774b-bcce-b302099d0011", slug: "villa-narjis", title: "فيلا واسعة في حي النرجس",
+  description: "أربع غرف ومجلس", propertyType: "villa", offerType: "sale", offerGroup: "sale", price: 1800000, area: 400,
+  rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7,
+  contactPhone: "+966552170093", hasDisputes: true, rightsNotes: "نزاع على حد الأرض مع الجار",
+  adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false, advertiserRole: "broker",
+  falLicenseNumber: "1100012345", photos: ["https://files.example/p1.webp", "https://files.example/p2.webp"],
+  ownerId: "01890a5d-ac96-774b-bcce-b302099d0012", ownerName: "مكتب النرجس العقاري",
+  postedAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
+}));
+vi.mock("../../../../backend/core/src/property-write.ts", () => ({
+  propertyQueue: async (_tx: unknown, opts: unknown) => (core.asked.push(opts), [QUEUED]),
+}));
+vi.mock("@/lib/data/placeCatalogue", () => ({
+  places: () => ({
+    cardPlaceNames: async ({ cityId, districtId }: { cityId: number | null; districtId: number | null }) =>
+      ({ city: cityId === 3 ? "الرياض" : null, district: districtId === 7 ? "النرجس" : null }),
+  }),
+}));
+
+const SRC = join(__dirname, "..", "..");
+const REPO = join(SRC, "..", "..");
+const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+const no = (status: number, code: string): ApiResult<unknown> => ({ ok: false, status, error: { code } });
+beforeEach(() => { Object.assign(core, { asked: [], visitor: true }); });
+
+describe("what a row carries to the browser", () => {
+  it("what an approval vouches for, labelled as the cards label core's advertisements; never the owner's id or the review", () => {
+    const row = propertyRow(QUEUED, { city: "الرياض", district: "النرجس" });
+    expect(row).toEqual({
+      id: QUEUED.id, title: QUEUED.title, description: QUEUED.description, photos: QUEUED.photos,
+      typeLabel: "فيلا", offerLabel: row.offerLabel, city: "الرياض", district: "النرجس",
+      price: "1,800,000", meta: "5 غرف · 4 دورات مياه · 400 م²", advertiser: "مكتب النرجس العقاري (وسيط عقاري مرخّص)",
+      contactPhone: "+966552170093", licence: { lapsed: false, number: "7000012345", until: "2027-06-30" },
+      fal: "1100012345", dispute: "نزاع على حد الأرض مع الجار",
+    });
+    expect(row.offerLabel).not.toBeNull();
+    for (const withheld of [QUEUED.ownerId, QUEUED.reviewNote, QUEUED.slug]) expect(JSON.stringify(row)).not.toContain(withheld);
+  });
+
+  it("each fact's absence: a «مطلوب» needs no licence, a lapsed one says so, no name, no role, a dispute without words", () => {
+    const at = (over: Partial<typeof QUEUED>) => propertyRow({ ...QUEUED, ...over }, { city: null, district: null });
+    expect(at({ offerType: "wanted", offerGroup: "wanted", licenceLapsed: false }).licence).toBeNull();
+    expect(at({ licenceLapsed: true }).licence).toEqual({ lapsed: true });
+    expect(at({ adLicenseExpiry: null }).licence).toEqual({ lapsed: true });
+    expect(at({ ownerName: " ", advertiserRole: "owner" }).advertiser).toBe("بدون اسم (مالك العقار)");
+    expect(at({ advertiserRole: "landlord" }).advertiser).toBe("مكتب النرجس العقاري");
+    expect(at({ rightsNotes: "" }).dispute).toBe("بدون تفاصيل");
+    expect(at({ hasDisputes: false }).dispute).toBeNull();
+    const bare = at({ rooms: null, bathrooms: null, floors: null, area: 0, price: null, contactPhone: null, falLicenseNumber: "" });
+    expect([bare.meta, bare.price, bare.contactPhone, bare.fal, bare.city, bare.district]).toEqual(["", "على السوم", null, null, null, null]);
+  });
+
+  it("core's queue serves what the row reads, each from the advertisement's own row, and the route serves it", () => {
+    const src = readFileSync(join(REPO, "backend/core/src/property-write.ts"), "utf8");
+    const queue = src.slice(src.indexOf("export async function propertyQueue("), src.indexOf("export async function decideProperty("));
+    expect(queue).toContain("p.offer_group, p.price,");
+    expect(queue).toContain("p.district_id, p.contact_phone,\n            p.has_disputes, p.rights_notes,");
+    expect(queue).toContain("${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,");
+    expect(queue).toContain("${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,");
+    expect(queue).toContain("hasDisputes: r.has_disputes === true,");
+    const route = readFileSync(join(REPO, "backend/api/src/property-routes.ts"), "utf8");
+    const schema = route.slice(route.indexOf("const QUEUED = {"), route.indexOf("app.get('/api/v1/admin/properties'"));
+    for (const k of ["rooms", "bedrooms", "bathrooms", "floors", "districtId", "contactPhone"]) {
+      expect(schema, k).toMatch(new RegExp(`${k}: \\{ type: \\[`));
+    }
+    for (const k of ["offerGroup: { type: 'string' }", "hasDisputes: { type: 'boolean' }", "rightsNotes: { type: 'string' }"]) {
+      expect(schema, k).toContain(k);
+    }
+  });
+
+  it("fifty at most, each city and district by name; no sign-in reads nothing", async () => {
+    const { propertyQueuePostgres, PROPERTY_PAGE } = await import("@/lib/data/propertyQueuePostgres");
+    expect(PROPERTY_PAGE).toBe(50);
+    expect((await propertyQueuePostgres())?.map((r) => [r.city, r.district])).toEqual([["الرياض", "النرجس"]]);
+    expect(core.asked).toEqual([{ limit: 50 }]);
+    core.visitor = false;
+    expect(await propertyQueuePostgres()).toBeNull();
+  });
+});
+
+describe("a decision: G14, in the Firebase half's words", () => {
+  it("an approval for its run; a refusal with its reason, or none, as the Firebase half sends", () => {
+    expect(propertyDecisionBody("approved", "سبب", 30)).toEqual({ status: "approved", runDays: 30 });
+    expect(propertyDecisionBody("rejected", PROPERTY_REJECT_REASONS[0], 90)).toEqual({ status: "rejected", note: PROPERTY_REJECT_REASONS[0] });
+    expect(propertyDecisionBody("rejected", "  ", 90)).toEqual({ status: "rejected", note: null });
+    const route = readFileSync(join(REPO, "backend/api/src/property-routes.ts"), "utf8");
+    expect(route).toContain("runDays: { type: 'integer', minimum: 1, maximum: 365 }");
+    expect(route).toContain("note: { type: ['string', 'null'], maxLength: 300 }");
+    // A refusal without a reason still tells the owner: property_review's own sentence for an empty note.
+    const review = readFileSync(join(REPO, "backend/db/migrations/0249_property_decision_tells_the_owner.sql"), "utf8");
+    expect(review).toContain(`'" لم يُقبل. يمكنك تعديله وإعادة إرساله'`);
+    for (const r of PROPERTY_REJECT_REASONS) expect(Array.from(r).length, r).toBeLessThanOrEqual(300);
+    for (const d of RUN_OPTIONS) expect(d >= 1 && d <= 365, String(d)).toBe(true);
+  });
+
+  it("404 alone is gone; the step-up read again; the rest the Firebase halves' line", () => {
+    expect(propertyDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: PROPERTY_QUEUE_COPY.gone });
+    expect(propertyDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: DECISION_FAILED });
+    expect(propertyDecisionAnswered(no(422, "licence_expired"))).toEqual({ kind: "failed", message: DECISION_FAILED });
+    expect(propertyDecisionAnswered(no(403, "forbidden"))).toEqual({ kind: "stepUp" });
+    expect(propertyDecisionAnswered({ ok: true, status: 200, data: { status: "approved" } })).toEqual({ kind: "decided" });
+  });
+
+  it("the Firebase half's words, each whole, and its runs", () => {
+    const fb = web("components/admin/PropertyQueue.tsx");
+    const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const whole = (t: string) => new RegExp(`([">]|\\n\\s*)${escaped(t)}(["<]|\\s*\\n)`);
+    for (const k of ["empty", "approve", "reject", "run", "notePlaceholder", "noteLabel", "noName", "noDetails", "licenceLapsed"] as const) {
+      expect(fb, k).toMatch(whole(PROPERTY_QUEUE_COPY[k]));
+    }
+    expect(fb).toContain(`<p>${PROPERTY_QUEUE_COPY.disputePrefix}{p.rightsNotes`);
+    expect(fb).toContain("`الترخيص: ${p.adLicenseNumber} حتى ${");
+    expect(licenceLine({ number: "7000012345", until: "2027-06-30" })).toBe("الترخيص: 7000012345 حتى 2027-06-30");
+    expect(fb).toContain(`setError("${DECISION_FAILED}");`);
+    expect(fb).toContain("const RUN_OPTIONS = [7, 14, 30, PROPERTY_DURATION_DAYS, 90, 180] as const;");
+    expect(RUN_OPTIONS).toEqual([7, 14, 30, PROPERTY_DURATION_DAYS, 90, 180]);
+  });
+});
+
+describe("the half and the page", () => {
+  it("the half posts G14 at the path the API serves, reads the step-up again, and pulls in no Firebase", () => {
+    const half = web("components/admin/PropertyQueueApi.tsx");
+    expect(half).toContain("apiPost(`/admin/properties/${encodeURIComponent(id)}/decision`, body)");
+    expect(half).toContain("propertyDecisionBody(status, notes[id] ?? \"\", runDays[id] ?? PROPERTY_DURATION_DAYS)");
+    expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
+    expect(readFileSync(join(REPO, "backend/api/src/property-routes.ts"), "utf8")).toContain("app.post('/api/v1/admin/properties/:id/decision'");
+    const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
+    expect([...staticReach(SRC, ["components/admin/PropertyQueueApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);
+  });
+
+  it("no link to the advertisement's page: on the new backend it reads properties_live, approved only", () => {
+    const half = web("components/admin/PropertyQueueApi.tsx");
+    expect(half).not.toMatch(/href=|[`"']\/properties\//);
+    expect(half).toContain("`/admin/properties/"); // CONTROL: the pattern's own path, which is the API's, not a page
+    const detail = readFileSync(join(REPO, "backend/core/src/property-detail.ts"), "utf8");
+    expect(detail.match(/FROM properties\w*/g)).toEqual(expect.arrayContaining(["FROM properties_live"]));
+    expect(detail).not.toMatch(/FROM properties\s/);
+  });
+
+  it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says when it is full", () => {
+    const page = web("app/admin/properties/page.tsx");
+    const api = page.slice(page.indexOf('if (gate.state === "api") {'), page.indexOf("const { phone } = gate;"));
+    expect(api).toContain("const rows = await propertyQueuePostgres();");
+    expect(api).toContain('if (!rows) redirect("/login?next=%2Fadmin%2Fproperties");');
+    expect(api).toContain("truncatedAt={rows.length >= PROPERTY_PAGE ? PROPERTY_PAGE : undefined}");
+    expect(api).toContain("<PropertyQueueApi initial={rows} />");
+    expect(api).not.toMatch(/propertiesByStatus|PropertyQueue initial/);
+    expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(2);
+    expect(page).toContain('const pending = await propertiesByStatus(phone, "pending");');
+  });
+});

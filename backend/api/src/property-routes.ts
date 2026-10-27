@@ -362,9 +362,16 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     properties: {
       id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
       description: { type: 'string' }, propertyType: { type: 'string' }, offerType: { type: 'string' },
+      offerGroup: { type: 'string' },
       price: { type: ['number', 'null'] }, area: { type: 'number' },
+      // What else an approval vouches for (W-12e): the counts as the advertisement will publish them, the district,
+      // the contact number the detail serves, and what the owner disclosed of a dispute.
+      rooms: { type: ['integer', 'null'] }, bedrooms: { type: ['integer', 'null'] },
+      bathrooms: { type: ['integer', 'null'] }, floors: { type: ['integer', 'null'] },
       status: { type: 'string' }, reviewNote: { type: 'string' },
-      cityId: { type: ['integer', 'null'] },
+      cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      contactPhone: { type: ['string', 'null'] },
+      hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
       licenceLapsed: { type: 'boolean' }, advertiserRole: { type: 'string' },
       falLicenseNumber: { type: 'string' },

@@ -26,7 +26,7 @@
 // licence has lapsed» is something the person filling in the form needs to be told, in the
 // field it belongs to.
 
-import type { Queryer } from './properties.ts';
+import { type Queryer, publishedCount } from './properties.ts';
 import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
 import {
@@ -547,11 +547,23 @@ export interface QueuedProperty {
   description: string;
   propertyType: string;
   offerType: string;
+  offerGroup: string;
   price: number | null;
   area: number;
+  /** The four counts as the advertisement will publish them (`publishedCount`, the card's and G5's rule). */
+  rooms: number | null;
+  bedrooms: number | null;
+  bathrooms: number | null;
+  floors: number | null;
   status: string;
   reviewNote: string;
   cityId: number | null;
+  districtId: number | null;
+  /** The number the advertisement publishes for contact (G5 serves it), which the review checks is the advertiser's. */
+  contactPhone: string | null;
+  /** What the owner disclosed of a dispute over the property, which an approval vouches was read. */
+  hasDisputes: boolean;
+  rightsNotes: string;
   adLicenseNumber: string;
   adLicenseExpiry: string | null;
   licenceLapsed: boolean;
@@ -574,6 +586,10 @@ export interface QueuedProperty {
  * and their فال number if they are not the owner. A queue that showed the title and the price
  * would be asking a moderator to approve an advertisement without its licence in front of them.
  *
+ * WHAT ELSE AN APPROVAL VOUCHES FOR rides on the same row (W-12e): the counts as the card and the detail will publish
+ * them, the district, the contact number the detail serves, and what the owner disclosed of a dispute — the website's
+ * queue showed each of them on Firebase. No other table: the counts' rule reads `spec_fields`, as the card's does.
+ *
  * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
  * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
  * show their history newest first and paged. A history view comes back in that shape, with its own
@@ -583,8 +599,11 @@ export async function propertyQueue(
   tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedProperty[]> {
   const { rows } = await tx.query(
-    `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.price,
-            p.area, p.status::text AS status, p.review_note, p.city_id, p.ad_license_number,
+    `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.offer_group, p.price,
+            p.area, p.status::text AS status, p.review_note, p.city_id, p.district_id, p.contact_phone,
+            p.has_disputes, p.rights_notes, p.ad_license_number,
+            ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
+            ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
             p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
@@ -603,11 +622,20 @@ export async function propertyQueue(
     description: String(r.description ?? ''),
     propertyType: String(r.property_type),
     offerType: String(r.offer_type),
+    offerGroup: String(r.offer_group),
     price: r.price === null || r.price === undefined ? null : Number(r.price),
     area: Number(r.area),
+    rooms: r.rooms === null || r.rooms === undefined ? null : Number(r.rooms),
+    bedrooms: r.bedrooms === null || r.bedrooms === undefined ? null : Number(r.bedrooms),
+    bathrooms: r.bathrooms === null || r.bathrooms === undefined ? null : Number(r.bathrooms),
+    floors: r.floors === null || r.floors === undefined ? null : Number(r.floors),
     status: String(r.status),
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+    contactPhone: r.contact_phone === null || r.contact_phone === undefined ? null : String(r.contact_phone),
+    hasDisputes: r.has_disputes === true,
+    rightsNotes: String(r.rights_notes ?? ''),
     adLicenseNumber: String(r.ad_license_number ?? ''),
     adLicenseExpiry: r.ad_license_expiry === null || r.ad_license_expiry === undefined
       ? null : String(r.ad_license_expiry),
