@@ -1,9 +1,9 @@
 // منصة مقاولون — the caller's own lists over HTTP: V1/V2 push tokens, L1–L3 saved things,
-// M1–M3 blocked accounts, N1–N4 ideabooks. Batch 48, migration 0291.
+// M1–M3 blocked accounts, N1–N4 ideabooks. Batch 48, migration 0291. And C9, a contact's notice to the contractor (0344).
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  SAVED_KINDS, block, blockedAccounts, forgetPushToken, registerPushToken, save, savedIds, unblock, unsave,
+  SAVED_KINDS, block, blockedAccounts, contractorContacted, forgetPushToken, registerPushToken, save, savedIds, unblock, unsave,
   type DevicePlatform, type SavedKind,
 } from '../../core/src/social.ts';
 import { deleteIdeabook, ideabook, myIdeabooks, putIdeabook, type IdeabookPhotoDraft } from '../../core/src/ideabooks.ts';
@@ -107,6 +107,21 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     const r = await signedIn(req, reply); if (!r) return reply;
     const { userId } = req.params as { userId: string };
     await withActor(r.tx, r.actor, (tx) => unblock(tx, userId));
+    return reply.code(204).send();
+  });
+
+  // C9 — «تواصل جديد»: the caller opened a call or a WhatsApp to this contractor, from their profile (W-8i, 0344). The
+  // plan's C9 (`POST /contractors/:id/contact`, signed-in, blocked-checked, thirty a day; docs/YOUR-STEPS.md) was to hand
+  // over the number; since the owner's AQ the number is public, and C9 stays the rate-limited notice and its trail, as
+  // the plan kept it. The contractor is in the path and the caller is the actor; nothing else comes from the client, and
+  // the copy is the server's. 204 WHETHER OR NOT A NOTICE WAS WRITTEN: written, told already today, a meter spent, a contractor hidden or
+  // gone, or nobody's id at all — the answer would tell the caller about a contractor's state, or that a block stands.
+  app.post('/api/v1/contractors/:id/contacted', {
+    schema: { params: { type: 'object', required: ['id'], properties: { id: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    await withActor(r.tx, r.actor, (tx) => contractorContacted(tx, id));
     return reply.code(204).send();
   });
 

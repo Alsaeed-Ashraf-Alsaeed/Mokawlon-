@@ -7,6 +7,9 @@
 // is no oracle to collapse: a thing that is not there to save is a 404, a self-block a 409,
 // and doing the same thing twice is the same state (ON CONFLICT DO NOTHING).
 import type { Queryer } from './properties.ts';
+import { UUID_PATTERN } from './ids.ts';
+
+const UUID = new RegExp(UUID_PATTERN);
 
 export const SAVED_KINDS = ['contractor', 'listing', 'request', 'property'] as const;
 export type SavedKind = typeof SAVED_KINDS[number];
@@ -83,6 +86,18 @@ export async function block(tx: Queryer, id: string): Promise<BlockOutcome> {
 /** M3. Lift a block; none is the same state. */
 export async function unblock(tx: Queryer, id: string): Promise<void> {
   await tx.query('DELETE FROM blocks WHERE blocker_id = app_account_id() AND blocked_id = $1', [id]);
+}
+
+/**
+ * C9. Somebody signed in opened a call or a WhatsApp to the contractor [contractorId], from their profile: the contractor
+ * is told «تواصل جديد» (W-8i, 0344), as both front ends told them on Firebase. The door decides everything — the caller is
+ * the actor and the copy is the server's, only a contractor the public can see is told, once per caller and contractor a
+ * day, metered per caller — and answers 0 or 1, which the route does not pass on. A malformed id names nobody.
+ */
+export async function contractorContacted(tx: Queryer, contractorId: string): Promise<number> {
+  if (!UUID.test(contractorId)) return 0;
+  const { rows: [r] } = await tx.query('SELECT contractor_contacted($1::uuid) AS n', [contractorId]);
+  return Number(r.n);
 }
 
 export type DevicePlatform = 'ios' | 'android' | 'web';

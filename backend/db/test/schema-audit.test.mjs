@@ -350,6 +350,10 @@ const APP_DEFINERS = [
   { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
   // W-8i (0343): A3 welcomes the account it made. No argument; the caller's own, and only in the transaction that
   // created it, so a probe with no session writes nothing and answers 0.
+  // W-8i (0344): C9's notice to a contractor. It derives the caller (the actor) and takes the contractor; with no
+  // session it writes nothing and answers 0.
+  { sig: 'contractor_contacted(uuid)', call: 'contractor_contacted($1)',
+    open: 'the caller is the actor, derived; with no session nobody, and 0 — it writes only for a signed-in caller' },
   { sig: 'account_welcome()', call: 'account_welcome()',
     open: 'no argument, writes only for the caller in the transaction that made their account; with no session, nobody, and 0' },
   { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
@@ -2899,6 +2903,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
+      'contractor_contacted',                             // W-8i: C9, a contact tells the contractor (0344)
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
@@ -3763,6 +3768,9 @@ describe('a grant cannot be talked into anything', () => {
         // W-8i: A3's welcome writes the new account's first inbox row in A3's transaction and answers 0 or 1 —
         // a count nothing keeps (0343).
         'account_welcome',
+        // W-8i: C9's notice writes the contractor's inbox row and answers 0 or 1, which the route does not pass on —
+        // a count nothing keeps (0344).
+        'contractor_contacted',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',
