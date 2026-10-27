@@ -123,8 +123,10 @@ describe('the session must carry its limits', () => {
       for (const source of ['user', 'database', 'configuration file', 'command line', undefined]) {
         const m = await refusal(bad, source);
         assert.ok(m.includes(`\n  ALTER ROLE mokawlon_app SET ${name} = ${want};\n`), `${name} from ${String(source)}: ${m}`);
-        // The database is named nowhere but a role-in-database remedy (the review of N1, F4): psql's is the literal.
-        assert.ok(!m.includes('IN DATABASE') && !m.includes('mk_n1') && m.includes('psql -d mokawlon') && /RECONNECT mokawlon/.test(m), m);
+        // The database is named nowhere but a role-in-database remedy (the review of N1, F4), and psql is given none
+        // (N1e): ALTER ROLE is cluster-wide.
+        assert.ok(!m.includes('IN DATABASE') && !m.includes('mk_n1') && m.includes('(sudo -u postgres psql):')
+          && !m.includes('psql -d') && /RECONNECT mokawlon/.test(m), m);
       }
       const inDb = await refusal(bad, 'database user');
       assert.ok(inDb.includes(`\n  ALTER ROLE mokawlon_app IN DATABASE mk_n1 SET ${name} = ${want};\n`), inDb);

@@ -422,7 +422,9 @@ describe('a refusal says what KIND it is, and its reason class comes from the re
       // Run in the topology that motivated it (a stand-in reviewer's F2, batch J): the statement
       // reaches a session when it starts, and pgbouncer hands back the server connection it holds —
       // so the remedy names who can run it and what makes new server connections.
-      assert.match(err.message, /sudo -u postgres psql -d mokawlon/);
+      // No database for psql (N1e): ALTER ROLE is cluster-wide, so the line runs on any box and names none.
+      assert.ok(err.message.includes('(sudo -u postgres psql):'), err.message);
+      assert.ok(!err.message.includes('psql -d'), 'psql is given a database again');
       assert.match(err.message, /RECONNECT mokawlon/);
       assert.ok(!/may alter it/.test(err.message), 'the old wording named nobody who could');
     }

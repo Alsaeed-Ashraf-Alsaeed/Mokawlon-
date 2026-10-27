@@ -44,10 +44,10 @@ export const APP_ROLE = 'mokawlon_app';
  */
 export class StartupRefused extends Error {
   /**
-   * Which refusal this is. Only `unreachable` can carry the database's locator in
-   * its message — `role` and `limits` name a role and a setting, `config` names a
-   * variable — so a printer whose logs may leave the host branches on this, and on
-   * `namesDatabase` beside it.
+   * Which refusal this is. Only `unreachable`, and a `limits` refusal with
+   * `namesDatabase`, can carry the database's locator in its message — `role` and
+   * `limits` otherwise name a role and a setting, `config` names a variable — so a
+   * printer whose logs may leave the host branches on this, and on `namesDatabase`.
    */
   readonly kind: RefusalKind;
   /**
@@ -205,11 +205,13 @@ export function remedyFor(name: string, want: string, at: SettingAt): string {
   }
   // THE DATABASE IS NAMED ONLY WHERE THE STATEMENT CANNOT BE RUN WITHOUT IT (the review of N1, F4): a role-in-database
   // setting. Its refusal says so (`namesDatabase`), and the website's strict printer withholds it as it withholds an
-  // unreachable one. Everywhere else the name is the literal the rest of this file prints, as pgbouncer's is.
+  // unreachable one. And psql is given NO database (N1e, the reviewer's note on N1's weak point): `ALTER ROLE` is
+  // cluster-wide, run from whichever database the superuser lands in, so the line is right on a box whose database has
+  // another name, and names none. pgbouncer's RECONNECT names its pool, which is the deployment's literal.
   const statement = namesTheDatabase(at.source)
     ? `ALTER ROLE ${at.role} IN DATABASE ${String(at.database ?? 'mokawlon')} SET ${name} = ${want};`
     : `ALTER ROLE ${at.role} SET ${name} = ${want};`;
-  return `The remedy, run as the database superuser (sudo -u postgres psql -d mokawlon):\n`
+  return `The remedy, run as the database superuser (sudo -u postgres psql):\n`
     + `  ${statement}\n`
     + `A role setting reaches a session when it STARTS: behind pgbouncer, then run RECONNECT mokawlon `
     + `on its admin console (as mokawlon_owner) or restart pgbouncer — its server connections keep the `
