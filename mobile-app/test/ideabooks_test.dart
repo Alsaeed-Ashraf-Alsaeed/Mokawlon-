@@ -464,6 +464,25 @@ void main() {
       expect(b.isEmpty, isTrue);
     });
 
+    test('A BOOK TOUCHED is first, though another was made under a millisecond before — the clock stepped as a fast run steps it', () async {
+      // a made at T, b at T+1.2 ms, a saved into at T+1.5 ms: each stamp read twice (the edit, then
+      // its floor). The edit's floor was a's own last stamp plus a millisecond — T+2 ms — under b's
+      // T+2.2 ms, so b stayed on top (the site lane's push gate, red once).
+      final DateTime t = DateTime.utc(2026, 10, 27, 12);
+      final Iterator<DateTime> steps = <DateTime>[
+        t, t, //
+        t.add(const Duration(microseconds: 1200)), t.add(const Duration(microseconds: 1200)),
+        t.add(const Duration(microseconds: 1500)), t.add(const Duration(microseconds: 1500)),
+      ].iterator;
+      IdeabooksStore.clock = () => steps.moveNext() ? steps.current.toLocal() : t.add(const Duration(seconds: 1)).toLocal();
+      addTearDown(() => IdeabooksStore.clock = DateTime.now);
+
+      final Ideabook? a = await Ideabooks.instance.createBook('a', ownerPhone: '');
+      await Ideabooks.instance.createBook('b', ownerPhone: '');
+      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: '');
+      expect(Ideabooks.instance.books.first.id, a.id);
+    });
+
     test('books are ordered most recently touched first', () async {
       final Ideabook? a =
           await Ideabooks.instance.createBook('a', ownerPhone: '');

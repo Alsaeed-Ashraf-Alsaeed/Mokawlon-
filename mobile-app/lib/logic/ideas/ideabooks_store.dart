@@ -43,6 +43,11 @@ class IdeabooksStore extends ChangeNotifier {
   final IdeabooksRemote? _injectedRemote;
   IdeabooksRemote? _chosenRemote;
 
+  /// The clock a book's and an item's stamps are read from. A test holds it, or steps it in
+  /// fractions of a millisecond, which a real tap never does but a test's run does.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
   /// Where the shelf is mirrored, chosen on first use: the API's N1–N4 on an API build,
   /// Firestore's per-user collection otherwise. Lazily, so building a store needs neither a
   /// client nor Firebase.
@@ -250,7 +255,7 @@ class IdeabooksStore extends ChangeNotifier {
   }) async {
     if (isFull) return null;
 
-    final String now = DateTime.now().toString();
+    final String now = clock().toString();
     final Ideabook book = Ideabook(
       id: _remote.keysAreApiIds ? mintApiId() : _newId(),
       title: Ideabook.cleanTitle(title),
@@ -314,7 +319,7 @@ class IdeabooksStore extends ChangeNotifier {
     // like a feed of what you have just been looking at.
     book.items.insert(
       0,
-      IdeaItem(photo: photo, savedAt: DateTime.now().toString()),
+      IdeaItem(photo: photo, savedAt: clock().toString()),
     );
     await _commit(book, ownerPhone: ownerPhone);
     return true;
@@ -376,7 +381,7 @@ class IdeabooksStore extends ChangeNotifier {
   /// fills immediately and the save survives a failed mirror — on the API
   /// build marked [Ideabook.pending], and sent again at the next sync.
   Future<void> _commit(Ideabook book, {required String ownerPhone}) async {
-    book.updatedAt = _stampAfter(book.updatedAt);
+    book.updatedAt = _stampAfter(_newestStamp(book));
     if (_remote.keysAreApiIds) book.pending = true;
     _sort();
     _reindex();
@@ -387,13 +392,25 @@ class IdeabooksStore extends ChangeNotifier {
     await _send(book, ownerPhone);
   }
 
-  /// An edit's stamp: now, or a millisecond after the book's last one, whichever is
+  /// The stamp an edit to [book] must follow: the book's own, or the shelf's newest if that is
+  /// later. An edit is the shelf's most recent touch, so it is stamped after every book's — or a
+  /// book made under a millisecond before keeps the top of the sheet, its own stamp having been
+  /// floored a millisecond ahead of the clock (the site lane's push gate, red once on a fast run).
+  String _newestStamp(Ideabook book) {
+    String newest = book.updatedAt;
+    for (final Ideabook other in _books) {
+      if (Ideabook.timeOf(other.updatedAt).isAfter(Ideabook.timeOf(newest))) newest = other.updatedAt;
+    }
+    return newest;
+  }
+
+  /// An edit's stamp: now, or a millisecond after [previous] ([_newestStamp]), whichever is
   /// later. A book can carry the SERVER's stamp ([_mirror]), and a phone whose clock
   /// is behind the server's would otherwise stamp the next edit earlier than the one
   /// before it — and a sync, reading the server's copy of that earlier edit as the
   /// newer, would put it back over this one.
   static String _stampAfter(String previous) {
-    final DateTime now = DateTime.now();
+    final DateTime now = clock();
     final DateTime floor = Ideabook.timeOf(previous).add(const Duration(milliseconds: 1));
     return (now.isAfter(floor) ? now : floor.toLocal()).toString();
   }
