@@ -256,6 +256,27 @@ describe("each card is the one its board draws", () => {
   });
 });
 
+// W-8h: the visitor's blocked accounts reach the projects' statement — the card names no customer, so the site cannot
+// skip one by id as it skips a blocked contractor. Core's statement is held by backend/api's saved-cards tests.
+describe("a saved project whose customer the visitor blocked", () => {
+  it("the visitor's blocked accounts go to the projects' read, and to no other list's", async () => {
+    const { savedCardsFromPostgres } = await import("@/lib/data/mySavedPostgres");
+    const seen: { sql: string; params: unknown[] }[] = [];
+    const db = { query: async (sql: string, params: unknown[] = []) => { seen.push({ sql, params }); return { rows: [] }; } };
+    const blocked = ["01890a5d-ac96-774b-bcce-b302099c00aa"];
+    await savedCardsFromPostgres(db as never, PLACES as never, TRADES as never,
+      { contractor: [C(1)], property: [P(1)], listing: [L(1)], request: [R(1)], blocked });
+    const projects = seen.filter((q) => /FROM request_shown b/.test(q.sql));
+    expect(projects).toHaveLength(1);
+    expect(projects[0].sql).toMatch(/b\.customer_id <> ALL\(\$2::uuid\[\]\)/);
+    expect(projects[0].params).toEqual([[R(1)], blocked]);
+    // The control: the other three lists are read as before, with the ids alone.
+    const others = seen.filter((q) => !/FROM request_shown b/.test(q.sql));
+    expect(others).toHaveLength(3);
+    for (const q of others) { expect(q.params).toHaveLength(1); expect(q.sql).not.toMatch(/customer_id/); }
+  });
+});
+
 describe("a Firebase build reads as before", () => {
   it("the session's number and Firestore's lists, and nothing of the new backend", async () => {
     server.mode = "firebase";

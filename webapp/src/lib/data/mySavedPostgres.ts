@@ -13,8 +13,9 @@
  * "nothing back is NOT taken for gone"). Nothing here unsaves anything.
  *
  * As the app leaves them out, so does this: a contractor the visitor has blocked (the app skips one by the phone C2
- * publishes; the directory's card carries no phone, and the block list answers account ids, M1). A project is not
- * skipped for its customer: its card names none, as the app's D2 row names none.
+ * publishes; the directory's card carries no phone, and the block list answers account ids, M1). And a project whose
+ * customer the visitor blocked (W-8h; the app skips one by D2's `customerBlockedByCaller`, W-8g): its card names no
+ * customer, so the blocked accounts go to core's statement, which leaves those projects out.
  *
  * Each list draws as many as the Firebase page drew — thirty contractors, twelve of each of the others — counted in
  * cards drawn, not in saves: each list's first fifty ids (core's SAVED_CARDS_MAX) are read in its one statement and the
@@ -60,7 +61,7 @@ export async function savedCardsFromPostgres(db: Queryer, pl: Places, tr: Trades
     .slice(0, SAVED_SHOWN.contractor);
   const properties = (await propertyCardsByIds(db, ids.property)).slice(0, SAVED_SHOWN.property);
   const listings = (await listingCardsByIds(db, ids.listing)).slice(0, SAVED_SHOWN.listing);
-  const requests = (await requestCardsByIds(db, ids.request)).slice(0, SAVED_SHOWN.request);
+  const requests = (await requestCardsByIds(db, ids.request, ids.blocked)).slice(0, SAVED_SHOWN.request);
   // Each card named as its board names it (contractorCardsPostgres.ts, propertyCardsPostgres.ts,
   // listingCardsPostgres.ts, requestCardsPostgres.ts).
   return {

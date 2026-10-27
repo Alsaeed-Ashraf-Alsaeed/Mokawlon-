@@ -153,3 +153,30 @@ describe('how many ids one call reads, and which', () => {
     assert.equal((seen[0].params[0] as string[]).length, 50);
   });
 });
+
+// W-8h: the website's saved list leaves out a project whose customer the visitor blocked, as the app leaves it out by
+// D2's bit (W-8g). The card names no customer, so the blocked accounts reach the statement; it is still read as nobody.
+describe('W-8h: the saved projects\' cards leave out the customers the visitor blocked — and nothing else changes', () => {
+  const X = '01890a5d-ac96-774b-bcce-b302099c00aa', Y = '01890a5d-ac96-774b-bcce-b302099c00bb';
+  test('with blocked accounts, one clause on the customer and every uuid-shaped account as its parameter', async () => {
+    const { db, seen } = spy();
+    await requestCardsByIds(db, [B, A], [X, 'not-an-id', Y, X]);
+    const { sql, params } = seen[0];
+    assert.match(sql, /WHERE b\.id = ANY\(\$1::uuid\[\]\)\s+AND b\.customer_id <> ALL\(\$2::uuid\[\]\)\s+ORDER BY/);
+    assert.deepEqual(params, [[B, A], [X, Y]]);
+    // Every account, not the first SAVED_CARDS_MAX: the cap bounds what is read, not what is skipped.
+    const many = Array.from({ length: SAVED_CARDS_MAX + 5 }, (_, i) => `01890a5d-ac96-774b-bcce-${String(i).padStart(12, '0')}`);
+    const m = spy(); await requestCardsByIds(m.db, [A], many);
+    assert.equal((m.seen[0].params[1] as string[]).length, SAVED_CARDS_MAX + 5);
+  });
+
+  test('THE CONTROL: with nobody blocked — none given, or none uuid-shaped — the statement is the one it was', async () => {
+    const before = spy(); await requestCardsByIds(before.db, [B, A]);
+    for (const blocked of [[], ['not-an-id', '']]) {
+      const s = spy(); await requestCardsByIds(s.db, [B, A], blocked);
+      assert.equal(s.seen[0].sql, before.seen[0].sql);
+      assert.deepEqual(s.seen[0].params, [[B, A]]);
+    }
+    assert.doesNotMatch(before.seen[0].sql, /customer_id/, 'a statement with nobody blocked reads the customer');
+  });
+});

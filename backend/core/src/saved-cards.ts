@@ -21,6 +21,12 @@
 // Read as whoever the connection is. The website reads them with its public reader, as its public pages do; under a
 // visitor's own actor, row security could count their own hidden portfolio items, which no public card counts.
 //
+// A PROJECT WHOSE CUSTOMER THE VISITOR BLOCKED IS LEFT OUT (W-8h), as the app's saved projects screen leaves it out by
+// D2's `customerBlockedByCaller` (W-8g) and the board leaves it out of both tabs. The card names no customer, so the
+// website cannot skip one by id as it skips a blocked contractor: it hands the visitor's blocked accounts (M1, read as
+// the visitor) to the statement, which is still read as nobody. One direction, as D1: whom the customer blocked is not
+// asked. With nobody blocked the statement is the one it was.
+//
 // In the order of the ids given (array_position), which for L1's answer is newest save first. Bounded: the first
 // SAVED_CARDS_MAX ids, and only ids of the uuid shape. Anything else names nothing these views hold, and on the cast
 // it would be 22P02, a 500 for a caller's stale id. Each is a primary-key read: `id = ANY($1::uuid[])`.
@@ -43,15 +49,20 @@ export function cardIds(ids: readonly string[]): string[] {
 async function byIds<T>(
   db: Queryer, ids: readonly string[], columns: string, view: string, alias: string,
   card: (r: Record<string, unknown>) => T,
+  except?: { column: string; accounts: readonly string[] },
 ): Promise<T[]> {
   const wanted = cardIds(ids);
   if (wanted.length === 0) return [];
+  // Every uuid-shaped account given, not the first SAVED_CARDS_MAX: the cap bounds what is read, not what is skipped.
+  const skip = except ? [...new Set(except.accounts.filter((id) => UUID.test(id)))] : [];
+  // `customer_id` is NOT NULL, so `<> ALL` keeps every row whose column names none of them.
   const { rows } = await db.query(
     `SELECT ${columns}
        FROM ${view} ${alias}
-      WHERE ${alias}.id = ANY($1::uuid[])
+      WHERE ${alias}.id = ANY($1::uuid[])${skip.length > 0 ? `
+        AND ${alias}.${except!.column} <> ALL($2::uuid[])` : ''}
       ORDER BY array_position($1::uuid[], ${alias}.id)`,
-    [wanted]);
+    skip.length > 0 ? [wanted, skip] : [wanted]);
   return rows.map(card);
 }
 
@@ -59,9 +70,15 @@ async function byIds<T>(
 export const contractorCardsByIds = (db: Queryer, ids: readonly string[]): Promise<ContractorCard[]> =>
   byIds(db, ids, CONTRACTOR_COLUMNS, 'contractor_directory', 'd', contractorCard);
 
-/** Projects' board cards, for the ids a visitor may open, each with its own state. */
-export const requestCardsByIds = (db: Queryer, ids: readonly string[]): Promise<RequestCard[]> =>
-  byIds(db, ids, requestColumns('b.status::text'), 'request_shown', 'b', requestCard);
+/**
+ * Projects' board cards, for the ids a visitor may open, each with its own state — less those whose customer is one of
+ * [blocked], the visitor's own blocks (W-8h).
+ */
+export const requestCardsByIds = (
+  db: Queryer, ids: readonly string[], blocked: readonly string[] = [],
+): Promise<RequestCard[]> =>
+  byIds(db, ids, requestColumns('b.status::text'), 'request_shown', 'b', requestCard,
+    { column: 'customer_id', accounts: blocked });
 
 /** Properties' board cards, for the ids still live. */
 export const propertyCardsByIds = (db: Queryer, ids: readonly string[]): Promise<PropertyCard[]> =>
