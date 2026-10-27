@@ -246,26 +246,22 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// `registerAskedServiceView` persists a view.
   bool _announcedContact = false;
 
-  /// Tells the contractor somebody opened a contact channel to them.
+  /// Tells the contractor somebody opened a contact channel to them — through
+  /// the inbox's store ([NotificationsCubit.tellContacted]): a notice written
+  /// into their Firestore inbox, or the API's C9, which writes the server's own.
   ///
   /// Fire-and-forget, like the rating and comment notices below: opening the
-  /// dialler must not wait on a Firestore write, and must not fail if it fails.
+  /// dialler must not wait on the write, and must not fail if it fails.
   void notifyContacted() {
     if (_announcedContact || isGuestUser || isViewingSelf) return;
 
     final UserModel? me = currentUser;
-    final String recipient = eachWorker?.phone ?? '';
-    if (me == null || recipient.isEmpty || recipient == me.phone) return;
+    final UserModel? contractor = eachWorker;
+    if (me == null || contractor == null || !notificationsCubit.canTellContacted(contractor)) return;
+    if (contractor.phone.isNotEmpty && contractor.phone == me.phone) return;
 
     _announcedContact = true;
-    notificationsCubit.sendEvent(
-      recipientPhone: recipient,
-      event: NotificationEvents.contractorContacted(
-        customerName: me.name,
-        customerPhone: me.phone,
-        workerPhone: recipient,
-      ),
-    );
+    notificationsCubit.tellContacted(contractor, me);
   }
 
   /// The legacy `assessments` array, parsed.

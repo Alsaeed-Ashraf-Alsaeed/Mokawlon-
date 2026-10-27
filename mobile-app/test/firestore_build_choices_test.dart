@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
@@ -98,7 +99,8 @@ void main() {
       'adsReads': same(ads),
     });
     final _Bell bell = _Bell();
-    _expectStores(NotificationsCubit(notificationsFirestore: bell).chosenStores, <String, Matcher>{'inbox': same(bell)});
+    _expectStores(NotificationsCubit(notificationsFirestore: bell).chosenStores,
+        <String, Matcher>{'inbox': same(bell), 'leads': isA<LeadNoticesFirestore>()});
   });
 
   test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {

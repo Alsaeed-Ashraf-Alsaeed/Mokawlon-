@@ -41,6 +41,7 @@ import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/places_api.dart';
@@ -111,8 +112,9 @@ const Map<String, int> _asks = <String, int>{
   'lib/logic/listings_cubit/listings_cubit.dart': 3,
   'lib/logic/properties_cubit/properties_cubit.dart': 3,
   'lib/logic/sponsored_cubit/sponsored_cubit.dart': 3,
-  // The inbox — its pages, its badge, its rows marked and deleted (P-30), both halves.
-  'lib/logic/notifications_cubit/notifications_cubit.dart': 1,
+  // The inbox — its pages, its badge, its rows marked and deleted (P-30) — and a contact's notice
+  // to the contractor (P-34), both halves.
+  'lib/logic/notifications_cubit/notifications_cubit.dart': 2,
   // The API clients, built on first use (SIGN-IN), both halves.
   'lib/logic/auth_cubit/auth_cubit.dart': 1,
   // The token's store (PUSH), both halves — and `bind`'s owed kill, which NO test of either arm
@@ -269,6 +271,7 @@ void main() {
     });
     _expectStores(NotificationsCubit(notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'inbox': isA<NotificationsApi>(),
+      'leads': isA<LeadNoticesApi>(),
     });
   });
 

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -31,13 +32,15 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     NotificationsFirestore? notificationsFirestore,
     UsersFirestore? usersFirestore,
     this.inbox,
+    this.leads,
   })  : notificationsFirestore =
             notificationsFirestore ?? NotificationsFirestore(),
         _usersFirestore = usersFirestore ?? UsersFirestore(),
         super(NotificationsInitialState());
 
   /// Writes into somebody's inbox, and the `good` and `request` deep links: Firestore
-  /// on both builds.
+  /// on both builds. On an API build every door tells its people itself, and the pages
+  /// send a notice here only where the store says it does not ([leads] for a contact).
   final NotificationsFirestore notificationsFirestore;
 
   /// The user's own inbox — its pages, its badge, its rows marked read and
@@ -52,7 +55,15 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// The store above, chosen — for the tests that pin each choice in each build
   /// (as `UsersCubit.chosenStores`).
   @visibleForTesting
-  Map<String, Object> get chosenStores => <String, Object>{'inbox': _inbox};
+  Map<String, Object> get chosenStores => <String, Object>{'inbox': _inbox, 'leads': _leads};
+
+  /// Where a contact tells a contractor (P-34): the API's C9 when the build names one, else
+  /// a notice written into the contractor's Firestore inbox — chosen once, as [inbox] is.
+  /// Null here means "not injected".
+  final LeadNotices? leads;
+  LeadNotices? _leadsChosen;
+  LeadNotices get _leads =>
+      _leadsChosen ??= leads ?? (ApiConfig.enabled ? LeadNoticesApi.fromEnvironment() : LeadNoticesFirestore(notificationsFirestore));
 
   /// Used only to resolve `worker` deep links (a single document read), which
   /// [UsersFirestore.getEachWorkerData] already implements.
@@ -659,6 +670,27 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       _logError('sendNotification', e, s);
       _safeEmit(NotificationsActionFailureState(
         operation: 'sendNotification',
+        error: _describeError(e),
+      ));
+      return false;
+    }
+  }
+
+  /// Whether [tellContacted] can address [contractor] (by the phone on Firestore, by the
+  /// account on the API).
+  bool canTellContacted(UserModel contractor) => _leads.canTell(contractor);
+
+  /// Tells [contractor] that [caller] opened a call or a WhatsApp to them: the store's
+  /// [LeadNotices.contacted]. Best effort, like [sendNotification]: the failure is logged
+  /// and emitted, never thrown, and the answer is whether the store took it.
+  Future<bool> tellContacted(UserModel contractor, UserModel caller) async {
+    try {
+      await _leads.contacted(contractor, caller);
+      return true;
+    } catch (e, s) {
+      _logError('tellContacted', e, s);
+      _safeEmit(NotificationsActionFailureState(
+        operation: 'tellContacted',
         error: _describeError(e),
       ));
       return false;
