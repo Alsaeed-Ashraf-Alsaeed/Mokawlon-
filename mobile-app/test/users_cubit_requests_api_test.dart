@@ -38,6 +38,17 @@ class _ApiWrites implements RequestsWrites {
   @override
   bool get applicantsAreTold => true;
   @override
+  bool get invitesThemselves => true;
+  /// The invitations asked of the store, as `requestId|contractorId`; [invitedBefore] answers false.
+  final List<String> invited = <String>[];
+  bool invitedBefore = false;
+  @override
+  Future<bool> invite(AskedService request, UserModel contractor) async {
+    if (refuse != null) throw refuse!;
+    invited.add('${request.apiId}|${contractor.apiId}');
+    return !invitedBefore;
+  }
+  @override
   Future<String> publish(AskedService request) async {
     if (refuse != null) throw refuse!;
     published.add(request);

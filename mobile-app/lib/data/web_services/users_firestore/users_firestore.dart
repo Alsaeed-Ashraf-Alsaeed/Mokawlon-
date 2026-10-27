@@ -733,6 +733,14 @@ class UsersFirestore implements ContractorsReads, IdeasReads, RequestsWrites, Re
   @override
   bool get applicantsAreTold => false;
 
+  /// Firestore keeps no invitation: the cubit writes the contractor's notice from the phone.
+  @override
+  bool get invitesThemselves => false;
+
+  @override
+  Future<bool> invite(AskedService request, UserModel contractor) =>
+      throw UnsupportedError('Firestore keeps no invitation: the cubit writes the notice (invitesThemselves)');
+
   /// The document's address is the phone and the date; the API's is `''`.
   @override
   Future<String> publish(AskedService request) async {

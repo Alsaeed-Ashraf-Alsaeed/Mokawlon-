@@ -4,7 +4,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_client.dart' show ApiException;
 import '../../../data/models/asked_service_model.dart';
+import '../../../data/models/company_model.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
@@ -26,13 +28,18 @@ class InviteToBidSheet extends StatefulWidget {
   const InviteToBidSheet({
     Key? key,
     required this.cubit,
-    required this.contractorPhone,
-    required this.contractorName,
+    required this.contractor,
   }) : super(key: key);
 
   final UsersCubit cubit;
-  final String contractorPhone;
-  final String contractorName;
+
+  /// The contractor invited — by the phone on Firestore, by the account on the
+  /// API ([UsersCubit.inviteContractorToBid]).
+  final UserModel contractor;
+
+  /// The name the title says. The website's sheet reads its title's words
+  /// from this file, as `'دعوة ${widget.contractorName} للتقديم'`.
+  String get contractorName => contractor.name;
 
   @override
   State<InviteToBidSheet> createState() => _InviteToBidSheetState();
@@ -40,13 +47,16 @@ class InviteToBidSheet extends StatefulWidget {
 
 class _InviteToBidSheetState extends State<InviteToBidSheet> {
   bool _loading = true;
-  String? _busyDate;
+  String? _busy;
 
   List<AskedService> _open = <AskedService>[];
 
-  /// Project dates this contractor has already been invited to, so the sheet
-  /// can say so instead of letting the customer send a second push.
+  /// Projects this contractor has already been invited to, so the sheet can
+  /// say so instead of letting the customer send a second push.
   final Set<String> _alreadyInvited = <String>{};
+
+  /// A project's row, by the API's address where it has one, else its date.
+  static String _row(AskedService project) => project.apiId.isNotEmpty ? project.apiId : project.date;
 
   @override
   void initState() {
@@ -65,11 +75,8 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
         .toList();
 
     for (final AskedService project in open) {
-      if (await widget.cubit.hasInvited(
-        serviceDate: project.date,
-        contractorPhone: widget.contractorPhone,
-      )) {
-        _alreadyInvited.add(project.date);
+      if (await widget.cubit.hasInvited(project: project, contractor: widget.contractor)) {
+        _alreadyInvited.add(_row(project));
       }
     }
 
@@ -81,30 +88,33 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
   }
 
   Future<void> _invite(AskedService project) async {
-    setState(() => _busyDate = project.date);
+    setState(() => _busy = _row(project));
     bool sent = false;
     try {
       sent = await widget.cubit.inviteContractorToBid(
         askedService: project,
-        contractorPhone: widget.contractorPhone,
+        contractor: widget.contractor,
       );
-    } catch (_) {
-      sent = false;
+    } catch (e) {
       if (mounted) {
-        setState(() => _busyDate = null);
-        showAlertToast('تعذر إرسال الدعوة، حاول مرة أخرى', context);
+        final InviteRefusal refusal = InviteRefusal.of(e);
+        setState(() {
+          _busy = null;
+          if (refusal.dropsRow) _open = _open.where((AskedService p) => _row(p) != _row(project)).toList();
+        });
+        showAlertToast(refusal.sentence, context);
       }
       return;
     }
 
     if (!mounted) return;
     setState(() {
-      _busyDate = null;
-      if (sent) _alreadyInvited.add(project.date);
+      _busy = null;
+      _alreadyInvited.add(_row(project));
     });
     Navigator.of(context).maybePop();
     showDoneToast(
-      sent ? 'تم إرسال الدعوة' : 'سبق أن دعوت هذا المقاول لهذا المشروع',
+      sent ? InviteRefusal.sentences[0] : InviteRefusal.sentences[1],
       context,
     );
   }
@@ -171,8 +181,8 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
   }
 
   Widget _projectRow(AskedService project) {
-    final bool invited = _alreadyInvited.contains(project.date);
-    final bool busy = _busyDate == project.date;
+    final bool invited = _alreadyInvited.contains(_row(project));
+    final bool busy = _busy == _row(project);
 
     return Container(
       padding: EdgeInsets.all(12.r),
@@ -234,5 +244,45 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
         ],
       ),
     );
+  }
+}
+
+/// What the sheet says to an invitation that did not go — one set with the
+/// website's sheet (W-8l), word for word — and whether the project's row
+/// leaves the sheet: a project that is gone, not the customer's, or no longer
+/// open (W-8i2's 404 with no field, and its 409 `not_open`) is nothing to
+/// invite anyone to.
+@immutable
+class InviteRefusal {
+  const InviteRefusal._(this.sentence, {this.dropsRow = false});
+
+  final String sentence;
+  final bool dropsRow;
+
+  /// The seven sentences of the invite sheet, in order: sent, sent before, and
+  /// the five refusals. The website says the same.
+  @visibleForTesting
+  static const List<String> sentences = <String>[
+    'تم إرسال الدعوة',
+    'سبق أن دعوت هذا المقاول لهذا المشروع',
+    'هذا المشروع لم يعد مفتوحًا للعروض',
+    'هذا المقاول غير متاح حاليًا',
+    'لا يمكنك دعوة نفسك',
+    'وصلت إلى الحد المسموح من الدعوات، حاول لاحقًا',
+    'تعذر إرسال الدعوة، حاول مرة أخرى',
+  ];
+
+  static InviteRefusal of(Object error) {
+    if (error is ApiException) {
+      final Object? field = error.extra['field'];
+      if ((error.status == 404 && error.code == 'not_found' && field == null) ||
+          (error.status == 409 && error.reason == 'not_open')) {
+        return InviteRefusal._(sentences[2], dropsRow: true);
+      }
+      if (error.status == 404 && field == 'contractorId') return InviteRefusal._(sentences[3]);
+      if (error.status == 409 && error.reason == 'self') return InviteRefusal._(sentences[4]);
+      if (error.status == 429 && error.code == 'invitation_limit') return InviteRefusal._(sentences[5]);
+    }
+    return InviteRefusal._(sentences[6]);
   }
 }

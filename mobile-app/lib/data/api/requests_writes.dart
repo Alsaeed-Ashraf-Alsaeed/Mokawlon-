@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/asked_service_model.dart';
+import '../models/company_model.dart';
 import 'api_client.dart';
 import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'places_api.dart';
@@ -40,6 +41,17 @@ abstract class RequestsWrites {
   /// the cubit writes those notices from the phone — never both, or everyone
   /// is told twice.
   bool get applicantsAreTold;
+
+  /// Whether [invite] is the invitation itself — the API's (W-8i2), which keeps it, once per
+  /// customer, contractor and project, ever, from any device, and writes the contractor's notice
+  /// in the server's copy. When it is not (Firestore keeps no invitation), the cubit writes the
+  /// notice from the phone, as it always has.
+  bool get invitesThemselves;
+
+  /// Invites [contractor] to quote on [request]: true when this call invited them, false when
+  /// this customer had invited them to it already. Only where [invitesThemselves]; any refusal is
+  /// the store's to raise.
+  Future<bool> invite(AskedService request, UserModel contractor);
 }
 
 /// D3 and D4 over the wire, as the signed-in customer.
@@ -57,6 +69,22 @@ class RequestsWritesApi implements RequestsWrites {
 
   @override
   bool get applicantsAreTold => true;
+
+  @override
+  bool get invitesThemselves => true;
+
+  /// W-8i2: `POST /requests/:id/invitations {contractorId}`, as the signed-in customer — the
+  /// project and the contractor by their accounts, nothing else; the notice's copy is the
+  /// server's. `{invited}` says whether this call invited them. A project or a contractor this
+  /// build has no address for is said as what it is, as [updateContent] says it.
+  @override
+  Future<bool> invite(AskedService request, UserModel contractor) async {
+    if (request.apiId.isEmpty || contractor.apiId.isEmpty) throw const ApiException(0, 'not_found');
+    final Map<String, dynamic> json = await _client.postJson(
+        '/requests/${Uri.encodeComponent(request.apiId)}/invitations', <String, dynamic>{'contractorId': contractor.apiId},
+        auth: true);
+    return json['invited'] == true;
+  }
 
   @override
   Future<String> publish(AskedService request) async {

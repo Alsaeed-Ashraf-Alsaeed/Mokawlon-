@@ -1310,31 +1310,43 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Asks one named contractor to quote on one of this customer's projects.
   ///
-  /// Deduplicated in `shared_preferences`, exactly like
-  /// [registerAskedServiceView]: one invite per project per contractor, ever,
-  /// from this device. Without that the button is a "poke" — a customer who
-  /// taps it three times sends three pushes, and the contractor learns to
-  /// ignore the one notification that means somebody actually chose them.
+  /// On an API build the store's invitation is the whole of it (W-8i2): the
+  /// server keeps it — once per customer, contractor and project, ever, from
+  /// any device — and writes the contractor's notice in its own copy. On
+  /// Firestore it is one notification written from the phone, with no new
+  /// collection, no rules and no deletion cascade.
   ///
-  /// No new collection, no rules, no deletion cascade: the whole feature is one
-  /// notification write plus a local flag.
+  /// On both, a note on this device ([hasInvited]) is the first check, exactly
+  /// like [registerAskedServiceView]'s: without it the button is a "poke" — a
+  /// customer who taps it three times sends three pushes, and the contractor
+  /// learns to ignore the one notification that means somebody actually chose
+  /// them. The note is written once the store took the invitation — or said it
+  /// stood already — so a failed send can be retried.
   ///
   /// Returns `false` when this contractor has already been invited to this
   /// project, so the caller can say so rather than reporting a send that did
-  /// not happen.
+  /// not happen. A store's refusal is thrown, for the caller to word; a project
+  /// or a contractor the build's store cannot address is a [StateError].
   Future<bool> inviteContractorToBid({
     required AskedService askedService,
-    required String contractorPhone,
+    required UserModel contractor,
   }) async {
-    if (contractorPhone.isEmpty) return false;
-    if (contractorPhone == askedService.customerPhone) return false;
+    final String? key = _invitedKey(askedService, contractor);
+    if (key == null) throw StateError('this build cannot address the project or the contractor');
+    if (contractor.phone.isNotEmpty && contractor.phone == askedService.customerPhone) return false;
 
-    final String key = 'invited|$phone|${askedService.date}|$contractorPhone';
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(key) == true) return false;
 
+    if (_requests.invitesThemselves) {
+      final bool invited = await _requests.invite(askedService, contractor);
+      // Invited now or before — from this device or another — the pair stands.
+      await prefs.setBool(key, true);
+      return invited;
+    }
+
     await _notifications.createEvent(
-      recipientPhone: contractorPhone,
+      recipientPhone: contractor.phone,
       event: NotificationEvents.invitedToBid(
         customerName: askedService.customerName,
         customerPhone: askedService.customerPhone,
@@ -1349,13 +1361,28 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
-  /// Whether this device has already invited [contractorPhone] to [serviceDate].
+  /// Whether this device has already invited [contractor] to [project].
   Future<bool> hasInvited({
-    required String serviceDate,
-    required String contractorPhone,
+    required AskedService project,
+    required UserModel contractor,
   }) async {
+    final String? key = _invitedKey(project, contractor);
+    if (key == null) return false;
     final SharedPreferences prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('invited|$phone|$serviceDate|$contractorPhone') == true;
+    return prefs.getBool(key) == true;
+  }
+
+  /// This device's note that the signed-in customer invited [contractor] to
+  /// [project], by the addresses the build's store invites by: the project's
+  /// date and the contractor's phone on Firestore — the key every earlier
+  /// build wrote, so its notes still hold — and the two accounts' ids on the
+  /// API. Null when the store cannot address either.
+  String? _invitedKey(AskedService project, UserModel contractor) {
+    final bool byAccount = _requests.invitesThemselves;
+    final String at = byAccount ? project.apiId : project.date;
+    final String to = byAccount ? contractor.apiId : contractor.phone;
+    if (at.isEmpty || to.isEmpty) return null;
+    return 'invited|$phone|$at|$to';
   }
 
   /// A one-line version of a project's details, for a card in "عروضي".

@@ -1374,11 +1374,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (_) => InviteToBidSheet(
-        cubit: usersCubit,
-        contractorPhone: eachWorker!.phone,
-        contractorName: eachWorker!.name,
-      ),
+      builder: (_) => InviteToBidSheet(cubit: usersCubit, contractor: eachWorker!),
     );
   }
 
