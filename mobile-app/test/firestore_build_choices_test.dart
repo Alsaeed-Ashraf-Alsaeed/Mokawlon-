@@ -94,12 +94,18 @@ void main() {
     _expectStores(SponsoredCubit(adsFirestore: ads, notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'adsWrites': same(ads),
       'adsOwner': same(ads),
+      'adsReads': same(ads),
     });
   });
 
   test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {
     expect(PropertiesCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
     expect(SponsoredCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
+  });
+
+  test("A STRIP CARD is the whole advert on Firestore, and its views are counted there: the strip opens it as it is", () {
+    final SponsoredCubit cubit = SponsoredCubit(notificationsFirestore: _Bell());
+    expect(<bool>[cubit.cardsAreWhole, (cubit.chosenStores['adsReads']! as SponsoredAdsFirestore).countsViews], <bool>[true, true]);
   });
 
   test('SAVED: every shortlist mirrors to its Firestore collection, in the preferences it always used', () {

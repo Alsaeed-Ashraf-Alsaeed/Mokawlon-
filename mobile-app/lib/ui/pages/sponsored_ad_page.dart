@@ -228,7 +228,9 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
       // Pinned under the scroll rather than buried at the end of it: calling
       // the advertiser is the entire point of the page, and the buttons stay
       // reachable however long the body or the gallery runs.
-      bottomNavigationBar: _isMine ? null : _contactBar(),
+      // No number, no buttons: a new-backend advert published without one has
+      // none to dial (the owner's answer BC), and its form says so (P-26).
+      bottomNavigationBar: _isMine || ad.callablePhone.trim().isEmpty ? null : _contactBar(),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on
@@ -241,8 +243,12 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                _publisherCard(),
-                SizedBox(height: 10.h),
+                // Not where the publisher is withheld: the new backend names
+                // nobody on a public advert (BC: no publisher card).
+                if (ad.publisherPhone.isNotEmpty || ad.publisherName.trim().isNotEmpty) ...<Widget>[
+                  _publisherCard(),
+                  SizedBox(height: 10.h),
+                ],
                 _disclosure(),
               ],
             ),

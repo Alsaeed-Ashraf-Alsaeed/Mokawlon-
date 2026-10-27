@@ -34,10 +34,12 @@ import 'report_sheet.dart';
 /// [lookUpAuthorId] where it holds only an address. With
 /// neither, the menu hides itself on that build: there is nobody to name. A
 /// guest there is offered the report alone: the block list is an account's. A
-/// screen still read from Firestore there (the chat, a sponsored ad, a good)
-/// holds only a phone, so it shows none: O1 cannot file against a phone, the block list cannot keep one,
-/// and Firestore's own rule refuses a report from a build with no Firebase
-/// session (`reporterPhone == request.auth.uid`).
+/// screen still read from Firestore there (the chat, a good) holds only a
+/// phone, so it shows none: O1 cannot file against a phone, the block list
+/// cannot keep one, and Firestore's own rule refuses a report from a build with
+/// no Firebase session (`reporterPhone == request.auth.uid`). A sponsored
+/// advert read from the new backend (I1, I2) names no publisher at all (the
+/// owner's answer BC), so it shows none either.
 class ModerationMenu extends StatelessWidget {
   const ModerationMenu({
     super.key,

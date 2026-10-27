@@ -226,8 +226,11 @@ class SponsoredAd {
   /// A contractor whose account is registered to their personal mobile may want
   /// enquiries going to the office, and an ad is the one place in this app
   /// where that distinction is worth carrying: it is a broadcast, so it gets
-  /// the traffic. Empty means "use [publisherPhone]" — see [callablePhone] —
-  /// which is what every ad published without touching the field stores.
+  /// the traffic. On a Firestore document, empty means "use [publisherPhone]" —
+  /// see [callablePhone] — which is what every ad published without touching the
+  /// field stores. On the new backend an advert keeps only the number typed (the
+  /// owner's answer BC) and names no publisher, so empty means no number at all
+  /// and the page draws no contact buttons.
   String contactPhone;
 
   /// City, drawn from `AllCities`. Empty means the ad is not tied to one, which

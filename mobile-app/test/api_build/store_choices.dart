@@ -56,6 +56,7 @@ import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/saved_api.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -104,10 +105,10 @@ const String _phone = '+966552160050';
 const Map<String, int> _asks = <String, int>{
   // Eleven stores (USERS) and B1 for the signed-in account (PROFILE), both halves.
   'lib/logic/users_cubit/user_cubit.dart': 12,
-  // Three stores each, and two (LISTINGS, PROPERTIES AND ADS), both halves.
+  // Three stores each (LISTINGS, PROPERTIES AND ADS — the ads' public reads since P-27), both halves.
   'lib/logic/listings_cubit/listings_cubit.dart': 3,
   'lib/logic/properties_cubit/properties_cubit.dart': 3,
-  'lib/logic/sponsored_cubit/sponsored_cubit.dart': 2,
+  'lib/logic/sponsored_cubit/sponsored_cubit.dart': 3,
   // The API clients, built on first use (SIGN-IN), both halves.
   'lib/logic/auth_cubit/auth_cubit.dart': 1,
   // The token's store (PUSH), both halves — and `bind`'s owed kill, which NO test of either arm
@@ -194,8 +195,9 @@ void main() {
   // blocked, and only a signed request says who that is. Each reader as the app builds it — its own
   // factory, its own token store — read at the request it sends: a reader built with no store has no
   // session to read and asks as a guest whatever the device holds (found on the device, P-22c).
-  group('SIGNED READS: G1, G2, C1 and C7, as the app builds them, ask as whoever is signed in, and as a guest when nobody is', () {
+  group('SIGNED READS: G1, G2, C1, C7 and I1, as the app builds them, ask as whoever is signed in, and as a guest when nobody is', () {
     final Map<String, (String, Future<void> Function())> reads = <String, (String, Future<void> Function())>{
+      'I1, the sponsored strip': ('/ads/strip', () => SponsoredAdsApi.fromEnvironment().fetchStrip()),
       'G1, the property board': ('/properties', () => PropertiesApi.fromEnvironment().fetchBoard(offerGroup: PropertyOfferGroup.sale)),
       'G2, the home strip': ('/properties/strip', () => PropertiesApi.fromEnvironment().fetchStrip()),
       "C1, the contractors' directory": ('/contractors', () => ContractorsApi.fromEnvironment().paginateAllWorkers(reset: true)),
@@ -259,6 +261,7 @@ void main() {
     _expectStores(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
+      'adsReads': isA<SponsoredAdsApi>(),
     });
   });
 

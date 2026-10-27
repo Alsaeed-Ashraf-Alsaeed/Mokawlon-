@@ -224,7 +224,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         // The id alone is the whole path — `sponsoredAds` is top-level, so
         // there is no owner half to split off. See [NotificationTarget].
         final SponsoredAd? ad =
-            await sponsored.loadById(notification.targetId ?? '');
+            await sponsored.loadNotified(notification.targetId ?? '');
         if (ad == null) return null;
         // Both travel with it: the page counts a view through the sponsored
         // one and resolves the publisher's account through the other.

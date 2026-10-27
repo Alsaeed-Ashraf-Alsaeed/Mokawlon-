@@ -4,6 +4,7 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
@@ -71,7 +72,7 @@ class SponsoredAdsPage {
 /// it. So there is no read rule to write beyond "true". A pending ad is
 /// therefore also readable by anyone who guesses a document id, which is
 /// accepted: it holds nothing the author is not actively asking to broadcast.
-class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerReads {
+class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerReads, SponsoredAdsReads {
   /// Firestore does not tell the moderators; the cubit writes their inbox after the write.
   @override
   bool get moderatorsAreTold => false;
@@ -79,6 +80,20 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   /// The ad page dials the publisher's number when no contact was typed.
   @override
   bool get showsAccountPhoneWithoutContact => true;
+
+  /// A document is the whole advert: the strip opens it as it is.
+  @override
+  bool get cardsAreWhole => true;
+
+  /// The document carries its own count ([incrementViews]).
+  @override
+  bool get countsViews => true;
+
+  /// The strip's candidates: one page of approved documents, newest first. Expiry and the pause
+  /// switch cannot be in the query (the range slot is the `date` ordering — see [fetchPage]), so
+  /// a page-sized read buys the headroom `SponsoredCubit.visibleStrip` narrows to what is live.
+  @override
+  Future<SponsoredAdsPage> fetchStrip() => fetchPage(status: SponsoredAdStatus.approved, limit: pageSize);
 
   /// One of mine, whole: the document itself (H4f-2).
   @override
@@ -181,6 +196,7 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   ///
   /// One document read by known path. Used by the notification deep link, where
   /// the ad may well be gone by the time the author taps the row.
+  @override
   Future<SponsoredAd?> fetchById(String id) async {
     if (id.trim().isEmpty) return null;
     final DocumentSnapshot<Map<String, dynamic>> doc = await _ads.doc(id).get();

@@ -10,6 +10,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
@@ -63,10 +64,21 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredAdsOwnerReads get _owner =>
       _ownerChosen ??= adsOwner ?? (ApiConfig.enabled ? SponsoredAdsOwnerApi.fromEnvironment() : _ads);
 
-  /// The two stores above, chosen, by the field a test hands one in through — for the
+  /// The public strip and one advert (P-27): the API's I1 and I2 when the build names one, else
+  /// the same Firestore — chosen as the two above are. The admin queue still reads [_ads].
+  SponsoredAdsReads? adsReads;
+  SponsoredAdsReads? _readsChosen;
+  SponsoredAdsReads get _reads =>
+      _readsChosen ??= adsReads ?? (ApiConfig.enabled ? SponsoredAdsApi.fromEnvironment() : _ads);
+
+  /// Whether a strip card is the whole advert, or the page must be read first ([SponsoredAdsReads]).
+  bool get cardsAreWhole => _reads.cardsAreWhole;
+
+  /// The stores above, chosen, by the field a test hands one in through — for the
   /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
   @visibleForTesting
-  Map<String, Object> get chosenStores => <String, Object>{'adsWrites': _writes, 'adsOwner': _owner};
+  Map<String, Object> get chosenStores =>
+      <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads};
 
   /// How long a loaded strip is reused before it is re-read.
   ///
@@ -122,6 +134,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// Guards against the same page being requested twice concurrently — scroll
   /// listeners fire repeatedly while a fetch is still in flight.
   bool _loadingStrip = false;
+
+  /// The server's block list moved while a strip read was out, which may have been answered
+  /// before it; read again when it lands ([_onServerListChanged]).
+  bool _stripAgain = false;
   bool _loadingMine = false;
   bool _loadingAdmin = false;
   Completer<void>? _mineLoad;
@@ -152,15 +168,31 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     this.phone = phone;
     if (!_watchingBlocks) {
       BlockedUsers.instance.addListener(_onBlocksChanged);
+      BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
       _watchingBlocks = true;
     }
   }
 
-  /// Re-derives the strip from the page already in hand. Costs nothing.
+  /// Re-derives the strip from the page already in hand. Costs nothing. On an API build the cards
+  /// carry no publisher's phone, so this hides nothing there ([_onServerListChanged] does instead).
   void _onBlocksChanged() {
     if (isClosed) return;
     if (_stripLoadedAt == null) return;
     emit(SponsoredStripState(ads: visibleStrip));
+  }
+
+  /// The strip read again when the server's block list moves (BlockedUsers.serverListChanged, on
+  /// an API build only): I1 leaves out a blocked publisher's adverts for a caller who signs the
+  /// request (W-8f), and the card carries no phone to match here. Held is any of: read, still
+  /// showing cards though its last read failed, or being read — a read out is followed by another
+  /// when it lands (the phone lane's reviewer, P22d-1 and P22d-6, as the users cubit's lists).
+  void _onServerListChanged() {
+    if (isClosed) return;
+    if (_loadingStrip) {
+      _stripAgain = true;
+    } else if (_stripLoadedAt != null || _stripRaw.isNotEmpty) {
+      unawaited(loadStrip(reset: true));
+    }
   }
 
   /// What the home strip should draw right now.
@@ -187,10 +219,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   /// Loads the ads that sit above the home feed.
   ///
-  /// Cheap by construction: one query for [SponsoredAdsFirestore.stripSize]
-  /// documents, at most once per [cacheTtl] unless [reset] forces it. There is
-  /// no "load more" — the strip is a carousel of the newest handful, and
-  /// somebody who wants the rest opens the full list.
+  /// Cheap by construction: one read ([SponsoredAdsReads.fetchStrip] — a
+  /// Firestore page, or I1), at most once per [cacheTtl] unless [reset] forces
+  /// it. There is no "load more" — the strip is a carousel of the newest
+  /// handful, and somebody who wants the rest opens the full list.
   Future<void> loadStrip({bool reset = false}) async {
     if (_loadingStrip) return;
     if (!reset && _stripIsFresh) {
@@ -203,19 +235,16 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       emit(SponsoredStripState(ads: const <SponsoredAd>[], loading: true));
     }
     try {
-      // Expiry and the pause switch cannot be part of the query (the range
-      // slot is taken by the `date` ordering — see
+      // On Firestore, expiry and the pause switch cannot be part of the query
+      // (the range slot is taken by the `date` ordering — see
       // [SponsoredAdsFirestore.fetchPage]), so they are filtered client-side
       // in [visibleStrip]. Reading exactly [stripSize] documents therefore
       // starved the strip: the six NEWEST approved ads can all be expired or
       // paused while older, live ones — a renewed ad keeps its original
       // `date` by design — sit just past the limit, and the strip rendered
-      // nothing. One page-sized read buys the headroom; `visibleStrip` still
-      // shows at most [stripSize].
-      final SponsoredAdsPage page = await _ads.fetchPage(
-        status: SponsoredAdStatus.approved,
-        limit: SponsoredAdsFirestore.pageSize,
-      );
+      // nothing. Its fetchStrip reads a page for the headroom; `visibleStrip`
+      // still shows at most [stripSize]. I1 answers only what is live.
+      final SponsoredAdsPage page = await _reads.fetchStrip();
       _stripRaw = page.ads;
       _stripLoadedAt = DateTime.now();
       if (!isClosed) emit(SponsoredStripState(ads: visibleStrip));
@@ -231,6 +260,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       }
     } finally {
       _loadingStrip = false;
+      if (_stripAgain) {
+        _stripAgain = false;
+        unawaited(loadStrip(reset: true));
+      }
     }
   }
 
@@ -739,6 +772,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
     final String key = 'adViewed|${ad.id}';
     try {
+      // The new backend has no view counter for an advert yet: nothing is sent, and the device
+      // marks nothing counted, so a later build that counts starts clean. Inside the try: this
+      // runs unawaited from the page's first frame and must never throw.
+      if (!_reads.countsViews) return;
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       if (prefs.getBool(key) == true) return;
 
@@ -751,13 +788,28 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
   }
 
-  /// One document read, on tap of a notification. `null` when the ad has been
-  /// deleted since.
+  /// One advert read whole — on tap of a strip card that is not the whole advert
+  /// ([cardsAreWhole]). `null` when the ad has gone since, or the read failed.
   Future<SponsoredAd?> loadById(String id) async {
+    try {
+      return await _reads.fetchById(id);
+    } catch (e, s) {
+      _logError('loadById', e, s);
+      return null;
+    }
+  }
+
+  /// The advert a notification names, read from the store that minted the name: the
+  /// inbox is still Firestore's on both builds, so its id is a Firestore document's, in
+  /// any state — a pending one an admin was told of, a rejected or paused one its author
+  /// was. I2 serves live adverts only, and would answer "gone" for each of those (the
+  /// phone lane's reviewer, P27-1). Moves with the notifications port. `null` when the
+  /// document has gone, or the read failed.
+  Future<SponsoredAd?> loadNotified(String id) async {
     try {
       return await _ads.fetchById(id);
     } catch (e, s) {
-      _logError('loadById', e, s);
+      _logError('loadNotified', e, s);
       return null;
     }
   }
@@ -796,6 +848,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     // here would keep this cubit alive and fire into it after close.
     if (_watchingBlocks) {
       BlockedUsers.instance.removeListener(_onBlocksChanged);
+      BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
       _watchingBlocks = false;
     }
     return super.close();

@@ -11,6 +11,7 @@ import '../../../data/models/sponsored_ad_model.dart';
 import '../../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
+import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/sponsored_ad_page.dart';
 import '../home/animations.dart';
@@ -145,14 +146,38 @@ class _StripState extends State<_Strip> {
     });
   }
 
-  void _open(BuildContext context, SponsoredAd ad) {
+  /// A card's advert is being read (I2): a second tap is ignored until it answers, or it
+  /// would start a second read and push a second page (the phone lane's reviewer, P27-2).
+  bool _opening = false;
+
+  Future<void> _open(BuildContext context, SponsoredAd card) async {
+    if (_opening) return;
     // The pushed page reads both cubits — the sponsored one for the view
     // counter and the moderation actions, the users one to resolve the author's
     // live account when the avatar is tapped — and a `MaterialPageRoute` builds
     // outside this subtree, so both have to be carried across explicitly.
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
     final UsersCubit users = context.read<UsersCubit>();
-    Navigator.of(context).push(
+    final NavigatorState navigator = Navigator.of(context);
+    // An I1 card is not the whole advert — no contact number, one photograph —
+    // so the page is read first (I2); a Firestore card is the document itself.
+    SponsoredAd ad = card;
+    if (!sponsored.cardsAreWhole) {
+      _opening = true;
+      final SponsoredAd? whole;
+      try {
+        whole = await sponsored.loadById(card.id);
+      } finally {
+        _opening = false;
+      }
+      if (!context.mounted) return;
+      if (whole == null) {
+        showAlertToast('تعذر فتح الإعلان الآن، برجاء المحاولة لاحقا', context);
+        return;
+      }
+      ad = whole;
+    }
+    navigator.push(
       MaterialPageRoute<void>(
         builder: (BuildContext ctx) => MultiBlocProvider(
           providers: [
