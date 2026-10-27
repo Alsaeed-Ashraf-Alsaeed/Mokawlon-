@@ -76,8 +76,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// to wait for the TTL: they come in through the unread listener, which has
   /// already paid for those documents. On an API build a K2 that counts more
   /// than the last drops the cache instead ([_onUnreadSnapshot]); the badge has
-  /// no rows to fold in, and arrivals between two asks wait for the stream (K3)
-  /// to be read.
+  /// no rows to fold in. A push that lands while the app is open, or is tapped,
+  /// asks again ([heardOfArrival]); on a device that takes no pushes, arrivals
+  /// wait for the next ask, until the stream (K3) is read.
   static const Duration cacheTtl = Duration(minutes: 5);
 
   /// Phone number of the signed-in user, or `''` for a guest.
