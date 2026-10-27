@@ -283,10 +283,13 @@ leaves the blocked person out for a caller who signs the request (W-8f for the
 strip), and they change when their re-read has answered (step 3). The two saved
 screens hold API ids there, whose rows carry no phone to match: the saved
 contractors screen skips an API id by the account the block list is keyed by on
-that build (`_isBlocked`, P-28); the saved requests screen does not check an API id
-at all, and D2 names no customer — so on the API build a blocked customer's saved
-project stays on it until the app reads D2's `customerBlockedByCaller` (W-8g, the
-server's half) and skips it (the phone lane's P-29, not yet on origin):
+that build (`_isBlocked`, P-28); the saved requests screen skips an API id whose D2
+answer says `customerBlockedByCaller` (W-8g, the server's half; P-29, the app's) —
+D2 names no customer, only whether the caller blocked them. On the Firebase build a
+block made while the saved requests screen is open drops the project at once, by
+its customer's phone, without a read (`_onBlocksChanged`); on the API build the
+screen holds API ids only (`SavedIdStore.load` keeps the `isApiId` ones), which
+carry no phone to match, so the project goes at the next read:
 
 | Surface | mechanism | where |
 |---|---|---|
@@ -295,7 +298,7 @@ server's half) and skips it (the phone lane's P-29, not yet on origin):
 | Project requests | `!contains(service.customerPhone)` | `UsersCubit.paginateAllAskedServices` |
 | Offers on a project | `continue` on `contains(offer.customerPhone)` | `UsersCubit.paginateMyOffers` |
 | Saved contractors screen | `continue` (an API id by its account, or a Firestore id by its phone) | `saved_contractors_page.dart`, `_load`, `_isBlocked` |
-| Saved requests screen | `continue` (a Firestore id only) | `saved_requests_page.dart`, `_load` |
+| Saved requests screen | `continue` — a Firestore id by its customer's phone, an API id by D2's `customerBlockedByCaller` | `saved_requests_page.dart`, `_load`, `_onBlocksChanged` |
 | Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` — on the API build the cards carry no phone, so it hides nothing, and the strip is read again on `serverListChanged` | `SponsoredCubit.visibleStrip`, `_onServerListChanged` |
 | Chat thread list | filtered **on emit**, not on fetch | `ChatCubit._emitThreads` |
 | Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `NotificationsCubit._visible` |
