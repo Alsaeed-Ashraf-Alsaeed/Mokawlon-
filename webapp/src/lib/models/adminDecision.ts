@@ -1,0 +1,36 @@
+// منصة مقاولون — a moderator's decision on the new backend, as every queue's half reads it (W-12b..h): the note it sends
+// and what the API's answer means. Each queue names which refusals mean its row is no longer waiting; the rest is one
+// rule, so a queue cannot read a lapsed step-up, or a lost connection, its own way.
+import type { ApiResult } from "../api/client";
+
+/** Every Firebase half's failure line, word for word (ReportQueue, AdQueue, …). */
+export const DECISION_FAILED = "تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف";
+
+/** A decision's note, as the API's routes cap it (maxLength 300) and the Firebase halves do. */
+export const NOTE_MAX = 300;
+
+/** The note trimmed and cut at NOTE_MAX between characters, as the API's schema counts them — none when empty. */
+export function decisionNote(note: string): string | null {
+  const cut = Array.from(note.trim()).slice(0, NOTE_MAX).join("");
+  return cut === "" ? null : cut;
+}
+
+export type Decided =
+  | { kind: "decided" }
+  | { kind: "gone"; message: string }
+  | { kind: "stepUp" }
+  | { kind: "failed"; message: string };
+
+/**
+ * The decision door's answer. Decided on 2xx. A refusal whose code the queue names in `gone` — 404 for every queue,
+ * decided by another moderator or no longer there — and its row leaves with the queue's sentence. 403 is the step-up
+ * lapsed (`not_elevated`): the page is read again, and the gate asks for the code. Anything else, a lost connection
+ * included, is the Firebase halves' line, and the row stays. By code, never by status alone.
+ */
+export function decisionAnswered(r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[] }): Decided {
+  if (r.ok) return { kind: "decided" };
+  const { code } = r.error;
+  if ((copy.goneCodes ?? ["not_found"]).includes(code)) return { kind: "gone", message: copy.gone };
+  if (code === "forbidden") return { kind: "stepUp" };
+  return { kind: "failed", message: DECISION_FAILED };
+}

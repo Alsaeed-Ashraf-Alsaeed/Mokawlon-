@@ -1,0 +1,122 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * Reviewing sponsored ads on the new backend (W-12c): AdQueue's list and buttons, the decision sent to the API's I11
+ * by the moderator's own sign-in, which tells the publisher in the same transaction. As on Firebase, it shows the text
+ * and offers a verdict, never an edit. What each answer means is decided in `lib/models/adQueueApi.ts`.
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { apiPost } from "@/lib/api/client";
+import { NOTE_MAX } from "@/lib/models/adminDecision";
+import { AD_QUEUE_COPY as COPY, adDecisionAnswered, adDecisionBody, type AdRowApi } from "@/lib/models/adQueueApi";
+import { safeImageUrl } from "@/lib/safe";
+
+export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
+  const router = useRouter();
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+
+  async function decide(id: string, status: "approved" | "rejected") {
+    if (busy) return;
+    setBusy(id);
+    setError(null);
+    try {
+      const out = adDecisionAnswered(await apiPost(`/admin/ads/${encodeURIComponent(id)}/decision`, adDecisionBody(status, notes[id] ?? "")));
+      if (out.kind === "stepUp") {
+        router.refresh();
+        return;
+      }
+      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind !== "decided") setError(out.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (rows.length === 0) {
+    return (
+      <>
+        {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
+        <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {error && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {error}
+        </p>
+      )}
+      <ul className="flex flex-col gap-4">
+        {rows.map((a) => (
+          <li key={a.id} className="card p-6">
+            <p className="font-semibold">{a.title}</p>
+            <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
+              {a.details}
+            </p>
+
+            {a.photos.length > 0 && (
+              <ul className="mt-3 flex gap-2 overflow-x-auto">
+                {a.photos.map((src) => (
+                  <li key={src}>
+                    <Image
+                      src={safeImageUrl(src)}
+                      alt=""
+                      width={120}
+                      height={120}
+                      className="size-24 shrink-0 rounded-lg bg-tint object-cover"
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <p className="mt-2 text-xs text-ink-faint">
+              {[a.place, a.publisherName].filter(Boolean).join(" · ")}
+              {a.contactPhone && <> · <span dir="ltr">{a.contactPhone}</span></>}
+            </p>
+
+            <label className="mt-3 block">
+              <span className="sr-only">ملاحظة المراجعة</span>
+              <input
+                value={notes[a.id] ?? ""}
+                onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}
+                maxLength={NOTE_MAX}
+                placeholder={COPY.notePlaceholder}
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 flex gap-2">
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => decide(a.id, "approved")}
+                className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
+              >
+                {COPY.approve}
+              </button>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={() => decide(a.id, "rejected")}
+                className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
+              >
+                {COPY.reject}
+              </button>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

@@ -7,6 +7,9 @@
 // /admin/reports/:id/resolve, from the browser — the moderator's own sign-in signs it, as the Firebase half's rule
 // checks `resolvedBy == request.auth.uid`.
 import type { ApiResult } from "../api/client";
+import { DECISION_FAILED, NOTE_MAX, decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
+
+export { NOTE_MAX, type Decided };
 
 /** One row as the page draws it: only what is shown, so nothing else reaches the browser. */
 export interface ReportRowApi {
@@ -39,7 +42,7 @@ export const REPORT_QUEUE_COPY = {
   dismiss: "رفض البلاغ",
   notePlaceholder: "ملاحظة (اختياري)",
   against: "ضد",
-  failed: "تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف",
+  failed: DECISION_FAILED,
   // This half's own: a report another moderator decided meanwhile, or one routed elsewhere (O3's 404 and 409).
   gone: "لم يعد هذا البلاغ في الانتظار",
   openOthers: "بلاغات أخرى مفتوحة ضده:",
@@ -47,31 +50,15 @@ export const REPORT_QUEUE_COPY = {
   first: "أول القائمة",
 } as const;
 
-/** O3's note: as the Firebase half caps it, 300 characters, counted as the API's schema counts them. */
-export const NOTE_MAX = 300;
-
-/** O3's body: the verdict, and the note trimmed and cut between characters — none when it is empty. */
+/** O3's body: the verdict, and the note (`decisionNote`). */
 export function decisionBody(status: "resolved" | "dismissed", note: string): { status: "resolved" | "dismissed"; note: string | null } {
-  const cut = Array.from(note.trim()).slice(0, NOTE_MAX).join("");
-  return { status, note: cut === "" ? null : cut };
+  return { status, note: decisionNote(note) };
 }
 
-export type Decided =
-  | { kind: "decided" }
-  | { kind: "gone"; message: string }
-  | { kind: "stepUp" }
-  | { kind: "failed"; message: string };
-
 /**
- * O3's answer. Decided on 200. Not in this queue any more — 404, another moderator decided it or it is gone, or 409,
- * routed elsewhere — the row leaves with this half's sentence. 403 is the step-up lapsed (`not_elevated`): the page is
- * read again, and the gate asks for the code. Anything else, a lost connection included, is the Firebase half's line,
- * and the row stays. By code, never by status alone.
+ * O3's answer (`adminDecision`): not in this queue any more on 404 — another moderator decided it, or it is gone — and
+ * on 409, routed elsewhere; the row leaves with this half's sentence.
  */
 export function decisionAnswered(r: ApiResult<unknown>): Decided {
-  if (r.ok) return { kind: "decided" };
-  const { code } = r.error;
-  if (code === "not_found" || code === "conflict") return { kind: "gone", message: REPORT_QUEUE_COPY.gone };
-  if (code === "forbidden") return { kind: "stepUp" };
-  return { kind: "failed", message: REPORT_QUEUE_COPY.failed };
+  return answered(r, { gone: REPORT_QUEUE_COPY.gone, goneCodes: ["not_found", "conflict"] });
 }

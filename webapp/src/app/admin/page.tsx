@@ -55,7 +55,7 @@ export default async function AdminHub() {
     };
   }
   // The queues whose page reads the new backend (W-12b..h add theirs).
-  const wired = new Set<string>(["/admin/reports"]);
+  const wired = new Set<string>(["/admin/reports", "/admin/ads"]);
 
   const queues = [
     // Complaints lead the hub. Every other queue here is work; this one is

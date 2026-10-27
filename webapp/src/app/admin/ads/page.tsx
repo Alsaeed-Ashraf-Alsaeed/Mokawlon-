@@ -5,8 +5,10 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { adminGate } from "@/lib/auth/adminGate";
 import { adsByStatus } from "@/lib/data/ads";
-import { AdminShell, NotAllowed, NeedsElevationScreen, NotWiredScreen } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { AdQueue } from "@/components/admin/AdQueue";
+import { AdQueueApi } from "@/components/admin/AdQueueApi";
+import { adQueuePostgres, AD_PAGE } from "@/lib/data/adQueuePostgres";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -24,8 +26,18 @@ export default async function AdsAdminPage() {
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
   if (gate.state === "needsElevation") return <NeedsElevationScreen />;
-  // This queue reads Firebase until its batch moves it (W-12b..h); on the new backend it says so, and reads nothing.
-  if (gate.state === "api") return <NotWiredScreen title="مراجعة الإعلانات" />;
+  // On the new backend (W-12c): core's I10 as the moderator; the decision is the API's I11, from the browser. Nothing
+  // of Firebase's is read.
+  if (gate.state === "api") {
+    const rows = await adQueuePostgres();
+    if (!rows) redirect("/login?next=%2Fadmin%2Fads");
+    // Unpaged at fifty (I10, 0327): a full page says there may be more, as the shell says for a full Firebase queue.
+    return (
+      <AdminShell title="مراجعة الإعلانات" truncatedAt={rows.length >= AD_PAGE ? AD_PAGE : undefined} unit="إعلاناً">
+        <AdQueueApi initial={rows} />
+      </AdminShell>
+    );
+  }
   const { phone } = gate;
 
   const ads = await adsByStatus("pending");

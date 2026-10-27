@@ -83,7 +83,7 @@ describe("the gate on Firebase, as every page asked before", () => {
 describe("the pages", () => {
   const QUEUES = ["ads", "complaints", "listings", "projects", "properties", "reports", "verification"];
   // The queues whose page reads the new backend, each in its own batch (W-12b..h), and the hub says so of each.
-  const WIRED = ["reports"];
+  const WIRED = ["reports", "ads"];
 
   it("every queue reads the gate, and on the new backend says it is not wired before it reads anything — but the wired", () => {
     expect(web("app/admin/page.tsx")).toContain(`const wired = new Set<string>([${WIRED.map((q) => `"/admin/${q}"`).join(", ")}]);`);

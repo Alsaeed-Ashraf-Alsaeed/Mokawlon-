@@ -1,0 +1,54 @@
+// منصة مقاولون — the sponsored ads queue on the new backend (W-12c): what a row shows, what a decision sends to the API's
+// I11, and what its answer means. AdQueueApi draws these and decides nothing.
+//
+// The Firebase half (AdQueue) is the model: the pending ads, each shown with its text and photographs, approved
+// («اعتماد») or refused («رفض») with a note the advertiser reads, in its words. That half also writes the advertiser's
+// notice itself, the one queue with no trigger behind it; on the new backend the decision tells the publisher in the
+// same transaction (I11's ad_review, 0253), so this half writes nothing but the decision.
+import type { ApiResult } from "../api/client";
+import { DECISION_FAILED, decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
+
+/** One row as the page draws it: only what is shown, so nothing else reaches the browser. */
+export interface AdRowApi {
+  id: string;
+  title: string;
+  details: string;
+  photos: string[];
+  /** The ad's city, by the catalogue's name; null where it names none. */
+  place: string | null;
+  publisherName: string;
+  /** The number the ad itself publishes for contact. */
+  contactPhone: string;
+}
+
+/** Core's I10 row, narrowed to the row (`AdRowApi`), with the city's name the catalogue gives it. */
+export function adRow(
+  a: { id: string; title: string; details: string; photos: { url: string }[]; publisherName: string; contactPhone: string | null },
+  place: string | null,
+): AdRowApi {
+  return {
+    id: a.id, title: a.title, details: a.details, photos: a.photos.map((p) => p.url), place,
+    publisherName: a.publisherName, contactPhone: a.contactPhone ?? "",
+  };
+}
+
+/** The queue's sentences: the Firebase half's, word for word, and this half's own where that half has none. */
+export const AD_QUEUE_COPY = {
+  empty: "لا توجد إعلانات بانتظار المراجعة",
+  approve: "اعتماد",
+  reject: "رفض",
+  notePlaceholder: "سبب الرفض (يظهر للمعلن)",
+  failed: DECISION_FAILED,
+  // This half's own: an ad another moderator decided meanwhile, or withdrawn (I11's 404).
+  gone: "لم يعد هذا الإعلان بانتظار المراجعة",
+} as const;
+
+/** I11's body: the verdict and the note. The run is the API's default, 0100's thirty days, as the Firebase half sets none. */
+export function adDecisionBody(status: "approved" | "rejected", note: string): { status: "approved" | "rejected"; note: string | null } {
+  return { status, note: decisionNote(note) };
+}
+
+/** I11's answer (`adminDecision`): not waiting any more on 404 alone — I11 refuses nothing else by name. */
+export function adDecisionAnswered(r: ApiResult<unknown>): Decided {
+  return answered(r, { gone: AD_QUEUE_COPY.gone });
+}
