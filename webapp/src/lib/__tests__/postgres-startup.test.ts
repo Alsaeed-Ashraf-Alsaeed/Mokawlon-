@@ -107,6 +107,33 @@ describe("a startup refusal that cannot name a host", () => {
   });
 });
 
+// The review of N1, F4: a limits refusal for a setting stored on the role in one database names that database in its
+// remedy, which cannot be run without it — so it is withheld as an unreachable one is, by core's own refusal, not by
+// a message written here.
+describe("a limits refusal whose remedy names the database", () => {
+  it("is withheld unless MOKAWLON_STARTUP_DETAIL=1, saying what is wrong without where; the same from another source prints whole", async () => {
+    const { refuseNonstandardStrings } = await import("../../../../backend/core/src/connection.ts");
+    const refused = (source: string): StartupRefused => {
+      try { refuseNonstandardStrings("off", { role: "mokawlon_app", source, database: "mk_db_n1" }); } catch (e) { return e as StartupRefused; }
+      throw new Error("not refused");
+    };
+    const inDb = refused("database user");
+    expect(inDb.message).toContain("IN DATABASE mk_db_n1");
+    expect([inDb.kind, inDb.namesDatabase]).toEqual(["limits", true]);
+    const strict = printableRefusal(inDb, {});
+    expect(strict).not.toContain("mk_db_n1");
+    expect(strict).toContain("standard_conforming_strings is 'off', set on the role in one database (its remedy names the database)");
+    expect(printableRefusal(inDb, { MOKAWLON_STARTUP_DETAIL: "1" })).toContain("IN DATABASE mk_db_n1");
+    // The CONTROL: from the role, or the connection, the remedy names no database, and prints whole.
+    for (const source of ["user", "client"]) {
+      const other = refused(source);
+      expect(other.namesDatabase).toBe(false);
+      expect(other.message).not.toContain("mk_db_n1");
+      expect(printableRefusal(other, {})).toBe(`refusing to start: ${other.message}`);
+    }
+  });
+});
+
 describe("the startup hook EXITS on a refusal — a throw alone leaves Next serving 500s", () => {
   // Measured on Next 16: a throw from register() keeps the server listening and
   // answering every request 500. So the refusal path calls process.exit(1), and

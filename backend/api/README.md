@@ -143,7 +143,15 @@ also refuses a session with no `statement_timeout` or no
 have no fallback, and no test would ever notice them missing — and a session with
 JIT on, which lives beside them (rev, batch B: the directory's trade page took
 835 ms with it and 9 without). A container built before that line refuses until
-`dev-up.sh` rebuilds it.
+`dev-up.sh` rebuilds it. And it refuses a session with `standard_conforming_strings`
+off (N1), the server's default being on: the schema's functions are parsed under the
+caller's settings, and with it off their `U&'…'` constants are refused and their
+`'\d'` and `'\s'` stop meaning a digit and a space, without an error. The refusal
+prints the remedy for where the setting came from (`pg_settings.source`): the
+role's (`ALTER ROLE mokawlon_app SET standard_conforming_strings = on;`), the
+role's in this database, or — for the connection's own options, which outrank
+both — the option taken out of `DATABASE_URL` or `PGOPTIONS`. The JIT refusal
+does the same.
 
 **A startup refusal may name the database's host, port or name — never its
 password**, which `backend/core/src/connection.ts` scrubs from every reason. Keeping

@@ -13,7 +13,10 @@
 // (`getaddrinfo ENOTFOUND db.internal`). The class is read from the rejection, not
 // from the message, because `pg`'s DatabaseError puts no SQLSTATE in its message
 // (`mokawlon-2f`). The `config`, `role` and `limits` refusals name a variable, a
-// role and a setting, never a host, and print whole.
+// role and a setting, never a host, and print whole — but for one `limits` refusal,
+// a setting stored for the role in one database, whose remedy cannot be run without
+// the database's name (`namesDatabase`, the review of N1, F4): withheld like an
+// unreachable one.
 //
 // MOKAWLON_STARTUP_DETAIL=1 opts into the full reason, for a deployment whose logs
 // are known to stay on the host. Opt-in, not opt-out: the default is the one that is
@@ -43,7 +46,17 @@ export function forAudience(
 }
 
 export function printableRefusal(err: StartupRefused, env: Record<string, string | undefined>): string {
-  // Only an unreachable refusal can name the host; the others print whole.
+  // An unreachable refusal can name the host, and a limits refusal for a role-in-database setting names the
+  // database; the others print whole.
+  if (err.namesDatabase) {
+    // What is wrong, without where: the message's own head ("standard_conforming_strings is 'off'") names none.
+    const head = err.message.slice(0, Math.max(0, err.message.indexOf(' — '))) || 'a setting';
+    return forAudience(env, {
+      detail: `refusing to start: ${err.message}`,
+      lead: `refusing to start: ${head}, set on the role in one database`,
+      reasonClass: 'its remedy names the database',
+    });
+  }
   if (err.kind !== 'unreachable') return `refusing to start: ${err.message}`;
   return forAudience(env, {
     detail: `refusing to start: ${err.message}`,

@@ -46,9 +46,17 @@ export class StartupRefused extends Error {
   /**
    * Which refusal this is. Only `unreachable` can carry the database's locator in
    * its message — `role` and `limits` name a role and a setting, `config` names a
-   * variable — so a printer whose logs may leave the host branches on this.
+   * variable — so a printer whose logs may leave the host branches on this, and on
+   * `namesDatabase` beside it.
    */
   readonly kind: RefusalKind;
+  /**
+   * A `limits` refusal whose remedy cannot be run without the database's name: a
+   * setting stored for the role IN ONE DATABASE, undone only by naming it (the review
+   * of N1, F4). The one other refusal that carries a locator, so a printer that
+   * withholds `unreachable`'s message withholds this one's too.
+   */
+  readonly namesDatabase: boolean;
   /**
    * The rejection's own `code`, scrubbed — `28P01`, `ECONNREFUSED`, `ENOTFOUND`.
    * What went wrong without where. Read from the REJECTION, not the message: `pg`'s
@@ -56,11 +64,12 @@ export class StartupRefused extends Error {
    * so it cannot become the `cause` this class deliberately does not have.
    */
   readonly reasonClass: string | undefined;
-  constructor(message: string, kind: RefusalKind, reasonClass?: string) {
+  constructor(message: string, kind: RefusalKind, reasonClass?: string, namesDatabase = false) {
     super(message);
     this.name = 'StartupRefused';
     this.kind = kind;
     this.reasonClass = reasonClass;
+    this.namesDatabase = namesDatabase;
   }
 }
 
@@ -121,12 +130,20 @@ export const BOUNDED_SETTINGS = ['statement_timeout', 'idle_in_transaction_sessi
  * that — so `DATABASE_URL`'s own credentials could turn a timeout or JIT back for
  * every future session. This check sees such a change at the next start, not
  * before; "only a superuser can change these" is not true of this role.
+ *
+ * AND STANDARD STRINGS ON (`refuseNonstandardStrings`, below), read in the same
+ * statement: the server's default, which nothing in the repository sets, and
+ * which a database, a role or a server file can turn off.
  */
 export async function assertSessionBounds(db: Queryer): Promise<void> {
   const { rows } = await db.query(
     `SELECT current_setting('statement_timeout') AS statement_timeout,
             current_setting('idle_in_transaction_session_timeout') AS idle_in_transaction_session_timeout,
-            current_setting('jit') AS jit`);
+            current_setting('jit') AS jit,
+            current_setting('standard_conforming_strings') AS standard_conforming_strings,
+            (SELECT source FROM pg_settings WHERE name = 'jit') AS jit_source,
+            (SELECT source FROM pg_settings WHERE name = 'standard_conforming_strings') AS standard_conforming_strings_source,
+            current_database() AS database`);
   const row = rows[0] ?? {};
   const unbounded = BOUNDED_SETTINGS.filter((name) => {
     const v = row[name];
@@ -143,12 +160,96 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
       `jit is '${String(row.jit)}' — refusing to serve with JIT on, which compiles code on every request `
       + `whose plan crosses jit_above_cost. It is set on the role in backend/db/sql/bootstrap.sql, `
       + `which a role created any other way — or a box built before that line — does not carry. `
-      + `The remedy, run as the database superuser (sudo -u postgres psql -d mokawlon):\n`
-      + `  ALTER ROLE mokawlon_app SET jit = off;\n`
-      + `A role setting reaches a session when it STARTS: behind pgbouncer, then run RECONNECT mokawlon `
-      + `on its admin console (as mokawlon_owner) or restart pgbouncer — its server connections keep the `
-      + `settings they logged in with, so restarting this process alone is refused again.`, 'limits');
+      + remedyFor('jit', 'off', { role: APP_ROLE, source: row.jit_source, database: row.database }), 'limits',
+      undefined, namesTheDatabase(row.jit_source));
   }
+  refuseNonstandardStrings(row.standard_conforming_strings, {
+    role: APP_ROLE, source: row.standard_conforming_strings_source, database: row.database,
+  });
+}
+
+/** Where a session's setting is refused from: the login, and pg_settings.source and the database when they were read. */
+export interface SettingAt {
+  role: string;
+  source?: unknown;
+  database?: unknown;
+  /** What is refused: the API, the website and the worker serve (the default), the loader loads, the migrator migrates. */
+  act?: 'serve' | 'load' | 'migrate';
+}
+
+/** Whether the remedy for a setting from [source] names the database — only a setting stored for the role in one. */
+export function namesTheDatabase(source: unknown): boolean {
+  return source === 'database user';
+}
+
+/**
+ * The remedy for a setting a session holds wrongly, by where the session took it from (pg_settings.source) — the
+ * review of N1, F1, measured: one remedy, the role's, printed whatever the cause, was refused again word for word when
+ * the setting came from the role in this database or from the connection itself.
+ *
+ * A session takes a setting from, strongest first: what it SETs itself; its own connection's options (DATABASE_URL's
+ * `options`, PGOPTIONS: 'client'); the role in this database ('database user'); the role ('user'); the database; the
+ * server's file and its command line. So the role's own setting undoes any of the last three, the role in this
+ * database's undoes those and the role's, and nothing stored on the server undoes the first two. A source not read —
+ * a session that did not answer it — is given the role's, the remedy every earlier refusal printed.
+ */
+export function remedyFor(name: string, want: string, at: SettingAt): string {
+  if (at.source === 'client') {
+    return `It comes from this connection's own options (pg_settings.source 'client'), which outrank every role and `
+      + `database setting, so no ALTER undoes it: remove ${name} from DATABASE_URL's options and from PGOPTIONS, `
+      + `and ${(at.act ?? 'serve') === 'serve' ? 'start' : 'run it'} again.`;
+  }
+  if (at.source === 'session' || at.source === 'interactive' || at.source === 'test') {
+    return `It was set on this session after it connected (pg_settings.source '${String(at.source)}'), which outranks `
+      + `every stored setting: find what runs SET ${name} on the connection, and remove it.`;
+  }
+  // THE DATABASE IS NAMED ONLY WHERE THE STATEMENT CANNOT BE RUN WITHOUT IT (the review of N1, F4): a role-in-database
+  // setting. Its refusal says so (`namesDatabase`), and the website's strict printer withholds it as it withholds an
+  // unreachable one. Everywhere else the name is the literal the rest of this file prints, as pgbouncer's is.
+  const statement = namesTheDatabase(at.source)
+    ? `ALTER ROLE ${at.role} IN DATABASE ${String(at.database ?? 'mokawlon')} SET ${name} = ${want};`
+    : `ALTER ROLE ${at.role} SET ${name} = ${want};`;
+  return `The remedy, run as the database superuser (sudo -u postgres psql -d mokawlon):\n`
+    + `  ${statement}\n`
+    + `A role setting reaches a session when it STARTS: behind pgbouncer, then run RECONNECT mokawlon `
+    + `on its admin console (as mokawlon_owner) or restart pgbouncer — its server connections keep the `
+    + `settings they logged in with, so restarting this process alone is refused again.`;
+}
+
+/**
+ * Refuses a session in which a backslash inside '…' is an escape (the review of W-7c, N1).
+ *
+ * The schema is written for `standard_conforming_strings = on`, the server's default. A sql
+ * function's body is parsed when it is called, under the CALLER's settings, and with the setting
+ * off its U&'…' constants are refused (ar_digits, ar_fold, first_name_of, parse_loose_price,
+ * spec_count) and the plain '\d', '\s+' and '\.' of its patterns become 'd', 's+' and '.'
+ * (complaint_register, parse_loose_price, plan_stage_move): one refuses, the other answers wrong
+ * and says nothing. And a value spliced between quotes with its quotes doubled can end the string
+ * early with a backslash and run a second statement (measured by the reviewer, through the
+ * worker's literal()). Off is never right for this schema, so anything but 'on' is refused, as JIT
+ * anything but 'off' is.
+ *
+ * The API and the website call it through `assertSessionBounds`; the worker through
+ * `assertStandardStrings`, with its own login named in the remedy.
+ */
+export function refuseNonstandardStrings(value: unknown, at: SettingAt): void {
+  if (value === 'on') return;
+  throw new StartupRefused(
+    `standard_conforming_strings is '${String(value)}' — refusing to ${at.act ?? 'serve'} unless it is 'on'. The schema's `
+    + `functions are parsed under the caller's settings: with it off their U&'…' constants are refused, `
+    + `the '\\d' and '\\s' of their patterns stop meaning a digit and a space, and a value spliced between `
+    + `quotes can end its string. ` + remedyFor('standard_conforming_strings', 'on', at), 'limits',
+    undefined, namesTheDatabase(at.source));
+}
+
+/** The worker's half of `refuseNonstandardStrings`: its login carries no limits to read beside it. */
+export async function assertStandardStrings(db: Queryer, role: string): Promise<void> {
+  const { rows } = await db.query(
+    `SELECT current_setting('standard_conforming_strings') AS standard_conforming_strings,
+            (SELECT source FROM pg_settings WHERE name = 'standard_conforming_strings') AS source,
+            current_database() AS database`);
+  const row = rows[0] ?? {};
+  refuseNonstandardStrings(row.standard_conforming_strings, { role, source: row.source, database: row.database });
 }
 
 /**

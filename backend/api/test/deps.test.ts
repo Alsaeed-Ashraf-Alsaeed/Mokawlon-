@@ -6,7 +6,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { depsFromEnv } from '../src/deps.ts';
-import { assertAppRole, assertSessionBounds, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
+import { assertAppRole, assertSessionBounds, refuseNonstandardStrings, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
 
 const as = (who: unknown) => ({ query: async () => ({ rows: who === undefined ? [] : [{ who }] }) });
 
@@ -47,8 +47,9 @@ describe('the environment is not guessed at', () => {
 });
 
 describe('the session must carry its limits', () => {
-  const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown, jit: unknown = 'off') => ({
-    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout, jit }] }),
+  const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown, jit: unknown = 'off',
+                   standard_conforming_strings: unknown = 'on') => ({
+    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout, jit, standard_conforming_strings }] }),
   });
 
   test('both limits set passes — whatever their values, which are tuning', async () => {
@@ -73,5 +74,67 @@ describe('the session must carry its limits', () => {
   test('no answer, or one that is not a duration, is not a limit', async () => {
     await assert.rejects(assertSessionBounds({ query: async () => ({ rows: [] }) }), StartupRefused);
     await assert.rejects(assertSessionBounds(session('', 'off')), StartupRefused);
+  });
+
+  // The review of W-7c, N1: with the setting off a backslash in '…' is an escape, so the schema's U&'…' constants refuse,
+  // its plain patterns change meaning, and a value spliced between quotes can end its string.
+  test('STANDARD STRINGS anything but "on" is refused by name, with both limits set and JIT off, naming its remedy', async () => {
+    const unanswered = { query: async () => ({ rows: [{ statement_timeout: '15s', idle_in_transaction_session_timeout: '30s', jit: 'off' }] }) };
+    for (const [why, s, shown] of [['off', session('15s', '30s', 'off', 'off'), 'off'], ['empty', session('15s', '30s', 'off', ''), ''],
+                                    ['not answered', unanswered, 'undefined']] as const) {
+      await assert.rejects(assertSessionBounds(s), (err: unknown) =>
+        err instanceof StartupRefused && err.kind === 'limits'
+        && err.message.startsWith(`standard_conforming_strings is '${shown}'`)
+        && err.message.includes('ALTER ROLE mokawlon_app SET standard_conforming_strings = on;')
+        && /RECONNECT mokawlon/.test(err.message), `${why}: not refused for the setting, or without its remedy`);
+    }
+    // The control: the same session with the setting on passes.
+    await assertSessionBounds(session('15s', '30s', 'off', 'on'));
+  });
+
+  test('the remedy names the login it is for: the worker\'s is not the app\'s', () => {
+    assert.throws(() => refuseNonstandardStrings('off', { role: 'mokawlon_worker' }), (err: unknown) =>
+      err instanceof StartupRefused && err.message.includes('ALTER ROLE mokawlon_worker SET standard_conforming_strings = on;')
+      && !err.message.includes('mokawlon_app'));
+    refuseNonstandardStrings('on', { role: 'mokawlon_worker' });
+  });
+
+  // The review of N1, F1, measured: the role's remedy, printed whatever the cause, was refused again word for word when
+  // the setting came from the role in this database or from the connection itself. Each refusal now reads where its
+  // setting came from (pg_settings.source) in the statement it already makes, and prints the remedy for that place. The
+  // statements here are the ones the reviewer's probe and wire/n1/n1-remedy-probe.py run verbatim against a database.
+  test('THE REMEDY IS FOR WHERE THE SETTING CAME FROM, for standard strings and for JIT alike', async () => {
+    const at = (bad: 'jit' | 'scs', source: unknown) => ({ query: async () => ({ rows: [{
+      statement_timeout: '15s', idle_in_transaction_session_timeout: '30s',
+      jit: bad === 'jit' ? 'on' : 'off', standard_conforming_strings: bad === 'scs' ? 'off' : 'on',
+      jit_source: bad === 'jit' ? source : 'user', standard_conforming_strings_source: bad === 'scs' ? source : 'default',
+      database: 'mk_n1',
+    }] }) });
+    const refusal = async (bad: 'jit' | 'scs', source: unknown): Promise<string> => {
+      try { await assertSessionBounds(at(bad, source)); } catch (err) {
+        assert.ok(err instanceof StartupRefused && err.kind === 'limits', `${bad} ${String(source)}: not a limits refusal`);
+        // It says it names the database exactly when its remedy does, so a printer can withhold it.
+        assert.equal(err.namesDatabase, source === 'database user', `${bad} ${String(source)}: namesDatabase`);
+        return err.message;
+      }
+      assert.fail(`${bad} from ${String(source)} was not refused`);
+    };
+    for (const [bad, name, want] of [['jit', 'jit', 'off'], ['scs', 'standard_conforming_strings', 'on']] as const) {
+      for (const source of ['user', 'database', 'configuration file', 'command line', undefined]) {
+        const m = await refusal(bad, source);
+        assert.ok(m.includes(`\n  ALTER ROLE mokawlon_app SET ${name} = ${want};\n`), `${name} from ${String(source)}: ${m}`);
+        // The database is named nowhere but a role-in-database remedy (the review of N1, F4): psql's is the literal.
+        assert.ok(!m.includes('IN DATABASE') && !m.includes('mk_n1') && m.includes('psql -d mokawlon') && /RECONNECT mokawlon/.test(m), m);
+      }
+      const inDb = await refusal(bad, 'database user');
+      assert.ok(inDb.includes(`\n  ALTER ROLE mokawlon_app IN DATABASE mk_n1 SET ${name} = ${want};\n`), inDb);
+      for (const source of ['client', 'session']) {
+        const m = await refusal(bad, source);
+        assert.ok(!m.includes('ALTER ROLE') && !m.includes('RECONNECT'), `${name} from ${source}: a stored remedy for it: ${m}`);
+        assert.ok(source === 'client'
+          ? m.includes(`remove ${name} from DATABASE_URL's options and from PGOPTIONS`)
+          : m.includes(`find what runs SET ${name} on the connection`), m);
+      }
+    }
   });
 });

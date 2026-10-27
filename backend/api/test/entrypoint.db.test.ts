@@ -131,6 +131,34 @@ describe('the entrypoint serves its data routes, as the app role, or does not st
     assert.ok(outcome.message.startsWith("jit is 'on'"), `refused, but not for JIT: ${outcome.message}`);
   });
 
+  // STANDARD STRINGS, the same way (the review of W-7c, N1): switched OFF for one session by the connection string, and
+  // refused by name — not for the role, a limit or JIT. Its remedy is the connection's own, since a setting the
+  // connection carries outranks every role setting (the review of N1, F1, measured: the role's remedy, printed for this
+  // cause, was refused again); and the remedy run as printed — the option removed — starts.
+  test('A SESSION WITH STANDARD STRINGS OFF IS REFUSED — and not for the role, a limit or JIT — and its remedy, run as printed, starts', async (t) => {
+    if (needDb(t)) return;
+    const url = `${appUrl}${appUrl.includes('?') ? '&' : '?'}options=${encodeURIComponent('-c standard_conforming_strings=off')}`;
+    const raw = new pg.Pool({ connectionString: url });
+    try {
+      const r = (await raw.query(`SELECT current_user AS who, current_setting('standard_conforming_strings') AS v,
+                                         current_setting('statement_timeout') AS st, current_setting('jit') AS jit,
+                                         (SELECT source FROM pg_settings WHERE name = 'standard_conforming_strings') AS source`)).rows[0];
+      assert.equal(r?.who, 'mokawlon_app', 'control: the session is not the app role, so this proves nothing');
+      assert.deepEqual([r?.v, r?.source], ['off', 'client'], 'control: the setting did not turn off by the connection, so this proves nothing');
+      assert.deepEqual([r?.st !== '0', r?.jit], [true, 'off'], 'control: the limits and JIT hold, so a refusal can only be for the setting');
+    } finally { await raw.end(); }
+    const outcome = await refusedStartup({ DATABASE_URL: url });
+    assert.ok(outcome.message.startsWith("standard_conforming_strings is 'off'"), `refused, but not for the setting: ${outcome.message}`);
+    assert.ok(outcome.message.includes("remove standard_conforming_strings from DATABASE_URL's options and from PGOPTIONS"),
+      `the refusal does not name the connection's own remedy: ${outcome.message}`);
+    assert.ok(!outcome.message.includes('ALTER ROLE'), 'it prints a role remedy, which this cause outranks');
+    // The remedy, as printed: the option out of DATABASE_URL (PGOPTIONS is not set here), and start again.
+    assert.equal(new URL(url).searchParams.get('options'), '-c standard_conforming_strings=off');
+    const fixed = new URL(url); fixed.searchParams.delete('options');
+    const built = await depsFromEnv({ DATABASE_URL: fixed.toString() });
+    await built.close();
+  });
+
   test('THE HEALTH PROBE WATCHES THE HANDLE THE ROUTES USE', async (t) => {
     if (needDb(t)) return;
     const built = await depsFromEnv({ DATABASE_URL: appUrl });
