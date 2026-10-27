@@ -106,20 +106,25 @@ Nothing polls.
 Reached from four places, each pushing a `MaterialPageRoute` that re-provides both
 `SponsoredCubit` and `UsersCubit` by value:
 
-1. Tapping a card in the strip (`sponsored_strip.dart:145-163`).
+1. Tapping a card in the strip (`sponsored_strip.dart`, `_open`). On the API build an I1 card is not the whole advert
+   (`SponsoredCubit.cardsAreWhole` false: no contact number, one photograph), so the page is read first through I2
+   (`SponsoredCubit.loadById` → `SponsoredAdsApi.fetchById`, `GET /ads/{id}`); when that read fails or finds nothing the
+   tap toasts `تعذر فتح الإعلان الآن، برجاء المحاولة لاحقا` and opens nothing.
 2. Tapping a row in إعلاناتي (`my_sponsored_ads_page.dart:167-181`).
 3. Tapping a row in the admin queue (`sponsored_admin_page.dart:208-222`).
 4. Tapping a `sponsoredAdUpdate` notification in the inbox
-   (`notifications_page.dart:176-198`) — this one first resolves the document by id
-   through `SponsoredCubit.loadById`, and returns `null` (the tap does nothing) when
-   the ad has been deleted.
+   (`notifications_page.dart`) — this one first resolves the document by id through
+   `SponsoredCubit.loadNotified`, and returns `null` (the tap does nothing) when the ad has
+   been deleted. It reads Firestore on BOTH builds (`SponsoredAdsFirestore.fetchById`): the
+   inbox is still Firestore's, so its id is a Firestore document's in any state, and I2 serves
+   live adverts only. It moves with the notifications port.
 
 Layout, top to bottom (`sponsored_ad_page.dart:219-267`), inside a `ListView` with
 `padding: EdgeInsets.only(bottom: 24.h)`:
 
 | # | Element | Condition |
 |---|---|---|
-| 1 | Publisher card (avatar 48.r, name, "عرض حساب المعلن", chevron) | always |
+| 1 | Publisher card (avatar 48.r, name, "عرض حساب المعلن", chevron) | `ad.publisherPhone` or `ad.publisherName.trim()` non-empty — so never on the API build, whose adverts name no publisher (I1 and I2; the owner's decision BC) |
 | 2 | Amber disclosure strip | always |
 | 3 | `_AdGallery` — full-width paged photos, `height: 220.h` | `ad.hasImages` |
 | 4 | Title, `19.r` bold, `height: 1.4` | always |
@@ -134,7 +139,8 @@ share (`Icons.share_outlined`, 20.r, tooltip `مشاركة الإعلان`), del
 and `ModerationMenu` (⋮, hides itself on your own content).
 
 `bottomNavigationBar` is the two-button contact bar (`واتساب`, `اتصال`) — **`null` when
-`_isMine`** (`sponsored_ad_page.dart:214`).
+`_isMine`, or when `ad.callablePhone.trim()` is empty** (`SponsoredAdPage.build`). On the API
+build an advert without a typed number has no contact bar.
 
 ### 1.3 `SponsoredAdFormPage` — publish or edit
 
@@ -203,23 +209,30 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
 ### J1 — A visitor sees the strip on the home page
 
 1. `HomePage.initState` runs `sponsored.bind(isGuestUser ? '' : phone)` then
-   `sponsored.loadStrip()` (`home_page.dart:80-82`). `bind` also attaches a listener to
-   the `BlockedUsers` singleton, once (`sponsored_cubit.dart:116-122`).
-2. `loadStrip()` (`sponsored_cubit.dart:159-200`):
+   `sponsored.loadStrip()` (`HomePage.initState`). `bind` also attaches, once, a listener to
+   the `BlockedUsers` singleton and one to its `serverListChanged` (`SponsoredCubit.bind`; the
+   second fires on the API build only, J2).
+2. `loadStrip()` (`SponsoredCubit.loadStrip`):
    - **Branch A — a fetch is already in flight** (`_loadingStrip`): returns immediately,
      emitting nothing.
    - **Branch B — cache is fresh** (`_stripLoadedAt != null` and less than
      `cacheTtl = 5 minutes` old, `:51, :108-111`): emits
      `SponsoredStripState(ads: visibleStrip)` from memory, **no query**.
    - **Branch C — cold or stale**: if `_stripLoadedAt == null` it first emits
-     `SponsoredStripState(ads: [], loading: true)`, then queries
-     `fetchPage(status: approved, limit: 15)`.
+     `SponsoredStripState(ads: [], loading: true)`, then reads `SponsoredAdsReads.fetchStrip()`,
+     by build:
+     - Firebase: `SponsoredAdsFirestore.fetchStrip` → `fetchPage(status: approved, limit: 15)`
+       (`pageSize`), the headroom step 5 explains;
+     - API: `SponsoredAdsApi.fetchStrip` → I1, `GET /ads/strip?limit=6` (`stripLimit`, which is
+       `stripSize`), signed when somebody is (`authIfSignedIn`). I1 answers only what is live,
+       and for a signed caller leaves out the adverts of a publisher they blocked (W-8f).
 3. On success: `_stripRaw = page.ads`, `_stripLoadedAt = now`, emit
    `SponsoredStripState(ads: visibleStrip)`.
 4. On failure: logs, sets `_stripLoadedAt = null` (**a failure is never cached**,
    `:190`), emits `SponsoredStripState(ads: visibleStrip, error: <code>)`.
-5. `visibleStrip` (`:141-149`) filters `_stripRaw` to
-   `ad.isLive && !BlockedUsers.instance.contains(ad.publisherPhone)` and then truncates
+5. `visibleStrip` (`SponsoredCubit.visibleStrip`) filters `_stripRaw` to
+   `ad.isLive && !BlockedUsers.instance.contains(ad.publisherPhone)` — on the API build the
+   cards carry no publisher's phone, so this hides nothing there — and then truncates
    to **6** (`SponsoredAdsFirestore.stripSize`). The fetch deliberately asks for 15 and
    the display cap is applied *after* the liveness filter — reading exactly 6 starved
    the strip when the six newest approved ads were all expired or paused (`:171-179`).
@@ -242,11 +255,17 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
 1. `BlockedUsers.instance.block(phone)` updates the local set, persists to
    `SharedPreferences['blockedPhones']`, mirrors to
    `users/{owner}/blocked/{blocked}` (best-effort), and calls `notifyListeners`.
-2. `SponsoredCubit._onBlocksChanged` (`:125-129`) runs. If `_stripLoadedAt == null`
+2. `SponsoredCubit._onBlocksChanged` runs. If `_stripLoadedAt == null`
    (nothing ever loaded) it returns; otherwise it re-emits
    `SponsoredStripState(ads: visibleStrip)` — recomputed from the raw page in memory,
    **with no new query**.
 3. The card disappears from the strip on the next frame.
+4. On the API build step 2 hides nothing (the cards carry no phone). There the block reaches
+   the server (M2), and when the server's list moves `BlockedUsers.serverListChanged` fires
+   `SponsoredCubit._onServerListChanged`: the strip is read again (`loadStrip(reset: true)`)
+   if it was read, or is still showing cards after a failed read; a read already in flight is
+   followed by another when it lands (`_stripAgain`). I1 then leaves the publisher out
+   (W-8f).
 
 ### J3 — Reading one ad
 
@@ -255,6 +274,9 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
 2. `registerAdView` (`sponsored_cubit.dart:696-712`):
    - returns immediately if `phone.isEmpty` (guest) or `ad.id.isEmpty`;
    - returns if `ad.publisherPhone == phone` (the author's own visit never counts);
+   - on the API build (`SponsoredAdsReads.countsViews` false: the new backend has no view
+     counter for an advert yet) returns here: nothing is sent and nothing is marked, so a later
+     build that counts starts clean;
    - reads `SharedPreferences` key `'adViewed|{ad.id}'`; if `true`, returns;
    - `await incrementViews(ad.id)` → `FieldValue.increment(1)` on `views`;
    - **only then** `prefs.setBool(key, true)` and `ad.views++` in memory. A failed write
@@ -266,15 +288,11 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
      toast `تعذر فتح واتساب، تأكد من تثبيته`.
    - **`اتصال`** → `tel:{ad.callablePhone}`. On failure: toast `تعذر فتح تطبيق الاتصال`.
    - `callablePhone` = `contactPhone.trim()` when non-empty, else `publisherPhone`
-     (`SponsoredAd.callablePhone`). That fallback is Firebase's, and the app still uses it in
-     both builds: it reads the public strip from Firestore (`SponsoredCubit`'s
-     `SponsoredAdsFirestore`; the API build's `data/api` has the owner's reads and the writes
-     only), and its contact bar is drawn for every advert not the reader's own
-     (`_isMine ? null : _contactBar()`), dialling `callablePhone` with no empty check. On the
-     new backend's data an advert may have no number (none is NULL; the API serves no login
-     number: 0100's note, the owner's decision BC), and the site's own /ads/[id] draws no call
-     button for it. When the app reads I2, its bar must be drawn only for a callable number:
-     outstanding, the phone lane's.
+     (`SponsoredAd.callablePhone`). That fallback is Firebase's. On the API build the advert is
+     I2's, which names no publisher, so `callablePhone` is the number typed or nothing (none is
+     NULL; the API serves no login number: 0100's note, the owner's decision BC) — and with
+     nothing the page draws no contact bar (above), as the site's own /ads/[id] draws no call
+     button.
 4. **Share** (app bar, always available, `sponsored_ad_page.dart:134-152`) composes:
    ```
    إعلان من تطبيق مقاولون:
@@ -603,12 +621,12 @@ bool _watchingBlocks
 
 | From | Trigger | Emits | Side effects |
 |---|---|---|---|
-| any | `bind(phone)` | — | sets `phone`; attaches the `BlockedUsers` listener once |
+| any | `bind(phone)` | — | sets `phone`; attaches, once, the `BlockedUsers` listener and the `serverListChanged` one |
 | any | `BlockedUsers` notifies, `_stripLoadedAt != null` | `SponsoredStripState(visibleStrip)` | none (pure recompute) |
 | any | `BlockedUsers` notifies, `_stripLoadedAt == null` | — | none |
 | any | `loadStrip()` while `_loadingStrip` | — | none |
 | any | `loadStrip()` and fresh | `SponsoredStripState(visibleStrip)` | none |
-| any | `loadStrip()` cold | `SponsoredStripState([], loading: true)` → `SponsoredStripState(visibleStrip)` | one query (limit 15) |
+| any | `loadStrip()` cold | `SponsoredStripState([], loading: true)` → `SponsoredStripState(visibleStrip)` | one read: a Firestore query (limit 15), or I1 (limit 6) on the API build |
 | any | `loadStrip()` throws | `SponsoredStripState(visibleStrip, error: code)` | `_stripLoadedAt = null` |
 | any | `loadMine()` guest | `SponsoredMineState([], completed: true)` | none |
 | any | `loadMine()` cached | `SponsoredMineState(mine, mineCompleted)` | none |
@@ -625,9 +643,11 @@ bool _watchingBlocks
 | any | `decide(...)` ok | `SponsoredAdminState(adminAds, filter, completed)` → `SponsoredActionSuccessState('decide', …)` | one `update`; list re-filtered; `_stripLoadedAt = null`; unawaited author notice |
 | any | `setActive(...)` ok | `SponsoredMineState` → `SponsoredActionSuccessState('setActive', …)` | one `update`; `_stripLoadedAt = null` |
 | any | `deleteAd(...)` ok | `SponsoredStripState` → `SponsoredMineState` → `SponsoredAdminState` → `SponsoredActionSuccessState('delete', 'تم حذف الإعلان')` | one `delete`; removed from all three lists |
-| any | `registerAdView(ad)` | — | at most one `update` ever, per device per ad |
-| any | `loadById(id)` | — | one document read; returns `SponsoredAd?` |
-| any | `close()` | — | detaches the `BlockedUsers` listener |
+| any | `registerAdView(ad)` | — | at most one `update` ever, per device per ad; none on the API build (`countsViews` false) |
+| any | `loadById(id)` | — | one read — a Firestore document, or I2 on the API build; returns `SponsoredAd?` |
+| any | `loadNotified(id)` | — | one Firestore document read on both builds (the inbox's ids are Firestore's); returns `SponsoredAd?` |
+| any | `serverListChanged` fires (API build), strip read or showing cards | — | `loadStrip(reset: true)`; while a read is in flight, one more after it |
+| any | `close()` | — | detaches both `BlockedUsers` listeners |
 
 Every emit is guarded by `if (!isClosed)`.
 
@@ -687,7 +707,9 @@ Degradation directions matter and are opposite for the two enums:
 
 ### 4.2 Reads
 
-**R1 — the home strip.** `SponsoredCubit.loadStrip` → `fetchPage(status: approved, limit: 15)`:
+**R1 — the home strip.** `SponsoredCubit.loadStrip` → `SponsoredAdsReads.fetchStrip()`. On the API build that is I1,
+`GET /ads/strip?limit=6`, signed when somebody is (J1). On the Firebase build it is
+`fetchPage(status: approved, limit: 15)`:
 
 ```
 collection('sponsoredAds')
@@ -899,8 +921,13 @@ panel and the first field, and is cleared on the next submit attempt.
   `ابحث عن مدينة`, empty `لا توجد نتائج`
 - `السعر أو الميزانية` / `اختياري`; prefix `ريال`; placeholder
   `مثال: 5000 أو «حسب الاتفاق»`
-- `رقم التواصل` / `اختياري — اتركه فارغًا لاستخدام {user.phone}`; placeholder is the
-  user's own phone; `TextDirection.ltr`, `TextAlign.left`, `keyboardType: phone`
+- `رقم التواصل`, by build (`SponsoredCubit.showsAccountPhoneWithoutContact`): where the
+  account's number stands in for an empty field (the Firebase build, whose ad page dials it)
+  `اختياري — اتركه فارغًا لاستخدام {user.phone}`, and the placeholder is the user's own phone;
+  on the API build, where an advert shows only the number typed (BC),
+  `اختياري — بدونه لا تظهر أزرار التواصل في الإعلان` and no placeholder — the sentence the site's
+  forms show on the same build (`webapp/src/lib/contactHint.ts`). Both:
+  `TextDirection.ltr`, `TextAlign.left`, `keyboardType: phone`
 - `صور الإعلان` / `اختياري — حتى 4 صور، ويمكن إضافة صور GIF متحركة (حتى 8 ميجا). الصور العريضة (بالعرض) تظهر أفضل في الغلاف`
 - picker tile `أضف صورة`
 - `معاينة الإعلان` / `هكذا سيظهر إعلانك في الصفحة الرئيسية`

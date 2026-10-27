@@ -268,22 +268,25 @@ failure mode worth ruling out."
    send queued has answered), a sync that brings a list differing from the device's, or a sign-in.
    The users cubit's `_onServerListChanged` reads each list it holds again from its
    first page with its filters — the directory, the top-rated row, the projects
-   board and the gallery — and the properties cubit its strip and board. Goods are
-   not read again: that build still reads them from Firestore.
+   board and the gallery — the properties cubit its strip and board, and the sponsored
+   cubit its strip (`SponsoredCubit._onServerListChanged`, which I1 answers without a
+   blocked publisher's adverts, W-8f). Goods are not read again: that build still reads
+   them from Firestore.
 4. `showDoneToast('تم حظر $authorName', context)` — green, 4 s, top.
 5. `onBlocked?.call()` — on 6 of 8 surfaces this is `Navigator.maybePop()`, so
    the screen showing the now-hidden content closes itself.
 
 **Everything the block immediately affects** (all synchronous, all driven off
-the same singleton, on the Firebase build). On the API build the contractor lists
-and the project requests are left to the server, which leaves the blocked person
-out for a caller who signs the request, and they change when their re-read has
-answered (step 3). And the two saved screens hold API ids there, whose rows carry
-no phone to match: the saved contractors screen skips an API id only by its phone,
-which an API row lacks, and the saved requests screen does not check an API id at
-all, while C2 and D2 do not read the caller's blocks — so on the API build a
-blocked person stays on both (the site lane's reviewer, by reading; not run on a
-device):
+the same singleton, on the Firebase build). On the API build the contractor lists,
+the project requests and the home sponsored strip are left to the server, which
+leaves the blocked person out for a caller who signs the request (W-8f for the
+strip), and they change when their re-read has answered (step 3). The two saved
+screens hold API ids there, whose rows carry no phone to match: the saved
+contractors screen skips an API id by the account the block list is keyed by on
+that build (`_isBlocked`, P-28); the saved requests screen does not check an API id
+at all, and D2 names no customer — so on the API build a blocked customer's saved
+project stays on it until the app reads D2's `customerBlockedByCaller` (W-8g, the
+server's half) and skips it (the phone lane's P-29, not yet on origin):
 
 | Surface | mechanism | where |
 |---|---|---|
@@ -291,9 +294,9 @@ device):
 | Goods feed | `.where(!contains(good.phone))` | `UsersCubit.paginateAllGoods` |
 | Project requests | `!contains(service.customerPhone)` | `UsersCubit.paginateAllAskedServices` |
 | Offers on a project | `continue` on `contains(offer.customerPhone)` | `UsersCubit.paginateMyOffers` |
-| Saved contractors screen | `continue` (an API id only when its row has a phone) | `saved_contractors_page.dart`, `_load` |
+| Saved contractors screen | `continue` (an API id by its account, or a Firestore id by its phone) | `saved_contractors_page.dart`, `_load`, `_isBlocked` |
 | Saved requests screen | `continue` (a Firestore id only) | `saved_requests_page.dart`, `_load` |
-| Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` | `SponsoredCubit.visibleStrip` |
+| Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` — on the API build the cards carry no phone, so it hides nothing, and the strip is read again on `serverListChanged` | `SponsoredCubit.visibleStrip`, `_onServerListChanged` |
 | Chat thread list | filtered **on emit**, not on fetch | `ChatCubit._emitThreads` |
 | Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `NotificationsCubit._visible` |
 | Push notifications | server-side `hasBlocked()` | `hasBlocked` in `backend/functions/index.js` |
