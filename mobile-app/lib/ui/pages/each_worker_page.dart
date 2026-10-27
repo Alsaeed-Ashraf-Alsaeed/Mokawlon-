@@ -7,10 +7,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/chat_store.dart' show ChatOpened, ChatParty;
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
@@ -1159,9 +1159,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   /// Opens the in-app conversation with this contractor.
   ///
-  /// The same deterministic thread id `applications_section.dart` uses, so a
-  /// question asked from the profile and a quote accepted later land in one
-  /// conversation rather than two.
+  /// The same conversation `applications_section.dart` opens, so a question
+  /// asked from the profile and a quote accepted later land in one
+  /// conversation rather than two: one per pair, on both builds — by the two
+  /// phones on Firestore, by the two accounts on the API (J2).
   Future<void> _message() async {
     if (isGuestUser) {
       showAlertToast('الرجاء تسجيل الدخول لمراسلة المقاول', context);
@@ -1170,16 +1171,23 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final NavigatorState navigator = Navigator.of(context);
     final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
     final String me = userPhone ?? '';
-    final String other = eachWorker!.phone;
-    if (me.isEmpty || me == other) return;
+    final ChatParty other = ChatParty(
+      name: eachWorker!.name,
+      phone: eachWorker!.phone,
+      accountId: eachWorker!.apiId,
+    );
+    if (me.isEmpty || me == other.phone) return;
+    if (!chatCubit.canOpen(other)) {
+      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+      return;
+    }
 
     setState(() => _openingChat = true);
     try {
-      final String chatId = await ChatFirestore().openThread(
+      final ChatOpened chat = await chatCubit.open(
         myPhone: me,
         myName: currentUser?.name ?? 'عميل',
-        otherPhone: other,
-        otherName: eachWorker!.name,
+        other: other,
       );
       if (!mounted) return;
       await navigator.push(
@@ -1187,17 +1195,19 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           builder: (_) => BlocProvider<ChatCubit>.value(
             value: chatCubit,
             child: ChatRoomPage(
-              chatId: chatId,
+              chatId: chat.chatId,
               myPhone: me,
-              otherPhone: other,
+              otherPhone: chat.otherKey,
               otherName: eachWorker!.name,
             ),
           ),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+      // A blocked pair, the user's own account, an account gone: the API's
+      // sentence (ChatCubit.openFailure).
+      showAlertToast(ChatCubit.openFailure(error), context);
     } finally {
       if (mounted) setState(() => _openingChat = false);
     }

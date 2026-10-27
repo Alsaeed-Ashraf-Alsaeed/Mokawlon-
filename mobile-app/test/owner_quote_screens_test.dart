@@ -3,8 +3,10 @@
 // المؤلف: السيد بدير
 //
 // The customer's side of the quote section on their own project the API answered (H5-1b-3). The
-// quotes come through the seam with no contractor's phone, so what keys on that phone — the report
-// menu, «مراسلة», the thread after a hire — is not drawn. A review is offered where the REVIEW STORE
+// quotes come through the seam with no contractor's phone, so what keys on that phone is not drawn:
+// the report menu; and «مراسلة» and the thread after a hire wherever the chat's store keys a
+// conversation by phone, as Firestore's does — the API's chat store opens one by account (J2, P-38),
+// driven here with a store that keys by account. A review is offered where the REVIEW STORE
 // can address the contractor (H6-1): the cubit here carries a store keyed by phone, so on an API
 // quote it cannot; project_review_screens_test drives the store that keys by account. The
 // negotiation is left out where the store does not negotiate. The plan card is drawn once someone is
@@ -19,22 +21,29 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reports_api.dart';
+import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart' show ChatPage, PageCursor;
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
@@ -47,6 +56,48 @@ import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _c1 = '+966552160050', _c2 = '+966552160051', _customer = '+966552160053';
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee31';
+const String _named = '01a0c1d2-0000-7000-8000-00000000c0b1';
+const String _thread = '01a0c1d2-0000-7000-8000-00000000ff01';
+
+/// The API's chat store as the section sees it: a conversation opened by account (J2), each opening
+/// recorded, or refused with [refusal]; its room empty.
+class _AccountChat implements ChatStore {
+  final List<String> opened = <String>[];
+  ApiException? refusal;
+  @override
+  bool canOpen(ChatParty other) => isApiId(other.accountId);
+  @override
+  Future<ChatOpened> open(
+      {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) async {
+    opened.add('${other.accountId}|${other.phone}|$requestId|$projectSummary');
+    if (refusal != null) throw refusal!;
+    return ChatOpened(chatId: _thread, otherKey: other.accountId);
+  }
+  @override
+  bool get takesPhotos => false;
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) =>
+      Stream<List<ChatMessageModel>>.value(const <ChatMessageModel>[]);
+  @override
+  Future<void> markRead({required String chatId, required String myPhone}) async {}
+  @override
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  @override
+  Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
+      throw UnimplementedError();
+  @override
+  Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
+  @override
+  Future<void> sendMessage(
+          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
+      throw UnimplementedError();
+}
+
+/// A quote whose contractor the API names by account ([_named]), with no phone.
+ServiceApplication _namedQuote({String status = 'pending'}) => ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'b', 'contractorId': _named, 'contractorName': 'مقاول b', 'contractorPhone': '', 'status': status,
+      'message': 'عرض b', 'price': 40000, 'date': _hoursAgo(1),
+    });
 
 /// One quote store, both sides of it, as each build has one: the API (does not negotiate, tells the
 /// applicants itself) or Firestore (negotiates, leaves the telling to the phone).
@@ -203,7 +254,7 @@ ServiceApplication _phoneQuote(String phone, {String status = 'pending', int hou
       'date': _hoursAgo(hoursAgo),
     });
 
-Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) async {
+Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {ChatCubit? chat}) async {
   final _PushSpy spy = _PushSpy();
   // Unmounted first: the same widget types pumped again would keep the section's State — its
   // cubit and its load — from the pump before.
@@ -219,7 +270,16 @@ Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) 
           textDirection: TextDirection.rtl,
           child: BlocProvider<UsersCubit>.value(
             value: cubit,
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+            // What the app provides above every page: this build's chat (Firestore's here), or [chat].
+            child: chat == null
+                ? BlocProvider<ChatCubit>(
+                    create: (_) => ChatCubit(),
+                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+                  )
+                : BlocProvider<ChatCubit>.value(
+                    value: chat,
+                    child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+                  ),
           ),
         ),
       ),
@@ -331,6 +391,57 @@ void main() {
     final PlanEntryCard card = tester.widget(find.byType(PlanEntryCard));
     expect(<String>[card.askedService.apiId, card.viewerSide], <String>[_p1, 'customer'],
         reason: 'the schedule is the API\'s, by the project\'s address, and the owner opens it as the customer');
+  });
+
+  testWidgets('ON THE API BUILD «مراسلة» on a quote named by account opens the room through the chat\'s store — by that account, '
+      'about this project — and on a quote named otherwise it is not drawn', (WidgetTester tester) async {
+    final _AccountChat store = _AccountChat();
+    final ChatCubit chat = ChatCubit(store: store);
+    addTearDown(chat.close);
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_namedQuote(), _apiQuote('a', hoursAgo: 2)]);
+    await _pump(tester, _ownApiRow(), _Owner(quotes), chat: chat);
+    expect(find.text('مراسلة'), findsOneWidget, reason: 'drawn for the account J2 takes, not for "c-a"');
+    await tester.tap(find.text('مراسلة'));
+    await _settle(tester);
+    expect(store.opened, <String>['$_named||$_p1|ترميم مطبخ'], reason: 'by account, no phone, the project as requestId');
+    final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
+    expect(<String>[room.chatId, room.otherPhone, room.otherName], <String>[_thread, _named, 'مقاول b']);
+  });
+
+  testWidgets('ACCEPTING A QUOTE NAMED BY ACCOUNT: the dialog promises the thread; after the decision the room opens on the thread '
+      'the chat\'s store finds — the one the decision\'s door opened (0259)', (WidgetTester tester) async {
+    final _AccountChat store = _AccountChat();
+    final ChatCubit chat = ChatCubit(store: store);
+    addTearDown(chat.close);
+    final _Quotes quotes = _Quotes(negotiates: false, rows: <ServiceApplication>[_namedQuote(), _apiQuote('a', hoursAgo: 2)]);
+    await _pump(tester, _ownApiRow(), _Owner(quotes), chat: chat);
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    expect(find.textContaining('وفتح محادثة بينكما'), findsOneWidget);
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(quotes.approved, <String>['b over a']);
+    expect(store.opened, <String>['$_named||$_p1|ترميم مطبخ']);
+    final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
+    expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _named]);
+  });
+
+  testWidgets("A CONVERSATION REFUSED is said in the API's sentence — a blocked pair, the user's own account, an account gone", (WidgetTester tester) async {
+    for (final (ApiException refusal, String said) in <(ApiException, String)>[
+      (const ApiException(403, 'blocked'), 'لا يمكن التواصل مع هذا الحساب'),
+      (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}), 'لا يمكنك التعامل مع حسابك'),
+      (const ApiException(404, 'not_found'), 'العنصر غير موجود'),
+    ]) {
+      final _AccountChat store = _AccountChat()..refusal = refusal;
+      final ChatCubit chat = ChatCubit(store: store);
+      addTearDown(chat.close);
+      await _pump(tester, _ownApiRow(), _Owner(_Quotes(negotiates: false, rows: <ServiceApplication>[_namedQuote()])), chat: chat);
+      await tester.tap(find.text('مراسلة'));
+      await _settle(tester);
+      expect(<Object?>[store.opened.length, find.text(said).evaluate().length, find.byType(ChatRoomPage).evaluate().length],
+          <Object?>[1, 1, 0], reason: said);
+      await tester.pump(const Duration(seconds: 5));
+    }
   });
 
   testWidgets('THE CONTROL — a quote with a phone: the dialog promises the thread and names the rival; a hire in progress offers the review and the plan', (WidgetTester tester) async {

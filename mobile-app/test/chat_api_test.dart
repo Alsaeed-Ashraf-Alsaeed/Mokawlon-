@@ -9,7 +9,9 @@
 // the room they were sent from, a photo refused before anything is sent; J6 signed. The cubit draws
 // them as it draws Firestore's, says the API's refusals in the API's sentences, reads the list
 // again when the server's block list moves, and sends no photo where the store takes none; the room
-// offers no photo button there, and names the other party to the menu by account.
+// offers no photo button there, and names the other party to the menu by account. J2 opens a
+// conversation by account alone (P-38), its label cut to its cap, the project named when it is the
+// API's; its refusals read in their sentences; Firestore's opening keys on the phone.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -97,11 +99,16 @@ class _Server {
           if (hold != null) await hold.future;
           for (final MapEntry<String, (int, String)> no in refuse.entries) {
             if (p.endsWith(no.key)) {
-              return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': no.value.$2}}), no.value.$1,
+              // A conflict carries its reason, as J2's 409 does (`self`).
+              return http.Response(
+                  jsonEncode(<String, dynamic>{
+                    'error': <String, dynamic>{'code': no.value.$2, if (no.value.$2 == 'conflict') 'reason': 'self'},
+                  }),
+                  no.value.$1,
                   headers: _json);
             }
           }
-          if (p == '/api/v1/chats') {
+          if (p == '/api/v1/chats' && req.method == 'GET') {
             final bool second = req.url.queryParameters['cursor'] == 'J1-next';
             return http.Response(
                 jsonEncode(second
@@ -131,6 +138,9 @@ class _Server {
                 headers: _json);
           }
           if (p == '/api/v1/chats/$_t1/read') return http.Response('', 204);
+          if (p == '/api/v1/chats' && req.method == 'POST') {
+            return http.Response(jsonEncode(<String, dynamic>{'id': _t1, 'created': true}), 200, headers: _json);
+          }
           return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
         }),
       ));
@@ -184,6 +194,12 @@ class _Firestoreish implements ChatStore {
   @override
   Future<void> sendMessage(
           {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
+      throw UnimplementedError();
+  @override
+  bool canOpen(ChatParty other) => other.phone.isNotEmpty;
+  @override
+  Future<ChatOpened> open(
+          {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) =>
       throw UnimplementedError();
 }
 
@@ -335,6 +351,56 @@ void main() {
       await pumpEventQueue();
       expect(<Object?>[last.length, last.first, last.last], <Object?>[25, _sent, '01a0c1d2-0000-7000-8000-000000000011']);
       await sub.cancel();
+    });
+
+    test('J2: a conversation opened by account alone, signed — the label cut to its cap, the project named when it is the API\'s', () async {
+      const ChatParty contractor = ChatParty(name: _name, phone: '+966552160050', accountId: _other);
+      expect(<bool>[api.canOpen(contractor), api.canOpen(const ChatParty(name: _name, phone: '+966552160050'))], <bool>[true, false]);
+      final ChatOpened chat = await api.open(
+          myPhone: _me, myName: 'عميل', other: contractor, projectSummary: '  ${'ب' * 260}  ', requestId: _t3);
+      expect(<String>[chat.chatId, chat.otherKey], <String>[_t1, _other], reason: 'the room names the other party by account');
+      expect(<Object?>[server.said, server.requests.single.headers['authorization']], <Object?>[<String>['POST /api/v1/chats'], 'Bearer acc']);
+      expect(jsonDecode(server.requests.single.body),
+          <String, dynamic>{'otherUserId': _other, 'projectSummary': 'ب' * 200, 'requestId': _t3},
+          reason: 'no phone is sent, theirs or mine; a label past J2\'s 200 is cut, not refused');
+
+      server.requests.clear();
+      await api.open(myPhone: _me, myName: 'عميل', other: contractor, requestId: '2026-09-24 10:00:00');
+      expect(jsonDecode(server.requests.single.body), <String, dynamic>{'otherUserId': _other},
+          reason: 'no label, and no project the API does not name');
+
+      server.requests.clear();
+      await expectLater(api.open(myPhone: _me, myName: 'عميل', other: const ChatParty(name: _name, phone: '+966552160050')),
+          throwsArgumentError);
+      expect(server.requests, isEmpty, reason: 'a phone alone opens nothing on the API');
+    });
+
+    test("J2 REFUSED: each refusal in its own sentence (ChatCubit.openFailure); anything else the general one", () async {
+      for (final (int status, String code, String said) in <(int, String, String)>[
+        (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
+        (409, 'conflict', 'لا يمكنك التعامل مع حسابك'),
+        (404, 'not_found', 'العنصر غير موجود'),
+      ]) {
+        server.refuse.clear();
+        server.refuse['/api/v1/chats'] = (status, code);
+        Object? error;
+        try {
+          await api.open(myPhone: _me, myName: 'عميل', other: const ChatParty(name: _name, accountId: _other));
+        } catch (e) {
+          error = e;
+        }
+        expect(error, isA<ApiException>().having((ApiException e) => e.code, 'code', code));
+        expect(ChatCubit.openFailure(error!), said, reason: 'the refusal J2 answered, as the screens word it');
+      }
+      expect(ChatCubit.openFailure(StateError('x')), 'تعذر فتح المحادثة، حاول مرة أخرى');
+    });
+
+    test("FIRESTORE'S OPENING keys on the phone: it opens with one, never with an account alone", () {
+      final ChatFirestore firestore = ChatFirestore();
+      expect(<bool>[
+        firestore.canOpen(const ChatParty(name: _name, phone: '+966552160050')),
+        firestore.canOpen(const ChatParty(name: _name, accountId: _other)),
+      ], <bool>[true, false]);
     });
 
     test('J6: read, signed', () async {

@@ -45,6 +45,34 @@ class ChatCubit extends Cubit<ChatStates> {
   /// which takes words only (J-3), so the room offers no photo button there.
   bool get takesPhotos => _store.takesPhotos;
 
+  /// Whether a conversation with [other] can be opened on this build: by
+  /// their phone on Firestore, by their account on the API (J2). A screen
+  /// offers «مراسلة» only where it can.
+  bool canOpen(ChatParty other) => _store.canOpen(other);
+
+  /// Opens my conversation with [other], or finds the one we have
+  /// ([ChatStore.open]).
+  Future<ChatOpened> open({
+    required String myPhone,
+    required String myName,
+    required ChatParty other,
+    String projectSummary = '',
+    String requestId = '',
+  }) =>
+      _store.open(
+        myPhone: myPhone,
+        myName: myName,
+        other: other,
+        projectSummary: projectSummary,
+        requestId: requestId,
+      );
+
+  /// What a screen says when [open] fails: the API's refusal in its own
+  /// sentence — a blocked pair, the user's own account, an account no longer
+  /// there — and anything else in the general one.
+  static String openFailure(Object error) =>
+      error is ApiException ? apiMessage(error) : 'تعذر فتح المحادثة، حاول مرة أخرى';
+
   /// Chat photos ride the same compress-and-ladder pipeline as every other
   /// photo in the app, into the same public `images/` prefix — see the note on
   /// [ChatMessageModel.imageUrl].

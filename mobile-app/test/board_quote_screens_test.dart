@@ -19,6 +19,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/applications_section.dart';
@@ -107,7 +108,11 @@ Future<void> _pump(WidgetTester tester, AskedService row, UsersCubit cubit) asyn
         textDirection: TextDirection.rtl,
         child: BlocProvider<UsersCubit>.value(
           value: cubit,
-          child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+          child: BlocProvider<ChatCubit>(
+            // What the app provides above every page; its store is this build's (Firestore's here).
+            create: (_) => ChatCubit(),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+          ),
         ),
       ),
     ),

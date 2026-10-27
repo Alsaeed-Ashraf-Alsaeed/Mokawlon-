@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
+import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/api/project_reviews.dart';
 import 'dart:async';
 
@@ -18,7 +19,6 @@ import '../../data/models/quote_comparison.dart';
 import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/text_cut.dart';
-import '../../data/web_services/users_firestore/chat_firestore.dart';
 import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
@@ -69,9 +69,9 @@ String projectLabelOf(String serviceDetails) {
 /// Contractor side: one offer per request — a message, and a quote (price,
 /// duration, who supplies the materials).
 /// Customer side: the offers on their project, comparable against each other,
-/// and an approve action that opens a chat between the two — where the offer
-/// carries the contractor's phone. On the API the decision's own door opens the
-/// thread (0259), which the app does not show yet (H5-1b-3).
+/// and an approve action that opens a chat between the two — by the
+/// contractor's phone on Firestore; on the API the decision's own door opens
+/// the thread (0259), and the app finds it by the contractor's account (J2).
 ///
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
@@ -168,12 +168,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool get _negotiates => _usersCubit.quotesNegotiate;
 
   /// Whether [application] carries the address the phone's own doors key on: the contractor's
-  /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so reporting its
-  /// contractor, messaging them and the thread after a hire — each keyed by that phone — are not
-  /// offered on one. Its profile opens by account instead, and its review goes through the review
-  /// store's own address ([_canReview], H6).
+  /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so its profile
+  /// opens by account instead, a report goes by account where the server holds the block list
+  /// ([_reportable]), the chat by account where its store opens one so ([_opensChat]), and its
+  /// review through the review store's own address ([_canReview], H6).
   static bool _phoneKeyed(ServiceApplication application) =>
       application.contractorPhone.isNotEmpty;
+
+  /// Who a conversation about [application] is with: its contractor, by the phone a Firestore
+  /// quote carries and the account an API quote names.
+  static ChatParty _chatParty(ServiceApplication application) => ChatParty(
+        name: application.contractorName,
+        phone: application.contractorPhone,
+        accountId: application.contractorId,
+      );
+
+  /// Whether this build's chat can open a conversation with [application]'s contractor — by phone
+  /// on Firestore, by account on the API (J2) — asked of the chat's store, never of the build.
+  bool _opensChat(ServiceApplication application) =>
+      BlocProvider.of<ChatCubit>(context).canOpen(_chatParty(application));
 
   /// Whether a report and a block of [application]'s contractor name somebody on
   /// this build: the phone on a Firebase build, the account where the server
@@ -792,10 +805,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       for (final ServiceApplication other in _applications)
         if (!other.isSameQuoteAs(application) && other.isPending) other,
     ].length;
-    // The thread is the phone's to open only for a quote that carries the contractor's phone. On
-    // the API the decision's door opens one itself (0259), which the app does not show yet — so
-    // the dialog does not promise it.
-    final bool opensChat = _phoneKeyed(application);
+    // A thread is opened after the decision wherever this build's chat can address the
+    // contractor: by phone on Firestore; on the API the decision's own door opens it (0259) and
+    // J2 finds it by account. Where it cannot, the dialog does not promise one.
+    final bool opensChat = _opensChat(application);
 
     final confirmed = await showDialog<bool>(
       context: context,
@@ -862,27 +875,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // The badge above this section just changed from مفتوح to قيد التنفيذ.
     widget.onLifecycleChanged?.call();
 
-    if (!_phoneKeyed(application)) {
+    if (!opensChat) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('تم قبول العرض')),
       );
       return;
     }
 
-    // Looked up only on the path that opens a thread: a quote from the API has none to open here.
     final navigator = Navigator.of(context);
     final chatCubit = BlocProvider.of<ChatCubit>(context);
     final me = _usersCubit.currentUserModel;
 
     try {
-      // Approval is what unlocks contact. Deterministic id, so calling this
-      // twice cannot create a duplicate thread.
-      final chatId = await ChatFirestore().openThread(
+      // Approval is what unlocks contact. One thread per pair on both builds,
+      // so calling this twice cannot create a duplicate thread.
+      final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
         myName: me?.name ?? 'عميل',
-        otherPhone: application.contractorPhone,
-        otherName: application.contractorName,
+        other: _chatParty(application),
         projectSummary: _projectLabel,
+        requestId: widget.askedService.apiId,
       );
 
       if (!mounted) return;
@@ -891,9 +903,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           builder: (_) => BlocProvider<ChatCubit>.value(
             value: chatCubit,
             child: ChatRoomPage(
-              chatId: chatId,
+              chatId: chat.chatId,
               myPhone: userPhone ?? '',
-              otherPhone: application.contractorPhone,
+              otherPhone: chat.otherKey,
               otherName: application.contractorName,
             ),
           ),
@@ -928,15 +940,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      // Deterministic id, and the same one approval would use — so asking a
+      // The same thread approval would open — one per pair — so asking a
       // question first and hiring later land in one conversation rather than
       // two.
-      final chatId = await ChatFirestore().openThread(
+      final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
         myName: me?.name ?? 'عميل',
-        otherPhone: application.contractorPhone,
-        otherName: application.contractorName,
+        other: _chatParty(application),
         projectSummary: _projectLabel,
+        requestId: widget.askedService.apiId,
       );
       if (!mounted) return;
       await navigator.push(
@@ -944,18 +956,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           builder: (_) => BlocProvider<ChatCubit>.value(
             value: chatCubit,
             child: ChatRoomPage(
-              chatId: chatId,
+              chatId: chat.chatId,
               myPhone: userPhone ?? '',
-              otherPhone: application.contractorPhone,
+              otherPhone: chat.otherKey,
               otherName: application.contractorName,
             ),
           ),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
+      // A blocked pair, the user's own account, an account gone: the API's
+      // sentence (ChatCubit.openFailure).
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر فتح المحادثة، حاول مرة أخرى')),
+        SnackBar(content: Text(ChatCubit.openFailure(error))),
       );
     }
   }
@@ -1797,9 +1811,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // Asking a question must not require hiring first. Hidden once
               // the offer is accepted — from then on the accept button itself
               // says "فتح المحادثة" and two doors to one thread is clutter —
-              // and on a quote without the contractor's phone, which is the
-              // chat's only address for them (H5-1b-3).
-              if (!application.isApproved && _phoneKeyed(application)) ...<Widget>[
+              // and where this build's chat cannot address the contractor
+              // ([_opensChat]).
+              if (!application.isApproved && _opensChat(application)) ...<Widget>[
                 Expanded(
                   child: OutlinedButton(
                     onPressed: () => _message(application),
@@ -1822,7 +1836,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // opens the chat. Tapping it used to route back through the
               // whole approval (a fresh hire write and a duplicate "تم قبول
               // عرضك" push, every tap).
-              if (application.isApproved && _phoneKeyed(application))
+              if (application.isApproved && _opensChat(application))
                 Expanded(
                   child: ElevatedButton(
                     style:

@@ -23,6 +23,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
@@ -140,7 +141,11 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit, {AskedService? project
         textDirection: TextDirection.rtl,
         child: BlocProvider<UsersCubit>.value(
           value: cubit,
-          child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: project ?? _completed()))),
+          child: BlocProvider<ChatCubit>(
+            // What the app provides above every page; its store is this build's (Firestore's here).
+            create: (_) => ChatCubit(),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: project ?? _completed()))),
+          ),
         ),
       ),
     ),

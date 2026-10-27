@@ -5,14 +5,34 @@ import 'dart:async';
 
 import '../models/chat_message_model.dart';
 import '../models/chat_thread_model.dart';
+import '../text_cut.dart';
 import '../web_services/users_firestore/chat_firestore.dart' show ChatFirestore, ChatPage, PageCursor;
 import 'api_client.dart';
+import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 
+/// Who a conversation is opened with: their name, their phone — which Firestore's opening keys on — and
+/// their account, which the API's J2 takes. A screen gives what it holds and '' for the rest.
+class ChatParty {
+  const ChatParty({required this.name, this.phone = '', this.accountId = ''});
+
+  final String name;
+  final String phone;
+  final String accountId;
+}
+
+/// A conversation opened: its id, and the key the room names the other party by — their phone on
+/// Firestore, their account on the API ([ChatStore]'s keys).
+class ChatOpened {
+  const ChatOpened({required this.chatId, required this.otherKey});
+
+  final String chatId;
+  final String otherKey;
+}
+
 /// The signed-in user's conversations: the list, one room's newest messages and its older pages, and
-/// what the user sends and reads there. Firestore by phone on a Firebase build, the API's J1 and J3–J6
-/// on an API build — chosen by the cubit, as the other stores are. Opening a conversation from a
-/// profile or a project is not here yet: the pages still open it on Firestore ([ChatFirestore.openThread]).
+/// what the user sends and reads there, and opening one. Firestore by phone on a Firebase build, the
+/// API's J1–J6 on an API build — chosen by the cubit, as the other stores are.
 ///
 /// [myPhone] is the signed-in user's phone on both builds. Firestore keys a thread's parties, unread
 /// counts and senders by phone; the API names the other party by account and says which messages are
@@ -52,9 +72,23 @@ abstract class ChatStore {
 
   /// Clears my unread count on [chatId].
   Future<void> markRead({required String chatId, required String myPhone});
+
+  /// Whether a conversation with [other] can be opened here: Firestore's keys it on their phone, the
+  /// API's on their account.
+  bool canOpen(ChatParty other);
+
+  /// Opens my conversation with [other], or finds the one we already have. [projectSummary] labels
+  /// it, once, when it is created; [requestId] is the API's id of the project it is about, '' for none.
+  Future<ChatOpened> open({
+    required String myPhone,
+    required String myName,
+    required ChatParty other,
+    String projectSummary = '',
+    String requestId = '',
+  });
 }
 
-/// J1, J3, J4, J5 and J6 over the wire, all signed: a conversation is only ever its two parties'.
+/// J1–J6 over the wire, all signed: a conversation is only ever its two parties'.
 class ChatApi implements ChatStore {
   ChatApi(this._client);
 
@@ -71,6 +105,10 @@ class ChatApi implements ChatStore {
   /// The other party when the API names nobody: a deleted account's name is '' on J1 and J3. The
   /// boards' words for an owner with no name.
   static const String someone = 'أحد المستخدمين';
+
+  /// J2's cap on a conversation's label: what is longer is cut to it, between characters, so the
+  /// conversation is opened rather than refused.
+  static const int maxProjectSummary = 200;
 
   /// The rooms being watched, by id: what a send adds its message to.
   final Map<String, _Room> _rooms = <String, _Room>{};
@@ -162,6 +200,35 @@ class ChatApi implements ChatStore {
   Future<void> markRead({required String chatId, required String myPhone}) async {
     await _client.postJson('/chats/${Uri.encodeComponent(chatId)}/read', const <String, dynamic>{},
         auth: true, noContent: true);
+  }
+
+  @override
+  bool canOpen(ChatParty other) => isApiId(other.accountId);
+
+  /// J2. The other party is named by account and nothing else: their phone is never sent. A blocked
+  /// pair (403 blocked), the user's own account (409 self) and an account that is not there (404) are
+  /// refused, each in its own sentence (apiMessage).
+  @override
+  Future<ChatOpened> open({
+    required String myPhone,
+    required String myName,
+    required ChatParty other,
+    String projectSummary = '',
+    String requestId = '',
+  }) async {
+    if (!canOpen(other)) throw ArgumentError.value(other.accountId, 'other', 'not an account the API names');
+    final String summary = cutText(projectSummary.trim(), maxProjectSummary);
+    final Map<String, dynamic> json = await _client.postJson(
+        '/chats',
+        <String, dynamic>{
+          'otherUserId': other.accountId,
+          if (summary.isNotEmpty) 'projectSummary': summary,
+          if (isApiId(requestId)) 'requestId': requestId,
+        },
+        auth: true);
+    final String id = _text(json['id']);
+    if (id.isEmpty) throw const ApiException(0, 'network');
+    return ChatOpened(chatId: id, otherKey: other.accountId);
   }
 
   /// A J1 or J3 thread, keyed as Firestore's: the caller by [myPhone], the other party by account.

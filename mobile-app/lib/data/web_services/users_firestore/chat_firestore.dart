@@ -95,6 +95,29 @@ class ChatFirestore implements ChatStore {
     return chatId;
   }
 
+  @override
+  bool canOpen(ChatParty other) => other.phone.isNotEmpty;
+
+  /// [openThread], by the other party's phone. [requestId] is the API's and names nothing here.
+  @override
+  Future<ChatOpened> open({
+    required String myPhone,
+    required String myName,
+    required ChatParty other,
+    String projectSummary = '',
+    String requestId = '',
+  }) async =>
+      ChatOpened(
+        chatId: await openThread(
+          myPhone: myPhone,
+          myName: myName,
+          otherPhone: other.phone,
+          otherName: other.name,
+          projectSummary: projectSummary,
+        ),
+        otherKey: other.phone,
+      );
+
   /// Newest-first page of conversations.
   @override
   Future<ChatPage<ChatThreadModel>> fetchThreads({

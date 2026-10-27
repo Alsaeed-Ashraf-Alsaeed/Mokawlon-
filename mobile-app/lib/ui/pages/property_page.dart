@@ -10,7 +10,7 @@ import '../../data/models/content_report_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
-import '../../data/web_services/users_firestore/chat_firestore.dart';
+import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
@@ -671,43 +671,49 @@ class _PropertyPageState extends State<PropertyPage> {
         top: false,
         child: Row(
           children: <Widget>[
-            Expanded(
-              child: SizedBox(
-                height: 44.h,
-                child: ElevatedButton.icon(
-                  onPressed: _openingChat ? null : () => _message(phone),
-                  icon: _openingChat
-                      ? SizedBox(
-                          width: 17.r,
-                          height: 17.r,
-                          child: const CircularProgressIndicator(
-                            strokeWidth: 2,
-                            valueColor:
-                                AlwaysStoppedAnimation<Color>(Colors.white),
-                          ),
-                        )
-                      : Icon(Icons.forum_outlined,
-                          size: 17.r, color: Colors.white),
-                  label: Text(
-                    'مراسلة',
-                    style: TextStyle(
-                      fontSize: 13.r,
-                      color: Colors.white,
-                      fontWeight: FontWeight.bold,
+            // Only where this build's chat can open a conversation with the
+            // publisher ([_publisher]); the call and WhatsApp keep their place.
+            if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone)))
+              const Spacer()
+            else ...<Widget>[
+              Expanded(
+                child: SizedBox(
+                  height: 44.h,
+                  child: ElevatedButton.icon(
+                    onPressed: _openingChat ? null : () => _message(phone),
+                    icon: _openingChat
+                        ? SizedBox(
+                            width: 17.r,
+                            height: 17.r,
+                            child: const CircularProgressIndicator(
+                              strokeWidth: 2,
+                              valueColor:
+                                  AlwaysStoppedAnimation<Color>(Colors.white),
+                            ),
+                          )
+                        : Icon(Icons.forum_outlined,
+                            size: 17.r, color: Colors.white),
+                    label: Text(
+                      'مراسلة',
+                      style: TextStyle(
+                        fontSize: 13.r,
+                        color: Colors.white,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
-                  ),
-                  style: ElevatedButton.styleFrom(
-                    elevation: 0,
-                    backgroundColor: MyStyles.c2,
-                    disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12.r),
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: MyStyles.c2,
+                      disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12.r),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            SizedBox(width: 10.w),
+              SizedBox(width: 10.w),
+            ],
             _externalButton(
               icon: Icons.call,
               tooltip: 'اتصال',
@@ -778,18 +784,15 @@ class _PropertyPageState extends State<PropertyPage> {
     final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
     final UserModel? me = context.read<UsersCubit>().currentUserModel;
     final String myPhone = me?.phone ?? userPhone ?? '';
-    final String other = property.ownerPhone.trim().isEmpty
-        ? phone
-        : property.ownerPhone.trim();
-    if (myPhone.isEmpty || myPhone == other) return;
+    final ChatParty other = _publisher(phone);
+    if (myPhone.isEmpty || myPhone == other.phone) return;
 
     setState(() => _openingChat = true);
     try {
-      final String chatId = await ChatFirestore().openThread(
+      final ChatOpened chat = await chatCubit.open(
         myPhone: myPhone,
         myName: me?.name ?? 'مهتم',
-        otherPhone: other,
-        otherName: property.ownerName,
+        other: other,
         projectSummary: property.title,
       );
       if (!mounted) return;
@@ -798,19 +801,31 @@ class _PropertyPageState extends State<PropertyPage> {
           builder: (_) => BlocProvider<ChatCubit>.value(
             value: chatCubit,
             child: ChatRoomPage(
-              chatId: chatId,
+              chatId: chat.chatId,
               myPhone: myPhone,
-              otherPhone: other,
+              otherPhone: chat.otherKey,
               otherName: property.ownerName,
             ),
           ),
         ),
       );
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      showAlertToast('تعذر فتح المحادثة، حاول مرة أخرى', context);
+      showAlertToast(ChatCubit.openFailure(error), context);
     } finally {
       if (mounted) setState(() => _openingChat = false);
     }
   }
+
+  /// Who «مراسلة» opens a conversation with: the publisher, by their account
+  /// phone, or by the contact number where the advert names none. The new
+  /// backend names neither the publisher's account nor their login phone (D1:
+  /// no handle to group one advertiser's adverts by), so its chat cannot open
+  /// one here: J2 by advert, which the owner chose (27 Oct), is still to be
+  /// built (the backend's J-2a), and until then this build offers the call
+  /// and WhatsApp alone.
+  ChatParty _publisher(String phone) => ChatParty(
+        name: property.ownerName,
+        phone: property.ownerPhone.trim().isEmpty ? phone : property.ownerPhone.trim(),
+      );
 }
