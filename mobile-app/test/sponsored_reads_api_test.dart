@@ -130,7 +130,8 @@ class _NoFirestore implements SponsoredAdsFirestore {
   }
 }
 
-/// Firestore holding one document, in any state — what a notification names while the inbox is Firestore's.
+/// Firestore holding one document, in any state — what a Firestore row of the inbox names (a Firebase build's; an API
+/// row's names the API's id, read as P-31 reads it).
 class _OneDoc implements SponsoredAdsFirestore {
   _OneDoc(this.doc);
   final SponsoredAd doc;
@@ -223,7 +224,7 @@ void main() {
       expect(cubit.cardsAreWhole, isFalse);
     });
 
-    test("A NOTIFICATION'S advert is read from Firestore, which named it, in any state — a pending one too, which I2 (live adverts only) would call gone", () async {
+    test("A FIRESTORE ROW'S advert is read from Firestore, which named it, in any state — a pending one too, which I2 (live adverts only) would call gone", () async {
       const String firestoreId = 'xYz123FirestoreDoc';
       final SponsoredAd pending = SponsoredAd(
           id: firestoreId, title: 'إعلان قيد المراجعة', details: '', publisherPhone: _me, publisherName: 'السعيد',

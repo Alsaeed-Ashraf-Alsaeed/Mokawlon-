@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
@@ -169,11 +170,18 @@ class _NotificationsPageState extends State<NotificationsPage> {
   /// disposed while the document is in flight, and reading an inherited widget
   /// off a dead context is what `use_build_context_synchronously` points at.
   /// Holding the instances is safe — they are app-wide and outlive this screen.
+  ///
+  /// An API row's listing is read as the reader's own first (every notice about
+  /// one is to its seller — a decision, a buyer's interest), then as a public
+  /// one (P-31).
   Future<Widget?> _openListing({String? byId, String? byLegacySlug}) async {
     final ListingsCubit listingsCubit = context.read<ListingsCubit>();
+    final String id = byId ?? '';
     final Listing? listing = byLegacySlug != null
         ? await listingsCubit.loadByLegacySlug(byLegacySlug)
-        : await listingsCubit.loadById(byId ?? '');
+        : isApiId(id)
+            ? await listingsCubit.mineDetail(id) ?? await listingsCubit.loadById(id)
+            : await listingsCubit.loadById(id);
     if (listing == null) return null;
     return BlocProvider<ListingsCubit>.value(
       value: listingsCubit,
@@ -181,15 +189,26 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
   }
 
-  /// One document read, only on tap. `null` when the target was deleted or the
-  /// stored `targetType` is not one this build understands.
+  /// One read, only on tap — two on an API row whose first read is not the one
+  /// that holds it. `null` when the target was deleted, cannot be read by this
+  /// account, or the stored `targetType` is not one this build understands.
+  ///
+  /// An API row (K1, P-30) names its target by the API's id, where a Firestore
+  /// row names a contractor by phone and a project by `{phone}/{date}`; each
+  /// branch reads an API id from the new backend (P-31).
   Future<Widget?> resolveTarget(NotificationModel notification) async {
+    final String id = notification.targetId ?? '';
     switch (notification.targetType) {
       case NotificationTarget.worker:
-        final UserModel? worker = await notificationsCubit
-            .loadTargetWorker(notification.targetId ?? '');
+        // C2, by the account's id.
+        final UsersCubit users = context.read<UsersCubit>();
+        final UserModel? worker = isApiId(id)
+            ? await _quietly(() => users.loadProfile(id))
+            : await notificationsCubit.loadTargetWorker(id);
         return worker == null ? null : EachWorkerPage(worker: worker);
       case NotificationTarget.good:
+        // An API row's good is the listing it became, by the listing's id.
+        if (isApiId(id)) return _openListing(byId: id);
         // Every notification written before the marketplace rebuild carries
         // the composed `{ownerPhone}/{date}` id of a document under the
         // seller's account. Those documents were copied into `listings`, which
@@ -208,8 +227,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
         // the sponsored and property branches below.
         return _openListing(byId: notification.targetId ?? '');
       case NotificationTarget.request:
-        final AskedService? request =
-            await notificationsCubit.loadTargetRequest(notification.targetId);
+        // An API row's project: D2 first — most notices about a project are to
+        // a contractor — then the customer's own read, for a project of theirs
+        // the board does not serve.
+        final UsersCubit users = context.read<UsersCubit>();
+        final AskedService? request = isApiId(id)
+            ? await _quietly(() => users.loadBoardProject(id)) ?? await users.mineDetailById(id)
+            : await notificationsCubit.loadTargetRequest(notification.targetId);
         return request == null
             ? null
             : FullAskedServcePoge(askedService: request);
@@ -241,8 +265,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
         final PropertiesCubit propertiesCubit =
             context.read<PropertiesCubit>();
         final UsersCubit usersCubit = context.read<UsersCubit>();
-        final Property? property =
-            await propertiesCubit.loadById(notification.targetId ?? '');
+        // An API row's property: the reader's own first — every notice about
+        // one is to its owner — then the public read (P-31).
+        final Property? property = isApiId(id)
+            ? await propertiesCubit.mineDetail(id) ?? await propertiesCubit.loadById(id)
+            : await propertiesCubit.loadById(id);
         if (property == null) return null;
         return MultiBlocProvider(
           providers: [
@@ -253,6 +280,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
         );
       default:
         return null;
+    }
+  }
+
+  /// A read whose failure is "nothing to open", as the cubits' own loaders take it.
+  static Future<T?> _quietly<T>(Future<T?> Function() read) async {
+    try {
+      return await read();
+    } catch (e) {
+      debugPrint('NotificationsPage: a target read failed: $e');
+      return null;
     }
   }
 

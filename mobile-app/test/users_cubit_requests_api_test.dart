@@ -82,6 +82,14 @@ class _Owner implements RequestsOwnerReads {
   Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => id == detail?.apiId ? detail : null;
 }
 
+/// The owner seam with the network gone.
+class _DownOwner implements RequestsOwnerReads {
+  @override
+  Future<AskedService?> fetchMineDetail({required String phone, required String id}) async => throw Exception('offline');
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// Firestore, which the API path must never reach for a project — and which, on its own path,
 /// still tells the applicants from the phone.
 class _Firestore extends UsersFirestore {
@@ -197,6 +205,18 @@ void main() {
     final AskedService whole = (await c.mineDetail(_one(apiId: 'a1')))!;
     expect(whole.siteUploadIds, <String?>[_u1, null]);
     expect(await c.mineDetail(_one(apiId: 'zz')), isNull);
+  });
+
+  test("ONE OF MINE BY THE API'S ID — a notification's link to a project the board does not serve (P-31): through the owner seam; none, or nobody signed in, is null", () async {
+    final _Owner owner = _Owner(detail: _one(apiId: 'a1', siteUploadIds: const <String?>[_u1]));
+    final UsersCubit c = _cubit(owner: owner);
+    expect((await c.mineDetailById('a1'))?.siteUploadIds, <String?>[_u1]);
+    expect(await c.mineDetailById('zz'), isNull);
+    expect(await c.mineDetailById(''), isNull);
+    c.currentUserModel = null;
+    expect(await c.mineDetailById('a1'), isNull, reason: 'a guest has no project to open');
+    final UsersCubit down = _cubit(owner: _DownOwner());
+    expect(await down.mineDetailById('a1'), isNull, reason: 'a read that failed is nothing to open, not a throw out of the tap');
   });
 
   // ---------------------------------------------------------------- H4h-3

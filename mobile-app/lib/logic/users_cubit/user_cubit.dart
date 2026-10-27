@@ -198,6 +198,20 @@ class UsersCubit extends Cubit<UserStates> {
   @visibleForTesting
   static DateTime postedInstant(String raw) => DateTime.tryParse(raw.trim()) ?? DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// One of my projects by the API's id, whole — a notification's deep link to a
+  /// project of mine that the board does not serve (pending, refused, closed) (P-31).
+  /// Null when it is not mine, or could not be read.
+  Future<AskedService?> mineDetailById(String id) async {
+    final UserModel? me = currentUserModel;
+    if (me == null || id.isEmpty) return null;
+    try {
+      return await _mine.fetchMineDetail(phone: me.phone, id: id);
+    } catch (e, s) {
+      _logError('mineDetailById', e, s);
+      return null;
+    }
+  }
+
   /// One of my projects, whole, for the edit form (H4g-2): on the API with the
   /// uploads behind both galleries and the fields the form does not show; on
   /// Firestore the document, which is whole by construction. Null when it is
