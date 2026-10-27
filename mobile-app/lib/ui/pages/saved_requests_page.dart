@@ -37,10 +37,18 @@ import 'full_asked_service_page.dart';
 /// deletion — and a suspension ends on its own. So such a project is left out of
 /// this list and its bookmark is KEPT, on the device and on the server (rev,
 /// SV-1 LOW-MEDIUM); a read that fails on the way is kept the same way. A
-/// blocked customer's project is NOT skipped there: a D2 row names no customer,
-/// so the block list (the API's account ids, M1–M3) has nothing to match — D1
-/// leaves such projects off the board, D2 opens them. Outstanding: an answer
-/// from the server for a caller who signs D2 (the site lane's reviewer, D3a).
+/// blocked customer's project is skipped too once D2 says so, its bookmark kept:
+/// a D2 row names no customer, so the device has nothing to match, and D2 — read
+/// signed — carries `customerBlockedByCaller` (the site lane's W-8g; its reviewer's
+/// D3a). A server older than W-8g sends no flag, and there such a project is
+/// drawn. D1 leaves such projects off the board; D2 still opens them by address.
+///
+/// A block made while this page is open — the likely way: a project opened from
+/// it, ⋮, «حظر», and the menu pops back here — drops that customer's projects at
+/// once, without re-reading, as [SavedContractorsPage] does (the phone lane's
+/// reviewer, P29-2). That is a Firestore row's: an API row names no customer,
+/// and the project page offers no block on one, so there it is D2's flag, at
+/// the next open.
 class SavedRequestsPage extends StatefulWidget {
   const SavedRequestsPage({Key? key}) : super(key: key);
 
@@ -60,12 +68,25 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
     _usersCubit = BlocProvider.of<UsersCubit>(context);
     _load();
     SavedRequests.instance.addListener(_onSavedChanged);
+    BlockedUsers.instance.addListener(_onBlocksChanged);
   }
 
   @override
   void dispose() {
     SavedRequests.instance.removeListener(_onSavedChanged);
+    BlockedUsers.instance.removeListener(_onBlocksChanged);
     super.dispose();
+  }
+
+  /// A customer blocked from here drops their projects without re-reading (see
+  /// the class's note).
+  void _onBlocksChanged() {
+    if (!mounted) return;
+    setState(() {
+      _requests = _requests
+          .where((AskedService r) => !BlockedUsers.instance.contains(r.customerPhone))
+          .toList();
+    });
   }
 
   /// Un-bookmarking from a card here drops the row without re-reading.
@@ -100,7 +121,7 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
     for (final String id in ids) {
       if (isApiId(id)) {
         final AskedService? request = byApiId[id];
-        if (request != null) loaded.add(request);
+        if (request != null && !request.customerBlockedByCaller) loaded.add(request);
         continue;
       }
       // 'customerPhone|date'. An id that does not split is not one this build

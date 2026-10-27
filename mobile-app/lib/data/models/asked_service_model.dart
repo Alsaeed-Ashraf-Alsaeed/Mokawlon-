@@ -359,6 +359,13 @@ class AskedService {
   /// here. Never written by [toJson].
   String posterFirstName;
 
+  /// Whether the caller who read this project blocked its customer — D2's
+  /// `customerBlockedByCaller`, answered only to a caller who signs the request (W-8g). The row
+  /// names no customer, so this is how a page that lists projects by bookmark (the saved page)
+  /// leaves a blocked customer's out. False on Firestore, for a guest, and from a server older
+  /// than W-8g. Never written by [toJson].
+  bool customerBlockedByCaller;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -391,6 +398,7 @@ class AskedService {
     List<String?>? inspirationUploadIds,
     this.photoCount = 0,
     this.posterFirstName = '',
+    this.customerBlockedByCaller = false,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         // Cut where the photo lists are cut, so the two stay paired by position.
@@ -656,6 +664,7 @@ class AskedService {
       // The public reads' (H5-0b): absent on every Firestore document — 0 there.
       photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
       posterFirstName: asString(e['posterFirstName']),
+      customerBlockedByCaller: e['customerBlockedByCaller'] == true,
     );
   }
 }

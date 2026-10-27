@@ -8,6 +8,7 @@
 // the labels the catalogue does not hold never widening the question; the cursor per question;
 // the customer never on a row.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -215,6 +216,32 @@ void main() {
     ]);
     final AskedService card = AskedService.fromJson((await s.api().fetchBoard(reset: true)).wellFormed.single.data);
     expect(<Object>[card.status, card.isOpen], <Object>[AskedServiceStatus.open, true], reason: 'a card with no status is open');
+  });
+
+  test('THE CALLER\'S BLOCK OF THE CUSTOMER (W-8g): D2 signed says so, and the row carries it — absent is false, a board card never carries it, and it is never written to Firestore', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': null},
+    ])..detail = <String, dynamic>{..._card(_p1), 'customerBlockedByCaller': true};
+    final AskedService one = (await s.api().fetchOne(_p1))!;
+    expect(one.customerBlockedByCaller, isTrue);
+    expect(one.toJson().containsKey('customerBlockedByCaller'), isFalse, reason: 'a Firestore write would carry it');
+    expect(_models(await s.api().fetchBoard(reset: true)).single.customerBlockedByCaller, isFalse);
+    s.detail = <String, dynamic>{..._card(_p1), 'customerBlockedByCaller': false};
+    expect((await s.api().fetchOne(_p1))!.customerBlockedByCaller, isFalse, reason: 'false is false: the key being there says nothing');
+    s.detail = _card(_p1);
+    expect((await s.api().fetchOne(_p1))!.customerBlockedByCaller, isFalse, reason: 'absent — a guest, an older server — is false');
+  });
+
+  test("THE FLAG'S NAME is D2's: backend/core declares it a boolean on REQUEST_DETAIL_SCHEMA, and the app reads that key — a rename on either side is red", () {
+    final String core = File('../backend/core/src/request-detail.ts').readAsStringSync();
+    final int at = core.indexOf('export const REQUEST_DETAIL_SCHEMA');
+    expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+    final String schema = core.substring(at, core.indexOf('} as const;', at));
+    expect(RegExp(r"\n    customerBlockedByCaller: \{ type: 'boolean' \},").hasMatch(schema), isTrue,
+        reason: 'D2 no longer declares the flag the saved projects page reads');
+    expect(File('lib/data/api/requests_api.dart').readAsStringSync(),
+        contains("'customerBlockedByCaller': a['customerBlockedByCaller'] == true,"),
+        reason: 'the app reads another key than D2 declares');
   });
 
   test('THE POSTER\'S FIRST NAME (0318) is carried as the server sends it — on a card and on a page — heads the row, falls back to the job, stays out of the customer\'s name, and is never written to Firestore', () async {
