@@ -178,9 +178,12 @@ describe('an inbox row is written by whatever caused it', () => {
   });
 
   test('the badge is the caller’s own, and takes no account to name', async () => {
-    // It took one, defaulting to the caller — and a default is not a check.
-    assert.equal(await one(`SELECT count(*)::int AS v FROM pg_proc
-       WHERE proname = 'notifications_unread_count' AND pronargs > 0`), 0);
+    // It took one, defaulting to the caller — and a default is not a check. Since 0342 it takes ONE argument, the
+    // types the reader muted, and nothing else: this pin said "no argument at all", which 0342 makes untrue by
+    // design, so it now names the one it may take (W-8i).
+    const { rows } = await db.query(`SELECT proargnames AS names, proargtypes::regtype[]::text[] AS types
+       FROM pg_proc WHERE proname = 'notifications_unread_count'`);
+    assert.deepEqual(rows, [{ names: ['p_muted', 'count', 'capped'], types: ['notification_type[]'] }]);
   });
 
   test('the badge counts to twenty-one and says twenty-plus', async () => {

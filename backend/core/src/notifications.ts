@@ -39,6 +39,17 @@ export interface Notification {
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
 
+/**
+ * Every `notification_type` (0004 and after), in the enum's order. The badge takes a set of them to leave
+ * out (W-8i), and the routes refuse a name outside it before it reaches the cast, which would be 22P02 — a
+ * 500 for a client's typo. Held equal to the enum by the database suite, read from pg_enum.
+ */
+export const NOTIFICATION_TYPES = [
+  'newRating', 'newComment', 'serviceRequested', 'matchingProject', 'goodInterest', 'applicationUpdate',
+  'requestUpdate', 'contactRequest', 'newMessage', 'sponsoredAdUpdate', 'propertyUpdate', 'listingUpdate', 'system',
+] as const;
+export type NotificationType = typeof NOTIFICATION_TYPES[number];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
 
@@ -73,11 +84,11 @@ const row = (r: Record<string, unknown>): Notification => {
  * 300 accounts × 300 rows interleaved, the measured account ordinary. Both the first page
  * and a mid-cursor page are `Index Scan using notifications_inbox` with the policy's
  * expression as an INDEX CONDITION (`account_id = CASE … current_setting …`) and the cursor
- * beside it, 24 buffers, 21 rows examined for 21 returned. The badge's `NOT read` scan is a
- * bitmap on `notifications_unread`. Two degenerate fixtures came first and would have read
- * as a defect: with two accounts, or with the measured account holding a third of the
- * table, the planner rightly walks the primary key backward and filters — cheaper at that
- * selectivity, wrong to conclude from.
+ * beside it, 24 buffers, 21 rows examined for 21 returned (the badge's scan is measured at
+ * K2, below). Two degenerate fixtures came first and would have read as a defect: with two
+ * accounts, or with the measured account holding a third of the table, the planner rightly
+ * walks the primary key backward and filters — cheaper at that selectivity, wrong to
+ * conclude from.
  */
 export async function myNotifications(tx: Queryer, opts: { cursor?: string | null; limit?: number } = {}): Promise<Page<Notification>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
@@ -91,9 +102,21 @@ export async function myNotifications(tx: Queryer, opts: { cursor?: string | nul
   return { items: rows.slice(0, limit).map(row), nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null };
 }
 
-/** K2. The badge: counts to twenty-one and says twenty-plus (0160), leaving out what K1 leaves out (0337). */
-export async function unreadBadge(tx: Queryer): Promise<{ count: number; capped: boolean }> {
-  const { rows: [r] } = await tx.query('SELECT count, capped FROM notifications_unread_count()');
+/**
+ * K2. The badge: counts to twenty-one and says twenty-plus (0160), leaving out what K1 leaves out (0337) — and the
+ * types the reader muted on their device (W-8i, 0342), so a muted channel never shows a number nothing in the list
+ * accounts for, as the app's badge counts after its own switches (NotificationsCubit._applyUnread). K1 is not
+ * filtered by them: the app hides those rows itself. [muted] is checked by the routes; none counts every type.
+ *
+ * MEASURED (W-8i1, `EXPLAIN (ANALYZE, BUFFERS)` as `mokawlon_app` through the function; rev11's fixture of 1,000
+ * accounts × 300 rows interleaved, the reader holding 10,000 unread rows of a muted type): the count asks for the
+ * types NOT muted over `notifications_unread (account_id, type, id) WHERE NOT read`, the type an index condition —
+ * 19 buffers for an answer of 5, and 22 with nothing muted. The first form filtered the muted types on an index keyed
+ * by id, and read 3,388 to 3,443 buffers past them: the LIMIT bounds what is counted, not what is read
+ * (wire/w8i/badge-cost-59w.out).
+ */
+export async function unreadBadge(tx: Queryer, muted: readonly NotificationType[] = []): Promise<{ count: number; capped: boolean }> {
+  const { rows: [r] } = await tx.query('SELECT count, capped FROM notifications_unread_count($1::notification_type[])', [[...new Set(muted)]]);
   return { count: Number(r.count), capped: r.capped === true };
 }
 

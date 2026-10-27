@@ -262,6 +262,28 @@ describe('K3 — the inbox, live', () => {
       await s.close();
     }
   });
+
+  test('W-8i: every `unread` is less the muted types; a row of a muted type is still written; a name outside the enum is a 400', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    let row = '';
+    try {
+      const bad = await stream(s.base, a, '/api/v1/notifications/stream?muted=notAType');
+      assert.equal(bad.status, 400); await bad.body?.cancel();
+      const plain = frames(await stream(s.base, a, '/api/v1/notifications/stream'));
+      const muted = frames(await stream(s.base, a, '/api/v1/notifications/stream?muted=newRating'));
+      const p0 = (await plain.next())!.data as { count: number }, m0 = (await muted.next())!.data as { count: number };
+      row = (await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'newRating', 'تقييم', 'نص') RETURNING id", [a.id])).rows[0].id as string;
+      for (const f of [plain, muted]) {
+        const n = await f.next(); assert.equal(n!.event, 'notification'); assert.equal((n!.data as { id: string }).id, row, 'the muted type\'s row was not written');
+      }
+      assert.deepEqual((await plain.next())!.data, { count: p0.count + 1, capped: false }, 'CONTROL: unmuted, it counts');
+      assert.deepEqual((await muted.next())!.data, { count: m0.count, capped: false }, 'the muted type was counted');
+      plain.cancel(); muted.cancel();
+    } finally {
+      if (row) await owner!.query('DELETE FROM notifications WHERE id = $1', [row]);
+      await s.close();
+    }
+  });
 });
 
 describe('the hub and the clock', () => {

@@ -7,7 +7,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, deleteNotification, markAllNotificationsRead, markNotificationRead, myNotifications, unreadBadge,
+  BadCursorError, deleteNotification, markAllNotificationsRead, markNotificationRead, myNotifications, NOTIFICATION_TYPES,
+  unreadBadge, type NotificationType,
 } from '../../core/src/notifications.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -23,6 +24,18 @@ const ERROR_WITH_ISSUES = {
   },
   required: ['error'],
 } as const;
+
+// THE BADGE'S MUTED TYPES (W-8i): `?muted=a,b`, every name one of `notification_type`. A name outside the enum is
+// a 400 by the schema, never a strip and never the database's 22P02; an empty value, or none, mutes nothing. K2
+// and K3 take it; K1 does not, because the app filters its rows itself (core's unreadBadge).
+const TYPE = `(?:${NOTIFICATION_TYPES.join('|')})`;
+export const MUTED_QUERY = {
+  type: 'object', additionalProperties: false,
+  properties: { muted: { type: 'string', maxLength: 400, pattern: `^(?:${TYPE}(?:,${TYPE})*)?$` } },
+} as const;
+/** The muted types a request named — the schema has already refused any other name. */
+export const mutedFrom = (q: unknown): NotificationType[] =>
+  String((q as { muted?: string } | undefined)?.muted ?? '').split(',').filter((t) => t !== '') as NotificationType[];
 
 export function registerNotificationRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
@@ -57,12 +70,14 @@ export function registerNotificationRoutes(app: FastifyInstance, deps: AuthRoute
     }
   });
 
-  // K2 — the badge.
+  // K2 — the badge, less the types the reader muted (W-8i).
   app.get('/api/v1/notifications/unread', {
-    schema: { response: { 200: { type: 'object', properties: { count: { type: 'integer' }, capped: { type: 'boolean' } }, required: ['count', 'capped'] }, ...REFUSALS } },
+    schema: { querystring: MUTED_QUERY,
+      response: { 200: { type: 'object', properties: { count: { type: 'integer' }, capped: { type: 'boolean' } }, required: ['count', 'capped'] }, ...REFUSALS } },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => unreadBadge(tx)));
+    const muted = mutedFrom(req.query);
+    return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => unreadBadge(tx, muted)));
   });
 
   // K5 — all read. Registered before K4 only for reading order; the paths do not collide.

@@ -24,6 +24,7 @@ import { messageById, messagesAfter, threadIsOpen, threadWithMessages, type Mess
 import { notificationById, unreadBadge } from '../../core/src/notifications.ts';
 import type { Realtime, Wake } from './realtime.ts';
 import { fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { MUTED_QUERY, mutedFrom } from './notification-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
 export interface StreamDeps extends AuthRouteDeps {
@@ -125,25 +126,28 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     return reply;
   });
 
-  // K3 — the inbox, live. `unread` immediately, then `notification` + a fresh `unread` per row.
-  app.get('/api/v1/notifications/stream', {}, async (req, reply) => {
+  // K3 — the inbox, live. `unread` immediately, then `notification` + a fresh `unread` per row; every `unread` less
+  // the types the reader muted, as K2's (W-8i). A notification of a muted type is still written: K1 is not
+  // filtered either, and the app hides the row itself.
+  app.get('/api/v1/notifications/stream', { schema: { querystring: MUTED_QUERY } }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
+    const muted = mutedFrom(req.query);
     if (!deps.realtime) return fail(reply, 503, 'not_configured');
     let unsubscribe = () => {};
     let run: ReturnType<typeof guarded>;
     const stream = openStream(req, reply, r.expiresAt, () => unsubscribe(),
       async () => (await run(async () => true)) === true, deps.pingMs ?? PING_MS);
     run = guarded(r.tx, r.actor, stream);
-    const first = await run((tx) => unreadBadge(tx));
+    const first = await run((tx) => unreadBadge(tx, muted));
     if (!first) return reply;
     stream.write('unread', first);
     let chain: Promise<unknown> = Promise.resolve();
     unsubscribe = deps.realtime.subscribe(`to:${r.actor.accountId}`, (wake) => {
       chain = chain.then(async () => {
         if (stream.ended) return;
-        if (wake.t === 'resync') { const u = await run((tx) => unreadBadge(tx)); if (u) stream.write('unread', u); return; }
+        if (wake.t === 'resync') { const u = await run((tx) => unreadBadge(tx, muted)); if (u) stream.write('unread', u); return; }
         if (wake.t !== 'notification') return;
-        const out = await run(async (tx) => ({ n: await notificationById(tx, wake.id), unread: await unreadBadge(tx) }));
+        const out = await run(async (tx) => ({ n: await notificationById(tx, wake.id), unread: await unreadBadge(tx, muted) }));
         if (!out) return;
         if (out.n) stream.write('notification', out.n, out.n.id);
         stream.write('unread', out.unread);
