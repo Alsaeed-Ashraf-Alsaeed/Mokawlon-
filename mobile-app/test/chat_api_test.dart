@@ -73,14 +73,26 @@ Map<String, dynamic> _thread(String id, {String other = _other, String name = _n
 Map<String, dynamic> _message(String id, {bool mine = false, String text = 'مرحبا', String at = '2026-10-27T09:00:00.000Z'}) =>
     <String, dynamic>{'id': id, 'senderId': mine ? _mine : _other, 'mine': mine, 'text': text, 'imageUrl': null, 'sentAt': at};
 
-/// J1–J6 as the client sees them: each request recorded; an answer can be refused ([refuse] by
-/// path suffix) or held ([held] by path).
+/// J1–J7 as the client sees them: each request recorded; an answer can be refused ([refuse] by
+/// path suffix) or held ([held] by path). J7 answers an open stream ([wires], one per connection,
+/// each with the Last-Event-ID it was asked with) that begins with a snapshot of [room], unless a
+/// replay was asked for; [emit] writes an event on the newest.
 class _Server {
+  _Server({this.retries});
+
   final List<http.Request> requests = <http.Request>[];
   final Map<String, Completer<void>> held = <String, Completer<void>>{};
   final Map<String, (int, String)> refuse = <String, (int, String)>{};
+  final List<StreamController<List<int>>> wires = <StreamController<List<int>>>[];
+  final List<String> askedAfter = <String>[];
 
-  /// What J3 answers for the room, oldest first, as the server orders its page.
+  /// The failures each wait before J7 is asked again was given for; null, the store's own pace.
+  final List<int>? retries;
+
+  /// How many of the next J7 asks find no network.
+  int unreachable = 0;
+
+  /// What J3 and J7's snapshot answer for the room, oldest first, as the server orders its page.
   List<Map<String, dynamic>> room = <Map<String, dynamic>>[_message(_m2), _message(_m3, mine: true, text: 'غدا')];
 
   /// What J1 answers on its first page.
@@ -90,60 +102,81 @@ class _Server {
     <String, dynamic>{'id': _t3},
   ];
 
-  ChatApi api() => ChatApi(ApiClient(
-        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
-        client: MockClient((http.Request req) async {
-          requests.add(req);
-          final String p = req.url.path;
-          final Completer<void>? hold = held.remove(p);
-          if (hold != null) await hold.future;
-          for (final MapEntry<String, (int, String)> no in refuse.entries) {
-            if (p.endsWith(no.key)) {
-              // A conflict carries its reason, as J2's 409 does (`self`).
-              return http.Response(
-                  jsonEncode(<String, dynamic>{
-                    'error': <String, dynamic>{'code': no.value.$2, if (no.value.$2 == 'conflict') 'reason': 'self'},
-                  }),
-                  no.value.$1,
-                  headers: _json);
+  static http.StreamedResponse _answer(int status, String body) =>
+      http.StreamedResponse(Stream<List<int>>.value(utf8.encode(body)), status, headers: _json);
+
+  void emit(String event, Object data, {String id = ''}) =>
+      wires.last.add(utf8.encode('${id.isEmpty ? '' : 'id: $id\n'}event: $event\ndata: ${jsonEncode(data)}\n\n'));
+
+  ChatApi api() => ChatApi(
+        ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+          client: MockClient.streaming((http.BaseRequest base, http.ByteStream _) async {
+            final http.Request req = base as http.Request;
+            requests.add(req);
+            final String p = req.url.path;
+            final Completer<void>? hold = held.remove(p);
+            if (hold != null) await hold.future;
+            for (final MapEntry<String, (int, String)> no in refuse.entries) {
+              if (p.endsWith(no.key)) {
+                // A conflict carries its reason, as J2's 409 does (`self`).
+                return _answer(no.value.$1, jsonEncode(<String, dynamic>{
+                  'error': <String, dynamic>{'code': no.value.$2, if (no.value.$2 == 'conflict') 'reason': 'self'},
+                }));
+              }
             }
-          }
-          if (p == '/api/v1/chats' && req.method == 'GET') {
-            final bool second = req.url.queryParameters['cursor'] == 'J1-next';
-            return http.Response(
-                jsonEncode(second
-                    ? <String, dynamic>{'items': <Map<String, dynamic>>[_thread(_t3, lastAt: null, unread: 0)], 'nextCursor': null}
-                    : <String, dynamic>{'items': threads, 'nextCursor': 'J1-next'}),
-                200,
-                headers: _json);
-          }
-          if (p == '/api/v1/chats/$_t1' && req.method == 'GET') {
-            return http.Response(jsonEncode(<String, dynamic>{'thread': _thread(_t1), 'messages': room}), 200, headers: _json);
-          }
-          if (p == '/api/v1/chats/$_t1/messages' && req.method == 'GET') {
-            final bool last = req.url.queryParameters['before'] == _m1a;
-            return http.Response(
-                jsonEncode(last
-                    ? <String, dynamic>{'items': <Map<String, dynamic>>[_message(_m0)], 'nextCursor': null}
-                    // Oldest first, as J4 orders its page; the cursor is the oldest's id.
-                    : <String, dynamic>{
-                        'items': <Map<String, dynamic>>[_message(_m1a), _message(_m1, mine: true)],
-                        'nextCursor': _m1a,
-                      }),
-                200,
-                headers: _json);
-          }
-          if (p == '/api/v1/chats/$_t1/messages' && req.method == 'POST') {
-            return http.Response(jsonEncode(<String, dynamic>{'id': _sent, 'sentAt': '2026-10-27T10:30:00.000Z'}), 200,
-                headers: _json);
-          }
-          if (p == '/api/v1/chats/$_t1/read') return http.Response('', 204);
-          if (p == '/api/v1/chats' && req.method == 'POST') {
-            return http.Response(jsonEncode(<String, dynamic>{'id': _t1, 'created': true}), 200, headers: _json);
-          }
-          return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
-        }),
-      ));
+            if (p == '/api/v1/chats/$_t1/stream' && unreachable > 0) {
+              unreachable--;
+              throw const SocketException('unreachable');
+            }
+            if (p == '/api/v1/chats/$_t1/stream') {
+              final StreamController<List<int>> wire = StreamController<List<int>>();
+              wires.add(wire);
+              final String after = req.headers['Last-Event-ID'] ?? '';
+              askedAfter.add(after);
+              wire.add(utf8.encode('retry: 3000\n\n: ping\n\n'));
+              if (after.isEmpty) {
+                wire.add(utf8.encode('event: snapshot\ndata: '
+                    '${jsonEncode(<String, dynamic>{'thread': _thread(_t1), 'messages': room})}\n\n'));
+              }
+              return http.StreamedResponse(wire.stream, 200, headers: <String, String>{'content-type': 'text/event-stream'});
+            }
+            if (p == '/api/v1/chats' && req.method == 'GET') {
+              final bool second = req.url.queryParameters['cursor'] == 'J1-next';
+              return _answer(200, jsonEncode(second
+                  ? <String, dynamic>{'items': <Map<String, dynamic>>[_thread(_t3, lastAt: null, unread: 0)], 'nextCursor': null}
+                  : <String, dynamic>{'items': threads, 'nextCursor': 'J1-next'}));
+            }
+            if (p == '/api/v1/chats/$_t1' && req.method == 'GET') {
+              return _answer(200, jsonEncode(<String, dynamic>{'thread': _thread(_t1), 'messages': room}));
+            }
+            if (p == '/api/v1/chats/$_t1/messages' && req.method == 'GET') {
+              final bool last = req.url.queryParameters['before'] == _m1a;
+              return _answer(200, jsonEncode(last
+                  ? <String, dynamic>{'items': <Map<String, dynamic>>[_message(_m0)], 'nextCursor': null}
+                  // Oldest first, as J4 orders its page; the cursor is the oldest's id.
+                  : <String, dynamic>{
+                      'items': <Map<String, dynamic>>[_message(_m1a), _message(_m1, mine: true)],
+                      'nextCursor': _m1a,
+                    }));
+            }
+            if (p == '/api/v1/chats/$_t1/messages' && req.method == 'POST') {
+              return _answer(200, jsonEncode(<String, dynamic>{'id': _sent, 'sentAt': '2026-10-27T10:30:00.000Z'}));
+            }
+            if (p == '/api/v1/chats/$_t1/read') return http.StreamedResponse(const Stream<List<int>>.empty(), 204);
+            if (p == '/api/v1/chats' && req.method == 'POST') {
+              return _answer(200, jsonEncode(<String, dynamic>{'id': _t1, 'created': true}));
+            }
+            return _answer(404, jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}));
+          }),
+        ),
+        retryDelay: retries == null
+            ? null
+            : (int failures) {
+                retries!.add(failures);
+                return Duration.zero;
+              },
+      );
 
   List<String> get said =>
       <String>[for (final http.Request r in requests) '${r.method} ${r.url.path}${r.url.hasQuery ? '?${r.url.query}' : ''}'];
@@ -224,7 +257,7 @@ Future<void> _room(WidgetTester tester, ChatCubit cubit) => tester.pumpWidget(Sc
     ));
 
 void main() {
-  group('J1–J6 (ChatApi)', () {
+  group('J1–J7 (ChatApi)', () {
     late _Server server;
     late ChatApi api;
     setUp(() {
@@ -256,21 +289,141 @@ void main() {
           reason: 'a thread nobody has written in dates from its opening, as Firestore wrote it');
     });
 
-    test("J3: the room's window, newest first, the caller's own by phone; read once, on listen", () async {
+    test("J7: the room's window from the stream's snapshot, newest first, the caller's own by phone; asked on listen, signed, "
+        "from the start", () async {
       final Stream<List<ChatMessageModel>> window = api.watchRecentMessages(_t1, myPhone: _me);
       expect(server.requests, isEmpty, reason: 'nothing is read before somebody listens');
       final List<ChatMessageModel> first = await window.first;
-      expect(server.said, <String>['GET /api/v1/chats/$_t1']);
-      expect(server.requests.single.headers['authorization'], 'Bearer acc');
+      expect(server.said, <String>['GET /api/v1/chats/$_t1/stream']);
+      expect(<Object?>[server.requests.single.headers['authorization'], server.requests.single.headers['Accept'], server.askedAfter],
+          <Object?>['Bearer acc', 'text/event-stream', <String>['']]);
       expect(first.map((ChatMessageModel m) => m.id), <String>[_m3, _m2]);
       expect(<Object?>[first.first.isMine(_me), first.last.isMine(_me), first.last.senderPhone], <Object?>[true, false, _other]);
       expect(<Object?>[first.first.sentAt.isUtc, first.first.hasImage], <Object?>[false, false]);
     });
 
-    test('J3 REFUSED: the window says so, for the room to', () async {
-      server.refuse['/chats/$_t1'] = (404, 'not_found');
-      await expectLater(api.watchRecentMessages(_t1, myPhone: _me).first,
-          throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+    test('J7 REFUSED — a conversation closed by a block, or not the caller\'s: the window says so, and J7 is not asked again', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: errors.add);
+      await pumpEventQueue();
+      expect(<Object?>[errors.single, server.said, server.retries], <Object?>[
+        isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found'),
+        <String>['GET /api/v1/chats/$_t1/stream'],
+        isEmpty,
+      ]);
+      await sub.cancel();
+    });
+
+    test('J7 LIVE: what the other side sends joins the window as it is written; the sender\'s own, already drawn from J5\'s '
+        'answer, is not drawn twice; a message arriving after a later one lands in its place', () async {
+      final List<List<String>> seen = <List<String>>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]));
+      await pumpEventQueue();
+      server.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+      await pumpEventQueue();
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض');
+      server.emit('message', _message(_sent, mine: true, text: 'أرسل العرض'), id: _sent);
+      server.emit('read', <String, dynamic>{'by': _other});
+      await pumpEventQueue();
+      expect(seen, <List<String>>[
+        <String>[_m3, _m2],
+        <String>[_m3, _m2, _m1],
+        <String>[_sent, _m3, _m2, _m1],
+      ], reason: 'J1-d1 is older than both drawn and lands below them; the stream\'s copy of the send, and a read, draw nothing');
+      await sub.cancel();
+    });
+
+    test('J7 DROPPED: the room asks again after its wait, with the last message\'s id, and the server\'s replay joins the window; '
+        'the outage is told once', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      final List<List<String>> seen = <List<String>>[];
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]), onError: errors.add);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1a, text: 'أولى'), id: _sent);
+      await pumpEventQueue();
+      server.wires.last.addError(const SocketException('reset'));
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter, server.retries, errors.length], <Object?>[<String>['', _sent], <int>[0], 1]);
+      server.emit('message', _message(_m1, text: 'بعد الانقطاع'), id: _m1);
+      await pumpEventQueue();
+      expect(seen.last, contains(_m1), reason: 'the replay joins the window');
+
+      await server.wires.last.close();
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter.last, server.retries, errors.length], <Object?>[_m1, <int>[0, 0], 1],
+          reason: 'the server ending the stream is asked again too, after the shortest wait: the replay that arrived '
+              'showed the connection working, and the end of a stream is no outage to tell');
+      await sub.cancel();
+    });
+
+    test('J7 UNREACHABLE: the outage is told once however many asks fail, the snapshot fills the window when one succeeds, '
+        'and the next outage is told again', () async {
+      server = _Server(retries: <int>[])..unreachable = 2;
+      api = server.api();
+      final List<List<String>> seen = <List<String>>[];
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]), onError: errors.add);
+      await pumpEventQueue();
+      expect(<Object?>[server.said.length, server.retries, errors.length, seen], <Object?>[
+        3,
+        <int>[0, 1],
+        1,
+        <List<String>>[<String>[_m3, _m2]],
+      ], reason: 'two asks fail, each waits longer, the outage is said once, and the third ask is answered');
+      expect(errors.single, isA<ApiException>().having((ApiException e) => e.code, 'code', 'network'));
+      server.wires.last.addError(const SocketException('reset'));
+      await pumpEventQueue();
+      expect(<Object?>[errors.length, server.retries!.last], <Object?>[2, 0], reason: 'a new outage, after the room was whole again');
+      await sub.cancel();
+    });
+
+    test("THE WAIT before J7 is asked again: three seconds, the stream's own retry, doubling to half a minute", () {
+      expect(<int>[for (int failures = 0; failures < 7; failures++) ChatApi.backOff(failures).inSeconds], <int>[3, 6, 12, 24, 30, 30, 30]);
+    });
+
+    test('J7 REAUTH asks again at once with the last id; RESYNC asks again from a fresh snapshot', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(null);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1), id: _m1);
+      server.emit('reauth', <String, dynamic>{});
+      await pumpEventQueue();
+      server.emit('resync', <String, dynamic>{});
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter, server.retries], <Object?>[<String>['', _m1, ''], isEmpty],
+          reason: 'neither is a failure: no wait');
+      await sub.cancel();
+    });
+
+    test('J7 ON A SERVER WITH NO STREAM (503 not_configured): the room is read once, through J3', () async {
+      server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+      final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;
+      expect(<Object?>[server.said, first.map((ChatMessageModel m) => m.id).toList()],
+          <Object?>[<String>['GET /api/v1/chats/$_t1/stream', 'GET /api/v1/chats/$_t1'], <String>[_m3, _m2]]);
+    });
+
+    test('J7 LET GO: leaving the room closes its connection and asks nothing again', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(null);
+      await pumpEventQueue();
+      bool closed = false;
+      server.wires.last.onCancel = () => closed = true;
+      await sub.cancel();
+      await pumpEventQueue();
+      expect(<Object?>[closed, server.said.length, server.retries], <Object?>[true, 1, isEmpty]);
     });
 
     test('J4: the page before a message, by its id — a cursor minted with no read — newest first, to its end', () async {
@@ -318,8 +471,8 @@ void main() {
       for (final bool holds in <bool>[false, true]) {
         server = _Server();
         api = server.api();
-        server.held['/api/v1/chats/$_t1'] = Completer<void>();
-        final Completer<void> j3 = server.held['/api/v1/chats/$_t1']!;
+        server.held['/api/v1/chats/$_t1/stream'] = Completer<void>();
+        final Completer<void> j3 = server.held['/api/v1/chats/$_t1/stream']!;
         final List<List<String>> seen = <List<String>>[];
         final StreamSubscription<List<ChatMessageModel>> sub = api
             .watchRecentMessages(_t1, myPhone: _me)
@@ -475,7 +628,7 @@ void main() {
       expect((cubit.state as ChatRoomState).error, 'لا يمكن التواصل مع هذا الحساب');
       cubit.leaveRoom();
 
-      server.refuse['/chats/$_t1'] = (404, 'not_found');
+      server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
       cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect((cubit.state as ChatRoomState).error, 'العنصر غير موجود');

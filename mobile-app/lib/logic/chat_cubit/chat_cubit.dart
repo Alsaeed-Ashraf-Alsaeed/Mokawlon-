@@ -29,7 +29,7 @@ class ChatCubit extends Cubit<ChatStates> {
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
   }
 
-  /// The conversations: the API's J1 and J3–J6 when the build names one, else
+  /// The conversations: the API's J1–J7 when the build names one, else
   /// Firestore — chosen once, on first use, as the other cubits' stores are.
   /// Null here means "not injected".
   final ChatStore? store;
@@ -475,7 +475,8 @@ class ChatCubit extends Cubit<ChatStates> {
     return 'حدث خطأ، حاول مرة أخرى';
   }
 
-  /// Detaching matters: a live Firestore listener keeps billing reads forever.
+  /// Detaching matters: a live Firestore listener keeps billing reads forever,
+  /// and on an API build J7 keeps a connection open.
   void leaveRoom() {
     _messageSub?.cancel();
     _messageSub = null;

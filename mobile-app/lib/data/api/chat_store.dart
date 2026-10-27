@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
+import 'dart:math' show min;
 
 import '../models/chat_message_model.dart';
 import '../models/chat_thread_model.dart';
@@ -10,6 +11,7 @@ import '../web_services/users_firestore/chat_firestore.dart' show ChatFirestore,
 import 'api_client.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
+import 'sse.dart';
 
 /// Who a conversation is opened with: their name, their phone — which Firestore's opening keys on — and
 /// their account, which the API's J2 takes. A screen gives what it holds and '' for the rest.
@@ -32,7 +34,7 @@ class ChatOpened {
 
 /// The signed-in user's conversations: the list, one room's newest messages and its older pages, and
 /// what the user sends and reads there, and opening one. Firestore by phone on a Firebase build, the
-/// API's J1–J6 on an API build — chosen by the cubit, as the other stores are.
+/// API's J1–J7 on an API build — chosen by the cubit, as the other stores are.
 ///
 /// [myPhone] is the signed-in user's phone on both builds. Firestore keys a thread's parties, unread
 /// counts and senders by phone; the API names the other party by account and says which messages are
@@ -43,9 +45,8 @@ abstract class ChatStore {
   Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor});
 
   /// The newest messages of [chatId], newest first, at most [ChatFirestore.messagesPageSize] of them.
-  /// Firestore's is a live query that moves with every message either side sends. The API's is J3,
-  /// read once on listen, and moved by what this store sends; what the other side sends arrives at
-  /// the next open.
+  /// Both are live: Firestore's is a query that moves with every message either side sends; the
+  /// API's is J7, the conversation's stream, which also takes what this store sends at once.
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone});
 
   /// The page before [before], newest first.
@@ -88,13 +89,21 @@ abstract class ChatStore {
   });
 }
 
-/// J1–J6 over the wire, all signed: a conversation is only ever its two parties'.
+/// J1–J7 over the wire, all signed: a conversation is only ever its two parties'.
 class ChatApi implements ChatStore {
-  ChatApi(this._client);
+  ChatApi(this._client, {Duration Function(int failures)? retryDelay}) : _retryDelay = retryDelay ?? backOff;
 
   factory ChatApi.fromEnvironment() => ChatApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
   final ApiClient _client;
+
+  /// How long a room waits before asking J7 again after [failures] failures in a row.
+  final Duration Function(int failures) _retryDelay;
+
+  /// Three seconds — the stream's own `retry: 3000` — doubling to half a minute while the network
+  /// stays away, so a phone with no signal does not ask every three seconds for as long as a room is
+  /// open.
+  static Duration backOff(int failures) => Duration(seconds: min(3 << min(failures, 4), 30));
 
   /// J1's page, as Firestore's: the server allows up to 50.
   static const int threadsPageSize = ChatFirestore.threadsPageSize;
@@ -133,23 +142,34 @@ class ChatApi implements ChatStore {
     return ChatPage<ChatThreadModel>(items: items, cursor: more ? PageCursor(next) : null, hasMore: more);
   }
 
+  /// J7 while somebody listens: its `snapshot` (J3's shape) fills the window, each `message` joins
+  /// it, and the connection is asked again — with the last message's id, so the server replays what
+  /// came after it — when it drops, when the server ends it, and at `reauth` (the access token's
+  /// end; the new request refreshes it). `resync` asks again from a fresh snapshot. A refusal by name —
+  /// the conversation closed by a block, or no longer the caller's (404), a session ended — is told and
+  /// not asked again. A server with no stream (503 `not_configured`) is read once, through J3.
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
+    final String path = '/chats/${Uri.encodeComponent(chatId)}';
     late final _Room room;
     final StreamController<List<ChatMessageModel>> out = StreamController<List<ChatMessageModel>>(
       onListen: () {
         _rooms[chatId] = room;
-        unawaited(_client.getJson('/chats/${Uri.encodeComponent(chatId)}', auth: true).then((Map<String, dynamic> json) {
-          final Object? rows = json['messages'];
-          // J3 answers its page oldest first; the window is newest first, as Firestore's query orders it.
-          room.take(_messages(rows, myPhone).reversed);
-        }, onError: room.fail));
+        room.start();
       },
       onCancel: () {
+        room.stop();
         if (identical(_rooms[chatId], room)) _rooms.remove(chatId);
       },
     );
-    room = _Room(out);
+    room = _Room(
+      out,
+      myPhone: myPhone,
+      connect: (String lastEventId) => _client.events('$path/stream', lastEventId: lastEventId),
+      // J3 answers its page oldest first.
+      readOnce: () async => _messages((await _client.getJson(path, auth: true))['messages'], myPhone),
+      retryDelay: _retryDelay,
+    );
     return out.stream;
   }
 
@@ -271,24 +291,153 @@ class ChatApi implements ChatStore {
       (value is String ? DateTime.tryParse(value)?.toLocal() : null) ?? DateTime.now();
 }
 
-/// One watched room: its window, newest first, and the stream the cubit holds.
+/// One watched room: its window, newest first, the stream the cubit holds, and the J7 connection
+/// that feeds it while the cubit listens.
 class _Room {
-  _Room(this._out);
+  _Room(
+    this._out, {
+    required this.myPhone,
+    required this.connect,
+    required this.readOnce,
+    required this.retryDelay,
+  });
 
   final StreamController<List<ChatMessageModel>> _out;
+  final String myPhone;
+  final Future<Stream<SseEvent>> Function(String lastEventId) connect;
+  final Future<List<ChatMessageModel>> Function() readOnce;
+  final Duration Function(int failures) retryDelay;
+
   List<ChatMessageModel> _window = <ChatMessageModel>[];
 
-  void take(Iterable<ChatMessageModel> newestFirst) {
-    // A send answered before J3 is kept: J3's page holds it already only when it was read after it.
-    final Set<String> read = <String>{for (final ChatMessageModel m in newestFirst) m.id};
-    _window = <ChatMessageModel>[
-      ..._window.where((ChatMessageModel m) => !read.contains(m.id)),
-      ...newestFirst,
-    ];
+  /// The last message's id the stream carried: what a reconnection asks to be replayed after.
+  String _lastId = '';
+
+  StreamSubscription<SseEvent>? _events;
+  Timer? _retry;
+  int _failures = 0;
+
+  /// Whether this outage has been told already: told once, so the room leaves its loading state,
+  /// and not again on every attempt.
+  bool _told = false;
+  bool _stopped = false;
+
+  /// Bumped at each connection asked for, so an answer overtaken by a later ask is dropped.
+  int _asked = 0;
+
+  void start() => unawaited(_open());
+
+  void stop() {
+    _stopped = true;
+    _retry?.cancel();
+    unawaited(_events?.cancel());
+    _events = null;
+  }
+
+  Future<void> _open() async {
+    if (_stopped) return;
+    _retry?.cancel();
+    final int asked = ++_asked;
+    final Stream<SseEvent> events;
+    try {
+      events = await connect(_lastId);
+    } on ApiException catch (error, stack) {
+      if (_stopped || asked != _asked) return;
+      if (error.code == 'not_configured') return _readOnce();
+      if (error.isNetwork) return _again(error, stack);
+      fail(error, stack);
+      return;
+    } catch (error, stack) {
+      if (!_stopped && asked == _asked) _again(error, stack);
+      return;
+    }
+    if (_stopped || asked != _asked) {
+      // Listened to only to be let go: the connection is closed with the subscription.
+      unawaited(events.listen(null).cancel());
+      return;
+    }
+    _events = events.listen(
+      _on,
+      onError: (Object error, StackTrace stack) {
+        _events = null;
+        if (!_stopped) _again(error, stack);
+      },
+      onDone: () {
+        // The server ended it: a session or a block ended, or the server went away. Asked again, a
+        // refusal is told by name and the room stops; anything else reconnects.
+        _events = null;
+        if (!_stopped) _schedule();
+      },
+      cancelOnError: true,
+    );
+  }
+
+  Future<void> _readOnce() async {
+    try {
+      take(await readOnce());
+    } catch (error, stack) {
+      if (!_stopped) fail(error, stack);
+    }
+  }
+
+  void _on(SseEvent event) {
+    switch (event.event) {
+      case 'snapshot':
+        _failures = 0;
+        _told = false;
+        take(ChatApi._messages(event.json['messages'], myPhone));
+      case 'message':
+        _failures = 0;
+        _told = false;
+        final List<ChatMessageModel> one = ChatApi._messages(<Object?>[event.json], myPhone);
+        if (one.isEmpty) return;
+        _lastId = event.id.isNotEmpty ? event.id : one.single.id;
+        add(one.single);
+      case 'resync':
+        _lastId = '';
+        _reconnect();
+      case 'reauth':
+        _reconnect();
+      default:
+        // `read`: the room draws no read receipts.
+        break;
+    }
+  }
+
+  void _reconnect() {
+    unawaited(_events?.cancel());
+    _events = null;
+    unawaited(_open());
+  }
+
+  void _again(Object error, StackTrace stack) {
+    if (!_told) {
+      _told = true;
+      fail(error, stack);
+    }
+    _schedule();
+  }
+
+  void _schedule() {
+    _retry?.cancel();
+    _retry = Timer(retryDelay(_failures++), () => unawaited(_open()));
+  }
+
+  /// A page of messages (any order) laid into the window: a message the window already holds is kept
+  /// once, and a send answered before the page was read is kept even when the page lacks it.
+  void take(Iterable<ChatMessageModel> messages) {
+    final Map<String, ChatMessageModel> byId = <String, ChatMessageModel>{
+      for (final ChatMessageModel m in _window) m.id: m,
+      for (final ChatMessageModel m in messages) m.id: m,
+    };
+    _window = byId.values.toList();
     _emit();
   }
 
+  /// One message: the stream's, or the sender's own from J5's answer — whichever comes second is
+  /// the same message, and is not drawn twice.
   void add(ChatMessageModel message) {
+    if (_window.any((ChatMessageModel m) => m.id == message.id)) return;
     _window = <ChatMessageModel>[message, ..._window];
     _emit();
   }
@@ -297,7 +446,11 @@ class _Room {
     if (!_out.isClosed) _out.addError(error, stack);
   }
 
+  /// Newest first by id — the server's own order (uuidv7 is time-ordered; J4 pages by it) — so a
+  /// message that arrives after a later one still lands in its place; then the newest
+  /// [ChatApi.messagesPageSize], as Firestore's window holds.
   void _emit() {
+    _window.sort((ChatMessageModel a, ChatMessageModel b) => b.id.compareTo(a.id));
     if (_window.length > ChatApi.messagesPageSize) _window = _window.sublist(0, ChatApi.messagesPageSize);
     if (!_out.isClosed) _out.add(List<ChatMessageModel>.unmodifiable(_window));
   }

@@ -102,7 +102,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _composer
       ..removeListener(_onComposerChanged)
       ..dispose();
-    // Detach the live listener — leaving it attached keeps billing reads.
+    // Detach the live listener — leaving it attached keeps billing reads, or
+    // holds J7's connection open on an API build.
     _cubit.leaveRoom();
     super.dispose();
   }

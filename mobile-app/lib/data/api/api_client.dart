@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 
 import 'api_config.dart';
 import 'session_events.dart';
+import 'sse.dart';
 import 'tokens.dart';
 
 /// What the API said no with: the status, the `code` every client switches
@@ -289,6 +290,43 @@ class ApiClient {
       }
     }
     return read(response);
+  }
+
+  /// A signed stream of server-sent events at [path] (J7's conversation): the events as they arrive,
+  /// once the API has answered 200. Opening it is a signed request like any other — the bearer, the
+  /// one retry after a refresh and a session the server ends are [_exchange]'s — and a refusal before
+  /// the stream begins is thrown by name. [lastEventId] asks the server to replay what came after
+  /// it. The timeout covers the answer's head only: an open stream is quiet between events by design.
+  /// The stream ends when the server ends it; a connection that drops errors with `network`.
+  Future<Stream<SseEvent>> events(String path, {String lastEventId = ''}) {
+    final Uri url = Uri.parse('$baseUrl$path');
+    http.StreamedResponse? open;
+    return _exchange(
+      (Map<String, String> headers) async {
+        final http.Request req = http.Request('GET', url)
+          ..headers.addAll(<String, String>{
+            ...headers,
+            'Accept': 'text/event-stream',
+            if (lastEventId.isNotEmpty) 'Last-Event-ID': lastEventId,
+          });
+        final http.StreamedResponse streamed = await _client.send(req);
+        if (streamed.statusCode == 200) {
+          // Kept unread for [read]; the exchange is given its status alone.
+          open = streamed;
+          return http.Response('', 200);
+        }
+        return http.Response.fromStream(streamed);
+      },
+      auth: true,
+      read: (http.Response response) {
+        final http.StreamedResponse? streamed = open;
+        if (response.statusCode != 200 || streamed == null) {
+          decode(response); // a refusal throws by name
+          throw const ApiException(0, 'network');
+        }
+        return parseSse(streamed.stream.handleError((Object _) => throw const ApiException(0, 'network')));
+      },
+    );
   }
 
   /// Where a signed-in read of [path] REDIRECTS, without following it — E5's
