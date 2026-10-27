@@ -36,6 +36,13 @@
  *    C8 names the maker by slug and name, and the book's copy needs neither. `null` on
  *    Firestore, and on a photo whose picture N1 and N3 do not take (`isIdeabookPicture`).
  *    The page hands the sheet whichever one the build's sign-in saves with.
+ *  - `apiReportKey`: what the report menu names on the new backend (W-10a): the maker's address,
+ *    which the menu turns into their account (C2) only when a report or a block needs it, as the
+ *    app's photo page looks the account up — not on every photo opened — and the photo's own id,
+ *    the portfolio row O1 files as the content, and the summary it files with it: the title, else
+ *    the note's first 200 characters, cut between characters (the Firebase half's cut counts UTF-16
+ *    units, and an emoji across the cut reached Postgres as U+FFFD). `null` for a maker with no
+ *    address (nobody to look up, so no menu, as the app hides its own) and on Firestore.
  */
 import type { IdeaPhoto } from "./idea";
 import type { IdeabookPhotoDraft } from "../api/ideabooks";
@@ -65,6 +72,8 @@ export interface IdeaDetailView {
   bookKey: IdeabookPhotoDraft | null;
   /** Firestore only: what the report menu writes by. */
   reportKey: { makerPhone: string; photoId: string } | null;
+  /** Postgres only: what the new backend's report menu names, the maker by address. */
+  apiReportKey: { makerSlug: string; photoId: string; summary: string } | null;
 }
 
 /** The name a maker without one reads by, on Postgres. */
@@ -112,6 +121,7 @@ export function detailFromIdea(p: IdeaPhoto): IdeaDetailView {
     saveKey: p,
     bookKey: null,
     reportKey: { makerPhone: p.contractorPhone, photoId: p.id },
+    apiReportKey: null,
   };
 }
 
@@ -180,5 +190,8 @@ export function ideaDetailFromCore(
       portfolioId: p.id,
     },
     reportKey: null,
+    apiReportKey: p.contractorSlug
+      ? { makerSlug: p.contractorSlug, photoId: p.id, summary: p.title || upTo(p.note, 200) }
+      : null,
   };
 }

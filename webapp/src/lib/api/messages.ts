@@ -129,6 +129,9 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   own_project: "لا يمكنك تقديم عرض على مشروعك",
   already_approved: "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله",
   not_undecided: "لا يُسحب عرض بعد أن قرّر العميل فيه",
+  // One's own account, as a report (O1) or a block (M2) refuses it (W-10a): the app's ModerationMenu says this before it
+  // sends, and the site, whose public page knows no visitor, when the API refuses.
+  self: "لا يمكنك التعامل مع حسابك",
 };
 
 /**

@@ -18,6 +18,7 @@ import { SaveToIdeabook } from "@/components/SaveToIdeabook";
 import type { PhotoToSave } from "@/components/ideabookSave/saveSheetEngine";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
 
 export const revalidate = 3600;
 
@@ -68,7 +69,8 @@ export default async function IdeaPhotoPage({ params }: Params) {
   // The sheet saves with the build's sign-in, so it is handed the photo that sign-in saves: N3's item on the new
   // backend (a Postgres page's bookKey), Firestore's whole photo otherwise (a Firestore page's saveKey). A page whose
   // database the build does not save into draws no button.
-  const toSave: PhotoToSave | null = signInFrom(process.env) === "api"
+  const signIn = signInFrom(process.env);
+  const toSave: PhotoToSave | null = signIn === "api"
     ? (photo.bookKey ? { from: "api", draft: photo.bookKey } : null)
     : (photo.saveKey ? { from: "firestore", photo: photo.saveKey } : null);
 
@@ -180,14 +182,25 @@ export default async function IdeaPhotoPage({ params }: Params) {
               </div>
             )}
 
-            {photo.reportKey && (
-              <ModerationMenu
-                reportedPhone={photo.reportKey.makerPhone}
-                kind="ideaPhoto"
-                contentId={photo.reportKey.photoId}
-                contentSummary={photo.title || photo.note.slice(0, 200)}
-              />
-            )}
+            {/* The report menu of the build's sign-in, by what it names: the maker's account on the new backend,
+                looked up by their address when a report or a block needs it (W-10a); the phone on Firebase. */}
+            {signIn === "api"
+              ? photo.apiReportKey && (
+                <ReportOrBlock
+                  subject={{ slug: photo.apiReportKey.makerSlug }}
+                  kind="ideaPhoto"
+                  contentId={photo.apiReportKey.photoId}
+                  contentSummary={photo.apiReportKey.summary}
+                />
+              )
+              : photo.reportKey && (
+                <ModerationMenu
+                  reportedPhone={photo.reportKey.makerPhone}
+                  kind="ideaPhoto"
+                  contentId={photo.reportKey.photoId}
+                  contentSummary={photo.title || photo.note.slice(0, 200)}
+                />
+              )}
           </div>
         </div>
       </Container>

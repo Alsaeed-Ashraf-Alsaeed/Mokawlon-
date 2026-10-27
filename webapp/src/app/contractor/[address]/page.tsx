@@ -14,6 +14,7 @@ import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
 import type { ReplySubject } from "@/components/reviewReply/replyEngine";
 import { InviteToBid } from "@/components/InviteToBid";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
@@ -464,14 +465,25 @@ export default async function ContractorPage({ params }: Params) {
               اطلب عروض أسعار
             </Link>
           </div>
-          {actions.report && worker.writeKey && (
-            <ModerationMenu
-              reportedPhone={worker.writeKey.phone}
-              kind="profile"
-              contentId={worker.writeKey.phone}
-              contentSummary={worker.name || ""}
-            />
-          )}
+          {actions.report && (signIn === "api"
+            ? worker.saveKey && (
+              // The profile by its account, as the app's API build files it: the account is the content too, and
+              // the about text what the moderator reads (W-10a).
+              <ReportOrBlock
+                subject={{ account: worker.saveKey }}
+                kind="profile"
+                contentId={worker.saveKey}
+                contentSummary={worker.aboutMe}
+              />
+            )
+            : worker.writeKey && (
+              <ModerationMenu
+                reportedPhone={worker.writeKey.phone}
+                kind="profile"
+                contentId={worker.writeKey.phone}
+                contentSummary={worker.name || ""}
+              />
+            ))}
 
         </aside>
       </Container>

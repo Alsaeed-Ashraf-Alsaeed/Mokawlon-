@@ -140,7 +140,8 @@ export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase")
   return {
     review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable,
     leadCounter: signIn === "api" ? v.saveKey !== null : writable,
-    chat: writable, save: signIn === "api" ? v.saveKey !== null : writable, report: writable,
+    chat: writable, save: signIn === "api" ? v.saveKey !== null : writable,
+    report: signIn === "api" ? v.saveKey !== null : writable,
     invite: signIn === "api" && v.saveKey !== null,
   };
 }

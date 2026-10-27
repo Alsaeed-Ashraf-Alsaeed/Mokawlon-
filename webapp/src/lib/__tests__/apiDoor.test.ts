@@ -3,7 +3,7 @@
 // W-2x review's F1 and F2). Against a fetch that answers the refresh and the request each from its own script.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { filesWhere } from "./codeScan";
 import { apiGet, apiPost, apiRequest } from "../api/client";
 import { REFRESH_FIRST, SESSION_OVER, logout, refresh, verifyCode } from "../api/auth";
@@ -114,6 +114,58 @@ describe("what the door does not refresh", () => {
   });
 });
 
+describe("a request sent signed or not at all (signedOnly; the W-10a review's H1)", () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const REPORTS = "/api/v1/reports";
+
+  it("after a refresh the API refused, the refusal stands: never asked again as a guest", async () => {
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    for (const code of [...REFRESH_FIRST, ...SESSION_OVER]) {
+      const f = scripted([refused(code), [200, { id: "r-1" }]], [refused("session_revoked")]);
+      expect(await apiRequest("POST", "/reports", {}, f.fetcher, { signedOnly: true }), code)
+        .toEqual({ ok: false, status: 401, error: { code: "session_revoked" } });
+      expect(f.asked).toEqual([REPORTS, "/api/v1/auth/refresh"]);
+    }
+  });
+
+  it("after a refresh that renewed the token, asked once more, signed — as any request", async () => {
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    const f = scripted([refused("unauthenticated"), [200, { id: "r-1" }]], [RENEWED]);
+    expect(await apiRequest("POST", "/reports", {}, f.fetcher, { signedOnly: true })).toEqual({ ok: true, status: 200, data: { id: "r-1" } });
+    expect(f.asked).toEqual([REPORTS, "/api/v1/auth/refresh", REPORTS]);
+  });
+
+  it("with no mark in the browser, nothing is sent: a route that needs a sign-in's answer, and the gates told", async () => {
+    let told = 0;
+    const stop = subscribeToMark(() => { told += 1; });
+    try {
+      for (const cookie of ["", "mk_in=0", "other=1"]) {
+        vi.stubGlobal("document", { cookie });
+        const f = scripted([[200, { id: "r-1" }]]);
+        expect(await apiRequest("POST", "/reports", {}, f.fetcher, { signedOnly: true }), cookie)
+          .toEqual({ ok: false, status: 401, error: { code: "unauthenticated" } });
+        expect(f.asked).toEqual([]);
+      }
+      expect(told).toBe(3);
+      // And none in a renewed refresh's wake either: a mark gone by the second send is not sent unsigned.
+      vi.stubGlobal("document", { cookie: "mk_in=1" });
+      const f = scripted([refused("unauthenticated"), [200, { id: "r-1" }]], [RENEWED]);
+      const sent = apiRequest("POST", "/reports", {}, f.fetcher, { signedOnly: true });
+      await Promise.resolve();
+      vi.stubGlobal("document", { cookie: "" });
+      expect(await sent).toEqual({ ok: false, status: 401, error: { code: "unauthenticated" } });
+      expect(f.asked).toEqual([REPORTS, "/api/v1/auth/refresh"]);
+    } finally { stop(); }
+  });
+
+  it("left out, the door is as it was: a guest's road after a refused refresh, and no read of the mark", async () => {
+    vi.stubGlobal("document", { cookie: "" });
+    const f = scripted([refused("session_revoked"), [200, { id: "r-1" }]], [refused("session_revoked")]);
+    expect((await apiRequest("POST", "/reports", {}, f.fetcher)).ok).toBe(true);
+    expect(f.asked).toEqual([REPORTS, "/api/v1/auth/refresh", REPORTS]);
+  });
+});
+
 describe("a refused refresh ends the sign-in in place", () => {
   it("the gates are told when the API refuses a refresh, and only then", async () => {
     let told = 0;
@@ -169,16 +221,19 @@ describe("the gates that draw by the mark", () => {
     // Written out, never derived: a reader added or lost changes this list, and whoever changes it reads the new one.
     expect(readers, "every reader of the mark").toEqual([
       "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/ContactLead.tsx",
-      "components/InviteToBid.tsx", "components/OfferForm.tsx", "components/ReviewForm.tsx",
+      "components/InviteToBid.tsx", "components/OfferForm.tsx", "components/ReportOrBlock.tsx", "components/ReviewForm.tsx",
       "components/ReviewReply.tsx", "components/SaveToIdeabook.tsx", "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx",
-      "components/auth/SignInEnded.tsx",
+      "components/auth/SignInEnded.tsx", "lib/api/client.ts",
     ]);
-    // The header reads it once, at render, by design (its comment), and the page's sentence of an ended sign-in once,
-    // when a page is drawn, to know whether there was a sign-in to end (F3): the two readers that are not gates.
+    // The header reads it once, at render, by design (its comment), the page's sentence of an ended sign-in once,
+    // when a page is drawn, to know whether there was a sign-in to end (F3), and the door once, at each send of a
+    // request asked signed-only (W-10a's H1): the three readers that are not gates.
     expect(count("components/auth/AccountMenu.tsx", /\bholdsSignIn\(/g), "the header's one read").toBe(1);
     expect(count("components/auth/SignInEnded.tsx", /\bholdsSignIn\(/g), "the sentence's one read").toBe(1);
+    expect(count("lib/api/client.ts", /\bholdsSignIn\(/g), "the door's one read").toBe(1);
+    const NOT_GATES = ["components/auth/AccountMenu.tsx", "components/auth/SignInEnded.tsx", "lib/api/client.ts"];
     const LISTENED = /useSyncExternalStore\(\s*subscribeToMark,\s*\(\)\s*=>\s*holdsSignIn\(document\.cookie\)/g;
-    for (const path of readers.filter((p) => p !== "components/auth/AccountMenu.tsx" && p !== "components/auth/SignInEnded.tsx")) {
+    for (const path of readers.filter((p) => !NOT_GATES.includes(p))) {
       expect(count(path, /\bholdsSignIn\(/g), `${path}: every read of the mark is a gate that listens`).toBe(count(path, LISTENED));
     }
   });

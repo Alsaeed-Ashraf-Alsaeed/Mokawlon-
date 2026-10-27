@@ -117,8 +117,9 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(JSON.stringify(rest)).not.toContain("01890a5d-ac96-774b-bcce-b302099d0001");
     // The save, the review form, the reply and the lead counter stand in a build for the new backend, by that id (B7, F1,
     // B1, F3, and W-8k: C9); the two other Firestore widgets still need the write key. The lead counter was false here
-    // until W-8k, which makes that untrue by design; the invitation (W-8l) is the new backend's alone.
-    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: false, save: true, report: false, invite: true });
+    // until W-8k, which makes that untrue by design; the invitation (W-8l) is the new backend's alone; and the report
+    // menu, false here until W-10a, by the same id (O1 and M2 by account).
+    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: false, save: true, report: true, invite: true });
   });
 
   it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {

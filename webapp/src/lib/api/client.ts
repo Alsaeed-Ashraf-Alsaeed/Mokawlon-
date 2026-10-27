@@ -10,6 +10,7 @@
 // (`SESSION_OVER`) takes the same road: the refresh is refused, the sign-in ends in place, and the request goes again.
 import { REFRESH_FIRST, SESSION_OVER, refresh } from "./auth";
 import { sendOnce, type ApiResult, type Method } from "./wire";
+import { holdsSignIn, markMayHaveChanged } from "@/lib/auth/signedInMark";
 
 export type { ApiError, ApiResult } from "./wire";
 
@@ -25,17 +26,45 @@ export type { ApiError, ApiResult } from "./wire";
  * A 401 in SESSION_OVER — the sign-in was ended elsewhere while this tab's token still lives — is the same road: the
  * refresh the API refuses for an ended session ends it here too (the app's _sessionOver, the W-2z review's F1). Until
  * then such a refusal left the page drawing a sign-in that was over, until the token lapsed.
+ *
+ * `asked.signedOnly` takes the guest's road away (`Asked`).
  */
 export async function apiRequest<T>(
-  method: Method, path: string, body?: unknown, fetcher: typeof fetch = fetch,
+  method: Method, path: string, body?: unknown, fetcher: typeof fetch = fetch, asked: Asked = {},
 ): Promise<ApiResult<T>> {
+  // Read before each send: the second follows a refresh, and another tab may have ended the sign-in meanwhile.
+  const signable = () => !asked.signedOnly || holdsSignIn(typeof document === "undefined" ? undefined : document.cookie);
+  if (!signable()) return signInGone();
   const first = await sendOnce<T>(method, path, body, fetcher);
   if (first.ok || first.status !== 401) return first;
   const code = first.error.code;
   if (!(REFRESH_FIRST as readonly string[]).includes(code) && !(SESSION_OVER as readonly string[]).includes(code)) return first;
   const renewed = await refresh(fetcher);
-  if (!renewed.ok && renewed.status !== 401) return renewed;
-  return sendOnce<T>(method, path, body, fetcher);
+  if (!renewed.ok && (renewed.status !== 401 || asked.signedOnly)) return renewed;
+  return signable() ? sendOnce<T>(method, path, body, fetcher) : signInGone();
+}
+
+/** How a request is sent, beyond its method, path and body. */
+export interface Asked {
+  /**
+   * As the signed-in visitor, or not at all: for a write to a route that also takes guests, where a guest's would
+   * change who did it (a report, O1), as the app sends one signed where it holds a session, and only signed
+   * (ReportsApi's `auth: signed`). Nothing is sent once the browser no longer holds the sign-in's mark — the API reads
+   * a request with no cookies as a guest's, and only the mark without its token as a lapsed sign-in (`signedInOrGuest`)
+   * — and after a refresh the API refused, its refusal stands and the request is not sent again as a guest.
+   */
+  signedOnly?: boolean;
+}
+
+/**
+ * A signed-only request the browser can no longer sign: the mark is gone, cleared by a refusal or a sign-out in
+ * another tab, or lapsed with `mk_rt`. It is answered as a route that needs a sign-in answers a request with none, and
+ * the gates still drawing a signed-in visitor are told (`markMayHaveChanged`), so they draw a guest's instead. It is the
+ * door's own answer, never refreshed on: nothing was sent, and with no mark there is no `mk_rt` to renew.
+ */
+function signInGone<T>(): ApiResult<T> {
+  markMayHaveChanged();
+  return { ok: false, status: 401, error: { code: "unauthenticated" } };
 }
 
 /** POSTs `body` to `/api/v1${path}` (`apiRequest`). */

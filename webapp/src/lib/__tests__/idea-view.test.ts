@@ -16,7 +16,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE IDEAS SURFACES (10), written out: editing either changes what the gallery and the page publish. */
 const TILE_KEYS = ["href", "imageUrl", "maker", "title", "verified"];
-const DETAIL_KEYS = ["bookKey", "canonicalPath", "imageUrl", "maker", "note", "reportKey", "saveKey", "title", "trades"];
+const DETAIL_KEYS = ["apiReportKey", "bookKey", "canonicalPath", "imageUrl", "maker", "note", "reportKey", "saveKey", "title", "trades"];
 /** What the save sheet sends N3 for a Postgres photo (W-4c): N3's item, no maker id. */
 const BOOK_KEYS = ["contractorImageUrl", "contractorLocation", "contractorName", "contractorVerified", "imageUrl", "photoNote", "portfolioId", "title", "trades"];
 const MAKER_KEYS = ["href", "imageUrl", "name", "place", "verified"];
@@ -59,11 +59,12 @@ describe("a Firestore photo says what the live gallery and page said", () => {
     expect(v.saveKey).toBe(p);
     expect(v.bookKey).toBeNull();
     expect(v.reportKey).toEqual({ makerPhone: PHONE, photoId: p.id });
+    expect(v.apiReportKey).toBeNull();
   });
 });
 
 describe("a Postgres photo names its maker by name and address, never by number", () => {
-  it("the tile and the page: the id address, the slug link, no save or report key", () => {
+  it("the tile and the page: the id address, the slug link, no save or Firestore report key", () => {
     expect(ideaTileFromCore(corePhoto())).toEqual({
       href: `/ideas/${ID}`, imageUrl: "https://x/a.webp", title: "مطبخ", maker: "مؤسسة البناء", verified: true,
     });
@@ -71,6 +72,14 @@ describe("a Postgres photo names its maker by name and address, never by number"
     expect([v.canonicalPath, v.maker.href, v.maker.place, v.saveKey, v.reportKey])
       .toEqual([`/ideas/${ID}`, "/contractor/moassasat-albinaa-7h3k", "الرياض", null, null]);
     expect(JSON.stringify(v)).not.toMatch(/552170015|\+966/);
+    // The new backend's report menu names the maker by the address the page already links to, and the photo by its
+    // own id (W-10a), with the title for its summary; a maker with no address has nobody to look up, so no menu.
+    expect(v.apiReportKey).toEqual({ makerSlug: "moassasat-albinaa-7h3k", photoId: ID, summary: "مطبخ" });
+    // No title: the note's first 200 characters, cut between them — never inside an emoji's pair (the review's n1).
+    const long = ideaDetailFromCore(corePhoto({ title: "", note: `${"ب".repeat(199)}😀😀` }), { trades: [], place: null });
+    expect(long.apiReportKey?.summary).toBe(`${"ب".repeat(199)}😀`);
+    expect(long.apiReportKey?.summary.isWellFormed()).toBe(true);
+    expect(ideaDetailFromCore(corePhoto({ contractorSlug: null }), { trades: [], place: null }).apiReportKey).toBeNull();
   });
 
   it("the photo the save sheet sends N3: what the page draws, its words as the item's photoNote, its id as the live link, no maker id", () => {
