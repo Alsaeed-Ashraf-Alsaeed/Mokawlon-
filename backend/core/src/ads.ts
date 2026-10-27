@@ -16,6 +16,16 @@
 // same partial predicate, so the filtered path is indexed as well as the
 // unfiltered one.
 //
+// ## I1 ANSWERS AS THE CALLER (W-8f)
+//
+// The ads of a publisher the caller blocked are left out, as the app's strip left them out on the device on
+// Firebase, by the publisher's number, which I1 does not send — the rule G1 and G2 follow (W-8a). One direction: the
+// blocked publisher's strip is untouched, and row security lets a caller read only the blocks they wrote, so a query
+// run as the blocked person cannot see the block at all. A guest's app_account_id() is NULL, which no block names, so
+// a guest's strip, and the website's, read as nobody, are as they were. Read as the caller, the row policy's own and
+// moderator arms admit nothing more here: sponsored_ads_live itself asks every liveness column, owner_visible among
+// them. I2, one advert by its address, is not filtered, as G5 is not: a link followed opens its page.
+//
 // ## PRIORITY IS NOT PUBLISHED
 //
 // It is what the platform sold, and the ORDER is the answer a client needs. The
@@ -137,14 +147,18 @@ export async function adStrip(
     ? Math.min(opts.limit as number, STRIP_MAX) : STRIP_LIMIT;
   const params: unknown[] = [];
   const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
-  const where = Number.isInteger(opts.city) && (opts.city as number) > 0
-    ? `WHERE a.city_id = ${push(opts.city)}::smallint OR a.city_id IS NULL`
-    : '';
+  // The caller's blocks, as G2's (W-8f), then the city — in brackets, since it is an OR: unbracketed, a national
+  // advert of a blocked publisher would pass on its second arm.
+  const where = [`NOT EXISTS (SELECT 1 FROM blocks bl
+                       WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = a.publisher_id)`];
+  if (Number.isInteger(opts.city) && (opts.city as number) > 0) {
+    where.push(`(a.city_id = ${push(opts.city)}::smallint OR a.city_id IS NULL)`);
+  }
 
   const { rows } = await db.query(
     `SELECT ${CARD_COLUMNS}
        FROM sponsored_ads_live a
-      ${where}
+      WHERE ${where.join('\n        AND ')}
       -- sponsored_ads_strip's own key order. id ASC and not DESC, because that
       -- is how the index is built and a reversed tiebreak would cost a sort for
       -- no reader who could tell the difference.

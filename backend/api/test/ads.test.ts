@@ -81,10 +81,16 @@ describe('I1 orders by what the platform sold', () => {
     // The view carries `publisher_id` and nothing here needs it. Publishing it
     // would let anyone group every advert one account ever paid for — C3's
     // argument about `rater_id`, applied to a commercial relationship.
+    // Since W-8f the strip READS it, in the caller's blocks clause, and still selects it nowhere: as G1 and G2 read
+    // owner_id (W-8a).
     const { db, seen } = spy([ad({ publisher_id: ID })]);
     const item = (await adStrip(db))[0] as unknown as Record<string, unknown>;
     assert.equal(item.publisherId, undefined);
-    assert.ok(!seen[0].sql.includes('publisher_id'), 'the column is still selected');
+    const sql = seen[0].sql;
+    const selected = sql.slice(0, sql.indexOf('FROM sponsored_ads_live a'));
+    assert.ok(!selected.includes('publisher_id'), 'the column is selected');
+    assert.equal(sql.split('publisher_id').length - 1, 1, 'read anywhere but the blocks clause');
+    assert.ok(sql.includes('bl.blocked_id = a.publisher_id'));
   });
 });
 
@@ -99,11 +105,25 @@ describe('I1 narrows by city, and this strip is right to', () => {
     assert.ok(seen[0].params.includes(3));
   });
 
-  test('and with no city there is no WHERE at all', async () => {
+  // W-8f: the strip leaves out the ads of a publisher the caller blocked, so its one standing clause is the caller's
+  // blocks — no parameter, since app_account_id() is the session's — and a city is AND-ed after it in brackets: it is an
+  // OR, and unbracketed a national advert of a blocked publisher would pass on its second arm.
+  const where = (sql: string) => {
+    const body = sql.slice(sql.indexOf('FROM sponsored_ads_live a'));
+    return body.slice(body.indexOf('WHERE'), body.indexOf('ORDER BY')).replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+  };
+  const BLOCKS = 'NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = a.publisher_id)';
+  test('with no city the one clause is the caller\'s blocks, and nothing else narrows it', async () => {
     const { db, seen } = spy([]);
     await adStrip(db);
-    const body = seen[0].sql.slice(seen[0].sql.indexOf('FROM sponsored_ads_live'));
-    assert.ok(!/\bWHERE\b/.test(body), 'an unfiltered strip narrowed anyway');
+    assert.equal(where(seen[0].sql), `WHERE ${BLOCKS}`);
+    assert.equal(seen[0].params.length, 1, 'only the limit is a parameter');
+  });
+
+  test('with a city, the blocks and then the city IN BRACKETS, so a national advert of a blocked publisher stays out', async () => {
+    const { db, seen } = spy([]);
+    await adStrip(db, { city: 3 });
+    assert.equal(where(seen[0].sql), `WHERE ${BLOCKS} AND (a.city_id = $1::smallint OR a.city_id IS NULL)`);
   });
 
   test('a non-integer city is ignored rather than half-applied', async () => {

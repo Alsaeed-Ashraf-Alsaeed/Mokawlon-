@@ -594,11 +594,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           city: { type: 'integer', minimum: 1 },
         },
       },
-      response: { 200: AD_LIST_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: AD_LIST_SCHEMA, 400: ERROR_ONLY, 401: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
-    return await adStrip(deps.db, req.query as { limit?: number; city?: number });
+    // As whoever asks, like G2 (W-8f): the ads of a publisher the caller blocked are left out.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
+    return await asCaller(who, deps.db, (db) => adStrip(db, req.query as { limit?: number; city?: number }));
   });
 
   app.get('/api/v1/ads/:slugOrId', {
