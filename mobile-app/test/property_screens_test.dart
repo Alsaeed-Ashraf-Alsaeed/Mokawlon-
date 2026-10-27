@@ -282,11 +282,11 @@ void main() {
       expect(find.text(_author), findsOneWidget, reason: 'the account number as the hint');
     });
 
-    testWidgets('on the new backend says only that it is optional, and names no account number',
+    testWidgets('on the new backend says what an empty one does — no contact buttons — and names no account number',
         (tester) async {
       await lastStep(tester, writes: _NewBackend());
       expect(find.text('رقم التواصل'), findsOneWidget);
-      expect(find.text('اختياري'), findsOneWidget);
+      expect(find.text('اختياري — بدونه لا تظهر أزرار التواصل في الإعلان'), findsOneWidget);
       expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
       expect(find.text(_author), findsNothing);
     });

@@ -1183,11 +1183,14 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       ],
       SizedBox(height: 14.h),
       // The account's number stands in for an empty one only where the store
-      // dials it; on the API build an advertisement without one has no call
-      // button, and the form says nothing more than that it is optional.
+      // dials it; on the API build an advertisement without one has no contact
+      // buttons at all, and the form says so — the site's sentence, agreed for
+      // both lanes (the phone lane's reviewer, P23-1).
       _label(
         'رقم التواصل',
-        accountStandsIn ? 'اختياري — اتركه فارغًا لاستخدام رقم حسابك' : 'اختياري',
+        accountStandsIn
+            ? 'اختياري — اتركه فارغًا لاستخدام رقم حسابك'
+            : 'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
       ),
       SizedBox(height: 8.h),
       CustomField(

@@ -373,12 +373,13 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               SizedBox(height: 18.h),
               // The publisher's number stands in for an empty one only where
               // the store dials it; on the API build an advert shows only the
-              // number typed (BC), and the label is the site's, bare.
+              // number typed (BC) — none, no contact buttons — and the form
+              // says so, in the sentence agreed with the site (P23-1).
               _label(
                 'رقم التواصل',
                 accountStandsIn
                     ? 'اختياري — اتركه فارغًا لاستخدام ${widget.user.phone}'
-                    : null,
+                    : 'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
               ),
               SizedBox(height: 8.h),
               CustomField(

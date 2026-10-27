@@ -347,10 +347,11 @@ void main() {
       expect(find.text('+966500000001'), findsOneWidget, reason: 'the account number as the hint');
     });
 
-    testWidgets("on the new backend the contact field is the site's, bare: no promise, no account number",
+    testWidgets("on the new backend the contact field says what an empty one does — no contact buttons — and names no account number",
         (WidgetTester tester) async {
       await pumpForm(tester, writes: _NewBackend());
       expect(await scrollTo(tester, find.text('رقم التواصل')), findsOneWidget);
+      expect(find.text('اختياري — بدونه لا تظهر أزرار التواصل في الإعلان'), findsOneWidget, reason: 'the sentence agreed with the site (P23-1)');
       expect(await scrollTo(tester, find.text('صور الإعلان')), findsOneWidget,
           reason: 'the field below the number is built, so the number field is');
       expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
