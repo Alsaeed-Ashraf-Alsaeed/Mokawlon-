@@ -213,6 +213,10 @@ class NotificationsFirestore implements NotificationsInbox {
   @override
   bool get followsChanges => true;
 
+  /// Kept, never sent: this badge is counted on the device, after its own filter.
+  @override
+  Set<NotificationType> muted = const <NotificationType>{};
+
   /// Flips a single notification to read.
   ///
   /// Callers must skip already-read entries: re-writing `read: true` is a billed

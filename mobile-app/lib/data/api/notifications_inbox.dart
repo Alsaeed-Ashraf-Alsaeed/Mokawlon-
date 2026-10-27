@@ -31,6 +31,12 @@ abstract class NotificationsInbox {
   /// the cubit each new row. The API's does not: what changed is asked again ([recount], a page).
   bool get followsChanges;
 
+  /// The types muted on this device (NotificationPrefs). The API's badge is counted on the server,
+  /// which leaves them out when told (K2's `muted=`, W-8i1); Firestore's is counted on the device,
+  /// after its own filter, and keeps them unsent.
+  Set<NotificationType> get muted;
+  set muted(Set<NotificationType> types);
+
   Future<void> markAsRead({required String phone, required String id});
 
   /// How many were marked.
@@ -62,6 +68,9 @@ class NotificationsApi implements NotificationsInbox {
 
   @override
   bool get followsChanges => false;
+
+  @override
+  Set<NotificationType> muted = const <NotificationType>{};
 
   @override
   Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter}) async {
@@ -108,7 +117,16 @@ class NotificationsApi implements NotificationsInbox {
     if (badge == null) return;
     final int asked = ++_asked;
     bool current() => asked == _asked && identical(_badge, badge) && !badge.isClosed;
-    unawaited(_client.getJson('/notifications/unread', auth: true).then((Map<String, dynamic> json) {
+    // In the enum's order, each once: the server's pattern takes the names comma-joined, nothing else.
+    final List<String> names = <String>[
+      for (final NotificationType type in NotificationType.values)
+        if (muted.contains(type)) type.wire,
+    ];
+    unawaited(_client
+        .getJson('/notifications/unread', auth: true, query: <String, Object?>{
+          if (names.isNotEmpty) 'muted': names.join(','),
+        })
+        .then((Map<String, dynamic> json) {
       if (!current()) return;
       final Object? raw = json['count'];
       final int count = raw is num ? raw.toInt() : 0;

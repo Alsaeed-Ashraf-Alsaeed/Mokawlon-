@@ -11,6 +11,7 @@
 // one's, and words the API's refusals as it words Firestore's.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -25,6 +26,7 @@ import 'package:real_state/data/web_services/users_firestore/users_firestore.dar
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
+import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -96,9 +98,14 @@ class _Inbox implements NotificationsInbox {
   /// Firestore's answer: a badge that follows every change by itself.
   bool follows = false;
   StreamController<UnreadSnapshot>? _badge;
+  /// The muted types each ask went with.
+  final List<Set<NotificationType>> mutedAtAsk = <Set<NotificationType>>[];
 
   @override
   bool get followsChanges => follows;
+
+  @override
+  Set<NotificationType> muted = const <NotificationType>{};
 
   @override
   Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter}) async {
@@ -127,6 +134,7 @@ class _Inbox implements NotificationsInbox {
   @override
   void recount() {
     asked.add('recount');
+    mutedAtAsk.add(Set<NotificationType>.of(muted));
     _badge?.add(UnreadSnapshot.counted(count: count, capped: capped));
   }
 
@@ -185,6 +193,34 @@ void main() {
       expect(server.requests.last.url.queryParameters, <String, String>{'limit': '20', 'cursor': _n2});
       expect(second.notifications.single.read, isTrue);
       expect(<Object?>[second.cursor, second.completed], <Object?>[null, true]);
+    });
+
+    test("K2 TOLD THE MUTED TYPES (W-8i1): in the enum's order, comma-joined, each once; none muted, no `muted` at all", () async {
+      final _Server server = _Server()
+        ..badges.addAll(<Map<String, dynamic>>[
+          <String, dynamic>{'count': 2, 'capped': false},
+          <String, dynamic>{'count': 1, 'capped': false},
+        ]);
+      final NotificationsApi api = server.api();
+      final StreamSubscription<UnreadSnapshot> sub = api.watchUnreadCount(_me).listen((_) {});
+      await pumpEventQueue();
+      api
+        ..muted = <NotificationType>{NotificationType.contactRequest, NotificationType.matchingProject, NotificationType.goodInterest}
+        ..recount();
+      await pumpEventQueue();
+      await sub.cancel();
+      expect(server.requests.map((http.Request r) => r.url.queryParameters), <Map<String, String>>[
+        <String, String>{},
+        <String, String>{'muted': 'matchingProject,goodInterest,contactRequest'},
+      ]);
+    });
+
+    test("THE NAMES ARE THE SERVER'S: core's NOTIFICATION_TYPES, which K2's `muted=` pattern is built from, is the app's wire names in order — a rename on either side is red", () {
+      final String core = File('../backend/core/src/notifications.ts').readAsStringSync();
+      final RegExpMatch? list = RegExp(r'export const NOTIFICATION_TYPES = \[([^\]]*)\] as const;').firstMatch(core);
+      expect(list, isNotNull, reason: 'the list moved: find it, or this proves nothing');
+      final List<String> server = RegExp(r"'([A-Za-z]+)'").allMatches(list!.group(1)!).map((RegExpMatch m) => m.group(1)!).toList();
+      expect(NotificationType.values.map((NotificationType t) => t.wire).toList(), server);
     });
 
     test("WHOSE BADGE FOLLOWS EVERY CHANGE: Firestore's live query does; K2, asked, does not", () {
@@ -390,6 +426,41 @@ void main() {
       await sub.cancel();
       expect(states.whereType<NotificationsErrorState>().map((NotificationsErrorState s) => s.error),
           <String>['unavailable', 'unauthenticated', 'resource-exhausted', 'permission-denied', 'conflict']);
+    });
+
+    test('THE MUTED TYPES (P-33): told before the first ask; a switch turned asks again with the new set; one turned back, again; where the badge follows every change, told and nothing asked', () async {
+      await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, true);
+      addTearDown(() async {
+        await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, false);
+        await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, false);
+      });
+      final _Inbox inbox = _Inbox();
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(inbox.mutedAtAsk, <Set<NotificationType>>[<NotificationType>{NotificationType.matchingProject}],
+          reason: 'the first ask goes with what is muted already');
+
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
+      await pumpEventQueue();
+      expect(inbox.mutedAtAsk.last, <NotificationType>{
+        NotificationType.newRating, NotificationType.newComment, NotificationType.matchingProject,
+        NotificationType.goodInterest, NotificationType.contactRequest,
+      });
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, false);
+      await pumpEventQueue();
+      expect(inbox.mutedAtAsk, hasLength(3));
+      expect(inbox.mutedAtAsk.last, <NotificationType>{NotificationType.matchingProject});
+
+      final _Inbox live = _Inbox()..follows = true;
+      final NotificationsCubit firestore = _cubit(live)..start(_me);
+      addTearDown(firestore.close);
+      await pumpEventQueue();
+      final int asks = live.asked.length;
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
+      await pumpEventQueue();
+      expect(live.muted, contains(NotificationType.contactRequest), reason: 'told, as kept');
+      expect(live.asked, hasLength(asks), reason: 'a badge counted on the device asks nothing for a switch');
     });
 
     test('A PUSH HEARD OF (P-32): a list held is read again and the badge asked with it; none held, the badge alone; where the badge follows every change, nothing', () async {

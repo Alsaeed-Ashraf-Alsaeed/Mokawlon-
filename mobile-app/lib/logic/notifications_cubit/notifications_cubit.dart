@@ -172,6 +172,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       _watchingFilters = true;
     }
 
+    // Before the first ask, which the subscription makes.
+    _tellMuted(ask: false);
     _unreadSubscription = _inbox
         .watchUnreadCount(phone)
         .listen(_onUnreadSnapshot, onError: (Object error, StackTrace stack) {
@@ -261,9 +263,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       unreadCapped = _lastUnread.capped && unread.length == _lastUnread.count;
     } else {
       // Counted on the server (K2), which leaves out the rows of a person the
-      // user blocked (0337) — once the block reached it — but not a muted
-      // channel's: until the server is told which (the site lane's W-8i), a
-      // muted unread row is on the bell.
+      // user blocked (0337) — once the block reached it — and the types muted
+      // here, which it is told ([_tellMuted]; W-8i1, P-33).
       unreadCount = _lastUnread.count;
       unreadCapped = _lastUnread.capped;
     }
@@ -289,6 +290,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// only if the inbox is actually opened again.
   void _onFilterChanged() {
     if (isClosed) return;
+    _tellMuted(ask: true);
 
     _applyUnread();
 
@@ -305,6 +307,20 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// boards are, P-22d) — and the badge asked again: with the read, which asks
   /// it, or alone when no list is held.
   void _onServerListChanged() => _askAgain();
+
+  /// Tells the inbox which types are muted here (NotificationPrefs): a badge
+  /// counted on the server leaves them out when told (K2's `muted=`, W-8i1).
+  /// When the set moved, a badge that does not follow every change by itself
+  /// is asked again (P-33); a block, which moves no switch, asks nothing here.
+  void _tellMuted({required bool ask}) {
+    final Set<NotificationType> muted = <NotificationType>{
+      for (final NotificationType type in NotificationType.values)
+        if (!NotificationPrefs.instance.allows(type)) type,
+    };
+    if (setEquals(muted, _inbox.muted)) return;
+    _inbox.muted = muted;
+    if (ask && phone.isNotEmpty && !_inbox.followsChanges) _inbox.recount();
+  }
 
   /// A push came in while the app was open, or one was tapped (PushService):
   /// something landed in this inbox. Firestore's listener has already brought
