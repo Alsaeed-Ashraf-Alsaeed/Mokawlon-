@@ -297,6 +297,16 @@ export async function register(tx: SignInTx, input: Registration, mint: () => st
       throw err;
     }
   }
+  // The welcome (W-8i, 0343): the new account's first inbox row, as both front ends wrote it on Firebase. In a
+  // savepoint, and a refusal only rolls it back: a failed welcome must not turn a created account into a failed
+  // sign-up (the app's rule). The door writes only in the transaction that made the account.
+  await tx.query('SAVEPOINT register_welcome');
+  try {
+    await tx.query('SELECT account_welcome()');
+    await tx.query('RELEASE SAVEPOINT register_welcome');
+  } catch {
+    await tx.query('ROLLBACK TO SAVEPOINT register_welcome');
+  }
   return startSession(tx, accountId, ticketHash, input.device ?? {});
 }
 
