@@ -32,9 +32,10 @@ import '../../data/web_services/users_firestore/moderation_firestore.dart';
 ///
 /// On an API build the list is the server's ([BlockedRemote.holdsTheList]):
 /// the boards leave a blocked person's rows out there, for whoever asks, and
-/// this device filters nothing by its copy — every API reader leaves a phone
-/// '', so [contains] finds nothing to hide; a list read before the server's
-/// list moved is read again instead ([serverListChanged]). A block or an unblock made here is
+/// their rows carry nothing for this device's copy to match — every API reader
+/// leaves a phone '' — so a list read before the server's list moved is read
+/// again instead ([serverListChanged]). A list keyed by account is matched
+/// here, by the id it holds: the saved contractors (P-28). A block or an unblock made here is
 /// kept as still to send until M2 or M3 takes it, and sent again at the next
 /// sync, as Firestore's SDK kept a failed write and sent it later; a sync then
 /// takes the server's list, with what is still to send laid over it.
@@ -85,9 +86,9 @@ class BlockedUsers extends ChangeNotifier {
   /// sync that brought one made elsewhere, or another account's list (a
   /// sign-in; not the guest's — every switch to it restarts the app, which
   /// closes the cubits a re-read would answer into). The boards leave a blocked person's rows out there, and
-  /// [contains] finds nothing to hide on that build (the API sends no
-  /// phones), so a list read before it moved is stale until it is read again:
-  /// the cubits that hold one read it again when this moves.
+  /// their rows carry nothing for [contains] to match on that build (the API
+  /// sends no phones), so a list read before it moved is stale until it is
+  /// read again: the cubits that hold one read it again when this moves.
   ValueListenable<int> get serverListChanged => _serverListChanged;
   final ValueNotifier<int> _serverListChanged = ValueNotifier<int>(0);
 

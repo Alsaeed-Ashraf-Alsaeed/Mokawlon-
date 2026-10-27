@@ -37,9 +37,10 @@ import 'full_asked_service_page.dart';
 /// deletion — and a suspension ends on its own. So such a project is left out of
 /// this list and its bookmark is KEPT, on the device and on the server (rev,
 /// SV-1 LOW-MEDIUM); a read that fails on the way is kept the same way. A
-/// blocked customer's project is NOT skipped there: the row names no customer,
-/// and the block list is keyed by phone until blocks come to the API (M1–M3) —
-/// D1 leaves such projects off the board, D2 opens them.
+/// blocked customer's project is NOT skipped there: a D2 row names no customer,
+/// so the block list (the API's account ids, M1–M3) has nothing to match — D1
+/// leaves such projects off the board, D2 opens them. Outstanding: an answer
+/// from the server for a caller who signs D2 (the site lane's reviewer, D3a).
 class SavedRequestsPage extends StatefulWidget {
   const SavedRequestsPage({Key? key}) : super(key: key);
 

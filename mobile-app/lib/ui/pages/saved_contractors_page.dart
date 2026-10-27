@@ -54,13 +54,34 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
     _usersCubit = BlocProvider.of<UsersCubit>(context);
     _load();
     SavedContractors.instance.addListener(_onSavedChanged);
+    BlockedUsers.instance.addListener(_onBlocksChanged);
   }
 
   @override
   void dispose() {
     SavedContractors.instance.removeListener(_onSavedChanged);
+    BlockedUsers.instance.removeListener(_onBlocksChanged);
     super.dispose();
   }
+
+  /// A block made while the page is open — from a contractor's profile opened here, whose
+  /// menu pops back onto it — drops that card without re-reading anything (the phone lane's
+  /// reviewer, P28-1). An unblock shows the card again at the page's next open.
+  void _onBlocksChanged() {
+    if (!mounted) return;
+    setState(() {
+      _contractors = _contractors
+          .where((UserModel c) => !_isBlocked(SavedContractors.idOf(c), c))
+          .toList();
+    });
+  }
+
+  /// Blocked, by the account the list is keyed by on an API build (M1–M3; a C2 profile names
+  /// no phone), or by the phone a profile publishes — a Firebase build's key, and a block made
+  /// on one (the site lane's reviewer, its D3a).
+  static bool _isBlocked(String id, UserModel worker) =>
+      BlockedUsers.instance.contains(id) ||
+      (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone));
 
   /// Unsaving from a card here drops the row without re-reading anything.
   void _onSavedChanged() {
@@ -97,7 +118,9 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
         if (isApiId(id)) {
           final UserModel? worker = byApiId[id];
           if (worker == null) continue;
-          if (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone)) continue;
+          // Blocked ([_isBlocked]): the bookmark is kept, the card is not drawn — as a
+          // Firebase build skips by phone below.
+          if (_isBlocked(id, worker)) continue;
           loaded.add(worker);
           continue;
         }

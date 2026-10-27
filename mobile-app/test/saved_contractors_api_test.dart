@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -146,4 +147,62 @@ void main() {
     expect(find.text('مقاول فايربيس'), findsNothing, reason: 'an unsaved contractor stayed on the page');
     expect(find.text('مؤسسة البناء الحديث'), findsOneWidget, reason: 'an API row was dropped when another was unsaved');
   });
+
+  testWidgets("A CONTRACTOR BLOCKED BY ACCOUNT — the API build's block list (M1–M3) — is not drawn, though C2 names no phone, and the heart is KEPT", (WidgetTester tester) async {
+    BlockedUsers.instance.remoteForTesting = _ApiBlocks();
+    addTearDown(() => BlockedUsers.instance.remoteForTesting = null);
+    await BlockedUsers.instance.load();
+    await BlockedUsers.instance.block(_blocked, ownerPhone: '');
+    expect(BlockedUsers.instance.contains(_blocked), isTrue, reason: 'the block is held by account, or this proves nothing');
+    for (final String id in <String>[_shown, _blocked]) {
+      await SavedContractors.instance.save(id, ownerPhone: '');
+    }
+    final _Cubit cubit = _Cubit(
+      <String, UserModel>{
+        _shown: _contractor(apiId: _shown, name: 'مؤسسة البناء الحديث'),
+        _blocked: _contractor(apiId: _blocked, name: 'مقاول محظور'),
+      },
+      const <String, UserModel>{},
+    );
+    await _pump(tester, const SavedContractorsPage(), cubit);
+    expect(cubit.profileReads.toSet(), <String>{_shown, _blocked});
+    expect(find.text('مؤسسة البناء الحديث'), findsOneWidget, reason: 'the page drew, or this proves nothing');
+    expect(find.text('مقاول محظور'), findsNothing, reason: 'a contractor blocked by account was shown');
+    expect(SavedContractors.instance.all.toSet(), <String>{_shown, _blocked}, reason: 'a block cost the heart');
+  });
+
+  testWidgets('A BLOCK MADE WHILE «المفضلة» IS OPEN — from a profile opened here — drops that card at once, and keeps the heart', (WidgetTester tester) async {
+    BlockedUsers.instance.remoteForTesting = _ApiBlocks();
+    addTearDown(() => BlockedUsers.instance.remoteForTesting = null);
+    await BlockedUsers.instance.load();
+    for (final String id in <String>[_shown, _blocked]) {
+      await SavedContractors.instance.save(id, ownerPhone: '');
+    }
+    final _Cubit cubit = _Cubit(
+      <String, UserModel>{
+        _shown: _contractor(apiId: _shown, name: 'مؤسسة البناء الحديث'),
+        _blocked: _contractor(apiId: _blocked, name: 'مقاول سيحظر'),
+      },
+      const <String, UserModel>{},
+    );
+    await _pump(tester, const SavedContractorsPage(), cubit);
+    expect(find.text('مقاول سيحظر'), findsOneWidget, reason: 'drawn before the block, or this proves nothing');
+    await tester.runAsync(() => BlockedUsers.instance.block(_blocked, ownerPhone: ''));
+    await tester.pump();
+    expect(find.text('مقاول سيحظر'), findsNothing, reason: 'a block made while the page was open left the card drawn');
+    expect(find.text('مؤسسة البناء الحديث'), findsOneWidget);
+    expect(SavedContractors.instance.all.toSet(), <String>{_shown, _blocked}, reason: 'a block cost the heart');
+  });
+}
+
+/// M1–M3 as the block list sees them where the server holds it: nothing sent here (a guest's list).
+class _ApiBlocks implements BlockedRemote {
+  @override
+  bool get holdsTheList => true;
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {}
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
