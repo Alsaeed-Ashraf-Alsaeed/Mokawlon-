@@ -130,12 +130,13 @@ export interface PageActions {
  * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so are
  * the review form (W-6a, B7 and F1) and the reply (W-6b, F3), each by the contractor's id, so they stand with
  * `saveKey`: a Firestore page there has no id to address, and a Postgres page in a Firebase
- * build no document.
+ * build no document. So does the lead counter (W-8k): the API's C9 tells the contractor, by their id.
  */
 export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
-    review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable, leadCounter: writable,
+    review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable,
+    leadCounter: signIn === "api" ? v.saveKey !== null : writable,
     chat: writable, save: signIn === "api" ? v.saveKey !== null : writable, report: writable,
   };
 }

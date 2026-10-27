@@ -407,15 +407,18 @@ export default async function ContractorPage({ params }: Params) {
                   chat button below has its own notification
                   (`onChatMessageCreated`) and the save heart is not a contact
                   at all. The links are untouched and are not delayed by it. */}
-              {worker.phone && (actions.leadCounter && worker.writeKey ? (
+              {worker.phone && (actions.leadCounter && (signIn === "api" ? worker.saveKey : worker.writeKey) ? (
                 <ContactLead
-                  target={{ kind: "worker", ownerPhone: worker.writeKey.phone }}
+                  target={signIn === "api"
+                    ? { kind: "contractor", accountId: worker.saveKey! }
+                    : { kind: "worker", ownerPhone: worker.writeKey!.phone }}
                   className="space-y-2.5"
                 >
                   <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
                 </ContactLead>
               ) : (
-                // The number itself, without the lead counter, which writes Firestore.
+                // The number itself, with no lead counter: the page grants none here, or there is no key to
+                // announce by — the account id on a build for the new backend, the write key on Firebase.
                 <div className="space-y-2.5">
                   <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
                 </div>

@@ -115,9 +115,10 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     // Beside saveKey, only the address carries it, and only for a row with no slug.
     const { saveKey: _saveKey, ...rest } = v;
     expect(JSON.stringify(rest)).not.toContain("01890a5d-ac96-774b-bcce-b302099d0001");
-    // The save, the review form and the reply stand in a build for the new backend, by that id (B7, F1, B1, F3); the
-    // three other Firestore widgets still need the write key.
-    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: false, chat: false, save: true, report: false });
+    // The save, the review form, the reply and the lead counter stand in a build for the new backend, by that id (B7, F1,
+    // B1, F3, and W-8k: C9); the two other Firestore widgets still need the write key. The lead counter was false here
+    // until W-8k, which makes that untrue by design.
+    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: false, save: true, report: false });
   });
 
   it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {
