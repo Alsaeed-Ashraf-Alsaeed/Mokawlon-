@@ -71,6 +71,10 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
           behavior: SnackBarBehavior.floating,
           backgroundColor: AppTheme.textPrimary,
           duration: const Duration(seconds: 5),
+          // Closes after its five seconds: a SnackBar with an action otherwise
+          // stays until dismissed by hand, across every page after this one,
+          // its «تراجع» still blocking the account again minutes later (P-36).
+          persist: false,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12.r),
           ),

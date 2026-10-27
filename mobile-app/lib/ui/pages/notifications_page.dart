@@ -104,7 +104,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
     // window: a swipe on a touch list is too easy to do by accident to make
     // instantly permanent, and a deleted notification takes its deep link
     // with it. Only when the snackbar closes un-actioned does the delete go
-    // out; a failed delete puts the row back and surfaces, as before.
+    // out; a failed delete puts the row back and surfaces, as before. It
+    // closes by itself only when told not to persist: a SnackBar with an action
+    // otherwise stays until it is dismissed by hand, so the delete never went
+    // out on its own (P-36, on the device).
     final int index = notificationsCubit.removeLocally(notification);
     if (index == -1) return;
 
@@ -115,6 +118,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           SnackBar(
             content: const Text('تم حذف الإشعار', textAlign: TextAlign.right),
             duration: const Duration(seconds: 4),
+            persist: false,
             behavior: SnackBarBehavior.floating,
             action: SnackBarAction(
               label: 'تراجع',

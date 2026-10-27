@@ -401,6 +401,25 @@ void main() {
       expect(BlockedUsers.instance.nameOf(_a), 'مؤسسة الاختبار');
       await tester.pump(const Duration(seconds: 6));
     });
+
+    testWidgets('the unblock\'s snackbar closes after its five seconds: its «تراجع» is not left on screen to block again later (P-36)', (WidgetTester tester) async {
+      await open(tester);
+      await tester.tap(find.text('إلغاء الحظر').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.text('تراجع'), findsOneWidget);
+      // Frame by frame to 4.4 s, so a window cut short runs its closing animation and is seen.
+      for (int i = 0; i < 39; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('تراجع'), findsOneWidget, reason: 'the way back stays for its five seconds');
+      for (int i = 0; i < 16; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.text('تم إلغاء حظر مؤسسة الاختبار'), findsNothing);
+      expect(find.text('تراجع'), findsNothing);
+      expect(BlockedUsers.instance.all, <String>[_b], reason: 'the unblock stands');
+    });
   });
 }
 
