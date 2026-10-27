@@ -93,6 +93,31 @@ describe("a request refused for its access token", () => {
   });
 });
 
+describe("what a request carries", () => {
+  it("a DELETE its body when it has one (B6's code, W-11a), and asked again with it; with none, no body and no type", async () => {
+    const f = scripted([refused("token_expired"), [200, { done: true }]], [RENEWED]);
+    const typed: (string | null)[] = [];
+    const seen = (async (url: string, init: RequestInit) => {
+      typed.push(new Headers(init.headers).get("Content-Type"));
+      return f.fetcher(url, init);
+    }) as unknown as typeof fetch;
+    expect(await apiRequest("DELETE", "/me", { code: "123456" }, seen)).toEqual({ ok: true, status: 200, data: { done: true } });
+    expect([f.bodies[0], f.bodies[2]]).toEqual(['{"code":"123456"}', '{"code":"123456"}']);
+    expect([typed[0], typed[2]]).toEqual(["application/json", "application/json"]);
+    const none = scripted([[204, null]]);
+    const noneTyped: (string | null)[] = [];
+    await apiRequest("DELETE", "/me/photo", undefined, (async (url: string, init: RequestInit) => {
+      noneTyped.push(new Headers(init.headers).get("Content-Type"));
+      return none.fetcher(url, init);
+    }) as unknown as typeof fetch);
+    expect([none.bodies[0], noneTyped[0]]).toEqual([undefined, null]);
+    // CONTROL: a GET sends no body even when handed one.
+    const get = scripted([[200, {}]]);
+    await apiRequest("GET", "/me", { code: "123456" }, get.fetcher);
+    expect(get.bodies[0]).toBeUndefined();
+  });
+});
+
 describe("what the door does not refresh", () => {
   it("any other refusal, or an answer, goes back as it came, with no refresh", async () => {
     // session_revoked is not among them since the W-2z review's F1: it ends the sign-in (above).

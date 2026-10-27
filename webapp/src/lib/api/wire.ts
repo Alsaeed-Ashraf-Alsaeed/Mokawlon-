@@ -24,7 +24,9 @@ export type ApiResult<T> =
 export type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 /**
- * Sends `method` to `/api/v1${path}` once, with `body` as JSON unless it is a GET or a DELETE. A request that never
+ * Sends `method` to `/api/v1${path}` once, with `body` as JSON — never for a GET, and for a DELETE only when it has one:
+ * B6 (DELETE /me) takes the deletion code in its body (W-11a), and every other DELETE sends none, with no Content-Type,
+ * because the API refuses a JSON Content-Type on an empty body. A request that never
  * got an answer is `network`; an answer that is not the envelope (an HTML error page from a proxy, a body that is
  * not JSON) is `internal`, never a code guessed from its status. A GET goes through the browser's HTTP
  * cache, which the catalogues' cache-control and etag are for.
@@ -34,7 +36,7 @@ export async function sendOnce<T>(
 ): Promise<ApiResult<T>> {
   let res: Response;
   try {
-    res = await fetcher(`/api/v1${path}`, method === "GET" || method === "DELETE"
+    res = await fetcher(`/api/v1${path}`, method === "GET" || (method === "DELETE" && body === undefined)
       ? { method, credentials: "same-origin" }
       : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}), credentials: "same-origin" });
   } catch {
