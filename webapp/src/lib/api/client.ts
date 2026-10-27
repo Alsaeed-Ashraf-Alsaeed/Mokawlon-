@@ -52,6 +52,9 @@ export interface Asked {
    * (ReportsApi's `auth: signed`). Nothing is sent once the browser no longer holds the sign-in's mark — the API reads
    * a request with no cookies as a guest's, and only the mark without its token as a lapsed sign-in (`signedInOrGuest`)
    * — and after a refresh the API refused, its refusal stands and the request is not sent again as a guest.
+   *
+   * And for a route that takes only a sign-in (BG, B6 — the deletion's), where a guest's could only be refused again:
+   * an ended sign-in is then refused once, in the sentence of its own end, rather than as a guest's «sign in».
    */
   signedOnly?: boolean;
 }

@@ -132,6 +132,8 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // One's own account, as a report (O1) or a block (M2) refuses it (W-10a): the app's ModerationMenu says this before it
   // sends, and the site, whose public page knows no visitor, when the API refuses.
   self: "لا يمكنك التعامل مع حسابك",
+  // BG (W-11a): an account with no login number to send the deletion code to.
+  no_number: "لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.",
 };
 
 /**

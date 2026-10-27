@@ -55,3 +55,18 @@ export function deleteMyPhoto(fetcher?: typeof fetch): Promise<ApiResult<unknown
 export function deleteMyBlock(accountId: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiRequest("DELETE", `/me/blocked/${encodeURIComponent(accountId)}`, undefined, fetcher);
 }
+
+/**
+ * BG: a code, by WhatsApp, to the account's own login number, before B6 deletes anything (0224); how long it lives.
+ * Signed-only, as B6: both need a sign-in, so a guest's retry could only be refused again — signed-only, an ended sign-in
+ * is refused once, in the sentence the header's SignInEnded says too (the W-11a review's n1).
+ */
+export function requestDeleteCode(fetcher?: typeof fetch): Promise<ApiResult<{ expiresInSeconds: number }>> {
+  return apiRequest<{ expiresInSeconds: number }>("POST", "/me/delete-code", {}, fetcher, { signedOnly: true });
+}
+
+/** B6: the account deleted with BG's code — a SOFT delete that ends every sign-in inside it and clears this browser's
+ *  cookies (0210, 0224). A wrong code is counted and leaves the visitor signed in. */
+export function deleteMyAccount(code: string, fetcher?: typeof fetch): Promise<ApiResult<{ done: boolean }>> {
+  return apiRequest<{ done: boolean }>("DELETE", "/me", { code }, fetcher, { signedOnly: true });
+}

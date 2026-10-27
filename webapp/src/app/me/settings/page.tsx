@@ -3,15 +3,22 @@
 // المؤلف: السيد بدير
 import { redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { currentAccount } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { SettingsPanel } from "@/components/me/SettingsPanel";
-import { DeleteAccount } from "@/components/me/DeleteAccount";
+import { DeleteAccountByBuild } from "@/components/me/DeleteAccountByBuild";
 import { MeShell } from "@/components/me/MeShell";
 
 export const dynamic = "force-dynamic";
 
+/** Whether the visitor is signed in, by the build's sign-in: the API's (`currentAccount`, W-11a) or Firebase's. The
+ *  page reads nothing else of them: its settings are the device's, and the deletion asks its own doors. */
+async function signedIn(): Promise<boolean> {
+  return signInFrom(process.env) === "api" ? (await currentAccount()) !== null : Boolean(await currentPhone());
+}
+
 export default async function SettingsPage() {
-  const phone = await currentPhone();
-  if (!phone) redirect("/login?next=%2Fme%2Fsettings");
+  if (!(await signedIn())) redirect("/login?next=%2Fme%2Fsettings");
   return (
     <MeShell title="الإعدادات">
       <div className="flex flex-col gap-5">
@@ -21,7 +28,7 @@ export default async function SettingsPage() {
             never installed the app had no way to exercise an erasure right the
             PDPL gives them. Last on the page, and behind a typed confirmation,
             because it is the one control here that cannot be undone. */}
-        <DeleteAccount />
+        <DeleteAccountByBuild />
       </div>
     </MeShell>
   );
