@@ -1667,7 +1667,11 @@ sign-out, which is why every moderator/owner check pairs it with `!isGuestUser`.
 **Blocked authors.** Filtered at map time in every paginator, and
 `purgeBlockedFromLoadedLists` sweeps the already-loaded lists when a block
 happens mid-session — the pagination filter alone would leave the person the user
-just blocked sitting in the feed they came from for up to 5 minutes.
+just blocked sitting in the feed they came from for up to 5 minutes. On the API
+build (P-22d) D1 leaves them out for a caller who signs the request, the purge
+returns at once, and a projects board already read is read again from its first
+page, with its filters, when `BlockedUsers.serverListChanged` moves: a block or an
+unblock the server took, a sync that brings a different list, or a sign-in.
 
 **Deleting a request orphans its subcollections** on the client path. Only
 `deleteAccount` walks `ASKED_SERVICE_SUBCOLLECTIONS = ['applications', 'plan']`.

@@ -360,7 +360,7 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * `kind: ReportedContentKind.chatMessage`
    * `contentId: chatId`
    * `contentSummary: 'محادثة مع ${otherName}'` (P-22b; it named both phones before, the reporter's own included)
-     (`chat_room_page.dart:240`)
+     (`chat_room_page.dart`)
 3. The sheet (`report_sheet.dart`): drag handle, title `الإبلاغ عن محادثة`
    (`19.r` bold black), the SLA line
    `نراجع كل بلاغ خلال ٢٤ ساعة، ونحذف المحتوى المخالف ونوقف الحساب المسؤول عنه.`

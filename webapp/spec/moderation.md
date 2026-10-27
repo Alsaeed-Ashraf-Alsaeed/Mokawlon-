@@ -124,20 +124,20 @@ All ten mount points, with the exact props each passes (on the API build three o
 them name the author by account, `authorId`, and the gallery photo can look the
 maker up by slug):
 
-| Surface | file:line | `kind` | `contentId` | `contentSummary` | `onBlocked` |
+| Surface | file | `kind` | `contentId` | `contentSummary` | `onBlocked` |
 |---|---|---|---|---|---|
 | Contractor profile | `each_worker_page.dart` | `profile` | `worker.apiId` where it has one, else `worker.phone` (`authorId: worker.apiId`) | `worker.aboutMe` | `Navigator.maybePop()` |
-| Product detail | `full_good_page.dart:147` | `good` | `good.date` | `'${good.name} — ${good.comment}'` | `Navigator.maybePop()` |
-| Project request detail | `full_asked_service_page.dart:148` | `askedService` | `askedService.date` | `serviceDetails` | `Navigator.maybePop()` |
+| Product detail | `full_good_page.dart` | `good` | `good.date` | `'${good.name} — ${good.comment}'` | `Navigator.maybePop()` |
+| Project request detail | `full_asked_service_page.dart` | `askedService` | `askedService.date` | `serviceDetails` | `Navigator.maybePop()` |
 | Chat room | `chat_room_page.dart` | `chatMessage` | `chatId` | `'محادثة مع {otherName}'` (P-22b; it named both phones before, the reporter's own included) | `Navigator.maybePop()` |
 | Contractor's offer/bid card | `applications_section.dart` | `offer` | `application.apiId` where it has one, else `application.contractorPhone` (`authorId: application.contractorId`) | `application.message` | `_load` (reload list) |
 | Idea-gallery photo | `idea_photo_page.dart` | `ideaPhoto` | `photo.portfolioId` where it has one, else `photo.id` (`authorId: photo.contractorId`, and a C2 lookup by the slug when it has none) | `photo.title` | `Navigator.maybePop()` |
 | Listing (goods) page | `listing_page.dart` | `good` | `listing.id` | `listing.title` | `Navigator.maybePop()` |
 | Property page | `property_page.dart` | `property` | `property.id` | `property.title` | `Navigator.maybePop()` |
-| Sponsored ad detail | `sponsored_ad_page.dart:197` | `sponsoredAd` | `ad.id` | `ad.title` | `Navigator.maybePop()` |
-| Customer review card | `review_widgets.dart:204` | `review` | `review.id` | `review.body` | *(none)* |
+| Sponsored ad detail | `sponsored_ad_page.dart` | `sponsoredAd` | `ad.id` | `ad.title` | `Navigator.maybePop()` |
+| Customer review card | `review_widgets.dart` | `review` | `review.id` | `review.body` | *(none)* |
 
-`review_widgets.dart:203` additionally gates on
+`ReviewTile` (`review_widgets.dart`) additionally gates on
 `reportable && review.rateAdderPhone.isNotEmpty`.
 
 `ReportedContentKind.comment` exists in the model but **has no mount point** —
@@ -243,7 +243,7 @@ failure mode worth ruling out."
 
 1. Menu item `حظر هذا الحساب` → `_block()` → same `confirmBlock` dialog → `_applyBlock`.
 
-### Journey 4 — `_applyBlock` (`moderation_menu.dart:138-151`)
+### Journey 4 — `_applyBlock` (`moderation_menu.dart`)
 
 1. `final usersCubit = context.read<UsersCubit>();` — **read before the await**;
    the comment records that `context` may be gone afterwards.
@@ -259,33 +259,49 @@ failure mode worth ruling out."
      wrapped in try/catch that only `debugPrint`s
 3. `usersCubit.purgeBlockedFromLoadedLists()` — removes the blocked author from
    `workers`, `workersByRating`, `goods`, `askedServices`, `ideas` **already in
-   memory** and re-emits all five states (`user_cubit.dart:295-310`). Without
-   this, the user goes back and finds the blocked person still in the feed they
-   came from, because that page was loaded before the block.
+   memory** and re-emits all five states (`UsersCubit.purgeBlockedFromLoadedLists`).
+   Without this, the user goes back and finds the blocked person still in the feed
+   they came from, because that page was loaded before the block.
+   On the app's API build (P-22d) the purge returns at once: no row there carries a phone to match, and a
+   re-emit would draw a list being read again as an empty one. The lists are read again instead, when
+   `BlockedUsers.serverListChanged` moves — a block or an unblock M2 or M3 took (once per queue, after the last
+   send queued has answered), a sync that brings a list differing from the device's, or a sign-in.
+   The users cubit's `_onServerListChanged` reads each list it holds again from its
+   first page with its filters — the directory, the top-rated row, the projects
+   board and the gallery — and the properties cubit its strip and board. Goods are
+   not read again: that build still reads them from Firestore.
 4. `showDoneToast('تم حظر $authorName', context)` — green, 4 s, top.
 5. `onBlocked?.call()` — on 6 of 8 surfaces this is `Navigator.maybePop()`, so
    the screen showing the now-hidden content closes itself.
 
 **Everything the block immediately affects** (all synchronous, all driven off
-the same singleton):
+the same singleton, on the Firebase build). On the API build the contractor lists
+and the project requests are left to the server, which leaves the blocked person
+out for a caller who signs the request, and they change when their re-read has
+answered (step 3). And the two saved screens hold API ids there, whose rows carry
+no phone to match: the saved contractors screen skips an API id only by its phone,
+which an API row lacks, and the saved requests screen does not check an API id at
+all, while C2 and D2 do not read the caller's blocks — so on the API build a
+blocked person stays on both (the site lane's reviewer, by reading; not run on a
+device):
 
-| Surface | mechanism | file:line |
+| Surface | mechanism | where |
 |---|---|---|
-| Contractor lists (browse, by-rating) | filtered while mapping documents | `user_cubit.dart:345`, `:382` |
-| Goods feed | `.where(!contains(good.phone))` | `user_cubit.dart:242` |
-| Project requests | `!contains(service.customerPhone)` | `user_cubit.dart:706` |
-| Offers on a project | `continue` on `contains(offer.customerPhone)` | `user_cubit.dart:1230` |
-| Saved contractors screen | `continue` | `saved_contractors_page.dart:77` |
-| Saved requests screen | `continue` | `saved_requests_page.dart:86` |
-| Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` | `sponsored_cubit.dart:119,144` |
-| Chat thread list | filtered **on emit**, not on fetch | `chat_cubit.dart:129-131` |
-| Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `notifications_cubit.dart:183` |
-| Push notifications | server-side `hasBlocked()` | `backend/functions/index.js:593-604` |
+| Contractor lists (browse, by-rating) | filtered while mapping documents | `UsersCubit.paginateAllWorkersByServiceAndLocation`, `paginateAllWorkersByRatings` |
+| Goods feed | `.where(!contains(good.phone))` | `UsersCubit.paginateAllGoods` |
+| Project requests | `!contains(service.customerPhone)` | `UsersCubit.paginateAllAskedServices` |
+| Offers on a project | `continue` on `contains(offer.customerPhone)` | `UsersCubit.paginateMyOffers` |
+| Saved contractors screen | `continue` (an API id only when its row has a phone) | `saved_contractors_page.dart`, `_load` |
+| Saved requests screen | `continue` (a Firestore id only) | `saved_requests_page.dart`, `_load` |
+| Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` | `SponsoredCubit.visibleStrip` |
+| Chat thread list | filtered **on emit**, not on fetch | `ChatCubit._emitThreads` |
+| Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `NotificationsCubit._visible` |
+| Push notifications | server-side `hasBlocked()` | `hasBlocked` in `backend/functions/index.js` |
 
 `ChatCubit` and `NotificationsCubit` and `SponsoredCubit` each register a
-listener on `BlockedUsers.instance` in their constructor/`start`/`bind`
-(`chat_cubit.dart:20`, `notifications_cubit.dart:128`, `sponsored_cubit.dart:119`)
-and remove it on close, so an open list rebuilds the moment a block lands.
+listener on `BlockedUsers.instance` (`_onBlockListChanged`, `_onFilterChanged`,
+`_onBlocksChanged`) and remove it on close, so an open list rebuilds the moment
+a block lands.
 
 ### Journey 5 — Manage and undo blocks
 
@@ -1351,7 +1367,9 @@ The only server-side enforcement is push suppression (§5.4).
    `UsersCubit` *before* the block write (`moderation_menu.dart:139-141`), because
    the host screen may pop itself from `onBlocked`.
 5. **Stale feeds after a block.** `purgeBlockedFromLoadedLists()` re-emits five
-   states so the page behind the one that was just left rebuilds.
+   states so the page behind the one that was just left rebuilds. On the API build
+   it returns at once and the lists held are read again when
+   `BlockedUsers.serverListChanged` moves (P-22d; Journey 4, step 3).
 6. **Chat threads filtered on emit, not on fetch** (`chat_cubit.dart:120-131`):
    the raw page stays in `_threads` so the cursor keeps advancing over real
    documents — "dropping items before they are stored would let a run of blocked

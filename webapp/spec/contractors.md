@@ -550,8 +550,9 @@ white avatar ring.
 5. Blocking calls `BlockedUsers.instance.block(phone, ownerPhone: userPhone ?? '')`, then
    `usersCubit.purgeBlockedFromLoadedLists()` — which strips the author from
    `workers`, `workersByRating`, `goods`, `askedServices` and `ideas` and re-emits all five
-   states (`user_cubit.dart:295-310`) — then `showDoneToast('تم حظر {name}')` and
-   `onBlocked()` pops the profile.
+   states (§3.6) — then `showDoneToast('تم حظر {name}')` and `onBlocked()` pops the
+   profile. On the API build (P-22d) the purge returns at once, and the directory and the
+   top-rated row are read again when the server has taken the block (§3.6).
 6. `ReviewTile` carries its own `ModerationMenu` per review
    (`kind: review`, `contentId: review.id`) unless `reportable: false`.
 
@@ -642,9 +643,21 @@ Firestore call. **`completed` is hard-coded false**, so `WorkersByRatingPage` op
 lands. Reproduce this or fix it deliberately.
 
 ### 3.6 `purgeBlockedFromLoadedLists()`
-`:295-310` — removes blocked phones from all five lists and re-emits all five states
+Removes blocked phones from all five lists and re-emits all five states
 (`WorkersStates`, `WorkersByRatingStates`, `UserGoodsStates`, asked services, ideas).
 Emitting to unmounted pages costs nothing in Bloc.
+
+On the API build (P-22d) it returns at once: the server leaves the people the caller
+blocked out of C1, C7 and D1 for a caller who signs the request, no row carries a phone
+to match, and a re-emit would draw a list being read again as an empty one. Instead
+`_onServerListChanged` listens to `BlockedUsers.serverListChanged` — which moves when a
+block or an unblock M2 or M3 took has answered (once per queue), when a sync brings a list
+that differs from the device's, and on a sign-in — and reads again, from the first page
+with its filters as they stand once any read still out has answered, each list it holds:
+the directory (C1 by trade and city), the top-rated row (C1 by rating), the projects
+board (D1) and the gallery (C7, with the home carousel's floor of three). Held is read
+(with rows or none), still showing rows after a failed read, or being read; a directory
+left is not held. Goods are not read again: that build still reads them from Firestore.
 
 ### 3.7 `setAvailabilityFromCubit(bool)`
 `:1989-2012` — after a successful write it mirrors `isAvailable` onto **every loaded copy**
@@ -1167,7 +1180,8 @@ a button that does nothing rather than an error.
     pagination methods drop blocked authors as they map documents, which covers anything
     fetched *after* a block — not the far more likely case of blocking from a card you are
     looking at right now and finding that person still in the feed you came back to
-    (`user_cubit.dart:285-294`).
+    (the method's own comment says so). On the API build neither runs: the server filters,
+    and the lists held are read again when the list moves (§3.6).
 26. **`RecentlyViewedStore.record` is never called.** Grep across `mobile-app` finds only the
     definition (`recently_viewed.dart:63`) and `RecentlyViewedRow` at `home_feed.dart:139`.
     The "شوهد مؤخرًا" row therefore always renders `SizedBox.shrink()`. Either wire it up on

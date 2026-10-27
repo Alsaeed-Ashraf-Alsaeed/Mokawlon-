@@ -520,8 +520,11 @@ photo.id, contentSummary: photo.title, onBlocked: () => Navigator.maybePop())`
   `BlockedUsers.instance.block(...)`, then
   `usersCubit.purgeBlockedFromLoadedLists()` which strips the blocked author
   from `workers`, `workersByRating`, `goods`, `askedServices` **and `ideas`**
-  and re-emits all five states (`user_cubit.dart:296-310`), then
-  `showDoneToast('تم حظر {name}')` and `onBlocked()` → the viewer pops.
+  and re-emits all five states, then `showDoneToast('تم حظر {name}')` and
+  `onBlocked()` → the viewer pops. On the API build (P-22d) the purge returns at
+  once, and the gallery is read again from its first page, with its filters and
+  the home carousel's floor of three, once the server has taken the block
+  (`BlockedUsers.serverListChanged`).
 
 `ideaPhoto` is its own report kind, not folded into `profile`: a photo can be
 objectionable on an account that is otherwise fine (`content_report_model.dart:62-71`).
@@ -827,9 +830,12 @@ Internal state: `List<Ideabook> _books`, `Set<String> _savedIds`,
 | `clearInMemory()` | clears `_books` and `_savedIds`, notifies, **does not persist** — no production callers |
 
 `_commit(book, ownerPhone:)` is the single write path and its order is fixed:
-`book.updatedAt = _stampAfter(...)` (now, or a millisecond after the book's last
-stamp, whichever is later: a book can carry the server's stamp, and a phone whose
-clock is behind would otherwise stamp the next edit before the last one) → on the
+`book.updatedAt = _stampAfter(_newestStamp(book))` (now, or a millisecond after the
+shelf's newest stamp, the book's own included, whichever is later: a book can carry
+the server's stamp, and a phone whose clock is behind would otherwise stamp the next
+edit before the last one; and an edit is the shelf's most recent touch, so it is
+stamped after every book's, P-25 — a book made under a millisecond before otherwise
+kept the top of the sheet) → on the
 API build `book.pending = true` → `_sort()` → `_reindex()` → `await _persist()` →
 `notifyListeners()` → **then**, only if `ownerPhone` is non-empty, `_send(book)`:
 `_remote.save(...)`, its failure swallowed. "The bookmark fills immediately and the
@@ -1337,9 +1343,10 @@ anyone may read one.
   (`moderation_menu.dart:51`, `:55`), so you cannot report or block your own
   photo.
 * `BlockedUsers.instance.contains(phone)` filters contractors out of every page
-  as it is mapped (`user_cubit.dart:536`) and
-  `purgeBlockedFromLoadedLists()` strips them from lists already in memory
-  (`:296-310`).
+  as it is mapped (`paginateIdeas`) and `purgeBlockedFromLoadedLists()` strips
+  them from lists already in memory. On the API build neither finds anything —
+  no photo there carries a phone — so C7 leaves them out for a caller who signs
+  the request, and the gallery is read again when the list moves (P-22d).
 * `ownerPhone` for every store call is `_cubit.phone`, which reads
   `Session.phone` (the Firebase uid) first and only falls back to the stored
   preference (`user_cubit.dart:72-78`) — so a session that expired mirrors to
@@ -1367,12 +1374,13 @@ anyone may read one.
    string and re-resolves the object on every rebuild; `null` renders
    `'لم يعد هذا الدفتر موجودا'` instead of crashing on `book.title`
    (`ideabook_page.dart:50`, `:217-230`).
-5. **The save sheet reorders itself under the user's finger.** `_commit` sets
-   `updatedAt = now` and calls `_sort()`, and the sheet is an `AnimatedBuilder`
-   on the store — so ticking the third book moves it to the top of the list
-   mid-interaction. Intentional for the *next* visit ("a book you just saved
-   into should be at the top of the save sheet next time",
-   `ideabooks_store.dart:282-286`); surprising in the current one.
+5. **The save sheet reorders itself under the user's finger.** `_commit` stamps
+   the book after every book on the shelf (`_stampAfter`, P-25) and calls
+   `_sort()`, and the sheet is an `AnimatedBuilder` on the store — so ticking the
+   third book moves it to the top of the list mid-interaction. Intentional for the
+   *next* visit ("Most recently touched first — a book you just saved into
+   should be the one at the top of the save sheet next time", the store's own
+   comment on `_sort`); surprising in the current one.
 6. **A failed mirror.** `_commit` persists and notifies *before* mirroring, and
    swallows the remote error — the save survives. `deleteBook` deletes locally
    first and swallows too. The consequence: a delete whose remote leg failed is
@@ -1383,8 +1391,14 @@ anyone may read one.
    removes one. (Until P-18 the pull also returned early on an empty remote list.)
 8. **Clock skew still decides merges between devices.** Stamps are compared
    parsed (`Ideabook.timeOf`), and an edit is stamped no earlier than a millisecond
-   after the book's last stamp (`_stampAfter`), so a phone behind the server cannot
-   undo its own edit; but a device whose clock runs ahead wins every merge.
+   after the shelf's newest stamp, the book's own included (`_stampAfter`,
+   `_newestStamp`; P-25), so a phone behind the server cannot undo its own edit;
+   but a device whose clock runs ahead wins every merge. And since P-25, on the
+   Firebase build, whose stamps are device clocks that nothing re-stamps, one book
+   stamped far ahead by a wrong clock lifts every later edit on the whole shelf:
+   the order stays right, but newer-wins across devices then follows the count of
+   edits rather than real time. The API build re-stamps every send with the
+   server's clock, so a lifted stamp lives only while it is pending.
 9. **`fetchAll` has no `orderBy`.** With more than 20 books server-side, which
    20 you get is `__name__` order — effectively arbitrary. Unreachable through
    the UI because `createBook` caps at 20 locally, but reachable across devices.
