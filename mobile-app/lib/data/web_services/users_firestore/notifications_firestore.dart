@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/notifications/notification_events.dart';
@@ -51,11 +52,22 @@ class UnreadSnapshot {
   /// documents.
   final List<NotificationModel> unread;
 
+  /// Whether [unread] is every unread entry the count covers, so the badge can
+  /// be counted again after the device's own filters. Firestore's listener
+  /// carries them; the API's K2 answers a number alone ([UnreadSnapshot.counted]),
+  /// counted on the server.
+  final bool itemized;
+
   const UnreadSnapshot({
     required this.count,
     required this.capped,
     required this.unread,
-  });
+  }) : itemized = true;
+
+  /// A count with no rows behind it (K2).
+  const UnreadSnapshot.counted({required this.count, required this.capped})
+      : unread = const <NotificationModel>[],
+        itemized = false;
 
   static const UnreadSnapshot none = UnreadSnapshot(
     count: 0,
@@ -78,7 +90,7 @@ class UnreadSnapshot {
 /// * "mark all as read" is one batched commit per [_markAllBatchSize] documents
 ///   rather than one write per notification,
 /// * deep-link resolution costs exactly one document read, and only on tap.
-class NotificationsFirestore {
+class NotificationsFirestore implements NotificationsInbox {
   NotificationsFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -125,6 +137,7 @@ class NotificationsFirestore {
   /// to advance. The cursor is returned to the caller instead of being cached in
   /// a field because two screens holding one shared cursor is exactly what made
   /// the older list queries skip and duplicate pages.
+  @override
   Future<NotificationsPageResult> fetchPage({
     required String phone,
     PageCursor? startAfter,
@@ -176,6 +189,7 @@ class NotificationsFirestore {
   /// missing index would fail *in production only*.
   ///
   /// This is a stream, not a poll - it must be cancelled by its subscriber.
+  @override
   Stream<UnreadSnapshot> watchUnreadCount(String phone) {
     return _inbox(phone)
         .where('read', isEqualTo: false)
@@ -192,10 +206,15 @@ class NotificationsFirestore {
     });
   }
 
+  /// Nothing: the listener above follows every change by itself.
+  @override
+  void recount() {}
+
   /// Flips a single notification to read.
   ///
   /// Callers must skip already-read entries: re-writing `read: true` is a billed
   /// write that changes nothing.
+  @override
   Future<void> markAsRead({required String phone, required String id}) async {
     await _inbox(phone).doc(id).update(<String, dynamic>{'read': true});
   }
@@ -207,6 +226,7 @@ class NotificationsFirestore {
   /// no bulk-update primitive), but a batch is a single round trip and is
   /// applied atomically, so a dropped connection cannot leave half the inbox in
   /// a state the badge disagrees with.
+  @override
   Future<int> markAllAsRead(String phone) async {
     final CollectionReference<Map<String, dynamic>> inbox = _inbox(phone);
     int updated = 0;
@@ -231,6 +251,7 @@ class NotificationsFirestore {
     }
   }
 
+  @override
   Future<void> delete({required String phone, required String id}) async {
     await _inbox(phone).doc(id).delete();
   }

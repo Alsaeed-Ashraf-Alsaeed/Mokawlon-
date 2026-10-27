@@ -39,6 +39,7 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
@@ -96,6 +97,8 @@ void main() {
       'adsOwner': same(ads),
       'adsReads': same(ads),
     });
+    final _Bell bell = _Bell();
+    _expectStores(NotificationsCubit(notificationsFirestore: bell).chosenStores, <String, Matcher>{'inbox': same(bell)});
   });
 
   test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {

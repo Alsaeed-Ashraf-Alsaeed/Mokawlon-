@@ -799,12 +799,13 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
   }
 
-  /// The advert a notification names, read from the store that minted the name: the
-  /// inbox is still Firestore's on both builds, so its id is a Firestore document's, in
-  /// any state — a pending one an admin was told of, a rejected or paused one its author
-  /// was. I2 serves live adverts only, and would answer "gone" for each of those (the
-  /// phone lane's reviewer, P27-1). Moves with the notifications port. `null` when the
-  /// document has gone, or the read failed.
+  /// The advert a notification names, read from Firestore: on a Firebase build the
+  /// inbox is Firestore's, so its id is a Firestore document's, in any state — a pending
+  /// one an admin was told of, a rejected or paused one its author was. I2 serves live
+  /// adverts only, and would answer "gone" for each of those (the phone lane's reviewer,
+  /// P27-1). On an API build the inbox is K1's (P-30) and the id the API's, which
+  /// Firestore does not hold: such a tap answers "gone" until the openers move (next).
+  /// `null` when the document has gone, or the read failed.
   Future<SponsoredAd?> loadNotified(String id) async {
     try {
       return await _ads.fetchById(id);

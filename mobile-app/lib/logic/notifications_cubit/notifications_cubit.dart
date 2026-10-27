@@ -6,6 +6,9 @@ import 'dart:async';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/good_model.dart';
@@ -18,20 +21,38 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 
 /// Owns the in-app notification inbox: one paginated list, one capped unread
-/// listener, and the writes that mutate them.
+/// badge, and the writes that mutate them.
 ///
 /// Nothing here polls, and the single stream subscription it opens is cancelled
-/// in [close].
+/// in [close]. On an API build the badge is K2, asked when the inbox starts and
+/// again after something here could have moved it ([NotificationsInbox.recount]).
 class NotificationsCubit extends Cubit<NotificationsStates> {
   NotificationsCubit({
     NotificationsFirestore? notificationsFirestore,
     UsersFirestore? usersFirestore,
+    this.inbox,
   })  : notificationsFirestore =
             notificationsFirestore ?? NotificationsFirestore(),
         _usersFirestore = usersFirestore ?? UsersFirestore(),
         super(NotificationsInitialState());
 
+  /// Writes into somebody's inbox, and the `good` and `request` deep links: Firestore
+  /// on both builds.
   final NotificationsFirestore notificationsFirestore;
+
+  /// The user's own inbox — its pages, its badge, its rows marked read and
+  /// deleted (P-30): the API's K1, K2, K4, K5 and K6 when the build names one,
+  /// else [notificationsFirestore] — chosen once, on first use, as the other
+  /// cubits' stores are. Null here means "not injected".
+  final NotificationsInbox? inbox;
+  NotificationsInbox? _inboxChosen;
+  NotificationsInbox get _inbox => _inboxChosen ??=
+      inbox ?? (ApiConfig.enabled ? NotificationsApi.fromEnvironment() : notificationsFirestore);
+
+  /// The store above, chosen — for the tests that pin each choice in each build
+  /// (as `UsersCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'inbox': _inbox};
 
   /// Used only to resolve `worker` deep links (a single document read), which
   /// [UsersFirestore.getEachWorkerData] already implements.
@@ -42,7 +63,10 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// Re-entering the inbox is a common gesture; without this, every entry cost
   /// another [NotificationsFirestore.pageSize] reads. New arrivals do not have
   /// to wait for the TTL: they come in through the unread listener, which has
-  /// already paid for those documents.
+  /// already paid for those documents. On an API build a K2 that counts more
+  /// than the last drops the cache instead ([_onUnreadSnapshot]); the badge has
+  /// no rows to fold in, and arrivals between two asks wait for the stream (K3)
+  /// to be read.
   static const Duration cacheTtl = Duration(minutes: 5);
 
   /// Phone number of the signed-in user, or `''` for a guest.
@@ -89,6 +113,20 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   bool _loadingFirstPage = false;
   bool _loadingMore = false;
 
+  /// The first page read again when the one out lands: the server's block list
+  /// moved while it was being read ([_onServerListChanged]).
+  bool _readAgain = false;
+
+  /// Bumped by [stop]: a page that answers after the account it was read for
+  /// has gone is not put on the next one's list.
+  int _generation = 0;
+
+  /// Bumped each time the first page is read from the server: a next page out
+  /// when it is, asked of the list that read replaces — and perhaps before the
+  /// server took a block (the phone lane's reviewer, P30-1) — is dropped rather
+  /// than added to the fresh list. The next scroll asks again, from its cursor.
+  int _firstReads = 0;
+
   bool get hasLoadedOnce => _firstPageLoadedAt != null;
 
   /// Whether "تحديد الكل كمقروء" has anything to do.
@@ -130,10 +168,11 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (!_watchingFilters) {
       BlockedUsers.instance.addListener(_onFilterChanged);
       NotificationPrefs.instance.addListener(_onFilterChanged);
+      BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
       _watchingFilters = true;
     }
 
-    _unreadSubscription = notificationsFirestore
+    _unreadSubscription = _inbox
         .watchUnreadCount(phone)
         .listen(_onUnreadSnapshot, onError: (Object error, StackTrace stack) {
       _logError('watchUnreadCount', error, stack);
@@ -161,6 +200,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _pendingDismissals.clear();
     _loadingFirstPage = false;
     _loadingMore = false;
+    _readAgain = false;
+    _generation++;
   }
 
   /// Drops entries whose actor the user has blocked.
@@ -189,6 +230,12 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   }
 
   void _onUnreadSnapshot(UnreadSnapshot snapshot) {
+    // A count with no rows behind it (K2) that went up means rows came that the
+    // loaded list does not hold: the next visit reads the first page again
+    // rather than serving it from the cache.
+    if (!snapshot.itemized && snapshot.count > _lastUnread.count) {
+      _firstPageLoadedAt = null;
+    }
     _lastUnread = snapshot;
     final List<NotificationModel> unread = _applyUnread();
 
@@ -207,10 +254,19 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// a number on the bell that nothing in the list accounts for.
   List<NotificationModel> _applyUnread() {
     final List<NotificationModel> unread = _visible(_lastUnread.unread);
-    unreadCount = unread.length;
-    // "20+" is only still honest if nothing was filtered out of the capped
-    // page; once something was, the count is exact.
-    unreadCapped = _lastUnread.capped && unread.length == _lastUnread.count;
+    if (_lastUnread.itemized) {
+      unreadCount = unread.length;
+      // "20+" is only still honest if nothing was filtered out of the capped
+      // page; once something was, the count is exact.
+      unreadCapped = _lastUnread.capped && unread.length == _lastUnread.count;
+    } else {
+      // Counted on the server (K2), which leaves out the rows of a person the
+      // user blocked (0337) — once the block reached it — but not a muted
+      // channel's: until the server is told which (the site lane's W-8i), a
+      // muted unread row is on the bell.
+      unreadCount = _lastUnread.count;
+      unreadCapped = _lastUnread.capped;
+    }
 
     _safeEmit(NotificationsUnreadState(
       unreadCount: unreadCount,
@@ -240,6 +296,23 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     notifications = _visible(notifications);
     _firstPageLoadedAt = null;
     if (notifications.length != before) _emitLoaded();
+  }
+
+  /// The server's block list moved (BlockedUsers.serverListChanged — an API
+  /// build only). K1 and K2 leave out the rows of a person the user blocked
+  /// (0337), and an API row names no actor for [_visible] to match, so a list
+  /// already read is read again — after the read out, when one is (as the
+  /// boards are, P-22d) — and the badge asked again: with the read, which asks
+  /// it, or alone when no list is held.
+  void _onServerListChanged() {
+    if (isClosed || phone.isEmpty) return;
+    if (_loadingFirstPage) {
+      _readAgain = true;
+    } else if (hasLoadedOnce || notifications.isNotEmpty) {
+      unawaited(loadFirstPage(force: true));
+    } else {
+      _inbox.recount();
+    }
   }
 
   /// Ids swiped away locally whose server delete has not been *undone*.
@@ -304,10 +377,16 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (notifications.isEmpty) {
       _safeEmit(NotificationsLoadingState());
     }
+    // The list is read from the server, so the badge is asked again with it: on
+    // an API build nothing else would (Firestore's listener already has).
+    _inbox.recount();
+    _firstReads++;
+    final int generation = _generation;
 
     try {
       final NotificationsPageResult page =
-          await notificationsFirestore.fetchPage(phone: phone);
+          await _inbox.fetchPage(phone: phone);
+      if (generation != _generation) return;
 
       notifications = _visible(page.notifications);
       _cursor = page.cursor;
@@ -316,6 +395,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       _sort();
       _emitLoaded();
     } catch (e, s) {
+      if (generation != _generation) return;
       _logError('loadFirstPage', e, s);
       // Do not cache a failure: the next attempt must hit the network again.
       _firstPageLoadedAt = null;
@@ -329,7 +409,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
         ));
       }
     } finally {
-      _loadingFirstPage = false;
+      if (generation == _generation) {
+        _loadingFirstPage = false;
+        if (_readAgain) {
+          _readAgain = false;
+          unawaited(loadFirstPage(force: true));
+        }
+      }
     }
   }
 
@@ -345,10 +431,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       completed: completed,
       loadingMore: true,
     ));
+    final int generation = _generation;
+    final int firstReads = _firstReads;
 
     try {
-      final NotificationsPageResult page = await notificationsFirestore
-          .fetchPage(phone: phone, startAfter: cursor);
+      final NotificationsPageResult page =
+          await _inbox.fetchPage(phone: phone, startAfter: cursor);
+      if (generation != _generation || firstReads != _firstReads) return;
 
       _mergeAll(_visible(page.notifications));
       // Keep the old cursor when the page came back empty, so a later retry
@@ -357,6 +446,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       completed = page.completed;
       _emitLoaded();
     } catch (e, s) {
+      if (generation != _generation || firstReads != _firstReads) return;
       _logError('loadMore', e, s);
       _safeEmit(NotificationsLoadedState(
         notifications: notifications,
@@ -364,7 +454,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
         error: _describeError(e),
       ));
     } finally {
-      _loadingMore = false;
+      if (generation == _generation) _loadingMore = false;
     }
   }
 
@@ -385,10 +475,11 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     }
 
     try {
-      await notificationsFirestore.markAsRead(
+      await _inbox.markAsRead(
         phone: phone,
         id: notification.id,
       );
+      _inbox.recount();
     } catch (e, s) {
       _logError('markAsRead', e, s);
       if (index != -1 &&
@@ -417,7 +508,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _emitLoaded();
 
     try {
-      await notificationsFirestore.markAllAsRead(phone);
+      await _inbox.markAllAsRead(phone);
+      _inbox.recount();
     } catch (e, s) {
       _logError('markAllAsRead', e, s);
       // Put the list back exactly as it was; the badge listener is the source
@@ -482,7 +574,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   }) async {
     if (phone.isEmpty) return;
     try {
-      await notificationsFirestore.delete(phone: phone, id: notification.id);
+      await _inbox.delete(phone: phone, id: notification.id);
+      _inbox.recount();
     } catch (e, s) {
       _logError('dismiss', e, s);
       restoreLocally(restoreIndex, notification);
@@ -653,6 +746,16 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (error is FirebaseException) {
       return error.code;
     }
+    // The API's refusals, in the codes the page already words
+    // (arabicNotificationsError): nothing answered, signed out, slowed down.
+    if (error is ApiException) {
+      if (error.isNetwork) return 'unavailable';
+      if (error.status == 401) return 'unauthenticated';
+      if (error.status == 429) return 'resource-exhausted';
+      // An account the server will not serve — deleted, suspended.
+      if (error.status == 403) return 'permission-denied';
+      return error.code;
+    }
     return error.toString();
   }
 
@@ -670,6 +773,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (_watchingFilters) {
       BlockedUsers.instance.removeListener(_onFilterChanged);
       NotificationPrefs.instance.removeListener(_onFilterChanged);
+      BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
       _watchingFilters = false;
     }
     return super.close();

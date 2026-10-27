@@ -1,0 +1,495 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The inbox over the API (P-30): K1's pages, signed, each row the model the inbox draws, the next
+// page by the cursor K1 minted; K2's count on the badge, asked once on listen and again on each
+// recount, saturating at twenty as Firestore's does, an answer overtaken or orphaned dropped;
+// K4, K5 and K6 signed. The cubit counts the badge as the server does where the server counted
+// it, asks it again after what could move it, drops its cached page when the count rises, reads
+// the list again when the server's block list moves, never puts one account's page on the next
+// one's, and words the API's refusals as it words Firestore's.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/notifications_inbox.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _me = '+966552160053';
+const String _other = '+966552160054';
+
+const String _n1 = '01a0c1d2-0000-7000-8000-0000000000e1';
+const String _n2 = '01a0c1d2-0000-7000-8000-0000000000e2';
+const String _n3 = '01a0c1d2-0000-7000-8000-0000000000e3';
+const String _target = '01a0c1d2-0000-7000-8000-0000000000f1';
+
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099));
+
+Map<String, dynamic> _row(String id, {bool read = false, String type = 'applicationUpdate'}) => <String, dynamic>{
+      'id': id, 'type': type, 'title': 'تم قبول عرضك', 'body': 'وافق العميل على عرضك', 'read': read,
+      'createdAt': '2026-10-27T09:00:00.000Z', 'targetType': 'request', 'targetId': _target,
+    };
+
+/// K1–K6 as the client sees them: each request recorded; an answer can be held ([held] by path).
+class _Server {
+  final List<http.Request> requests = <http.Request>[];
+  final Map<String, Completer<void>> held = <String, Completer<void>>{};
+  final List<Map<String, dynamic>> badges = <Map<String, dynamic>>[];
+
+  NotificationsApi api() => NotificationsApi(ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+        client: MockClient((http.Request req) async {
+          requests.add(req);
+          final String p = req.url.path;
+          if (p.endsWith('/notifications/unread')) {
+            final Map<String, dynamic> answer = badges.isEmpty ? <String, dynamic>{'count': 0, 'capped': false} : badges.removeAt(0);
+            final Completer<void>? hold = held.remove(p);
+            if (hold != null) await hold.future;
+            return http.Response(jsonEncode(answer), 200, headers: _json);
+          }
+          if (p.endsWith('/notifications/read-all')) {
+            return http.Response(jsonEncode(<String, dynamic>{'marked': 4}), 200, headers: _json);
+          }
+          if (p.endsWith('/read') || req.method == 'DELETE') return http.Response('', 204);
+          if (p.endsWith('/notifications')) {
+            final bool second = req.url.queryParameters['cursor'] == _n2;
+            return http.Response(jsonEncode(second
+                ? <String, dynamic>{'items': <Map<String, dynamic>>[_row(_n3, read: true)], 'nextCursor': null}
+                : <String, dynamic>{
+                    'items': <Map<String, dynamic>>[_row(_n1), _row(_n2, type: 'matchingProject'), <String, dynamic>{'title': 'بلا معرف'}],
+                    'nextCursor': _n2,
+                  }), 200, headers: _json);
+          }
+          return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        }),
+      ));
+}
+
+/// The seam as the cubit sees it: a page answered from [page], the badge a count asked on listen
+/// and on [recount], every call recorded; a page read held open ([hold]) or failed ([down]).
+class _Inbox implements NotificationsInbox {
+  final List<String> asked = <String>[];
+  List<NotificationModel> page = <NotificationModel>[];
+  /// The cursor a page answers with: none, the end.
+  PageCursor? next;
+  Completer<void>? hold;
+  /// Each read held open on a completer of its own, in [held], answered in any order.
+  bool holdEach = false;
+  final List<Completer<void>> held = <Completer<void>>[];
+  Object? down;
+  int count = 0;
+  bool capped = false;
+  StreamController<UnreadSnapshot>? _badge;
+
+  @override
+  Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter}) async {
+    asked.add(startAfter == null ? 'page $phone' : 'more $phone');
+    final List<NotificationModel> rows = List<NotificationModel>.of(page);
+    final PageCursor? cursor = next;
+    final Completer<void>? h = hold;
+    if (h != null) await h.future;
+    if (holdEach) {
+      final Completer<void> mine = Completer<void>();
+      held.add(mine);
+      await mine.future;
+    }
+    if (down != null) throw down!;
+    return NotificationsPageResult(notifications: rows, cursor: cursor, completed: cursor == null);
+  }
+
+  @override
+  Stream<UnreadSnapshot> watchUnreadCount(String phone) {
+    final StreamController<UnreadSnapshot> badge = StreamController<UnreadSnapshot>();
+    _badge = badge;
+    badge.onListen = recount;
+    return badge.stream;
+  }
+
+  @override
+  void recount() {
+    asked.add('recount');
+    _badge?.add(UnreadSnapshot.counted(count: count, capped: capped));
+  }
+
+  @override
+  Future<void> markAsRead({required String phone, required String id}) async => asked.add('read $id');
+
+  @override
+  Future<int> markAllAsRead(String phone) async {
+    asked.add('read-all');
+    return 1;
+  }
+
+  @override
+  Future<void> delete({required String phone, required String id}) async => asked.add('delete $id');
+}
+
+/// M1–M3 for the block list's signal: every change taken.
+class _Blocks implements BlockedRemote {
+  @override
+  bool get holdsTheList => true;
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {}
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
+}
+
+NotificationModel _model(String id, {bool read = false}) => NotificationModel(
+    id: id, type: NotificationType.applicationUpdate, title: 'تم قبول عرضك', body: 'وافق العميل على عرضك', read: read,
+    createdAt: DateTime.utc(2026, 10, 27, 9));
+
+NotificationsCubit _cubit(_Inbox inbox) =>
+    NotificationsCubit(notificationsFirestore: NotificationsFirestore(), usersFirestore: UsersFirestore(), inbox: inbox);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  group('THE WIRE', () {
+    test('K1: a page signed, each row the model the inbox draws, the next by the cursor K1 minted, then the end', () async {
+      final _Server server = _Server();
+      final NotificationsApi api = server.api();
+      final NotificationsPageResult first = await api.fetchPage(phone: _me);
+      expect(server.requests.single.url.path, '/api/v1/notifications');
+      expect(server.requests.single.url.queryParameters, <String, String>{'limit': '20'});
+      expect(server.requests.single.headers['authorization'], 'Bearer acc');
+      expect(first.notifications.map((NotificationModel n) => n.id), <String>[_n1, _n2], reason: 'a row with no id is not a row');
+      final NotificationModel one = first.notifications.first;
+      expect(<Object?>[one.type, one.title, one.body, one.read, one.createdAt, one.targetType, one.targetId, one.actorPhone],
+          <Object?>[NotificationType.applicationUpdate, 'تم قبول عرضك', 'وافق العميل على عرضك', false,
+            DateTime.utc(2026, 10, 27, 9), 'request', _target, null]);
+      expect(first.notifications[1].type, NotificationType.matchingProject);
+      expect(<Object?>[first.cursor?.token, first.completed], <Object?>[_n2, false]);
+
+      final NotificationsPageResult second = await api.fetchPage(phone: _me, startAfter: first.cursor);
+      expect(server.requests.last.url.queryParameters, <String, String>{'limit': '20', 'cursor': _n2});
+      expect(second.notifications.single.read, isTrue);
+      expect(<Object?>[second.cursor, second.completed], <Object?>[null, true]);
+    });
+
+    test('K4, K5, K6: one marked read, all marked read — how many — and one deleted, each signed', () async {
+      final _Server server = _Server();
+      final NotificationsApi api = server.api();
+      await api.markAsRead(phone: _me, id: _n1);
+      expect(await api.markAllAsRead(_me), 4);
+      await api.delete(phone: _me, id: _n2);
+      expect(server.requests.map((http.Request r) => '${r.method} ${r.url.path}'), <String>[
+        'POST /api/v1/notifications/$_n1/read',
+        'POST /api/v1/notifications/read-all',
+        'DELETE /api/v1/notifications/$_n2',
+      ]);
+      expect(server.requests.map((http.Request r) => r.headers['authorization']), everyElement('Bearer acc'));
+    });
+
+    test('K2 ON THE BADGE: asked on listen and at each recount, signed — a count with no rows, saturating at twenty', () async {
+      final _Server server = _Server()
+        ..badges.addAll(<Map<String, dynamic>>[
+          <String, dynamic>{'count': 3, 'capped': false},
+          <String, dynamic>{'count': 21, 'capped': true},
+        ]);
+      final NotificationsApi api = server.api();
+      final List<UnreadSnapshot> seen = <UnreadSnapshot>[];
+      final StreamSubscription<UnreadSnapshot> sub = api.watchUnreadCount(_me).listen(seen.add);
+      await pumpEventQueue();
+      api.recount();
+      await pumpEventQueue();
+      await sub.cancel();
+      expect(server.requests.map((http.Request r) => r.url.path), everyElement('/api/v1/notifications/unread'));
+      expect(server.requests.map((http.Request r) => r.headers['authorization']), everyElement('Bearer acc'));
+      expect(seen.map((UnreadSnapshot s) => <Object>[s.count, s.capped, s.itemized, s.unread.length]), <List<Object>>[
+        <Object>[3, false, false, 0],
+        <Object>[NotificationsFirestore.unreadBadgeCap, true, false, 0],
+      ]);
+    });
+
+    test('K2 OVERTAKEN: an answer to an earlier ask that lands after a later one is dropped — and one for a badge no longer listened to', () async {
+      final _Server server = _Server()
+        ..badges.addAll(<Map<String, dynamic>>[
+          <String, dynamic>{'count': 5, 'capped': false},
+          <String, dynamic>{'count': 2, 'capped': false},
+          <String, dynamic>{'count': 9, 'capped': false},
+        ]);
+      final Completer<void> slow = Completer<void>();
+      server.held['/api/v1/notifications/unread'] = slow;
+      final NotificationsApi api = server.api();
+      final List<int> seen = <int>[];
+      final StreamSubscription<UnreadSnapshot> sub = api.watchUnreadCount(_me).listen((UnreadSnapshot s) => seen.add(s.count));
+      await pumpEventQueue();
+      api.recount();
+      await pumpEventQueue();
+      slow.complete();
+      await pumpEventQueue();
+      expect(seen, <int>[2], reason: 'the first ask (5) answered after the second (2)');
+
+      // An account switch cancels the badge: what it asked for is not drawn on the next one's.
+      final Completer<void> orphan = Completer<void>();
+      server.held['/api/v1/notifications/unread'] = orphan;
+      api.recount();
+      await pumpEventQueue();
+      await sub.cancel();
+      final List<int> next = <int>[];
+      server.badges.insert(0, <String, dynamic>{'count': 1, 'capped': false});
+      final StreamSubscription<UnreadSnapshot> sub2 = api.watchUnreadCount(_other).listen((UnreadSnapshot s) => next.add(s.count));
+      await pumpEventQueue();
+      orphan.complete();
+      await pumpEventQueue();
+      await sub2.cancel();
+      expect(<List<int>>[seen, next], <List<int>>[<int>[2], <int>[1]], reason: "the old badge's 9 reached nobody");
+    });
+  });
+
+  group('THE CUBIT, on a badge counted by the server', () {
+    test("THE BADGE is the server's count, not the rows': none are held, and it is not counted again on the device", () async {
+      final _Inbox inbox = _Inbox()
+        ..count = 7
+        ..capped = false;
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(<Object>[cubit.unreadCount, cubit.unreadCapped, cubit.hasUnread], <Object>[7, false, true]);
+      inbox
+        ..count = NotificationsFirestore.unreadBadgeCap
+        ..capped = true;
+      inbox.recount();
+      await pumpEventQueue();
+      expect(<Object>[cubit.unreadCount, cubit.unreadCapped], <Object>[NotificationsFirestore.unreadBadgeCap, true],
+          reason: '"20+" stays "20+": nothing on the device was filtered out of it');
+    });
+
+    test('ASKED AGAIN after each thing that moves it: a row marked read, all marked read, a row deleted, the list read — not a page served from cache', () async {
+      final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1), _model(_n2)];
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      await cubit.loadFirstPage();
+      expect(inbox.asked, <String>['recount', 'recount', 'page $_me']);
+      inbox.asked.clear();
+      await cubit.loadFirstPage();
+      expect(inbox.asked, isEmpty, reason: 'a page served from the cache reads nothing, and asks nothing');
+
+      await cubit.markAsRead(cubit.notifications.first);
+      await cubit.markAllAsRead();
+      final int at = cubit.removeLocally(cubit.notifications.last);
+      await cubit.deleteFromServer(_model(_n2), restoreIndex: at);
+      expect(inbox.asked, <String>['read $_n1', 'recount', 'read-all', 'recount', 'delete $_n2', 'recount']);
+    });
+
+    test('A COUNT THAT ROSE drops the cached page, so the next visit reads the rows it counted; one that fell keeps it', () async {
+      final _Inbox inbox = _Inbox()
+        ..count = 1
+        ..page = <NotificationModel>[_model(_n1)];
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      await cubit.loadFirstPage();
+      await pumpEventQueue();
+      inbox
+        ..count = 0
+        ..recount();
+      await pumpEventQueue();
+      inbox.asked.clear();
+      await cubit.loadFirstPage();
+      expect(inbox.asked, isEmpty, reason: 'a count that fell left the page as it was');
+
+      inbox
+        ..count = 2
+        ..recount();
+      await pumpEventQueue();
+      inbox.asked.clear();
+      await cubit.loadFirstPage();
+      expect(inbox.asked, contains('page $_me'), reason: 'two unread counted, and the cached page holds none of them');
+    });
+
+    test("ANOTHER ACCOUNT'S PAGE: a page that answers after the account it was read for has gone is not put on the next one's", () async {
+      final _Inbox inbox = _Inbox()
+        ..page = <NotificationModel>[_model(_n1)]
+        ..hold = Completer<void>();
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      final Future<void> first = cubit.loadFirstPage();
+      await pumpEventQueue();
+      cubit.start(_other);
+      final Completer<void> hold = inbox.hold!;
+      inbox.hold = null;
+      hold.complete();
+      await first;
+      expect(cubit.notifications, isEmpty, reason: "the first account's inbox was drawn under the second");
+      expect(cubit.hasLoadedOnce, isFalse);
+      inbox.page = <NotificationModel>[_model(_n2)];
+      await cubit.loadFirstPage();
+      expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n2], reason: "the second's own read was refused as in flight");
+    });
+
+    test("ANOTHER ACCOUNT'S NEXT PAGE: one that answers after the account it was read for has gone is not added to the next one's", () async {
+      final _Inbox inbox = _Inbox()
+        ..page = <NotificationModel>[_model(_n1)]
+        ..next = const PageCursor(_n1);
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await cubit.loadFirstPage();
+      inbox
+        ..page = <NotificationModel>[_model(_n2)]
+        ..hold = Completer<void>();
+      final Future<void> more = cubit.loadMore();
+      await pumpEventQueue();
+      expect(inbox.asked.last, 'more $_me', reason: 'the next page was asked, or this proves nothing');
+      cubit.start(_other);
+      inbox
+        ..page = <NotificationModel>[_model(_n3)]
+        ..next = null;
+      final Completer<void> hold = inbox.hold!;
+      inbox.hold = null;
+      hold.complete();
+      await more;
+      expect(cubit.notifications, isEmpty, reason: "the first account's next page was added under the second");
+      await cubit.loadFirstPage();
+      expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n3]);
+    });
+
+    test("THE API'S REFUSALS are worded as Firestore's: nothing answered is the network's message, not a generic one", () async {
+      final _Inbox inbox = _Inbox()..down = const ApiException(0, 'network');
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      final List<NotificationsStates> states = <NotificationsStates>[];
+      final StreamSubscription<NotificationsStates> sub = cubit.stream.listen(states.add);
+      await cubit.loadFirstPage();
+      inbox.down = const ApiException(401, 'session_revoked');
+      await cubit.loadFirstPage(force: true);
+      inbox.down = const ApiException(429, 'rate_limited');
+      await cubit.loadFirstPage(force: true);
+      inbox.down = const ApiException(403, 'account_unavailable');
+      await cubit.loadFirstPage(force: true);
+      inbox.down = const ApiException(409, 'conflict');
+      await cubit.loadFirstPage(force: true);
+      await pumpEventQueue();
+      await sub.cancel();
+      expect(states.whereType<NotificationsErrorState>().map((NotificationsErrorState s) => s.error),
+          <String>['unavailable', 'unauthenticated', 'resource-exhausted', 'permission-denied', 'conflict']);
+    });
+
+    group("THE SERVER'S BLOCK LIST MOVED", () {
+      setUp(() async {
+        BlockedUsers.instance.remoteForTesting = _Blocks();
+        await BlockedUsers.instance.load(owner: _me);
+      });
+
+      test('a list read: the badge asked and the list read again; nothing read: the badge only; a closed cubit: nothing', () async {
+        final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1)];
+        final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+        final _Inbox idleInbox = _Inbox();
+        final NotificationsCubit idle = _cubit(idleInbox)..start(_me);
+        await pumpEventQueue();
+        await cubit.loadFirstPage();
+        inbox.asked.clear();
+        idleInbox.asked.clear();
+        await BlockedUsers.instance.block('01a0c1d2-0000-7000-8000-0000000000b1', ownerPhone: _me);
+        await pumpEventQueue();
+        expect(inbox.asked, <String>['recount', 'page $_me'], reason: 'the badge asked once, with the read');
+        expect(idleInbox.asked, <String>['recount']);
+
+        await cubit.close();
+        await idle.close();
+        inbox.asked.clear();
+        idleInbox.asked.clear();
+        await BlockedUsers.instance.unblock('01a0c1d2-0000-7000-8000-0000000000b1', ownerPhone: _me);
+        await pumpEventQueue();
+        expect(<List<String>>[inbox.asked, idleInbox.asked], <List<String>>[<String>[], <String>[]]);
+      });
+
+      test('a read still out — which may have been answered before the move — is followed by another', () async {
+        final _Inbox inbox = _Inbox()..hold = Completer<void>();
+        final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+        addTearDown(cubit.close);
+        await pumpEventQueue();
+        final Future<void> first = cubit.loadFirstPage();
+        await pumpEventQueue();
+        await BlockedUsers.instance.block('01a0c1d2-0000-7000-8000-0000000000b2', ownerPhone: _me);
+        final Completer<void> hold = inbox.hold!;
+        inbox.hold = null;
+        hold.complete();
+        await first;
+        await pumpEventQueue();
+        expect(inbox.asked, <String>['recount', 'recount', 'page $_me', 'recount', 'page $_me'],
+            reason: 'on listen; then each read with its own ask — the second after the first, not beside it');
+      });
+
+      test("a re-read owed to one account is not paid by the next: its first page is read once", () async {
+        final _Inbox inbox = _Inbox()..hold = Completer<void>();
+        final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+        addTearDown(cubit.close);
+        final Future<void> first = cubit.loadFirstPage();
+        await pumpEventQueue();
+        await BlockedUsers.instance.block('01a0c1d2-0000-7000-8000-0000000000b4', ownerPhone: _me);
+        cubit.start(_other);
+        final Completer<void> hold = inbox.hold!;
+        inbox.hold = null;
+        hold.complete();
+        await first;
+        await cubit.loadFirstPage();
+        await pumpEventQueue();
+        expect(inbox.asked.where((String a) => a == 'page $_other'), hasLength(1),
+            reason: "the first account's owed re-read was paid on the second's");
+      });
+
+      for (final bool freshFirst in <bool>[true, false]) {
+        test('a next page out when the list is read again is not added to the fresh one — it was asked before the server took the block (${freshFirst ? 'the fresh page answering first' : 'the stale one first'})', () async {
+          final _Inbox inbox = _Inbox()
+            ..page = <NotificationModel>[_model(_n1)]
+            ..next = const PageCursor(_n1);
+          final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+          addTearDown(cubit.close);
+          await cubit.loadFirstPage();
+          inbox
+            ..holdEach = true
+            // The next page, asked before the block: it still holds the blocked person's row.
+            ..page = <NotificationModel>[_model(_n2)];
+          final Future<void> more = cubit.loadMore();
+          await pumpEventQueue();
+          // The server leaves that row out once it has taken the block.
+          inbox.page = <NotificationModel>[_model(_n3)];
+          await BlockedUsers.instance.block('01a0c1d2-0000-7000-8000-0000000000b${freshFirst ? 5 : 6}', ownerPhone: _me);
+          await pumpEventQueue();
+          expect(inbox.held, hasLength(2), reason: 'the next page and the fresh first page both out, or this proves nothing');
+          final List<Completer<void>> order = freshFirst ? <Completer<void>>[inbox.held[1], inbox.held[0]] : inbox.held;
+          for (final Completer<void> answer in order) {
+            answer.complete();
+            await pumpEventQueue();
+          }
+          await more;
+          expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n3],
+              reason: "a next page asked before the block was added after the re-read: the blocked person's row is drawn");
+        });
+      }
+
+      test('rows still on screen whose cache a local block already dropped are read again', () async {
+        final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1)];
+        final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+        addTearDown(cubit.close);
+        await pumpEventQueue();
+        await cubit.loadFirstPage();
+        inbox.asked.clear();
+        // The local block notifies first (the cache stamp dropped, the row kept: it names no actor),
+        // and the server's list moves when the block is taken.
+        await BlockedUsers.instance.block('01a0c1d2-0000-7000-8000-0000000000b3', ownerPhone: _me);
+        await pumpEventQueue();
+        expect(cubit.hasLoadedOnce, isTrue, reason: 'read again, so marked loaded again');
+        expect(inbox.asked.where((String a) => a.startsWith('page')), <String>['page $_me']);
+      });
+    });
+  });
+}

@@ -41,6 +41,7 @@ import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
@@ -76,6 +77,7 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
@@ -109,6 +111,8 @@ const Map<String, int> _asks = <String, int>{
   'lib/logic/listings_cubit/listings_cubit.dart': 3,
   'lib/logic/properties_cubit/properties_cubit.dart': 3,
   'lib/logic/sponsored_cubit/sponsored_cubit.dart': 3,
+  // The inbox — its pages, its badge, its rows marked and deleted (P-30), both halves.
+  'lib/logic/notifications_cubit/notifications_cubit.dart': 1,
   // The API clients, built on first use (SIGN-IN), both halves.
   'lib/logic/auth_cubit/auth_cubit.dart': 1,
   // The token's store (PUSH), both halves — and `bind`'s owed kill, which NO test of either arm
@@ -262,6 +266,9 @@ void main() {
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
       'adsReads': isA<SponsoredAdsApi>(),
+    });
+    _expectStores(NotificationsCubit(notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+      'inbox': isA<NotificationsApi>(),
     });
   });
 
