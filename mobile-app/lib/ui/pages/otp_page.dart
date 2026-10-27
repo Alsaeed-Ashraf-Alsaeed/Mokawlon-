@@ -460,27 +460,25 @@ class _OtpPageState extends State<OtpPage> {
     // phone alone left wrong until the next cold start.
     await rememberSignedIn(signedInPhone);
 
-    // Pulls this account's دفاتر أفكار down onto this device.
+    // Every device-local store — the block list, the shortlists, the دفاتر
+    // أفكار, the muted channels — keyed per account: switch to this account's
+    // lists (awaited — one preferences read each, and the home feeds filter on
+    // them synchronously), then pull the server copies down.
     //
-    // `main` already does this, but only for a user who was *already* signed in
-    // when the app launched — so without this line, somebody signing in on a
-    // new phone would find their books missing until they restarted the app,
-    // which reads as the books having been lost.
+    // `main` already does this, but only for a user who was *already* signed
+    // in when the app launched — so without these lines, somebody signing in
+    // on a new phone would find their books missing until they restarted the
+    // app, which reads as the books having been lost.
     //
-    // Not awaited: a slow network must not sit between tapping "تأكيد" and
-    // reaching the home screen. The store merges by book id and keeps the
+    // The pull is not awaited: a slow network must not sit between tapping
+    // "تأكيد" and reaching the home screen. The books merge by id and keep the
     // newer edit, so a sync landing after the user has already started
-    // browsing cannot undo anything.
+    // browsing cannot undo them; it is forced past the sync interval — this is
+    // a new sign-in on this device.
     //
-    // The three other device-local stores — `BlockedUsers`, `SavedContractors`
-    // and `SavedGoods` — have exactly this gap and are deliberately left alone
-    // here: this change is scoped to the feature that introduced the need, and
-    // they lose only a set of ids rather than a book's contents.
-    // Every store, not only the books, now that they are keyed per account:
-    // switch to this account's lists (awaited — one preferences read each,
-    // and the home feeds filter on them synchronously), then pull the server
-    // copies down (not awaited, forced past the sync interval — this is a
-    // new sign-in on this device).
+    // On an API build the block list's switch also has the lists read as a
+    // guest read again ([BlockedUsers.serverListChanged]): the boards answer
+    // this account by its blocks, and a sign-in restarts nothing.
     await loadDeviceStores(owner: signedInPhone);
     unawaited(syncDeviceStores(signedInPhone, force: true));
 

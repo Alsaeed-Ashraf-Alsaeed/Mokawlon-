@@ -187,6 +187,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// A filter was chosen while a board fetch was in flight; rerun when it
   /// lands. See [loadBoard].
   bool _boardRefilterPending = false;
+
+  /// The server's block list moved while a strip fetch was in flight, which
+  /// may have been answered before it; read again when it lands. See
+  /// [_onServerListChanged].
+  bool _stripAgain = false;
   bool _loadingMine = false;
   bool _loadingAdmin = false;
 
@@ -212,7 +217,28 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     this.phone = phone;
     if (!_watchingBlocks) {
       BlockedUsers.instance.addListener(_onBlocksChanged);
+      BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
       _watchingBlocks = true;
+    }
+  }
+
+  /// Where the server holds the block list ([BlockedUsers.serverListChanged]),
+  /// the strip (G2) and the board (G1) leave out the advertisers the caller
+  /// blocked, and no row there carries a phone for [visibleStrip] to match —
+  /// so one read before the list moved is read again: the first page, with
+  /// the board's filters as they stand, behind any fetch still out. One not
+  /// loaded is read when it is opened.
+  void _onServerListChanged() {
+    if (isClosed) return;
+    if (_loadingStrip) {
+      _stripAgain = true;
+    } else if (_stripLoadedAt != null) {
+      unawaited(loadStrip(reset: true));
+    }
+    if (_loadingBoard) {
+      _boardRefilterPending = true;
+    } else if (_boardLoadedAt != null) {
+      unawaited(loadBoard(reset: true));
     }
   }
 
@@ -282,6 +308,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       }
     } finally {
       _loadingStrip = false;
+      if (_stripAgain) {
+        _stripAgain = false;
+        unawaited(loadStrip(reset: true));
+      }
     }
   }
 
@@ -949,6 +979,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   Future<void> close() {
     if (_watchingBlocks) {
       BlockedUsers.instance.removeListener(_onBlocksChanged);
+      BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
       _watchingBlocks = false;
     }
     return super.close();

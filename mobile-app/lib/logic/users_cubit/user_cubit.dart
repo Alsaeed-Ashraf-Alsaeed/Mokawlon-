@@ -67,7 +67,15 @@ import '../../data/posted_since.dart';
 class UsersCubit extends Cubit<UserStates> {
   UsersCubit({NotificationsFirestore? notificationsFirestore})
       : _notifications = notificationsFirestore ?? NotificationsFirestore(),
-        super(UserInitialStates());
+        super(UserInitialStates()) {
+    BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
+  }
+
+  @override
+  Future<void> close() {
+    BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
+    return super.close();
+  }
   UsersFirestore usersFirestore = UsersFirestore();
 
   /// The directory feed: the API when the build names one, else the same
@@ -375,6 +383,10 @@ class UsersCubit extends Cubit<UserStates> {
   final GoodsDedupe _goodsSeen = GoodsDedupe();
 
   String? _workersKey;
+
+  /// The directory's filter as [_workersKey] names it, to read it again by.
+  String? _workersService;
+  String? _workersCity;
   static const String _ratingsKey = 'workersByRating';
   static const String _askedServicesKey = 'askedServices';
 
@@ -582,6 +594,9 @@ class UsersCubit extends Cubit<UserStates> {
 
   void resetWorkersWhenDisposeWorkersPage() {
     workers = [];
+    // A directory left is not held, so a move of the block list does not read
+    // it again ([_onServerListChanged]); the page reads it afresh when opened.
+    _workersKey = null;
   }
 
   /// Drops every blocked author's content out of the lists already in memory.
@@ -594,7 +609,12 @@ class UsersCubit extends Cubit<UserStates> {
   ///
   /// Re-emits all four feeds so whichever one is on screen rebuilds. Emitting
   /// to pages that are not mounted costs nothing.
+  ///
+  /// Not where the server holds the block list: no row there carries a phone
+  /// to match, and the lists are read again instead ([_onServerListChanged]) —
+  /// a re-emit would draw a list being read again as an empty one.
   void purgeBlockedFromLoadedLists() {
+    if (BlockedUsers.instance.serverHoldsTheList) return;
     bool contains(String? phone) => BlockedUsers.instance.contains(phone);
 
     workers.removeWhere((UserModel w) => contains(w.phone));
@@ -609,6 +629,55 @@ class UsersCubit extends Cubit<UserStates> {
     _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
     emitAskedServicesStates();
     emitIdeasStates();
+  }
+
+  /// Where the server holds the block list ([BlockedUsers.serverListChanged]),
+  /// the directory and the top-rated row (C1), the projects board (D1) and the
+  /// gallery (C7) leave out the people the caller blocked, so a list held
+  /// before the list moved is read again: its first page, with its filters as
+  /// they stand once any read of it still out (which may have been answered
+  /// before the move) has answered. Held is any of: read — with rows or with
+  /// none, since a list whose every row was somebody blocked must come back
+  /// when one is unblocked (the phone lane's reviewer, P22d-1); still showing
+  /// rows though its last read failed, which drops the read mark (P22d-6); or
+  /// being read. A list not loaded is read when it is opened. Goods are not
+  /// among them: that build still reads them from Firestore.
+  void _onServerListChanged() {
+    if (isClosed) return;
+    if (_held(_workersKey, workers, 'workers')) {
+      unawaited(_afterTheReadOut('workers', () async {
+        // Left while the read out answered: a directory not held is not read.
+        if (_workersKey == null) return;
+        await paginateAllWorkersByServiceAndLocation(
+            location: _workersCity, service: _workersService, reset: true);
+      }));
+    }
+    if (_held(_ratingsKey, workersByRating, _ratingsKey)) {
+      unawaited(paginateAllWorkersByRatings(true));
+    }
+    if (_held(_currentAskedServicesKey, askedServices, _askedServicesKey)) {
+      unawaited(_afterTheReadOut(
+          _askedServicesKey, () => paginateAllAskedServices(reset: true)));
+    }
+    if (_held('$_ideasKey|${_ideasFilterKey(ideasTrade, ideasCity)}', ideas, _ideasKey)) {
+      // The carousel's floor, the larger of the two first loads'.
+      unawaited(_afterTheReadOut(_ideasKey,
+          () => paginateIdeas(reset: true, minPhotos: homeIdeasMinPhotos)));
+    }
+  }
+
+  /// Whether the list under [key] is held: read (with rows or none), showing
+  /// [rows], or being read by [family].
+  bool _held(String? key, List<Object?> rows, String family) =>
+      (key != null && _loadedAt.containsKey(key)) || rows.isNotEmpty || _inFlight[family] != null;
+
+  /// [read], once every read of [family] still out has answered: the filters
+  /// it reads are the ones standing then, so a filter chosen while a page was
+  /// out runs first and the re-read follows it, rather than undoing it (the
+  /// phone lane's reviewer, P22d-4).
+  Future<void> _afterTheReadOut(String family, Future<void> Function() read) async {
+    await _awaitInFlight(family);
+    if (!isClosed) await read();
   }
 
   Future paginateAllWorkersByServiceAndLocation(
@@ -633,6 +702,8 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (wantsFirstPage) workers = [];
     _workersKey = key;
+    _workersService = service;
+    _workersCity = wantedCity;
 
     _safeEmit(WorkersLoadingStates());
 

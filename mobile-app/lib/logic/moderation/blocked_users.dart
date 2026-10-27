@@ -33,7 +33,8 @@ import '../../data/web_services/users_firestore/moderation_firestore.dart';
 /// On an API build the list is the server's ([BlockedRemote.holdsTheList]):
 /// the boards leave a blocked person's rows out there, for whoever asks, and
 /// this device filters nothing by its copy — every API reader leaves a phone
-/// '', so [contains] finds nothing to hide. A block or an unblock made here is
+/// '', so [contains] finds nothing to hide; a list read before the server's
+/// list moved is read again instead ([serverListChanged]). A block or an unblock made here is
 /// kept as still to send until M2 or M3 takes it, and sent again at the next
 /// sync, as Firestore's SDK kept a failed write and sent it later; a sync then
 /// takes the server's list, with what is still to send laid over it.
@@ -77,6 +78,21 @@ class BlockedUsers extends ChangeNotifier {
   /// Whether the server's list is the whole list — an API build. «المحظورون»
   /// then reads it each time it opens, and shows a name, not a number.
   bool get serverHoldsTheList => _remote.holdsTheList;
+
+  /// Moves when the list the server answers by changes under this device —
+  /// where the server holds it, and never on a Firebase build: a block or an
+  /// unblock M2 or M3 took (once the sends queued with it have answered), a
+  /// sync that brought one made elsewhere, or another account's list (a
+  /// sign-in; not the guest's — every switch to it restarts the app, which
+  /// closes the cubits a re-read would answer into). The boards leave a blocked person's rows out there, and
+  /// [contains] finds nothing to hide on that build (the API sends no
+  /// phones), so a list read before it moved is stale until it is read again:
+  /// the cubits that hold one read it again when this moves.
+  ValueListenable<int> get serverListChanged => _serverListChanged;
+  final ValueNotifier<int> _serverListChanged = ValueNotifier<int>(0);
+
+  /// A send the server took, told once the queue has answered ([_enqueue]).
+  bool _taken = false;
 
   /// How long a server sync is trusted before the list is read again. On
   /// Firestore the list is a union that never removes, so a launch inside the
@@ -170,6 +186,8 @@ class BlockedUsers extends ChangeNotifier {
   Future<void> load({String owner = ''}) async {
     _generation++;
     _sending = null;
+    _taken = false;
+    final bool switched = owner != _owner;
     try {
       _owner = owner;
       _prefs = await SharedPreferences.getInstance();
@@ -198,6 +216,11 @@ class BlockedUsers extends ChangeNotifier {
       if (kept.length != stored.length || handedOver) await _persist();
       if (handedOver) await _prefs?.remove('$_base|pending');
       notifyListeners();
+      // A list read for whoever asked before now answers for somebody else.
+      // Not on a switch to the guest's list: a sign-out, a session the API
+      // ended, a deletion — each restarts the app right after (the phone
+      // lane's reviewer, P22d-2).
+      if (switched && owner.isNotEmpty && _remote.holdsTheList) _serverListChanged.value++;
     } catch (e, s) {
       debugPrint('BlockedUsers.load failed: $e');
       debugPrintStack(stackTrace: s);
@@ -270,7 +293,8 @@ class BlockedUsers extends ChangeNotifier {
         for (final BlockedAccount a in theirs)
           if (a.name.isNotEmpty && next.contains(a.id)) a.id: a.name,
       };
-      if (setEquals(next, _blocked) && mapEquals(names, _names)) return;
+      final bool moved = !setEquals(next, _blocked);
+      if (!moved && mapEquals(names, _names)) return;
       _blocked
         ..clear()
         ..addAll(next);
@@ -279,6 +303,8 @@ class BlockedUsers extends ChangeNotifier {
         ..addAll(names);
       await _persist();
       notifyListeners();
+      // A block or an unblock made elsewhere; a name alone moves no row.
+      if (moved) _serverListChanged.value++;
     } catch (e, s) {
       debugPrint('BlockedUsers.syncFromServer failed: $e');
       debugPrintStack(stackTrace: s);
@@ -345,9 +371,19 @@ class BlockedUsers extends ChangeNotifier {
 
   /// Sends [id]'s still-to-send change after every send queued before it.
   /// What is sent is read when its turn comes, so a later edit is the one sent.
+  /// The last send queued tells [serverListChanged] if any of them was taken:
+  /// once, not per send — a «تراجع» right behind its unblock would read the
+  /// lists twice, the first time between the two.
   Future<void> _enqueue(String id, String ownerPhone) {
     final int generation = _generation;
-    return _sending = (_sending ?? Future<void>.value()).then((_) => _send(id, ownerPhone, generation));
+    late final Future<void> turn;
+    turn = (_sending ?? Future<void>.value()).then((_) async {
+      await _send(id, ownerPhone, generation);
+      if (!identical(_sending, turn) || generation != _generation || !_taken) return;
+      _taken = false;
+      _serverListChanged.value++;
+    });
+    return _sending = turn;
   }
 
   /// Never throws. Taken, or refused for good ([BlockRefused]), the mark goes;
@@ -363,6 +399,7 @@ class BlockedUsers extends ChangeNotifier {
       } else {
         await _remote.unblock(ownerPhone: ownerPhone, blockedId: id);
       }
+      if (generation == _generation) _taken = true;
     } on BlockRefused {
       // Never to be taken. The next read of the server's list leaves it out.
     } catch (e, s) {
@@ -383,6 +420,7 @@ class BlockedUsers extends ChangeNotifier {
   void clearInMemory() {
     _generation++;
     _sending = null;
+    _taken = false;
     _blocked.clear();
     _names.clear();
     _pending.clear();

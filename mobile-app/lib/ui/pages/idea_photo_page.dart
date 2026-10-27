@@ -200,7 +200,9 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
           // objectionable photo would not think to file. Blocking from here
           // also drops the photo out of the feed behind this page, because
           // `paginateIdeas` filters blocked authors and
-          // `purgeBlockedFromLoadedLists` re-emits the list already loaded.
+          // `purgeBlockedFromLoadedLists` re-emits the list already loaded —
+          // or, on an API build, the gallery is read again once the server
+          // has taken the block (`BlockedUsers.serverListChanged`).
           ModerationMenu(
             authorPhone: _photo.contractorPhone,
             // A copy kept in a دفتر أفكار names the account; a gallery

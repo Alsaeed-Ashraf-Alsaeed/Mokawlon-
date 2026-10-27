@@ -250,7 +250,9 @@ class ModerationMenu extends StatelessWidget {
     await BlockedUsers.instance
         .block(subject, ownerPhone: userPhone ?? '', name: authorName);
 
-    // Lists loaded before the block still hold this author's cards.
+    // Lists loaded before the block still hold this author's cards. An API
+    // build reads them again instead, once the server has taken the block
+    // ([BlockedUsers.serverListChanged]).
     usersCubit.purgeBlockedFromLoadedLists();
 
     if (!context.mounted) return;
