@@ -536,6 +536,36 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
   }
 }
 
+export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_open' | 'self' | 'unknown_contractor' | 'too_many';
+
+/**
+ * W-8i. The customer invites a named contractor to quote on their open project: «دعوة لتقديم عرض» in the
+ * contractor's inbox, the server's copy, once per project and contractor for ever (0345). `already` is the app's
+ * «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are ONE answer; a contractor the directory does
+ * not show is `unknown_contractor`, which tells the caller only what the directory tells everybody, and a block
+ * between the two is not an answer at all. The route's schema holds both ids to the uuid pattern.
+ */
+export async function inviteContractor(tx: Queryer, requestId: string, contractorId: string): Promise<InviteOutcome> {
+  await tx.query('SAVEPOINT request_invite');
+  try {
+    const { rows: [r] } = await tx.query('SELECT request_invite($1::uuid, $2::uuid) AS invited', [requestId, contractorId]);
+    await tx.query('RELEASE SAVEPOINT request_invite');
+    return r.invited === true ? 'invited' : 'already';
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_invite');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'invitation_request_yours': return 'unknown_request';
+      case 'invitation_request_open': return 'not_open';
+      case 'invitation_not_self': return 'self';
+      case 'invitation_contractor_shown': return 'unknown_contractor';
+      // The caller's own meter (0345): ten an hour, thirty a day.
+      case 'invitation_metered': return 'too_many';
+      default: throw err;
+    }
+  }
+}
+
 /**
  * D8. One view of a PUBLIC project, deduplicated per viewer per day by `content_view`
  * (0224): the account when there is one, else the client's own key. `null` is "no such

@@ -1699,6 +1699,12 @@ export interface RequestBoard {
   views: Int8 | null;
 }
 
+export interface RequestInvitations {
+  contractorId: string;
+  invitedAt: Generated<Timestamp>;
+  requestId: string;
+}
+
 export interface RequestPhotos {
   kind: RequestPhotoKind;
   ordinal: number;
@@ -2187,6 +2193,7 @@ export interface DB {
   reports: Reports;
   reportTargets: ReportTargets;
   requestBoard: RequestBoard;
+  requestInvitations: RequestInvitations;
   requestPhotos: RequestPhotos;
   requests: Requests;
   requestShown: RequestShown;

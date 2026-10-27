@@ -26,7 +26,7 @@ import {
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
 import { decideRequest, requestQueue, type RequestDecision } from '../../core/src/request-admin.ts';
-import { recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
+import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT } from './quote-schema.ts';
@@ -532,6 +532,33 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The flip budget (0301): a 429 by its own name, so the app can say why and when.
       case 'too_many_flips': return fail(reply, 429, 'toggle_limit');
       default: return fail(reply, 409, 'conflict', { reason: 'not_toggleable' });
+    }
+  });
+
+  // W-8i — «دعوة لتقديم عرض»: the customer invites a named contractor to quote on their open project (0345). The
+  // contractor is told in the server's copy, once per project and contractor for ever; `invited: false` is the app's
+  // «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are one 404; a contractor the directory does not
+  // show is a 404 naming the field, which says only what the directory says to everybody; a block between the two
+  // changes nothing in the answer. The meter is the caller's own: a 429 by its name.
+  app.post('/api/v1/requests/:id/invitations', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['contractorId'],
+        properties: { contractorId: UUID } },
+      response: { 200: { type: 'object', properties: { invited: { type: 'boolean' } }, required: ['invited'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { contractorId } = req.body as { contractorId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => inviteContractor(tx, id, contractorId));
+    switch (out) {
+      case 'invited': return reply.code(200).send({ invited: true });
+      case 'already': return reply.code(200).send({ invited: false });
+      case 'unknown_request': return fail(reply, 404, 'not_found');
+      case 'unknown_contractor': return fail(reply, 404, 'not_found', { field: 'contractorId' });
+      case 'too_many': return fail(reply, 429, 'invitation_limit');
+      default: return fail(reply, 409, 'conflict', { reason: out });
     }
   });
 

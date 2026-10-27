@@ -356,6 +356,9 @@ const APP_DEFINERS = [
     open: 'the caller is the actor, derived; with no session nobody, and 0 — it writes only for a signed-in caller' },
   { sig: 'account_welcome()', call: 'account_welcome()',
     open: 'no argument, writes only for the caller in the transaction that made their account; with no session, nobody, and 0' },
+  // W-8i (0345): a customer invites a contractor to quote. Derives the caller; "not yours" and "not there" are one
+  // answer, so with no session the probe's ids name no project of the caller's and it is refused by name.
+  { sig: 'request_invite(uuid,uuid)', call: 'request_invite($1, $2)', open: null },
   { sig: 'ad_review(uuid,moderation_status,text,integer)', call: "ad_review($1,'approved'::moderation_status)", open: null },
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
@@ -2904,6 +2907,7 @@ describe('nothing is declared and then forgotten', () => {
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
       'contractor_contacted',                             // W-8i: C9, a contact tells the contractor (0344)
+      'request_invite',                                   // W-8i: a customer invites a contractor to quote (0345)
       'deny_change', 'touch_updated_at',                  // trigger functions
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
@@ -3771,6 +3775,9 @@ describe('a grant cannot be talked into anything', () => {
         // W-8i: C9's notice writes the contractor's inbox row and answers 0 or 1, which the route does not pass on —
         // a count nothing keeps (0344).
         'contractor_contacted',
+        // W-8i: the invitation writes the pair's row and the contractor's inbox row, and answers whether this call
+        // invited — which the route passes on and nothing keeps (0345).
+        'request_invite',
         // 23: the decision writes the listing and the seller's notice in one transaction, and
         // answers `decided` or `unknown` — nothing keeps either (0243).
         'listing_review',
