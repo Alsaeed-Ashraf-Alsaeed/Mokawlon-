@@ -52,6 +52,8 @@ import { keepDigits } from "@/lib/digits";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { CONTACT_HINT_NEW_BACKEND } from "@/lib/contactHint";
 import { loadPropertyEngine } from "./propertyChoice";
 import type { PropertyFields, PropertyOwner } from "./propertyEngine";
 
@@ -62,7 +64,11 @@ export function PropertyForm({
   existing,
   existingUploads,
 }: {
-  /** The advertiser's own number: the contact field's placeholder, which an empty field stands for. */
+  /**
+   * The advertiser's own number. In a Firebase build, the contact field's placeholder, which an empty field stands for
+   * there (the app's Firebase pages dial it); a build for the new backend shows none, since an advert without a number
+   * has no contact buttons (W-5d).
+   */
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend, which knows them. */
   owner: PropertyOwner | null;
@@ -669,7 +675,7 @@ export function PropertyForm({
           <label className={label} htmlFor="prop-contact">
             رقم التواصل{" "}
             <span className="font-normal text-ink-faint">
-              (اختياري — اتركه فارغًا لاستخدام رقم حسابك)
+              ({builtSignIn === "api" ? CONTACT_HINT_NEW_BACKEND : "اختياري — اتركه فارغًا لاستخدام رقم حسابك"})
             </span>
           </label>
           <input
@@ -680,7 +686,7 @@ export function PropertyForm({
             value={contactPhone}
             disabled={busy}
             maxLength={PROPERTY_LIMITS.contact}
-            placeholder={phone}
+            placeholder={builtSignIn === "api" ? undefined : phone}
             onChange={(e) =>
               setContactPhone(e.target.value.replace(/[^0-9+]/g, ""))
             }

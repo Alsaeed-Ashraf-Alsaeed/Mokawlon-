@@ -30,7 +30,10 @@ const AN_ID = new RegExp(UUID_PATTERN);
 
 /** What the composer is drawn with, from whichever sign-in this build runs. */
 interface Composer {
-  /** The advertiser's own number, for the contact field. */
+  /**
+   * Firebase's: the advertiser's own number, the contact field's placeholder there. Empty on the new backend, whose
+   * form shows no number of the visitor's (W-5d), so none crosses into the client component.
+   */
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend. */
   owner: PropertyOwner | null;
@@ -99,8 +102,8 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
     const found = await currentMe();
     if (!found) return null;
     return {
-      // An account need not hold a number (readMe's phone may be none): the field's placeholder is then empty.
-      phone: found.me.phone ?? "",
+      // No number of the visitor's: the new backend's form shows none, and a prop of a client component is in the page.
+      phone: "",
       owner: null,
       existing: null,
       nafathVerified: found.me.nafathVerified,
@@ -116,11 +119,11 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
   });
   if (!found?.value.me) return null;
   const { me, gate, mine, place } = found.value;
-  const phone = me.phone ?? "";
   return {
-    phone,
+    phone: "",
     owner: null,
-    existing: mine && place ? propertyFromMine(mine, place, phone) : null,
+    // Its ownerPhone empty as well: nothing on the new backend's form reads it.
+    existing: mine && place ? propertyFromMine(mine, place, "") : null,
     existingUploads: Object.fromEntries(photosOnce(mine?.photos ?? []).flatMap((p) => (p.uploadId ? [[p.url, p.uploadId]] : []))),
     nafathVerified: me.nafathVerified,
     nafathGate: gate,

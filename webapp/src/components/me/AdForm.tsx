@@ -19,6 +19,8 @@ import {
 import { ACCEPTED } from "@/lib/imageAccept";
 import { UploadRefused } from "@/lib/uploadRefused";
 import { BusyLabel } from "@/components/Busy";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { CONTACT_HINT_NEW_BACKEND } from "@/lib/contactHint";
 import { loadAdFormEngine } from "./adFormChoice";
 import { PUBLISH_FAILED, UPLOAD_FAILED, type AdFields, type AdOwner } from "./adFormEngine";
 
@@ -231,7 +233,12 @@ export function AdForm({
         </div>
 
         <label className="mt-4 block">
-          <span className="mb-1.5 block font-medium">رقم التواصل</span>
+          <span className="mb-1.5 block font-medium">
+            رقم التواصل
+            {builtSignIn === "api" && (
+              <span className="text-sm font-normal text-ink-faint"> ({CONTACT_HINT_NEW_BACKEND})</span>
+            )}
+          </span>
           <input
             value={contactPhone}
             onChange={(e) => setContactPhone(e.target.value)}

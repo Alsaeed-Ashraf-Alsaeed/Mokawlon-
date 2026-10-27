@@ -473,11 +473,13 @@ describe("the page, run with its server reads stood in", () => {
     return NewPropertyPage({ searchParams: Promise.resolve(edit === undefined ? {} : { edit }) });
   }
 
-  it("on the new backend: the account and the gate as the visitor; the form with the visitor's number and no snapshot; Firebase never asked", async () => {
+  // W-5d's review (W1): the new backend's form shows no number of the visitor's, so the composer hands it none — a prop
+  // of a client component is in the page — in each of its returns and in the edited advert it builds.
+  it("on the new backend: the account and the gate as the visitor; the form with no number of the visitor's and no snapshot; Firebase never asked", async () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     const { NafathBanner } = await import("@/components/me/NafathNotice");
     const page = await run("api", ME);
-    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: undefined }]);
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined }]);
     expect(all(page, NafathBanner).map((e) => e.props)).toEqual([{ verified: false, gate: { requiredForPublishers: false } }]);
     expect(server.asked).toEqual(["currentMe"]);
   });
@@ -530,14 +532,14 @@ describe("the page, run with its server reads stood in", () => {
     database(true);
     const page = await run("api", ME, "01a166ce-1795-78d1-bffa-4be68e098eb7");
     const [form] = all(page, PropertyForm).map((e) => e.props as { phone: string; owner: unknown; existing: Record<string, unknown>; existingUploads: unknown });
-    expect(form.phone).toBe("+966590008020");
+    expect(form.phone).toBe("");
     expect(form.owner).toBeNull();
     expect(form.existing).toMatchObject({
       id: "01a166ce-1795-78d1-bffa-4be68e098eb7", title: "شقة للاختبار", propertyType: "apartment", offerType: "sale", advertiserRole: "broker",
       contactPhone: "+966590008020", city: "الرياض", district: "العليا", lat: 24.7, lng: 46.6, area: 150, price: 0,
       priceNegotiable: true, images: [photo(1).url, KEPT, photo(3).url], specs: { rooms: 3 }, adLicenseNumber: "LIC-77",
       adLicenseExpiry: "2027-03-01T00:00:00+03:00", falLicenseNumber: "FAL-12", status: "rejected", reviewNote: "الصور غير واضحة",
-      ownerPhone: "+966590008020",
+      ownerPhone: "",
     });
     expect(form.existingUploads).toEqual({ [photo(1).url]: "u-1", [photo(3).url]: "u-3" });
     // The edit is not blocked by نفاذ (a create-only rule), and the visitor here is verified besides.
@@ -554,7 +556,7 @@ describe("the page, run with its server reads stood in", () => {
       server.asked.length = 0;
       server.statements.length = 0;
       const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, edit);
-      expect(all(page, PropertyForm).map((e) => e.props), edit).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: undefined }]);
+      expect(all(page, PropertyForm).map((e) => e.props), edit).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: undefined }]);
       expect(server.asked, edit).toEqual(["currentMe"]);
       expect(server.statements, edit).toEqual([]);
     }
@@ -582,7 +584,7 @@ describe("the page, run with its server reads stood in", () => {
     const { PropertyForm } = await import("@/components/properties/PropertyForm");
     database(false);
     const page = await run("api", { ...ME, gate: { requiredForPublishers: false } }, "01a166ce-17a4-7e77-8742-d966cd121081");
-    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null, existing: undefined, existingUploads: {} }]);
+    expect(all(page, PropertyForm).map((e) => e.props)).toEqual([{ phone: "", owner: null, existing: undefined, existingUploads: {} }]);
     expect(server.statements.some((s) => s.text.includes("FROM cities"))).toBe(false);
   });
 
