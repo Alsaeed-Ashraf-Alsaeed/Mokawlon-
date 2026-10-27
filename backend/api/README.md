@@ -613,7 +613,10 @@ end (with their notice), sign-ins past ninety days are marked expired, and an up
 finished within the hour is removed — its objects first, BOTH addresses of a public image
 (0233), then its row (0231), and nothing at all when no store is configured. It must run as
 the worker login — `DATABASE_URL=<worker url> node backend/api/src/worker.ts` — and refuses
-any other. Until it runs, the boards still hide expired adverts (the views check the date),
+any other, and a session with `standard_conforming_strings` off, as the API does (N1). Every
+value it splices into a statement goes through `literal()`, which means the value under either
+setting: a role's setting changed after the boot reaches a pooled session without a restart.
+Until it runs, the boards still hide expired adverts (the views check the date),
 but grow slower, and suspensions do not end on their own.
 
 **It also delivers the pushes** (18b): each round claims `notification.created` events by

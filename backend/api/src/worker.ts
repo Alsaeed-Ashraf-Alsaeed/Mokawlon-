@@ -39,6 +39,7 @@ import { logPushSender, type PushSender, type PushTarget } from './push-sender.t
 import type { ObjectStore } from './object-store.ts';
 import { RUNGS, rungKey } from '../../core/src/me.ts';
 import { cutText } from '../../core/src/text.ts';
+import { assertStandardStrings } from '../../core/src/connection.ts';
 
 /** A dead token's reason as the database keeps it: push_tokens.dead_reason's CHECK (0160), and push_token_bury's own
  *  `left(…, 60)`. Cut here first, between characters, so the door's code-point cut never splits one. Held to the
@@ -161,21 +162,21 @@ export async function deliverPushes(
     // notification is in the inbox either way, and a worker started after a week away must
     // not deliver a week of buzzes at once (mokawlon-a0, 18a).
     if (age > maxAgeMs) {
-      await db.query(`SELECT outbox_ack('${id}')`);
+      await db.query(`SELECT outbox_ack(${literal(id)})`);
       out.stale++;
       continue;
     }
     // The two jobs answer the same columns for the same reasons (a blocked pair, a recipient
     // who is not live, no device, already read → nothing), from two tables.
     const { rows: job } = String(e.event_type) === 'message.created'
-      ? await db.query(`SELECT * FROM push_message_job('${String(e.aggregate_id)}')`)
-      : await db.query(`SELECT * FROM push_job('${String(e.aggregate_id)}')`);
-    if (job.length === 0) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
+      ? await db.query(`SELECT * FROM push_message_job(${literal(String(e.aggregate_id))})`)
+      : await db.query(`SELECT * FROM push_job(${literal(String(e.aggregate_id))})`);
+    if (job.length === 0) { await db.query(`SELECT outbox_ack(${literal(id)})`); out.nothing++; continue; }
     const recipient = String(job[0].recipient);
     const already = pushedTo.get(recipient) ?? 0;
     // The cap BEFORE the meter, so a push that will not be sent costs the sender nothing
     // (mokawlon-a0, 18b: ten notices with a cap of three charged all ten).
-    if (already >= perRecipient) { await db.query(`SELECT outbox_ack('${id}')`); out.coalesced++; continue; }
+    if (already >= perRecipient) { await db.query(`SELECT outbox_ack(${literal(id)})`); out.coalesced++; continue; }
     // The sixty-a-day ceiling, taken here rather than in `push_job` (0229), and only on an
     // event's FIRST attempt: a refusing gateway charged four times for one notification.
     //
@@ -192,7 +193,7 @@ export async function deliverPushes(
       // A chat message is never the system's: the sender's sixty-a-day is what it spends.
       const { rows: [meter] } = await db.query(
         `SELECT push_quota_take(${actor === null ? 'NULL' : literal(actor)}::uuid, 60, ${job[0].by_system === true}) AS ok`);
-      if (meter?.ok !== true) { await db.query(`SELECT outbox_ack('${id}')`); out.overCeiling++; continue; }
+      if (meter?.ok !== true) { await db.query(`SELECT outbox_ack(${literal(id)})`); out.overCeiling++; continue; }
     }
     const targets: PushTarget[] = job.map((r) => ({ token: String(r.token), platform: String(r.platform) }));
     const message = {
@@ -205,7 +206,7 @@ export async function deliverPushes(
       results = await sender.send(targets, message);
     } catch (err) {
       // The gateway refused the batch: the event is the next round's.
-      await db.query(`SELECT outbox_fail('${id}', ${literal(errorClass(err))})`);
+      await db.query(`SELECT outbox_fail(${literal(id)}, ${literal(errorClass(err))})`);
       out.retried++;
       continue;
     }
@@ -216,14 +217,14 @@ export async function deliverPushes(
       out.retired++;
     }
     if (results.some((r) => r.ok)) {
-      await db.query(`SELECT outbox_ack('${id}')`);
+      await db.query(`SELECT outbox_ack(${literal(id)})`);
       out.sent++;
       pushedTo.set(recipient, already + 1);
     } else {
       // Every device refused, and not because the tokens are dead: try the event again.
       const why = results.find((r) => !r.ok && !r.dead);
       const reason = why && !why.ok ? cutText(why.why, 200) : 'every device refused';
-      await db.query(`SELECT outbox_fail('${id}', ${literal(reason)})`);
+      await db.query(`SELECT outbox_fail(${literal(id)}, ${literal(reason)})`);
       out.retried++;
     }
   }
@@ -233,13 +234,24 @@ export async function deliverPushes(
 }
 
 /**
- * Escapes a value for a single-quoted SQL literal (quote doubling; `standard_conforming_strings`
- * is on, so a backslash is not an escape). It is the ONLY thing standing between a value that
- * came from outside — a push token, a provider-supplied name off the outbox — and the
- * statement, because this module's `Db` takes one string. Not "the worker's own values":
- * `bindIdentities` splices the identity provider's name through it (50 fix, c8).
+ * Writes a value as a SQL string constant that means the value whatever
+ * `standard_conforming_strings` is: quotes doubled, and a value holding a backslash written as an
+ * E'' string with each backslash doubled too — libpq's PQescapeLiteral, as node-pg's
+ * escapeLiteral ports it, and held to that by a test. Quote doubling alone was right only with the
+ * setting on: off, a backslash in '…' is an escape, so a value ending in a backslash closed its
+ * string early and the rest of it ran as a second statement (the review of W-7c, N1, measured
+ * through push_token_bury). The boot refuses that setting (`assertWorkerConnection`); this is what
+ * still holds when a role's setting changes after the boot, which reaches a pooled session
+ * behind pgbouncer without a restart.
+ *
+ * It is the ONLY thing standing between a value and the statement, because this module's `Db`
+ * takes one string, and EVERY value the worker splices goes through it: a push token, a
+ * provider-supplied name off the outbox (`bindIdentities`, 50 fix, c8), and an event's
+ * `aggregate_id`, which is text of up to 200 characters (0160), not a uuid — besides the ids
+ * the database itself answered.
  */
-const literal = (v: string): string => `'${v.replace(/'/g, "''")}'`;
+export const literal = (v: string): string =>
+  v.includes('\\') ? `E'${v.replace(/\\/g, '\\\\').replace(/'/g, "''")}'` : `'${v.replace(/'/g, "''")}'`;
 
 /**
  * Signatures nobody finished: the OBJECT first, then the row (0231). A row deleted before
@@ -280,7 +292,7 @@ export async function sweepUploads(
       report(`worker: an abandoned upload could not be removed from the store (${errorClass(err)}); its row stays`);
       continue;
     }
-    await db.query(`SELECT upload_forget('${String(row.id)}')`);
+    await db.query(`SELECT upload_forget(${literal(String(row.id))})`);
     out.swept++;
   }
   if (out.swept || out.failed) report(`worker: uploads swept=${out.swept} failed=${out.failed}`);
@@ -302,7 +314,7 @@ export async function sweepEvidence(
   for (const row of rows) {
     try { await store.delete(String(row.object_path)); }
     catch (err) { out.failed++; report(`worker: an unfinished evidence file could not be removed from the store (${errorClass(err)}); its row stays`); continue; }
-    await db.query(`SELECT complaint_evidence_forget('${String(row.complaint_id)}', ${Number(row.ordinal) | 0})`);
+    await db.query(`SELECT complaint_evidence_forget(${literal(String(row.complaint_id))}, ${Number(row.ordinal) | 0})`);
     out.swept++;
   }
   if (out.swept || out.failed) report(`worker: evidence swept=${out.swept} failed=${out.failed}`);
@@ -323,20 +335,20 @@ export async function bindIdentities(db: Db, report: (line: string) => void = ()
     const id = String(e.id);
     const p = (e.payload ?? {}) as { transaction?: string; hmac?: string; enc?: string; name?: string };
     // The worker's Db takes one string (see `literal`): every payload field is checked to its
-    // shape before it is spliced — a uuid, hex, base64 — and the name goes through `literal`.
+    // shape — a uuid, hex, base64 — and every one of them, the name too, goes through `literal`.
     const shaped = typeof p.transaction === 'string' && /^[0-9a-f-]{36}$/i.test(p.transaction)
       && typeof p.hmac === 'string' && /^[0-9a-f]{64}$/i.test(p.hmac)
       && typeof p.enc === 'string' && /^[A-Za-z0-9+/=]{1,4096}$/.test(p.enc);
-    if (!shaped) { await db.query(`SELECT outbox_ack('${id}')`); out.nothing++; continue; }
+    if (!shaped) { await db.query(`SELECT outbox_ack(${literal(id)})`); out.nothing++; continue; }
     try {
       const { rows: [r] } = await db.query(
-        `SELECT nafath_bind('${p.transaction}', decode('${p.hmac}', 'hex'), decode('${p.enc}', 'base64'), ${typeof p.name === 'string' ? literal(cutText(p.name, 200)) : 'NULL'}) AS verdict`);
+        `SELECT nafath_bind(${literal(String(p.transaction))}, decode(${literal(String(p.hmac))}, 'hex'), decode(${literal(String(p.enc))}, 'base64'), ${typeof p.name === 'string' ? literal(cutText(p.name, 200)) : 'NULL'}) AS verdict`);
       const verdict = String(r?.verdict ?? 'nothing');
-      await db.query(`SELECT outbox_ack('${id}')`);
+      await db.query(`SELECT outbox_ack(${literal(id)})`);
       if (verdict === 'verified') out.bound++; else if (verdict === 'nothing') out.nothing++; else out.refused++;
     } catch (err) {
       out.failed++;
-      await db.query(`SELECT outbox_fail('${id}', ${literal(errorClass(err))})`);
+      await db.query(`SELECT outbox_fail(${literal(id)}, ${literal(errorClass(err))})`);
     }
   }
   if (out.bound || out.refused || out.failed) report(`worker: identities bound=${out.bound} refused=${out.refused} failed=${out.failed}`);
@@ -349,6 +361,16 @@ export async function assertWorkerRole(db: Db): Promise<void> {
   if (who !== 'mokawlon_worker') {
     throw new Error(`the worker must connect as mokawlon_worker, not ${who}`);
   }
+}
+
+/**
+ * What the boot asserts: the worker login, and then standard strings (core's
+ * `refuseNonstandardStrings`, the API's check, with this login named in its remedy). The role
+ * first, as the API orders its checks: the wrong login is the greater reason.
+ */
+export async function assertWorkerConnection(db: Db): Promise<void> {
+  await assertWorkerRole(db);
+  await assertStandardStrings(db, 'mokawlon_worker');
 }
 
 /**
@@ -392,7 +414,7 @@ if (import.meta.main) {
   const pool = new pg.Pool({ connectionString: url, max: 2 });
   // A pool's idle-client error is an event, not a rejection: heard, or it ends the process raw.
   pool.on('error', () => console.error('worker: a pooled connection failed; it will be replaced'));
-  await assertWorkerRole(pool);
+  await assertWorkerConnection(pool);
   // The dev sender until FCM is ported, and only where it is not production: a log line is
   // not a push, and a queue marked sent by nobody is worse than a queue left alone.
   const push = process.env.PUSH_SENDER === 'log' && process.env.NODE_ENV !== 'production'
