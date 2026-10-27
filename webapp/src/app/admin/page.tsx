@@ -5,8 +5,8 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { adminGate } from "@/lib/auth/adminGate";
-import { queueCounts, NotAModerator,
-  NeedsElevation, type QueueCounts } from "@/lib/data/moderation";
+import { queueCounts, NotAModerator, NeedsElevation } from "@/lib/data/moderation";
+import { queueCountsPostgres } from "@/lib/data/queueCountsPostgres";
 import { NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { Container } from "@/components/layout/Container";
 
@@ -26,27 +26,36 @@ export default async function AdminHub() {
   // this screen and nothing behind it — see `ElevateForm`.
   if (gate.state === "needsElevation") return <NeedsElevationScreen />;
 
-  // On the new backend the queues have no counts yet (W-12a2 brings them, bounded): the hub links them, each saying
-  // where it stands, and reads nothing of Firebase's.
+  // Each queue's count, by the build's database. On the new backend, core's (W-12a2): at most a hundred read of each,
+  // through its queue's own index, and "more than" past them — no Firebase. A queue whose page is not on the new backend
+  // yet still says so under its count.
   const onApi = gate.state === "api";
-  let counts: QueueCounts = {
-    reports: 0,
-    verifications: 0,
-    ads: 0,
-    properties: 0,
-    projects: 0,
-    complaints: 0,
-    listings: 0,
-  };
-  let notAllowed = false;
-  try {
-    if (gate.state === "firebase") counts = await queueCounts(gate.phone);
-  } catch (e) {
-    if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
-    if (e instanceof NotAModerator) notAllowed = true;
-    else throw e;
+  type Shown = { count: number; more: boolean };
+  let counts: Record<"reports" | "verifications" | "ads" | "properties" | "projects" | "complaints" | "listings", Shown>;
+  if (gate.state === "api") {
+    const found = await queueCountsPostgres();
+    if (!found) redirect("/login?next=%2Fadmin");
+    counts = found;
+  } else {
+    let notAllowed = false;
+    let firebase: Awaited<ReturnType<typeof queueCounts>> | null = null;
+    try {
+      firebase = await queueCounts(gate.phone);
+    } catch (e) {
+      if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
+      if (e instanceof NotAModerator) notAllowed = true;
+      else throw e;
+    }
+    if (notAllowed || !firebase) return <NotAllowed />;
+    const exact = (count: number): Shown => ({ count, more: false });
+    counts = {
+      reports: exact(firebase.reports), verifications: exact(firebase.verifications), ads: exact(firebase.ads),
+      properties: exact(firebase.properties), projects: exact(firebase.projects), complaints: exact(firebase.complaints),
+      listings: exact(firebase.listings),
+    };
   }
-  if (notAllowed) return <NotAllowed />;
+  // The queues whose page reads the new backend (W-12b..h add theirs).
+  const wired = new Set<string>();
 
   const queues = [
     // Complaints lead the hub. Every other queue here is work; this one is
@@ -80,12 +89,14 @@ export default async function AdminHub() {
                 className="panel lift rise-in block p-7"
                 style={{ "--i": i } as React.CSSProperties}
               >
-                <span className="block text-4xl font-extrabold tabular-nums text-accent">
-                  {onApi ? "—" : q.count}
+                <span className="block text-4xl font-extrabold tabular-nums text-accent" dir="ltr">
+                  {q.count.more ? `${q.count.count}+` : q.count.count}
                 </span>
                 <span className="mt-2 block font-bold">{q.title}</span>
                 <span className="mt-1 block text-sm text-ink-faint">
-                  {onApi ? "لم تنتقل إلى النظام الجديد بعد" : q.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
+                  {onApi && !wired.has(q.href)
+                    ? "لم تنتقل إلى النظام الجديد بعد"
+                    : q.count.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
                 </span>
               </Link>
             </li>

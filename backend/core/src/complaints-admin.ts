@@ -70,6 +70,21 @@ const queued = (r: Record<string, unknown>): QueuedComplaint => ({
 });
 
 /**
+ * The complaint statuses that are open (`open` true) or closed, as SQL literals for an IN list: read from
+ * `complaint_statuses`, which defines them, and written into the SQL for the planner to match the partial
+ * `complaints_open` index's predicate. Q7's filter, and the moderators' hub's count of the open (`queue-counts.ts`).
+ */
+export async function complaintStatusLiterals(tx: Queryer, open: boolean): Promise<string> {
+  const { rows: st } = await tx.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [open]);
+  // Catalogue labels, never a caller's text: each is one of the enum's words.
+  const literals = st.map((r) => String(r.s)).filter((x) => /^[a-zA-Z]+$/.test(x)).map((x) => `'${x}'`);
+  // REFUSE, never strip (c8): a label that is not a bare word would otherwise vanish from
+  // the filter and a class of case would quietly leave the moderator's queue.
+  if (literals.length !== st.length) throw new Error('a status label is not a bare word; the queue filter would narrow silently');
+  return literals.join(', ');
+}
+
+/**
  * Q7. The queue, newest registered first, keyset on (registered_at, id). PAGINATE, THEN
  * DECORATE (c8, batch 45): the page's ids come from `complaints` alone — the open half
  * through the partial `complaints_open` index, whose predicate names the open statuses as
@@ -81,16 +96,7 @@ export async function complaintQueue(tx: Queryer, opts: { open?: boolean; cursor
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   let afterAt: string | null = null, afterId: string | null = null;
   if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
-  let statusFilter = '';
-  if (opts.open !== undefined) {
-    const { rows: st } = await tx.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [opts.open]);
-    // Catalogue labels, never a caller's text: each is one of the enum's words.
-    const literals = st.map((r) => String(r.s)).filter((x) => /^[a-zA-Z]+$/.test(x)).map((x) => `'${x}'`);
-    // REFUSE, never strip (c8): a label that is not a bare word would otherwise vanish from
-    // the filter and a class of case would quietly leave the moderator's queue.
-    if (literals.length !== st.length) throw new Error('a status label is not a bare word; the queue filter would narrow silently');
-    statusFilter = `AND c.status IN (${literals.join(', ')})`;
-  }
+  const statusFilter = opts.open === undefined ? '' : `AND c.status IN (${await complaintStatusLiterals(tx, opts.open)})`;
   const { rows: page } = await tx.query(
     `SELECT c.id, c.registered_at::text AS sort_key FROM complaints c
       WHERE ($1::uuid IS NULL OR (c.registered_at, c.id) < ($2::timestamptz, $1::uuid)) ${statusFilter}

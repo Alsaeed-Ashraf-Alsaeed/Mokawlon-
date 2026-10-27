@@ -99,12 +99,34 @@ describe("the pages", () => {
     expect(all, "the seven queues the hub lists").toBe((web("app/admin/page.tsx").match(/href: "\/admin\//g) ?? []).length);
   });
 
-  it("the hub counts only on Firebase, and on the new backend says where each queue stands", () => {
+  it("the hub counts by the build's database — core's bounded counts on the new backend (W-12a2), Firebase's on its own", () => {
     const hub = web("app/admin/page.tsx");
     expect(hub).toContain("const gate = await adminGate();");
-    expect(hub).toContain('if (gate.state === "firebase") counts = await queueCounts(gate.phone);');
-    expect(hub).toContain('{onApi ? "—" : q.count}');
+    expect(hub).toMatch(/if \(gate\.state === "api"\) \{\s*const found = await queueCountsPostgres\(\);\s*if \(!found\) redirect\("\/login\?next=%2Fadmin"\);/);
+    expect(hub).toContain("firebase = await queueCounts(gate.phone);");
+    // Past the cap, "more than": the count and a plus, read left to right whatever the page's direction.
+    expect(hub).toContain('dir="ltr"');
+    expect(hub).toContain("{q.count.more ? `${q.count.count}+` : q.count.count}");
+    // A queue whose page is not on the new backend yet says so under its count.
+    expect(hub).toContain('{onApi && !wired.has(q.href)\n                    ? "لم تنتقل إلى النظام الجديد بعد"');
     expect(hub).not.toMatch(/currentSession/);
+  });
+
+  it("the new backend's counts: core's, read as the visitor in a transaction of their own, null when no sign-in reaches it", async () => {
+    vi.resetModules();
+    const counted = { reports: { count: 3, more: false } };
+    vi.doMock("../../../../backend/core/src/queue-counts.ts", () => ({
+      queueCounts: async () => (server.asked.push("queueCounts"), counted),
+    }));
+    const { queueCountsPostgres } = await import("@/lib/data/queueCountsPostgres");
+    expect(await queueCountsPostgres()).toBe(counted);
+    expect(server.asked).toEqual(["asVisitor", "queueCounts"]);
+    server.visitor = false;
+    expect(await queueCountsPostgres()).toBeNull();
+    vi.doUnmock("../../../../backend/core/src/queue-counts.ts");
+    const half = web("lib/data/queueCountsPostgres.ts");
+    expect(half).toContain('import "server-only";');
+    expect(half).toContain("await asVisitor((tx) => queueCounts(tx));");
   });
 });
 
