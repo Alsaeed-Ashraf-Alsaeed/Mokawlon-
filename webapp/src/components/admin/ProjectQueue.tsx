@@ -11,25 +11,8 @@ import { db } from "@/lib/firebase/client";
 import { safeImageUrl } from "@/lib/safe";
 import { riyadhStamp } from "@/lib/models/askedService";
 import type { ReviewRow } from "@/lib/data/requests";
+import { PROJECT_REJECT_REASONS } from "@/lib/models/projectQueueApi";
 
-/**
- * Preset refusal reasons for a project.
- *
- * The property queue's presets come from Art. 7 of the REGA advertising
- * regulation; a project is not an advertisement and has no equivalent law
- * behind it, so these are the things that actually get one turned down.
- * Presets rather than free text alone because the reason is shown verbatim to
- * the customer, and a moderator writing the same sentence forty times writes it
- * differently the fortieth. KEEP IN SYNC with `kProjectRejectReasons` in
- * `mobile-app/lib/ui/pages/projects_admin_page.dart`.
- */
-export const PROJECT_REJECT_REASONS = [
-  "الوصف غير كافٍ — اشرح العمل المطلوب بتفصيل أوضح",
-  "الصور لا تخص المشروع أو غير واضحة",
-  "يحتوي على أرقام تواصل أو روابط داخل النص",
-  "الطلب مكرر — لديك مشروع منشور بنفس التفاصيل",
-  "محتوى مخالف أو غير مرتبط بأعمال المقاولات",
-] as const;
 
 /**
  * Reviewing projects before they reach the board.

@@ -9,9 +9,12 @@ export const DECISION_FAILED = "تعذر حفظ القرار — تأكد أنك
 /** A decision's note, as the API's routes cap it (maxLength 300) and the Firebase halves do. */
 export const NOTE_MAX = 300;
 
-/** The note trimmed and cut at NOTE_MAX between characters, as the API's schema counts them — none when empty. */
-export function decisionNote(note: string): string | null {
-  const cut = Array.from(note.trim()).slice(0, NOTE_MAX).join("");
+/**
+ * The note trimmed and cut between characters, as the API's schema counts them — none when empty. At NOTE_MAX, or the
+ * queue's own route's cap where it differs (a project's is 500, its column's: D21).
+ */
+export function decisionNote(note: string, max: number = NOTE_MAX): string | null {
+  const cut = Array.from(note.trim()).slice(0, max).join("");
   return cut === "" ? null : cut;
 }
 
