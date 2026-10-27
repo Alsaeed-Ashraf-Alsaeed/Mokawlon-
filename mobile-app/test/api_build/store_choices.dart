@@ -34,6 +34,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
 import 'package:real_state/data/api/blocked_api.dart';
+import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/ideabooks_api.dart';
 import 'package:real_state/data/api/ideas_api.dart';
@@ -74,6 +75,7 @@ import 'package:real_state/data/web_services/users_firestore/properties_firestor
 import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
@@ -115,6 +117,8 @@ const Map<String, int> _asks = <String, int>{
   // The inbox — its pages, its badge, its rows marked and deleted (P-30) — and a contact's notice
   // to the contractor (P-34), both halves.
   'lib/logic/notifications_cubit/notifications_cubit.dart': 2,
+  // The conversations — the list, a room, what is sent and read there (P-37), both halves.
+  'lib/logic/chat_cubit/chat_cubit.dart': 1,
   // The API clients, built on first use (SIGN-IN), both halves.
   'lib/logic/auth_cubit/auth_cubit.dart': 1,
   // The token's store (PUSH), both halves — and `bind`'s owed kill, which NO test of either arm
@@ -273,6 +277,10 @@ void main() {
       'inbox': isA<NotificationsApi>(),
       'leads': isA<LeadNoticesApi>(),
     });
+    final ChatCubit chat = ChatCubit();
+    _expectStores(chat.chosenStores, <String, Matcher>{'chat': isA<ChatApi>()});
+    expect(chat.takesPhotos, isFalse, reason: 'J5 takes words only: pictures in a conversation (J-3) are not built');
+    unawaited(chat.close());
   });
 
   test("AN EMPTY CONTACT NUMBER is no number on the new backend (BC): the forms, asking the cubits, promise no account's", () {

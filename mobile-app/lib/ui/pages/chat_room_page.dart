@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -34,6 +35,9 @@ class ChatRoomPage extends StatefulWidget {
 
   final String chatId;
   final String myPhone;
+
+  /// The other party: their phone on a Firebase build, their account on an
+  /// API build, where a conversation names its parties by account (J1, J3).
   final String otherPhone;
   final String otherName;
 
@@ -67,7 +71,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<ChatCubit>(context);
-    _cubit.watchRoom(widget.chatId);
+    _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
     _roomSub = _cubit.stream.listen(_markIncomingRead);
     _scroll.addListener(_onScroll);
@@ -198,6 +202,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     );
   }
 
+  /// Whether [ChatRoomPage.otherPhone] names an account (an API build) rather
+  /// than a phone.
+  bool get _otherIsAccount => isApiId(widget.otherPhone);
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -234,7 +242,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         ),
         actions: <Widget>[
           ModerationMenu(
-            authorPhone: widget.otherPhone,
+            // An API build reports and blocks by account, which is what
+            // [otherPhone] holds there; a Firebase build, by the phone.
+            authorPhone: _otherIsAccount ? '' : widget.otherPhone,
+            authorId: _otherIsAccount ? widget.otherPhone : '',
             authorName: widget.otherName,
             kind: ReportedContentKind.chatMessage,
             contentId: widget.chatId,
@@ -420,23 +431,25 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         child: Row(
           children: [
             // Dimmed, not spinning, while an upload runs — the progress lives
-            // in the placeholder bubble, where the photo will appear.
-            BlocBuilder<ChatCubit, ChatStates>(
-              buildWhen: (_, s) => s is ChatRoomState,
-              builder: (BuildContext context, ChatStates state) {
-                final bool busy =
-                    state is ChatRoomState && state.uploadingImage;
-                return IconButton(
-                  onPressed: busy ? null : _sendPhoto,
-                  icon: Icon(
-                    Icons.add_a_photo_outlined,
-                    size: 22.r,
-                    color: busy ? Colors.black26 : AppTheme.accent,
-                  ),
-                  tooltip: 'إرسال صورة',
-                );
-              },
-            ),
+            // in the placeholder bubble, where the photo will appear. None
+            // where the store takes words only ([ChatCubit.takesPhotos]).
+            if (_cubit.takesPhotos)
+              BlocBuilder<ChatCubit, ChatStates>(
+                buildWhen: (_, s) => s is ChatRoomState,
+                builder: (BuildContext context, ChatStates state) {
+                  final bool busy =
+                      state is ChatRoomState && state.uploadingImage;
+                  return IconButton(
+                    onPressed: busy ? null : _sendPhoto,
+                    icon: Icon(
+                      Icons.add_a_photo_outlined,
+                      size: 22.r,
+                      color: busy ? Colors.black26 : AppTheme.accent,
+                    ),
+                    tooltip: 'إرسال صورة',
+                  );
+                },
+              ),
             Expanded(
               child: TextField(
                 controller: _composer,

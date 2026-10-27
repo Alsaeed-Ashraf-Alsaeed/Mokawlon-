@@ -24,6 +24,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
 import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/favourites_firestore.dart';
@@ -36,6 +37,7 @@ import 'package:real_state/data/web_services/users_firestore/push_tokens_firesto
 import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
@@ -101,6 +103,13 @@ void main() {
     final _Bell bell = _Bell();
     _expectStores(NotificationsCubit(notificationsFirestore: bell).chosenStores,
         <String, Matcher>{'inbox': same(bell), 'leads': isA<LeadNoticesFirestore>()});
+  });
+
+  test("CHAT: the conversations are Firestore's, by phone, and take photos", () {
+    final ChatCubit cubit = ChatCubit();
+    addTearDown(cubit.close);
+    _expectStores(cubit.chosenStores, <String, Matcher>{'chat': isA<ChatFirestore>()});
+    expect(cubit.takesPhotos, isTrue);
   });
 
   test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {

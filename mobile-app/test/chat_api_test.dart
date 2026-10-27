@@ -1,0 +1,535 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The conversations over the API (P-37): J1's pages, signed, each thread keyed as Firestore's —
+// the caller by phone, the other party by account, a deleted one «أحد المستخدمين» — the next page by
+// the cursor J1 minted; J3's newest messages as the room's window, newest first, the caller's own
+// by phone; J4's older page before a message id, minted with no read; J5's words, trimmed, joining
+// the room they were sent from, a photo refused before anything is sent; J6 signed. The cubit draws
+// them as it draws Firestore's, says the API's refusals in the API's sentences, reads the list
+// again when the server's block list moves, and sends no photo where the store takes none; the room
+// offers no photo button there, and names the other party to the menu by account.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/reports_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/chat_cubit/chat_states.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone;
+import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _me = '+966552160053';
+
+const String _mine = '01a0c1d2-0000-7000-8000-0000000000a9';
+const String _other = '01a0c1d2-0000-7000-8000-0000000000a1';
+const String _gone = '01a0c1d2-0000-7000-8000-0000000000a2';
+const String _t1 = '01a0c1d2-0000-7000-8000-0000000000c1';
+const String _t2 = '01a0c1d2-0000-7000-8000-0000000000c2';
+const String _t3 = '01a0c1d2-0000-7000-8000-0000000000c3';
+const String _m1 = '01a0c1d2-0000-7000-8000-0000000000d1';
+const String _m1a = '01a0c1d2-0000-7000-8000-0000000000ca';
+const String _m2 = '01a0c1d2-0000-7000-8000-0000000000d2';
+const String _m3 = '01a0c1d2-0000-7000-8000-0000000000d3';
+const String _m0 = '01a0c1d2-0000-7000-8000-0000000000d0';
+const String _sent = '01a0c1d2-0000-7000-8000-0000000000d9';
+const String _name = 'مقاول التجربة';
+
+Tokens _live() => Tokens(
+    accountId: _mine, accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099));
+
+Map<String, dynamic> _thread(String id, {String other = _other, String name = _name, String? lastAt = '2026-10-27T09:00:00.000Z',
+        bool lastMine = false, int unread = 2, String text = 'متى تبدأ؟'}) =>
+    <String, dynamic>{
+      'id': id, 'otherId': other, 'otherName': name, 'otherImageUrl': '', 'projectSummary': 'ترميم مطبخ', 'requestId': null,
+      'lastMessageText': lastAt == null ? '' : text, 'lastMessageAt': lastAt, 'lastMessageMine': lastMine, 'unread': unread,
+      'createdAt': '2026-10-26T08:00:00.000Z',
+    };
+
+Map<String, dynamic> _message(String id, {bool mine = false, String text = 'مرحبا', String at = '2026-10-27T09:00:00.000Z'}) =>
+    <String, dynamic>{'id': id, 'senderId': mine ? _mine : _other, 'mine': mine, 'text': text, 'imageUrl': null, 'sentAt': at};
+
+/// J1–J6 as the client sees them: each request recorded; an answer can be refused ([refuse] by
+/// path suffix) or held ([held] by path).
+class _Server {
+  final List<http.Request> requests = <http.Request>[];
+  final Map<String, Completer<void>> held = <String, Completer<void>>{};
+  final Map<String, (int, String)> refuse = <String, (int, String)>{};
+
+  /// What J3 answers for the room, oldest first, as the server orders its page.
+  List<Map<String, dynamic>> room = <Map<String, dynamic>>[_message(_m2), _message(_m3, mine: true, text: 'غدا')];
+
+  /// What J1 answers on its first page.
+  List<Map<String, dynamic>> threads = <Map<String, dynamic>>[
+    _thread(_t1),
+    _thread(_t2, other: _gone, name: '', lastMine: true, unread: 0),
+    <String, dynamic>{'id': _t3},
+  ];
+
+  ChatApi api() => ChatApi(ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+        client: MockClient((http.Request req) async {
+          requests.add(req);
+          final String p = req.url.path;
+          final Completer<void>? hold = held.remove(p);
+          if (hold != null) await hold.future;
+          for (final MapEntry<String, (int, String)> no in refuse.entries) {
+            if (p.endsWith(no.key)) {
+              return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': no.value.$2}}), no.value.$1,
+                  headers: _json);
+            }
+          }
+          if (p == '/api/v1/chats') {
+            final bool second = req.url.queryParameters['cursor'] == 'J1-next';
+            return http.Response(
+                jsonEncode(second
+                    ? <String, dynamic>{'items': <Map<String, dynamic>>[_thread(_t3, lastAt: null, unread: 0)], 'nextCursor': null}
+                    : <String, dynamic>{'items': threads, 'nextCursor': 'J1-next'}),
+                200,
+                headers: _json);
+          }
+          if (p == '/api/v1/chats/$_t1' && req.method == 'GET') {
+            return http.Response(jsonEncode(<String, dynamic>{'thread': _thread(_t1), 'messages': room}), 200, headers: _json);
+          }
+          if (p == '/api/v1/chats/$_t1/messages' && req.method == 'GET') {
+            final bool last = req.url.queryParameters['before'] == _m1a;
+            return http.Response(
+                jsonEncode(last
+                    ? <String, dynamic>{'items': <Map<String, dynamic>>[_message(_m0)], 'nextCursor': null}
+                    // Oldest first, as J4 orders its page; the cursor is the oldest's id.
+                    : <String, dynamic>{
+                        'items': <Map<String, dynamic>>[_message(_m1a), _message(_m1, mine: true)],
+                        'nextCursor': _m1a,
+                      }),
+                200,
+                headers: _json);
+          }
+          if (p == '/api/v1/chats/$_t1/messages' && req.method == 'POST') {
+            return http.Response(jsonEncode(<String, dynamic>{'id': _sent, 'sentAt': '2026-10-27T10:30:00.000Z'}), 200,
+                headers: _json);
+          }
+          if (p == '/api/v1/chats/$_t1/read') return http.Response('', 204);
+          return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json);
+        }),
+      ));
+
+  List<String> get said =>
+      <String>[for (final http.Request r in requests) '${r.method} ${r.url.path}${r.url.hasQuery ? '?${r.url.query}' : ''}'];
+}
+
+/// M2 and M3 as the block list sees them; every call recorded.
+class _Blocks implements BlockedRemote {
+  final List<String> calls = <String>[];
+
+  @override
+  bool get holdsTheList => true;
+
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
+
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
+}
+
+/// Where the report sheet files: what it was given.
+class _Filer implements ReportFiler {
+  final List<String> filed = <String>[];
+
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async =>
+      filed.add('${report.kind.name}|${report.reportedPhone}|$reportedId|${report.contentId}');
+}
+
+/// Firestore's side of the seam for the room page: a window of one message, photos taken.
+class _Firestoreish implements ChatStore {
+  @override
+  bool get takesPhotos => true;
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) => Stream<List<ChatMessageModel>>.value(
+      <ChatMessageModel>[ChatMessageModel(id: 'f1', senderPhone: '+966552160054', text: 'مرحبا', sentAt: DateTime(2026, 10, 27, 9))]);
+  @override
+  Future<void> markRead({required String chatId, required String myPhone}) async {}
+  @override
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  @override
+  Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
+      throw UnimplementedError();
+  @override
+  Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
+  @override
+  Future<void> sendMessage(
+          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
+      throw UnimplementedError();
+}
+
+UsersCubit _signedIn() => UsersCubit()
+  ..currentUserModel = UserModel(
+    name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+    comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
+    assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[], apiId: _mine,
+  );
+
+Future<void> _room(WidgetTester tester, ChatCubit cubit) => tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        home: BlocProvider<UsersCubit>.value(
+          value: _signedIn(),
+          child: BlocProvider<ChatCubit>.value(
+            value: cubit,
+            child: const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name),
+          ),
+        ),
+      ),
+    ));
+
+void main() {
+  group('J1–J6 (ChatApi)', () {
+    late _Server server;
+    late ChatApi api;
+    setUp(() {
+      server = _Server();
+      api = server.api();
+    });
+
+    test("J1: a page of my conversations, signed, each keyed as Firestore's — me by my phone, the other by account", () async {
+      final ChatPage<ChatThreadModel> page = await api.fetchThreads(myPhone: _me);
+      expect(server.said, <String>['GET /api/v1/chats?limit=20']);
+      expect(server.requests.single.headers['authorization'], 'Bearer acc');
+      expect(page.items.map((ChatThreadModel t) => t.id), <String>[_t1, _t2], reason: 'a row naming nobody is dropped');
+      final ChatThreadModel t = page.items.first;
+      expect(<Object?>[t.otherParticipant(_me), t.otherName(_me), t.unreadFor(_me), t.lastMessageSender, t.projectSummary],
+          <Object?>[_other, _name, 2, _other, 'ترميم مطبخ']);
+      expect(<Object?>[t.lastMessageAt.isUtc, t.lastMessageAt.toUtc()], <Object?>[false, DateTime.utc(2026, 10, 27, 9)],
+          reason: "an instant read in the device's zone, as Firestore's are");
+      final ChatThreadModel deleted = page.items[1];
+      expect(<Object?>[deleted.otherParticipant(_me), deleted.otherName(_me), deleted.unreadFor(_me), deleted.lastMessageSender],
+          <Object?>[_gone, 'أحد المستخدمين', 0, _me],
+          reason: "a deleted account is named as the boards name one with no name, never by its id");
+      expect(<Object?>[page.hasMore, page.cursor?.token], <Object?>[true, 'J1-next']);
+
+      final ChatPage<ChatThreadModel> next = await api.fetchThreads(myPhone: _me, cursor: page.cursor);
+      expect(server.said.last, 'GET /api/v1/chats?limit=20&cursor=J1-next');
+      final ChatThreadModel quiet = next.items.single;
+      expect(<Object?>[quiet.lastMessageSender, quiet.lastMessageAt.toUtc(), next.hasMore, next.cursor],
+          <Object?>['', DateTime.utc(2026, 10, 26, 8), false, null],
+          reason: 'a thread nobody has written in dates from its opening, as Firestore wrote it');
+    });
+
+    test("J3: the room's window, newest first, the caller's own by phone; read once, on listen", () async {
+      final Stream<List<ChatMessageModel>> window = api.watchRecentMessages(_t1, myPhone: _me);
+      expect(server.requests, isEmpty, reason: 'nothing is read before somebody listens');
+      final List<ChatMessageModel> first = await window.first;
+      expect(server.said, <String>['GET /api/v1/chats/$_t1']);
+      expect(server.requests.single.headers['authorization'], 'Bearer acc');
+      expect(first.map((ChatMessageModel m) => m.id), <String>[_m3, _m2]);
+      expect(<Object?>[first.first.isMine(_me), first.last.isMine(_me), first.last.senderPhone], <Object?>[true, false, _other]);
+      expect(<Object?>[first.first.sentAt.isUtc, first.first.hasImage], <Object?>[false, false]);
+    });
+
+    test('J3 REFUSED: the window says so, for the room to', () async {
+      server.refuse['/chats/$_t1'] = (404, 'not_found');
+      await expectLater(api.watchRecentMessages(_t1, myPhone: _me).first,
+          throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+    });
+
+    test('J4: the page before a message, by its id — a cursor minted with no read — newest first, to its end', () async {
+      final PageCursor? before = await api.messageCursor(_t1, _m2);
+      expect(<Object?>[before?.token, server.requests], <Object?>[_m2, isEmpty]);
+      final ChatPage<ChatMessageModel> page = await api.fetchOlderMessages(chatId: _t1, before: before!, myPhone: _me);
+      expect(server.said, <String>['GET /api/v1/chats/$_t1/messages?before=$_m2&limit=25']);
+      expect(server.requests.single.headers['authorization'], 'Bearer acc');
+      expect(<Object?>[
+        <String>[for (final ChatMessageModel m in page.items) m.id],
+        <String>[for (final ChatMessageModel m in page.items) m.senderPhone],
+        page.hasMore,
+        page.cursor?.token,
+      ], <Object?>[<String>[_m1, _m1a], <String>[_me, _other], true, _m1a]);
+      final ChatPage<ChatMessageModel> last = await api.fetchOlderMessages(chatId: _t1, before: page.cursor!, myPhone: _me);
+      expect(<Object?>[last.items.single.id, last.hasMore], <Object?>[_m0, false]);
+    });
+
+    test('J5: the words, trimmed and signed, join the room they were sent from, once; blank words and a photo send nothing', () async {
+      final List<List<String>> seen = <List<String>>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]));
+      await pumpEventQueue();
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '  أرسل العرض  ');
+      expect(server.said.last, 'POST /api/v1/chats/$_t1/messages');
+      expect(<Object?>[jsonDecode(server.requests.last.body), server.requests.last.headers['authorization']],
+          <Object?>[<String, dynamic>{'text': 'أرسل العرض'}, 'Bearer acc']);
+      await pumpEventQueue();
+      expect(seen, <List<String>>[
+        <String>[_m3, _m2],
+        <String>[_sent, _m3, _m2],
+      ]);
+      final int asked = server.requests.length;
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '   ');
+      await expectLater(api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', imageUrl: 'https://x/y.jpg'),
+          throwsUnsupportedError);
+      expect(server.requests.length, asked);
+      expect(api.takesPhotos, isFalse);
+      await sub.cancel();
+    });
+
+    test("J5 BEFORE J3 ANSWERS: the sent message is kept — newest, when J3's page was read before it landed; once, when "
+        "J3's page holds it", () async {
+      for (final bool holds in <bool>[false, true]) {
+        server = _Server();
+        api = server.api();
+        server.held['/api/v1/chats/$_t1'] = Completer<void>();
+        final Completer<void> j3 = server.held['/api/v1/chats/$_t1']!;
+        final List<List<String>> seen = <List<String>>[];
+        final StreamSubscription<List<ChatMessageModel>> sub = api
+            .watchRecentMessages(_t1, myPhone: _me)
+            .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]));
+        await pumpEventQueue();
+        await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض');
+        if (holds) server.room = <Map<String, dynamic>>[...server.room, _message(_sent, mine: true, text: 'أرسل العرض')];
+        j3.complete();
+        await pumpEventQueue();
+        expect(seen, <List<String>>[
+          <String>[_sent],
+          <String>[_sent, _m3, _m2],
+        ], reason: holds ? "J3's page holds the send" : "J3's page was read before the send landed");
+        await sub.cancel();
+      }
+    });
+
+    test('THE WINDOW keeps the newest twenty-five, as Firestore\'s query does', () async {
+      server.room = <Map<String, dynamic>>[
+        for (int i = 10; i < 35; i++) _message('01a0c1d2-0000-7000-8000-0000000000$i'),
+      ];
+      List<String> last = <String>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => last = <String>[for (final ChatMessageModel m in w) m.id]);
+      await pumpEventQueue();
+      expect(last.length, 25);
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض');
+      await pumpEventQueue();
+      expect(<Object?>[last.length, last.first, last.last], <Object?>[25, _sent, '01a0c1d2-0000-7000-8000-000000000011']);
+      await sub.cancel();
+    });
+
+    test('J6: read, signed', () async {
+      await api.markRead(chatId: _t1, myPhone: _me);
+      expect(<Object?>[server.said, server.requests.single.headers['authorization']],
+          <Object?>[<String>['POST /api/v1/chats/$_t1/read'], 'Bearer acc']);
+    });
+  });
+
+  group("THE CUBIT on the API's store", () {
+    late _Server server;
+    late ChatCubit cubit;
+    setUp(() {
+      server = _Server();
+      cubit = ChatCubit(store: server.api());
+    });
+    tearDown(() => cubit.close());
+
+    test('the list, the room oldest first, an older page with no read before it, then its start', () async {
+      await cubit.loadThreads(_me, reset: true);
+      final ChatThreadsState list = cubit.state as ChatThreadsState;
+      expect(<Object?>[list.threads.length, list.completed], <Object?>[2, false]);
+
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      ChatRoomState room = cubit.state as ChatRoomState;
+      expect(room.messages.map((ChatMessageModel m) => m.id), <String>[_m2, _m3]);
+      expect(room.messages.last.isMine(_me), isTrue);
+
+      server.requests.clear();
+      await cubit.loadOlder();
+      expect(server.said, <String>['GET /api/v1/chats/$_t1/messages?before=$_m2&limit=25']);
+      room = cubit.state as ChatRoomState;
+      expect(<Object?>[
+        room.messages.map((ChatMessageModel m) => m.id).toList(),
+        room.messages.map((ChatMessageModel m) => m.isMine(_me)).toList(),
+        room.reachedStart,
+      ], <Object?>[<String>[_m1a, _m1, _m2, _m3], <bool>[false, true, false, true], false]);
+      await cubit.loadOlder();
+      room = cubit.state as ChatRoomState;
+      expect(<Object?>[room.messages.first.id, room.reachedStart], <Object?>[_m0, true]);
+      cubit.leaveRoom();
+    });
+
+    test('a send shows in the room it was sent from; a photo is not sent where the store takes none', () async {
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isTrue);
+      await pumpEventQueue();
+      final ChatRoomState room = cubit.state as ChatRoomState;
+      expect(<Object?>[room.messages.last.id, room.messages.last.text, room.messages.last.isMine(_me)],
+          <Object?>[_sent, 'أرسل العرض', true]);
+      expect(cubit.takesPhotos, isFalse);
+      final int asked = server.requests.length;
+      final List<ChatStates> after = <ChatStates>[];
+      final StreamSubscription<ChatStates> watch = cubit.stream.listen(after.add);
+      expect(
+          await cubit.sendImage(chatId: _t1, senderPhone: _me, recipientPhone: _other, file: File('/nowhere/site.jpg')), isFalse,
+          reason: 'refused before the upload, which would put a photo where no message can point at it');
+      await pumpEventQueue();
+      expect(<Object?>[server.requests.length, after], <Object?>[asked, isEmpty],
+          reason: 'nothing is uploaded, nothing is sent, and the room shows no photo on its way');
+      await watch.cancel();
+      cubit.leaveRoom();
+    });
+
+    test("a refusal reads in the API's sentence — a block, by name; a room the server will not open", () async {
+      server.refuse['/chats/$_t1/messages'] = (403, 'blocked');
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isFalse);
+      expect((cubit.state as ChatRoomState).error, 'لا يمكن التواصل مع هذا الحساب');
+      cubit.leaveRoom();
+
+      server.refuse['/chats/$_t1'] = (404, 'not_found');
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      expect((cubit.state as ChatRoomState).error, 'العنصر غير موجود');
+      cubit.leaveRoom();
+    });
+
+    test("THE SERVER'S BLOCK LIST MOVED: the list on screen is read again; one not on screen, at its next open", () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final _Blocks blocks = _Blocks();
+      BlockedUsers.instance.remoteForTesting = blocks;
+      BlockedUsers.instance.clearInMemory();
+      addTearDown(() {
+        BlockedUsers.instance.remoteForTesting = null;
+        BlockedUsers.instance.clearInMemory();
+      });
+      await BlockedUsers.instance.load(owner: _me);
+
+      await cubit.loadThreads(_me, reset: true);
+      server.requests.clear();
+      await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
+      await pumpEventQueue();
+      expect(blocks.calls, <String>['PUT $_gone']);
+      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'J1 is asked again, with the block taken');
+
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      server.requests.clear();
+      await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
+      await pumpEventQueue();
+      expect(server.said, isEmpty, reason: 'a room is on screen: the list is not read under it');
+      cubit.leaveRoom();
+      await cubit.loadThreads(_me, reset: true);
+      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'its next open reads it, inside the five minutes');
+    });
+  });
+
+  test('A CLOSED CUBIT asks nothing when the server\'s block list moves', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final _Blocks blocks = _Blocks();
+    BlockedUsers.instance.remoteForTesting = blocks;
+    BlockedUsers.instance.clearInMemory();
+    addTearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+    });
+    await BlockedUsers.instance.load(owner: _me);
+    final _Server server = _Server();
+    final ChatCubit cubit = ChatCubit(store: server.api());
+    await cubit.loadThreads(_me, reset: true);
+    await cubit.close();
+    server.requests.clear();
+    await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
+    await pumpEventQueue();
+    expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
+  });
+
+  group('THE ROOM', () {
+    late _Blocks blocks;
+    setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      blocks = _Blocks();
+      BlockedUsers.instance.remoteForTesting = blocks;
+      BlockedUsers.instance.clearInMemory();
+      await BlockedUsers.instance.load(owner: _me);
+      userPhone = _me;
+    });
+    tearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+      userPhone = null;
+    });
+
+    testWidgets('on an API build offers no photo button, and blocks the other party by account', (WidgetTester tester) async {
+      final _Server server = _Server();
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('غدا'), findsOneWidget);
+      expect(find.byIcon(Icons.add_a_photo_outlined), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('حظر هذا الحساب'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(blocks.calls, <String>['PUT $_other']);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('on an API build reports the other party by account, and no phone', (WidgetTester tester) async {
+      final _Filer filer = _Filer();
+      debugReportFiler = filer;
+      addTearDown(() => debugReportFiler = null);
+      final _Server server = _Server();
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('الإبلاغ عن'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('إرسال البلاغ'));
+      await tester.pumpAndSettle();
+      expect(filer.filed, <String>['chatMessage||$_other|$_t1']);
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(blocks.calls, isEmpty, reason: 'the block offered after a report is declined');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets("on a Firebase build's store offers the photo button, as ever", (WidgetTester tester) async {
+      final ChatCubit cubit = ChatCubit(store: _Firestoreish());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('مرحبا'), findsOneWidget);
+      expect(find.byIcon(Icons.add_a_photo_outlined), findsOneWidget);
+    });
+  });
+}

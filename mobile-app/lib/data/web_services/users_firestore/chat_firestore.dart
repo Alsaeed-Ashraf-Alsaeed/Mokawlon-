@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/page.dart';
 export 'package:real_state/data/api/page.dart' show PageCursor;
 
@@ -25,7 +26,8 @@ class ChatPage<T> {
   final bool hasMore;
 }
 
-class ChatFirestore {
+/// The conversations on Firestore, by phone ([ChatStore]'s Firebase build).
+class ChatFirestore implements ChatStore {
   ChatFirestore({FirebaseFirestore? firestore}) : _injectedDb = firestore;
 
   final FirebaseFirestore? _injectedDb;
@@ -94,6 +96,7 @@ class ChatFirestore {
   }
 
   /// Newest-first page of conversations.
+  @override
   Future<ChatPage<ChatThreadModel>> fetchThreads({
     required String myPhone,
     PageCursor? cursor,
@@ -126,8 +129,10 @@ class ChatFirestore {
   /// Live window over the most recent messages only.
   ///
   /// Deliberately `limit`ed: streaming a whole history would re-read every
-  /// message on every attach and grow without bound.
-  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId) {
+  /// message on every attach and grow without bound. [myPhone] is not needed:
+  /// a message names its sender's phone itself.
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
     return _messages(chatId)
         .orderBy('sentAt', descending: true)
         .limit(messagesPageSize)
@@ -146,9 +151,11 @@ class ChatFirestore {
   }
 
   /// One-shot page of OLDER messages, for scroll-back.
+  @override
   Future<ChatPage<ChatMessageModel>> fetchOlderMessages({
     required String chatId,
     required PageCursor before,
+    required String myPhone,
   }) async {
     final QuerySnapshot<Map<String, dynamic>> snap = await _messages(chatId)
         .orderBy('sentAt', descending: true)
@@ -175,6 +182,7 @@ class ChatFirestore {
   /// carried, at the price of one document read. `null` for a message that
   /// no longer exists. (Was `messageSnapshot`, which returned the raw
   /// document; the caller never looked into it.)
+  @override
   Future<PageCursor?> messageCursor(
     String chatId,
     String messageId,
@@ -189,6 +197,9 @@ class ChatFirestore {
   /// the function cannot import Dart. KEEP THE TWO IN SYNC.
   static const String imagePreviewText = '📷 صورة';
 
+  @override
+  bool get takesPhotos => true;
+
   /// Writes the message and refreshes the thread preview in ONE batch.
   ///
   /// Two separate writes would double the write cost of every message sent and
@@ -197,6 +208,7 @@ class ChatFirestore {
   /// [imageUrl] is the already-uploaded photo's download URL — the upload
   /// happens before this is called, so a failed upload never writes a message
   /// pointing at nothing.
+  @override
   Future<void> sendMessage({
     required String chatId,
     required String senderPhone,
@@ -241,6 +253,7 @@ class ChatFirestore {
   }
 
   /// Clears my unread counter. One write, and only when it would change.
+  @override
   Future<void> markRead({
     required String chatId,
     required String myPhone,

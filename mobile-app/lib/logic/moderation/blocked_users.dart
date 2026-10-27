@@ -320,7 +320,7 @@ class BlockedUsers extends ChangeNotifier {
   /// content immediately and the block survives even if the mirror write fails.
   ///
   /// Where the server holds the list only the API's ids are taken: a phone (a
-  /// screen still read from Firestore, the chat) names no account M2 can block,
+  /// screen still read from Firestore, a good) names no account M2 can block,
   /// and held here it would hide the person until the next read of the list
   /// dropped it, with no row in «المحظورون» to show or undo it.
   Future<void> block(String id, {required String ownerPhone, String name = ''}) async {

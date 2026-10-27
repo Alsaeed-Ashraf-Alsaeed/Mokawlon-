@@ -5,8 +5,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/api_client.dart';
+import '../../data/api/api_config.dart';
+import '../../data/api/api_messages.dart';
+import '../../data/api/chat_store.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/web_services/users_firestore/chat_firestore.dart';
@@ -16,14 +21,29 @@ import '../moderation/content_filter.dart';
 import 'chat_states.dart';
 
 class ChatCubit extends Cubit<ChatStates> {
-  ChatCubit() : super(ChatInitialState()) {
+  ChatCubit({this.store}) : super(ChatInitialState()) {
     // Blocking happens inside a conversation, one screen above this list. The
     // list is already built by then, so without this the blocked thread stays
     // on screen until something else happens to reload it.
     BlockedUsers.instance.addListener(_onBlockListChanged);
+    BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
   }
 
-  final ChatFirestore _firestore = ChatFirestore();
+  /// The conversations: the API's J1 and J3–J6 when the build names one, else
+  /// Firestore — chosen once, on first use, as the other cubits' stores are.
+  /// Null here means "not injected".
+  final ChatStore? store;
+  ChatStore? _storeChosen;
+  ChatStore get _store => _storeChosen ??= store ?? (ApiConfig.enabled ? ChatApi.fromEnvironment() : ChatFirestore());
+
+  /// The store above, chosen — for the tests that pin each choice in each build
+  /// (as `NotificationsCubit.chosenStores`).
+  @visibleForTesting
+  Map<String, Object> get chosenStores => <String, Object>{'chat': _store};
+
+  /// Whether a message here can carry a photo: not on the new backend yet,
+  /// which takes words only (J-3), so the room offers no photo button there.
+  bool get takesPhotos => _store.takesPhotos;
 
   /// Chat photos ride the same compress-and-ladder pipeline as every other
   /// photo in the app, into the same public `images/` prefix — see the note on
@@ -57,6 +77,10 @@ class ChatCubit extends Cubit<ChatStates> {
 
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
+
+  /// The signed-in user's phone in the open room, which the store keys their
+  /// own messages by (see [ChatStore]).
+  String _roomPhone = '';
   final List<ChatMessageModel> _older = <ChatMessageModel>[];
   List<ChatMessageModel> _recent = <ChatMessageModel>[];
   bool _reachedStart = false;
@@ -115,7 +139,7 @@ class ChatCubit extends Cubit<ChatStates> {
     _emitThreads(loading: _threads.isEmpty, loadingMore: _threads.isNotEmpty);
 
     try {
-      final ChatPage<ChatThreadModel> page = await _firestore.fetchThreads(
+      final ChatPage<ChatThreadModel> page = await _store.fetchThreads(
         myPhone: myPhone,
         cursor: _threadCursor,
       );
@@ -138,6 +162,18 @@ class ChatCubit extends Cubit<ChatStates> {
   /// Re-emits the list with the current block list applied.
   void _onBlockListChanged() {
     if (state is ChatThreadsState) _emitThreads();
+  }
+
+  /// The server's block list moved (BlockedUsers.serverListChanged — an API
+  /// build only). J1 leaves out the conversation of a pair one of whom blocked
+  /// the other, and gives it back when the block is lifted, so a list already
+  /// read is stale: read again now when it is the one on screen, else at its
+  /// next open.
+  void _onServerListChanged() {
+    _threadsLoadedAt = null;
+    if (state is ChatThreadsState && _myPhone.isNotEmpty) {
+      unawaited(loadThreads(_myPhone, reset: true, force: true));
+    }
   }
 
   void _emitThreads({
@@ -173,23 +209,11 @@ class ChatCubit extends Cubit<ChatStates> {
   // One conversation
   // =========================================================================
 
-  Future<String> openThread({
-    required String myPhone,
-    required String myName,
-    required String otherPhone,
-    required String otherName,
-  }) {
-    return _firestore.openThread(
-      myPhone: myPhone,
-      myName: myName,
-      otherPhone: otherPhone,
-      otherName: otherName,
-    );
-  }
-
-  /// Attaches the live window over the newest messages.
-  void watchRoom(String chatId) {
+  /// Attaches the live window over the newest messages. [myPhone] is the
+  /// signed-in user's, whose messages the room draws on its own side.
+  void watchRoom(String chatId, {required String myPhone}) {
     _openChatId = chatId;
+    _roomPhone = myPhone;
     _older.clear();
     _recent = <ChatMessageModel>[];
     _reachedStart = false;
@@ -198,7 +222,7 @@ class ChatCubit extends Cubit<ChatStates> {
     _messageSub?.cancel();
     _safeEmit(ChatRoomState(messages: const <ChatMessageModel>[], loading: true));
 
-    _messageSub = _firestore.watchRecentMessages(chatId).listen(
+    _messageSub = _store.watchRecentMessages(chatId, myPhone: myPhone).listen(
       (messages) {
         // Firestore hands them newest-first; the UI wants oldest-first.
         final List<ChatMessageModel> incoming =
@@ -247,7 +271,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
     try {
       final PageCursor? anchor =
-          await _firestore.messageCursor(chatId, current.first.id);
+          await _store.messageCursor(chatId, current.first.id);
       if (anchor == null) {
         _loadingOlder = false;
         _reachedStart = true;
@@ -255,8 +279,8 @@ class ChatCubit extends Cubit<ChatStates> {
         return;
       }
 
-      final ChatPage<ChatMessageModel> page =
-          await _firestore.fetchOlderMessages(chatId: chatId, before: anchor);
+      final ChatPage<ChatMessageModel> page = await _store.fetchOlderMessages(
+          chatId: chatId, before: anchor, myPhone: _roomPhone);
 
       // fetchOlderMessages returns newest-first; prepend oldest-first.
       _older.insertAll(0, page.items.reversed);
@@ -288,7 +312,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
     _emitRoom(sending: true);
     try {
-      await _firestore.sendMessage(
+      await _store.sendMessage(
         chatId: chatId,
         senderPhone: senderPhone,
         recipientPhone: recipientPhone,
@@ -318,6 +342,8 @@ class ChatCubit extends Cubit<ChatStates> {
     required File file,
   }) async {
     if (_uploadingImage) return false; // one photo at a time
+    // The room offers no photo button where the store takes none.
+    if (!_store.takesPhotos) return false;
     _uploadingImage = true;
     _emitRoom();
     try {
@@ -325,7 +351,7 @@ class ChatCubit extends Cubit<ChatStates> {
         file,
         file.path.split('/').last,
       );
-      await _firestore.sendMessage(
+      await _store.sendMessage(
         chatId: chatId,
         senderPhone: senderPhone,
         recipientPhone: recipientPhone,
@@ -350,7 +376,7 @@ class ChatCubit extends Cubit<ChatStates> {
       if (t.id == chatId && t.unreadFor(myPhone) == 0) return;
     }
     try {
-      await _firestore.markRead(chatId: chatId, myPhone: myPhone);
+      await _store.markRead(chatId: chatId, myPhone: myPhone);
     } catch (_) {
       // Cosmetic only — never surface a failure to clear a badge.
     }
@@ -407,6 +433,7 @@ class ChatCubit extends Cubit<ChatStates> {
   }
 
   String _describe(Object error) {
+    if (error is ApiException) return apiMessage(error);
     if (error is FirebaseException) {
       switch (error.code) {
         case 'permission-denied':
@@ -430,6 +457,7 @@ class ChatCubit extends Cubit<ChatStates> {
   @override
   Future<void> close() {
     BlockedUsers.instance.removeListener(_onBlockListChanged);
+    BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
     _messageSub?.cancel();
     return super.close();
   }

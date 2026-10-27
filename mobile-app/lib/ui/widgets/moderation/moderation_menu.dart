@@ -34,7 +34,7 @@ import 'report_sheet.dart';
 /// [lookUpAuthorId] where it holds only an address. With
 /// neither, the menu hides itself on that build: there is nobody to name. A
 /// guest there is offered the report alone: the block list is an account's. A
-/// screen still read from Firestore there (the chat, a good) holds only a
+/// screen still read from Firestore there (a good) holds only a
 /// phone, so it shows none: O1 cannot file against a phone, the block list
 /// cannot keep one, and Firestore's own rule refuses a report from a build with
 /// no Firebase session (`reporterPhone == request.auth.uid`). A sponsored
