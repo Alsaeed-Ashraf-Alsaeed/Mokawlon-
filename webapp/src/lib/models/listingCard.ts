@@ -101,6 +101,13 @@ const DEAL_STATUSES: readonly ListingDealStatus[] = ["available", "reserved", "s
 const oneOf = <T extends string>(allowed: readonly T[], v: string | null): T | null =>
   v !== null && (allowed as readonly string[]).includes(v) ? (v as T) : null;
 
+/** A Postgres condition, as the site names it (null for one it does not know): the card's, and the moderators' queue's. */
+export const conditionFromCore = (v: string | null): Stated<ListingCondition> | null =>
+  v !== null && Object.hasOwn(CONDITIONS, v) ? CONDITIONS[v] : null;
+
+/** A Postgres price unit, as the site names it (null for one it does not know). */
+export const priceUnitFromCore = (v: string | null): Stated<PriceUnit> | null => oneOf(PRICE_UNITS, v);
+
 /**
  * A Postgres listing, as a card: core's H1 card plus the city name `cardPlaceNames`
  * resolved for it.
@@ -120,11 +127,11 @@ export function listingCardFromCore(c: CoreCard, place: { city: string | null })
     dealStatus: oneOf(DEAL_STATUSES, c.dealStatus),
     quantity: c.quantity !== null && c.quantity > 0 ? c.quantity : null,
     unit: given(c.unitKey) ?? given(c.unitRaw),
-    condition: c.condition !== null && Object.hasOwn(CONDITIONS, c.condition) ? CONDITIONS[c.condition] : null,
+    condition: conditionFromCore(c.condition),
     brand: given(c.brand),
     deliveryScope: oneOf(SCOPES, c.deliveryScope),
     price: c.price !== null && c.price > 0 ? c.price : null,
-    priceUnit: oneOf(PRICE_UNITS, c.priceUnit),
+    priceUnit: priceUnitFromCore(c.priceUnit),
     priceText: given(c.priceText),
     city: place.city,
     postedAt: given(c.postedAt),

@@ -25,12 +25,15 @@ export type Decided =
  * The decision door's answer. Decided on 2xx. A refusal whose code the queue names in `gone` — 404 for every queue,
  * decided by another moderator or no longer there — and its row leaves with the queue's sentence. 403 is the step-up
  * lapsed (`not_elevated`): the page is read again, and the gate asks for the code. Anything else, a lost connection
- * included, is the Firebase halves' line, and the row stays. By code, never by status alone.
+ * included, is the Firebase halves' line — the queue's own spelling of it where its half has one (`failed`) — and the
+ * row stays. By code, never by status alone.
  */
-export function decisionAnswered(r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[] }): Decided {
+export function decisionAnswered(
+  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: string },
+): Decided {
   if (r.ok) return { kind: "decided" };
   const { code } = r.error;
   if ((copy.goneCodes ?? ["not_found"]).includes(code)) return { kind: "gone", message: copy.gone };
   if (code === "forbidden") return { kind: "stepUp" };
-  return { kind: "failed", message: DECISION_FAILED };
+  return { kind: "failed", message: copy.failed ?? DECISION_FAILED };
 }

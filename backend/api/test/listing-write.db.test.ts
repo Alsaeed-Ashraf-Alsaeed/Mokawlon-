@@ -481,8 +481,10 @@ describe('publishing a listing (H4, H9)', () => {
       // ordering, its status filter and its exclusions are all unmeasurable — three mutants
       // survived until these existed. So: a second pending one that is NEWER, one already
       // approved, and one withdrawn.
+      // The second states what an approval vouches for beside its photographs, so the queue's serving it is measured.
       const second = (await post(app, {
         title: 'حديد تسليح مقاس ١٢', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
+        condition: 'isNew', quantity: 40, price: 30, priceUnit: 'perUnit',
       })).json().id;
       const approvedOne = (await post(app, {
         title: 'رمل أبيض مغسول', categoryKey: 'cement', offerType: 'sale', uploadIds: [await uploaded(app)],
@@ -505,6 +507,11 @@ describe('publishing a listing (H4, H9)', () => {
       // The queue carries what a moderator needs to judge without another request.
       assert.equal(mine.sellerName, 'بائع');
       assert.equal(mine.photos.length, 1);
+      // And what an approval vouches for beside the photographs (W-12d): each key served, stated or null — the
+      // second listing's as it stated them.
+      for (const k of ['priceUnit', 'quantity', 'unitKey', 'unitRaw', 'condition']) assert.ok(k in mine, `the queue serves ${k}`);
+      const stated = (items as unknown as Record<string, unknown>[]).find((i) => i.id === second)!;
+      assert.deepEqual([stated.condition, stated.quantity, stated.priceUnit], ['isNew', 40, 'perUnit']);
       // PENDING ONLY, by default: an approved listing is not waiting for anybody.
       assert.ok(items.every((i) => i.status === 'pending'), 'the queue carries rows nobody is waiting on');
       assert.ok(!items.some((i) => i.id === approvedOne), 'an approved listing is in the pending queue');

@@ -1,0 +1,161 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * Reviewing marketplace listings on the new backend (W-12d): ListingQueue's cards, reasons and run, the decision sent
+ * to the API's H11 by the moderator's own sign-in, which tells the seller in the same transaction. What each answer
+ * means is decided in `lib/models/listingQueueApi.ts`; this file draws it.
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { apiPost } from "@/lib/api/client";
+import { LISTING_DURATION_DAYS, LISTING_REJECT_REASONS } from "@/lib/generated/listingSchema";
+import {
+  LISTING_QUEUE_COPY as COPY, RUN_OPTIONS, listingDecisionAnswered, listingDecisionBody, type ListingRowApi,
+} from "@/lib/models/listingQueueApi";
+import { safeImageUrl } from "@/lib/safe";
+
+export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
+  const router = useRouter();
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [runDays, setRunDays] = useState<Record<string, number>>({});
+  // Per row, as the Firebase half's: a message above a tall list is off-screen.
+  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+
+  async function decide(id: string, status: "approved" | "rejected") {
+    if (busy) return;
+    const asked = listingDecisionBody(status, notes[id] ?? "", runDays[id] ?? LISTING_DURATION_DAYS);
+    if (!asked.ok) {
+      setError({ id, message: asked.message });
+      return;
+    }
+    setBusy(id);
+    setError(null);
+    try {
+      const out = listingDecisionAnswered(await apiPost(`/admin/listings/${encodeURIComponent(id)}/decision`, asked.body));
+      if (out.kind === "stepUp") {
+        router.refresh();
+        return;
+      }
+      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
+  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+
+  if (rows.length === 0) {
+    return (
+      <>
+        {above}
+        <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {above}
+      <ul className="space-y-6">
+        {rows.map((l) => (
+          <li key={l.id} className="panel p-5">
+            <div className="flex flex-wrap gap-5">
+              <div className="relative size-28 shrink-0 overflow-hidden rounded-2xl bg-tint">
+                {l.cover ? (
+                  <Image src={safeImageUrl(l.cover)} alt="" fill sizes="112px" className="object-cover" />
+                ) : (
+                  <span className="grid h-full place-items-center text-xs text-ink-faint">{COPY.noPhoto}</span>
+                )}
+              </div>
+
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="rounded-full bg-accent/10 px-2.5 py-1 font-semibold text-accent">{l.offerLabel}</span>
+                  <span className="rounded-full border border-line px-2.5 py-1 text-ink-muted">{l.typeLabel}</span>
+                  {l.photoCount > 1 && <span className="text-ink-faint">{l.photoCount} صور</span>}
+                </div>
+
+                <h3 className="mt-2 font-bold text-ink">{l.title || COPY.untitled}</h3>
+
+                <dl className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-sm text-ink-muted">
+                  <Fact label="السعر" value={l.price} />
+                  {l.quantity && <Fact label="الكمية" value={l.quantity} />}
+                  {l.condition && <Fact label="الحالة" value={l.condition} />}
+                  {l.city && <Fact label="المدينة" value={l.city} />}
+                  <Fact label="المعلن" value={l.sellerName} />
+                </dl>
+
+                {l.description && (
+                  <p className="mt-3 line-clamp-3 whitespace-pre-line text-sm text-ink-muted">{l.description}</p>
+                )}
+
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {LISTING_REJECT_REASONS.map((reason) => {
+                    const chosen = notes[l.id] === reason;
+                    return (
+                      <button
+                        key={reason}
+                        type="button"
+                        disabled={busy !== null}
+                        onClick={() => setNotes((n) => ({ ...n, [l.id]: chosen ? "" : reason }))}
+                        className={`rounded-full border px-3 py-1.5 text-xs transition-colors duration-fast ${
+                          chosen ? "border-red-400 bg-red-50 text-red-700" : "border-line text-ink-muted hover:border-red-300"
+                        }`}
+                      >
+                        {reason}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-4 flex flex-wrap items-center gap-3">
+                  <label className="text-sm text-ink-muted">
+                    {COPY.run}
+                    <select
+                      className="ms-2 rounded-lg border border-line bg-surface px-2.5 py-1.5 text-sm"
+                      value={runDays[l.id] ?? LISTING_DURATION_DAYS}
+                      disabled={busy !== null}
+                      onChange={(e) => setRunDays((r) => ({ ...r, [l.id]: Number(e.target.value) }))}
+                    >
+                      {RUN_OPTIONS.map((d) => (
+                        <option key={d} value={d}>
+                          {d} يوماً
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <button type="button" disabled={busy !== null} onClick={() => decide(l.id, "approved")} className="btn btn-primary px-4 py-2 text-sm">
+                    {COPY.approve}
+                  </button>
+                  <button type="button" disabled={busy !== null} onClick={() => decide(l.id, "rejected")} className="btn btn-outline px-4 py-2 text-sm text-red-700">
+                    {COPY.reject}
+                  </button>
+                </div>
+
+                {error?.id === l.id && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+  return (
+    <span>
+      <dt className="inline text-ink-faint">{label}: </dt>
+      <dd className="inline font-medium text-ink">{value}</dd>
+    </span>
+  );
+}

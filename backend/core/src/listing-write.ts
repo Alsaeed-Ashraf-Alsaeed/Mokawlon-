@@ -509,6 +509,14 @@ export interface QueuedListing {
   offerType: string;
   price: number | null;
   priceText: string;
+  /** What the price is per (0090's price_unit), null where the seller said none. */
+  priceUnit: string | null;
+  /** How much, in what unit — the catalogue's key, or the seller's own word — and in what condition: what an approval
+   *  vouches for beside the photographs (W-12d), null where the seller gave none. */
+  quantity: number | null;
+  unitKey: string | null;
+  unitRaw: string | null;
+  condition: string | null;
   status: string;
   reviewNote: string;
   cityId: number | null;
@@ -538,7 +546,8 @@ export async function listingQueue(
 ): Promise<QueuedListing[]> {
   const { rows } = await tx.query(
     `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
-            l.price_text, l.status::text AS status, l.review_note, l.city_id,
+            l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
+            l.condition::text AS condition, l.status::text AS status, l.review_note, l.city_id,
             l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
@@ -556,6 +565,12 @@ export async function listingQueue(
     offerType: String(r.offer_type),
     price: r.price === null || r.price === undefined ? null : Number(r.price),
     priceText: String(r.price_text ?? ''),
+    priceUnit: r.price_unit === null || r.price_unit === undefined ? null : String(r.price_unit),
+    // 0090's quantity is NOT NULL DEFAULT 0, where 0 is "not stated".
+    quantity: r.quantity === null || r.quantity === undefined || Number(r.quantity) === 0 ? null : Number(r.quantity),
+    unitKey: r.unit_key === null || r.unit_key === undefined ? null : String(r.unit_key),
+    unitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
+    condition: r.condition === null || r.condition === undefined ? null : String(r.condition),
     status: String(r.status),
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),

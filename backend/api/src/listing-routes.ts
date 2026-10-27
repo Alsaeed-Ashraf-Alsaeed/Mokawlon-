@@ -99,7 +99,9 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     properties: {
       id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
       description: { type: 'string' }, categoryKey: { type: 'string' }, offerType: { type: 'string' },
-      price: { type: ['number', 'null'] }, priceText: { type: 'string' },
+      price: { type: ['number', 'null'] }, priceText: { type: 'string' }, priceUnit: { type: ['string', 'null'] },
+      quantity: { type: ['number', 'null'] }, unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
+      condition: { type: ['string', 'null'] },
       status: { type: 'string' }, reviewNote: { type: 'string' },
       cityId: { type: ['integer', 'null'] },
       photos: { type: 'array', items: { type: 'string' } },

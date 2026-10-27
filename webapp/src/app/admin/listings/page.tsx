@@ -6,7 +6,9 @@ import { redirect } from "next/navigation";
 import { adminGate } from "@/lib/auth/adminGate";
 import { listingsByStatus } from "@/lib/data/listings";
 import { ListingQueue } from "@/components/admin/ListingQueue";
-import { AdminShell, NotAllowed, NeedsElevationScreen, NotWiredScreen } from "@/components/admin/AdminShell";
+import { ListingQueueApi } from "@/components/admin/ListingQueueApi";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
+import { listingQueuePostgres, LISTING_PAGE } from "@/lib/data/listingQueuePostgres";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,9 @@ export const metadata: Metadata = {
 };
 
 const QUEUE_LIMIT = 100;
+
+/** What an approval vouches for, said above the queue on either build. */
+const LEDE = "قبل الاعتماد: الصور تطابق الوصف، الكمية والوحدة متسقتان، السعر معقول، والمعروض مادة أو معدة بناء وليس إعلاناً عن خدمة. الرفض يصل صاحبه بسببه.";
 
 /**
  * The marketplace review queue.
@@ -32,15 +37,25 @@ export default async function AdminListingsPage() {
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
   if (gate.state === "needsElevation") return <NeedsElevationScreen />;
-  // This queue reads Firebase until its batch moves it (W-12b..h); on the new backend it says so, and reads nothing.
-  if (gate.state === "api") return <NotWiredScreen title="مراجعة السوق" />;
+  // On the new backend (W-12d): core's H10 as the moderator; the decision is the API's H11, from the browser. Nothing
+  // of Firebase's is read.
+  if (gate.state === "api") {
+    const rows = await listingQueuePostgres();
+    if (!rows) redirect("/login?next=%2Fadmin%2Flistings");
+    // Unpaged at fifty (H10, 0327): a full page says there may be more, as the Firebase half's does at its hundred.
+    return (
+      <AdminShell title="مراجعة السوق" lede={LEDE} truncatedAt={rows.length >= LISTING_PAGE ? LISTING_PAGE : undefined} unit="عرضاً">
+        <ListingQueueApi initial={rows} />
+      </AdminShell>
+    );
+  }
 
   const pending = await listingsByStatus("pending", QUEUE_LIMIT);
 
   return (
     <AdminShell
       title="مراجعة السوق"
-      lede="قبل الاعتماد: الصور تطابق الوصف، الكمية والوحدة متسقتان، السعر معقول، والمعروض مادة أو معدة بناء وليس إعلاناً عن خدمة. الرفض يصل صاحبه بسببه."
+      lede={LEDE}
       truncatedAt={pending.length >= QUEUE_LIMIT ? QUEUE_LIMIT : undefined}
       unit="عرضاً"
     >
