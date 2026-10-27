@@ -5,8 +5,8 @@
 // visitor's view counted nobody (the W-2x review's F1). Each now answers it 401 `unauthenticated`, before any query,
 // which is why no database is needed to see it; the website then refreshes once and asks again. G1 and G2 joined them
 // when they began to leave out the caller's blocked advertisers (W-8a), C1 when the directory left out the caller's
-// blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), and the list is held to every
-// route that reads a viewer, below.
+// blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), and the list is held, below, to
+// every route of src/ that takes a guest through either guard.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -89,16 +89,64 @@ describe('the API\'s mark without its token, on every route that also takes gues
 });
 
 describe('the list is the set', () => {
-  test('every route of server.ts that reads a viewer is in the list above', () => {
-    const src = readFileSync(new URL('../src/server.ts', import.meta.url), 'utf8');
-    const routes = src.split(/(?=\bapp\.(?:get|post|put|patch|delete)\(')/).filter((r) => /^app\./.test(r));
-    const viewers = routes.filter((r) => /\bviewer\(req\b/.test(r)).map((r) => /^app\.\w+\('([^']+)'/.exec(r)![1]);
-    assert.ok(routes.length > 20 && viewers.includes('/api/v1/requests'), `CONTROL: the walk reads the routes (${routes.length}, ${viewers})`);
-    const missing = viewers.filter((path) => {
-      const shape = new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`);
-      return !ROUTES.some(([, method, url]) => method === 'GET' && shape.test(url));
-    });
-    assert.deepEqual(missing, [], 'a route that reads a viewer takes the mark, and is tested for it here');
+  // Every route of src/ whose handler takes a guest through either guard — `viewer` (server.ts) or `signedInOrGuest`
+  // (views-routes.ts, request-routes.ts, report-routes.ts) — matched one to one with ROUTES. A path built in a loop is
+  // expanded from the loop's own array; a path the walk cannot read or expand fails, rather than passing unseen. And
+  // the walk's registrations are held to the server's own, as sets: each one the walk reads is served, and the counts
+  // agree, so a route registered in a way the walk does not read (`app.route(…)`, a plugin) fails.
+  test('every guarded route in src/ is in the list above, once, and the list holds nothing else', async () => {
+    const dir = new URL('../src/', import.meta.url);
+    const all: { where: string; method: string; path: string; guarded: boolean }[] = [];
+    for (const f of readdirSync(dir).filter((x) => x.endsWith('.ts'))) {
+      const src = readFileSync(new URL(f, dir), 'utf8');
+      const at = [...src.matchAll(/\bapp\.(get|post|put|patch|delete)\(/g)].map((m) => m.index!);
+      at.forEach((i, n) => {
+        const route = src.slice(i, at[n + 1] ?? src.length);
+        const guarded = /\b(?:viewer|signedInOrGuest)\(req\b/.test(route);
+        // A helper that registers a route per call (`const action = (path: string, …) => { app.post(path, …` in
+        // complaint-routes.ts) is expanded from its calls in the same file, as a loop is from its array.
+        const helper = /^app\.(\w+)\((\w+),/.exec(route);
+        if (helper) {
+          const def = new RegExp(`const (\\w+) = \\(${helper[2]}: string[^]*$`).exec(src.slice(Math.max(0, i - 400), i));
+          const calls = def ? [...src.matchAll(new RegExp(`^\\s*${def[1]}\\('([^']+)'`, 'gm'))].map((c) => c[1]) : [];
+          assert.ok(calls.length > 0, `${f}: a route registered by a helper the walk cannot expand: ${route.slice(0, 80)}`);
+          for (const one of calls) all.push({ where: f, method: helper[1].toUpperCase(), path: one, guarded });
+          return;
+        }
+        const m = /^app\.(\w+)\((['`])([^'`]+)\2/.exec(route);
+        assert.ok(m, `${f}: a route whose path the walk cannot read: ${route.slice(0, 80)}`);
+        const [, method, , path] = m!;
+        const vars = [...path.matchAll(/\$\{(\w+)\}/g)].map((v) => v[1]);
+        let paths = [path];
+        if (vars.length) {
+          const loop = /for \(const \[(\w+)[^\]]*\] of \[([\s\S]*?)\] as [^)]*\)\s*\{\s*$/.exec(src.slice(Math.max(0, i - 600), i));
+          assert.ok(loop && vars.length === 1 && vars[0] === loop[1], `${f}: ${path} is built in a way the walk cannot expand`);
+          paths = [...loop![2].matchAll(/\[\s*'([^']+)'/g)].map((t) => path.replace(`\${${vars[0]}}`, t[1]));
+          assert.ok(paths.length > 0, `${f}: ${path}'s loop array read empty`);
+        }
+        for (const one of paths) all.push({ where: f, method: method.toUpperCase(), path: one, guarded });
+      });
+    }
+    const { app } = await serve();
+    try {
+      await app.ready();
+      const served = [...app.printRoutes({ commonPrefix: false }).matchAll(/\(([A-Z, ]+)\)/g)]
+        .flatMap((m) => m[1].split(', ')).filter((verb) => verb !== 'HEAD');
+      // Each registration the walk read is one the server serves, so equal counts are equal sets: a line the walk takes
+      // for a registration (an old note in a comment) cannot cancel one it misses (the reviewer's M4).
+      const unserved = all.filter((r) => !app.hasRoute({ method: r.method as 'GET', url: r.path })).map((r) => `${r.method} ${r.path}`);
+      assert.deepEqual(unserved, [], 'CONTROL: the walk read a registration the server does not serve');
+      assert.equal(all.length, served.length, `CONTROL: the walk read ${all.length} registrations, the server holds ${served.length}`);
+    } finally { await app.close(); }
+    const found = all.filter((r) => r.guarded);
+    const where = new Set(found.map((r) => r.where));
+    assert.ok(['server.ts', 'views-routes.ts', 'request-routes.ts', 'report-routes.ts'].every((f) => where.has(f)) && found.length >= ROUTES.length,
+      `CONTROL: the walk finds both guards in their four files (${[...where]}, ${found.length})`);
+    const shape = (path: string) => new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`);
+    const unlisted = found.filter((r) => ROUTES.filter(([, method, url]) => method === r.method && shape(r.path).test(url)).length !== 1);
+    const unfound = ROUTES.filter(([, method, url]) => found.filter((r) => r.method === method && shape(r.path).test(url)).length !== 1);
+    assert.deepEqual(unlisted.map((r) => `${r.method} ${r.path} (${r.where})`), [], 'a route that takes a guest takes the mark, and is tested for it here');
+    assert.deepEqual(unfound.map(([name]) => name), [], 'every listed route is one guarded route');
   });
 });
 
