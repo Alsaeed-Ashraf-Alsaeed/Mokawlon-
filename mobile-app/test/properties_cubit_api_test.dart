@@ -33,6 +33,8 @@ class _ApiWrites implements PropertiesWrites {
   @override
   bool get moderatorsAreTold => true;
   @override
+  bool get showsAccountPhoneWithoutContact => false;
+  @override
   Future<String> publish(Property p) async { if (refuse != null) throw refuse!; published.add(p); return 'P${published.length}'; }
   @override
   Future<void> updateContent(Property p) async { if (refuse != null) throw refuse!; updated.add(p); }

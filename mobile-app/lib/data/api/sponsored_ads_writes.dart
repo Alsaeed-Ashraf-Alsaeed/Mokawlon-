@@ -28,6 +28,13 @@ abstract class SponsoredAdsWrites {
 
   /// Whether this store tells the moderators itself (0298 does, on the API).
   bool get moderatorsAreTold;
+
+  /// Whether an advert published here with no contact number is called at the
+  /// publisher's own number instead: Firestore's page dials it
+  /// ([SponsoredAd.callablePhone]); the API's shows only the number typed (the
+  /// owner's answer BC; 0100). The form promises the publisher's number only
+  /// where this holds.
+  bool get showsAccountPhoneWithoutContact;
 }
 
 /// I3 and I4 over the wire, as the signed-in publisher.
@@ -45,6 +52,9 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
 
   @override
   bool get moderatorsAreTold => true;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => false;
 
   @override
   Future<String> publish(SponsoredAd ad) async {

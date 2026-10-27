@@ -79,6 +79,10 @@ class PropertiesFirestore implements PropertiesReads, PropertiesWrites, Properti
   @override
   bool get moderatorsAreTold => false;
 
+  /// The property page dials the owner's number when no contact was typed.
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
   /// One of mine, whole: the document itself (H4e-3).
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) => fetchById(id);

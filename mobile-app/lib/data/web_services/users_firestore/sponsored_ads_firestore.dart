@@ -76,6 +76,10 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   @override
   bool get moderatorsAreTold => false;
 
+  /// The ad page dials the publisher's number when no contact was typed.
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
   /// One of mine, whole: the document itself (H4f-2).
   @override
   Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) => fetchById(id);

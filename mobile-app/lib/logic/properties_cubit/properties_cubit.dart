@@ -203,6 +203,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
+  /// Whether an advertisement left without a contact number is called at the
+  /// advertiser's own: the store's to say ([PropertiesWrites]), for the form.
+  bool get showsAccountPhoneWithoutContact => _writes.showsAccountPhoneWithoutContact;
+
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;
     return loadedAt != null && DateTime.now().difference(loadedAt) < cacheTtl;

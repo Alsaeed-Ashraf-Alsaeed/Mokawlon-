@@ -287,6 +287,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
   @override
   Widget build(BuildContext context) {
+    final bool accountStandsIn =
+        context.read<SponsoredCubit>().showsAccountPhoneWithoutContact;
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(
@@ -369,9 +371,14 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 onTap: () => adjustCursor(_price, setState),
               ),
               SizedBox(height: 18.h),
+              // The publisher's number stands in for an empty one only where
+              // the store dials it; on the API build an advert shows only the
+              // number typed (BC), and the label is the site's, bare.
               _label(
                 'رقم التواصل',
-                'اختياري — اتركه فارغًا لاستخدام ${widget.user.phone}',
+                accountStandsIn
+                    ? 'اختياري — اتركه فارغًا لاستخدام ${widget.user.phone}'
+                    : null,
               ),
               SizedBox(height: 8.h),
               CustomField(
@@ -386,7 +393,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 inputFormatters: <TextInputFormatter>[
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
                 ],
-                hint: widget.user.phone,
+                hint: accountStandsIn ? widget.user.phone : '',
                 onTap: () => adjustCursor(_contact, setState),
               ),
               SizedBox(height: 18.h),

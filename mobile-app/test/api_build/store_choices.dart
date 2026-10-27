@@ -262,6 +262,12 @@ void main() {
     });
   });
 
+  test("AN EMPTY CONTACT NUMBER is no number on the new backend (BC): the forms, asking the cubits, promise no account's", () {
+    expect(PropertiesCubit(propertiesFirestore: _Properties(), notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact,
+        isFalse);
+    expect(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isFalse);
+  });
+
   test('SAVED: every shortlist mirrors to L1–L3 under the bearer, by its kind, in preferences of its own', () {
     for (final (SavedIdStore store, String kind, String key) in <(SavedIdStore, String, String)>[
       (savedContractorsStore, 'contractor', 'savedContractors'), (savedGoodsStore, 'listing', 'savedGoods'),

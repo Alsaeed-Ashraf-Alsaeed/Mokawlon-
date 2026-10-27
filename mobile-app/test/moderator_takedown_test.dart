@@ -85,6 +85,8 @@ class _PropertiesApi implements PropertiesWrites {
   @override
   bool get moderatorsAreTold => true;
   @override
+  bool get showsAccountPhoneWithoutContact => false;
+  @override
   Future<String> publish(Property property) async => '';
   @override
   Future<void> updateContent(Property property) async {}
@@ -106,6 +108,8 @@ class _AdsApi implements SponsoredAdsWrites {
   final List<String> deleted = <String>[];
   @override
   bool get moderatorsAreTold => true;
+  @override
+  bool get showsAccountPhoneWithoutContact => false;
   @override
   Future<String> publish(SponsoredAd ad) async => '';
   @override

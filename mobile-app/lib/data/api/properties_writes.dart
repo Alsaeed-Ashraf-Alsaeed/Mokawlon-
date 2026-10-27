@@ -31,6 +31,13 @@ abstract class PropertiesWrites {
 
   /// Whether this store tells the moderators itself (0298 does, on the API).
   bool get moderatorsAreTold;
+
+  /// Whether an advertisement published here with no contact number is called
+  /// at the advertiser's own number instead: Firestore's page dials it
+  /// ([Property.callablePhone]); the API's shows no call button — a null
+  /// contact is no number (0080; the owner's answer BC: only the number typed).
+  /// The form promises the account's number only where this holds.
+  bool get showsAccountPhoneWithoutContact;
 }
 
 /// G7 and G8 over the wire, as the signed-in advertiser.
@@ -47,6 +54,9 @@ class PropertiesWritesApi implements PropertiesWrites {
 
   @override
   bool get moderatorsAreTold => true;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => false;
 
   @override
   Future<String> publish(Property property) async {

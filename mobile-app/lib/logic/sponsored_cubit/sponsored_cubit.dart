@@ -136,6 +136,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// the panel; under `firestore.rules.next` the write itself is refused.
   bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
+  /// Whether an advert left without a contact number is called at the
+  /// publisher's own: the store's to say ([SponsoredAdsWrites]), for the form.
+  bool get showsAccountPhoneWithoutContact => _writes.showsAccountPhoneWithoutContact;
+
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;
     return loadedAt != null && DateTime.now().difference(loadedAt) < cacheTtl;

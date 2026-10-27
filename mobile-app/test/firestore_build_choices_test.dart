@@ -97,6 +97,11 @@ void main() {
     });
   });
 
+  test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {
+    expect(PropertiesCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
+    expect(SponsoredCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
+  });
+
   test('SAVED: every shortlist mirrors to its Firestore collection, in the preferences it always used', () {
     for (final (SavedIdStore store, String collection, String key) in <(SavedIdStore, String, String)>[
       (savedContractorsStore, 'saved', 'savedContractors'), (savedGoodsStore, 'savedGoods', 'savedGoods'),

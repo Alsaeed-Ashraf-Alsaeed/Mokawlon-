@@ -1082,6 +1082,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   // ------------------------------------------------------------------ step 5
 
   Widget _stepLicenceAndReview() {
+    final bool accountStandsIn =
+        context.read<PropertiesCubit>().showsAccountPhoneWithoutContact;
     return _stepBody(<Widget>[
       _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة'),
       SizedBox(height: 8.h),
@@ -1180,7 +1182,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         ),
       ],
       SizedBox(height: 14.h),
-      _label('رقم التواصل', 'اختياري — اتركه فارغًا لاستخدام رقم حسابك'),
+      // The account's number stands in for an empty one only where the store
+      // dials it; on the API build an advertisement without one has no call
+      // button, and the form says nothing more than that it is optional.
+      _label(
+        'رقم التواصل',
+        accountStandsIn ? 'اختياري — اتركه فارغًا لاستخدام رقم حسابك' : 'اختياري',
+      ),
       SizedBox(height: 8.h),
       CustomField(
         width: double.infinity,
@@ -1194,7 +1202,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         inputFormatters: <TextInputFormatter>[
           FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
         ],
-        hint: widget.user.phone,
+        hint: accountStandsIn ? widget.user.phone : '',
         onTap: () => adjustCursor(_contact, setState),
       ),
       SizedBox(height: 14.h),

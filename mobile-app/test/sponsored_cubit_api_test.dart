@@ -31,6 +31,8 @@ class _ApiWrites implements SponsoredAdsWrites {
   @override
   bool get moderatorsAreTold => true;
   @override
+  bool get showsAccountPhoneWithoutContact => false;
+  @override
   Future<String> publish(SponsoredAd ad) async { if (refuse != null) throw refuse!; published.add(ad); return 'A${published.length}'; }
   @override
   Future<void> updateContent(SponsoredAd ad) async { if (refuse != null) throw refuse!; updated.add(ad); }

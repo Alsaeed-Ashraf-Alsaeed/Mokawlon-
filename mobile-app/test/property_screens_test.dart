@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -44,6 +45,7 @@ Property _property({
   double? lat,
   double? lng,
   bool isActive = true,
+  Map<String, dynamic>? specs,
 }) {
   return Property(
     id: id,
@@ -60,7 +62,7 @@ Property _property({
     district: 'النرجس',
     area: 180,
     price: 850000,
-    specs: <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد'},
+    specs: specs ?? <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد'},
     adLicenseNumber: '7200012345',
     adLicenseExpiry: '2999-01-01 00:00:00.000000',
     expiresAt: '2999-01-01 00:00:00.000000',
@@ -142,10 +144,11 @@ void main() {
     Future<PropertiesCubit> pumpForm(
       WidgetTester tester, {
       Property? existing,
+      PropertiesWrites? writes,
     }) async {
       userPhone = _author;
       isGuestUser = false;
-      final PropertiesCubit properties = PropertiesCubit();
+      final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
       final UsersCubit users = UsersCubit();
       properties.bind(_author);
       addTearDown(properties.close);
@@ -228,6 +231,64 @@ void main() {
       await tester.drag(find.byType(ListView).last, const Offset(0, -4000));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('the contact number, on the last step', () {
+    // A wanted advert passes the photo floor, so a widget test reaches the
+    // last step without a picture; the pin comes from the fixture.
+    Future<void> lastStep(WidgetTester tester, {PropertiesWrites? writes}) async {
+      userPhone = _author;
+      isGuestUser = false;
+      final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
+      final UsersCubit users = UsersCubit();
+      properties.bind(_author);
+      addTearDown(properties.close);
+      addTearDown(users.close);
+      await _pump(
+        tester,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<PropertiesCubit>.value(value: properties),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: PropertyFormPage(
+            user: _user(),
+            cubit: users,
+            existing: _property(
+              offerType: PropertyOfferType.wantedBuy,
+              lat: 24.83,
+              lng: 46.65,
+              specs: <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد', 'floorNumber': 1},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (int step = 0; step < 4; step++) {
+        await tester.tap(find.text('التالي'));
+        await tester.pumpAndSettle();
+      }
+      expect(find.text('عنوان الإعلان'), findsOneWidget, reason: 'the last step, or nothing below proves anything');
+      await tester.scrollUntilVisible(find.text('رقم التواصل'), 200,
+          scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets("promises the advertiser's own number for an empty one only where the store dials it",
+        (tester) async {
+      await lastStep(tester);
+      expect(find.text('اختياري — اتركه فارغًا لاستخدام رقم حسابك'), findsOneWidget);
+      expect(find.text(_author), findsOneWidget, reason: 'the account number as the hint');
+    });
+
+    testWidgets('on the new backend says only that it is optional, and names no account number',
+        (tester) async {
+      await lastStep(tester, writes: _NewBackend());
+      expect(find.text('رقم التواصل'), findsOneWidget);
+      expect(find.text('اختياري'), findsOneWidget);
+      expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
+      expect(find.text(_author), findsNothing);
     });
   });
 
@@ -336,4 +397,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+}
+
+/// The new backend's writes, as the form asks them: an advertisement without a contact number shows none.
+class _NewBackend implements PropertiesWrites {
+  @override
+  bool get showsAccountPhoneWithoutContact => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

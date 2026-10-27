@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
@@ -265,8 +266,8 @@ void main() {
           'wasCustomer': false,
         });
 
-    Future<void> pumpForm(WidgetTester tester, {SponsoredAd? existing}) async {
-      final SponsoredCubit sponsored = SponsoredCubit();
+    Future<void> pumpForm(WidgetTester tester, {SponsoredAd? existing, SponsoredAdsWrites? writes}) async {
+      final SponsoredCubit sponsored = SponsoredCubit(adsWrites: writes);
       final UsersCubit users = UsersCubit();
       addTearDown(sponsored.close);
       addTearDown(users.close);
@@ -335,6 +336,27 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    // An empty contact number is the publisher's own only where the ad page
+    // dials it: Firestore's does; the API's shows only the number typed (the
+    // owner's answer BC).
+    testWidgets("promises the publisher's own number for an empty contact only where the store dials it",
+        (WidgetTester tester) async {
+      await pumpForm(tester);
+      expect(await scrollTo(tester, find.text('اختياري — اتركه فارغًا لاستخدام +966500000001')),
+          findsOneWidget);
+      expect(find.text('+966500000001'), findsOneWidget, reason: 'the account number as the hint');
+    });
+
+    testWidgets("on the new backend the contact field is the site's, bare: no promise, no account number",
+        (WidgetTester tester) async {
+      await pumpForm(tester, writes: _NewBackend());
+      expect(await scrollTo(tester, find.text('رقم التواصل')), findsOneWidget);
+      expect(await scrollTo(tester, find.text('صور الإعلان')), findsOneWidget,
+          reason: 'the field below the number is built, so the number field is');
+      expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
+      expect(find.text('+966500000001'), findsNothing);
+    });
+
     testWidgets('says the ad is reviewed before it appears',
         (WidgetTester tester) async {
       // Load-bearing: without "reviewed", an author whose ad does not appear
@@ -388,4 +410,13 @@ void main() {
           reason: 'an edit goes back to review, and says so on the button');
     });
   });
+}
+
+/// The new backend's writes, as the form asks them: an advert without a contact number shows none.
+class _NewBackend implements SponsoredAdsWrites {
+  @override
+  bool get showsAccountPhoneWithoutContact => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
