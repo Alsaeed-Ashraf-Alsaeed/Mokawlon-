@@ -28,6 +28,19 @@
 // `customer_id` is out for D1's reason: a stable per-customer handle lets anyone
 // group every request by the same household, and nothing on this page needs one.
 //
+// ## WHETHER THE CALLER BLOCKED THE CUSTOMER: ONE BOOLEAN, NOT A HANDLE (W-8g)
+//
+// `customerBlockedByCaller` is true when the caller has blocked the project's customer. The app's
+// saved projects screen asks it: on Firebase that screen skipped a saved request by its customer's
+// number, which this page does not send, and a saved project is opened by its id, past D1's filter.
+// It tells the caller nothing D1 does not. D1 leaves a customer the caller blocked out of both of its
+// tabs — the open board is `request_board`, `request_shown`'s open rows, and the closed tab is
+// `request_shown`'s other three states — so over the set this page reads, a caller comparing their
+// board with a guest's learns the same bit, about an account they blocked themselves. ONE DIRECTION,
+// as D1: whether the customer blocked the caller is never asked, so the customer's own page says
+// nothing of who blocked them. A guest's is false: `app_account_id()` is NULL, which no block names.
+// The page still opens; what to do with it is the screen's.
+//
 // THE DESCRIPTION AND THE FREE-TEXT ANSWERS ARE PUBLIC (0316; the owner, 29 September 2026,
 // reversing AM). Every reader gets the text and every answer the catalogue declares for the
 // project's type; `filterRequestSpecs` still drops what the catalogue does not declare.
@@ -256,6 +269,11 @@ export interface RequestDetail {
    * '' when that word is anything but letters — a phone number, an address, a digit.
    */
   posterFirstName: string;
+  /**
+   * Whether the caller has blocked the project's customer (W-8g): one direction, the caller's own
+   * block only, false for a guest. The customer is still not named.
+   */
+  customerBlockedByCaller: boolean;
 }
 
 function iso(v: unknown): string {
@@ -308,6 +326,9 @@ export async function requestById(
             (r.customer_id = app_account_id()
               OR EXISTS (SELECT 1 FROM applications a
                           WHERE a.request_id = r.id AND a.contractor_id = app_account_id())) AS is_party,
+            -- Whether the caller blocked the customer (W-8g): the caller's own rows, as D1's clause reads them.
+            EXISTS (SELECT 1 FROM blocks bl
+                     WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id) AS customer_blocked_by_caller,
             ${CHILDREN}
        FROM request_shown r
       WHERE r.id = $1::uuid`, [id]);
@@ -343,6 +364,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     views: Number(r.views ?? 0),
     publishedAt: iso(r.published_at),
     posterFirstName: String(r.poster_first_name ?? ''),
+    customerBlockedByCaller: r.customer_blocked_by_caller === true,
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -379,6 +401,8 @@ export const REQUEST_DETAIL_SCHEMA = {
     publishedAt: { type: 'string' },
     // The poster's first name or '' (0318), on the board's page and off it.
     posterFirstName: { type: 'string' },
+    // Whether the caller blocked the customer (W-8g); false for a guest.
+    customerBlockedByCaller: { type: 'boolean' },
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },

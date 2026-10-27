@@ -455,7 +455,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // used to show a party its project after the project left the board (H5-1b-2); since the closed
   // tab (0317) a closed, hired or finished project is everyone's page, so that reason is gone, but
   // D2 still reads as the caller, because the row policy keeps an arm for the customer's own
-  // project. The description is not a reason either: public since 0316. So a guest reads on the
+  // project — and since W-8g it says whether the caller blocked the project's customer, which only
+  // the caller's own `blocks` rows answer. The description is not a reason: public since 0316. So a guest reads on the
   // pool, as nobody, and a signed-in caller reads inside `withActor`, as themselves; neither route
   // has a flag to pass, and the one that forgot `viewer` would answer everybody as a guest — less,
   // never more.

@@ -359,3 +359,45 @@ describe('A STATE IS PRINTED ONLY IF THE VIEW MAY HOLD IT (rev, OC-3 LOW 4)', ()
     for (const s of ['pending', 'rejected', 'archived', '', null, undefined, 3]) assert.equal(shownState(s), 'closed', String(s));
   });
 });
+
+// W-8g: the app's saved projects screen skipped, on Firebase, a request whose customer the caller blocked, by the
+// customer's number — which D2 does not send. So D2 answers the one bit: whether the caller blocked the customer, from
+// the caller's own `blocks` rows, the direction D1's clause reads. Never the customer.
+describe('W-8g: WHETHER THE CALLER BLOCKED THE CUSTOMER — one boolean from the caller\'s own block, never the customer', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    id: ID, slug: 'plumbing-riyadh-7h3k9q', details: 'تسريب في المطبخ', city_id: 3, project_type_key: 'plumbing',
+    contract_scope: 'labourOnly', status: 'open', published_at: new Date('2026-03-04T09:00:00Z'), specs: {},
+    trades: [], site_photos: [], inspiration_photos: [], ...over,
+  });
+
+  test('the statement asks the caller\'s own block of the project\'s customer, in one direction, and selects no customer', async () => {
+    const seen: string[] = [];
+    const db: Queryer = { query: async (sql: string) => { seen.push(sql); return { rows: [] }; } };
+    await requestById(db, ID);
+    const [page] = seen;
+    const clause = /EXISTS \(SELECT 1 FROM blocks bl\s+WHERE ([\s\S]*?)\) AS customer_blocked_by_caller/.exec(page);
+    assert.ok(clause, `the page does not ask the caller's blocks: ${page}`);
+    assert.equal(clause[1].replace(/\s+/g, ' ').trim(), 'bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id',
+      'not the caller\'s own block of the customer — the other direction would tell a customer who blocked them');
+    // The customer is read twice — by the party flag and by this one — and selected by neither.
+    assert.deepEqual(page.match(/[\w.]*customer_id[^,\n]*/g)?.map((m) => m.replace(/\s+/g, ' ').trim()),
+      ['r.customer_id = app_account_id()', 'r.customer_id) AS customer_blocked_by_caller'],
+      'the customer is read somewhere else, or selected');
+  });
+
+  test('true for a row that says so, false for one that does not or says nothing; and on the wire through the schema', async () => {
+    const at = async (over: Record<string, unknown>) => (await requestById(answering({
+      request_shown: [row(over)], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+    }), ID))!.customerBlockedByCaller;
+    assert.equal(await at({ customer_blocked_by_caller: true }), true);
+    assert.equal(await at({ customer_blocked_by_caller: false }), false);
+    assert.equal(await at({}), false, 'a row without the column read as blocked');
+    assert.equal(await at({ customer_blocked_by_caller: null }), false);
+    // A property the schema does not declare is dropped by the serialiser, silently: the route would answer without it.
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
+      async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p', specs: {}, trades: [], customerBlockedByCaller: true }));
+    assert.equal((await app.inject({ method: 'GET', url: '/x' })).json().customerBlockedByCaller, true, 'the schema dropped it');
+    await app.close();
+  });
+});

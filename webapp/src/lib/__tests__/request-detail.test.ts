@@ -39,7 +39,10 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
   budgetMin: 5000, budgetMax: 9000, isUrgent: false, status: "open", applicationsCount: 2, views: 11,
   publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [7],
-  sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], posterFirstName: "سارة", ...over,
+  sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], posterFirstName: "سارة",
+  // W-8g: D2 says whether the caller blocked the customer. Set, so the pinned keys below show the page never carries
+  // it: the site reads D2 as nobody, and a key the mapper copied would reach the page's HTML.
+  customerBlockedByCaller: true, ...over,
 });
 const names = { trades: ["سباك"], city: "الرياض" };
 
