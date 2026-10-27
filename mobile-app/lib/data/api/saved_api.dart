@@ -23,6 +23,10 @@ class SavedApi implements SavedRemote {
   // An id of another shape than the API's (`isApiId`) — a phone or a `phone|date` saved before the
   // switch — names nothing there, so nothing is sent for it.
 
+  /// A request that failed is gone: the store keeps it to send again.
+  @override
+  bool get keepsUnsentWrites => false;
+
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async {
     final Map<String, dynamic> json = await _client.getJson('/me/saved/$kind', auth: true);

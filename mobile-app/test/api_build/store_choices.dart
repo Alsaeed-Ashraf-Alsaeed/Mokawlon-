@@ -276,6 +276,8 @@ void main() {
       final Map<String, Object> chosen = store.chosenStores;
       expect(chosen['remote'], isA<SavedApi>().having((SavedApi a) => a.kind, 'kind', kind), reason: key);
       expect(chosen['prefsKey'], '$key.api', reason: 'an API build\'s ids would mix with a Firebase-era list');
+      expect((chosen['remote']! as SavedApi).keepsUnsentWrites, isFalse,
+          reason: 'a failed L2/L3 is gone, so the store keeps what is still to send ($key)');
     }
   });
 

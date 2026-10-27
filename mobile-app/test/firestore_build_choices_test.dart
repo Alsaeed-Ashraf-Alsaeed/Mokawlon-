@@ -110,6 +110,8 @@ void main() {
       final Map<String, Object> chosen = store.chosenStores;
       expect(chosen['remote'], isA<FavouritesFirestore>().having((FavouritesFirestore f) => f.collection, 'collection', collection), reason: key);
       expect(chosen['prefsKey'], key, reason: 'a Firebase build lost the list it already holds');
+      expect((chosen['remote']! as FavouritesFirestore).keepsUnsentWrites, isTrue,
+          reason: "the SDK keeps a failed write and sends it later, so the store keeps no marks of its own ($key)");
     }
   });
 

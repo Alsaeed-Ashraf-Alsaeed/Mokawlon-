@@ -28,10 +28,13 @@ ApiClient _client(List<http.Request> seen, {int status = 204, String body = ''})
       }),
     );
 
-/// A remote that records what the store asked of it.
+/// A remote that records what the store asked of it, and keeps a failed write itself, as Firestore's
+/// SDK does (the store's own marks are `saved_pending_test.dart`'s).
 class _Remote implements SavedRemote {
   final List<String> calls = <String>[];
   List<String> server = <String>[];
+  @override
+  bool get keepsUnsentWrites => true;
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async {
     calls.add('fetch $ownerPhone');

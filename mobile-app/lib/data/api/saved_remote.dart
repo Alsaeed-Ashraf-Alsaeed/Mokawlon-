@@ -9,6 +9,11 @@ import 'dart:math';
 /// follows its owner to a new device — Firestore's `users/{phone}/{collection}` on a Firebase build
 /// (`FavouritesFirestore`), the API's L1–L3 on an API build (`SavedApi`), chosen by the store.
 abstract class SavedRemote {
+  /// Whether a write that failed is kept and sent again by the remote itself: Firestore's SDK
+  /// does (its offline persistence, in order, across restarts); a plain request to the API does
+  /// not, so the store keeps what is still to send ([SavedIdStore]).
+  bool get keepsUnsentWrites;
+
   /// Every id this owner has saved. [ownerPhone] addresses Firestore's copy; the API reads the
   /// bearer's account and takes it only as the store's sign that somebody is signed in.
   Future<List<String>> fetchSaved(String ownerPhone);

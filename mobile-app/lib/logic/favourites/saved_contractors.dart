@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -96,6 +98,29 @@ class SavedIdStore extends ChangeNotifier {
 
   final Set<String> _saved = <String>{};
 
+  /// What this device changed that the server has not taken, where the remote keeps no unsent
+  /// write of its own (an API build): `true` a save, `false` an unsave. Firestore's SDK kept a
+  /// failed write and sent it later, in order; a request to L2/L3 that fails is gone, and an
+  /// unsave that never arrived came back at the next sync's union (the phone lane, P-24 — the
+  /// P-18 lesson's set: what the SDK did that nobody called). Only a signed-in edit is marked:
+  /// a guest's was never sent, on either build.
+  final Map<String, bool> _pending = <String, bool>{};
+
+  /// Counts every save and unsave marked here; [_editedAt] holds each id's last. A list the
+  /// server read before an edit does not undo it.
+  int _edits = 0;
+  final Map<String, int> _editedAt = <String, int>{};
+
+  /// Moves on every change of whose list is in memory ([load], [clearInMemory]): a send that
+  /// began on one account's list and answers on another's is dropped.
+  int _generation = 0;
+
+  /// The sends, one after another, as the SDK sent them: a save and its undo at once could reach
+  /// the server in either order and leave it holding the first.
+  Future<void>? _sending;
+
+  bool get _keepsOwn => !_remote.keepsUnsentWrites;
+
   /// Whose shortlist is in memory: a phone, or `''` for the device's guest
   /// list. Keyed per account, as [BlockedUsers] is — one unscoped key meant a
   /// shared handset's second user started with the first one's shortlist.
@@ -128,6 +153,8 @@ class SavedIdStore extends ChangeNotifier {
   /// preferences must still launch, and the cost is an empty shortlist until
   /// next time.
   Future<void> load({String owner = ''}) async {
+    _generation++;
+    _sending = null;
     try {
       _owner = owner;
       _prefs = await SharedPreferences.getInstance();
@@ -143,6 +170,18 @@ class SavedIdStore extends ChangeNotifier {
       _saved
         ..clear()
         ..addAll(kept);
+      _pending.clear();
+      _editedAt.clear();
+      if (_keepsOwn) {
+        // This account's own marks only: a guest's edits were never sent, and are not handed on.
+        final String? raw = _prefs?.getString('$_key|pending');
+        final Object? marks = raw == null ? null : jsonDecode(raw);
+        if (marks is Map<String, dynamic>) {
+          marks.forEach((String id, Object? saving) {
+            if (saving is bool && isApiId(id)) _pending[id] = saving;
+          });
+        }
+      }
       if (kept.length != stored.length) await _persist();
       notifyListeners();
     } catch (e, s) {
@@ -157,16 +196,33 @@ class SavedIdStore extends ChangeNotifier {
   /// and must not be undone by a sync that predates it. The cost of that choice
   /// is that an unsave made on another device does not propagate here — the
   /// right trade for a shortlist, where losing an entry is the worse failure.
+  ///
+  /// Where the remote keeps no unsent write, what is still to send goes first — inside
+  /// [syncInterval] too — and an unsave still unsent, or made while the list was read, is not
+  /// taken back in by the union.
   Future<void> syncFromServer(String ownerPhone, {bool force = false}) async {
     if (ownerPhone.isEmpty) return;
+    final int generation = _generation;
+    int since = _edits;
+    if (_keepsOwn) {
+      for (final String id in List<String>.of(_pending.keys)) {
+        _enqueue(id, ownerPhone);
+      }
+      since = _edits;
+      final Future<void>? sending = _sending;
+      if (sending != null) await sending;
+      if (generation != _generation) return;
+    }
     if (!force && _syncedRecently) return;
     try {
       final List<String> remote = await _remote.fetchSaved(ownerPhone);
+      if (generation != _generation) return;
       await _prefs?.setInt(
           _syncedAtKey, DateTime.now().millisecondsSinceEpoch);
       if (remote.isEmpty) return;
       final int before = _saved.length;
-      _saved.addAll(remote);
+      _saved.addAll(remote.where((String id) =>
+          _pending[id] != false && (_editedAt[id] ?? 0) <= since));
       if (_saved.length != before) {
         await _persist();
         notifyListeners();
@@ -191,6 +247,8 @@ class SavedIdStore extends ChangeNotifier {
 
   Future<void> save(String phone, {required String ownerPhone}) async {
     if (phone.isEmpty || !_saved.add(phone)) return;
+    final bool kept = ownerPhone.isNotEmpty && _keepsOwn;
+    if (kept) _mark(phone, saving: true);
 
     // Persisted and announced first, so the heart fills immediately and the
     // save survives a failed mirror.
@@ -198,6 +256,7 @@ class SavedIdStore extends ChangeNotifier {
     notifyListeners();
 
     if (ownerPhone.isEmpty) return;
+    if (kept) return _enqueue(phone, ownerPhone);
     try {
       await _remote.save(ownerPhone: ownerPhone, itemId: phone);
     } catch (e, s) {
@@ -208,11 +267,14 @@ class SavedIdStore extends ChangeNotifier {
 
   Future<void> unsave(String phone, {required String ownerPhone}) async {
     if (!_saved.remove(phone)) return;
+    final bool kept = ownerPhone.isNotEmpty && _keepsOwn;
+    if (kept) _mark(phone, saving: false);
 
     await _persist();
     notifyListeners();
 
     if (ownerPhone.isEmpty) return;
+    if (kept) return _enqueue(phone, ownerPhone);
     try {
       await _remote.unsave(ownerPhone: ownerPhone, itemId: phone);
     } catch (e, s) {
@@ -221,12 +283,51 @@ class SavedIdStore extends ChangeNotifier {
     }
   }
 
+  void _mark(String id, {required bool saving}) {
+    _pending[id] = saving;
+    _editedAt[id] = ++_edits;
+  }
+
+  /// Sends [id]'s still-to-send change after every send queued before it. What is sent is read
+  /// when its turn comes, so a later edit is the one sent.
+  Future<void> _enqueue(String id, String ownerPhone) {
+    final int generation = _generation;
+    return _sending = (_sending ?? Future<void>.value()).then((_) => _send(id, ownerPhone, generation));
+  }
+
+  /// Never throws. Taken — including a thing gone or yourself, which SavedApi takes as done — the
+  /// mark goes; anything else keeps it for the next sync. Not when the list changed hands, or the
+  /// id was changed again meanwhile: that change is still to send.
+  Future<void> _send(String id, String ownerPhone, int generation) async {
+    final bool? saving = _pending[id];
+    if (generation != _generation || saving == null) return;
+    final int? edit = _editedAt[id];
+    try {
+      if (saving) {
+        await _remote.save(ownerPhone: ownerPhone, itemId: id);
+      } else {
+        await _remote.unsave(ownerPhone: ownerPhone, itemId: id);
+      }
+    } catch (e, s) {
+      debugPrint('SavedIdStore mirror failed: $e');
+      debugPrintStack(stackTrace: s);
+      return;
+    }
+    if (generation != _generation || _editedAt[id] != edit) return;
+    _pending.remove(id);
+    await _persist();
+  }
+
   /// Drops the in-memory list on sign-out.
   ///
   /// The persisted copy stays: it is this *device's* shortlist and covers
   /// guests too. Clearing it would mean signing out silently discards it.
   void clearInMemory() {
+    _generation++;
+    _sending = null;
     _saved.clear();
+    _pending.clear();
+    _editedAt.clear();
     notifyListeners();
   }
 
@@ -234,6 +335,7 @@ class SavedIdStore extends ChangeNotifier {
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setStringList(_key, _saved.toList());
+      if (_keepsOwn) await _prefs?.setString('$_key|pending', jsonEncode(_pending));
     } catch (e, s) {
       debugPrint('SavedIdStore._persist failed: $e');
       debugPrintStack(stackTrace: s);

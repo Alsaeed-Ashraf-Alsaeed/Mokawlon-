@@ -38,6 +38,10 @@ class FavouritesFirestore implements SavedRemote {
   CollectionReference<Map<String, dynamic>> _saved(String ownerPhone) =>
       dB.collection('users').doc(ownerPhone).collection(collection);
 
+  /// The SDK's offline persistence keeps a failed write and sends it later, in order.
+  @override
+  bool get keepsUnsentWrites => true;
+
   /// Every item id this user has saved.
   ///
   /// Capped: a shortlist is a shortlist. The cap bounds the read on a cold
