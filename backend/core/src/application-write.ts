@@ -152,10 +152,16 @@ export async function fileQuote(
   // The project, and the three questions the gate would raise on — asked first so each has a
   // name. `deleted_at` is checked here because the gate tests it too and a withdrawn project
   // is not a missing one to anybody but this answer.
+  //
+  // AND `owner_visible` (0341, the W-8d review's F1): read as the caller, row security's
+  // moderator arm admits a project whose customer is deleted or suspended, so an elevated
+  // moderator who is a contractor would file on it, or refile an earlier quote, where everyone
+  // else is answered unknown_request. Asked here because a refile is an UPDATE, which the gate,
+  // BEFORE INSERT only, never sees.
   const { rows: [r] } = await tx.query(
-    `SELECT status::text AS status, customer_id, deleted_at
+    `SELECT status::text AS status, customer_id, deleted_at, owner_visible
        FROM requests WHERE id = $1`, [requestId]);
-  if (!r || r.deleted_at) return { outcome: 'unknown_request' };
+  if (!r || r.deleted_at || r.owner_visible !== true) return { outcome: 'unknown_request' };
   if (String(r.customer_id) === await me(tx)) return { outcome: 'own_project' };
 
   const { rows: [existing] } = await tx.query(
