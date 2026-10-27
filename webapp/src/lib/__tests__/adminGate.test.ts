@@ -82,9 +82,12 @@ describe("the gate on Firebase, as every page asked before", () => {
 
 describe("the pages", () => {
   const QUEUES = ["ads", "complaints", "listings", "projects", "properties", "reports", "verification"];
+  // The queues whose page reads the new backend, each in its own batch (W-12b..h), and the hub says so of each.
+  const WIRED = ["reports"];
 
-  it("every queue reads the gate, and on the new backend says it is not wired before it reads anything", () => {
-    for (const q of QUEUES) {
+  it("every queue reads the gate, and on the new backend says it is not wired before it reads anything — but the wired", () => {
+    expect(web("app/admin/page.tsx")).toContain(`const wired = new Set<string>([${WIRED.map((q) => `"/admin/${q}"`).join(", ")}]);`);
+    for (const q of QUEUES.filter((x) => !WIRED.includes(x))) {
       const page = web(`app/admin/${q}/page.tsx`);
       expect(page, q).toContain("const gate = await adminGate();");
       expect(page, q).not.toMatch(/currentSession|isModerator\(/);
@@ -94,6 +97,11 @@ describe("the pages", () => {
       const between = page.slice(page.indexOf("const gate = await adminGate();") + 30, stop);
       expect(between, q).not.toMatch(/await /);
       expect(page.match(/await /g)?.length, q).toBeGreaterThan(1);
+    }
+    for (const q of WIRED) {
+      const page = web(`app/admin/${q}/page.tsx`);
+      expect(page, q).toContain("const gate = await adminGate();");
+      expect(page, q).not.toContain("NotWiredScreen");
     }
     const all = QUEUES.length;
     expect(all, "the seven queues the hub lists").toBe((web("app/admin/page.tsx").match(/href: "\/admin\//g) ?? []).length);
