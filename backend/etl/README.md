@@ -78,6 +78,16 @@ quarantining it — which is the whole failure this section exists to prevent. (
 raised the gap while auditing batch 24; the trigger is in an applied migration, whose text is
 checksummed on first apply, so the note belongs here rather than appended to 0245.)
 
+## The loader refuses a session with standard_conforming_strings off
+
+`load.mjs` asks the setting after it connects and before it reads a file, and exits 2
+naming the remedy for the login it connected as and for where the setting came from —
+`ALTER ROLE <login> SET standard_conforming_strings = on;` for a stored one, the option
+taken out of `DATABASE_URL` or `PGOPTIONS` for the connection's own (N1). The load is where the schema's functions' answers
+are stored, and with the setting off they are parsed under it: `parse_loose_price`'s `'\d'`
+becomes `'d'` in a generated column the load fills, and nothing errors. `verify.mjs` and
+`schema-columns.mjs` read and store nothing, and do not ask.
+
 ## Quarantine and flags are different things
 
 `migration_runs_check` is `source_rows = loaded_rows + quarantined`, enforced

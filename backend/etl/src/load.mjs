@@ -22,6 +22,7 @@ import { EXPORT_DIR, DB_VERIFIERS, manifest } from './verifiers.mjs';
 // none: a profile row with no trades appears in the directory and matches no
 // filter. Either the whole group lands or none of it does.
 import { cataloguePairsExist } from './verifiers.mjs';
+import { refuseNonstandardStrings } from '../../core/src/connection.ts';
 
 const names = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const COMMIT = process.argv.includes('--commit');
@@ -47,6 +48,15 @@ for (const m of mods) {
 if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required: the loader never guesses a database');
 const sql = new pg.Client({ connectionString: process.env.DATABASE_URL });
 await sql.connect();
+// STANDARD STRINGS ON, OR NO LOAD (the review of W-7c, N1): the schema's functions are parsed under this session's
+// settings, and the load writes what they compute — parse_loose_price feeds a generated column — which with the
+// setting off would be computed wrong and say nothing. Core's check, the one the API, the website and the worker make.
+{
+  const { rows: [s] } = await sql.query(`SELECT current_user AS who, current_setting('standard_conforming_strings') AS v,
+    (SELECT source FROM pg_settings WHERE name = 'standard_conforming_strings') AS source, current_database() AS db`);
+  try { refuseNonstandardStrings(s.v, { role: s.who, source: s.source, database: s.db, act: 'load' }); }
+  catch (err) { console.error(`refusing to load: ${err.message}`); await sql.end(); process.exit(2); }
+}
 
 const log = (s) => console.log(s);
 let ok = false;
