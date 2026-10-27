@@ -570,9 +570,12 @@ pages. `core/src/requests.ts` keeps the measurements.
 `status=closed`) lists every closed, hired and finished project to everyone, so D2 reads one view,
 `request_shown` — every project a visitor may open — and the party read, with nothing left to answer,
 is gone. What it withheld still is: `pending` and `rejected` are never shown (the customer's own are
-D10's), nor is a withdrawn project, nor, for anyone but the customer, the project of a customer whose
-account is deleted or suspended — the row policy's `owner_visible` arm hides it until a suspension
-ends, as it hides that account's content everywhere. The page carries the project's `status`. Core's
+D10's), nor is a withdrawn project, nor the project of a customer whose account is deleted or
+suspended, to anyone, its customer included: both views leave out a project that is not
+`owner_visible` (0340), so it holds whoever D1, D2 and D8 read as, though as the caller row
+security's own arm admits a customer's project and its moderator's arm every project to an elevated
+moderator. The flag stays false until the worker's suspension_end_sweep ends a suspension and the
+account's trigger restores it. The page carries the project's `status`. Core's
 `resolveRequest` / `requestById` read the same view, so the website's public page shows a closed
 project as the app does.
 

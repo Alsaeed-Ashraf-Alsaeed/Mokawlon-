@@ -221,8 +221,12 @@ no account set reads a stranger's answer, not the data.
 finished — beside the open board, in the app and on the website. `request_board` stays the open
 board, and the sitemap's source. `request_shown` holds open, closed, `inProgress` and `completed`
 projects, never pending, rejected or deleted ones, with the board's columns and the project's
-status; it serves the closed tab, D2, D8 and the notification resolver, and runs as its caller, so
-`owner_visible` hides a deleted or suspended customer's project there as everywhere.
+status; it serves the closed tab, D2, D8, the notification resolver and the website's saved list, and
+runs as its caller. Both views leave out a deleted or suspended customer's project themselves
+(`AND r.owner_visible`, 0340): read as nobody the row policy's `owner_visible` arm already did, but
+read as the caller its own and moderator arms admit one, and D1, D2 and D8 read as the caller. Unlike
+the directory (0338), whose own page wants a hidden profile, no reader of these views wants a hidden
+project.
 `requests_published_when_shown` extends the `published_at` promise to `closed`, so neither tab's
 keyset can meet a NULL; the closed tab's two indexes are partial on the three closed states.
 

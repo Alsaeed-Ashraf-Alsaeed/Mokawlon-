@@ -97,13 +97,18 @@ describe('0317 the board gains a closed tab', () => {
     assert.deepEqual((await asApp(null, 'SELECT id FROM request_board WHERE id = ANY($1::uuid[])', [all])).map((r) => r.id), [project.open]);
   });
 
-  test('A DELETED CUSTOMER\'S project is nobody\'s to open but its customer\'s — and theirs again when the account is live', async () => {
+  // Its own customer too, since 0340: the row policy's own arm still admits the row, and the view leaves it out, whoever
+  // reads it (a deleted or suspended caller is refused before any read in any case, withActor 0221). Until 0340 this read
+  // its own customer the project through the own arm.
+  test('A DELETED CUSTOMER\'S project is nobody\'s to open, its customer\'s included — and everyone\'s again when the account is live', async () => {
     await etl(() => db.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [id.gone]));
     assert.equal((await db.query('SELECT owner_visible FROM requests WHERE id = $1', [project.goneCustomers])).rows[0].owner_visible, false,
       'the CONTROL: the account\'s state reached the stored flag the row policy reads');
     assert.deepEqual(await shownTo(null, [project.goneCustomers]), [], 'a guest is shown a gone customer\'s project');
     assert.deepEqual(await shownTo(id.browser, [project.goneCustomers]), [], 'a stranger is shown it');
-    assert.deepEqual(await shownTo(id.gone, [project.goneCustomers]), [[project.goneCustomers, 'closed']], 'its own customer is not');
+    assert.equal((await asApp(id.gone, 'SELECT count(*)::int AS n FROM requests WHERE id = $1', [project.goneCustomers]))[0].n, 1,
+      'the CONTROL: the row policy\'s own arm still admits the row to its customer, so the view is what leaves it out');
+    assert.deepEqual(await shownTo(id.gone, [project.goneCustomers]), [], 'its own customer is shown it');
     await etl(() => db.query('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [id.gone]));
     assert.deepEqual(await shownTo(null, [project.goneCustomers]), [[project.goneCustomers, 'closed']], 'live again, shown again');
   });
