@@ -6,8 +6,10 @@ import { redirect } from "next/navigation";
 import { adminGate } from "@/lib/auth/adminGate";
 import { verificationQueue, NotAModerator,
   NeedsElevation, QUEUE_LIMIT } from "@/lib/data/moderation";
-import { AdminShell, NotAllowed, NeedsElevationScreen, NotWiredScreen } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { VerificationQueue } from "@/components/admin/VerificationQueue";
+import { VerificationQueueApi } from "@/components/admin/VerificationQueueApi";
+import { verificationQueuePostgres } from "@/lib/data/verificationQueuePostgres";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
@@ -15,15 +17,26 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function VerificationAdminPage() {
+export default async function VerificationAdminPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Fverification");
   if (gate.state === "notAllowed") return <NotAllowed />;
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
   if (gate.state === "needsElevation") return <NeedsElevationScreen />;
-  // This queue reads Firebase until its batch moves it (W-12b..h); on the new backend it says so, and reads nothing.
-  if (gate.state === "api") return <NotWiredScreen title="طلبات التوثيق" />;
+  // On the new backend (W-12g): core's P4, a page of fifty, oldest first, as the moderator; the document through the
+  // API's P6 and the verdict through its P5, from the browser. Nothing of Firebase's is read.
+  if (gate.state === "api") {
+    const { cursor } = await searchParams;
+    const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
+    const page = await verificationQueuePostgres(after);
+    if (!page) redirect("/login?next=%2Fadmin%2Fverification");
+    return (
+      <AdminShell title="طلبات التوثيق">
+        <VerificationQueueApi initial={page.rows} next={page.next} paged={after !== null} />
+      </AdminShell>
+    );
+  }
   const { phone } = gate;
 
   let rows;

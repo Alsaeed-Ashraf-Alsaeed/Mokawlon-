@@ -1,0 +1,167 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+"use client";
+
+/**
+ * Verification on the new backend (W-12g): VerificationQueue's rows and buttons, the document opened through the API's
+ * P6 — which records the look and redirects to a GET signed for sixty seconds, so no address outlives the click — and
+ * the verdict sent to P5 by the moderator's own sign-in, naming the submission the row shows. What each answer means is
+ * decided in `lib/models/verificationQueueApi.ts`; this file draws it.
+ */
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { apiGet, apiPost } from "@/lib/api/client";
+import {
+  VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY as COPY, documentReadAnswered, verificationDecisionAnswered,
+  verificationDecisionBody, type VerificationRowApi,
+} from "@/lib/models/verificationQueueApi";
+
+export function VerificationQueueApi({ initial, next, paged }: { initial: VerificationRowApi[]; next: string | null; paged: boolean }) {
+  const router = useRouter();
+  const [rows, setRows] = useState(initial);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  // Per row: a message above a tall list is off-screen.
+  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+
+  async function decide(row: VerificationRowApi, status: "verified" | "rejected") {
+    if (busy) return;
+    const id = row.accountId;
+    setBusy(id);
+    setError(null);
+    try {
+      const body = verificationDecisionBody(status, row.submissions, notes[id] ?? "");
+      const out = verificationDecisionAnswered(await apiPost(`/admin/verification/${encodeURIComponent(id)}/decision`, body));
+      if (out.kind === "stepUp") {
+        router.refresh();
+        return;
+      }
+      // A newer submission: its sentence stays on the row while the page is read again with what was sent now.
+      if (out.kind === "replaced") router.refresh();
+      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.accountId !== id));
+      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  /**
+   * The document, in a tab of its own. The tab is opened inside the click, so no blocker refuses it, and cut from this
+   * page before anything loads in it; then the row is read through the door (`documentReadAnswered`), and only then is
+   * the tab sent to P6 — never with a token that lapsed while the page sat open.
+   */
+  async function openDocument(e: React.MouseEvent<HTMLAnchorElement>, row: VerificationRowApi) {
+    if (!row.documentHref || busy) return;
+    e.preventDefault();
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+    const id = row.accountId;
+    setBusy(id);
+    setError(null);
+    try {
+      const out = documentReadAnswered(await apiGet<{ submissions: number }>(`/admin/verification/${encodeURIComponent(id)}`), row.submissions);
+      if (out.kind === "open") {
+        if (tab) tab.location.href = row.documentHref;
+        else window.location.assign(row.documentHref);
+        return;
+      }
+      tab?.close();
+      if (out.kind === "stepUp" || out.kind === "replaced") router.refresh();
+      if (out.kind === "stepUp") return;
+      if (out.kind === "gone") setRows((r) => r.filter((x) => x.accountId !== id));
+      setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const pages = (
+    <div className="mt-6 flex gap-4 text-sm">
+      {paged && <Link href="/admin/verification" className="text-accent">{COPY.first}</Link>}
+      {next && <Link href={`/admin/verification?cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</Link>}
+    </div>
+  );
+
+  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
+  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+
+  if (rows.length === 0) {
+    return (
+      <>
+        {above}
+        <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
+        {pages}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {above}
+      <ul className="flex flex-col gap-4">
+        {rows.map((r) => (
+          <li key={r.accountId} className="card p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <Link href={r.profileHref} className="font-semibold hover:text-accent">
+                  {r.name}
+                </Link>
+                <p className="text-sm text-ink-muted" dir="ltr">
+                  {r.phone}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent">{r.documentLabel}</span>
+            </div>
+
+            <p className="mt-2 text-sm tabular-nums text-ink-muted" dir="ltr">
+              {r.documentNumber}
+            </p>
+            {r.numberMalformed && <p className="mt-1 text-xs text-red-700">{COPY.malformed}</p>}
+
+            {/* P6, in its own tab: the look recorded, and a redirect to a GET signed for sixty seconds. */}
+            {r.documentHref ? (
+              <a
+                href={r.documentHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => openDocument(e, r)}
+                className="mt-3 inline-block text-sm text-accent"
+              >
+                {COPY.openDocument}
+              </a>
+            ) : (
+              <p className="mt-3 text-sm text-ink-faint">{COPY.noDocument}</p>
+            )}
+            <p className={`mt-1 text-xs ${r.scanMismatch ? "text-red-700" : "text-ink-faint"}`}>{r.scanNote}</p>
+
+            <label className="mt-3 block">
+              <span className="sr-only">{COPY.noteLabel}</span>
+              <input
+                value={notes[r.accountId] ?? ""}
+                disabled={busy !== null}
+                onChange={(e) => setNotes((n) => ({ ...n, [r.accountId]: e.target.value }))}
+                maxLength={VERIFICATION_NOTE_MAX}
+                placeholder={COPY.notePlaceholder}
+                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+              />
+            </label>
+
+            <div className="mt-3 flex gap-2">
+              <button type="button" disabled={busy !== null} onClick={() => decide(r, "verified")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
+                {COPY.verify}
+              </button>
+              <button type="button" disabled={busy !== null} onClick={() => decide(r, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+                {COPY.reject}
+              </button>
+            </div>
+
+            {error?.id === r.accountId && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
+          </li>
+        ))}
+      </ul>
+      {pages}
+    </>
+  );
+}
