@@ -4,7 +4,7 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
-import { ElevateForm } from "@/components/admin/ElevateForm";
+import { ElevateByBuild } from "@/components/admin/ElevateByBuild";
 
 /**
  * The "not a moderator" state — a real state, not an empty list.
@@ -67,7 +67,7 @@ export function NeedsElevationScreen() {
           أدخل الرمز من تطبيق المصادقة للدخول إلى لوحة الإشراف. تنتهي صلاحية
           الدخول بعد ١٢ ساعة.
         </p>
-        <ElevateForm />
+        <ElevateByBuild />
       </div>
     </main>
   );
@@ -121,5 +121,17 @@ export function AdminShell({
         <div className="pt-7">{children}</div>
       </Container>
     </main>
+  );
+}
+
+/**
+ * A queue whose reads are not on the new backend yet (W-12a): on a build for it the page says so and reads nothing,
+ * never Firebase's records under a sign-in Firebase does not hold. Each queue's own batch (W-12b..h) replaces this.
+ */
+export function NotWiredScreen({ title }: { title: string }) {
+  return (
+    <AdminShell title={title}>
+      <p className="leading-relaxed text-ink-muted">هذه القائمة لم تنتقل إلى النظام الجديد بعد.</p>
+    </AdminShell>
   );
 }

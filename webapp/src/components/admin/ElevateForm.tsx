@@ -38,23 +38,21 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { getFunctions, httpsCallable, type FunctionsError } from "firebase/functions";
 import { auth, firebaseApp } from "@/lib/firebase/client";
+import { ELEVATE_COPY } from "@/lib/models/elevate";
 
 /** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
 const REGION = "us-central1";
 
+// The words are lib/models/elevate.ts's, shared with the new backend's half (ElevateFormApi), keyed here by the
+// callable's codes.
 const MESSAGES: Record<string, string> = {
-  wrong_code: "الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى",
-  not_enrolled:
-    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/tools/enrol-moderator.mjs.",
-  "permission-denied": "الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى",
-  "failed-precondition":
-    "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/tools/enrol-moderator.mjs.",
-  unauthenticated: "انتهت الجلسة، سجّل الدخول مرة أخرى",
-  // Five guesses per fifteen minutes, per moderator. Its own message rather
-  // than the generic one: the window refills on its own, so the moderator has
-  // to know to wait rather than to keep trying. See `totp.budgetFor`.
-  too_many_attempts: "محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى",
-  "resource-exhausted": "محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى",
+  wrong_code: ELEVATE_COPY.wrongCode,
+  not_enrolled: ELEVATE_COPY.notEnrolledFirebase,
+  "permission-denied": ELEVATE_COPY.wrongCode,
+  "failed-precondition": ELEVATE_COPY.notEnrolledFirebase,
+  unauthenticated: ELEVATE_COPY.sessionOver,
+  too_many_attempts: ELEVATE_COPY.tooMany,
+  "resource-exhausted": ELEVATE_COPY.tooMany,
 };
 
 export function ElevateForm() {
@@ -94,7 +92,7 @@ export function ElevateForm() {
       setError(
         MESSAGES[code] ??
           MESSAGES[(err as FunctionsError)?.code ?? ""] ??
-          "تعذر التحقق، حاول مرة أخرى",
+          ELEVATE_COPY.failed,
       );
       setBusy(false);
     }

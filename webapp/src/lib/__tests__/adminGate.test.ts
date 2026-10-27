@@ -1,0 +1,170 @@
+// منصة مقاولون — /admin by the build's sign-in (W-12a): one gate every moderation page reads — the new backend's
+// moderator flag and live step-up, or Firebase's session, phone list and modUntil — each queue saying it is not on the
+// new backend yet rather than reading Firebase there; and the step-up form by build, A7 on the new backend, in the
+// Firebase half's words.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { staticReach } from "./codeScan";
+import { ELEVATE_COPY, elevateAnswered, isStepCode } from "@/lib/models/elevate";
+import type { ApiResult } from "@/lib/api/client";
+
+const server = vi.hoisted(() => ({
+  mode: "api" as "api" | "firebase", asked: [] as string[],
+  visitor: true, moderator: true, elevated: true, phone: "+966590008011" as string | null, modUntil: true,
+}));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    return server.visitor ? { value: await read({}) } : null;
+  },
+}));
+vi.mock("../../../../backend/core/src/me.ts", () => ({
+  readMe: async () => (server.asked.push("readMe"), { isModerator: server.moderator }),
+  amModerator: async () => (server.asked.push("amModerator"), server.elevated),
+}));
+vi.mock("@/lib/auth/server", () => ({
+  currentSession: async () => (server.asked.push("currentSession"), { phone: server.phone, elevated: server.modUntil }),
+}));
+vi.mock("@/lib/auth/moderators", () => ({ isModerator: (p: string) => (server.asked.push("isModerator"), server.moderator && p === server.phone) }));
+// Each `dynamic()` is a marker naming the half it would load.
+vi.mock("next/dynamic", () => ({
+  default: (loader: () => Promise<unknown>) => {
+    const C = () => null;
+    const s = String(loader);
+    (C as unknown as { loads: string }).loads = /ElevateFormApi/.test(s) ? "api" : /ElevateForm/.test(s) ? "firebase" : "?";
+    return C;
+  },
+}));
+
+const SRC = join(__dirname, "..", "..");
+const REPO = join(SRC, "..", "..");
+const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+beforeEach(() => {
+  Object.assign(server, { mode: "api", asked: [], visitor: true, moderator: true, elevated: true, phone: "+966590008011", modUntil: true });
+});
+afterEach(() => { delete process.env.MOKAWLON_BUILT_FOR_SIGN_IN; });
+const gate = async () => (await import("@/lib/auth/adminGate")).adminGate();
+
+describe("the gate on the new backend", () => {
+  it("a stepped-up moderator: one read as the visitor — the account's flag and app_is_moderator() — and no Firebase", async () => {
+    expect(await gate()).toEqual({ state: "api" });
+    expect(server.asked).toEqual(["asVisitor", "readMe", "amModerator"]);
+  });
+
+  it("signed out, not a moderator, not stepped up: each its own state", async () => {
+    server.visitor = false;
+    expect(await gate()).toEqual({ state: "signedOut" });
+    Object.assign(server, { visitor: true, moderator: false });
+    expect(await gate()).toEqual({ state: "notAllowed" });
+    Object.assign(server, { moderator: true, elevated: false });
+    expect(await gate()).toEqual({ state: "needsElevation" });
+    expect(server.asked).not.toContain("currentSession");
+  });
+});
+
+describe("the gate on Firebase, as every page asked before", () => {
+  beforeEach(() => { server.mode = "firebase"; });
+
+  it("the session's phone, the phone list and modUntil, and none of the new backend", async () => {
+    expect(await gate()).toEqual({ state: "firebase", phone: "+966590008011" });
+    server.phone = null;
+    expect(await gate()).toEqual({ state: "signedOut" });
+    Object.assign(server, { phone: "+966590008011", moderator: false });
+    expect(await gate()).toEqual({ state: "notAllowed" });
+    Object.assign(server, { moderator: true, modUntil: false });
+    expect(await gate()).toEqual({ state: "needsElevation" });
+    expect(server.asked).not.toContain("asVisitor");
+  });
+});
+
+describe("the pages", () => {
+  const QUEUES = ["ads", "complaints", "listings", "projects", "properties", "reports", "verification"];
+
+  it("every queue reads the gate, and on the new backend says it is not wired before it reads anything", () => {
+    for (const q of QUEUES) {
+      const page = web(`app/admin/${q}/page.tsx`);
+      expect(page, q).toContain("const gate = await adminGate();");
+      expect(page, q).not.toMatch(/currentSession|isModerator\(/);
+      const stop = page.indexOf('if (gate.state === "api") return <NotWiredScreen');
+      expect(stop, q).toBeGreaterThan(0);
+      // Nothing is awaited between the gate and that stop: every read comes after it.
+      const between = page.slice(page.indexOf("const gate = await adminGate();") + 30, stop);
+      expect(between, q).not.toMatch(/await /);
+      expect(page.match(/await /g)?.length, q).toBeGreaterThan(1);
+    }
+    const all = QUEUES.length;
+    expect(all, "the seven queues the hub lists").toBe((web("app/admin/page.tsx").match(/href: "\/admin\//g) ?? []).length);
+  });
+
+  it("the hub counts only on Firebase, and on the new backend says where each queue stands", () => {
+    const hub = web("app/admin/page.tsx");
+    expect(hub).toContain("const gate = await adminGate();");
+    expect(hub).toContain('if (gate.state === "firebase") counts = await queueCounts(gate.phone);');
+    expect(hub).toContain('{onApi ? "—" : q.count}');
+    expect(hub).not.toMatch(/currentSession/);
+  });
+});
+
+describe("the step-up form", () => {
+  it("the Firebase half's words, moved word for word, each code where it was", () => {
+    expect(ELEVATE_COPY).toEqual({
+      wrongCode: "الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى",
+      notEnrolledFirebase: "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/tools/enrol-moderator.mjs.",
+      notEnrolledApi: "لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد. شغّل backend/api/src/enrol-moderator.ts.",
+      sessionOver: "انتهت الجلسة، سجّل الدخول مرة أخرى",
+      tooMany: "محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى",
+      failed: "تعذر التحقق، حاول مرة أخرى",
+    });
+    const fb = web("components/admin/ElevateForm.tsx");
+    for (const line of ["wrong_code: ELEVATE_COPY.wrongCode,", "not_enrolled: ELEVATE_COPY.notEnrolledFirebase,",
+      '"permission-denied": ELEVATE_COPY.wrongCode,', '"failed-precondition": ELEVATE_COPY.notEnrolledFirebase,',
+      "unauthenticated: ELEVATE_COPY.sessionOver,", "too_many_attempts: ELEVATE_COPY.tooMany,",
+      '"resource-exhausted": ELEVATE_COPY.tooMany,', "ELEVATE_COPY.failed,"]) expect(fb, line).toContain(line);
+    // Each tool the sentences name exists.
+    expect(() => readFileSync(join(REPO, "backend/tools/enrol-moderator.mjs"))).not.toThrow();
+    expect(() => readFileSync(join(REPO, "backend/api/src/enrol-moderator.ts"))).not.toThrow();
+  });
+
+  it("A7's answers: stepped up on 200 or already_elevated; each refusal by its code", () => {
+    const no = (status: number, error: { code: string; reason?: string }): ApiResult<{ modUntil: string }> => ({ ok: false, status, error });
+    expect(elevateAnswered({ ok: true, status: 200, data: { modUntil: "2026-10-28T00:00:00Z" } })).toEqual({ ok: true });
+    expect(elevateAnswered(no(409, { code: "conflict", reason: "already_elevated" }))).toEqual({ ok: true });
+    expect(elevateAnswered(no(403, { code: "wrong_code" }))).toEqual({ ok: false, message: ELEVATE_COPY.wrongCode });
+    expect(elevateAnswered(no(412, { code: "not_enrolled" }))).toEqual({ ok: false, message: ELEVATE_COPY.notEnrolledApi });
+    expect(elevateAnswered(no(429, { code: "too_many_attempts" }))).toEqual({ ok: false, message: ELEVATE_COPY.tooMany });
+    for (const code of ["unauthenticated", "token_expired", "token_invalid", "session_revoked"]) {
+      expect(elevateAnswered(no(401, { code })), code).toEqual({ ok: false, message: ELEVATE_COPY.sessionOver });
+    }
+    for (const r of [no(403, { code: "forbidden" }), no(503, { code: "elevation_unavailable" }), no(503, { code: "not_configured" }),
+      no(0, { code: "network" }), no(401, { code: "internal" }), no(409, { code: "conflict", reason: "other" })]) {
+      expect(elevateAnswered(r)).toEqual({ ok: false, message: ELEVATE_COPY.failed });
+    }
+    expect([isStepCode("123456"), isStepCode("12345"), isStepCode("١٢٣٤٥٦")]).toEqual([true, false, false]);
+  });
+
+  it("the API half posts the six digits to A7, the path and the shape the API serves, and reads the page again", () => {
+    const half = web("components/admin/ElevateFormApi.tsx");
+    expect(half).toContain('apiPost<{ modUntil: string }>("/auth/elevate", { code })');
+    expect(half).toMatch(/if \(out\.ok\) \{\s*router\.refresh\(\);/);
+    expect(half).toContain("setCode(keepDigits(e.target.value).slice(0, 6))");
+    expect(readFileSync(join(REPO, "backend/api/src/auth-routes.ts"), "utf8"))
+      .toMatch(/app\.post\('\/api\/v1\/auth\/elevate'[\s\S]*?code: \{ type: 'string', pattern: '\^\[0-9\]\{6\}\$' \}/);
+    const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
+    expect([...staticReach(SRC, ["components/admin/ElevateFormApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);
+  });
+
+  it("the build's half: the screen asks for it by build, never Firebase's directly", async () => {
+    for (const [build, loads] of [["api", "api"], ["firebase", "firebase"]] as const) {
+      vi.resetModules();
+      process.env.MOKAWLON_BUILT_FOR_SIGN_IN = build;
+      const { ElevateByBuild } = await import("@/components/admin/ElevateByBuild");
+      expect((ElevateByBuild() as unknown as { type: { loads?: string } }).type.loads).toBe(loads);
+    }
+    const shell = web("components/admin/AdminShell.tsx");
+    expect(shell).toContain('import { ElevateByBuild } from "@/components/admin/ElevateByBuild";');
+    expect(shell).not.toMatch(/components\/admin\/ElevateForm"/);
+  });
+});

@@ -4,8 +4,7 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentSession } from "@/lib/auth/server";
-import { isModerator } from "@/lib/auth/moderators";
+import { adminGate } from "@/lib/auth/adminGate";
 import { queueCounts, NotAModerator,
   NeedsElevation, type QueueCounts } from "@/lib/data/moderation";
 import { NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
@@ -20,13 +19,16 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminHub() {
-  const { phone, elevated } = await currentSession();
-  if (!phone) redirect("/login?next=%2Fadmin");
-  if (!isModerator(phone)) return <NotAllowed />;
+  const gate = await adminGate();
+  if (gate.state === "signedOut") redirect("/login?next=%2Fadmin");
+  if (gate.state === "notAllowed") return <NotAllowed />;
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
-  if (!elevated) return <NeedsElevationScreen />;
+  if (gate.state === "needsElevation") return <NeedsElevationScreen />;
 
+  // On the new backend the queues have no counts yet (W-12a2 brings them, bounded): the hub links them, each saying
+  // where it stands, and reads nothing of Firebase's.
+  const onApi = gate.state === "api";
   let counts: QueueCounts = {
     reports: 0,
     verifications: 0,
@@ -38,7 +40,7 @@ export default async function AdminHub() {
   };
   let notAllowed = false;
   try {
-    counts = await queueCounts(phone);
+    if (gate.state === "firebase") counts = await queueCounts(gate.phone);
   } catch (e) {
     if (e instanceof NeedsElevation) return <NeedsElevationScreen />;
     if (e instanceof NotAModerator) notAllowed = true;
@@ -79,11 +81,11 @@ export default async function AdminHub() {
                 style={{ "--i": i } as React.CSSProperties}
               >
                 <span className="block text-4xl font-extrabold tabular-nums text-accent">
-                  {q.count}
+                  {onApi ? "—" : q.count}
                 </span>
                 <span className="mt-2 block font-bold">{q.title}</span>
                 <span className="mt-1 block text-sm text-ink-faint">
-                  {q.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
+                  {onApi ? "لم تنتقل إلى النظام الجديد بعد" : q.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
                 </span>
               </Link>
             </li>

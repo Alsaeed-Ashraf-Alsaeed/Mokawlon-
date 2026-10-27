@@ -3,11 +3,10 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentSession } from "@/lib/auth/server";
-import { isModerator } from "@/lib/auth/moderators";
+import { adminGate } from "@/lib/auth/adminGate";
 import { listingsByStatus } from "@/lib/data/listings";
 import { ListingQueue } from "@/components/admin/ListingQueue";
-import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen, NotWiredScreen } from "@/components/admin/AdminShell";
 
 export const dynamic = "force-dynamic";
 
@@ -27,12 +26,14 @@ const QUEUE_LIMIT = 100;
  * anyone else.
  */
 export default async function AdminListingsPage() {
-  const { phone, elevated } = await currentSession();
-  if (!phone) redirect("/login?next=%2Fadmin%2Flistings");
-  if (!isModerator(phone)) return <NotAllowed />;
+  const gate = await adminGate();
+  if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Flistings");
+  if (gate.state === "notAllowed") return <NotAllowed />;
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
-  if (!elevated) return <NeedsElevationScreen />;
+  if (gate.state === "needsElevation") return <NeedsElevationScreen />;
+  // This queue reads Firebase until its batch moves it (W-12b..h); on the new backend it says so, and reads nothing.
+  if (gate.state === "api") return <NotWiredScreen title="مراجعة السوق" />;
 
   const pending = await listingsByStatus("pending", QUEUE_LIMIT);
 

@@ -3,11 +3,10 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { currentSession } from "@/lib/auth/server";
-import { isModerator } from "@/lib/auth/moderators";
+import { adminGate } from "@/lib/auth/adminGate";
 import { verificationQueue, NotAModerator,
   NeedsElevation, QUEUE_LIMIT } from "@/lib/data/moderation";
-import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
+import { AdminShell, NotAllowed, NeedsElevationScreen, NotWiredScreen } from "@/components/admin/AdminShell";
 import { VerificationQueue } from "@/components/admin/VerificationQueue";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +16,15 @@ export const metadata: Metadata = {
 };
 
 export default async function VerificationAdminPage() {
-  const { phone, elevated } = await currentSession();
-  if (!phone) redirect("/login?next=%2Fadmin%2Fverification");
-  if (!isModerator(phone)) return <NotAllowed />;
+  const gate = await adminGate();
+  if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Fverification");
+  if (gate.state === "notAllowed") return <NotAllowed />;
   // The second factor. A moderator whose phone number was taken over gets
   // this screen and nothing behind it — see `ElevateForm`.
-  if (!elevated) return <NeedsElevationScreen />;
+  if (gate.state === "needsElevation") return <NeedsElevationScreen />;
+  // This queue reads Firebase until its batch moves it (W-12b..h); on the new backend it says so, and reads nothing.
+  if (gate.state === "api") return <NotWiredScreen title="طلبات التوثيق" />;
+  const { phone } = gate;
 
   let rows;
   try {
