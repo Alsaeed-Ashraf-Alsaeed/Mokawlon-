@@ -261,7 +261,7 @@ export const locationLabel = (r: AskedServiceModel): string =>
  * scripts. Changing the other four instead would be equally consistent and a far
  * larger change; what is not defensible is having both.
  */
-export function budgetLabel(r: AskedServiceModel): string | null {
+export function budgetLabel(r: Pick<AskedServiceModel, "budgetMin" | "budgetMax">): string | null {
   const fmt = (n: number) => n.toLocaleString("en-US");
   if (r.budgetMin > 0 && r.budgetMax > 0) {
     return r.budgetMin === r.budgetMax

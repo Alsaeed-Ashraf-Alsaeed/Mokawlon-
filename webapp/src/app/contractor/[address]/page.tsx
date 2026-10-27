@@ -13,6 +13,7 @@ import { Reviews } from "@/components/Reviews";
 import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
 import type { ReplySubject } from "@/components/reviewReply/replyEngine";
+import { InviteToBid } from "@/components/InviteToBid";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { Stars } from "@/components/Stars";
@@ -431,6 +432,11 @@ export default async function ContractorPage({ params }: Params) {
                 >
                   مراسلة داخل المنصة
                 </StartChatButton>
+              )}
+              {/* «ادعُ للتقديم على مشروع» (W-8l): the app's invite-to-bid action, on the new backend only, by the
+                  contractor's account id — the same key the save, the review form and the lead counter use. */}
+              {actions.invite && worker.saveKey && (
+                <InviteToBid contractorId={worker.saveKey} contractorName={worker.name || "مقاول"} />
               )}
               <div className="flex gap-2.5">
                 {actions.save && saveId && <SaveToggle kind="saved" itemId={saveId} />}

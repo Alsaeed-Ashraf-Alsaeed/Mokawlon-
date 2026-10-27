@@ -168,8 +168,8 @@ describe("the gates that draw by the mark", () => {
     const readers = filesWhere(SRC, (abs) => /\bholdsSignIn\b/.test(readFileSync(abs, "utf8"))).filter((p) => p !== "lib/auth/signedInMark.ts");
     // Written out, never derived: a reader added or lost changes this list, and whoever changes it reads the new one.
     expect(readers, "every reader of the mark").toEqual([
-      "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/ContactLead.tsx", "components/OfferForm.tsx",
-      "components/ReviewForm.tsx",
+      "components/BumpPropertyViews.tsx", "components/BumpRequestViews.tsx", "components/ContactLead.tsx",
+      "components/InviteToBid.tsx", "components/OfferForm.tsx", "components/ReviewForm.tsx",
       "components/ReviewReply.tsx", "components/SaveToIdeabook.tsx", "components/SaveToggle.tsx", "components/auth/AccountMenu.tsx",
       "components/auth/SignInEnded.tsx",
     ]);

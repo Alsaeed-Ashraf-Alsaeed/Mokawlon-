@@ -82,12 +82,12 @@ describe("a Firestore contractor's page says what the live page said", () => {
     expect(v.reviews[0].raterKey).toBe(RATER);
     expect([v.jobsDone, v.portfolioTotal, v.hourlyRate]).toEqual([2, 1, "200 ريال"]);
     expect(v.saveKey).toBeNull();
-    expect(pageActions(v, "firebase")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true });
+    expect(pageActions(v, "firebase")).toEqual({ review: true, reply: true, leadCounter: true, chat: true, save: true, report: true, invite: false });
   });
 
   it("in a build for the new backend it has no id to save by, so no save (W-2u)", () => {
     const fsInApi = pageActions(detailFromUser(user({}), [fsReview]), "api");
-    expect([fsInApi.save, fsInApi.review, fsInApi.reply]).toEqual([false, false, false]);
+    expect([fsInApi.save, fsInApi.review, fsInApi.reply, fsInApi.invite]).toEqual([false, false, false, false]);
   });
 });
 
@@ -107,7 +107,7 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(v.reviews[0].raterKey).toBeNull();
     const { phone: _phone, whatsapp: _whatsapp, ...rest } = v;
     expect(JSON.stringify(rest)).not.toContain("552170006");
-    expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false });
+    expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
 
   it("the account id, which the directory's API answers to anybody, keys the save, the review form and the reply, and nothing else (W-2u, W-6a, W-6b)", () => {
@@ -117,8 +117,8 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(JSON.stringify(rest)).not.toContain("01890a5d-ac96-774b-bcce-b302099d0001");
     // The save, the review form, the reply and the lead counter stand in a build for the new backend, by that id (B7, F1,
     // B1, F3, and W-8k: C9); the two other Firestore widgets still need the write key. The lead counter was false here
-    // until W-8k, which makes that untrue by design.
-    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: false, save: true, report: false });
+    // until W-8k, which makes that untrue by design; the invitation (W-8l) is the new backend's alone.
+    expect(pageActions(v, "api")).toEqual({ review: true, reply: true, leadCounter: true, chat: false, save: true, report: false, invite: true });
   });
 
   it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {

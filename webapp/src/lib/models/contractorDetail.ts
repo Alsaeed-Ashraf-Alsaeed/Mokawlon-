@@ -114,13 +114,14 @@ export interface ReviewView {
 
 /** Which of the page's Firestore-writing widgets a view can support. */
 export interface PageActions {
-  /** The review form, the reply under each review, the lead counter, chat, save, report. */
+  /** The review form, the reply under each review, the lead counter, chat, save, report, the invitation to quote. */
   review: boolean;
   reply: boolean;
   leadCounter: boolean;
   chat: boolean;
   save: boolean;
   report: boolean;
+  invite: boolean;
 }
 
 /**
@@ -130,7 +131,9 @@ export interface PageActions {
  * build for the new backend (`signIn` "api") the save is the API's instead (W-2u), and so are
  * the review form (W-6a, B7 and F1) and the reply (W-6b, F3), each by the contractor's id, so they stand with
  * `saveKey`: a Firestore page there has no id to address, and a Postgres page in a Firebase
- * build no document. So does the lead counter (W-8k): the API's C9 tells the contractor, by their id.
+ * build no document. So does the lead counter (W-8k): the API's C9 tells the contractor, by their id. And the
+ * invitation to quote (W-8l), which exists on the new backend only: the site never had it on Firebase, and no new
+ * Firestore writer is added now — the app's InviteToBidSheet, by the contractor's id (0345).
  */
 export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
@@ -138,6 +141,7 @@ export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase")
     review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable,
     leadCounter: signIn === "api" ? v.saveKey !== null : writable,
     chat: writable, save: signIn === "api" ? v.saveKey !== null : writable, report: writable,
+    invite: signIn === "api" && v.saveKey !== null,
   };
 }
 
