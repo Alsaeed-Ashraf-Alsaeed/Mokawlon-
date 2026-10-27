@@ -136,6 +136,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_the_subject': return fail(reply, 403, 'forbidden', { reason: 'not_the_subject' });
       case 'already_replied': return fail(reply, 409, 'conflict', { reason: 'already_replied' });
+      case 'blank': return fail(reply, 400, 'validation_failed', { issues: ['reply: nothing is left once trimmed'] });
     }
   });
 }

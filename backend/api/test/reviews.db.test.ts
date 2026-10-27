@@ -286,6 +286,12 @@ describe('the reply (F3), and core reached directly', () => {
       assert.deepEqual(refusal(await reply(app, rival, id, 'غريب')), { status: 403, code: 'forbidden', reason: 'not_the_subject' });
       assert.deepEqual(refusal(await reply(app, contractor, NOWHERE, 'x')), { status: 404, code: 'not_found' });
       assert.equal((await reply(app, contractor, id, '')).statusCode, 400);
+      // Past the wire's minLength, blank to the door by the set either client trims (0339): a 400, never a 500, and
+      // the right of reply still open.
+      for (const blank of ['   ', '\n\t', '\u3000']) {
+        assert.deepEqual(refusal(await reply(app, contractor, id, blank)),
+          { status: 400, code: 'validation_failed', issues: ['reply: nothing is left once trimmed'] }, JSON.stringify(blank));
+      }
       const r = await reply(app, contractor, id, 'شكرًا لك');
       assert.equal(r.statusCode, 200, JSON.stringify(r.json())); assert.ok(r.json().repliedAt);
       assert.deepEqual(refusal(await reply(app, contractor, id, 'ورد آخر')), { status: 409, code: 'conflict', reason: 'already_replied' });

@@ -111,7 +111,7 @@ export async function myReview(tx: Queryer, subjectId: string, requestId: string
 
 export type ReplyOutcome =
   | { outcome: 'replied'; repliedAt: string }
-  | { outcome: 'unknown' | 'not_the_subject' | 'already_replied' };
+  | { outcome: 'unknown' | 'not_the_subject' | 'already_replied' | 'blank' };
 
 /** F3. The reviewed party answers, once. The rater is told by the door. */
 export async function replyToReview(tx: Queryer, reviewId: string, reply: string): Promise<ReplyOutcome> {
@@ -127,6 +127,9 @@ export async function replyToReview(tx: Queryer, reviewId: string, reply: string
       case 'review_missing': return { outcome: 'unknown' };
       case 'reply_subject': return { outcome: 'not_the_subject' };
       case 'reply_once': return { outcome: 'already_replied' };
+      // Nothing left once trimmed by the set either client trims (0339): the wire's minLength counts the spaces, the
+      // door does not, so a reply of three spaces reaches here, and was a 500 before it was named.
+      case 'reply_required': return { outcome: 'blank' };
       default: throw err;
     }
   }

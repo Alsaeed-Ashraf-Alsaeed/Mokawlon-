@@ -2868,6 +2868,7 @@ describe('nothing is declared and then forgotten', () => {
       'contact_proof_issue', 'contact_proof_verify',      // BE: proving a contractor's typed number (0222)
       'contractor_profiles_unprove',                      // and the trigger that unproves a changed one
       'ar_fold', 'ar_digits', 'norm_phone', 'complaint_phone',
+      'app_trim',                                         // btrim by the set both clients trim (0339)
       'spec_count',                                       // the four room-count columns on properties (0204)
       'jsonb_key_count', 'rating_score', 'add_business_days',                  // called by the API
       'app_lock_cols', 'app_hide_cols',                   // called by migrations
@@ -3542,6 +3543,9 @@ describe('a grant cannot be talked into anything', () => {
       // 0312: STABLE, not IMMUTABLE — the body reads now(). The body is unchanged, so nothing it
       // wrote needs recomputing; only the label, and with it the planner's freedom to inline it.
       ['account_is_suspended(timestamp with time zone,timestamp with time zone)', 'boolean', '5c669e6d966e5e77157dc36a09d13c93', 's', 'sql', false, false, ''],
+      // 0339: the set the app's Dart trim() and the site's JavaScript trim() remove. A new set leaves every
+      // reply and review body as the old one trimmed it, and the doors' blank checks change with it.
+      ['app_trim(text)', 'text', 'c1f2ef91dd795fa505dd1c9a573da87e', 'i', 'sql', true, false, ''],
       ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
@@ -3573,6 +3577,8 @@ describe('a grant cannot be talked into anything', () => {
         + 'sponsored_ads, contractor_profiles (0214) and requests (0309) — which the boards and their '
         + 'policies filter on; it has to equal the owner\'s suspension today'],
       ['rating_score', 'contractor_profiles.rating_score, which the directory sorts on'],
+      ['app_trim', 'reviews.reply and reviews.body as the reviews doors stored them (0339): a person\'s text trimmed '
+        + 'by the set both clients trim; a new body leaves each stored one as the old set trimmed it'],
       ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
       ['job_key', 'the key a completed job is recorded and deduplicated under; a new body records every job twice'],
       ['complaint_digest', 'complaints.source_digest, which proves the intake unaltered by being recomputed'],
