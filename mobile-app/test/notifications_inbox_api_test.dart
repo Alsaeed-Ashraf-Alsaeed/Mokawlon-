@@ -93,7 +93,12 @@ class _Inbox implements NotificationsInbox {
   Object? down;
   int count = 0;
   bool capped = false;
+  /// Firestore's answer: a badge that follows every change by itself.
+  bool follows = false;
   StreamController<UnreadSnapshot>? _badge;
+
+  @override
+  bool get followsChanges => follows;
 
   @override
   Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter}) async {
@@ -180,6 +185,11 @@ void main() {
       expect(server.requests.last.url.queryParameters, <String, String>{'limit': '20', 'cursor': _n2});
       expect(second.notifications.single.read, isTrue);
       expect(<Object?>[second.cursor, second.completed], <Object?>[null, true]);
+    });
+
+    test("WHOSE BADGE FOLLOWS EVERY CHANGE: Firestore's live query does; K2, asked, does not", () {
+      expect(_Server().api().followsChanges, isFalse);
+      expect(NotificationsFirestore().followsChanges, isTrue);
     });
 
     test('K4, K5, K6: one marked read, all marked read — how many — and one deleted, each signed', () async {
@@ -380,6 +390,36 @@ void main() {
       await sub.cancel();
       expect(states.whereType<NotificationsErrorState>().map((NotificationsErrorState s) => s.error),
           <String>['unavailable', 'unauthenticated', 'resource-exhausted', 'permission-denied', 'conflict']);
+    });
+
+    test('A PUSH HEARD OF (P-32): a list held is read again and the badge asked with it; none held, the badge alone; where the badge follows every change, nothing', () async {
+      final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1)];
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      inbox.asked.clear();
+      cubit.heardOfArrival();
+      await pumpEventQueue();
+      expect(inbox.asked, <String>['recount'], reason: 'no list held: the badge alone');
+
+      await cubit.loadFirstPage();
+      inbox.asked.clear();
+      inbox.page = <NotificationModel>[_model(_n2), _model(_n1)];
+      cubit.heardOfArrival();
+      await pumpEventQueue();
+      expect(inbox.asked, <String>['recount', 'page $_me']);
+      expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n2, _n1], reason: 'the row the push announced is on the list');
+
+      final _Inbox live = _Inbox()
+        ..follows = true
+        ..page = <NotificationModel>[_model(_n1)];
+      final NotificationsCubit firestore = _cubit(live)..start(_me);
+      addTearDown(firestore.close);
+      await firestore.loadFirstPage();
+      live.asked.clear();
+      firestore.heardOfArrival();
+      await pumpEventQueue();
+      expect(live.asked, isEmpty, reason: "Firestore's listener has already brought it: nothing is asked");
     });
 
     group("THE SERVER'S BLOCK LIST MOVED", () {

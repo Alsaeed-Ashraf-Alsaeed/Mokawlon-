@@ -210,6 +210,9 @@ class NotificationsFirestore implements NotificationsInbox {
   @override
   void recount() {}
 
+  @override
+  bool get followsChanges => true;
+
   /// Flips a single notification to read.
   ///
   /// Callers must skip already-read entries: re-writing `read: true` is a billed

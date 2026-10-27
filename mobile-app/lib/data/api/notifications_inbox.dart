@@ -27,6 +27,10 @@ abstract class NotificationsInbox {
   /// goes out on [watchUnreadCount]'s stream. Nothing on Firestore, whose listener already has.
   void recount();
 
+  /// Whether the badge follows every change by itself — Firestore's live query, which also hands
+  /// the cubit each new row. The API's does not: what changed is asked again ([recount], a page).
+  bool get followsChanges;
+
   Future<void> markAsRead({required String phone, required String id});
 
   /// How many were marked.
@@ -55,6 +59,9 @@ class NotificationsApi implements NotificationsInbox {
   /// Bumped at each ask, so an answer overtaken by a later ask is dropped rather than drawn after
   /// it: two counts in flight can answer out of order.
   int _asked = 0;
+
+  @override
+  bool get followsChanges => false;
 
   @override
   Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter}) async {

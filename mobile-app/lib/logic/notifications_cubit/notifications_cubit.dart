@@ -304,7 +304,21 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// already read is read again — after the read out, when one is (as the
   /// boards are, P-22d) — and the badge asked again: with the read, which asks
   /// it, or alone when no list is held.
-  void _onServerListChanged() {
+  void _onServerListChanged() => _askAgain();
+
+  /// A push came in while the app was open, or one was tapped (PushService):
+  /// something landed in this inbox. Firestore's listener has already brought
+  /// it; on an API build nothing would until the next ask, so the bell is asked
+  /// again and a list held read again, as when the block list moves (P-32).
+  void heardOfArrival() {
+    if (_inbox.followsChanges) return;
+    _askAgain();
+  }
+
+  /// A list held is read again — after the read out, when one is — and the
+  /// badge asked with it; with no list held, the badge alone, and the cache
+  /// stamp dropped so the next visit reads.
+  void _askAgain() {
     if (isClosed || phone.isEmpty) return;
     if (_loadingFirstPage) {
       _readAgain = true;

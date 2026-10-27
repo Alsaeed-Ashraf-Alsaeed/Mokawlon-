@@ -117,8 +117,9 @@ class PushService {
 
   /// Called by a screen that wants to react to a foreground push itself — the
   /// inbox refreshing its list, for instance. Optional and additive: the banner
-  /// below is drawn either way, and the badge updates on its own through the
-  /// Firestore listener.
+  /// below is drawn either way, and the badge updates on its own — through the
+  /// Firestore listener, or, on an API build, because the inbox is told here
+  /// ([_tellTheInbox]).
   void Function(RemoteMessage message)? onForegroundMessage;
 
   /// Whether this platform draws its own banner over a running app.
@@ -394,6 +395,7 @@ class PushService {
   /// double every notification.
   void _handleForeground(RemoteMessage message) {
     onForegroundMessage?.call(message);
+    _tellTheInbox(message);
     if (_systemDrawsForegroundBanner) return;
 
     final Map<String, dynamic> data = message.data;
@@ -487,8 +489,32 @@ class PushService {
     if (targetType.isEmpty) {
       debugPrint('Push tap without a target: ${message.messageId}');
     }
+    _tellTheInbox(message);
     unawaited(openNotificationsPage(context));
   }
+
+  /// Tells the inbox a notice landed, so an API build's bell and list show it
+  /// without waiting for the next ask (NotificationsCubit.heardOfArrival; P-32).
+  /// A chat message and a moderator's report doorbell write no inbox row, so
+  /// they ask nothing. A tree without the cubit — the version wall — hears
+  /// nothing.
+  void _tellTheInbox(RemoteMessage message) {
+    final String targetType = (message.data['targetType'] ?? '').toString();
+    if (targetType == NotificationTarget.chat || targetType == _reportTarget) return;
+    final BuildContext? context = navigatorKey.currentContext;
+    if (context == null) return;
+    try {
+      context.read<NotificationsCubit>().heardOfArrival();
+    } on ProviderNotFoundException {
+      debugPrint('PushService: no inbox to tell.');
+    }
+  }
+
+  /// [_handleForeground] and [_handleTap], for the tests that send a push.
+  @visibleForTesting
+  void foregroundForTesting(RemoteMessage message) => _handleForeground(message);
+  @visibleForTesting
+  void tapForTesting(RemoteMessage message) => _handleTap(message);
 
   /// `targetType` used by `onContentReportCreated`. Push-only, so it has no
   /// entry in [NotificationTarget] — nothing ever stores it in a document.
