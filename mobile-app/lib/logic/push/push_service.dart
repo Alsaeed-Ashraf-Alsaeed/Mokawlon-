@@ -14,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../data/models/chat_thread_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/notification_model.dart';
 import '../../data/web_services/users_firestore/app_version_gate.dart';
@@ -547,6 +548,13 @@ class PushService {
     );
   }
 
+  /// Opens the conversation a chat push names. A Firebase build's push carries
+  /// the sender's phone and name, and the room opens on them. The new
+  /// backend's carries neither — what crosses its push seam is a title, a body
+  /// and the conversation's id (push-sender.ts) — so the conversation is read
+  /// first, through the chat's store (J3), for the other party's account and
+  /// name. One it will not open (closed by a block, not the caller's), or a
+  /// read that fails, opens the inbox, as a push with no sender always did.
   void _openChat(
     BuildContext context, {
     required String chatId,
@@ -554,13 +562,23 @@ class PushService {
   }) {
     final String myPhone = _phone;
     final String otherPhone = (data['senderPhone'] ?? '').toString();
-    if (myPhone.isEmpty || otherPhone.isEmpty) {
+    if (myPhone.isEmpty) {
       unawaited(openNotificationsPage(context));
+      return;
+    }
+    final ChatCubit chatCubit = context.read<ChatCubit>();
+    if (otherPhone.isEmpty) {
+      unawaited(chatCubit
+          .thread(chatId, myPhone: myPhone)
+          .then((ChatThreadModel? thread) => _routeToChat(chatCubit, myPhone, thread),
+              onError: (Object error, StackTrace stack) {
+        _log('openChat', error, stack);
+        _routeToChat(chatCubit, myPhone, null);
+      }));
       return;
     }
 
     final String otherName = (data['senderName'] ?? '').toString();
-    final ChatCubit chatCubit = context.read<ChatCubit>();
 
     Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -576,6 +594,35 @@ class PushService {
       ),
     );
   }
+
+  /// [_openChat]'s second half, after the read: the navigator re-read, as in
+  /// [_routeToWorker], and the inbox where there is no conversation to open.
+  void _routeToChat(ChatCubit chatCubit, String myPhone, ChatThreadModel? thread) {
+    final BuildContext? context = navigatorKey.currentContext;
+    if (context == null) return;
+    if (thread == null) {
+      unawaited(openNotificationsPage(context));
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => BlocProvider<ChatCubit>.value(
+          value: chatCubit,
+          child: ChatRoomPage(
+            chatId: thread.id,
+            myPhone: myPhone,
+            otherPhone: thread.otherParticipant(myPhone),
+            otherName: thread.otherName(myPhone),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The signed-in number a tap opens a conversation as — what [bind] sets —
+  /// for the tests that tap a push without Firebase Messaging.
+  @visibleForTesting
+  set phoneForTesting(String phone) => _phone = phone;
 
   static String _platformName() {
     if (kIsWeb) return 'web';

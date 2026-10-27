@@ -98,6 +98,11 @@ class ChatFirestore implements ChatStore {
   @override
   bool canOpen(ChatParty other) => other.phone.isNotEmpty;
 
+  /// Nothing is read: a Firestore chat push carries the sender's phone and name, which is all a room
+  /// opened from one needs.
+  @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async => null;
+
   /// [openThread], by the other party's phone. [requestId] is the API's and names nothing here.
   @override
   Future<ChatOpened> open({

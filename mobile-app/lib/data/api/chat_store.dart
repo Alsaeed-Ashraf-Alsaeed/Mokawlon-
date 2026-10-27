@@ -74,6 +74,11 @@ abstract class ChatStore {
   /// Clears my unread count on [chatId].
   Future<void> markRead({required String chatId, required String myPhone});
 
+  /// The conversation [chatId], for a screen that holds only its id — a chat push on the new backend,
+  /// which names the conversation and not the sender. Null where nothing is read for it: Firestore's
+  /// pushes carry the sender's phone and name themselves.
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone});
+
   /// Whether a conversation with [other] can be opened here: Firestore's keys it on their phone, the
   /// API's on their account.
   bool canOpen(ChatParty other);
@@ -220,6 +225,14 @@ class ChatApi implements ChatStore {
   Future<void> markRead({required String chatId, required String myPhone}) async {
     await _client.postJson('/chats/${Uri.encodeComponent(chatId)}/read', const <String, dynamic>{},
         auth: true, noContent: true);
+  }
+
+  /// J3's thread, keyed as J1's are. A conversation the server will not open — closed by a block, or
+  /// not the caller's — is its refusal (404), thrown by name.
+  @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async {
+    final Object? row = (await _client.getJson('/chats/${Uri.encodeComponent(chatId)}', auth: true))['thread'];
+    return row is Map && _text(row['id']).isNotEmpty && _text(row['otherId']).isNotEmpty ? _thread(row, myPhone) : null;
   }
 
   @override

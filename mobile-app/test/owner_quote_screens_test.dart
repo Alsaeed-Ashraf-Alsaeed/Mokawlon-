@@ -88,6 +88,8 @@ class _AccountChat implements ChatStore {
   @override
   Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
   @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) => throw UnimplementedError();
+  @override
   Future<void> sendMessage(
           {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
       throw UnimplementedError();

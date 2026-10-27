@@ -225,6 +225,8 @@ class _Firestoreish implements ChatStore {
   @override
   Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
   @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) => throw UnimplementedError();
+  @override
   Future<void> sendMessage(
           {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
       throw UnimplementedError();
@@ -554,6 +556,17 @@ void main() {
         firestore.canOpen(const ChatParty(name: _name, phone: '+966552160050')),
         firestore.canOpen(const ChatParty(name: _name, accountId: _other)),
       ], <bool>[true, false]);
+    });
+
+    test('J3 BY ID — a chat push\'s conversation: its thread, signed, keyed as J1\'s; one the server will not open, its refusal; '
+        'Firestore reads nothing for one', () async {
+      final ChatThreadModel? t = await api.thread(_t1, myPhone: _me);
+      expect(<Object?>[server.said, server.requests.single.headers['authorization']],
+          <Object?>[<String>['GET /api/v1/chats/$_t1'], 'Bearer acc']);
+      expect(<Object?>[t!.id, t.otherParticipant(_me), t.otherName(_me), t.unreadFor(_me)], <Object?>[_t1, _other, _name, 2]);
+      await expectLater(api.thread(_t2, myPhone: _me),
+          throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      expect(await ChatFirestore().thread(_t1, myPhone: _me), isNull);
     });
 
     test('J6: read, signed', () async {

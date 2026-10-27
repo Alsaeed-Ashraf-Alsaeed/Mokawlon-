@@ -67,6 +67,11 @@ class ChatCubit extends Cubit<ChatStates> {
         requestId: requestId,
       );
 
+  /// The conversation [chatId], for a screen that holds only its id
+  /// ([ChatStore.thread]); null where nothing is read for it.
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) =>
+      _store.thread(chatId, myPhone: myPhone);
+
   /// What a screen says when [open] fails: the API's refusal in its own
   /// sentence — a blocked pair, the user's own account, an account no longer
   /// there — and anything else in the general one.
