@@ -278,9 +278,10 @@ failure mode worth ruling out."
 
 **Everything the block immediately affects** (all synchronous, all driven off
 the same singleton, on the Firebase build). On the API build the contractor lists,
-the project requests and the home sponsored strip are left to the server, which
-leaves the blocked person out for a caller who signs the request (W-8f for the
-strip), and they change when their re-read has answered (step 3). The two saved
+the project requests, the home sponsored strip and the notifications inbox and
+badge are left to the server, which leaves the blocked person out for a caller who
+signs the request (W-8f for the strip, 0337 for the inbox), and they change when
+their re-read has answered (step 3; the inbox's is P-30's). The two saved
 screens hold API ids there, whose rows carry no phone to match: the saved
 contractors screen skips an API id by the account the block list is keyed by on
 that build (`_isBlocked`, P-28); the saved requests screen skips an API id whose D2
@@ -301,13 +302,19 @@ carry no phone to match, so the project goes at the next read:
 | Saved requests screen | `continue` — a Firestore id by its customer's phone, an API id by D2's `customerBlockedByCaller` | `saved_requests_page.dart`, `_load`, `_onBlocksChanged` |
 | Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` — on the API build the cards carry no phone, so it hides nothing, and the strip is read again on `serverListChanged` | `SponsoredCubit.visibleStrip`, `_onServerListChanged` |
 | Chat thread list | filtered **on emit**, not on fetch | `ChatCubit._emitThreads` |
-| Notifications inbox + unread badge | `_visible()` filters `actorPhone` | `NotificationsCubit._visible` |
-| Push notifications | server-side `hasBlocked()` | `hasBlocked` in `backend/functions/index.js` |
+| Notifications inbox + unread badge | `_visible()` filters `actorPhone` — on the API build K1 and K2 leave the blocked person's rows out on the server (0337), because an API row names no actor, and the list is read again and the badge asked again on `serverListChanged` (P-30) | `NotificationsCubit._visible`, `_onServerListChanged` |
+| Push notifications | server-side `hasBlocked()` — on the new backend the push worker asks `push_allowed` (0160) | `hasBlocked` in `backend/functions/index.js`; `push_allowed` |
 
 `ChatCubit` and `NotificationsCubit` and `SponsoredCubit` each register a
 listener on `BlockedUsers.instance` (`_onBlockListChanged`, `_onFilterChanged`,
-`_onBlocksChanged`) and remove it on close, so an open list rebuilds the moment
-a block lands.
+`_onBlocksChanged`) and remove it on close, and so do the two saved pages,
+«المفضلة» (`saved_contractors_page.dart`, P-28) and «الطلبات المحفوظة»
+(`saved_requests_page.dart`, P-29), each by its `_onBlocksChanged` — so an open
+list drops a blocked person's rows the moment a block lands, wherever a row names
+whom to match (an API row on the saved requests page does not; see above). On the
+API build `NotificationsCubit` also listens to `BlockedUsers.instance.serverListChanged`
+(`_onServerListChanged`, P-30): its rows name no actor, so the inbox is read again,
+and the badge asked again, once the server holds the block.
 
 ### Journey 5 — Manage and undo blocks
 

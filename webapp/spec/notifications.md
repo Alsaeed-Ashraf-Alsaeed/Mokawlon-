@@ -1559,6 +1559,24 @@ Every event, with its exact copy. `{x}` are interpolations; `~n` means
 | 28 | *(server)* `onVerificationRequestCreated` | `system` | `تم توثيق حسابك` / `لم يتم قبول طلب التوثيق` / `تم استلام طلب التوثيق` | the scan/registry `note` | `worker`/`{phone}` | none | the contractor |
 | 29 | *(server)* `onVerificationRequestDecided` | `system` | `تم توثيق حسابك` / `لم يتم قبول طلب التوثيق` | the moderator's `note` | `worker`/`{phone}` | none | the contractor |
 
+**On the new backend no client writes an inbox row** (0160); each row is written by
+the server door the action reaches, in the server's copy of the catalogue. Of the
+four a client wrote on Firebase with no server half, the three the app's API build
+reaches have their doors since W-8i:
+`welcome` (#27) by A3's own transaction (0343) — once, only for the account that
+transaction made, and **never pushed**, as on Firebase: the door takes its own push
+job back; `contractorContacted` by C9, `POST /contractors/:id/contacted` (0344) —
+once per caller and contractor a day, metered per caller, 204 whatever happened;
+and `invitedToBid` by `POST /requests/:id/invitations` (0345) — once per project and
+contractor for ever, kept by the server rather than the device, metered per caller.
+The welcome has no actor; the other two name the account that acted, never its
+phone, and K1 publishes no actor at all. The fourth, `goodInterest` (#5), has **no
+writer in today's app on either build**: its only one, `full_good_page.dart`, is
+opened by nothing since the marketplace moved to listings (`goodes_page.dart` and
+`goods_carousel.dart`, its two openers, are imported by nothing, and a `good`
+notification opens the listing by its old address), and nothing writes it on the
+new backend.
+
 Push-only, **no inbox row** (so they never appear in the list, only on the lock
 screen and in the banner):
 
