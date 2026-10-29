@@ -78,7 +78,8 @@ export const LISTING_QUEUE_COPY = {
   run: "مدة العرض",
   needsReason: "اختر سبب الرفض — يصل صاحب العرض كما هو.",
   failed: "تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.",
-  // This half's own: a listing another moderator decided meanwhile, or withdrawn (H11's 404).
+  // This half's own: a listing no longer there for H11 to decide — withdrawn — on its 404. One another moderator
+  // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا العرض بانتظار المراجعة",
 } as const;
 

@@ -26,7 +26,10 @@ export type Decided =
 
 /**
  * The decision door's answer. Decided on 2xx. A refusal whose code the queue names in `gone` — 404 for every queue,
- * decided by another moderator or no longer there — and its row leaves with the queue's sentence. 403 is the step-up
+ * the row no longer there for its door to decide — and its row leaves with the queue's sentence. A row another
+ * moderator decided since the page was read is NOT refused: every door decides it again, as the Firebase rules let a
+ * second decision overwrite the first (W-12 F1, measured on all seven); a door that refuses a decision made on a stale
+ * read is the doors' own batch, outstanding. 403 is the step-up
  * lapsed (`not_elevated`): the page is read again, and the gate asks for the code. Anything else, a lost connection
  * included, is the Firebase halves' line — the queue's own spelling of it where its half has one (`failed`) — and the
  * row stays. By code, never by status alone.

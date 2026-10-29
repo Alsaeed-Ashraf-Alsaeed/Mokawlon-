@@ -99,7 +99,8 @@ export const PROPERTY_QUEUE_COPY = {
   disputePrefix: "⚠ أفصح عن نزاع: ",
   // This half's own: the number the advertisement publishes, where the Firebase half shows the account's.
   contact: "رقم التواصل",
-  // This half's own: an advertisement another moderator decided meanwhile, or withdrawn (G14's 404).
+  // This half's own: an advertisement no longer there for G14 to decide — withdrawn — on its 404. One another moderator
+  // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
 } as const;
 

@@ -90,7 +90,8 @@ export const PROJECT_QUEUE_COPY = {
   noteLabel: "سبب الرفض",
   notePlaceholder: "يصل هذا النص لصاحب المشروع — اشرح ما يجب تعديله",
   needsReason: "اكتب سبب الرفض أولاً — يصل نصه لصاحب المشروع",
-  // This half's own: a project another moderator decided meanwhile, or withdrawn (D21's 404).
+  // This half's own: a project no longer there for D21 to decide — withdrawn — on its 404. One another moderator
+  // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا المشروع بانتظار المراجعة",
 } as const;
 

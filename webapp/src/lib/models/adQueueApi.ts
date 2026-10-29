@@ -39,7 +39,8 @@ export const AD_QUEUE_COPY = {
   reject: "رفض",
   notePlaceholder: "سبب الرفض (يظهر للمعلن)",
   failed: DECISION_FAILED,
-  // This half's own: an ad another moderator decided meanwhile, or withdrawn (I11's 404).
+  // This half's own: an ad no longer there for I11 to decide — withdrawn — on its 404. One another moderator
+  // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
 } as const;
 
