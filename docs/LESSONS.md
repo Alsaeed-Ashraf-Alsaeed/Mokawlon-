@@ -2164,3 +2164,23 @@ First, a protection stated over a thing ("an approved advertisement shows only w
 Second, a control proves a guard only if it could fail. An edit to a column the guard already compares shows nothing about the columns and tables it does not. Take controls from the members the guard does not name.
 
 Third, compare the value as it is shown, never a by-product kept for another purpose, and read an answer after the last writer that can change it. (rev11, the W-13 review.)
+
+## 2026-10-29 — One state heard by stacked screens says which screen spoke last, not which one is seen: the chat's kept tab and its stacked rooms
+
+2026-10-29 — the chat on the app's API build (P-37..P-44), verified by rev22. The app holds one `ChatCubit` for every chat screen. That means the chats tab, built once and kept under the shell's IndexedStack, and every room pushed over it: from the tab, a profile, a quote, an advert, or a chat push tapped inside another room. Three batches read that one state as if it said which screen the person sees. Each time it said only which screen spoke last.
+
+P-37 redrew a block-list change only when `state is ChatThreadsState`, so it read "the list is the state" as "the list is on screen". The tab sits under every room, so a block made in a room never reached it (dev32's F2). P-42 keys the redraw on `_listShown`, the list as it was last drawn.
+
+P-43 first let go of the live window by the conversation's id. A room that is uncovered watches again before the room over it is disposed. So when a room was pushed over its own conversation, its dispose would have closed the window the room beneath had just taken back. P-43 gives each watch a number, and only the newest may let go.
+
+P-44's first draft carried a room's newest message into its row in the room's dispose. By then the room beneath had watched again and cleared the window, so a room left over another kept its old preview and its old place (rev22's F1: red at 4d9a024b, green once the window is carried as the next room takes it).
+
+In each case the order is the whole cause. A screen beneath speaks again (it watches and emits) before the screen over it is gone, and a dispose runs last. So a dispose that reads shared state reads whoever holds that state at the time, not what its own screen held.
+
+The transferable shape is twofold.
+
+First, where several screens hear one state, key each reaction on something the screen itself holds: what it drew (`_listShown`), a token it was given (the attachment number), or its own id carried in the state (`ChatRoomState.chatId`). Never key it on which state happens to be current.
+
+Second, carry a screen's last state out at the moment it loses the shared state (the hand-over), not in its dispose. The patch owed before a clear is owed at every clear of that state, including a clear another screen makes. Test it with the screens stacked, written in, and left in the order the framework disposes them, beside a control with one screen alone.
+
+The end-to-end pass also found one more case of an older lesson, LB-5's "a stand-in is a value, and everything that computes with the column computes with it". The app maps a conversation nobody has written in to its creation time, which is when Firestore's opening dated it. J1 lists such conversations last (`NULLS LAST`), and the cubit's local sort computes with the stand-in. So a patch that changed nothing moved that row from where the server put it to its creation time. (rev22, the chat feature's review.)
