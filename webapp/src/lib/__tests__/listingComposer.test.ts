@@ -1,7 +1,8 @@
-// منصة مقاولون — the market composer (/me/goods/new) on the new backend (W-13a): the new backend's engine (the draft as
-// the app's API build makes it, its photos through the store, its refusals in the app's form's words), Firebase's write
-// moved out of the form word for word, the choice between them, the form asking only its engine, the page's branches,
-// and what a build for the new backend downloads with the form.
+// منصة مقاولون — the market composer (/me/goods/new) on the new backend (W-13a, and its edit, W-13b): the new backend's
+// engine (the draft as the app's API build makes it, its photos through the store, its refusals in the app's form's
+// words), Firebase's write moved out of the form word for word, the choice between them, the form asking only its
+// engine, the page's branches — the seller's own listing read as its owner for an edit — and what a build for the new
+// backend downloads with the form.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -41,11 +42,20 @@ vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async (p: unknown) => (pipe.s
 // The page's server reads, stood in, each recording that it was asked; redirect ends the render as Next's does.
 const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", me: null as unknown, phone: null as string | null, listing: null as unknown, asked: [] as string[],
+  // The visitor's transaction (asVisitor), stood in: it runs the page's read against `answer`, which answers each of
+  // core's statements as the database would; `visitor` false is nobody signed in.
+  visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
+  answer: (_text: string, _values?: unknown[]): unknown[] => [],
 }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
 vi.mock("@/lib/auth/account", () => ({
   currentMe: async () => (server.asked.push("currentMe"), server.me),
-  asVisitor: async () => { server.asked.push("asVisitor"); return null; },
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    server.asked.push("asVisitor");
+    if (!server.visitor) return null;
+    const tx = { query: async (text: string, values?: unknown[]) => (server.statements.push({ text, values }), { rows: server.answer(text, values) }) };
+    return { value: await read(tx) };
+  },
 }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), server.phone) }));
 vi.mock("@/lib/data/listings", () => ({ getListing: async (id: unknown) => (server.asked.push(`getListing ${String(id)}`), server.listing) }));
@@ -118,6 +128,7 @@ const BODY = {
 beforeEach(async () => {
   store.writes.length = 0; store.notified.length = 0; store.uploaded.length = 0; store.fail = null;
   pipe.sent.length = 0; server.asked.length = 0; server.me = null; server.phone = null; server.listing = null;
+  server.visitor = true; server.statements.length = 0; server.answer = () => [];
   (await import("@/lib/api/placeIds")).forgetPlaceIds();
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
@@ -411,16 +422,88 @@ describe("the page, run with its server reads stood in", () => {
   it("on the new backend: the account as the visitor, the form with the seller's own number and no listing; Firebase never asked", async () => {
     const { ListingForm } = await import("@/components/me/ListingForm");
     server.me = ME;
-    expect(all(await run("api"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined }]);
+    expect(all(await run("api"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined, existingUploads: undefined }]);
     expect(server.asked).toEqual(["currentMe"]);
     // An account with no number: the field starts empty, and the seller types one.
     server.me = { ...ME, me: { ...ME.me, phone: null } };
-    expect(all(await run("api"), ListingForm).map((e) => e.props)).toEqual([{ phone: "", existing: undefined }]);
+    expect(all(await run("api"), ListingForm).map((e) => e.props)).toEqual([{ phone: "", existing: undefined, existingUploads: undefined }]);
   });
 
   it("on the new backend nobody signed in goes to sign in", async () => {
     await expect(run("api")).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fgoods%2Fnew");
     expect(server.asked).toEqual(["currentMe", "redirect /login?next=%2Fme%2Fgoods%2Fnew"]);
+  });
+
+  /** The database's answers to core's statements for A and one of A's listings: two photos with uploads, one kept by address. */
+  const ID = "01a166ce-1795-78d1-bffa-4be68e098eb7";
+  const KEPT = "https://firebasestorage.googleapis.com/v0/b/x/o/legacy.jpg";
+  function database(mine: boolean) {
+    server.answer = (text) => {
+      if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
+      if (text.includes("FROM listings l")) {
+        return mine ? [{
+          id: ID, slug: "اسمنت-l1", status: "rejected", review_note: "الصور غير واضحة", deal_status: "reserved", is_active: true,
+          owner_visible: true, posted_at: "2026-10-01T09:00:00Z", expires_at: "2026-12-30T09:00:00Z", title: "أسمنت للاختبار",
+          description: "وصف", category_key: "cement", offer_type: "sale", offer_group: "sale", contact_phone: "+966590008020",
+          condition: "isNew", brand: "اليمامة", model: "", quantity: "500", min_order: "20", unit_key: null, unit_raw: "كيس كبير",
+          price: null, price_unit: "unstated", price_negotiable: true, vat_included: true, price_text: "من ٥٠٠ إلى ١٠٠٠",
+          city_id: 10, district_id: 100, location_url: "https://maps.app.goo.gl/x", delivery_scope: "city",
+          specs: { cementType: "بورتلاندي عادي (OPC)" },
+          // The migrated address twice, as the ETL loads a Firestore listing whose images repeat one.
+          photos: [{ uploadId: "u-1", url: photo(1).url }, { uploadId: null, url: KEPT }, { uploadId: "u-3", url: photo(3).url }, { uploadId: null, url: KEPT }],
+        }] : [];
+      }
+      if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
+      if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
+      if (text.includes("FROM districts")) return [{ id: 100, city_id: 10, name_ar: "العليا" }];
+      return [];
+    };
+  }
+
+  it("on the new backend with ?edit=: the seller's own listing, as its owner, in one transaction, its place by name and each photo's upload (W-13b)", async () => {
+    const { ListingForm } = await import("@/components/me/ListingForm");
+    database(true);
+    const [form] = all(await run("api", ID), ListingForm).map((e) => e.props as { phone: string; existing: Record<string, unknown>; existingUploads: unknown });
+    expect(form.phone).toBe("+966590008020");
+    expect(form.existing).toMatchObject({
+      id: ID, title: "أسمنت للاختبار", category: "cement", offerType: "sale", offerGroup: "sale", condition: "new", brand: "اليمامة",
+      quantity: 500, unit: "كيس كبير", minOrder: 20, price: 0, priceUnit: "", priceNegotiable: true, priceText: "من ٥٠٠ إلى ١٠٠٠",
+      vatIncluded: true, city: "الرياض", district: "العليا", locationUrl: "https://maps.app.goo.gl/x", deliveryScope: "city",
+      contactPhone: "+966590008020", images: [photo(1).url, KEPT, photo(3).url], specs: { cementType: "بورتلاندي عادي (OPC)" },
+      dealStatus: "reserved",
+    });
+    // Nothing the form does not read: no review, no status, no owner.
+    expect(form.existing).toMatchObject({ reviewNote: "", status: "pending", ownerPhone: "", ownerName: "" });
+    expect(form.existingUploads).toEqual({ [photo(1).url]: "u-1", [photo(3).url]: "u-3" });
+    expect(server.asked).toEqual(["asVisitor"]);
+    // One transaction, as the visitor: the account, the listing by its id as its owner, then the catalogue.
+    const mine = server.statements.find((st) => st.text.includes("FROM listings l"));
+    expect(mine?.text).toContain("l.owner_id = app_account_id()");
+    expect(mine?.values).toEqual([ID]);
+  });
+
+  it("on the new backend, ?edit= of a listing that is not the visitor's opens the composer as a new one, as Firebase's page does", async () => {
+    const { ListingForm } = await import("@/components/me/ListingForm");
+    database(false);
+    expect(all(await run("api", ID), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined, existingUploads: {} }]);
+    expect(server.statements.some((st) => st.text.includes("FROM cities"))).toBe(false);
+  });
+
+  it("on the new backend, ?edit= that is no listing's id — a Firebase-era link, a mistyped one, a repeated one — opens a new listing, nothing bound", async () => {
+    const { ListingForm } = await import("@/components/me/ListingForm");
+    server.me = ME;
+    for (const edit of ["AbCdEfGhIjKlMnOpQrSt", `${ID}x`, [ID, ID]]) {
+      server.asked.length = 0;
+      expect(all(await run("api", edit), ListingForm).map((e) => e.props), String(edit)).toEqual([{ phone: "+966590008020", existing: undefined, existingUploads: undefined }]);
+      expect(server.asked).toEqual(["currentMe"]);
+    }
+    expect(server.statements).toEqual([]);
+  });
+
+  it("on the new backend nobody signed in, with ?edit= too, goes to sign in", async () => {
+    server.visitor = false;
+    await expect(run("api", ID)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fgoods%2Fnew");
+    expect(server.asked).toEqual(["asVisitor", "redirect /login?next=%2Fme%2Fgoods%2Fnew"]);
   });
 
   it("a Firebase build asks Firebase's sign-in and never the new backend; ?edit= reaches only the caller's own listing", async () => {
@@ -429,12 +512,12 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.asked).toEqual(["currentPhone", "redirect /login?next=%2Fme%2Fgoods%2Fnew"]);
     server.phone = "+966590008020";
     server.listing = { id: "l-7", ownerPhone: "+966590008020", title: "أسمنت" };
-    expect(all(await run("firebase", "l-7"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: server.listing }]);
+    expect(all(await run("firebase", "l-7"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: server.listing, existingUploads: undefined }]);
     server.listing = { id: "l-8", ownerPhone: "+966500000000", title: "ليس لك" };
-    expect(all(await run("firebase", "l-8"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined }]);
+    expect(all(await run("firebase", "l-8"), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined, existingUploads: undefined }]);
     // A repeated ?edit= names no one listing: nothing is looked up.
     server.asked.length = 0;
-    expect(all(await run("firebase", ["l-7", "l-8"]), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined }]);
+    expect(all(await run("firebase", ["l-7", "l-8"]), ListingForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", existing: undefined, existingUploads: undefined }]);
     expect(server.asked).toEqual(["currentPhone"]);
     expect(server.asked.some((a) => a === "currentMe")).toBe(false);
   });
