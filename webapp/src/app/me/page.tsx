@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { currentPhone } from "@/lib/auth/server";
 import { currentMe } from "@/lib/auth/account";
+import { moderatorStanding } from "../../../../backend/core/src/me.ts";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { isModerator } from "@/lib/auth/moderators";
 import { getContractor } from "@/lib/data/contractors";
@@ -67,23 +68,25 @@ async function firebaseHub(): Promise<Hub | null> {
 }
 
 /**
- * The same, on the new backend (W-2a): the account and the نفاذ gate in one
- * read as the signed-in visitor (`currentMe`), the city its location. No
- * moderators' link yet: the console (/admin) is not wired for this build, and
- * the new backend's moderator is a `moderators` row with a live elevation, not
- * the list above.
+ * The same, on the new backend (W-2a): the account, the نفاذ gate and the
+ * caller's place on the moderators list in one read as the signed-in visitor
+ * (`currentMe`, with core's moderatorStanding), the city its location. The
+ * moderators' link is drawn from the list (`app_is_listed_moderator()`, 0346),
+ * as the Firebase half's is from MODERATOR_PHONES: a moderator who has not
+ * stepped up is shown the way in, and /admin's gate asks them to step up
+ * (W-12i). Whether a moderator's decision lands is the database's.
  */
 async function apiHub(): Promise<Hub | null> {
-  const found = await currentMe();
+  const found = await currentMe((tx) => moderatorStanding(tx));
   if (!found) return null;
-  const { me, gate } = found;
+  const { me, gate, also: standing } = found;
   return {
     phone: me.phone ?? "",
     name: me.name,
     location: me.city?.name ?? "",
     nafathVerified: me.nafathVerified,
     nafathGate: gate,
-    moderator: false,
+    moderator: standing === "listed" || standing === "elevated",
   };
 }
 

@@ -40,15 +40,27 @@ describe("signedInRead: accountFrom's rules, for a read that answers more than f
 
 describe("the hub's read on the new backend (currentMe)", () => {
   const account = webapp("src/lib/auth/account.ts");
-  const body = account.slice(account.indexOf("export async function currentMe()"));
+  const at = account.indexOf("export async function currentMe<T = never>(");
+  const body = account.slice(at, account.indexOf("export async function asVisitor"));
 
   it("refuses while visitors sign in through Firebase, as currentAccount() does", () => {
+    expect(at).toBeGreaterThan(-1);
     expect(body).toContain('if (signInFrom(process.env) !== "api") {');
   });
 
-  it("reads the account (readMe, B1) and the gate (nafathGate) in one transaction as the signed-in visitor, by the sign-in's rules", () => {
-    expect(body).toMatch(/signedInRead\(\s+token,\s+await verifier,\s+\(who\) => withActor\(pool, \{ role: "user", \.\.\.who \}, async \(tx\) => \{\s+const me = await readMe\(tx\);\s+return me && \{ id: me\.id, me, gate: await nafathGate\(tx\) \};/);
+  it("reads the account (readMe, B1), the gate (nafathGate) and a page's `also` in one transaction as the signed-in visitor, by the sign-in's rules", () => {
+    expect(body).toMatch(/signedInRead\(\s+token,\s+await verifier,\s+\(who\) => withActor\(pool, \{ role: "user", \.\.\.who \}, async \(tx\) => \{\s+const me = await readMe\(tx\);\s+return me && \{ id: me\.id, me, gate: await nafathGate\(tx\), also: also && \(await also\(tx\)\) \};/);
     expect(body).toContain("isSessionEnded,");
+    expect(body).toContain("return found && { me: found.row.me, gate: found.row.gate, also: found.row.also };");
+  });
+
+  it("only the hub adds to it: every other page's read is the account and the gate, as before (W-12m)", () => {
+    const callers = ["src/app/me/ads/new/page.tsx", "src/app/me/profile/page.tsx", "src/app/me/properties/new/page.tsx", "src/app/me/requests/new/page.tsx"];
+    for (const f of callers) {
+      const src = webapp(f);
+      expect(src, f).toContain("currentMe()");
+      expect(src, f).not.toMatch(/currentMe\([^)]/);
+    }
   });
 });
 
@@ -62,11 +74,17 @@ describe("the hub (/me)", () => {
     expect(page).toContain('if (!hub) redirect("/login?next=%2Fme");');
   });
 
-  it("on the new backend: name, city, phone, badge and gate from currentMe, and no moderators' link until the console is wired", () => {
-    expect(api).toContain("const found = await currentMe();");
+  it("on the new backend: name, city, phone, badge and gate from currentMe, and the moderators' link from the list in the same read (W-12m)", () => {
+    expect(api).toContain("const found = await currentMe((tx) => moderatorStanding(tx));");
     expect(api).toContain("location: me.city?.name ?? \"\",");
-    expect(api).toContain("moderator: false,");
+    expect(api).not.toContain("moderator: false,");
     expect(api).not.toMatch(/adminDb|currentPhone|getContractor|isModerator\(/);
+  });
+
+  it("draws the link for a moderator on the list, stepped up or not — never for the step-up alone (W-12 F0's shape)", () => {
+    expect(api).toContain('moderator: standing === "listed" || standing === "elevated",');
+    // B1's isModerator is the step-up: read as membership, a moderator not stepped up would lose the way in.
+    expect(api).not.toMatch(/me\.isModerator|readMe/);
   });
 
   it("Firebase's branch reads what the page read before", () => {
