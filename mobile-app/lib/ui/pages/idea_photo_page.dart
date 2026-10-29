@@ -221,6 +221,8 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
             contentSummary: _photo.title,
             // The photo the user just blocked cannot stay on screen.
             onBlocked: () => Navigator.of(context).maybePop(),
+            // Over the photograph, as the back arrow is.
+            iconColor: Colors.white,
           ),
           SizedBox(width: 6.w),
         ],

@@ -12,6 +12,7 @@ import '../../../logic/moderation/blocked_users.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
+import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 import 'report_sheet.dart';
 
@@ -78,6 +79,11 @@ class ModerationMenu extends StatelessWidget {
   /// list, leave a chat. Feeds that rebuild from the cubit do not need it.
   final VoidCallback? onBlocked;
 
+  /// The ⋮'s colour. Unset, it is the text colour ([AppTheme.textPrimary]), for
+  /// the light app bars and cards most hosts draw it on; a host that draws it
+  /// over a photograph or a dark disc passes white. White was the default until
+  /// 29 Oct, and four light hosts took it — the chat room's app bar, a project's,
+  /// a quote card and a review card — each drawing a ⋮ nobody could see.
   final Color? iconColor;
 
   static bool get _byAccount => BlockedUsers.instance.serverHoldsTheList;
@@ -122,7 +128,7 @@ class ModerationMenu extends StatelessWidget {
     }
 
     return PopupMenuButton<_ModerationAction>(
-      icon: Icon(Icons.more_vert, color: iconColor ?? Colors.white, size: 22.r),
+      icon: Icon(Icons.more_vert, color: iconColor ?? AppTheme.textPrimary, size: 22.r),
       tooltip: 'خيارات',
       onSelected: (_ModerationAction action) => _handle(context, action),
       itemBuilder: (BuildContext context) =>

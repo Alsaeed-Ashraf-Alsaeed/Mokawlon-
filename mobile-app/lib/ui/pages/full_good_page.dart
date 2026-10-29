@@ -157,6 +157,8 @@ class FullGoodPage extends StatelessWidget {
               contentId: good.date,
               contentSummary: '${good.name} — ${good.comment}',
               onBlocked: () => Navigator.of(context).maybePop(),
+              // On the dark disc, as the share button is.
+              iconColor: Colors.white,
             ),
           ),
         ),

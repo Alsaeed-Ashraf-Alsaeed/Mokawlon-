@@ -37,6 +37,7 @@ import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -752,6 +753,20 @@ void main() {
       await tester.tap(find.text('إلغاء'));
       await tester.pumpAndSettle();
       expect(blocks.calls, isEmpty, reason: 'the block offered after a report is declined');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('draws its ⋮ in the app bar\'s text colour, where it was white on white (dev32)', (WidgetTester tester) async {
+      final _Server server = _Server();
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      final AppBar bar = tester.widget<AppBar>(find.byType(AppBar));
+      final Icon dots = tester.widget<Icon>(find.byIcon(Icons.more_vert));
+      expect(dots.color, AppTheme.textPrimary);
+      expect(dots.color, isNot(bar.backgroundColor), reason: 'a ⋮ the colour of its app bar is not there');
+      expect(bar.foregroundColor, AppTheme.textPrimary, reason: 'the colour the back arrow and the name are drawn in');
       await tester.pump(const Duration(seconds: 5));
     });
 
