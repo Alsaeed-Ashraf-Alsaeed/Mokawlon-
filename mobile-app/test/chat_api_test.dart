@@ -622,6 +622,8 @@ void main() {
   group("THE CUBIT on the API's store", () {
     late _Server server;
     late ChatCubit cubit;
+    // The room's hold on the window (ChatCubit.watchRoom), which leaveRoom takes.
+    late int held;
     setUp(() {
       server = _Server();
       cubit = ChatCubit(store: server.api());
@@ -633,7 +635,7 @@ void main() {
       final ChatThreadsState list = cubit.state as ChatThreadsState;
       expect(<Object?>[list.threads.length, list.completed], <Object?>[2, false]);
 
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       ChatRoomState room = cubit.state as ChatRoomState;
       expect(room.messages.map((ChatMessageModel m) => m.id), <String>[_m2, _m3]);
@@ -651,11 +653,11 @@ void main() {
       await cubit.loadOlder();
       room = cubit.state as ChatRoomState;
       expect(<Object?>[room.messages.first.id, room.reachedStart], <Object?>[_m0, true]);
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
     });
 
     test('a send shows in the room it was sent from; a photo is not sent where the store takes none', () async {
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isTrue);
       await pumpEventQueue();
@@ -673,22 +675,22 @@ void main() {
       expect(<Object?>[server.requests.length, after], <Object?>[asked, isEmpty],
           reason: 'nothing is uploaded, nothing is sent, and the room shows no photo on its way');
       await watch.cancel();
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
     });
 
     test("a refusal reads in the API's sentence — a block, by name; a room the server will not open", () async {
       server.refuse['/chats/$_t1/messages'] = (403, 'blocked');
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isFalse);
       expect((cubit.state as ChatRoomState).error, 'لا يمكن التواصل مع هذا الحساب');
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
 
       server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect((cubit.state as ChatRoomState).error, 'العنصر غير موجود');
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
     });
 
     test("THE SERVER'S BLOCK LIST MOVED: a list once asked for is read again, whether it or a room is the state — the "
@@ -697,13 +699,13 @@ void main() {
       await _blockListOn(blocks);
 
       // A room opened from a profile, the tab never opened: no list is held, and none is read.
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       server.requests.clear();
       await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
       await pumpEventQueue();
       expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
 
       await cubit.loadThreads(_me, reset: true);
       server.requests.clear();
@@ -714,7 +716,7 @@ void main() {
       // A room opened over the kept tab — a profile's «مراسلة», a quote's, a push — and nothing walks back through
       // the list. A message lands in it after the block and before M2 answers (a slow network; a block made offline,
       // taken at the next sync), so the room is the state when the server's list moves.
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       // J1 leaves out the blocked pair's conversation.
       server.threads = <Map<String, dynamic>>[_thread(_t1)];
@@ -730,7 +732,7 @@ void main() {
       await pumpEventQueue();
       expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'a room is the state: the kept list is read again');
       expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>[_t1]);
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
     });
 
     test('THE BLOCK LIST MOVED: a block made in a room over the kept list draws the list again without the blocked '
@@ -741,16 +743,16 @@ void main() {
           cubit.stream.where((ChatStates s) => s is ChatThreadsState).cast<ChatThreadsState>().listen(drawn.add);
       addTearDown(watch.cancel);
 
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
       await pumpEventQueue();
       expect(drawn, isEmpty, reason: 'no list was asked for: none is drawn');
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
 
       await cubit.loadThreads(_me, reset: true);
-      cubit.watchRoom(_t1, myPhone: _me);
+      held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       // J1, asked again once M2 takes the block, does not answer: what is drawn first is the list kept.
       server.held['/api/v1/chats'] = Completer<void>();
@@ -759,7 +761,7 @@ void main() {
       await pumpEventQueue();
       expect(<Object?>[drawn.first.threads.map((ChatThreadModel t) => t.id).toList(), drawn.first.loading],
           <Object?>[<String>[_t2], false]);
-      cubit.leaveRoom();
+      cubit.leaveRoom(held);
     });
 
     test('THE BLOCK LIST MOVED: the list is drawn again as it was drawn — its first page on its way, the next on its '
@@ -829,13 +831,13 @@ void main() {
     addTearDown(cubit.close);
     await cubit.loadThreads(_me, reset: true);
     expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>['f-t1']);
-    cubit.watchRoom('f-t1', myPhone: _me);
+    final int held = cubit.watchRoom('f-t1', myPhone: _me);
     await pumpEventQueue();
     expect(cubit.state, isA<ChatRoomState>(), reason: 'a room is the state, or this proves nothing');
     await BlockedUsers.instance.block(_Firestoreish.contractor, ownerPhone: _me, name: _name);
     await pumpEventQueue();
     expect((cubit.state as ChatThreadsState).threads, isEmpty);
-    cubit.leaveRoom();
+    cubit.leaveRoom(held);
   });
 
   group('THE ROOM', () {

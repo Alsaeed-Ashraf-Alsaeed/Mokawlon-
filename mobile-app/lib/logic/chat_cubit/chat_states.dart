@@ -35,6 +35,7 @@ class ChatThreadsState extends ChatStates {
 /// One open conversation.
 class ChatRoomState extends ChatStates {
   ChatRoomState({
+    required this.chatId,
     required this.messages,
     this.loading = false,
     this.loadingOlder = false,
@@ -43,6 +44,11 @@ class ChatRoomState extends ChatStates {
     this.uploadingImage = false,
     this.error,
   });
+
+  /// Whose conversation this is. Rooms can stack — a chat push tapped inside a
+  /// room opens another over it — and every room on the stack hears the one
+  /// cubit, so each draws only the states of its own conversation.
+  final String chatId;
 
   /// Oldest first, so the list renders naturally bottom-up.
   final List<ChatMessageModel> messages;

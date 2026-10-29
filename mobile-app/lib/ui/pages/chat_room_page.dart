@@ -67,18 +67,37 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   /// re-emits of the same window don't fire a write per rebuild.
   String? _lastMarkedMessageId;
 
+  /// This room's hold on the cubit's one live window ([ChatCubit.watchRoom]).
+  /// A room opened over this one — a chat push tapped here — takes the window.
+  late int _attachment;
+
   @override
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<ChatCubit>(context);
-    _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
+    _attachment = _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
     _roomSub = _cubit.stream.listen(_markIncomingRead);
     _scroll.addListener(_onScroll);
     _composer.addListener(_onComposerChanged);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // On top again, after a room opened over this one was left: that room took
+    // the window, so this one watches its own conversation again — one fresh
+    // window. A menu, a dialog or a photo closed over the room took nothing,
+    // and nothing is read for it.
+    if (ModalRoute.isCurrentOf(context) == true && !_cubit.attached(_attachment)) {
+      _attachment = _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
+    }
+  }
+
   void _markIncomingRead(ChatStates state) {
+    // Only while this room holds the window: under another room the states are
+    // that room's conversation, and a room over its own conversation marks it.
+    if (!_cubit.attached(_attachment)) return;
     if (state is! ChatRoomState || state.messages.isEmpty) return;
     final ChatMessageModel last = state.messages.last;
     if (last.isMine(widget.myPhone)) return;
@@ -103,8 +122,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       ..removeListener(_onComposerChanged)
       ..dispose();
     // Detach the live listener — leaving it attached keeps billing reads, or
-    // holds J7's connection open on an API build.
-    _cubit.leaveRoom();
+    // holds J7's connection open on an API build. Only if this room still
+    // holds it: the room beneath, uncovered, has already watched again.
+    _cubit.leaveRoom(_attachment);
     super.dispose();
   }
 
@@ -207,6 +227,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   /// than a phone.
   bool get _otherIsAccount => isApiId(widget.otherPhone);
 
+  /// Whether [state] is this conversation's. A room under another room hears
+  /// that room's states (ChatRoomState.chatId) and draws none of them.
+  bool _isMine(ChatStates state) =>
+      state is ChatRoomState && state.chatId == widget.chatId;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -263,7 +288,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         children: [
           Expanded(
             child: BlocBuilder<ChatCubit, ChatStates>(
-              buildWhen: (_, s) => s is ChatRoomState,
+              buildWhen: (_, s) => _isMine(s),
               builder: (context, state) {
                 if (state is! ChatRoomState) {
                   return const SizedBox.shrink();
@@ -436,7 +461,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
             // where the store takes words only ([ChatCubit.takesPhotos]).
             if (_cubit.takesPhotos)
               BlocBuilder<ChatCubit, ChatStates>(
-                buildWhen: (_, s) => s is ChatRoomState,
+                buildWhen: (_, s) => _isMine(s),
                 builder: (BuildContext context, ChatStates state) {
                   final bool busy =
                       state is ChatRoomState && state.uploadingImage;

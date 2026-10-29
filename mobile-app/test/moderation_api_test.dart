@@ -89,7 +89,7 @@ class _Filer implements ReportFiler {
 /// A room with no Firestore behind it: the page watches and marks nothing.
 class _Room extends ChatCubit {
   @override
-  void watchRoom(String chatId, {required String myPhone}) {}
+  int watchRoom(String chatId, {required String myPhone}) => 0;
   @override
   Future<void> markRead({required String chatId, required String myPhone}) async {}
 }

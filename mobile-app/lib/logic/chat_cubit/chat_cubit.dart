@@ -133,6 +133,16 @@ class ChatCubit extends Cubit<ChatStates> {
   bool _uploadingImage = false;
   String? _openChatId;
 
+  /// Which [watchRoom] holds the live window: each call takes the next number.
+  ///
+  /// Rooms stack — a chat push tapped inside a conversation opens another over
+  /// it, even the same one — and this cubit holds one window, so the room on
+  /// top takes it from the room beneath. Only the newest holder may let it go
+  /// ([leaveRoom]): the room beneath, uncovered, watches again before the one
+  /// that was over it is disposed. A conversation's id cannot tell the two
+  /// apart when the push was for the same conversation.
+  int _attachment = 0;
+
   void _safeEmit(ChatStates next) {
     if (!isClosed) emit(next);
   }
@@ -261,18 +271,22 @@ class ChatCubit extends Cubit<ChatStates> {
   // One conversation
   // =========================================================================
 
-  /// Attaches the live window over the newest messages. [myPhone] is the
-  /// signed-in user's, whose messages the room draws on its own side.
-  void watchRoom(String chatId, {required String myPhone}) {
+  /// Attaches the live window over the newest messages, taking it from any
+  /// room that held it, and returns this attachment's number ([attached],
+  /// [leaveRoom]). [myPhone] is the signed-in user's, whose messages the room
+  /// draws on its own side.
+  int watchRoom(String chatId, {required String myPhone}) {
+    final int attachment = ++_attachment;
     _openChatId = chatId;
     _roomPhone = myPhone;
     _older.clear();
     _recent = <ChatMessageModel>[];
     _reachedStart = false;
+    _loadingOlder = false;
     _uploadingImage = false;
 
     _messageSub?.cancel();
-    _safeEmit(ChatRoomState(messages: const <ChatMessageModel>[], loading: true));
+    _safeEmit(ChatRoomState(chatId: chatId, messages: const <ChatMessageModel>[], loading: true));
 
     _messageSub = _store.watchRecentMessages(chatId, myPhone: myPhone).listen(
       (messages) {
@@ -303,10 +317,15 @@ class ChatCubit extends Cubit<ChatStates> {
         _emitRoom();
       },
       onError: (Object error) => _safeEmit(
-        ChatRoomState(messages: _allMessages, error: _describe(error)),
+        ChatRoomState(chatId: chatId, messages: _allMessages, error: _describe(error)),
       ),
     );
+    return attachment;
   }
+
+  /// Whether the attachment numbered [attachment] still holds the live window:
+  /// no room has watched since, and it has not left.
+  bool attached(int attachment) => _openChatId != null && attachment == _attachment;
 
   List<ChatMessageModel> get _allMessages =>
       <ChatMessageModel>[..._older, ..._recent];
@@ -318,12 +337,16 @@ class ChatCubit extends Cubit<ChatStates> {
     final List<ChatMessageModel> current = _allMessages;
     if (current.isEmpty) return;
 
+    // A page that lands after another room took the window is not that
+    // room's: dropped, rather than joined to its conversation or ending it.
+    final int attachment = _attachment;
     _loadingOlder = true;
     _emitRoom(loadingOlder: true);
 
     try {
       final PageCursor? anchor =
           await _store.messageCursor(chatId, current.first.id);
+      if (attachment != _attachment) return;
       if (anchor == null) {
         _loadingOlder = false;
         _reachedStart = true;
@@ -333,6 +356,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
       final ChatPage<ChatMessageModel> page = await _store.fetchOlderMessages(
           chatId: chatId, before: anchor, myPhone: _roomPhone);
+      if (attachment != _attachment) return;
 
       // fetchOlderMessages returns newest-first; prepend oldest-first.
       _older.insertAll(0, page.items.reversed);
@@ -340,6 +364,7 @@ class ChatCubit extends Cubit<ChatStates> {
       _loadingOlder = false;
       _emitRoom();
     } catch (error) {
+      if (attachment != _attachment) return;
       _loadingOlder = false;
       _emitRoom(error: _describe(error));
     }
@@ -475,6 +500,7 @@ class ChatCubit extends Cubit<ChatStates> {
     String? error,
   }) {
     _safeEmit(ChatRoomState(
+      chatId: _openChatId ?? '',
       messages: _allMessages,
       loadingOlder: loadingOlder,
       reachedStart: _reachedStart,
@@ -500,8 +526,11 @@ class ChatCubit extends Cubit<ChatStates> {
   }
 
   /// Detaching matters: a live Firestore listener keeps billing reads forever,
-  /// and on an API build J7 keeps a connection open.
-  void leaveRoom() {
+  /// and on an API build J7 keeps a connection open. Only the attachment that
+  /// still holds the window detaches it ([attached]); a room left after another
+  /// took the window from it leaves that one live.
+  void leaveRoom(int attachment) {
+    if (!attached(attachment)) return;
     _messageSub?.cancel();
     _messageSub = null;
     _openChatId = null;
