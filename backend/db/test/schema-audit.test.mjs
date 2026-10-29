@@ -97,6 +97,9 @@ function publicByDesignFromMigration() {
 const APP_DEFINERS = [
   { sig: 'app_is_moderator()', call: 'app_is_moderator()',
     open: 'no argument, answers about the caller; there is nothing to probe with' },
+  // 0346 (W-12 F0): the caller's own place on the moderators list, apart from the step-up, for the site's /admin gate.
+  { sig: 'app_is_listed_moderator()', call: 'app_is_listed_moderator()',
+    open: 'no argument, answers about the caller; there is nothing to probe with' },
   // 0221: every signed-in transaction's first statement. No argument; it answers about the
   // caller alone, and a caller with no live sign-in of its own is refused.
   { sig: 'app_session_assert()', call: 'app_session_assert()', open: null },
@@ -2875,6 +2878,7 @@ describe('nothing is declared and then forgotten', () => {
     // defaults, triggers and other bodies. Named here rather than pretended.
     const ENTRY = new Set([
       'app_account_id', 'app_session_id', 'app_role', 'app_is_moderator',   // called by policies and handlers
+      'app_is_listed_moderator',                          // W-12 F0: the /admin gate's «not for you» (0346)
       'app_session_assert',                               // every signed-in transaction's first check (0221)
       'contact_proof_issue', 'contact_proof_verify',      // BE: proving a contractor's typed number (0222)
       'contractor_profiles_unprove',                      // and the trigger that unproves a changed one
@@ -3638,7 +3642,9 @@ describe('a grant cannot be talked into anything', () => {
         'property_licence_complete']],
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
-       ['property_advertiser_name', 'property_firestore_id']],
+       ['property_advertiser_name', 'property_firestore_id',
+        // W-12 F0: which of two refusals the site's /admin gate draws — core's moderatorStanding returns it (0346).
+        'app_is_listed_moderator']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         'plan_open', 'plan_save_structure',

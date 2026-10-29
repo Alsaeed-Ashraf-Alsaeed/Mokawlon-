@@ -11,7 +11,8 @@ import type { ApiResult } from "@/lib/api/client";
 
 const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[],
-  visitor: true, moderator: true, elevated: true, phone: "+966590008011" as string | null, modUntil: true,
+  visitor: true, standing: "elevated" as "none" | "listed" | "elevated", moderator: true, phone: "+966590008011" as string | null,
+  modUntil: true,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -21,9 +22,10 @@ vi.mock("@/lib/auth/account", () => ({
     return server.visitor ? { value: await read({}) } : null;
   },
 }));
+// One answer, as core's moderatorStanding gives it: the list and the step-up cannot disagree here the way the database
+// never lets them (0346's test holds the rows; moderator-standing.db.test.ts the core read).
 vi.mock("../../../../backend/core/src/me.ts", () => ({
-  readMe: async () => (server.asked.push("readMe"), { isModerator: server.moderator }),
-  amModerator: async () => (server.asked.push("amModerator"), server.elevated),
+  moderatorStanding: async () => (server.asked.push("moderatorStanding"), server.standing),
 }));
 vi.mock("@/lib/auth/server", () => ({
   currentSession: async () => (server.asked.push("currentSession"), { phone: server.phone, elevated: server.modUntil }),
@@ -43,25 +45,31 @@ const SRC = join(__dirname, "..", "..");
 const REPO = join(SRC, "..", "..");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
 beforeEach(() => {
-  Object.assign(server, { mode: "api", asked: [], visitor: true, moderator: true, elevated: true, phone: "+966590008011", modUntil: true });
+  Object.assign(server, { mode: "api", asked: [], visitor: true, standing: "elevated", moderator: true, phone: "+966590008011", modUntil: true });
 });
 afterEach(() => { delete process.env.MOKAWLON_BUILT_FOR_SIGN_IN; });
 const gate = async () => (await import("@/lib/auth/adminGate")).adminGate();
 
 describe("the gate on the new backend", () => {
-  it("a stepped-up moderator: one read as the visitor — the account's flag and app_is_moderator() — and no Firebase", async () => {
+  it("a stepped-up moderator: one read as the visitor — core's moderatorStanding — and no Firebase", async () => {
     expect(await gate()).toEqual({ state: "api" });
-    expect(server.asked).toEqual(["asVisitor", "readMe", "amModerator"]);
+    expect(server.asked).toEqual(["asVisitor", "moderatorStanding"]);
   });
 
-  it("signed out, not a moderator, not stepped up: each its own state", async () => {
+  it("signed out, not on the list, listed and not stepped up: each its own state — the last the step-up form's", async () => {
     server.visitor = false;
     expect(await gate()).toEqual({ state: "signedOut" });
-    Object.assign(server, { visitor: true, moderator: false });
+    Object.assign(server, { visitor: true, standing: "none" });
     expect(await gate()).toEqual({ state: "notAllowed" });
-    Object.assign(server, { moderator: true, elevated: false });
+    server.standing = "listed";
     expect(await gate()).toEqual({ state: "needsElevation" });
     expect(server.asked).not.toContain("currentSession");
+  });
+
+  it("reads the list from moderatorStanding, never B1's isModerator, which is the step-up (W-12 F0)", () => {
+    const src = readFileSync(join(SRC, "lib/auth/adminGate.ts"), "utf8");
+    expect(src).toContain("moderatorStanding(tx)");
+    expect(src).not.toMatch(/readMe|isModerator ===|amModerator/);
   });
 });
 

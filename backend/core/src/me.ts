@@ -70,6 +70,8 @@ export interface MeView {
   verifiedAt: string | null;
   nafathVerified: boolean;
   emailVerified: boolean;
+  /** `app_is_moderator()`: stepped up on THIS sign-in — not whether the account is on the moderators list, which a
+   *  listed moderator who has not stepped up is (moderatorStanding, 0346). */
   isModerator: boolean;
   createdAt: string;
   /** Present when the account has a contractor profile, and null otherwise. */
@@ -349,6 +351,20 @@ export async function setServices(tx: Tx, tradeIds: number[]): Promise<ServicesO
 export async function amModerator(tx: Tx): Promise<boolean> {
   const { rows: [r] } = await tx.query('SELECT app_is_moderator() AS v');
   return r?.v === true;
+}
+
+/**
+ * Where the CALLER stands as a moderator, for a page that must tell «not for you» from «prove it is you» (the website's
+ * /admin gate): `elevated`, amModerator's step-up; `listed`, on the moderators list and not revoked but not stepped up on
+ * this sign-in (`app_is_listed_moderator()`, 0346); `none`, neither. One statement, both answers about the caller alone.
+ *
+ * The list was readable to the gate only as B1's `isModerator`, which is app_is_moderator() too, so the two questions
+ * were one and a moderator who had not stepped up read as `none` (the site lane's reviewer, W-12 F0). Not a guard: what a
+ * moderator may do is app_is_moderator()'s, on every door and policy.
+ */
+export async function moderatorStanding(tx: Tx): Promise<'none' | 'listed' | 'elevated'> {
+  const { rows: [r] } = await tx.query('SELECT app_is_listed_moderator() AS listed, app_is_moderator() AS elevated');
+  return r?.elevated === true ? 'elevated' : r?.listed === true ? 'listed' : 'none';
 }
 
 // ---------------------------------------------------------------------------------------
