@@ -8,7 +8,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/company_model.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
-import '../../data/api/api_messages.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -94,7 +93,8 @@ class _MyListingsPageState extends State<MyListingsPage> {
           if (state is ListingsActionSuccessState) {
             showDoneToast(state.message, context);
           } else if (state is ListingsActionFailureState) {
-            showAlertToast(_failureText(state), context);
+            showAlertToast(
+                ListingsCubit.failureText(state.error, otherwise: 'تعذر تنفيذ العملية، حاول مرة أخرى'), context);
           }
         },
         buildWhen: (ListingsStates previous, ListingsStates current) =>
@@ -156,21 +156,6 @@ class _MyListingsPageState extends State<MyListingsPage> {
         },
       ),
     );
-  }
-
-  static String _failureText(ListingsActionFailureState state) {
-    switch (state.error) {
-      case 'too-many-pending':
-        return 'لديك ${ListingsCubit.maxPendingPerUser} عروض قيد المراجعة — '
-            'انتظر اعتمادها قبل إضافة المزيد';
-      case 'permission-denied':
-        return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
-      case 'unavailable':
-        return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
-      default:
-        // An API refusal names its reason (H4d); the sentence for it is the code's own.
-        return kApiMessages[state.error] ?? 'تعذر تنفيذ العملية، حاول مرة أخرى';
-    }
   }
 
   Widget _tileFooter(Listing listing) {

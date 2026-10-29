@@ -142,8 +142,11 @@ class ListingsActionFailureState extends ListingsStates {
 
   final String operation;
 
-  /// A Firestore error CODE where there is one — `permission-denied` reads
-  /// very differently from `unavailable`, and a screen that says «تعذّر
-  /// الحفظ» for both teaches the seller nothing.
+  /// A Firestore error code where there is one, prefixed `firestore-` —
+  /// `firestore-permission-denied` reads very differently from
+  /// `firestore-unavailable`, and a screen that says «تعذّر الحفظ» for both
+  /// teaches the seller nothing; the API's refusal is its reason or its code,
+  /// unprefixed, as `kApiMessages` keys it; and `too-many-pending` is the
+  /// cubit's own, from either.
   final String error;
 }

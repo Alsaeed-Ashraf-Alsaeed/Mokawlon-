@@ -215,7 +215,21 @@ describe("a refusal, as the app's form reads it", () => {
   it("by its reason, else its code, in the app's words; anything else the form's own line, which is the app's", async () => {
     const { composerMessage, SEND_FAILED } = await import("@/components/me/apiListingEngine");
     const form = repo("mobile-app/lib/ui/pages/listing_form_page.dart");
-    expect(form).toContain(`kApiMessages[code] ?? '${SEND_FAILED}'`);
+    // The app's form reads a refusal through its cubit (P-45): kApiMessages by the code, else the form's own line, the
+    // site's SEND_FAILED. The cubit answers some Firestore tokens first; none of them may be a code the API sends to
+    // H4/H5, or the app and the site would word the same refusal two ways.
+    const cubit = repo("mobile-app/lib/logic/listings_cubit/listings_cubit.dart");
+    expect(form).toContain(`ListingsCubit.failureText(code, otherwise: '${SEND_FAILED}')`);
+    const failure = cubit.slice(cubit.indexOf("failureText("));
+    expect(failure).toMatch(/default:\s+return kApiMessages\[error\] \?\? otherwise;/);
+    const intercepted = [...failure.slice(0, failure.indexOf("default:")).matchAll(/case '([\w-]+)':/g)].map((m) => m[1]);
+    expect(intercepted.length, "the cubit's own words were read").toBeGreaterThan(0);
+    const auth = repo("backend/api/src/auth-routes.ts");
+    const guard = auth.slice(auth.indexOf("export function guards("), auth.indexOf("const signedIn = async"));
+    const routes = repo("backend/api/src/listing-routes.ts");
+    const sent = new Set([...`${guard}\n${routes}`.matchAll(/fail\(reply, \d+, '(\w+)'/g)].map((m) => m[1]));
+    expect(sent, "the guard's own 503").toContain("unavailable");
+    expect(intercepted.filter((w) => sent.has(w)), "an API code the cubit words as Firestore's").toEqual([]);
     expect(composerMessage({ code: "conflict", reason: "too_many_pending" })).toBe("لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد");
     expect(composerMessage({ code: "conflict", reason: "unknown_unit" })).toBe("وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة");
     expect(composerMessage({ code: "needs_a_photo" })).toBe("أضف صورة واحدة على الأقل");

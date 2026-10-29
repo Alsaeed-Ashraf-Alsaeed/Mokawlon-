@@ -15,6 +15,7 @@ import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
@@ -112,6 +113,32 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// it by accident — the old marketplace has an account that posted the same
   /// advert 43 times.
   static const int maxPendingPerUser = 10;
+
+  /// The cap's sentence, wherever a seller meets it: the form's own count before it sends, the
+  /// server's refusal after it (H4a's `too_many_pending`, which [_describeError] turns into
+  /// `'too-many-pending'`), and «عروضي».
+  static const String tooManyPendingText =
+      'لديك $maxPendingPerUser عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
+
+  /// What a seller is told when a write of theirs failed: one sentence for each failure they can
+  /// act on, the same on the form and in «عروضي» — and [otherwise], the page's own words, for one
+  /// nothing names. An API refusal names its reason (H4d); the sentence for it is the code's own,
+  /// the one the site says. Firestore's codes arrive prefixed (see [_describeError]), so a word
+  /// both backends use — `unavailable`, which H4 and H5 answer with a 503 when the API runs
+  /// without its auth or database — reaches `kApiMessages` from the API and only Firestore's
+  /// reads as no connection.
+  static String failureText(String? error, {required String otherwise}) {
+    switch (error) {
+      case 'too-many-pending':
+        return tooManyPendingText;
+      case 'firestore-permission-denied':
+        return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
+      case 'firestore-unavailable':
+        return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
+      default:
+        return kApiMessages[error] ?? otherwise;
+    }
+  }
 
   /// Phone of the signed-in user, or `''` for a guest.
   ///
@@ -840,7 +867,9 @@ class ListingsCubit extends Cubit<ListingsStates> {
   }
 
   static String _describeError(Object error) {
-    if (error is FirebaseException) return error.code;
+    // Firestore's code in a namespace of its own: the API answers some of the same words
+    // (`unavailable`), and a page that words a failure has to know whose it is.
+    if (error is FirebaseException) return 'firestore-${error.code}';
     if (error is ApiException) {
       // The server's refusal in the app's own token where the page already has a
       // sentence for it: the cap the app counted on its side is the server's now

@@ -10,7 +10,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
-import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/company_model.dart';
@@ -449,9 +448,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
     final ListingsCubit cubit = context.read<ListingsCubit>();
     if (!_isEditing && cubit.myPendingCount >= ListingsCubit.maxPendingPerUser) {
-      setState(() => _error =
-          'لديك ${ListingsCubit.maxPendingPerUser} عروض قيد المراجعة — '
-          'انتظر اعتمادها قبل إضافة المزيد');
+      setState(() => _error = ListingsCubit.tooManyPendingText);
       return;
     }
 
@@ -533,11 +530,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
     if (!mounted) return;
     if (!ok) {
-      // THE SERVER'S OWN REASON when it has one (H4d-1): the eleventh listing waiting, a unit the
-      // catalogue does not pair, a photograph with no upload — a seller has to be able to act on it.
+      // THE SERVER'S OWN REASON when it has one (H4d-1) — a unit the catalogue does not pair, a
+      // photograph with no upload — and «عروضي»'s sentence for each failure it names: the eleventh
+      // listing waiting arrives as the cubit's token, not the server's code, and read through
+      // `kApiMessages` alone it fell to the general sentence. A seller has to be able to act on it.
       final ListingsStates state = cubit.state;
       final String? code = state is ListingsActionFailureState ? state.error : null;
-      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى');
+      setState(() => _error =
+          ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
       return;
     }
     await _clearDraft();
