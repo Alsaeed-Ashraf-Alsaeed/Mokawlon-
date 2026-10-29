@@ -2148,3 +2148,19 @@ The transferable shape is twofold.
 First, a meter, counter or limit taken inside the request's transaction counts only the calls that end in an answer. Every value the caller can choose that fails after the take is a free call, and a free failure that answers differently by state is an oracle. Enumerate that set from what the schema admits: the ids the type accepts, the text the column cannot store, the references that may not exist. Refuse each before the take, or take the meter where the request's rollback cannot reach it.
 
 Second, a condition inside a `oneOf` branch changes what the `oneOf` counts. Tightening one branch can turn "two match" (refused) into "one matches" (accepted). Put a cross-field rule beside the `oneOf`, as a sibling `not` or `if`/`then`, and test the bodies that matched two branches before the change. A fix's verification re-runs the artefact that showed the defect, and adds the inputs the fix's own mechanism makes interesting: this hole was found by arms written for the new `oneOf`, not by the ones that showed F1. (rev11, the J-2a review.)
+
+## 2026-10-29 — A guard that compares a row cannot see the tables beside it, and a value kept for one job is blind at another: W-13's "back into review" held for the words and not for the photographs
+
+W-13b's page said a seller's edit re-enters review: "on the new backend `trg_listings_publish` does the same". That trigger decides what an edit is by comparing the `listings` row. The photographs are not in the row. They live in `listing_images`, written by `listing_photos_set` and `listing_photos_put`, and neither touched `status`. Measured through the site's own form: an approved listing with one photograph removed, or replaced by an upload no moderator had seen, answered "approved", stayed on the board, and showed the new picture to every guest. Properties and sponsored announcements had the same shape. Enumerating while fixing, the implementer found a fourth member, the announcement's trades, which core wrote directly. The round's control, a content edit, went back for review as it should. It could not have failed: it edited a column the guard already compared.
+
+The first fix proposed comparing `was`, the upload ids each photo door already recorded so it could release them afterwards. `was` holds upload ids only, and in no order. It cannot see a photograph kept from the migration (an address with no upload) being removed or moved, or one kept address put in another's place. On the before arm, all three such edits made through the form stayed approved. A value collected for one job (what to release) answers a different question (what the moderator saw) only where the two happen to agree. The fix compares the gallery as it is shown: every row as (address, upload), in order, read before the rows are deleted and after they are written.
+
+The edit also told the seller a status read from the row's own UPDATE, which runs before the gallery's door. A status read part-way through a transaction is the status before the writers that come later in it.
+
+The transferable shape is threefold.
+
+First, a protection stated over a thing ("an approved advertisement shows only what a moderator saw") covers every relation a public surface reads for that thing. Enumerate that set from the definer: the foreign keys into the parent, and what the public read selects. Then name, for each table, the writer that keeps the protection. A guard on the parent's row covers one member of the set. Here the set was four tables, and the fourth was found only by enumerating it.
+
+Second, a control proves a guard only if it could fail. An edit to a column the guard already compares shows nothing about the columns and tables it does not. Take controls from the members the guard does not name.
+
+Third, compare the value as it is shown, never a by-product kept for another purpose, and read an answer after the last writer that can change it. (rev11, the W-13 review.)
