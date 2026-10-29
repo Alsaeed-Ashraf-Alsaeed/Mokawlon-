@@ -168,8 +168,10 @@ export async function run({ sql, dir, runId, log }) {
       project_summary: String(data.projectSummary ?? '').slice(0, 200),
       legacy_key: d.id,
       // Firestore keeps no time a thread began; the time of its last message is the nearest it has, and
-      // the stand-in when that does not parse. Read by nothing that orders: J1 orders by the last
-      // message's time, which the messages below write.
+      // the stand-in when that does not parse. J1 orders by it while the thread has no message (0348:
+      // the last message's time, else this), which is Firebase's own order: both clients write
+      // `lastMessageAt` when they open a thread, and the inbox orders by it. A thread with messages is
+      // ordered by the last one's time, which the messages below write.
       created_at: started,
       // last_message_* deliberately absent: `messages_fanout` writes them.
     }, 'id');

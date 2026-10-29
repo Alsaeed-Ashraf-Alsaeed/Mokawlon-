@@ -16,6 +16,7 @@ import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { myThreads, threadWithMessages } from '../../core/src/chat.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -195,6 +196,58 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
         await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [BURST]); await owner!.query('COMMIT');
       }
     } finally { await app.close(); }
+  });
+  test('a thread opened and never written is placed by when it was opened, as on Firebase, and a tie with a written one pages once (rev22\'s E5, 0348)', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    // Five threads of a's, written straight in as the loader writes them, so every time is the test's: the opening,
+    // and for two of them a last message. The other parties carry no phone number.
+    const AT = (hm: string) => `2026-09-01 ${hm}:00+03`;
+    const SHAPE: [opened: string, last: string | null][] = [
+      ['10:00', '12:00'],   // 0, written
+      ['11:00', null],      // 1, opened as 2's last message came: a tie
+      ['09:00', '11:00'],   // 2, written
+      ['08:00', null],      // 3, opened before everything
+      ['13:00', null],      // 4, opened after everything
+    ];
+    const ids: string[] = [];
+    const etl = async (work: () => Promise<void>) => {
+      await owner!.query('BEGIN');
+      try { await owner!.query("SELECT set_config('app.role','etl',true)"); await work(); await owner!.query('COMMIT'); }
+      catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    };
+    await etl(async () => {
+      await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-e5-%'");
+      for (const [i, [opened, last]] of SHAPE.entries()) {
+        const other = (await owner!.query('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [`j1-e5-${i}`, `طرف ${i}`])).rows[0].id as string;
+        ids.push((await owner!.query(`INSERT INTO conversations (party_low, party_high, created_at, last_message_at)
+            VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), $3, $4) RETURNING id`,
+          [a.id, other, AT(opened), last && AT(last)])).rows[0].id as string);
+      }
+    });
+    try {
+      // 4 (13:00), 0 (12:00), then 2 and 1 tied at 11:00 — the newer id first, so 2 — and 3 (08:00). Under the old
+      // order the three never written came after both written ones, 4 among them: [0, 2, 4, 3, 1].
+      const want = [ids[4], ids[0], ids[2], ids[1], ids[3]];
+      const whole = (await list(app, a, '?limit=50')).json();
+      assert.deepEqual(whole.items.map((x: { id: string }) => x.id).filter((id: string) => ids.includes(id)), want,
+        'a never-written thread is not placed by when it was opened');
+      const four = whole.items.find((x: { id: string }) => x.id === ids[4]);
+      assert.deepEqual([four.lastMessageAt, four.createdAt], [null, '2026-09-01T10:00:00.000Z'], 'J1 serves a never-written thread as before');
+      // Pages of one: each exactly once, in that order, across the tie at 11:00.
+      const seen: string[] = []; let cursor: string | null = null;
+      for (let page = 0; page < 30; page++) {
+        const res: { items: { id: string }[]; nextCursor: string | null } = (await list(app, a, `?limit=1${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`)).json();
+        for (const x of res.items) if (ids.includes(x.id)) seen.push(x.id);
+        cursor = res.nextCursor; if (!cursor) break;
+      }
+      assert.deepEqual(seen, want, 'the walk did not return the five exactly once, in order');
+      // A cursor with no time addressed the NULLS LAST tail, which is gone: refused, not a page of nothing.
+      const tail = refusal(await list(app, a, `?cursor=${encodeCursor(null, null, ids[3])}`));
+      assert.deepEqual([tail.status, tail.code], [400, 'validation_failed']);
+    } finally {
+      await etl(async () => { await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-e5-%'"); });
+      await app.close();
+    }
   });
   test('core: the list and the read are empty for a stranger', async (t) => {
     if (needDb(t)) return; const app = serve();

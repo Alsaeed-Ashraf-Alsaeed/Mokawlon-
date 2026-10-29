@@ -21,10 +21,12 @@ import type { Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 export { BadCursorError };
 const AT_TEXT = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(\.\d{1,6})?([+-]\d{2}(:?\d{2})?|Z)$/;
-/** The two keys of a cursor this route minted; a refusal for any other. */
-function keys(cursor: string): { at: string | null; id: string } {
+/** The two keys of a cursor this route minted; a refusal for any other. Every thread has a time
+ *  to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST
+ *  tail of never-written threads, which no longer exists, and would now page through nothing. */
+function keys(cursor: string): { at: string; id: string } {
   const c = decodeCursor(cursor, null);
-  if (!c || (c.key !== null && !AT_TEXT.test(c.key))) throw new BadCursorError();
+  if (!c || c.key === null || !AT_TEXT.test(c.key)) throw new BadCursorError();
   return { at: c.key, id: c.id };
 }
 
@@ -100,20 +102,26 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * J1. The caller's threads, newest activity first, a blocked pair filtered out by the view.
- * Keyset on (last_message_at, id): the cursor is the last row's two keys; a thread that has
- * never had a message (last_message_at NULL) sorts last.
+ *
+ * A thread's activity is its last message's time, and before anything is written in it the time it
+ * was opened: Firebase's order, where both clients write `lastMessageAt` when they open a thread and
+ * the inbox orders by it (webapp/spec/chat.md §4.1, §4.2), so a thread just opened from a
+ * contractor's page is at the top. It sorted last here (NULLS LAST), while the app's chat port for
+ * the API build (the phone lane's) places it by `createdAt`, so the list moved under the person on a
+ * refresh (rev22's E5). A migrated thread's `created_at` is Firestore's `lastMessageAt`
+ * (load/chats.mjs), so an old thread nobody wrote in keeps its place.
+ *
+ * Keyset on (that time, id): the cursor is the last row's two keys, and the time is never NULL.
  */
 export async function myThreads(tx: Queryer, opts: { cursor?: string | null; limit?: number } = {}): Promise<Page<Thread>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   let afterAt: string | null = null, afterId: string | null = null;
   if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
   const { rows } = await tx.query(
-    `SELECT ${THREAD_COLUMNS}, t.last_message_at::text AS sort_key FROM chat_threads_open t
+    `SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key FROM chat_threads_open t
       WHERE ($1::uuid IS NULL
-             OR (t.last_message_at, t.id) < ($2::timestamptz, $1::uuid)
-             OR ($2::timestamptz IS NULL AND t.last_message_at IS NULL AND t.id < $1::uuid)
-             OR ($2::timestamptz IS NOT NULL AND t.last_message_at IS NULL))
-      ORDER BY t.last_message_at DESC NULLS LAST, t.id DESC
+             OR (coalesce(t.last_message_at, t.created_at), t.id) < ($2::timestamptz, $1::uuid))
+      ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
       LIMIT $3`, [afterId, afterAt, limit + 1]);
   const items = rows.slice(0, limit).map(thread);
   const last = rows[limit - 1];
