@@ -191,8 +191,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     const out = await withActor(r.tx, r.actor, (tx) => editProperty(tx, id, req.body as PropertyDraft));
     if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
     // THE NEW STATUS, said out loud. An edit to an approved advertisement sends it back for
-    // review (`trg_properties_publish`), and an owner who is not told will think it is still on
-    // the board and wonder why nobody is calling.
+    // review (`trg_properties_publish` for the row, the gallery's door for its photographs —
+    // 0347), and an owner who is not told will think it is still on the board and wonder why
+    // nobody is calling.
     return reply.code(200).send({ id, status: out.status });
   });
 

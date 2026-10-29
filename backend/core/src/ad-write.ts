@@ -22,9 +22,10 @@
 //     قابل للتفاوض» becomes 1250.00 without anybody parsing it here. The app role holds no
 //     grant on `price` and needs none. Measured before writing this, because the grant list
 //     looks identical to a deliberate lock and is not one.
-//   * THE TRADES ARE WRITTEN DIRECTLY, not through a door. `sponsored_ad_trades` carries no
-//     upload and no secret: its `_own` policy (0240) scopes writes to the parent's publisher,
-//     so RLS is the whole guard and a definer would add nothing.
+//   * THE TRADES GO THROUGH A DOOR, `ad_trades_set` (0347, W-13c). They carry no upload and no
+//     secret, and `_own` (0240) scopes a write to the parent's publisher — but a changed list
+//     sends an approved announcement back for review, as a changed word does, and that is a
+//     write to `status`, which this role does not hold and must not.
 
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
@@ -122,14 +123,14 @@ const values = (draft: AdDraft, c: Checked): unknown[] => [
   draft.priceText ?? '',
 ];
 
-/** The trades, replaced wholesale — the same rule the pictures follow. */
+/**
+ * The trades, replaced wholesale — the same rule the pictures follow, and through a door for the
+ * same reason (0347): a changed list goes back for review. `check` has refused every list the door
+ * would, by the same names, and the row is the caller's, so anything but `set` is a defect here.
+ */
 async function setTrades(tx: Queryer, id: string, tradeIds: number[]): Promise<void> {
-  await tx.query('DELETE FROM sponsored_ad_trades WHERE ad_id = $1', [id]);
-  if (tradeIds.length === 0) return;
-  await tx.query(
-    `INSERT INTO sponsored_ad_trades (ad_id, trade_id, ordinal)
-     SELECT $1, t.id, t.n::smallint FROM unnest($2::smallint[]) WITH ORDINALITY AS t(id, n)`,
-    [id, tradeIds]);
+  const { rows: [r] } = await tx.query('SELECT ad_trades_set($1, $2::smallint[]) AS outcome', [id, tradeIds]);
+  if (r?.outcome !== 'set') throw new Error(`ad_trades_set answered '${String(r?.outcome)}'`);
 }
 
 /**
@@ -211,8 +212,10 @@ export async function createAd(
  * pictures as lists — so this REPLACES rather than patches.
  *
  * AN EDIT SENDS IT BACK FOR REVIEW, and that is the database's doing: `trg_sponsored_ads_publish`
- * resets `status` to pending on any change outside its exemption list. The caller is TOLD the
- * new status rather than left to assume the announcement is still on the strip.
+ * resets `status` to pending on any change outside its exemption list, and the trades' and the
+ * gallery's doors do the same when their lists change (0347, W-13c). The caller is TOLD the new
+ * status — read once all three have run — rather than left to assume the announcement is still
+ * on the strip.
  */
 export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<EditOutcome> {
   const c = await check(tx, draft);
@@ -226,7 +229,7 @@ export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<E
   const { rows: [row] } = await tx.query(
     `UPDATE sponsored_ads SET ${WRITTEN}
       WHERE id = $1 AND publisher_id = app_account_id() AND deleted_at IS NULL
-      RETURNING status::text AS status`,
+      RETURNING id`,
     [id, ...values(draft, c)]);
   if (!row) {
     await tx.query('ROLLBACK TO SAVEPOINT ad_edit');
@@ -240,7 +243,9 @@ export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<E
     return { outcome: refusal };
   }
   await tx.query('RELEASE SAVEPOINT ad_edit');
-  return { outcome: 'saved', status: String(row.status) };
+  // AFTER the trades and the gallery, either of which may send the announcement back (0347).
+  const { rows: [now] } = await tx.query('SELECT status::text AS status FROM sponsored_ads WHERE id = $1', [id]);
+  return { outcome: 'saved', status: String(now.status) };
 }
 
 // ---------------------------------------------------------------------------------------

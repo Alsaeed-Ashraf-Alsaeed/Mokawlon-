@@ -131,6 +131,10 @@ const APP_DEFINERS = [
   // 26 (0251): the third sibling. Same shape and same answers; the ceiling is four, which is
   // the only line that differs from the other two (the family pin in 0251's test).
   { sig: 'ad_photos_set(uuid,uuid[])', call: 'ad_photos_set($1, ARRAY[$1]::uuid[])', open: null },
+  // W-13c (0347): the announcement's trades, replaced in one call as its pictures are, so a changed list goes back
+  // for review. Derives the caller; an announcement that is not theirs answers `unknown`, the same as one that does
+  // not exist.
+  { sig: 'ad_trades_set(uuid,smallint[])', call: 'ad_trades_set($1, ARRAY[]::smallint[])', open: null },
   // 28 (0254): a project's TWO galleries in one call. Not a fourth member of the family
   // above — `request_photos` keys on (request_id, KIND, ordinal), so this takes two lists
   // and writes a discriminator the others do not have.
@@ -2940,6 +2944,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_photos_set',                                // 28: a project's two galleries (0254)
       'listing_photos_put', 'property_photos_put',        // H4i: an edit keeps the migrated photographs (0302)
       'ad_photos_put', 'request_photos_put',
+      'ad_trades_set',                                    // W-13c: the announcement's trades, through a door (0347)
       'quote_stages_set',                                // H5-1a: a quote's milestones, through a door (0303)
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
@@ -3714,6 +3719,9 @@ describe('a grant cannot be talked into anything', () => {
         // H4i: the four galleries again, as ordered lists that may keep a migrated photograph —
         // their own rows, an outcome and a count the caller acts on once (0302).
         'listing_photos_put', 'property_photos_put', 'ad_photos_put', 'request_photos_put',
+        // W-13c: the sponsored announcement's trades, on the same terms — its own rows and an outcome
+        // the caller acts on once (0347).
+        'ad_trades_set',
         // H5-1a: a quote's milestones, on the same terms — its own rows, an outcome and a count the
         // caller acts on once (0303).
         'quote_stages_set',

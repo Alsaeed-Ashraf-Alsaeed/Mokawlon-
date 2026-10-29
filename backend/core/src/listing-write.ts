@@ -239,9 +239,11 @@ export type EditOutcome =
  *
  * AN EDIT SENDS IT BACK FOR REVIEW, and that is the database's doing, not this function's:
  * `trg_listings_publish` resets `status` to pending on any change outside its exemption list,
- * and clears the moderator's note with it. The caller is TOLD the new status rather than left
- * to assume the listing is still on the board — which is the one thing a seller editing an
- * approved listing needs to know.
+ * and clears the moderator's note with it; the photographs are not in the row, so the gallery's
+ * door does the same when the gallery changes (0347, W-13c). The caller is TOLD the new status —
+ * read once both have run, since the gallery's is the later — rather than left to assume the
+ * listing is still on the board, which is the one thing a seller editing an approved listing
+ * needs to know.
  */
 export async function editListing(
   tx: Queryer, id: string, draft: ListingDraft,
@@ -308,7 +310,7 @@ export async function editListing(
             vat_included = $19, city_id = $20, region_id = $21, district_id = $22,
             location_url = $23, delivery_scope = $24::delivery_scope, specs = $25
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
-      RETURNING status::text AS status`,
+      RETURNING id`,
     [id, draft.title, draft.description ?? '', draft.categoryKey, draft.offerType, offerGroup,
      draft.contactPhone ?? null, draft.condition ?? null, draft.brand ?? '', draft.model ?? '',
      draft.quantity ?? 0, draft.unitKey ?? null, draft.unitRaw ?? null, draft.minOrder ?? 0,
@@ -330,7 +332,10 @@ export async function editListing(
     return { outcome: isKeepRefusal(set?.outcome) ? set.outcome : 'unknown_photo' };
   }
   await tx.query('RELEASE SAVEPOINT listing_edit');
-  return { outcome: 'saved', status: String(row.status) };
+  // AFTER the gallery: a changed photograph sends an approved listing back as a changed word does,
+  // and the row's own UPDATE above ran before it (0347).
+  const { rows: [now] } = await tx.query('SELECT status::text AS status FROM listings WHERE id = $1', [id]);
+  return { outcome: 'saved', status: String(now.status) };
 }
 
 export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealStatus: string }

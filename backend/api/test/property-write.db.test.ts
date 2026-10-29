@@ -338,6 +338,31 @@ describe('editing an advertisement (G8)', () => {
     await app.close();
   });
 
+  test('a photograph alone is an edit: changed, an approved advertisement goes back and off the board, and the owner is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pics = await three(app);
+    const { id } = (await post(app, await draft(pics))).json();
+    const approve = () => owner!.query(
+      "UPDATE properties SET status = 'approved', reviewed_at = now(), review_note = 'تم' WHERE id = $1", [id]);
+    await approve();
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 200);
+    // The same draft, its photographs in a new order: the first is the card's.
+    const reordered = [pics[1], pics[0], pics[2]];
+    const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: await draft(reordered) });
+    assert.equal(edited.statusCode, 200, edited.body);
+    assert.equal(edited.json().status, 'pending', 'the owner was told an advertisement with a changed gallery is still approved');
+    assert.deepEqual((await owner!.query('SELECT status, review_note FROM properties WHERE id = $1', [id])).rows[0],
+      { status: 'pending', review_note: '' });
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/properties/${id}`, headers: APP })).statusCode, 404,
+      'a gallery no moderator saw is on the board');
+    await approve();
+    const same = await app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: await draft(reordered) });
+    assert.equal(same.statusCode, 200, same.body);
+    assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
+    await app.close();
+  });
+
   test('somebody else\'s advertisement is a 404, and is left alone', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

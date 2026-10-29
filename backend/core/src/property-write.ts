@@ -288,9 +288,11 @@ export async function createProperty(
  * mention it".
  *
  * AN EDIT SENDS IT BACK FOR REVIEW, and that is the database's doing, not this function's:
- * `trg_properties_publish` resets `status` to pending on any change outside its exemption list.
- * The caller is TOLD the new status rather than left to assume the advertisement is still on
- * the board — which is the one thing an owner editing an approved advertisement needs to know.
+ * `trg_properties_publish` resets `status` to pending on any change outside its exemption list;
+ * the photographs are not in the row, so the gallery's door does the same when the gallery
+ * changes (0347, W-13c). The caller is TOLD the new status — read once both have run — rather
+ * than left to assume the advertisement is still on the board, which is the one thing an owner
+ * editing an approved advertisement needs to know.
  */
 export async function editProperty(
   tx: Queryer, id: string, draft: PropertyDraft,
@@ -321,7 +323,7 @@ export async function editProperty(
   const { rows: [row] } = await tx.query(
     `UPDATE properties SET ${WRITTEN}
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
-      RETURNING status::text AS status`,
+      RETURNING id`,
     [id, ...values(draft, c)]);
   if (!row) {
     await tx.query('ROLLBACK TO SAVEPOINT property_edit');
@@ -336,7 +338,9 @@ export async function editProperty(
     return { outcome: refusal };
   }
   await tx.query('RELEASE SAVEPOINT property_edit');
-  return { outcome: 'saved', status: String(row.status) };
+  // AFTER the gallery, which may send the advertisement back for review itself (0347).
+  const { rows: [now] } = await tx.query('SELECT status::text AS status FROM properties WHERE id = $1', [id]);
+  return { outcome: 'saved', status: String(now.status) };
 }
 
 /**

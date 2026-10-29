@@ -393,6 +393,33 @@ describe('publishing a listing (H4, H9)', () => {
     await app.close();
   });
 
+  test('a photograph alone is an edit: changed, an approved listing goes back and off the board, and the seller is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const [a, b] = [await uploaded(app), await uploaded(app)];
+    const words = { title: 'أسمنت بورتلاندي عادي', categoryKey: 'cement', offerType: 'sale' };
+    const { id } = (await post(app, { ...words, uploadIds: [a, b] })).json();
+    const approve = () => owner!.query(
+      "UPDATE listings SET status = 'approved', reviewed_at = now(), review_note = 'تمام' WHERE id = $1", [id]);
+    await approve();
+    // CONTROL: on the board before the edit, to a guest.
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/listings/${id}`, headers: APP })).statusCode, 200);
+    // The same words, one photograph fewer.
+    const edited = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: { ...words, uploadIds: [a] }, headers: me.headers });
+    assert.equal(edited.statusCode, 200, edited.body);
+    assert.equal(edited.json().status, 'pending', 'the seller was told a listing with a changed gallery is still approved');
+    assert.deepEqual((await owner!.query('SELECT status, review_note FROM listings WHERE id = $1', [id])).rows[0],
+      { status: 'pending', review_note: '' });
+    assert.equal((await app.inject({ method: 'GET', url: `/api/v1/listings/${id}`, headers: APP })).statusCode, 404,
+      'a gallery no moderator saw is on the board');
+    // Approved again, and sent back exactly as it stands: nothing changed, so nothing is lost.
+    await approve();
+    const same = await app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: { ...words, uploadIds: [a] }, headers: me.headers });
+    assert.equal(same.statusCode, 200, same.body);
+    assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
+    await app.close();
+  });
+
   test('pausing and selling do NOT send it back for review', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

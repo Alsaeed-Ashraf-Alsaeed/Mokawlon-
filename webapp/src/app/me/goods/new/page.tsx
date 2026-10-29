@@ -82,7 +82,8 @@ async function apiComposer(edit: string | undefined): Promise<Composer | null> {
  * Unlike the old `goods` form, an edit RE-ENTERS REVIEW. The rules refuse a
  * content edit that does not set `status` back to `pending`, so an approved
  * listing cannot be edited into something nobody reviewed; on the new backend
- * `trg_listings_publish` does the same.
+ * `trg_listings_publish` does the same for the row, and the gallery's door for
+ * its photographs, which are not in the row (0347, W-13c).
  */
 type Params = { searchParams: Promise<{ edit?: string | string[] }> };
 

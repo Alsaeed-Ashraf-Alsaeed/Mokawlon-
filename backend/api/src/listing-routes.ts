@@ -308,8 +308,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const out = await withActor(r.tx, r.actor, (tx) => editListing(tx, id, req.body as ListingDraft));
     if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
     // THE NEW STATUS, said out loud. An edit to an approved listing sends it back for review
-    // (`trg_listings_publish`), and a seller who is not told will think it is still on the
-    // board and wonder why nobody is calling.
+    // (`trg_listings_publish` for the row, the gallery's door for its photographs — 0347), and a
+    // seller who is not told will think it is still on the board and wonder why nobody is calling.
     return reply.code(200).send({ id, status: out.status });
   });
 

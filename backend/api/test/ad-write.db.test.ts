@@ -264,6 +264,37 @@ describe('editing a sponsored announcement (I4)', () => {
     await app.close();
   });
 
+  test('a photograph alone is an edit, and so is a trade: changed, an approved announcement goes back and off the strip, and the publisher is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pics = [await uploaded(app), await uploaded(app)];
+    const { id } = (await post(app, draft({ uploadIds: pics, tradeIds: [trades[0]] }))).json();
+    const approve = () => owner!.query(
+      "UPDATE sponsored_ads SET status = 'approved', reviewed_at = now(), review_note = 'تم' WHERE id = $1", [id]);
+    const live = async () => (await app.inject({ method: 'GET', url: `/api/v1/ads/${id}`, headers: APP })).statusCode;
+    await approve();
+    assert.equal(await live(), 200);
+    for (const [what, payload] of [
+      ['one photograph fewer', draft({ uploadIds: [pics[0]], tradeIds: [trades[0]] })],
+      ['another trade', draft({ uploadIds: [pics[0]], tradeIds: [trades[1]] })],
+    ] as const) {
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/ads/${id}`, headers: me.headers, payload });
+      assert.equal(edited.statusCode, 200, edited.body);
+      assert.equal(edited.json().status, 'pending', `${what}: the publisher was told the announcement is still approved`);
+      assert.deepEqual((await owner!.query('SELECT status, review_note FROM sponsored_ads WHERE id = $1', [id])).rows[0],
+        { status: 'pending', review_note: '' }, what);
+      assert.equal(await live(), 404, `${what}: an announcement no moderator saw is on the strip`);
+      await approve();
+    }
+    const same = await app.inject({
+      method: 'PUT', url: `/api/v1/ads/${id}`, headers: me.headers,
+      payload: draft({ uploadIds: [pics[0]], tradeIds: [trades[1]] }),
+    });
+    assert.equal(same.statusCode, 200, same.body);
+    assert.equal(same.json().status, 'approved', 'an unchanged save lost its approval');
+    await app.close();
+  });
+
   test('somebody else\'s announcement is a 404, and is left alone', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

@@ -256,14 +256,32 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         [` ${WAS}`, '']]],
     ];
     assert.equal(CASES.length, 17);
-    // A LATER migration may replace one of the seventeen. It declares here what it added, and the
-    // installed body must be its body — which, with that taken out again, must be 0304's: so a later
-    // replace cannot change anything it does not declare, and cannot go unnoticed either.
+    // A LATER migration may replace one of the seventeen. It declares here what it added — one text, or
+    // several, each exactly once — and the installed body must be its body, which, with those taken out
+    // again, must be 0304's: so a later replace cannot change anything it does not declare, and cannot go
+    // unnoticed either.
+    // 0347 (W-13c): a changed gallery goes back for review — the gallery as it stood, read before the rows
+    // change, and the four assignments of the row's publish trigger when the gallery as written differs.
+    const review = (t, fk, p, parent) => {
+      const gallery = `(SELECT jsonb_agg(jsonb_build_array(i.url, i.upload_id) ORDER BY i.ordinal) FROM ${t} i WHERE i.${fk} = ${p})`;
+      return ['shown jsonb; ', `shown := ${gallery}; `,
+        `IF ${gallery} IS DISTINCT FROM shown THEN UPDATE ${parent} SET status = 'pending', review_note = '', reviewed_at = NULL, `
+        + `reviewed_by = NULL WHERE id = ${p} AND (status <> 'pending' OR review_note IS DISTINCT FROM '' OR reviewed_at IS NOT NULL `
+        + 'OR reviewed_by IS NOT NULL); END IF; '];
+    };
+    const W13C = '0347_a_changed_gallery_goes_back_for_review.sql';
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
       plan_stage_photos_set: ['0314_a_milestones_evidence_is_the_record_once_approved.sql',
         "IF s.status IN ('approved', 'paid') THEN outcome := 'evidence_frozen'; RETURN; END IF; "],
+      listing_photos_set: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
+      property_photos_set: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
+      ad_photos_set: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
+      listing_photos_put: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
+      property_photos_put: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
+      ad_photos_put: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
     };
+    assert.equal(Object.keys(LATER).length, 7);
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);
@@ -278,8 +296,12 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       if (LATER[name]) {
         const [later, added] = LATER[name];
         const b = body(later, name);
-        assert.equal(b.split(added).length - 1, 1, `${name}: ${later} does not add what it declares, exactly once`);
-        assert.equal(b.split(added).join(''), latest, `${name}: ${later} changes more than it declares`);
+        let less = b;
+        for (const a of [added].flat()) {
+          assert.equal(less.split(a).length - 1, 1, `${name}: ${later} does not add what it declares, exactly once: ${a}`);
+          less = less.split(a).join('');
+        }
+        assert.equal(less, latest, `${name}: ${later} changes more than it declares`);
         latest = b;
       }
       const installed = (await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1`, [name])).rows[0].prosrc;
