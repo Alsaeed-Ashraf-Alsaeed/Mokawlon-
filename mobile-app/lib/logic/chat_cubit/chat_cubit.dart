@@ -22,8 +22,9 @@ import 'chat_states.dart';
 
 class ChatCubit extends Cubit<ChatStates> {
   ChatCubit({this.store}) : super(ChatInitialState()) {
-    // Blocking happens inside a conversation, one screen above this list. The
-    // list is already built by then, so without this the blocked thread stays
+    // Blocking happens inside a conversation, one screen above this list — or
+    // several, from a profile, a quote, an advert or a push. The list is
+    // already built by then, and kept, so without this the blocked thread stays
     // on screen until something else happens to reload it.
     BlockedUsers.instance.addListener(_onBlockListChanged);
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
@@ -107,6 +108,13 @@ class ChatCubit extends Cubit<ChatStates> {
   bool get _threadsFresh =>
       _threadsLoadedAt != null &&
       DateTime.now().difference(_threadsLoadedAt!) < threadsTtl;
+
+  /// The list as it was last drawn — null until [loadThreads] first asks for
+  /// it. The chats tab is built once and kept (the shell's IndexedStack), so
+  /// from then on a list somebody will see is held whatever the cubit's state
+  /// is: a room opened from a profile, a quote, an advert or a push leaves its
+  /// own state behind, with no walk back through [patchThreadAfterRoom].
+  ChatThreadsState? _listShown;
 
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
@@ -192,19 +200,28 @@ class ChatCubit extends Cubit<ChatStates> {
     }
   }
 
-  /// Re-emits the list with the current block list applied.
+  /// Re-emits the list with the current block list applied — loading, or
+  /// failed, as it was drawn — once it has been asked for ([_listShown]),
+  /// whether the list or a room is the cubit's state.
   void _onBlockListChanged() {
-    if (state is ChatThreadsState) _emitThreads();
+    final ChatThreadsState? shown = _listShown;
+    if (shown == null) return;
+    _emitThreads(
+      loading: shown.loading,
+      loadingMore: shown.loadingMore,
+      error: shown.error,
+    );
   }
 
   /// The server's block list moved (BlockedUsers.serverListChanged — an API
   /// build only). J1 leaves out the conversation of a pair one of whom blocked
   /// the other, and gives it back when the block is lifted, so a list already
-  /// read is stale: read again now when it is the one on screen, else at its
-  /// next open.
+  /// asked for ([_listShown]) is read again now — its first page — whether the
+  /// list or a room is the cubit's state: nothing else reads the kept tab
+  /// again before a pull. A list never asked for is read when the tab opens.
   void _onServerListChanged() {
     _threadsLoadedAt = null;
-    if (state is ChatThreadsState && _myPhone.isNotEmpty) {
+    if (_listShown != null) {
       unawaited(loadThreads(_myPhone, reset: true, force: true));
     }
   }
@@ -229,13 +246,15 @@ class ChatCubit extends Cubit<ChatStates> {
             !BlockedUsers.instance.contains(t.otherParticipant(_myPhone)))
         .toList();
 
-    _safeEmit(ChatThreadsState(
+    final ChatThreadsState next = ChatThreadsState(
       threads: List<ChatThreadModel>.unmodifiable(visible),
       loading: loading,
       loadingMore: loadingMore,
       completed: _threadsCompleted,
       error: error,
-    ));
+    );
+    _listShown = next;
+    _safeEmit(next);
   }
 
   // =========================================================================

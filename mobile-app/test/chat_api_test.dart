@@ -11,7 +11,9 @@
 // again when the server's block list moves, and sends no photo where the store takes none; the room
 // offers no photo button there, and names the other party to the menu by account. J2 opens a
 // conversation by account alone (P-38), its label cut to its cap, the project named when it is the
-// API's; its refusals read in their sentences; Firestore's opening keys on the phone.
+// API's; its refusals read in their sentences; Firestore's opening keys on the phone. A list once
+// asked for answers a move of the block list whether it or a room is the cubit's state: the chats
+// tab is kept, and a room opened over it walks back through nothing (P-42).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -39,6 +41,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -183,9 +186,10 @@ class _Server {
       <String>[for (final http.Request r in requests) '${r.method} ${r.url.path}${r.url.hasQuery ? '?${r.url.query}' : ''}'];
 }
 
-/// M2 and M3 as the block list sees them; every call recorded.
+/// M2 and M3 as the block list sees them; every call recorded, and answered once [hold] is (when one is set).
 class _Blocks implements BlockedRemote {
   final List<String> calls = <String>[];
+  Completer<void>? hold;
 
   @override
   bool get holdsTheList => true;
@@ -194,10 +198,40 @@ class _Blocks implements BlockedRemote {
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
 
   @override
-  Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
+  Future<void> block({required String ownerPhone, required String blockedId}) async {
+    calls.add('PUT $blockedId');
+    await hold?.future;
+  }
 
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
+}
+
+/// Firestore's mirror of the block list: the app filters by its own copy, by phone.
+class _PhoneBlocks implements BlockedRemote {
+  @override
+  bool get holdsTheList => false;
+
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {}
+
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
+}
+
+/// The block list on [remote], empty and [_me]'s; put back after the test.
+Future<void> _blockListOn(BlockedRemote remote) async {
+  SharedPreferences.setMockInitialValues(<String, Object>{});
+  BlockedUsers.instance.remoteForTesting = remote;
+  BlockedUsers.instance.clearInMemory();
+  addTearDown(() {
+    BlockedUsers.instance.remoteForTesting = null;
+    BlockedUsers.instance.clearInMemory();
+  });
+  await BlockedUsers.instance.load(owner: _me);
 }
 
 /// Where the report sheet files: what it was given.
@@ -209,17 +243,25 @@ class _Filer implements ReportFiler {
       filed.add('${report.kind.name}|${report.reportedPhone}|$reportedId|${report.contentId}');
 }
 
-/// Firestore's side of the seam for the room page: a window of one message, photos taken.
+/// Firestore's side of the seam: a window of one message, photos taken; a list of one conversation, by phone.
 class _Firestoreish implements ChatStore {
+  static const String contractor = '+966552160054';
   @override
   bool get takesPhotos => true;
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) => Stream<List<ChatMessageModel>>.value(
-      <ChatMessageModel>[ChatMessageModel(id: 'f1', senderPhone: '+966552160054', text: 'مرحبا', sentAt: DateTime(2026, 10, 27, 9))]);
+      <ChatMessageModel>[ChatMessageModel(id: 'f1', senderPhone: contractor, text: 'مرحبا', sentAt: DateTime(2026, 10, 27, 9))]);
   @override
   Future<void> markRead({required String chatId, required String myPhone}) async {}
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async =>
+      ChatPage<ChatThreadModel>(items: <ChatThreadModel>[
+        ChatThreadModel(
+          id: 'f-t1', participants: <String>[myPhone, contractor], participantNames: <String, String>{contractor: _name},
+          lastMessageText: 'مرحبا', lastMessageAt: DateTime(2026, 10, 27, 9), lastMessageSender: contractor,
+          unread: const <String, int>{},
+        ),
+      ], cursor: null, hasMore: false);
   @override
   Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
       throw UnimplementedError();
@@ -649,33 +691,114 @@ void main() {
       cubit.leaveRoom();
     });
 
-    test("THE SERVER'S BLOCK LIST MOVED: the list on screen is read again; one not on screen, at its next open", () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{});
+    test("THE SERVER'S BLOCK LIST MOVED: a list once asked for is read again, whether it or a room is the state — the "
+        'kept tab is read again by nothing else before a pull; one never asked for is not read', () async {
       final _Blocks blocks = _Blocks();
-      BlockedUsers.instance.remoteForTesting = blocks;
-      BlockedUsers.instance.clearInMemory();
-      addTearDown(() {
-        BlockedUsers.instance.remoteForTesting = null;
-        BlockedUsers.instance.clearInMemory();
-      });
-      await BlockedUsers.instance.load(owner: _me);
+      await _blockListOn(blocks);
 
-      await cubit.loadThreads(_me, reset: true);
-      server.requests.clear();
-      await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
-      await pumpEventQueue();
-      expect(blocks.calls, <String>['PUT $_gone']);
-      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'J1 is asked again, with the block taken');
-
+      // A room opened from a profile, the tab never opened: no list is held, and none is read.
       cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       server.requests.clear();
+      await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
+      await pumpEventQueue();
+      expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
+      cubit.leaveRoom();
+
+      await cubit.loadThreads(_me, reset: true);
+      server.requests.clear();
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
       await pumpEventQueue();
-      expect(server.said, isEmpty, reason: 'a room is on screen: the list is not read under it');
+      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'the list is the state: J1 is asked again');
+
+      // A room opened over the kept tab — a profile's «مراسلة», a quote's, a push — and nothing walks back through
+      // the list. A message lands in it after the block and before M2 answers (a slow network; a block made offline,
+      // taken at the next sync), so the room is the state when the server's list moves.
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      // J1 leaves out the blocked pair's conversation.
+      server.threads = <Map<String, dynamic>>[_thread(_t1)];
+      final Completer<void> m2 = blocks.hold = Completer<void>();
+      final Future<void> blocking = BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
+      await pumpEventQueue();
+      server.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+      await pumpEventQueue();
+      expect(cubit.state, isA<ChatRoomState>(), reason: 'a room is the state when M2 answers, or this proves nothing');
+      server.requests.clear();
+      m2.complete();
+      await blocking;
+      await pumpEventQueue();
+      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'a room is the state: the kept list is read again');
+      expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>[_t1]);
       cubit.leaveRoom();
+    });
+
+    test('THE BLOCK LIST MOVED: a block made in a room over the kept list draws the list again without the blocked '
+        'party, before J1 answers again; no list is drawn before one was asked for', () async {
+      await _blockListOn(_Blocks());
+      final List<ChatThreadsState> drawn = <ChatThreadsState>[];
+      final StreamSubscription<ChatStates> watch =
+          cubit.stream.where((ChatStates s) => s is ChatThreadsState).cast<ChatThreadsState>().listen(drawn.add);
+      addTearDown(watch.cancel);
+
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
+      await pumpEventQueue();
+      expect(drawn, isEmpty, reason: 'no list was asked for: none is drawn');
+      await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
+      cubit.leaveRoom();
+
       await cubit.loadThreads(_me, reset: true);
-      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'its next open reads it, inside the five minutes');
+      cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      // J1, asked again once M2 takes the block, does not answer: what is drawn first is the list kept.
+      server.held['/api/v1/chats'] = Completer<void>();
+      drawn.clear();
+      await BlockedUsers.instance.block(_other, ownerPhone: _me, name: _name);
+      await pumpEventQueue();
+      expect(<Object?>[drawn.first.threads.map((ChatThreadModel t) => t.id).toList(), drawn.first.loading],
+          <Object?>[<String>[_t2], false]);
+      cubit.leaveRoom();
+    });
+
+    test('THE BLOCK LIST MOVED: the list is drawn again as it was drawn — its first page on its way, the next on its '
+        'way, failed', () async {
+      await _blockListOn(_Blocks());
+      Future<List<Object?>> drawnFirst(String blocked, Future<void> Function(ChatCubit, _Server) asked) async {
+        final _Server s = _Server();
+        final ChatCubit c = ChatCubit(store: s.api());
+        await asked(c, s);
+        final Future<ChatStates> first = c.stream.firstWhere((ChatStates x) => x is ChatThreadsState);
+        await BlockedUsers.instance.block(blocked, ownerPhone: _me, name: 'x');
+        final ChatThreadsState list = await first as ChatThreadsState;
+        await c.close();
+        return <Object?>[list.threads.map((ChatThreadModel t) => t.id).toList(), list.loading, list.loadingMore, list.error];
+      }
+
+      expect(
+          await drawnFirst('01a0c1d2-0000-7000-8000-0000000000a3', (ChatCubit c, _Server s) async {
+            s.held['/api/v1/chats'] = Completer<void>();
+            unawaited(c.loadThreads(_me, reset: true));
+            await pumpEventQueue();
+          }),
+          <Object?>[<String>[], true, false, null]);
+      expect(
+          await drawnFirst(_gone, (ChatCubit c, _Server s) async {
+            await c.loadThreads(_me, reset: true);
+            s.held['/api/v1/chats'] = Completer<void>();
+            unawaited(c.loadThreads(_me));
+            await pumpEventQueue();
+          }),
+          <Object?>[<String>[_t1], false, true, null]);
+      String? said;
+      final List<Object?> failed = await drawnFirst(_other, (ChatCubit c, _Server s) async {
+        s.refuse['/chats'] = (500, 'internal');
+        await c.loadThreads(_me, reset: true);
+        said = (c.state as ChatThreadsState).error;
+      });
+      expect(said, isNotNull, reason: 'the read failed, or this proves nothing');
+      expect(failed, <Object?>[<String>[], false, false, said]);
     });
   });
 
@@ -697,6 +820,22 @@ void main() {
     await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
     await pumpEventQueue();
     expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
+  });
+
+  test("ON A FIREBASE BUILD'S STORE a block made in a room over the kept list takes the conversation off it, by phone",
+      () async {
+    await _blockListOn(_PhoneBlocks());
+    final ChatCubit cubit = ChatCubit(store: _Firestoreish());
+    addTearDown(cubit.close);
+    await cubit.loadThreads(_me, reset: true);
+    expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>['f-t1']);
+    cubit.watchRoom('f-t1', myPhone: _me);
+    await pumpEventQueue();
+    expect(cubit.state, isA<ChatRoomState>(), reason: 'a room is the state, or this proves nothing');
+    await BlockedUsers.instance.block(_Firestoreish.contractor, ownerPhone: _me, name: _name);
+    await pumpEventQueue();
+    expect((cubit.state as ChatThreadsState).threads, isEmpty);
+    cubit.leaveRoom();
   });
 
   group('THE ROOM', () {
@@ -777,6 +916,84 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('مرحبا'), findsOneWidget);
       expect(find.byIcon(Icons.add_a_photo_outlined), findsOneWidget);
+    });
+  });
+
+  // The chats tab is built once and kept (home_page's IndexedStack). A room is opened over it from a profile, a
+  // quote, an advert or a push, with the app's one cubit, and walks back through no patchThreadAfterRoom (dev32, F2/F3).
+  group('THE KEPT CHATS TAB', () {
+    late _Blocks blocks;
+    setUp(() async {
+      blocks = _Blocks();
+      await _blockListOn(blocks);
+      userPhone = _me;
+    });
+    tearDown(() => userPhone = null);
+
+    Future<(ChatCubit, _Server, NavigatorState)> keptTab(WidgetTester tester, List<Map<String, dynamic>> threads) async {
+      final _Server server = _Server()..threads = threads;
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      final UsersCubit users = _signedIn();
+      addTearDown(users.close);
+      final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        // Above the navigator, as main.dart's are, so a room pushed over the tab reads the same cubits.
+        builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+          providers: [
+            BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: cubit),
+          ],
+          child: MaterialApp(navigatorKey: nav, home: const Scaffold(body: ChatsPage(myPhone: _me, asTab: true))),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(_name), findsOneWidget, reason: 'the tab draws the conversation, or this proves nothing');
+      unawaited(nav.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name))));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(ChatRoomPage), findsOneWidget, reason: 'the room is open over the tab, or this proves nothing');
+      return (cubit, server, nav.currentState!);
+    }
+
+    testWidgets('a block made in a room opened over the tab takes the conversation off it, and J1 is read again',
+        (WidgetTester tester) async {
+      final (ChatCubit _, _Server server, NavigatorState _) = await keptTab(tester, <Map<String, dynamic>>[_thread(_t1)]);
+      // J1 leaves out the blocked pair's conversation.
+      server.threads = <Map<String, dynamic>>[];
+      server.requests.clear();
+      await tester.tap(find.descendant(of: find.byType(ChatRoomPage), matching: find.byIcon(Icons.more_vert)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining('حظر هذا الحساب'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(blocks.calls, <String>['PUT $_other']);
+      expect(find.byType(ChatRoomPage), findsNothing, reason: 'the block closes the room');
+      expect(find.text(_name), findsNothing, reason: "the blocked person's conversation is off the tab");
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20']);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('an unblock made after a room opened over the tab brings the conversation back to it', (WidgetTester tester) async {
+      const String second = 'مقاول ثان';
+      // Blocked before; J1 leaves the pair's conversation out.
+      await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: second);
+      final (ChatCubit cubit, _Server server, NavigatorState nav) = await keptTab(tester, <Map<String, dynamic>>[_thread(_t1)]);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(cubit.state, isA<ChatRoomState>(), reason: "the room's state is left behind, or this proves nothing");
+      server.threads = <Map<String, dynamic>>[_thread(_t1), _thread(_t2, other: _gone, name: second)];
+      server.requests.clear();
+      // «المحظورون»'s «إلغاء الحظر».
+      await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(server.said, <String>['GET /api/v1/chats?limit=20']);
+      expect(<Object?>[find.text(_name).evaluate().length, find.text(second).evaluate().length], <Object?>[1, 1],
+          reason: 'the conversation is back on the tab');
     });
   });
 }
