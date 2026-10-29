@@ -98,8 +98,11 @@ class ChatFirestore implements ChatStore {
   @override
   bool canOpen(ChatParty other) => other.phone.isNotEmpty;
 
-  /// Nothing is read: a Firestore chat push carries the sender's phone and name, which is all a room
-  /// opened from one needs.
+  /// Nothing is read. A Firestore chat push carries the sender's phone and name, which is all a room
+  /// opened from one needs. The kept chats tab, leaving a room it does not list ([ChatCubit.leaveRoom]),
+  /// reads its first page again instead — up to 20 thread documents, and the pages past the first
+  /// dropped. Reading the one thread document by its id would cost one read; it is not added here,
+  /// where the new backend's build reads J3 for the same leave.
   @override
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async => null;
 

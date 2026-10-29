@@ -74,9 +74,11 @@ abstract class ChatStore {
   /// Clears my unread count on [chatId].
   Future<void> markRead({required String chatId, required String myPhone});
 
-  /// The conversation [chatId], for a screen that holds only its id — a chat push on the new backend,
-  /// which names the conversation and not the sender. Null where nothing is read for it: Firestore's
-  /// pushes carry the sender's phone and name themselves.
+  /// The conversation [chatId], read by its id: for a screen that holds only that — a chat push on the
+  /// new backend, which names the conversation and not the sender — and for the kept chats tab, when a
+  /// room it does not list is left ([ChatCubit.leaveRoom]). Null where nothing is read for it
+  /// (Firestore's): its pushes carry the sender's phone and name themselves, and the tab reads its first
+  /// page again instead.
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone});
 
   /// Whether a conversation with [other] can be opened here: Firestore's keys it on their phone, the

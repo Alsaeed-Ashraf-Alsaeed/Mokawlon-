@@ -236,8 +236,10 @@ class ChatCubit extends Cubit<ChatStates> {
   /// build only). J1 leaves out the conversation of a pair one of whom blocked
   /// the other, and gives it back when the block is lifted, so a list already
   /// asked for ([_listShown]) is read again now — its first page — whether the
-  /// list or a room is the cubit's state: nothing else reads the kept tab
-  /// again before a pull. A list never asked for is read when the tab opens.
+  /// list or a room is the cubit's state: a room left reads only its own
+  /// conversation ([_readRoomLeft]), and none of a blocked party's, so nothing
+  /// else brings the block's move to the kept tab before a pull. A list never
+  /// asked for is read when the tab opens.
   void _onServerListChanged() {
     _threadsLoadedAt = null;
     if (_listShown != null) {
