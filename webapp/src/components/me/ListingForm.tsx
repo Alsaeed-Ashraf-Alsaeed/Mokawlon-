@@ -3,18 +3,12 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, setDoc, updateDoc } from "firebase/firestore";
 
-import { db } from "@/lib/firebase/client";
 import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
-import { riyadhStamp } from "@/lib/models/askedService";
-import { MODERATOR_PHONES } from "@/lib/auth/moderators";
-import { listingSubmitted } from "@/lib/notifications/events";
-import { notifyMany } from "@/lib/notifications/send";
-import { isDistrictOf, isPlace, placeTagsFor, regionOf } from "@/lib/cities";
+import { isDistrictOf, isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import {
   LISTING_GROUPS,
@@ -23,7 +17,6 @@ import {
   LISTING_TYPES,
   MAX_LISTING_IMAGES,
   MIN_LISTING_IMAGES,
-  LISTING_DURATION_DAYS,
   fieldsFor,
   groupInfo,
   offerInfo,
@@ -33,10 +26,11 @@ import {
 import {
   LISTING_LIMITS,
   conditionFromOption,
-  deliveryAvailableFor,
   deliveryScopeFromOption,
   type Listing,
 } from "@/lib/models/listing";
+import { loadListingEngine } from "./listingChoice";
+import type { ListingFields } from "./listingEngine";
 
 /**
  * Publishing one thing into سوق المواد والمعدات.
@@ -64,13 +58,23 @@ import {
  * whether it is being supplied, hired, or asked for — so a bag of cement is
  * never asked its operating hours and a مطلوب post is never asked whether it
  * is in stock.
+ *
+ * ## Two stores
+ *
+ * The form asks its engine (listingChoice.ts, W-13a) to send a photo and to
+ * save: Firebase's writes the document as this form once did, the new
+ * backend's sends the listing to the API, as the app's API build does.
  */
 export function ListingForm({
   phone,
   existing,
+  existingUploads,
 }: {
+  /** The seller's own number: the contact field starts with it, as the app's form does in both builds. */
   phone: string;
   existing?: Listing;
+  /** On the new backend, the upload behind each of the edited listing's photos, by its address. */
+  existingUploads?: Readonly<Record<string, string>>;
 }) {
   const router = useRouter();
 
@@ -97,6 +101,9 @@ export function ListingForm({
   const [contactPhone, setContact] = useState(existing?.contactPhone ?? phone);
 
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
+  // The upload behind each photo sent since the form opened, by its address: the new backend takes the upload, never
+  // an address from a client (0235). Firebase's photos have none.
+  const uploads = useRef(new Map<string, string>(Object.entries(existingUploads ?? {})));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -117,10 +124,11 @@ export function ListingForm({
    * answered «بدون توصيل» and ticked the box got a listing that the filter
    * returned and the page contradicted — and the filter is the indexed half,
    * so it always won. One fact, one control. `deliveryScope` is `required` in
-   * `kSupplyFields`, so nothing is lost by dropping the box.
+   * `kSupplyFields`, so nothing is lost by dropping the box. Firebase's engine
+   * stores the boolean from the scope (`deliveryAvailableFor`); the new
+   * backend derives it from the column itself.
    */
   const deliveryScope = deliveryScopeFromOption(specs.deliveryScope as string | undefined);
-  const deliveryAvailable = deliveryAvailableFor(deliveryScope);
 
   const fields = useMemo(
     () => (spec && offerType ? fieldsFor(spec, offerType) : []),
@@ -134,6 +142,14 @@ export function ListingForm({
         : [],
     [spec],
   );
+
+  /** One photo sent through the build's engine, the upload behind it kept beside its address. */
+  async function pickPhoto(file: File): Promise<{ url: string }> {
+    const engine = await loadListingEngine();
+    const sent = await engine.upload(file);
+    if (sent.uploadId) uploads.current.set(sent.url, sent.uploadId);
+    return { url: sent.url };
+  }
 
   /** Section numbers shift so a form never shows «١ ٢ ٤ ٥». */
   const AR = ["١", "٢", "٣", "٤", "٥"];
@@ -211,8 +227,6 @@ export function ListingForm({
     setBusy(true);
     setError("");
 
-    const now = new Date();
-    const expires = new Date(now.getTime() + LISTING_DURATION_DAYS * 86400000);
     const clean: Record<string, SpecValue> = {};
     for (const f of fields) {
       const v = specs[f.key];
@@ -222,90 +236,29 @@ export function ListingForm({
       clean[f.key] = v;
     }
 
-    const data = {
-      ownerPhone: phone,
-      ownerName: existing?.ownerName ?? "",
-      ownerImageUrl: existing?.ownerImageUrl ?? "",
-      contactPhone: contactPhone.trim(),
-
-      title: title.trim(),
-      description: description.trim(),
-      category,
-      offerType,
-      offerGroup: offer?.group ?? "sale",
-      condition: (specs.condition as string) ? conditionFromOption(specs.condition as string) : "",
-      brand: brand.trim(),
-      model: model.trim(),
-
-      quantity: Number(quantity) || 0,
-      unit,
-      minOrder: Number(minOrder) || 0,
-      price: Number(price) || 0,
-      priceUnit: Number(price) > 0 ? priceUnit : "",
-      priceNegotiable,
-      priceText: "",
-      vatIncluded: specs.vatIncluded === true,
-
-      region: regionOf(city),
-      city,
-      district: district.trim(),
-      // The حي rides the same array as the city and the region, so one
-      // `array-contains` answers all three rungs of the marketplace's place
-      // filter at the cost of the coarsest one.
-      placeTags: placeTagsFor(city, district),
-      locationUrl: "",
-      deliveryAvailable,
-      deliveryScope,
-
-      images: isWanted ? [] : images,
-      specs: clean,
-      date: existing?.date ?? riyadhStamp(now),
-      expiresAt: riyadhStamp(expires),
-      // Always back to pending. An edit can never keep an approval it was not
-      // reviewed under — the rules refuse it otherwise.
-      status: "pending" as const,
-      dealStatus: existing?.dealStatus ?? ("available" as const),
-      isActive: true,
-      legacySlug: existing?.legacySlug ?? "",
-    };
-
     try {
-      let id: string;
-      if (existing) {
-        id = existing.id;
-        await updateDoc(doc(db, "listings", id), {
-          ...data,
-          reviewNote: "",
-          reviewedAt: "",
-          reviewedBy: "",
-        });
-      } else {
-        // `views` and the review fields are absent on purpose: the create rule
-        // refuses the write if any of them is present.
-        id = doc(collection(db, "listings")).id;
-        await setDoc(doc(db, "listings", id), data);
+      const sending: ListingFields = {
+        category, offerType, specs: clean,
+        condition: (specs.condition as string) ? conditionFromOption(specs.condition as string) : "",
+        deliveryScope, vatIncluded: specs.vatIncluded === true,
+        title, description, quantity, unit, minOrder, price, priceUnit, priceNegotiable, brand, model,
+        city, district, contactPhone,
+        photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
+      };
+      const engine = await loadListingEngine();
+      const done = existing
+        ? await engine.resubmit(existing, sending, phone)
+        : await engine.publish(sending, phone);
+      if (done.ok) {
+        router.push("/me/goods");
+        router.refresh();
+        return;
       }
-
-      // Same doorbell, same reason, as the property form: an edit resets
-      // `status` to pending, so it re-enters the queue and has to ring. The
-      // decision is `onListingDecided`'s to announce.
-      void notifyMany(
-        MODERATOR_PHONES,
-        listingSubmitted({
-          listingId: id,
-          title: title.trim(),
-          ownerName: data.ownerName,
-          ownerPhone: phone,
-        }),
-      );
-      router.push("/me/goods");
-      router.refresh();
-    } catch (err) {
-      setError(
-        err instanceof Error && err.message.includes("permission")
-          ? "رُفض الحفظ. تأكد من اكتمال الحقول المطلوبة."
-          : "تعذّر الحفظ، حاول مرة أخرى.",
-      );
+      setError(done.message);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    } catch {
+      // The engine itself did not arrive (its chunk failed to load): nothing was written.
+      setError("تعذّر الحفظ، حاول مرة أخرى.");
       window.scrollTo({ top: 0, behavior: "smooth" });
     } finally {
       // In a `finally`, because a throw that leaves `busy` true is a form
@@ -603,6 +556,7 @@ export function ListingForm({
                 max={MAX_LISTING_IMAGES}
                 hint={`من ${MIN_LISTING_IMAGES} إلى ${MAX_LISTING_IMAGES} صور توضح المعروض.`}
                 disabled={busy}
+                upload={pickPhoto}
               />
             )}
 

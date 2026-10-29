@@ -77,6 +77,14 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   unknown_scope: "نطاق التعاقد غير معروف — اختره من القائمة من جديد",
   budget_backwards: "الحد الأعلى للميزانية أقل من الحد الأدنى",
   duplicate_request: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية",
+  // A new listing or an edit (H4, H5; W-13a), as the app's listing form reads each (kApiMessages over the reason, else
+  // the code): a category, an offer or a unit the catalogue does not know or pair, an offer the category does not take,
+  // no photograph for anything but «مطلوب», and the eleventh listing waiting for review.
+  unknown_category: "الفئة غير معروفة، اختر فئة من القائمة",
+  offer_not_for_category: "هذا النوع من العرض لا يناسب هذه الفئة",
+  unknown_unit: "وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة",
+  needs_a_photo: "أضف صورة واحدة على الأقل",
+  too_many_pending: "لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد",
   // An edit's two (G8, W-2j): a photo the form kept by address that the ad no longer holds that way, and one sent by
   // address that has an upload behind it — both «close the form and open it again».
   photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",
