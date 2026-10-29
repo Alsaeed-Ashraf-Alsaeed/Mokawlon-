@@ -82,26 +82,21 @@ describe("the gate on Firebase, as every page asked before", () => {
 
 describe("the pages", () => {
   const QUEUES = ["ads", "complaints", "listings", "projects", "properties", "reports", "verification"];
-  // The queues whose page reads the new backend, each in its own batch (W-12b..h), and the hub says so of each.
-  const WIRED = ["reports", "ads", "listings", "properties", "projects", "verification"];
-
-  it("every queue reads the gate, and on the new backend says it is not wired before it reads anything — but the wired", () => {
-    expect(web("app/admin/page.tsx")).toContain(`const wired = new Set<string>([${WIRED.map((q) => `"/admin/${q}"`).join(", ")}]);`);
-    for (const q of QUEUES.filter((x) => !WIRED.includes(x))) {
+  // Each queue's page reads the new backend since its own batch (W-12b..h); W-12h moved the last.
+  it("every queue reads the gate and the build's own database: none says it has not moved, and the hub says it of none", () => {
+    for (const q of QUEUES) {
       const page = web(`app/admin/${q}/page.tsx`);
       expect(page, q).toContain("const gate = await adminGate();");
       expect(page, q).not.toMatch(/currentSession|isModerator\(/);
-      const stop = page.indexOf('if (gate.state === "api") return <NotWiredScreen');
-      expect(stop, q).toBeGreaterThan(0);
-      // Nothing is awaited between the gate and that stop: every read comes after it.
-      const between = page.slice(page.indexOf("const gate = await adminGate();") + 30, stop);
-      expect(between, q).not.toMatch(/await /);
-      expect(page.match(/await /g)?.length, q).toBeGreaterThan(1);
+      // The new backend's branch reads before it draws, and draws the queue's own half.
+      const api = page.slice(page.indexOf('if (gate.state === "api") {'));
+      expect(page.indexOf('if (gate.state === "api") {'), q).toBeGreaterThan(page.indexOf("const gate = await adminGate();"));
+      expect(api, q).toMatch(/const (rows|page) = await \w+Postgres\(/);
     }
-    for (const q of WIRED) {
-      const page = web(`app/admin/${q}/page.tsx`);
-      expect(page, q).toContain("const gate = await adminGate();");
-      expect(page, q).not.toContain("NotWiredScreen");
+    // W-12a's stand-in, gone with the last queue it stood in for (W-12h).
+    expect(web("components/admin/AdminShell.tsx")).not.toContain("NotWiredScreen");
+    for (const f of ["app/admin/page.tsx", "components/admin/AdminShell.tsx"]) {
+      expect(web(f), f).not.toMatch(/لم تنتقل إلى النظام الجديد بعد/);
     }
     const all = QUEUES.length;
     expect(all, "the seven queues the hub lists").toBe((web("app/admin/page.tsx").match(/href: "\/admin\//g) ?? []).length);
@@ -115,8 +110,8 @@ describe("the pages", () => {
     // Past the cap, "more than": the count and a plus, read left to right whatever the page's direction.
     expect(hub).toContain('dir="ltr"');
     expect(hub).toContain("{q.count.more ? `${q.count.count}+` : q.count.count}");
-    // A queue whose page is not on the new backend yet says so under its count.
-    expect(hub).toContain('{onApi && !wired.has(q.href)\n                    ? "لم تنتقل إلى النظام الجديد بعد"');
+    // Under each count, whether anything waits — on either build, every queue's page now reading its own database.
+    expect(hub).toContain('{q.count.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}');
     expect(hub).not.toMatch(/currentSession/);
   });
 

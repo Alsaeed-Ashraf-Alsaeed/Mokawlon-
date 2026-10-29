@@ -27,9 +27,8 @@ export default async function AdminHub() {
   if (gate.state === "needsElevation") return <NeedsElevationScreen />;
 
   // Each queue's count, by the build's database. On the new backend, core's (W-12a2): at most a hundred read of each,
-  // through its queue's own index, and "more than" past them — no Firebase. A queue whose page is not on the new backend
-  // yet still says so under its count.
-  const onApi = gate.state === "api";
+  // through its queue's own index, and "more than" past them — no Firebase. Every queue's page reads the build's own
+  // database since W-12h.
   type Shown = { count: number; more: boolean };
   let counts: Record<"reports" | "verifications" | "ads" | "properties" | "projects" | "complaints" | "listings", Shown>;
   if (gate.state === "api") {
@@ -54,9 +53,6 @@ export default async function AdminHub() {
       listings: exact(firebase.listings),
     };
   }
-  // The queues whose page reads the new backend (W-12b..h add theirs).
-  const wired = new Set<string>(["/admin/reports", "/admin/ads", "/admin/listings", "/admin/properties", "/admin/projects", "/admin/verification"]);
-
   const queues = [
     // Complaints lead the hub. Every other queue here is work; this one is
     // work with a published deadline attached — the procedure on /complaints
@@ -94,9 +90,7 @@ export default async function AdminHub() {
                 </span>
                 <span className="mt-2 block font-bold">{q.title}</span>
                 <span className="mt-1 block text-sm text-ink-faint">
-                  {onApi && !wired.has(q.href)
-                    ? "لم تنتقل إلى النظام الجديد بعد"
-                    : q.count.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
+                  {q.count.count === 0 ? "لا شيء في الانتظار" : "بانتظار المراجعة"}
                 </span>
               </Link>
             </li>

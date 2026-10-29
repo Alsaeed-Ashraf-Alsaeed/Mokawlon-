@@ -123,15 +123,3 @@ export function AdminShell({
     </main>
   );
 }
-
-/**
- * A queue whose reads are not on the new backend yet (W-12a): on a build for it the page says so and reads nothing,
- * never Firebase's records under a sign-in Firebase does not hold. Each queue's own batch (W-12b..h) replaces this.
- */
-export function NotWiredScreen({ title }: { title: string }) {
-  return (
-    <AdminShell title={title}>
-      <p className="leading-relaxed text-ink-muted">هذه القائمة لم تنتقل إلى النظام الجديد بعد.</p>
-    </AdminShell>
-  );
-}
