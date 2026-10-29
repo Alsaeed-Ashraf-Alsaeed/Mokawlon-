@@ -53,8 +53,11 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
    * the tab sent to P6 — never with a token that lapsed while the page sat open.
    */
   async function openDocument(e: React.MouseEvent<HTMLAnchorElement>, row: VerificationRowApi) {
-    if (!row.documentHref || busy) return;
+    if (!row.documentHref) return;
+    // Before the busy check, as the register's openEvidence does: a click while anything is in flight — a double-click
+    // included — must not fall to the anchor and open P6 with no read first (W-12 n1).
     e.preventDefault();
+    if (busy) return;
     const tab = window.open("", "_blank");
     if (tab) tab.opener = null;
     const id = row.accountId;

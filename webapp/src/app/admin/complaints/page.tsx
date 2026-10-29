@@ -81,7 +81,7 @@ export default async function ComplaintsAdminPage({
     if (!page) redirect(`/login?next=${encodeURIComponent(active.key === "open" ? "/admin/complaints" : `/admin/complaints?view=${active.key}`)}`);
     return (
       <AdminShell title="الشكاوى" unit="شكوى" lede={LEDE}>
-        <ViewNav active={active.key} count={page.rows.length} />
+        <ViewNav active={active.key} count={page.rows.length} partial={after !== null || page.next !== null} />
         <ComplaintQueueApi initial={page.rows} view={active.key} next={page.next} paged={after !== null} />
       </AdminShell>
     );
@@ -119,8 +119,11 @@ export default async function ComplaintsAdminPage({
   );
 }
 
-/** The register's halves, on either build: the open work, the closed record, the whole. */
-function ViewNav({ active, count }: { active: View; count: number }) {
+/**
+ * The register's halves, on either build: the open work, the closed record, the whole. `partial`: the count is one page
+ * of a view that has more (the new backend's pages of fifty), and says so — not the view's size (W-12 n2).
+ */
+function ViewNav({ active, count, partial = false }: { active: View; count: number; partial?: boolean }) {
   return (
     <nav
       aria-label="عرض السجل"
@@ -141,7 +144,7 @@ function ViewNav({ active, count }: { active: View; count: number }) {
         </Link>
       ))}
       <span className="ms-auto self-center text-sm tabular-nums text-ink-faint">
-        {count} شكوى
+        {count} شكوى{partial && " في هذه الصفحة"}
       </span>
     </nav>
   );

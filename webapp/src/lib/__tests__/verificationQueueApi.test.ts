@@ -153,7 +153,7 @@ describe("the half and the page", () => {
     const body = half.slice(half.indexOf("async function openDocument("), half.indexOf("const pages = ("));
     const at = (t: string) => { const i = body.indexOf(t); expect(i, t).toBeGreaterThan(-1); return i; };
     const order = [
-      at("e.preventDefault();"), at('const tab = window.open("", "_blank");'), at("if (tab) tab.opener = null;"),
+      at("e.preventDefault();"), at("if (busy) return;"), at('const tab = window.open("", "_blank");'), at("if (tab) tab.opener = null;"),
       at("await apiGet<{ submissions: number }>(`/admin/verification/${encodeURIComponent(id)}`), row.submissions)"),
       at("if (tab) tab.location.href = row.documentHref;"),
     ];

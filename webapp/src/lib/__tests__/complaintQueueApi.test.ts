@@ -208,5 +208,10 @@ describe("the half and the page", () => {
     expect(api).not.toMatch(/complaints\(\s*phone|ComplaintQueue initial/);
     expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(2);
     expect(page.match(/<ViewNav active=\{active\.key\}/g)).toHaveLength(2);
+    // The count is the page's on the new backend, and says so whenever the view has another page (W-12 n2); Firebase's
+    // reads the whole view, capped by the shell's own line.
+    expect(api).toContain("<ViewNav active={active.key} count={page.rows.length} partial={after !== null || page.next !== null} />");
+    expect(page).toContain("<ViewNav active={active.key} count={rows.length} />");
+    expect(page).toContain('{count} شكوى{partial && " في هذه الصفحة"}');
   });
 });
