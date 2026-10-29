@@ -80,7 +80,7 @@ export function ReportQueueApi({ initial, next, paged }: { initial: ReportRowApi
 
             <p className="mt-2 text-xs text-ink-faint">
               {COPY.against} {r.reportedName} <span dir="ltr">{r.reportedPhone}</span>
-              {r.openAgainstReported > 0 && <> · {COPY.openOthers} {r.openAgainstReported}</>}
+              {r.othersOpenAgainst > 0 && <> · {COPY.openOthers} {r.othersOpenAgainst}</>}
             </p>
 
             <label className="mt-3 block">

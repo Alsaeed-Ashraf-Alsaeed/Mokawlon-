@@ -43,9 +43,22 @@ describe("what a row carries to the browser", () => {
   it("only what it draws: never the reporter, the content's keys, the takedown or the decision history", () => {
     const row = reportRow(QUEUED);
     expect(Object.keys(row).sort()).toEqual(
-      ["contentSummary", "details", "id", "kindLabel", "openAgainstReported", "reasonLabel", "reportedName", "reportedPhone"]);
+      ["contentSummary", "details", "id", "kindLabel", "othersOpenAgainst", "reasonLabel", "reportedName", "reportedPhone"]);
     expect(JSON.stringify(row)).not.toContain(QUEUED.reporterPhone);
     expect(reportRow({ ...QUEUED, reportedName: null, reportedPhone: null })).toMatchObject({ reportedName: "", reportedPhone: "" });
+  });
+
+  it("the OTHER reports open against the account: O2's count less this one, which the view counts too (W-12 F2)", () => {
+    // The view's own count, as 0120's test holds it: two pending reports against one account, each row reads 2.
+    expect(readFileSync(join(REPO, "backend/db/test/0120_reports.test.mjs"), "utf8"))
+      .toMatch(/await report\(\{ reported_id: bad \}\);\n\s*await report\(\{ reported_id: bad \}\);[\s\S]{0,400}assert\.equal\(Number\(row\.open_against_reported\), 2\);/);
+    expect(reportRow({ ...QUEUED, openAgainstReported: 2 }).othersOpenAgainst).toBe(1);
+    expect(reportRow({ ...QUEUED, openAgainstReported: 1 }).othersOpenAgainst).toBe(0);
+    // Against no account the view counts none, this one not among them.
+    const againstNoAccount = { ...QUEUED, reportedId: null };
+    expect(reportRow({ ...againstNoAccount, openAgainstReported: 0 }).othersOpenAgainst).toBe(0);
+    // And the half draws the line only when there is another.
+    expect(web("components/admin/ReportQueueApi.tsx")).toContain("{r.othersOpenAgainst > 0 && <> · {COPY.openOthers} {r.othersOpenAgainst}</>}");
   });
 });
 
@@ -76,13 +89,17 @@ describe("a decision: O3, in the Firebase half's words", () => {
     expect(NOTE_MAX).toBe(300);
   });
 
-  it("each answer by its code: decided; gone (404, 409); the step-up lapsed (403); anything else the half's line", () => {
+  it("each answer by its code: decided; gone (404); routed (409), which keeps the row; the step-up lapsed (403); anything else the half's line", () => {
     const no = (status: number, code: string, reason?: string): ApiResult<unknown> => ({ ok: false, status, error: { code, reason } });
     expect(decisionAnswered({ ok: true, status: 200, data: {} })).toEqual({ kind: "decided" });
     expect(decisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: REPORT_QUEUE_COPY.gone });
-    expect(decisionAnswered(no(409, "conflict", "routed"))).toEqual({ kind: "gone", message: REPORT_QUEUE_COPY.gone });
+    expect(decisionAnswered(no(409, "conflict", "routed"))).toEqual({ kind: "routed", message: REPORT_QUEUE_COPY.routed });
+    // O3 says `routed` in those words (0165's rule, report_routed), as P5 and Q9 do.
+    expect(readFileSync(join(REPO, "backend/api/src/report-routes.ts"), "utf8"))
+      .toContain("if (out.code === 'report_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });");
     expect(decisionAnswered(no(403, "forbidden", "not_elevated"))).toEqual({ kind: "stepUp" });
-    for (const r of [no(0, "network"), no(500, "internal"), no(401, "unauthenticated"), no(401, "session_revoked"), no(400, "validation_failed")]) {
+    for (const r of [no(0, "network"), no(500, "internal"), no(401, "unauthenticated"), no(401, "session_revoked"), no(400, "validation_failed"),
+      no(409, "conflict", "restore_nothing")]) {
       expect(decisionAnswered(r)).toEqual({ kind: "failed", message: REPORT_QUEUE_COPY.failed });
     }
   });
@@ -102,7 +119,9 @@ describe("the half and the page", () => {
     const half = web("components/admin/ReportQueueApi.tsx");
     expect(half).toContain("apiPost(`/admin/reports/${encodeURIComponent(id)}/resolve`, decisionBody(status, notes[id] ?? \"\"))");
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
+    // Only a decided or gone report leaves; a routed one stays, with its sentence (W-12 F3).
     expect(half).toContain('if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));');
+    expect(half).toContain('if (out.kind !== "decided") setError(out.message);');
     expect(readFileSync(join(REPO, "backend/api/src/report-routes.ts"), "utf8")).toContain("app.post('/api/v1/admin/reports/:id/resolve'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
     expect([...staticReach(SRC, ["components/admin/ReportQueueApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);

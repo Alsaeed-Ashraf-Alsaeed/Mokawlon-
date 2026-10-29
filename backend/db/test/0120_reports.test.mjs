@@ -367,7 +367,7 @@ describe('the queue a moderator reads', () => {
       /reports_queue\s+ON reports \(filed_at DESC, id\) WHERE status = 'pending'/);
   });
 
-  test('and carries the count of what else is open against the same account', async () => {
+  test('and carries the count of every report open against the same account, this one included', async () => {
     const bad = await account();
     await report({ reported_id: bad });
     await report({ reported_id: bad });

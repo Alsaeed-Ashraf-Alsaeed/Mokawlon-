@@ -20,8 +20,8 @@ export interface ReportRowApi {
   contentSummary: string;
   reportedName: string;
   reportedPhone: string;
-  /** Other reports still open against the same account. */
-  openAgainstReported: number;
+  /** The OTHER reports still open against the same account — this one not counted. */
+  othersOpenAgainst: number;
 }
 
 /** What core's O2 answers per report, narrowed to the row (`ReportRowApi`). */
@@ -31,7 +31,11 @@ export function reportRow(r: {
 }): ReportRowApi {
   return {
     id: r.id, kindLabel: r.kindLabel, reasonLabel: r.reasonLabel, details: r.details, contentSummary: r.contentSummary,
-    reportedName: r.reportedName ?? "", reportedPhone: r.reportedPhone ?? "", openAgainstReported: r.openAgainstReported,
+    reportedName: r.reportedName ?? "", reportedPhone: r.reportedPhone ?? "",
+    // O2's count is report_queue's open_against_reported (0120): EVERY pending report against the account, this one
+    // included (0120's test: two reports, each row reads 2). The queue lists pending reports only, so the others are
+    // one fewer; a report against no account counts none, itself not among them (W-12 F2).
+    othersOpenAgainst: Math.max(0, r.openAgainstReported - 1),
   };
 }
 
@@ -43,8 +47,10 @@ export const REPORT_QUEUE_COPY = {
   notePlaceholder: "ملاحظة (اختياري)",
   against: "ضد",
   failed: DECISION_FAILED,
-  // This half's own: a report another moderator decided meanwhile, or one routed elsewhere (O3's 404 and 409).
+  // This half's own: a report no longer there for O3 to decide (its 404) — one another moderator decided meanwhile is not
+  // refused, the door decides it again (adminDecision, W-12 F1) — and one this moderator may not decide (409 `routed`).
   gone: "لم يعد هذا البلاغ في الانتظار",
+  routed: "لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر",
   openOthers: "بلاغات أخرى مفتوحة ضده:",
   next: "الصفحة التالية",
   first: "أول القائمة",
@@ -55,10 +61,16 @@ export function decisionBody(status: "resolved" | "dismissed", note: string): { 
   return { status, note: decisionNote(note) };
 }
 
+/** What O3's answer means: the shared rules, and the conflict only routing makes. */
+export type ReportDecided = Decided | { kind: "routed"; message: string };
+
 /**
- * O3's answer (`adminDecision`): not in this queue any more on 404 — another moderator decided it, or it is gone — and
- * on 409, routed elsewhere; the row leaves with this half's sentence.
+ * O3's answer (`adminDecision`): on 404 the report is no longer there and the row leaves with this half's sentence. On
+ * 409 `routed` (0165's rule) this moderator is related to a party: the report still waits, for another moderator, so
+ * the row STAYS, with the sentence that says why — as verification's P5 and the register's Q9 read the same refusal
+ * (W-12 F3). O3's other 409 reasons are its takedown's and restore's, which this half does not send.
  */
-export function decisionAnswered(r: ApiResult<unknown>): Decided {
-  return answered(r, { gone: REPORT_QUEUE_COPY.gone, goneCodes: ["not_found", "conflict"] });
+export function decisionAnswered(r: ApiResult<unknown>): ReportDecided {
+  if (!r.ok && r.error.code === "conflict" && r.error.reason === "routed") return { kind: "routed", message: REPORT_QUEUE_COPY.routed };
+  return answered(r, { gone: REPORT_QUEUE_COPY.gone });
 }
