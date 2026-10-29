@@ -157,10 +157,12 @@ class _ChatsPageState extends State<ChatsPage> {
     );
   }
 
+  Future<void> _refresh() => _cubit.loadThreads(widget.myPhone, reset: true, force: true);
+
   Widget _list(ChatThreadsState state) {
     return RefreshIndicator(
       color: AppTheme.accent,
-      onRefresh: () => _cubit.loadThreads(widget.myPhone, reset: true, force: true),
+      onRefresh: _refresh,
       child: ListView.builder(
         controller: _scroll,
         padding: EdgeInsets.symmetric(vertical: 8.h),
@@ -375,10 +377,25 @@ class _ChatsPageState extends State<ChatsPage> {
     );
   }
 
-  Widget _emptyView() => const AppEmptyState(
-        icon: Icons.chat_bubble_outline,
-        title: 'لا توجد محادثات',
-        message: 'ستظهر هنا محادثاتك مع المقاولين والعملاء بعد أول رسالة.',
+  /// Under the same pull as the list, scrollable to the viewport so a drag on
+  /// it reaches the indicator: an empty tab is the one most likely waiting
+  /// for a conversation begun somewhere else, and a pull there read nothing.
+  Widget _emptyView() => RefreshIndicator(
+        color: AppTheme.accent,
+        onRefresh: _refresh,
+        child: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) => SingleChildScrollView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: const AppEmptyState(
+                icon: Icons.chat_bubble_outline,
+                title: 'لا توجد محادثات',
+                message: 'ستظهر هنا محادثاتك مع المقاولين والعملاء بعد أول رسالة.',
+              ),
+            ),
+          ),
+        ),
       );
 
   Widget _errorView(String message) => Center(

@@ -112,8 +112,9 @@ class ChatCubit extends Cubit<ChatStates> {
   /// The list as it was last drawn — null until [loadThreads] first asks for
   /// it. The chats tab is built once and kept (the shell's IndexedStack), so
   /// from then on a list somebody will see is held whatever the cubit's state
-  /// is: a room opened from a profile, a quote, an advert or a push leaves its
-  /// own state behind, with no walk back through [patchThreadAfterRoom].
+  /// is: a room opened from a profile, a quote, an advert or a push is pushed
+  /// over the tab with no walk back through it, and brings the list up to date
+  /// as it is left ([leaveRoom]).
   ChatThreadsState? _listShown;
 
   // ---- open conversation ----
@@ -195,7 +196,10 @@ class ChatCubit extends Cubit<ChatStates> {
         cursor: _threadCursor,
       );
       if (_threadCursor == null) _threadsLoadedAt = DateTime.now();
-      _threads.addAll(page.items);
+      // Once each: a conversation drawn from a room left ([leaveRoom]) can sort
+      // level with the last row loaded, and come again with the next page.
+      final Set<String> held = <String>{for (final ChatThreadModel t in _threads) t.id};
+      _threads.addAll(page.items.where((ChatThreadModel t) => held.add(t.id)));
       _threadCursor = page.cursor;
       _threadsCompleted = !page.hasMore;
       _loadingThreads = false;
@@ -214,12 +218,17 @@ class ChatCubit extends Cubit<ChatStates> {
   /// failed, as it was drawn — once it has been asked for ([_listShown]),
   /// whether the list or a room is the cubit's state.
   void _onBlockListChanged() {
+    if (_listShown != null) _redrawThreads();
+  }
+
+  /// The list again, as it was drawn — a page on its way, or failed, still
+  /// says so — for a change that read nothing.
+  void _redrawThreads() {
     final ChatThreadsState? shown = _listShown;
-    if (shown == null) return;
     _emitThreads(
-      loading: shown.loading,
-      loadingMore: shown.loadingMore,
-      error: shown.error,
+      loading: shown?.loading ?? false,
+      loadingMore: shown?.loadingMore ?? false,
+      error: shown?.error,
     );
   }
 
@@ -274,8 +283,10 @@ class ChatCubit extends Cubit<ChatStates> {
   /// Attaches the live window over the newest messages, taking it from any
   /// room that held it, and returns this attachment's number ([attached],
   /// [leaveRoom]). [myPhone] is the signed-in user's, whose messages the room
-  /// draws on its own side.
+  /// draws on its own side. The window taken carries its newest message into
+  /// its own conversation's row first ([_carryWindow]).
   int watchRoom(String chatId, {required String myPhone}) {
+    _carryWindow();
     final int attachment = ++_attachment;
     _openChatId = chatId;
     _roomPhone = myPhone;
@@ -464,7 +475,11 @@ class ChatCubit extends Cubit<ChatStates> {
   ///
   /// Two things change while a room is open: my unread count (cleared by
   /// [markRead]) and the preview (the newest message, which the room's live
-  /// window holds). Both are patched in place here; nothing is read.
+  /// window holds, while it is this conversation's — and which the window
+  /// carried into the row as another room took it, [_carryWindow]). Both are
+  /// patched in place here; nothing is read. The tab's walk-back calls it as
+  /// the room goes, and [leaveRoom] for every room left, wherever it was
+  /// opened from.
   void patchThreadAfterRoom({required String chatId, required String myPhone}) {
     final int index = _threads.indexWhere((ChatThreadModel t) => t.id == chatId);
     if (index < 0) return;
@@ -474,24 +489,111 @@ class ChatCubit extends Cubit<ChatStates> {
         ? _recent.last
         : null;
 
-    _threads[index] = ChatThreadModel(
-      id: thread.id,
-      participants: thread.participants,
-      participantNames: thread.participantNames,
-      lastMessageText: newest == null
-          ? thread.lastMessageText
-          : (newest.text.isNotEmpty
-              ? newest.text
-              : ChatFirestore.imagePreviewText),
-      lastMessageAt: newest?.sentAt ?? thread.lastMessageAt,
-      lastMessageSender: newest?.senderPhone ?? thread.lastMessageSender,
-      unread: <String, int>{...thread.unread, myPhone: 0},
-      projectSummary: thread.projectSummary,
-    );
-    // Newest conversation first, as the server orders the page.
-    _threads.sort((ChatThreadModel a, ChatThreadModel b) =>
-        b.lastMessageAt.compareTo(a.lastMessageAt));
-    _emitThreads();
+    _threads[index] = _previewed(thread, newest, unread: <String, int>{...thread.unread, myPhone: 0});
+    _sortThreads();
+    _redrawThreads();
+  }
+
+  /// Carries the live window's newest message into its own conversation's
+  /// listed row, as [watchRoom] lets the window go. A room left over another
+  /// is disposed after the room beneath has watched again (it takes the window
+  /// back as it comes on top), so by that room's [leaveRoom] the window is no
+  /// longer its own, and the patch there would find no message to carry: its
+  /// row kept its old preview and its old place. Reads nothing, leaves the
+  /// unread count alone and draws nothing — the leave's patch draws it.
+  void _carryWindow() {
+    final String? chatId = _openChatId;
+    if (chatId == null || _recent.isEmpty) return;
+    final int index = _threads.indexWhere((ChatThreadModel t) => t.id == chatId);
+    if (index < 0) return;
+    final ChatThreadModel thread = _threads[index];
+    _threads[index] = _previewed(thread, _recent.last, unread: thread.unread);
+    _sortThreads();
+  }
+
+  /// [thread] with [newest] as its preview — its text, or the image line for a
+  /// photo, its time and its sender; null keeps the preview it had — and
+  /// [unread] as its unread counts.
+  static ChatThreadModel _previewed(ChatThreadModel thread, ChatMessageModel? newest,
+          {required Map<String, int> unread}) =>
+      ChatThreadModel(
+        id: thread.id,
+        participants: thread.participants,
+        participantNames: thread.participantNames,
+        lastMessageText: newest == null
+            ? thread.lastMessageText
+            : (newest.text.isNotEmpty
+                ? newest.text
+                : ChatFirestore.imagePreviewText),
+        lastMessageAt: newest?.sentAt ?? thread.lastMessageAt,
+        lastMessageSender: newest?.senderPhone ?? thread.lastMessageSender,
+        unread: unread,
+        projectSummary: thread.projectSummary,
+      );
+
+  /// Newest conversation first, as the server orders the page.
+  void _sortThreads() => _threads.sort((ChatThreadModel a, ChatThreadModel b) =>
+      b.lastMessageAt.compareTo(a.lastMessageAt));
+
+  bool _listed(String chatId) => _threads.any((ChatThreadModel t) => t.id == chatId);
+
+  /// Brings the kept list up to date with the conversation of a room just
+  /// left, [chatId] with [otherParty]. Listed, its row is patched from the
+  /// room, reading nothing — now, while the window may still be this room's.
+  /// Not listed — the room was opened from outside the tab, the conversation
+  /// is new to it, or it was on a page not loaded — it is read: nothing where
+  /// its other party is blocked (the list leaves them out, and an API build
+  /// reads it again for the block itself).
+  void _listRoomLeft(String chatId, String otherParty) {
+    if (_listed(chatId)) {
+      patchThreadAfterRoom(chatId: chatId, myPhone: _myPhone);
+      return;
+    }
+    if (BlockedUsers.instance.contains(otherParty)) return;
+    unawaited(_readRoomLeft(chatId));
+  }
+
+  /// One read for one conversation where the store has one (J3: the thread
+  /// and its newest messages), drawn only where it sorts among the rows
+  /// loaded — below the last, a later page brings it. Where the store reads
+  /// nothing for one (Firestore's), the list's first page again.
+  Future<void> _readRoomLeft(String chatId) async {
+    // A page on its way may bring it.
+    while (_threadsLoad != null) {
+      await _threadsLoad!.future;
+      if (isClosed) return;
+    }
+    if (_listed(chatId)) {
+      patchThreadAfterRoom(chatId: chatId, myPhone: _myPhone);
+      return;
+    }
+    // Nothing loaded to sort among, and not the list's end: a list never asked
+    // for (the tab not opened — it reads its own first page when it is), or
+    // one whose first page failed (its retry reads it, with this in it).
+    if (_threads.isEmpty && !_threadsCompleted) return;
+    final ChatThreadModel? thread;
+    try {
+      thread = await _store.thread(chatId, myPhone: _myPhone);
+    } catch (_) {
+      // Refused — closed by a block, or not the caller's: nothing to draw.
+      return;
+    }
+    if (isClosed) return;
+    if (thread == null) {
+      await loadThreads(_myPhone, reset: true, force: true);
+      return;
+    }
+    // A page that landed meanwhile may have brought it. One still on its way
+    // is held off by its own once-each; a first page on its way (a pull)
+    // leaves nothing loaded to sort among, and brings it itself.
+    if (_listed(chatId)) return;
+    if (!_threadsCompleted &&
+        (_threads.isEmpty || thread.lastMessageAt.isBefore(_threads.last.lastMessageAt))) {
+      return;
+    }
+    _threads.add(thread);
+    _sortThreads();
+    _redrawThreads();
   }
 
   void _emitRoom({
@@ -529,7 +631,13 @@ class ChatCubit extends Cubit<ChatStates> {
   /// and on an API build J7 keeps a connection open. Only the attachment that
   /// still holds the window detaches it ([attached]); a room left after another
   /// took the window from it leaves that one live.
-  void leaveRoom(int attachment) {
+  ///
+  /// Every room left, wherever it was opened from, also brings the kept list
+  /// up to date with its own conversation, [chatId] with [otherParty] — before
+  /// the window is let go, and never on a closed cubit (a room disposed after
+  /// the app restarted). A list never asked for is not read ([_readRoomLeft]).
+  void leaveRoom(int attachment, {required String chatId, required String otherParty}) {
+    if (!isClosed) _listRoomLeft(chatId, otherParty);
     if (!attached(attachment)) return;
     _messageSub?.cancel();
     _messageSub = null;

@@ -13,7 +13,8 @@
 // conversation by account alone (P-38), its label cut to its cap, the project named when it is the
 // API's; its refusals read in their sentences; Firestore's opening keys on the phone. A list once
 // asked for answers a move of the block list whether it or a room is the cubit's state: the chats
-// tab is kept, and a room opened over it walks back through nothing (P-42).
+// tab is kept, and a room opened over it walks back through nothing (P-42) — but brings the tab up to
+// date as it is left, by J3 where the tab does not hold its conversation (P-44).
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -149,7 +150,8 @@ class _Server {
               final bool second = req.url.queryParameters['cursor'] == 'J1-next';
               return _answer(200, jsonEncode(second
                   ? <String, dynamic>{'items': <Map<String, dynamic>>[_thread(_t3, lastAt: null, unread: 0)], 'nextCursor': null}
-                  : <String, dynamic>{'items': threads, 'nextCursor': 'J1-next'}));
+                  // An empty page is the end, as J1's is.
+                  : <String, dynamic>{'items': threads, 'nextCursor': threads.isEmpty ? null : 'J1-next'}));
             }
             if (p == '/api/v1/chats/$_t1' && req.method == 'GET') {
               return _answer(200, jsonEncode(<String, dynamic>{'thread': _thread(_t1), 'messages': room}));
@@ -653,7 +655,7 @@ void main() {
       await cubit.loadOlder();
       room = cubit.state as ChatRoomState;
       expect(<Object?>[room.messages.first.id, room.reachedStart], <Object?>[_m0, true]);
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
     test('a send shows in the room it was sent from; a photo is not sent where the store takes none', () async {
@@ -675,7 +677,7 @@ void main() {
       expect(<Object?>[server.requests.length, after], <Object?>[asked, isEmpty],
           reason: 'nothing is uploaded, nothing is sent, and the room shows no photo on its way');
       await watch.cancel();
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
     test("a refusal reads in the API's sentence — a block, by name; a room the server will not open", () async {
@@ -684,13 +686,13 @@ void main() {
       await pumpEventQueue();
       expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isFalse);
       expect((cubit.state as ChatRoomState).error, 'لا يمكن التواصل مع هذا الحساب');
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
 
       server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
       held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect((cubit.state as ChatRoomState).error, 'العنصر غير موجود');
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
     test("THE SERVER'S BLOCK LIST MOVED: a list once asked for is read again, whether it or a room is the state — the "
@@ -705,7 +707,7 @@ void main() {
       await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: 'x');
       await pumpEventQueue();
       expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
 
       await cubit.loadThreads(_me, reset: true);
       server.requests.clear();
@@ -732,7 +734,7 @@ void main() {
       await pumpEventQueue();
       expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'a room is the state: the kept list is read again');
       expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>[_t1]);
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
     test('THE BLOCK LIST MOVED: a block made in a room over the kept list draws the list again without the blocked '
@@ -749,7 +751,7 @@ void main() {
       await pumpEventQueue();
       expect(drawn, isEmpty, reason: 'no list was asked for: none is drawn');
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
 
       await cubit.loadThreads(_me, reset: true);
       held = cubit.watchRoom(_t1, myPhone: _me);
@@ -761,7 +763,7 @@ void main() {
       await pumpEventQueue();
       expect(<Object?>[drawn.first.threads.map((ChatThreadModel t) => t.id).toList(), drawn.first.loading],
           <Object?>[<String>[_t2], false]);
-      cubit.leaveRoom(held);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
     test('THE BLOCK LIST MOVED: the list is drawn again as it was drawn — its first page on its way, the next on its '
@@ -837,7 +839,7 @@ void main() {
     await BlockedUsers.instance.block(_Firestoreish.contractor, ownerPhone: _me, name: _name);
     await pumpEventQueue();
     expect((cubit.state as ChatThreadsState).threads, isEmpty);
-    cubit.leaveRoom(held);
+    cubit.leaveRoom(held, chatId: 'f-t1', otherParty: _Firestoreish.contractor);
   });
 
   group('THE ROOM', () {
@@ -922,7 +924,8 @@ void main() {
   });
 
   // The chats tab is built once and kept (home_page's IndexedStack). A room is opened over it from a profile, a
-  // quote, an advert or a push, with the app's one cubit, and walks back through no patchThreadAfterRoom (dev32, F2/F3).
+  // quote, an advert or a push, with the app's one cubit, and walks back through no patchThreadAfterRoom (dev32, F2/F3);
+  // left, it brings the tab up to date with its conversation itself (P-44).
   group('THE KEPT CHATS TAB', () {
     late _Blocks blocks;
     setUp(() async {
@@ -980,22 +983,58 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('an unblock made after a room opened over the tab brings the conversation back to it', (WidgetTester tester) async {
+    testWidgets('an unblock made while a room is open over the tab brings the conversation back to it, and the room left '
+        'is patched on it, reading nothing more', (WidgetTester tester) async {
       const String second = 'مقاول ثان';
       // Blocked before; J1 leaves the pair's conversation out.
       await BlockedUsers.instance.block(_gone, ownerPhone: _me, name: second);
       final (ChatCubit cubit, _Server server, NavigatorState nav) = await keptTab(tester, <Map<String, dynamic>>[_thread(_t1)]);
-      nav.pop();
-      await tester.pumpAndSettle();
-      expect(cubit.state, isA<ChatRoomState>(), reason: "the room's state is left behind, or this proves nothing");
+      expect(cubit.state, isA<ChatRoomState>(), reason: 'a room is the state, or this proves nothing');
       server.threads = <Map<String, dynamic>>[_thread(_t1), _thread(_t2, other: _gone, name: second)];
       server.requests.clear();
       // «المحظورون»'s «إلغاء الحظر».
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(server.said, <String>['GET /api/v1/chats?limit=20']);
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20']);
+      nav.pop();
+      await tester.pumpAndSettle();
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20'],
+          reason: "the room left is the tab's: patched, nothing read for it");
       expect(<Object?>[find.text(_name).evaluate().length, find.text(second).evaluate().length], <Object?>[1, 1],
           reason: 'the conversation is back on the tab');
+    });
+
+    testWidgets("a room opened from outside an empty tab is drawn on it when left: J3, once — the new backend's one row",
+        (WidgetTester tester) async {
+      final _Server server = _Server()..threads = <Map<String, dynamic>>[];
+      // One page, the end: nothing more to load.
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      final UsersCubit users = _signedIn();
+      addTearDown(users.close);
+      final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+          providers: [
+            BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: cubit),
+          ],
+          child: MaterialApp(navigatorKey: nav, home: const Scaffold(body: ChatsPage(myPhone: _me, asTab: true))),
+        ),
+      ));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('لا توجد محادثات'), findsOneWidget, reason: 'the tab is empty, or this proves nothing');
+      unawaited(nav.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name))));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      server.requests.clear();
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats/$_t1']);
+      expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات').evaluate().length], <Object?>[1, 0]);
     });
   });
 }

@@ -123,8 +123,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       ..dispose();
     // Detach the live listener — leaving it attached keeps billing reads, or
     // holds J7's connection open on an API build. Only if this room still
-    // holds it: the room beneath, uncovered, has already watched again.
-    _cubit.leaveRoom(_attachment);
+    // holds it: the room beneath, uncovered, has already watched again. The
+    // kept chats tab learns of this conversation either way, by its own id.
+    _cubit.leaveRoom(_attachment, chatId: widget.chatId, otherParty: widget.otherPhone);
     super.dispose();
   }
 
