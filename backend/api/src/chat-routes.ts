@@ -8,7 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, markRead, myThreads, olderMessages, openThread, sendMessage, threadIsOpen, threadWithMessages,
+  BadCursorError, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
 } from '../../core/src/chat.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -75,22 +75,43 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     }
   });
 
-  // J2 — open (or find) my thread with somebody. A blocked pair is refused openly (decision P).
+  // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's or a listing's id, whose
+  // owner the server finds (owner, 27 Oct 2026), so an advertiser's account reaches no card or detail page. Exactly one
+  // of the three. A blocked pair is refused openly (decision P); opening by advert is metered (core's CHAT_BY_ADVERT),
+  // and carries no `requestId`: a thread from an advert has no request, and a request that is no request would fail the
+  // call after the meter's take, rolling the take back with it (J-2a's review, F1). By account, a `requestId` naming no
+  // request is a 404 on that field. The summary refuses a NUL, which Postgres text cannot hold: bound, it failed the call
+  // after the take the same way (F3), and by account it was a 500.
   app.post('/api/v1/chats', {
     schema: {
-      body: { type: 'object', additionalProperties: false, required: ['otherUserId'],
-        properties: { otherUserId: UUID, projectSummary: { type: ['string', 'null'], maxLength: 200 }, requestId: { ...UUID, type: ['string', 'null'] } } },
+      body: { type: 'object', additionalProperties: false,
+        properties: {
+          otherUserId: UUID, propertyId: UUID, listingId: UUID,
+          projectSummary: { type: ['string', 'null'], maxLength: 200, pattern: '^[^\\u0000]*$' },
+          requestId: { ...UUID, type: ['string', 'null'] },
+        },
+        // The two rules stand apart. Inside an advert's branch, the requestId rule made that branch fail, so a body naming
+        // an account AND an advert beside a requestId matched the account's branch alone — valid, opened by account, the
+        // advert ignored (J-2a's review, F4).
+        oneOf: [{ required: ['otherUserId'] }, { required: ['propertyId'] }, { required: ['listingId'] }],
+        not: { anyOf: [{ required: ['propertyId', 'requestId'] }, { required: ['listingId', 'requestId'] }] } },
       response: { 200: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' } }, required: ['id', 'created'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { otherUserId, projectSummary, requestId } = req.body as { otherUserId: string; projectSummary?: string | null; requestId?: string | null };
-    const out = await withActor(r.tx, r.actor, (tx) => openThread(tx, otherUserId, projectSummary, requestId));
+    const { otherUserId, propertyId, listingId, projectSummary, requestId } = req.body as {
+      otherUserId?: string; propertyId?: string; listingId?: string; projectSummary?: string | null; requestId?: string | null;
+    };
+    const out = await withActor(r.tx, r.actor, (tx) => otherUserId !== undefined
+      ? openThread(tx, otherUserId, projectSummary, requestId)
+      : openThreadByAdvert(tx, propertyId !== undefined ? { kind: 'property', id: propertyId } : { kind: 'listing', id: listingId! }, projectSummary));
     switch (out.outcome) {
       case 'opened': return reply.code(200).send({ id: out.id, created: out.created });
       case 'unknown': return fail(reply, 404, 'not_found');
+      case 'unknown_request': return fail(reply, 404, 'not_found', { field: 'requestId' });
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'blocked': return fail(reply, 403, 'blocked');
+      case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
     }
   });
 

@@ -36,8 +36,10 @@ export interface Thread {
    *  customer's account id reaches a contractor): it is what blocking (M2, `PUT /me/blocked/:userId`)
    *  and reporting (O1, `reportedUserId`) take from inside a thread, and a thread's two parties
    *  already know each other — the name and picture ride beside it. Only the thread's parties read
-   *  it (RLS), and a contractor cannot open a thread with a customer whose id the platform withholds:
-   *  J2 takes the id, so such a thread exists only because the customer opened it or hired them. */
+   *  it (RLS). An account the platform withholds is reached two ways only: it opened the thread or
+   *  hired the other side, or it published a live property or listing and the other side opened the
+   *  thread FROM that advert (J2 by advert, owner 27 Oct 2026: the advertiser's id is then known to
+   *  the people who message them, as a contractor's is, and still to no card or detail page). */
   otherId: string;
   otherName: string;
   otherImageUrl: string;
@@ -119,9 +121,13 @@ export async function myThreads(tx: Queryer, opts: { cursor?: string | null; lim
   return { items, nextCursor };
 }
 
-export type OpenOutcome = { outcome: 'opened'; id: string; created: boolean } | { outcome: 'self' | 'unknown' | 'blocked' };
+export type OpenOutcome = { outcome: 'opened'; id: string; created: boolean } | { outcome: 'self' | 'unknown' | 'blocked' | 'unknown_request' };
 
-/** J2. Open (or find) the caller's thread with `otherId`. */
+/**
+ * J2. Open (or find) the caller's thread with `otherId`. A `requestId` that names no request is `unknown_request` — its
+ * foreign key, named — rather than a failure: on a pair with no thread yet, conversation_open inserts it and the key
+ * refuses it (J-2a's review, F1).
+ */
 export async function openThread(tx: Queryer, otherId: string, projectSummary?: string | null, requestId?: string | null): Promise<OpenOutcome> {
   const { rows: [had] } = await tx.query(
     'SELECT id FROM conversations WHERE party_low = least(app_account_id(), $1::uuid) AND party_high = greatest(app_account_id(), $1::uuid)', [otherId]);
@@ -137,9 +143,53 @@ export async function openThread(tx: Queryer, otherId: string, projectSummary?: 
       case 'conversation_pair': return { outcome: 'self' };
       case 'conversation_other': return { outcome: 'unknown' };
       case 'blocked': return { outcome: 'blocked' };
+      case 'conversations_request_id_fkey': return { outcome: 'unknown_request' };
       default: throw err;
     }
   }
+}
+
+/**
+ * How often one account may open a thread BY ADVERT. Opening by advert answers which thread an advert's owner is in, so a
+ * run of calls would group a board's adverts by advertiser — the handle the cards and the detail withhold (D1's reason).
+ * Two answers carry it: `created: false` (the caller already has a thread with this advert's owner), and 403 `blocked`
+ * on a pair with no thread, for a block in EITHER direction — so a caller who blocks an account whose id they hold
+ * learns which adverts are its with no thread it sees, among them adverts the caller's own properties board leaves out
+ * (it drops owners the caller blocked) and the detail still shows (J-2a's review, F2). This meter is the whole bound on
+ * both: every call that reaches the door and is answered is counted — 200, 403, 404 and 409 alike. Nothing the caller
+ * chooses ends a call in a failure after the take, which would roll the take back with everything else: an advert's
+ * thread carries no request, so the body refuses `requestId` beside one (400, before the door), and the summary is
+ * bounded by the schema, a NUL refused there (text cannot hold one; J-2a's review, F3). A failure the database raises on
+ * its own is not counted, and answers nothing. A buyer
+ * messages a few advertisers a day; this bounds the walk to sixty adverts a day for each signed-in account, and each
+ * first contact is a thread its advertiser sees in their list.
+ */
+export const CHAT_BY_ADVERT = { perHour: 20, perDay: 60 } as const;
+
+/** The advert a thread is opened from: a property's id or a listing's. */
+export type Advert = { kind: 'property' | 'listing'; id: string };
+
+/**
+ * J2 by advert (owner, 27 Oct 2026): «مراسلة المعلن» on a property or a listing. The owner is found HERE, from the live
+ * view as the caller reads it — the detail's own set (D1) — so an advert pending or rejected, paused, closed or sold,
+ * expired, its licence lapsed, deleted, or whose owner is suspended or deleted is `unknown`, the 404 every other miss is.
+ * The rest is `openThread`'s: the caller's own advert is `self`, a pair with a block and no thread `blocked`, an owner no
+ * longer an account `unknown`; a pair blocked AFTER their thread exists is answered with that thread, `created: false`,
+ * as by account (0150: a block is checked on creation only), and J3 then answers 404, the thread closed by the block.
+ * The meter is taken first and every answer counts (CHAT_BY_ADVERT). The summary is the caller's when they send one,
+ * else the advert's title, as the app's Firebase build sends it; the thread carries no request.
+ */
+export async function openThreadByAdvert(
+  tx: Queryer, advert: Advert, projectSummary?: string | null,
+): Promise<OpenOutcome | { outcome: 'rate_limited' }> {
+  const { rows: [m] } = await tx.query(`SELECT rate_limit_take('chat_by_advert', app_account_id()::text, $1, interval '1 hour', $2) AS ok`,
+    [CHAT_BY_ADVERT.perHour, CHAT_BY_ADVERT.perDay]);
+  if (m?.ok !== true) return { outcome: 'rate_limited' };
+  const view = advert.kind === 'property' ? 'properties_live' : 'listings_live';
+  const { rows: [ad] } = await tx.query(`SELECT owner_id, title FROM ${view} WHERE id = $1`, [advert.id]);
+  if (!ad) return { outcome: 'unknown' };
+  const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
+  return openThread(tx, String(ad.owner_id), summary, null);
 }
 
 /** True when `id` names a thread the caller is a party to and that is not closed by a block. */
