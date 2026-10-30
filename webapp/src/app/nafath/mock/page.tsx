@@ -22,7 +22,7 @@ import { MockConsent } from "./MockConsent";
  * convincing imitation of a government identity screen is the wrong thing to
  * have on the open internet.
  *
- * ## Why it 404s unless `NAFATH_ALLOW_MOCK` is set
+ * ## Why it 404s unless `NAFATH_ALLOW_MOCK` permits it, by the server's rule
  *
  * Saying what it is was not enough. This page cannot grant anything — the
  * callback refuses a state it did not issue — so the risk was never technical.

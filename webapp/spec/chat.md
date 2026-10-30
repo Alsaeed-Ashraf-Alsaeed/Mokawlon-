@@ -6,16 +6,38 @@ at `backend/functions/`, for a 1:1 rebuild in Next.js/React.
 Everything below was read from source. Anything not verified is in
 [Open questions](#open-questions) rather than asserted.
 
+**Two builds.** What follows was read from the app's Firebase build, and it
+describes that build unless a sentence names the API build. On the app's build
+for the new backend (`API_URL` given: `ApiConfig.enabled`) the chat is the API's
+J1–J7 since the phone lane's P-37..P-44, on origin since d46a6a5e: `ChatCubit`
+takes `ChatApi` (`mobile-app/lib/data/api/chat_store.dart`) where the Firebase
+build takes `ChatFirestore` — J1 the list, J2 opening a conversation (by the
+other party's account, or by an advert: a property's or a listing's id, where the
+server finds the owner, `openThreadByAdvert`, metered by `CHAT_BY_ADVERT` — the
+owner's 27 Oct rule), J3 one conversation with its newest messages, J4 its older
+pages, J5 sending words, J6 marking it read (`backend/api/src/chat-routes.ts`),
+and J7 its live stream (`stream-routes.ts`). No photo is sent there
+(`ChatCubit.takesPhotos`: J-3 is not built), so the room offers no photo button.
+The app's API build opens by account only (`ChatApi.canOpen`:
+`isApiId(other.accountId)`): its listing and property pages, whose `_publisher`
+carries no account, draw no «مراسلة» there. The site's port is to open by
+account where the app does, and by advert from a property or a listing (the
+owner's rule).
+The site's المحادثات (`/me/chats`) reads Firebase on every build; its port to
+J1–J7 is the site lane's, queued. This file no longer cites `chat_cubit.dart` by
+line (the cubit has been rewritten since it was read); line numbers into other
+files are an earlier read's — trust the name beside them.
+
 Primary sources:
 
 | Concern | File |
 | --- | --- |
-| Thread list screen | `mobile-app/lib/ui/pages/chats_page.dart` (401 lines) |
-| Conversation screen | `mobile-app/lib/ui/pages/chat_room_page.dart` (622 lines) |
-| State machine | `mobile-app/lib/logic/chat_cubit/chat_cubit.dart` (365), `chat_states.dart` (59) |
-| Data access | `mobile-app/lib/data/web_services/users_firestore/chat_firestore.dart` (246) |
+| Thread list screen | `mobile-app/lib/ui/pages/chats_page.dart` (423 lines at 5efea248; 401 when this file was read) |
+| Conversation screen | `mobile-app/lib/ui/pages/chat_room_page.dart` (667; 622) |
+| State machine | `mobile-app/lib/logic/chat_cubit/chat_cubit.dart` (656; 365), `chat_states.dart` (68; 59) |
+| Data access | `mobile-app/lib/data/web_services/users_firestore/chat_firestore.dart` (299; 246), and on the API build `mobile-app/lib/data/api/chat_store.dart` (`ChatApi`, 472) |
 | Models | `mobile-app/lib/data/models/chat_message_model.dart` (77), `chat_thread_model.dart` (117) |
-| Entry points | `mobile-app/lib/ui/widgets/applications_section.dart` (chat opens at :512 and :566), `mobile-app/lib/logic/push/push_service.dart` (`_handleTap` :344, `_openChat` :419-:452) |
+| Entry points | `mobile-app/lib/ui/widgets/applications_section.dart` (`_approve`, `_message`), `each_worker_page.dart`, `listing_page.dart`, `property_page.dart`, `full_good_page.dart` (§1.2), `mobile-app/lib/logic/push/push_service.dart` (`_handleTap`, `_openChat`, `_routeToChat`) |
 | Push fan-out | `backend/functions/index.js` → `exports.onChatMessageCreated` (:1324-:1382), `pushToUser` (:620), `hasBlocked` (:593) |
 | Blocking | `mobile-app/lib/logic/moderation/blocked_users.dart`, `moderation_firestore.dart`, `ui/widgets/moderation/moderation_menu.dart`, `report_sheet.dart` |
 | Word filter | `mobile-app/lib/logic/moderation/content_filter.dart` |
@@ -101,19 +123,28 @@ Three ways in, all `Navigator.push(MaterialPageRoute(...))` wrapping the page in
 1. **Tapping a row in `ChatsPage`** (`chats_page.dart:63-81`).
 2. **From the applications section of a project** — `applications_section.dart`:
    * `_approve()` at `:485-:544`: after the customer accepts a contractor's
-     offer, `ChatFirestore().openThread(...)` then push the room.
+     offer, `ChatCubit.open(...)` — `ChatFirestore.openThread` on the Firebase
+     build, J2 by the contractor's account on the API build (P-38) — then push
+     the room.
    * `_message()` at `:557-:592`: the `مراسلة` button on a *pending* offer, and
      the `فتح المحادثة` button on the *approved* offer
      (`applications_section.dart:1292-1321`). Same deterministic id, so asking a
      question before hiring and hiring later land in one thread.
-3. **A push notification tap** — `push_service.dart:_handleTap` at `:344-:363`
-   routes `targetType == 'chat'` to `_openChat` at `:419-:452`.
+3. **A push notification tap** — `PushService._handleTap` routes
+   `targetType == 'chat'` to `_openChat` (Journey 10).
 
-There is **no way for a contractor to start a conversation**, and no way to
-message anyone from a profile page. Grep for `مراسلة` in `lib/` returns exactly
-one button, on the customer's own project. This is deliberate: see the comment
-at `applications_section.dart:546-556` — the customer's number is never exposed
-and only the customer initiates.
+When this file was read there was **no way for a contractor to start a
+conversation**, and no way to message anyone from a profile page: `مراسلة` was
+one button, on the customer's own project, so the customer's number was never
+exposed and only the customer initiated. That is no longer the whole list.
+`ChatRoomPage` is now also pushed from a contractor's profile
+(`each_worker_page.dart`), a listing (`listing_page.dart`) and a property
+(`property_page.dart`), each through `ChatCubit.open`, and from a good
+(`full_good_page.dart`, through `ChatFirestore().openThread` — a page nothing
+opens today: its two openers, `goodes_page.dart` and `goods_carousel.dart`, are
+imported by nothing since the marketplace moved to listings). Who is offered
+each of those buttons, on which build, is those pages' and is not yet in this
+file (outstanding).
 
 ### 1.3 Sub-surfaces opened from the room
 
@@ -137,9 +168,12 @@ and only the customer initiates.
    (`IndexedStack` + `visitedTabs`, `home_page.dart:344-360`) so the page is
    constructed on first visit only; on later visits the widget is retained and
    `initState` does **not** re-run.
-2. `_ChatsPageState.initState` (`chats_page.dart:37-43`) reads the app-wide
+2. `_ChatsPageState.initState` reads the app-wide
    `ChatCubit` from the provider and calls
-   `loadThreads(myPhone, reset: true)`.
+   `loadThreads(myPhone, reset: true)`. A reset within five minutes of the last
+   first page (`ChatCubit.threadsTtl`), with threads held, draws them again and
+   reads nothing; `force: true` (pull-to-refresh, the error view's retry) always
+   goes to the server.
 3. Cubit emits `ChatThreadsState(threads: [], loading: true)`. The page renders
    `SkeletonList(count: 6, itemHeight: 84.h, padding: 8.h/12.w)`.
 4. Firestore query runs (see §4.1). On success the cubit emits
@@ -152,7 +186,7 @@ and only the customer initiates.
    * **`state.hasError && threads.isEmpty`** → the full-page error view: a
      `cloud_off` icon at `40.r` in `#E57373`, the message in `black87`, and an
      `ElevatedButton` (background `#306543`) labelled `إعادة المحاولة` which
-     calls `loadThreads(myPhone, reset: true)`.
+     calls `loadThreads(myPhone, reset: true, force: true)`.
 
 ### Journey 2 — Paginate the inbox
 
@@ -160,9 +194,9 @@ and only the customer initiates.
    `position.pixels >= maxScrollExtent - viewportDimension` (roughly one
    viewport from the bottom) it calls `loadThreads(myPhone)` — no reset.
 2. If a load is already running and `reset == false`, the call returns
-   immediately (`chat_cubit.dart:63-70`). Scroll spam is free to drop.
+   immediately (`ChatCubit.loadThreads`). Scroll spam is free to drop.
 3. If `_threadsCompleted` is already true the call returns without emitting
-   (`chat_cubit.dart:81`) — the footer stays in its "that's everything" state.
+   (`ChatCubit.loadThreads`) — the footer stays in its "that's everything" state.
 4. Otherwise the cubit emits `loadingMore: true` (because `_threads` is
    non-empty), the footer renders a 20.r `CircularProgressIndicator`
    (`strokeWidth: 2`, colour `#306543`), the next page is appended and a plain
@@ -176,12 +210,12 @@ and only the customer initiates.
 ### Journey 3 — Pull to refresh
 
 1. `RefreshIndicator(color: accent)` wraps the `ListView`
-   (`chats_page.dart:156-158`); `onRefresh` calls
-   `loadThreads(myPhone, reset: true)`.
+   (`_ChatsPageState._list`; the empty view, `_emptyView`, has its own); `onRefresh` calls
+   `loadThreads(myPhone, reset: true, force: true)` (`_refresh`).
 2. A reset **waits out** any in-flight load rather than returning:
    `while (_threadsLoad != null) { await _threadsLoad!.future; }`
-   (`chat_cubit.dart:71-73`). This is load-bearing — the comment at
-   `chat_cubit.dart:64-69` records that returning early made pull-to-refresh and
+   (`ChatCubit.loadThreads`). This is load-bearing — the comment there
+   records that returning early made pull-to-refresh and
    the walk back from a read room into silent no-ops, leaving stale unread
    badges.
 3. The reset clears `_threads`, `_threadCursor` and `_threadsCompleted`, then
@@ -189,26 +223,34 @@ and only the customer initiates.
 
 ### Journey 4 — Open a thread from the inbox
 
-1. Tap a row → `_open(thread)` (`chats_page.dart:63-81`).
+1. Tap a row → `_open(thread)` (`chats_page.dart`).
 2. `other = thread.otherParticipant(myPhone)`; `otherName = thread.otherName(myPhone)`
    (falls back to the raw phone number when `participantNames` has no entry —
    `chat_thread_model.dart:80-84`).
 3. Push `ChatRoomPage` with the same `ChatCubit` instance.
 4. **On return** (`await` resolves), if still mounted, call
-   `loadThreads(myPhone, reset: true)` — unread counts and previews changed
-   while inside the room.
+   `patchThreadAfterRoom(chatId:, myPhone:)`: the unread count the room cleared
+   and its newest message are patched into the row, the list re-sorted and
+   drawn again, and nothing is read. (It was `loadThreads(myPhone, reset: true)`,
+   a first page re-read on every walk back, until 5 Sep 2026, 5ad0dcfb.) Since
+   P-44 the room's own leave does the same for every room left, wherever it was
+   opened from (`leaveRoom`, §3.3).
 
 ### Journey 5 — Read a conversation
 
-1. `_ChatRoomPageState.initState` (`chat_room_page.dart:63-72`):
-   * `_cubit.watchRoom(chatId)` — attaches the live listener.
+1. `_ChatRoomPageState.initState`:
+   * `_attachment = _cubit.watchRoom(chatId, myPhone: myPhone)` — attaches the
+     cubit's one live window and keeps this room's hold on it (P-43).
    * `_cubit.markRead(chatId, myPhone)` — clears my badge immediately.
    * `_roomSub = _cubit.stream.listen(_markIncomingRead)` — keeps clearing it
      while the room is open.
    * Scroll listener and composer listener attached.
-2. `watchRoom` (`chat_cubit.dart:161-203`) resets `_older`, `_recent`,
-   `_reachedStart`, `_uploadingImage`, cancels any previous subscription and
-   emits `ChatRoomState(messages: [], loading: true)`.
+2. `watchRoom` first carries the window it takes into that conversation's
+   listed row (`_carryWindow`, reading nothing), numbers this attachment, then
+   resets `_older`, `_recent`, `_reachedStart`, `_uploadingImage`, cancels any
+   previous subscription and emits
+   `ChatRoomState(chatId: chatId, messages: [], loading: true)`. Every room state
+   names its conversation, and a room draws only its own (`_isMine`, P-43).
 3. While `loading && messages.isEmpty`, the page renders `_MessageSkeleton`
    (§7.4).
 4. First snapshot arrives (newest-first, 25 docs max). The cubit reverses it to
@@ -222,25 +264,34 @@ and only the customer initiates.
      image, and showing "start the conversation" over a running upload reads as
      the upload being lost.
    * **Otherwise** → the reversed message list.
-6. Every emission passes through `_markIncomingRead`
-   (`chat_room_page.dart:74-81`): if the newest message is **not** mine and its
+6. Every emission passes through `_markIncomingRead`: while this room holds the
+   window (`ChatCubit.attached`), if the newest message is **not** mine and its
    id differs from `_lastMarkedMessageId`, record the id and fire another
    `markRead`. This is what stops a live-read message re-badging the thread the
-   moment you walk back (see the comment at `chat_room_page.dart:51-57`).
+   moment you walk back (see `_roomSub`'s doc).
+7. **A room opened over a room** — a chat push tapped while a room is open
+   (P-43) — takes the window. The room beneath hears the other room's states,
+   draws them only where they are its own conversation's (`_isMine`: a room
+   opened over the same conversation), and marks nothing read. On top again
+   (`didChangeDependencies`: the route current, the attachment no longer held)
+   it watches its own conversation again — one fresh window. A menu, a dialog or
+   a photo closed over the room took nothing, and nothing is read for it.
 
 ### Journey 6 — Scroll back through history
 
 1. The list is `reverse: true`, so "max scroll extent" is the **oldest** end.
-2. `_onScroll` (`chat_room_page.dart:103-109`): when
+2. `_onScroll` (`chat_room_page.dart`): when
    `position.pixels >= maxScrollExtent - 200` call `_cubit.loadOlder()`.
-3. `loadOlder` (`chat_cubit.dart:208-240`) returns immediately when there is no
+3. `loadOlder` returns immediately when there is no
    open chat, a load is running, or `_reachedStart` is set, or the current
-   message list is empty.
+   message list is empty. A cursor or a page that lands after another room took
+   the window is dropped — neither joined to that room's conversation nor taken
+   as its start (P-43).
 4. It sets `_loadingOlder`, emits `loadingOlder: true` (which renders a spinner
    at the oldest end of the list — a 20.r indicator, `strokeWidth: 2`, colour
    `#306543`, padding `12.r`).
-5. It resolves a cursor: `messageSnapshot(chatId, current.first.id)` — a direct
-   `get()` on the oldest displayed message.
+5. It resolves a cursor: `messageCursor(chatId, current.first.id)` — on the
+   Firebase build a direct `get()` on the oldest displayed message.
    * **If that document no longer exists** (`anchor == null`) → set
      `_reachedStart = true` and emit. Scroll-back is over.
 6. `fetchOlderMessages(chatId, before: anchor)` returns up to 25 docs
@@ -259,7 +310,7 @@ and only the customer initiates.
    * `text = _composer.text.trim()`; if empty, return.
    * **Clear the composer immediately** (optimistic).
    * `await _cubit.send(...)`.
-4. `ChatCubit.send` (`chat_cubit.dart:242-273`):
+4. `ChatCubit.send`:
    * `if (text.trim().isEmpty) return false`.
    * Run `ContentFilter.rejectionReason(text)`. On a hit, emit
      `_emitRoom(error: reason)` and return `false` — nothing is written.
@@ -291,7 +342,7 @@ and only the customer initiates.
    * gallery → `تعذر فتح معرض الصور`
    Cancelling the picker returns `null` and aborts silently.
 4. `_cubit.sendImage(chatId, senderPhone, recipientPhone, file)`
-   (`chat_cubit.dart:284-313`):
+   (`ChatCubit.sendImage`):
    * `if (_uploadingImage) return false` — one photo at a time.
    * Set `_uploadingImage = true` and emit. The room renders
      `_UploadingImageBubble` at index 0 of the reversed list, i.e. the newest
@@ -303,7 +354,7 @@ and only the customer initiates.
    * On throw: clear `_uploadingImage`, emit `error:`, return `false`.
 5. On `false`, `SnackBar`: `تعذر إرسال الصورة، حاول مرة أخرى`.
 6. **No `ContentFilter` runs on an image** — the filter reads text and there is
-   none (`chat_cubit.dart:281-283`). Abuse via images goes through
+   none (`ChatCubit.sendImage`). Abuse via images goes through
    report/block.
 7. A photo message can carry a caption in the data model, but the UI has no way
    to attach one: `sendImage` always passes `text: ''`. The bubble renderer and
@@ -334,11 +385,20 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * On iOS the OS draws its own banner (`_systemDrawsForegroundBanner` is
      `Platform.isIOS`) and nothing in-app is drawn. On Android, `PushBanner.show`
      draws an in-app heads-up (§7.7).
-3. **Tap** → `_handleTap` (`push_service.dart:344-386`) → since
-   `targetType == 'chat'` and `targetId` is non-empty, `_openChat`
-   (`push_service.dart:419-452`):
+3. **Tap** → `PushService._handleTap` → since
+   `targetType == 'chat'` and `targetId` is non-empty, `_openChat`:
    * `myPhone = PushService._phone` (set by `bind()`), `otherPhone = data['senderPhone']`.
-   * **If either is empty**, fall back to opening the notifications inbox.
+   * **If `myPhone` is empty**, open the notifications inbox, reading nothing.
+   * **If `otherPhone` is empty** — on the Firebase build a push with no sender —
+     the conversation is read by its id through the chat's store
+     (`ChatCubit.thread`, then `_routeToChat`, P-40). The new backend's push
+     never carries a sender: what crosses its push seam is a title, a body and
+     the conversation's id (`push-sender.ts`, 0273's `push_message_job`). So on
+     the API build J3 is read and the room opens on the account and name it
+     gives; a conversation the server will not open (closed by a block, or not
+     the caller's: 404), a thread that names nobody, or a read that fails opens
+     the inbox. `ChatFirestore.thread` reads nothing and answers null, so on the
+     Firebase build a push with no sender still opens the inbox.
    * `otherName = data['senderName']`, falling back to `otherPhone` when empty.
    * Push `ChatRoomPage` with those four values.
 4. **App launched from terminated by a tap:** `getInitialMessage` is read during
@@ -383,9 +443,11 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * Body: `لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر في أي وقت من صفحة "الحسابات المحظورة" داخل حسابي.` (14.r, black87)
    * Actions: `إلغاء` (black54) → false, `حظر` (red) → true
 3. `_applyBlock` (`moderation_menu.dart`), on the Firebase build. On the API build (P-22a) the
-   menu offers a block only for an author named by an account id (`_canBlock`: `isApiId(authorPhone)`),
-   because that build's list is the server's (M1–M3, by account); the room's other party is still a
-   Firestore phone, so the room offers a report and no block there:
+   list is the server's (M1–M3, by account): the menu names the author by account (`_named`:
+   `isApiId(authorId)`) and offers a block only to a signed-in account (`_canBlock`, P-22b). Since
+   P-37 the room's other party there is an account (J1 and J3 key a conversation by it), passed as
+   `authorId`, so the room offers the block on that build too, through M2 — it offered a report and
+   no block while it held a Firestore phone. On the Firebase build:
    * `BlockedUsers.instance.block(otherPhone, ownerPhone: userPhone ?? '')`
      — writes the local set first, persists to `SharedPreferences`, calls
      `notifyListeners()`, then best-effort mirrors to
@@ -393,20 +455,29 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * `usersCubit.purgeBlockedFromLoadedLists()`
    * Green top toast `تم حظر {otherName}` (4s)
    * `onBlocked?.call()` → in the chat room this is
-     `Navigator.of(context).maybePop()` (`chat_room_page.dart:241`), so the room
+     `Navigator.of(context).maybePop()` (the room's `ModerationMenu`'s `onBlocked`), so the room
      closes.
-4. `ChatCubit` subscribes to `BlockedUsers` in its constructor
-   (`chat_cubit.dart:20`). `_onBlockListChanged` re-emits the thread list with
-   the new filter, so the blocked conversation disappears from the inbox behind
-   the popping room without any refetch (`chat_cubit.dart:109-111`).
+4. `ChatCubit` subscribes to `BlockedUsers` in its constructor.
+   `_onBlockListChanged` re-emits the thread list with the new filter once the
+   list has been drawn (`_listShown`), whatever the cubit's state — a room
+   opened over the kept tab included (P-42) — so the blocked conversation
+   disappears from the inbox behind the popping room without any refetch. On
+   the API build J1 leaves the pair's conversation out on the server:
+   `_onServerListChanged` (on `BlockedUsers.serverListChanged`) reads J1's first
+   page again once the list has been drawn, and an unblock gives the
+   conversation back the same way.
 5. **Messages inside an already-open room are not filtered.** Blocking is
    enforced by (a) hiding the thread from the inbox and (b) suppressing the
    push server-side. Nothing hides an individual message.
 
 ### Journey 13 — The thread is created
 
-`ChatFirestore.openThread` (`chat_firestore.dart:62-89`) is called only from
-`applications_section.dart:512` and `:566`, both on the **customer's** side.
+When this file was read, `ChatFirestore.openThread` (`chat_firestore.dart:62-89`)
+was called only from `applications_section.dart:512` and `:566`, both on the
+**customer's** side. Today `ChatFirestore.open` calls it, for `ChatCubit.open`
+(the offers section, a contractor's profile, a listing, a property), and a
+good's page, which nothing opens, calls it directly (§1.2). On the API build J2 opens the pair's one
+conversation, finding it where it exists; the steps below are Firebase's.
 
 1. `chatId = ChatThreadModel.idFor(myPhone, otherPhone)`.
 2. A Firestore **transaction**: `tx.get(ref)`; if it exists, return without
@@ -422,8 +493,9 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    (`applications_section.dart:120-124`): the project's `serviceDetails`,
    trimmed, all whitespace runs collapsed to single spaces, and truncated to
    80 characters with a literal `...` appended when longer.
-5. `ChatCubit.openThread` (`chat_cubit.dart:146-158`) exists but **has no
-   callers** and does not forward `projectSummary`. Dead code; do not port it.
+5. `ChatCubit.openThread`, which had no callers and did not forward
+   `projectSummary`, is gone. `ChatCubit.open` (P-38) is what the pages call, and
+   it hands the store `projectSummary` and the request's id.
 
 ### Journey 14 — Approve an offer (the original door to chat)
 
@@ -467,6 +539,7 @@ abstract class ChatStates
 │     hasError     => error != null
 │     isEmpty      => threads.isEmpty && !loading && !hasError
 └── ChatRoomState                         // one conversation
+      chatId        : String                  // whose (P-43): a room draws only its own
       messages      : List<ChatMessageModel>  (OLDEST FIRST)
       loading       : bool = false
       loadingOlder  : bool = false
@@ -482,42 +555,49 @@ with "the request failed" is what made every network error look like an empty
 list elsewhere in this app (`chat_states.dart:8-12`).
 
 Both screens guard with `buildWhen: (_, s) => s is ChatThreadsState` /
-`s is ChatRoomState`, so the inbox keeps its last threads state painted while a
-room is open, and vice versa.
+`_isMine(s)` (a room state of the room's own conversation, P-43), so the inbox
+keeps its last threads state painted while a room is open, and vice versa — and
+a room under another room keeps its own.
 
 ### 3.2 Private fields (the real state)
 
 Inbox: `_threads` (raw, *unfiltered* list), `_myPhone`, `_threadCursor`,
-`_threadsCompleted`, `_loadingThreads`, `_threadsLoad` (a `Completer`).
+`_threadsCompleted`, `_loadingThreads`, `_threadsLoad` (a `Completer`),
+`_threadsLoadedAt` (the five-minute window), `_listShown` (the list as last
+drawn; null until a list is first asked for, P-42).
 
 Room: `_messageSub`, `_older` (scroll-back buffer, oldest-first),
 `_recent` (the live window, oldest-first), `_reachedStart`, `_loadingOlder`,
-`_uploadingImage`, `_openChatId`.
+`_uploadingImage`, `_openChatId`, `_roomPhone`, `_attachment` (which room holds
+the window, P-43).
 
 `_allMessages` = `[..._older, ..._recent]`.
 
 `_uploadingImage` is a **field, not a parameter**, precisely because the live
 message stream re-emits the room whenever the other party sends something — an
 upload driven through an `_emitRoom` parameter would have its placeholder
-bubble wiped mid-flight (`chat_cubit.dart:48-51`).
+bubble wiped mid-flight (`_uploadingImage`'s doc).
 
 ### 3.3 Transitions
 
 | Trigger | Guard | Emits |
 | --- | --- | --- |
+| `loadThreads(p, reset: true)` within `threadsTtl`, threads held, not `force` | — | the held list re-emitted; nothing read |
 | `loadThreads(p, reset: false)` while loading | — | nothing (returns) |
 | `loadThreads(p, reset: true)` while loading | awaits the running load first | as below |
 | `loadThreads` when `_threadsCompleted` and not reset | — | nothing |
 | `loadThreads` start | — | `ChatThreadsState(loading: _threads.isEmpty, loadingMore: _threads.isNotEmpty)` |
 | `loadThreads` success | — | `ChatThreadsState(threads, completed: !hasMore)` |
 | `loadThreads` failure | — | `ChatThreadsState(threads, error: …)` |
-| `BlockedUsers` change | only when `state is ChatThreadsState` | `ChatThreadsState` re-emitted with the new filter |
-| `watchRoom(id)` | — | `ChatRoomState(messages: [], loading: true)` then one per snapshot |
+| `BlockedUsers` change | once a list has been drawn (`_listShown`), whatever the state (P-42) | `ChatThreadsState` re-emitted with the new filter, loading or failed as it was drawn |
+| `BlockedUsers.serverListChanged` (API build) | once a list has been drawn (P-42) | `loadThreads(reset: true, force: true)`: J1's first page again |
+| `watchRoom(id, myPhone:)` | — | the window taken carried into its own row (`_carryWindow`, no emit); `ChatRoomState(chatId: id, messages: [], loading: true)`, then one per snapshot; returns the attachment's number |
 | snapshot arrives | — | `ChatRoomState(messages: _allMessages, uploadingImage: _uploadingImage)` |
 | snapshot error | — | `ChatRoomState(messages: _allMessages, error: …)` |
 | `loadOlder` start | not loading, not `_reachedStart`, `_openChatId != null`, messages non-empty | `ChatRoomState(loadingOlder: true)` |
 | `loadOlder` cursor missing | — | `ChatRoomState(reachedStart: true)` |
 | `loadOlder` success | — | `ChatRoomState(reachedStart: !hasMore)` |
+| `loadOlder` lands after another `watchRoom` | — | nothing: the cursor or page dropped (P-43) |
 | `send` blocked by filter | — | `ChatRoomState(error: <filter message>)`, returns `false` |
 | `send` start | — | `ChatRoomState(sending: true)` |
 | `send` success / failure | — | plain / `error:` |
@@ -525,11 +605,12 @@ bubble wiped mid-flight (`chat_cubit.dart:48-51`).
 | `sendImage` start | — | `ChatRoomState(uploadingImage: true)` |
 | `sendImage` end | — | plain / `error:`, `uploadingImage: false` |
 | `markRead` | — | **emits nothing at all** |
-| `leaveRoom()` | — | cancels the subscription, nulls `_openChatId`; **emits nothing** |
+| `patchThreadAfterRoom(chatId:, myPhone:)` | the conversation listed | its row patched (unread 0, the room's newest message), re-sorted, the list redrawn; nothing read |
+| `leaveRoom(attachment, chatId:, otherParty:)` | — | first, unless the cubit is closed, the kept list learns of the conversation (P-44): listed, `patchThreadAfterRoom`; not listed and its party not blocked, J3 read (`ChatStore.thread`) and the row drawn where it sorts among those loaded — or, where the store answers null (Firestore's, which reads nothing for one; or the API's, for a thread that names nobody), the list's first page again; a refusal draws nothing; a list never asked for, or whose first page failed, reads nothing. Then, **only if this attachment still holds the window** (`attached`, P-43), the subscription cancelled and `_openChatId` nulled |
 
-`_safeEmit` wraps every emission in `if (!isClosed)` (`chat_cubit.dart:54-56`).
+`_safeEmit` wraps every emission in `if (!isClosed)` (`ChatCubit._safeEmit`).
 
-`close()` removes the `BlockedUsers` listener and cancels `_messageSub`.
+`close()` removes both `BlockedUsers` listeners and cancels `_messageSub`.
 
 ### 3.4 Local widget state
 
@@ -650,7 +731,7 @@ Deliberately limited: streaming a whole history would re-read every message on
 every attach and grow without bound. Unparseable documents are skipped rather
 than failing the stream.
 
-**Window-slide handling** (`chat_cubit.dart:174-196`) — this is the subtlest
+**Window-slide handling** (`ChatCubit.watchRoom`) — this is the subtlest
 part of the whole feature and must be ported exactly:
 
 ```
@@ -664,7 +745,8 @@ if (incoming.length && recent.length) {
 recent = incoming
 ```
 
-Rationale, verbatim from `chat_cubit.dart:176-184`: the stream is a fixed-size
+Rationale, after the comment in `ChatCubit.watchRoom` (which says "longer than the
+window"; the Firestore window is 25): the stream is a fixed-size
 window over the newest messages, so once the conversation is longer than 25,
 every arrival slides the window forward and pushes the previously-oldest message
 out of its tail. Whatever falls off has to move into the scroll-back buffer;
@@ -686,8 +768,8 @@ const snap = await getDocs(query(
 // { items, cursor: snap.empty ? before : snap.docs.at(-1), hasMore: snap.size >= 25 }
 ```
 
-The cursor snapshot itself comes from `messageSnapshot(chatId, messageId)`
-(`chat_firestore.dart:169-176`) — a plain `getDoc` on
+The cursor itself comes from `messageCursor(chatId, messageId)`
+(`ChatFirestore.messageCursor`; `messageSnapshot` when this file was read) — a plain `getDoc` on
 `chats/{chatId}/messages/{messageId}`, returning `null` when it does not exist.
 
 ### 4.5 Sending — `sendMessage`
@@ -918,9 +1000,9 @@ counter on the thread document is the durable record.
 
 | Rule | Where | Behaviour |
 | --- | --- | --- |
-| Empty text cannot be sent | `chat_room_page.dart:113`, `chat_cubit.dart:248`, `chat_firestore.dart:198-199` | three layers; the send button is also visually dimmed |
-| One photo at a time | `chat_cubit.dart:290` | `sendImage` returns `false` immediately; the picker button is disabled |
-| Profanity filter | `chat_cubit.dart:253-257` | rejected before any write |
+| Empty text cannot be sent | `_ChatRoomPageState._send`, `ChatCubit.send`, `ChatFirestore.sendMessage` | three layers; the send button is also visually dimmed |
+| One photo at a time | `ChatCubit.sendImage` | `sendImage` returns `false` immediately; the picker button is disabled |
+| Profanity filter | `ChatCubit.send` | rejected before any write |
 | Composer max lines | `chat_room_page.dart:438-439` | `minLines: 1, maxLines: 4` — the field grows to 4 lines then scrolls. **No character cap in the UI.** |
 | Report details cap | `report_sheet.dart:62`, `:189` | `maxLength: 500`, counter shown |
 
@@ -963,13 +1045,14 @@ marketplace: كلب، حمار، غبي، مص، ابن (`content_filter.dart:13
 
 ### 6.3 Cubit error messages — `_describe`
 
-`chat_cubit.dart:338-350`. Applies to both the inbox and the room.
+`ChatCubit._describe`. Applies to both the inbox and the room.
 
 | Firebase error code | Arabic string |
 | --- | --- |
 | `permission-denied` | `لا تملك صلاحية للوصول إلى هذه المحادثة` |
 | `unavailable` | `تعذر الاتصال، تحقق من الإنترنت` |
-| any other `FirebaseException`, and any non-Firebase error | `حدث خطأ، حاول مرة أخرى` |
+| any other `FirebaseException`, and any error that is neither this nor the API's | `حدث خطأ، حاول مرة أخرى` |
+| an `ApiException` (the API build) | its own sentence, `apiMessage` (`kApiMessages`) |
 
 ### 6.4 Every user-visible string in this area
 
@@ -1317,13 +1400,15 @@ Firebase Auth on this path, so `request.auth` is null and no rule can express
 
 ### 8.3 Who can act
 
-* **Only a customer can start a thread.** The two `openThread` call sites are
-  both inside `applications_section.dart`, which is rendered under the
-  customer's own project.
+* **Who can start a thread.** When this file was read, only a customer: the two
+  `openThread` call sites were both inside `applications_section.dart`, under the
+  customer's own project. A contractor's profile, a listing, a property and a
+  good now open one too (§1.2); who is offered each is not yet in this file.
 * **Either party can send** once the thread exists.
-* **Either party can block**, from the ⋮ in the room, on the Firebase build (on the
-  API build the room offers a report and no block, P-22a: its list is by account, and the
-  room's party is a phone). Blocking is
+* **Either party can block**, from the ⋮ in the room — on the API build too since
+  P-37, a signed-in account blocking the other party's account through M2 (the
+  room offered a report and no block there while it held a phone, P-22a). On the
+  Firebase build blocking is
   device-local-first (`BlockedUsers`), mirrored to
   `users/{owner}/blocked/{blocked}` for signed-in users, and honoured by
   `onChatMessageCreated` for push suppression.
@@ -1368,9 +1453,12 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 2. **Reset must wait, not skip.** `loadThreads(reset: true)` awaits any running
    load in a `while (_threadsLoad != null)` loop rather than returning
-   (`chat_cubit.dart:63-74`). Returning made pull-to-refresh and the walk-back
+   (`ChatCubit.loadThreads`). Returning made pull-to-refresh and the walk-back
    from a just-read room into silent no-ops whenever a page fetch was in flight
-   — the thread kept its unread badge and stale preview.
+   — the thread kept its unread badge and stale preview. The five-minute window
+   is checked first: a reset that is not forced, with threads held and the
+   first page fresh, returns at once, neither waiting nor reading (§3.3's first
+   row); only the others wait.
 
 3. **Live `markRead` while the room is open.** `markRead` originally ran only in
    `initState`, so messages arriving *after* entry kept incrementing the
@@ -1395,18 +1483,20 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 7. **A failed page must not look like the end.** `_threadsCompleted` is only set
    from a *successful* page; the error path emits `error:` and leaves
-   `completed` alone (`chat_cubit.dart:98-102`).
+   `completed` alone (`ChatCubit.loadThreads`).
 
 8. **Blocked threads are filtered on the way out, not the way in.**
    `_emitThreads` filters a *copy*; `_threads` keeps the raw fetched page so
    `_threadCursor` keeps advancing over real documents. Dropping items before
    storing them would let a run of blocked threads look like the end of the
    list — and an unblock re-shows the conversation without refetching
-   (`chat_cubit.dart:118-131`).
+   (`ChatCubit._emitThreads`).
 
-9. **`_myPhone` is only set by `loadThreads`.** If the block list changes before
-   any load has run, `_onBlockListChanged` filters against `''` and
-   `otherParticipant('')` returns `participants[0]` for every thread.
+9. **`_myPhone` is only set by `loadThreads`.** If the block list changed before
+   any load had run, `_onBlockListChanged` filtered against `''` and
+   `otherParticipant('')` returned `participants[0]` for every thread. Since P-42
+   it redraws only a list already asked for (`_listShown`), and the ask sets
+   `_myPhone` first.
 
 10. **The composer restore race.** A failed send restores the original text only
     if the composer is *still empty*. Restoring unconditionally would silently
@@ -1422,7 +1512,7 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 12. **Upload before write.** `sendImage` uploads first and writes second, so a
     dropped connection mid-upload costs nothing but the retry and never leaves a
-    bubble pointing at a file that isn't there (`chat_cubit.dart:277-279`).
+    bubble pointing at a file that isn't there (`ChatCubit.sendImage`).
 
 13. **Empty-state suppression during upload.** `state.messages.isEmpty && !state.uploadingImage`
     — the first message in a thread can be a photo, and "ابدأ المحادثة" over a
@@ -1431,11 +1521,13 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 14. **`_uploadingImage` is a field, not an emit parameter**, so the live stream's
     re-emits (triggered by the *other* party sending something) cannot wipe the
-    placeholder bubble mid-flight (`chat_cubit.dart:48-51`).
+    placeholder bubble mid-flight (`_uploadingImage`'s doc).
 
 15. **The listener must be detached.** `ChatRoomPage.dispose` calls
-    `_cubit.leaveRoom()`; a live Firestore listener left attached keeps billing
-    reads forever (`chat_cubit.dart:352`).
+    `_cubit.leaveRoom(...)`; a live Firestore listener left attached keeps
+    billing reads forever, and on the API build J7 keeps a connection open. Only
+    the attachment that still holds the window detaches it: a room left after
+    another took the window leaves that one live (P-43; `ChatCubit.leaveRoom`).
 
 16. **Per-document parse guards.** Both the thread mapper and the message mapper
     wrap each row in `try/catch` and skip failures rather than failing the whole
@@ -1456,16 +1548,19 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 20. **`markRead` failures are swallowed.** `ChatCubit.markRead` catches
     everything and emits nothing — "cosmetic only; never surface a failure to
-    clear a badge" (`chat_cubit.dart:315-321`).
+    clear a badge" (`ChatCubit.markRead`).
 
 21. **Version gate discards chat pushes.** If `AppVersionGate.current.mustUpdate`
     a foreground tap is dropped rather than parked, because pushing a route on
     top of `UpdateRequiredPage` walks the user past the wall into an app whose
     every write the rules will refuse (`push_service.dart:325-331`).
 
-22. **Push without a `senderPhone` degrades to the inbox.** `_openChat` needs
-    both phones; missing either opens the notifications page instead
-    (`push_service.dart:424-428`).
+22. **Push without a `senderPhone` degrades to the inbox — on the Firebase
+    build.** There a push with no sender, or no phone signed in, opens the
+    notifications page instead. The new backend's push never carries a sender,
+    so on the API build the room opens from J3, read by the conversation's id;
+    the inbox opens only on a refusal, a failure, a thread that names nobody,
+    or no phone signed in (P-40; Journey 10).
 
 23. **Bidi guard on the unread badge.** The count is rendered with
     `textDirection: TextDirection.ltr` so bidi reordering cannot turn `99+` into
@@ -1488,14 +1583,15 @@ Ordered roughly by how likely they are to be missed in a rebuild.
     is really just a phone number should not show a "+" in a circle
     (`chat_room_page.dart:594-599`).
 
-27. **The ⋮ is invisible.** `ModerationMenu` defaults `iconColor` to
-    `Colors.white` (`moderation_menu.dart:58`), and `chat_room_page.dart:233-242`
-    does **not** pass one, on an app bar whose background is
-    `AppTheme.surface` (white). Every other call site that sits on a light bar
-    passes an explicit colour (`sponsored_ad_page.dart:203`,
-    `each_worker_page.dart:411`). This is a live defect in the Flutter app; the
-    web build should use `AppTheme.textPrimary`, and you should decide
-    deliberately rather than reproducing the bug.
+27. **The ⋮ was invisible**, until the phone lane's P-41 (d787a430).
+    `ModerationMenu` defaulted `iconColor` to `Colors.white`, and the chat room
+    passed none, on an app bar whose background is `AppTheme.surface` (white) —
+    as did a project's app bar, a quote card and a review card. The default is
+    now the text colour, `AppTheme.textPrimary`, and the two hosts that draw the
+    ⋮ over a photograph pass white (`full_good_page.dart`,
+    `idea_photo_page.dart`). The site draws no ⋮: «إبلاغ» and «حظر» are two
+    underlined text links in `text-ink-faint` (`ModerationMenuLive`,
+    `ReportOrBlockApi`), on the room's light header as on the detail pages.
 
 28. **Unread count has no ceiling in the data.** The UI caps the *display* at
     `99+`; `unread[phone]` itself grows unbounded via `FieldValue.increment(1)`.
@@ -1507,9 +1603,13 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 30. **`ChatsPage` is inside an `IndexedStack`.** `initState` runs once, on first
     visit to the tab. Re-selecting the tab does **not** refresh the list — the
-    only refreshes are pull-to-refresh, the walk-back from a room, and the retry
-    buttons. A message arriving while the user sits on another tab does not
-    update the inbox until one of those fires.
+    only refreshes are pull-to-refresh, the retry buttons, any room left (P-44:
+    its row patched, or the conversation read and drawn, wherever the room was
+    opened from — the walk back from a room the tab opened is one case of it),
+    and a block or an unblock (P-42: the list drawn again with the new filter,
+    and on the API build J1's first page read again). A message arriving while
+    the user sits on another tab does not update the inbox until one of those
+    fires.
 
 ---
 
@@ -1624,7 +1724,7 @@ app/(shell)/chats/page.tsx            → ChatsPage (list)
 app/(shell)/chats/[chatId]/page.tsx   → ChatRoomPage
 lib/chat/ids.ts                       → threadIdFor
 lib/chat/firestore.ts                 → fetchThreads / watchRecentMessages /
-                                        fetchOlderMessages / messageSnapshot /
+                                        fetchOlderMessages / messageCursor /
                                         sendMessage / markRead / openThread
 lib/chat/useThreads.ts                → the ChatThreadsState machine (§3)
 lib/chat/useRoom.ts                   → the ChatRoomState machine, incl. the

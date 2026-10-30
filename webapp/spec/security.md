@@ -909,7 +909,7 @@ Thread list query: `where('participants', array-contains, myPhone)
 `firestore.indexes.json:3-21`. **A missing composite index here already emptied
 the chat tab for every user once** (`backend/rules-tests/README.md:16`).
 
-Error copy: `'لا تملك صلاحية للوصول إلى هذه المحادثة'` (`chat_cubit.dart:341-342`).
+Error copy: `'لا تملك صلاحية للوصول إلى هذه المحادثة'` (`ChatCubit._describe`).
 
 Sending a message is a `WriteBatch` of two writes (`chat_firestore.dart:203-231`):
 the message document **and** a merge on the parent thread carrying
@@ -1140,7 +1140,7 @@ checks and adds two `counterMovesForward`.
 |---|---|---|
 | `permission-denied` / `unauthenticated` (list pagination) | `لا تملك صلاحية عرض هذه البيانات` | `pagination_footer.dart:36-38` |
 | `permission-denied` / `unauthenticated` (inbox) | `لا تملك صلاحية عرض الإشعارات` | `notifications_page.dart:389-390` |
-| `permission-denied` (chat) | `لا تملك صلاحية للوصول إلى هذه المحادثة` | `chat_cubit.dart:341-342` |
+| `permission-denied` (chat) | `لا تملك صلاحية للوصول إلى هذه المحادثة` | `ChatCubit._describe` |
 | `permission-denied` (payment plan) | `لا تملك صلاحية هذا الإجراء` | `project_plan_cubit.dart:144-146` |
 | reports queue load failure | `تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف` | `reports_admin_page.dart:72` |
 | verification queue load failure | `تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف` | `verification_admin_page.dart:64` |

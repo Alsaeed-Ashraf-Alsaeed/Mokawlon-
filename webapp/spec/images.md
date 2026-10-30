@@ -264,21 +264,24 @@ clears any error. **It does not delete the Cloud Storage object** — see §9.7.
 
 ### 2.4 Chat photo journey
 
-`chat_room_page.dart:137-195` → `ChatCubit.sendImage` (`chat_cubit.dart:283-312`):
+`_sendPhoto` (`chat_room_page.dart`) → `ChatCubit.sendImage`, on the Firebase build. On the API
+build no photo is sent (J-3 is not built): the photo button is drawn only `if (_cubit.takesPhotos)`
+(`_composerBar`), and `sendImage` returns `false` at once on `!_store.takesPhotos`.
 
 1. Sheet: camera or gallery, or dismissed (`source == null` → return).
 2. `ImagePicker().pickImage(source: source)`; on throw, a `SnackBar` reading
    `'تعذر فتح الكاميرا'` or `'تعذر فتح معرض الصور'` depending on the source.
-3. `if (_uploadingImage) return false;` — **one photo at a time per cubit** (`chat_cubit.dart:289`).
+3. `if (_uploadingImage) return false;` — **one photo at a time per cubit** — and on the API build
+   `if (!_store.takesPhotos) return false;` (`ChatCubit.sendImage`).
 4. `_uploadingImage = true; _emitRoom();` → the room renders an uploading state; the
    "ابدأ المحادثة" empty state is suppressed while `state.uploadingImage`
-   (`chat_room_page.dart:249-252`).
-5. `uploadImage` **first**, `sendMessage` **second** (`chat_cubit.dart:277-281`): a message is
+   (the room's `build`).
+5. `uploadImage` **first**, `sendMessage` **second** (`ChatCubit.sendImage`): a message is
    only written once its photo is reachable, so a dropped connection never leaves a bubble
    pointing at nothing.
 6. On any throw: `_uploadingImage = false`, `_emitRoom(error: _describe(error))`, return
    `false` → the page shows `SnackBar('تعذر إرسال الصورة، حاول مرة أخرى')`.
-7. `ContentFilter` is **not** run on an image send (`chat_cubit.dart:280-282`) — it reads
+7. `ContentFilter` is **not** run on an image send (`ChatCubit.sendImage`) — it reads
    text and there is none.
 
 ### 2.5 Render journey — `RemoteImage.build`
@@ -913,7 +916,7 @@ way of reclaiming space, not the server's.
 
 | Guard | Where | Protects against |
 | --- | --- | --- |
-| `if (_uploadingImage) return false;` | `chat_cubit.dart:289` | two photos in flight in one chat room |
+| `if (_uploadingImage) return false;` | `ChatCubit.sendImage` | two photos in flight in one chat room |
 | `if (!widget.enabled \|\| _busy \|\| _remaining <= 0) return;` | `site_photos.dart:96` | picking while submitting or full |
 | `_uploading` as an **int** | `site_photos.dart:87` | a bool clearing on the first of four completions |
 | `accumulated` local list | `site_photos.dart:128` | two completions in one frame both appending to a stale `widget.urls` |

@@ -5,8 +5,9 @@
 // drives the same code path end to end with no provider — the authorize URL is a page on our
 // own site, the "code" is the nonce, the identity is derived from the account so that one
 // account always asserts one id and two accounts never share one — and it exists ONLY when
-// `NAFATH_ALLOW_MOCK` is set at deploy time (the Cloud Function's rule, 0020's reason: a mock
-// reachable in production would mint the flag REGA Article 8/2 hangs on). No provider: T1 is
+// `NAFATH_ALLOW_MOCK` is 1, true or yes at deploy time (MOCK_OPT_IN, below: stricter than the
+// Cloud Function's rule, which takes any value; 0020's reason: a mock reachable in production
+// would mint the flag REGA Article 8/2 hangs on). No provider: T1 is
 // 503 `not_configured`, and a callback finds nothing to claim against.
 import { createHash } from 'node:crypto';
 

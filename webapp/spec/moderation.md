@@ -109,7 +109,8 @@ a guest's block would be kept by nobody and sent later as whoever signs in next.
 `lib/ui/widgets/moderation/moderation_menu.dart`
 
 A `PopupMenuButton<_ModerationAction>` with `Icons.more_vert` 22px
-(`iconColor ?? Colors.white`), `tooltip: 'خيارات'`, two items:
+(`iconColor ?? AppTheme.textPrimary` since the phone lane's P-41, d787a430;
+`Colors.white` until then, which four light hosts took), `tooltip: 'خيارات'`, two items:
 
 * `الإبلاغ عن {kind.label}` — `Icons.flag_outlined` 18px, `Colors.black87`, 14px text
 * `حظر هذا الحساب` — `Icons.block` 18px, `Colors.red` (`#F44336`), 14px red text
@@ -120,16 +121,17 @@ lookup by the maker's address, on the API build) or when the content is the user
 own (`_isOwn`: by phone, `userPhone`, on the Firebase build; by the account B1 named
 on the API build). P-22b replaced the phone-only `_isMine` with these two.
 
-All ten mount points, with the exact props each passes (on the API build three of
-them name the author by account, `authorId`, and the gallery photo can look the
-maker up by slug):
+All ten mount points, with the exact props each passes (on the API build four of
+them name the author by account, `authorId` — the chat room since P-37, by the
+other party's account, which J1 and J3 key a conversation by — and the gallery
+photo can look the maker up by slug):
 
 | Surface | file | `kind` | `contentId` | `contentSummary` | `onBlocked` |
 |---|---|---|---|---|---|
 | Contractor profile | `each_worker_page.dart` | `profile` | `worker.apiId` where it has one, else `worker.phone` (`authorId: worker.apiId`) | `worker.aboutMe` | `Navigator.maybePop()` |
 | Product detail | `full_good_page.dart` | `good` | `good.date` | `'${good.name} — ${good.comment}'` | `Navigator.maybePop()` |
 | Project request detail | `full_asked_service_page.dart` | `askedService` | `askedService.date` | `serviceDetails` | `Navigator.maybePop()` |
-| Chat room | `chat_room_page.dart` | `chatMessage` | `chatId` | `'محادثة مع {otherName}'` (P-22b; it named both phones before, the reporter's own included) | `Navigator.maybePop()` |
+| Chat room | `chat_room_page.dart` | `chatMessage` | `chatId` (`authorId`: the other party, where it is an account — the API build) | `'محادثة مع {otherName}'` (P-22b; it named both phones before, the reporter's own included) | `Navigator.maybePop()` |
 | Contractor's offer/bid card | `applications_section.dart` | `offer` | `application.apiId` where it has one, else `application.contractorPhone` (`authorId: application.contractorId`) | `application.message` | `_load` (reload list) |
 | Idea-gallery photo | `idea_photo_page.dart` | `ideaPhoto` | `photo.portfolioId` where it has one, else `photo.id` (`authorId: photo.contractorId`, and a C2 lookup by the slug when it has none) | `photo.title` | `Navigator.maybePop()` |
 | Listing (goods) page | `listing_page.dart` | `good` | `listing.id` | `listing.title` | `Navigator.maybePop()` |
@@ -143,10 +145,12 @@ maker up by slug):
 `ReportedContentKind.comment` exists in the model but **has no mount point** —
 grep for `ReportedContentKind.` in `lib/ui` finds only the ten above.
 
-The sponsored-ad and profile mounts pass `iconColor: AppTheme.textPrimary` /
-`Colors.black87` because they sit on white chrome; the product-detail mount wraps
+The sponsored-ad, listing and property mounts pass `iconColor: AppTheme.textPrimary`,
+and the profile `Colors.black87`, because they sit on white chrome; since P-41 that is
+also the default, which the other light hosts take. The product-detail and
+idea-photo mounts pass `Colors.white`, over the photograph; the product-detail mount wraps
 the button in a `CircleAvatar(radius: 24, backgroundColor: rgba(0,0,0,0.45))`
-over the photo (`full_good_page.dart:143-146`) — radius 24 not 20 because a
+over the photo (`FullGoodPage`'s floating `PositionedDirectional`, mirroring the back button; the page has no AppBar) — radius 24 not 20 because a
 `PopupMenuButton` carries a 48pt minimum tap target.
 
 ### 1.7 `ReportSheet` — "الإبلاغ عن …"
@@ -301,7 +305,7 @@ carry no phone to match, so the project goes at the next read:
 | Saved contractors screen | `continue` (an API id by its account, or a Firestore id by its phone) | `saved_contractors_page.dart`, `_load`, `_isBlocked` |
 | Saved requests screen | `continue` — a Firestore id by its customer's phone, an API id by D2's `customerBlockedByCaller` | `saved_requests_page.dart`, `_load`, `_onBlocksChanged` |
 | Home sponsored strip | `visibleStrip` re-derived on `notifyListeners` — on the API build the cards carry no phone, so it hides nothing, and the strip is read again on `serverListChanged` | `SponsoredCubit.visibleStrip`, `_onServerListChanged` |
-| Chat thread list | filtered **on emit**, not on fetch | `ChatCubit._emitThreads` |
+| Chat thread list | filtered **on emit**, not on fetch, once a list has been drawn, whether the list or a room opened over the kept tab is the cubit's state (`_listShown`, P-42) — on the API build J1 leaves the pair's conversation out on the server, and the list is read again (its first page) on `serverListChanged` | `ChatCubit._emitThreads`, `_onBlockListChanged`, `_onServerListChanged` |
 | Notifications inbox + unread badge | `_visible()` filters `actorPhone` — on the API build K1 and K2 leave the blocked person's rows out on the server (0337), because an API row names no actor, and the list is read again and the badge asked again on `serverListChanged` (P-30) | `NotificationsCubit._visible`, `_onServerListChanged` |
 | Push notifications | server-side `hasBlocked()` — on the new backend the push worker asks `push_allowed` (0160) | `hasBlocked` in `backend/functions/index.js`; `push_allowed` |
 
@@ -312,9 +316,14 @@ listener on `BlockedUsers.instance` (`_onBlockListChanged`, `_onFilterChanged`,
 (`saved_requests_page.dart`, P-29), each by its `_onBlocksChanged` — so an open
 list drops a blocked person's rows the moment a block lands, wherever a row names
 whom to match (an API row on the saved requests page does not; see above). On the
-API build `NotificationsCubit` also listens to `BlockedUsers.instance.serverListChanged`
-(`_onServerListChanged`, P-30): its rows name no actor, so the inbox is read again,
-and the badge asked again, once the server holds the block.
+API build `NotificationsCubit` (P-30) and `ChatCubit` (P-42) also listen to
+`BlockedUsers.instance.serverListChanged`, each by its `_onServerListChanged`, as
+`SponsoredCubit` does for the strip: an inbox row names no actor, so the inbox is
+read again, and the badge asked again, once the server holds the block; the chat
+list, once drawn, reads J1's first page again, where the server has left the
+conversation out or given it back. `ChatCubit`'s block redraw runs once its list
+has been drawn, whether the list or a room opened over the kept tab is its state
+(`_listShown`, P-42).
 
 ### Journey 5 — Manage and undo blocks
 
@@ -684,11 +693,11 @@ Call sites (all client-side, all pre-write):
 | Profile bio (`aboutMe`) | `profile_sheets.dart:309` |
 | Project request creation | `profile_sheets.dart:732` |
 | Portfolio / idea project (multi-field) | `profile_sheets.dart:1370` |
-| Chat message send | `chat_cubit.dart:253` |
+| Chat message send | `ChatCubit.send` |
 
 In chat the rejection is surfaced through the room's existing error channel and
 `send()` returns `false`, so the composer keeps the text instead of clearing it
-(`chat_cubit.dart:250-257`).
+(`ChatCubit.send`).
 
 **The report sheet's own `details` field is not filtered** — no `ContentFilter`
 call exists in `report_sheet.dart`.
@@ -1383,7 +1392,7 @@ The only server-side enforcement is push suppression (§5.4).
    states so the page behind the one that was just left rebuilds. On the API build
    it returns at once and the lists held are read again when
    `BlockedUsers.serverListChanged` moves (P-22d; Journey 4, step 3).
-6. **Chat threads filtered on emit, not on fetch** (`chat_cubit.dart:120-131`):
+6. **Chat threads filtered on emit, not on fetch** (`ChatCubit._emitThreads`):
    the raw page stays in `_threads` so the cursor keeps advancing over real
    documents — "dropping items before they are stored would let a run of blocked
    threads look like the end of the list" — and an unblock re-shows the
