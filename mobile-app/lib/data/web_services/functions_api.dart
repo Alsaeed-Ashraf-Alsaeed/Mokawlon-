@@ -241,14 +241,18 @@ class FunctionsApi {
   }
 }
 
-/// A refusal from `nafathStart`, carrying the server's own code so the screen
-/// can render the one Arabic sentence that matches it.
+/// A start refused, carrying its code — the server's (`nafathStart`'s, or the
+/// API build's T1), or, where that build holds no session to sign with,
+/// ApiClient's own `unauthenticated` — so the screen can render the one Arabic
+/// sentence that matches it; or, where the refusal is the sign-in's and not the
+/// start's, the sign-in's own sentence, [message] given by whoever read it.
 class NafathStartFailure implements Exception {
-  const NafathStartFailure(this.code);
+  const NafathStartFailure(this.code, {String? message}) : _message = message;
 
   final String code;
+  final String? _message;
 
-  String get message => nafathMessage(code);
+  String get message => _message ?? nafathMessage(code);
 
   @override
   String toString() => 'NafathStartFailure($code)';

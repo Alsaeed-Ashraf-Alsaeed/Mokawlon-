@@ -692,6 +692,94 @@ void main() {
     await expectLater(broken.start(), throwsA(isA<NafathStartFailure>().having((NafathStartFailure e) => e.code, 'code', 'start_failed')));
   });
 
+  test("NAFATH START, A SIGN-IN THAT HAS ENDED: T1's 401 is said in the sign-in's own words — not start_failed, whose "
+      '«حاول مرة أخرى» cannot help it — and which words is the door the end came through', () async {
+    final List<String> sent = <String>[];
+    final List<String> ended = <String>[];
+    Future<List<String>> refused(MemoryTokenStore tokens, http.Response Function(http.Request) answer) async {
+      try {
+        await ApiNafathStart(ApiClient(
+          baseUrl: ApiConfig.baseUrl,
+          tokens: tokens,
+          onSessionEnded: ended.add,
+          client: MockClient((http.Request request) async {
+            sent.add('${request.url}');
+            return answer(request);
+          }),
+        )).start();
+        return <String>['started'];
+      } on NafathStartFailure catch (e) {
+        return <String>[e.code, e.message];
+      }
+    }
+
+    void fresh() {
+      sent.clear();
+      ended.clear();
+    }
+
+    http.Response Function(http.Request) always(int status, Map<String, Object?> body) => (http.Request _) => _jsonAnswer(status, body);
+    // The refresh refused for an ended session; T1 itself, a token it no longer takes.
+    http.Response refreshRefused(http.Request request) => request.url.path.endsWith('/auth/refresh')
+        ? _jsonAnswer(401, <String, Object?>{'error': <String, Object?>{'code': 'session_revoked'}})
+        : _jsonAnswer(401, <String, Object?>{'error': <String, Object?>{'code': 'token_expired'}});
+    const List<String> revoked = <String>['session_revoked', 'تم تسجيل الخروج من هذا الجهاز، سجّل دخولك مرة أخرى'];
+    const List<String> signIn = <String>['unauthenticated', 'سجّل دخولك للمتابعة'];
+
+    // THE SERVER FIRST, as the site's panel words it since W-3d. A session the server has ended: the database's 401,
+    // which ends it here too.
+    expect(await refused(_liveSession(), always(401, <String, Object?>{'error': <String, Object?>{'code': 'session_revoked'}})),
+        revoked);
+    expect(ended, <String>['session_revoked']);
+    // A token the API no longer takes, and its refresh refused: the session is over.
+    fresh();
+    expect(await refused(_liveSession(), refreshRefused), revoked);
+    expect(sent, <String>['${ApiConfig.baseUrl}/nafath/start', '${ApiConfig.baseUrl}/auth/refresh']);
+    expect(ended, <String>['session_revoked']);
+    // THE CLOCK FIRST: a token stale by the clock is refreshed before anything is sent; that refused, the store is
+    // cleared and nothing goes unsigned — ApiClient's own `unauthenticated`, where the site says the refresh's refusal.
+    // The end is reported all the same, and the app's teardown says the refusal's own sentence over the welcome screen.
+    fresh();
+    expect(
+        await refused(
+            MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2000), refreshToken: 'ref',
+                refreshValidUntil: DateTime.utc(2099))),
+            refreshRefused),
+        signIn);
+    expect(sent, <String>['${ApiConfig.baseUrl}/auth/refresh']);
+    expect(ended, <String>['session_revoked']);
+    // No session held: refused before anything is sent, and nothing has ended.
+    fresh();
+    expect(await refused(MemoryTokenStore(), always(200, <String, Object?>{'authorizeUrl': 'https://nafath.invalid/a'})), signIn);
+    expect(sent, isEmpty);
+    expect(ended, isEmpty);
+    // The control: a refusal that is not the sign-in's is still the start's own sentence.
+    expect(await refused(_liveSession(), always(503, <String, Object?>{'error': <String, Object?>{'code': 'unavailable'}})),
+        <String>['start_failed', 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.']);
+  });
+
+  test("NAFATH START, A 401 THAT IS NOT THE SIGN-IN'S: only the sign-in's own codes are said in its words — a 401 that "
+      'names none (a page from something in front of the API, or the envelope with no code) is a start that did not happen',
+      () async {
+    Future<List<String>> refused(http.Response answer) async {
+      try {
+        await ApiNafathStart(ApiClient(
+          baseUrl: ApiConfig.baseUrl,
+          tokens: _liveSession(),
+          client: MockClient((http.Request _) async => answer),
+        )).start();
+        return <String>['started'];
+      } on NafathStartFailure catch (e) {
+        return <String>[e.code, e.message];
+      }
+    }
+
+    const List<String> startFailed = <String>['start_failed', 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.'];
+    expect(await refused(http.Response('<html>401 Unauthorized</html>', 401, headers: <String, String>{'content-type': 'text/html'})),
+        startFailed);
+    expect(await refused(_jsonAnswer(401, <String, Object?>{'error': <String, Object?>{}})), startFailed);
+  });
+
   test('NAFATH START: the screen starts through NafathStart — only its Firestore half names the function', () {
     // By the name, not a call's spelling: a tear-off (`.startNafath` passed on, no parenthesis) reaches it too.
     final RegExp call = RegExp(r'\bstartNafath\b');
