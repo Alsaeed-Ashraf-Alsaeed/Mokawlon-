@@ -1,10 +1,18 @@
 // منصة مقاولون — the publisher's writes to their own sponsored ads on the new backend (W-5a, W-5b), as the app's API build
-// sends them (mobile-app/lib/data/api/sponsored_ads_writes.dart): publishing, the edit, pausing and resuming, the withdrawal.
+// sends them (mobile-app/lib/data/api/sponsored_ads_writes.dart): publishing, the edit, pausing and resuming, the renewal, the withdrawal.
 import { apiRequest, type ApiResult } from "./client";
 
 /** PATCH /ads/:id/active (I5): answers the ad's flag. Not an edit: an approved ad keeps its approval. */
 export function patchAdActive(id: string, isActive: boolean, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
   return apiRequest("PATCH", `/ads/${encodeURIComponent(id)}/active`, { isActive }, fetcher);
+}
+
+/**
+ * POST /ads/:id/renew (I12, R22-W13-2): an approved ad whose run has ended, back to review with no run held; its new
+ * thirty days start at the approval. `{}`, as the app's ApiClient sends it. 409 `not_renewable` for any other state.
+ */
+export function renewAd(id: string, fetcher?: typeof fetch): Promise<ApiResult<{ id: string; status: string }>> {
+  return apiRequest("POST", `/ads/${encodeURIComponent(id)}/renew`, {}, fetcher);
 }
 
 /** DELETE /ads/:id (I6): the ad withdrawn, off the strip and the publisher's list, its photos let go; 204. */

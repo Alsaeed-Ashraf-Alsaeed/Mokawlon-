@@ -111,6 +111,28 @@ export const AD_STATUS_LABEL: Record<AdStatus, string> = {
   rejected: "مرفوض",
 };
 
+/**
+ * The publisher's own reading of an ad on «إعلاناتي الممولة» (R22-W13-2): AD_STATUS_LABEL alone says «معتمد» for an ad
+ * that is paused or whose run has ended, which is the confusion that page exists to clear — the app's
+ * my_sponsored_ads_page.dart `_statusLabel`, in its words, with one difference held on purpose: THE RUN'S END IS READ
+ * BEFORE THE PAUSE. On the new backend the sweep (retire_expired_ads, 0100) switches every ended run off, so read the
+ * app's way round every ended ad there would say «متوقف مؤقتًا» beside «إعادة النشر» (the phone lane told). `expires`
+ * null is a run that never ends. Days left round up, and anything under an hour is one day, as the app's
+ * `daysRemaining`: telling somebody whose ad is still running that none are left is wrong in the direction that makes
+ * them re-post.
+ */
+export function myAdStanding(
+  status: AdStatus, isActive: boolean, expires: Date | null, now = Date.now(),
+): { label: string; ended: boolean } {
+  const ended = expires !== null && expires.getTime() <= now;
+  if (status !== "approved") return { label: AD_STATUS_LABEL[status], ended };
+  if (ended) return { label: "انتهت المدة", ended };
+  if (!isActive) return { label: "متوقف مؤقتًا", ended };
+  if (expires === null) return { label: "معروض الآن", ended };
+  const hours = Math.trunc((expires.getTime() - now) / 3_600_000);
+  return { label: `معروض · متبقٍ ${hours <= 0 ? 1 : Math.ceil(hours / 24)} يوم`, ended };
+}
+
 export const AD_KIND_LABEL: Record<AdKind, string> = {
   offering: "أقدّم خدمة",
   seeking: "أبحث عن خدمة",

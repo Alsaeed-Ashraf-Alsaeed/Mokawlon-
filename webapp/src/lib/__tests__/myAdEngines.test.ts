@@ -1,9 +1,12 @@
 // منصة مقاولون — the publisher's sponsored ads (/me/ads, W-5a): the controls' two engines and the choice between them,
 // the controls asking only their engine with the ad's id, the page's two branches, and what a build for the new backend
-// downloads with the controls.
+// downloads with the controls. And the renewal (R22-W13-2): the door it asks, each refusal's line, which controls an
+// ad's run gets, and the publisher's reading of it on each card.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
 // Firebase's engine writes the ad's document; it is tested against these stand-ins.
@@ -101,6 +104,48 @@ describe("the new backend's writes to a publisher's ad", () => {
     api({ "DELETE /api/v1/ads/a-1": "throws" });
     expect(await apiMyAdEngine.remove("a-1")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
   });
+
+  it("the renewal: I12 with an empty body, by the ad's id; an ad that moved under the page in its own line and the list read again", async () => {
+    const { apiMyAdEngine } = await import("@/components/me/apiMyAdEngine");
+    const calls = api({ "POST /api/v1/ads/a%2F1/renew": [200, { id: "a/1", status: "pending" }] });
+    expect(await apiMyAdEngine.renew!("a/1")).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: "POST /api/v1/ads/a%2F1/renew", body: {} }]);
+    const renew = (answer: Answer) => (api({ "POST /api/v1/ads/a-1/renew": answer }), apiMyAdEngine.renew!("a-1"));
+    // Renewed from another device, or its run not over: the sentence both front ends share for the reason.
+    expect(await renew([409, { error: { code: "conflict", reason: "not_renewable" } }]))
+      .toEqual({ ok: false, message: "هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد", reload: true });
+    // Withdrawn from another device, or never this account's.
+    expect(await renew([404, { error: { code: "not_found" } }])).toEqual({ ok: false, message: "لم يعد هذا الإعلان موجودًا", reload: true });
+    // The 503 as the API's sentence says it; the list not read again, nothing having moved.
+    expect(await renew([503, { error: { code: "unavailable" } }])).toEqual({ ok: false, message: "الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا" });
+    // Anything else is the renewal's own line, not the API's: no answer, a 500, a 400, a conflict for another reason.
+    for (const answer of ["throws", [500, { error: { code: "internal" } }], [400, { error: { code: "invalid" } }],
+      [409, { error: { code: "conflict", reason: "not_pending" } }], [500, null]] as Answer[]) {
+      expect(await renew(answer), JSON.stringify(answer)).toEqual({ ok: false, message: "تعذر إعادة النشر، حاول مرة أخرى" });
+    }
+  });
+
+  it("the renewal: a sign-in refused is said as the sign-in's own sentences say it, the list not read again", async () => {
+    // The door's answer stood in: the client's refresh between a 401 and its second send is its own (apiRequest).
+    const answer = { current: null as unknown };
+    vi.doMock("@/lib/api/ads", async (original) => ({ ...(await original<object>()), renewAd: async () => answer.current }));
+    try {
+      const { apiMyAdEngine } = await import("@/components/me/apiMyAdEngine");
+      const said: Record<string, string> = {
+        unauthenticated: "سجّل دخولك للمتابعة", token_expired: "انتهت الجلسة، سجّل دخولك مرة أخرى",
+        token_invalid: "انتهت الجلسة، سجّل دخولك مرة أخرى", session_revoked: "تم تسجيل الخروج من هذا الجهاز، سجّل دخولك مرة أخرى",
+      };
+      for (const [code, message] of Object.entries(said)) {
+        answer.current = { ok: false, status: 401, error: { code } };
+        expect(await apiMyAdEngine.renew!("a-1"), code).toEqual({ ok: false, message });
+      }
+      // CONTROL: the stand-in is what the engine asked, not the real door.
+      answer.current = { ok: false, status: 401, error: { code: "forbidden" } };
+      expect(await apiMyAdEngine.renew!("a-1")).toEqual({ ok: false, message: "تعذر إعادة النشر، حاول مرة أخرى" });
+    } finally {
+      vi.doUnmock("@/lib/api/ads");
+    }
+  });
 });
 
 describe("Firebase's writes are the controls', moved", () => {
@@ -117,6 +162,12 @@ describe("Firebase's writes are the controls', moved", () => {
     expect(store.deleteDoc).toHaveBeenCalledWith("sponsoredAds/a-1");
     store.deleteDoc.mockRejectedValueOnce(new Error("permission-denied"));
     expect(await firebaseMyAdEngine.remove("a-1")).toEqual({ ok: false, message: "تعذر حذف الإعلان" });
+  });
+
+  it("and it renews nothing: the Firebase build's renewal is the old build's, left (R22-W13-2)", async () => {
+    const { firebaseMyAdEngine } = await import("@/components/me/firebaseMyAdEngine");
+    expect(firebaseMyAdEngine.renew).toBeUndefined();
+    expect("renew" in firebaseMyAdEngine).toBe(false);
   });
 });
 
@@ -153,6 +204,33 @@ describe("the controls", () => {
     expect(controls).toMatch(/catch \{\s+setError\(DELETE_FAILED\);/);
     expect(controls).toContain("onClick={() => setActive(!ad.isActive)}");
     expect(controls).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
+  });
+
+  it("renew after the app's confirmation, by the ad's id; the sent line and the page read again when done; a refusal's line, and the list read again only when the ad moved", () => {
+    expect(controls).toContain("if (!window.confirm(RENEW_CONFIRM)) return;");
+    expect(controls).toContain("const done = engine.renew ? await engine.renew(ad.id) : { ok: false as const, message: RENEW_FAILED };");
+    expect(controls).toMatch(/if \(done\.ok\) \{\s+setSent\(true\);\s+router\.refresh\(\);\s+\} else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
+    expect(controls).toMatch(/catch \{\s+setError\(RENEW_FAILED\);/);
+  });
+
+  it("drawn by the ad's run, as the app's «إعلاناتي» draws them: a switch only on a run that is going, «إعادة النشر» only on an approved one that has ended, where the build renews", async () => {
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    const drawn = (ad: Record<string, unknown>) => {
+      const html = renderToStaticMarkup(createElement(MyAdActions, { ad: { id: "a-1", isActive: true, approved: true, ended: false, renewable: false, ...ad } as never }));
+      return ["تعديل (يعيد المراجعة)", "إعادة النشر", "إيقاف مؤقت", "تشغيل", "حذف"].filter((w) => html.includes(w));
+    };
+    expect(drawn({})).toEqual(["تعديل (يعيد المراجعة)", "إيقاف مؤقت", "حذف"]);
+    expect(drawn({ isActive: false })).toEqual(["تعديل (يعيد المراجعة)", "تشغيل", "حذف"]);
+    // Ended: the sweep has switched it off, and a switch would have nothing behind it.
+    expect(drawn({ isActive: false, ended: true, renewable: true })).toEqual(["تعديل (يعيد المراجعة)", "إعادة النشر", "حذف"]);
+    expect(drawn({ isActive: true, ended: true, renewable: true })).toEqual(["تعديل (يعيد المراجعة)", "إعادة النشر", "حذف"]);
+    // Ended on a build that does not renew (Firebase's): neither.
+    expect(drawn({ isActive: false, ended: true, renewable: false })).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
+    // Waiting or refused: neither, an ended window or not.
+    for (const ended of [false, true]) {
+      expect(drawn({ approved: false, ended, renewable: true }), String(ended)).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
+      expect(drawn({ approved: false, isActive: false, ended }), String(ended)).toEqual(["تعديل (يعيد المراجعة)", "حذف"]);
+    }
   });
 
   it("reach no Firebase package in a build for the new backend, with the page or by what a write fetches", () => {
@@ -205,7 +283,7 @@ describe("the page, run with its server reads stood in", () => {
     return MyAdsPage();
   }
 
-  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed the id and the flag; each card a Postgres card linked by its slug; Firebase never asked", async () => {
+  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed what they draw by; each card a Postgres card linked by its slug; Firebase never asked", async () => {
     const { MyAdActions } = await import("@/components/me/MyAdActions");
     const { AdCard } = await import("@/components/AdCard");
     const { Notice } = await import("@/components/me/Notice");
@@ -214,9 +292,12 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.statements[0].text).toContain("WHERE a.publisher_id = app_account_id() AND a.deleted_at IS NULL");
     expect(server.statements[0].values).toEqual([50]);
     expect(all(page, MyAdActions).map((e) => e.props.ad)).toStrictEqual([
-      { id: "a-1", isActive: true }, { id: "a-2", isActive: false }, { id: "a-3", isActive: true },
+      { id: "a-1", isActive: true, approved: true, ended: false, renewable: false },
+      { id: "a-2", isActive: false, approved: true, ended: false, renewable: false },
+      { id: "a-3", isActive: true, approved: false, ended: false, renewable: false },
     ]);
     expect(all(page, AdCard).map((e) => e.props.status)).toEqual(["approved", "approved", "rejected"]);
+    expect(all(page, AdCard).map((e) => e.props.statusLabel)).toEqual(["معروض الآن", "متوقف مؤقتًا", "مرفوض"]);
     expect(all(page, AdCard).map((e) => e.props.ad)).toStrictEqual([
       {
         href: "/ads/%D8%B3%D8%A8%D8%A7%D9%83%D8%A9-a1", title: "سباكة وكهرباء", coverImage: "https://files.mokawlon.com/public/images/ad1_b.webp",
@@ -237,6 +318,44 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.asked).toEqual([
       "asVisitor", "trades 3,5,8", "city 1 district null", "trades 8", "city null district null", "trades 99", "city 1 district null",
     ]);
+  });
+
+  it("on the new backend, by each ad's run (R22-W13-2): ended at or before the page's now, «انتهت المدة» before a pause, days left; «إعادة النشر» for an approved one that has ended", async () => {
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    const { AdCard } = await import("@/components/AdCard");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
+    try {
+      const at = (iso: string) => ({ ...ROW, slug: "x", title: "x", trade_ids: [] as number[], expires_at: iso });
+      const page = await run("api", [
+        // Ended yesterday, switched off by the sweep (0100): its run's end, not a pause.
+        { ...at("2026-10-29T12:00:00.000Z"), id: "e-1", is_active: false },
+        // Ended this instant, the sweep not run yet.
+        { ...at("2026-10-30T12:00:00.000Z"), id: "e-2" },
+        // A day and a half left: two; half an hour left: one, not none.
+        { ...at("2026-11-01T00:00:00.000Z"), id: "e-3" },
+        { ...at("2026-10-30T12:30:00.000Z"), id: "e-4" },
+        // Paused with its run still going.
+        { ...at("2026-11-05T12:00:00.000Z"), id: "e-5", is_active: false },
+        // A renewal waiting (no run held), and a refused ad whose window had ended: neither is offered a renewal.
+        { ...ROW, slug: "x", title: "x", trade_ids: [], id: "e-6", status: "pending", expires_at: null },
+        { ...at("2026-10-01T00:00:00.000Z"), id: "e-7", status: "rejected", review_note: "" },
+      ]);
+      expect(all(page, AdCard).map((e) => e.props.statusLabel)).toEqual([
+        "انتهت المدة", "انتهت المدة", "معروض · متبقٍ 2 يوم", "معروض · متبقٍ 1 يوم", "متوقف مؤقتًا", "قيد المراجعة", "مرفوض",
+      ]);
+      expect(all(page, MyAdActions).map((e) => e.props.ad)).toStrictEqual([
+        { id: "e-1", isActive: false, approved: true, ended: true, renewable: true },
+        { id: "e-2", isActive: true, approved: true, ended: true, renewable: true },
+        { id: "e-3", isActive: true, approved: true, ended: false, renewable: false },
+        { id: "e-4", isActive: true, approved: true, ended: false, renewable: false },
+        { id: "e-5", isActive: false, approved: true, ended: false, renewable: false },
+        { id: "e-6", isActive: true, approved: false, ended: false, renewable: false },
+        { id: "e-7", isActive: true, approved: false, ended: true, renewable: false },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("on the new backend with none published: the empty state and its link to the composer", async () => {
@@ -262,8 +381,82 @@ describe("the page, run with its server reads stood in", () => {
     }, "f-1")];
     const page = await run("firebase", [], "+966590008011");
     expect(server.asked).toEqual(["currentPhone", "firebase myAds +966590008011"]);
-    expect(all(page, MyAdActions).map((e) => e.props.ad)).toStrictEqual([{ id: "f-1", isActive: true }]);
+    expect(all(page, MyAdActions).map((e) => e.props.ad)).toStrictEqual([{ id: "f-1", isActive: true, approved: true, ended: false, renewable: false }]);
     expect(all(page, AdCard).map((e) => (e.props.ad as { href: string; publisher: string }))).toMatchObject([{ href: "/ads/f-1", publisher: "مؤسسة" }]);
     server.firebaseAds = [];
+  });
+
+  it("a Firebase build reads its document's run as isLive reads it, a Riyadh clock's stamp, and offers no renewal: the old build's is left", async () => {
+    const { adFromJson } = await import("@/lib/models/sponsoredAd");
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    const { AdCard } = await import("@/components/AdCard");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-30T12:00:00Z"));
+    const doc = (id: string, expiresAt: string, isActive = true) => adFromJson({
+      title: "سباكة", kind: "offering", publisherPhone: "+966590008011", publisherName: "مؤسسة", contactPhone: "+966590008011",
+      location: "جدة", services: ["سباكة"], price: "500", images: [], date: "2026-10-20T10:00:00Z", status: "approved", isActive, expiresAt,
+    }, id);
+    try {
+      // 15:00 in Riyadh is 12:00 UTC: ended this instant. 14:59 tomorrow in Riyadh: a day left. No stamp, or one that does not parse: never ends.
+      server.firebaseAds = [
+        doc("f-1", "2026-10-30 15:00:00.000", false), doc("f-2", "2026-10-31 14:59:00.000"), doc("f-3", ""), doc("f-4", "غداً"),
+      ];
+      const page = await run("firebase", [], "+966590008011");
+      expect(all(page, AdCard).map((e) => e.props.statusLabel)).toEqual(["انتهت المدة", "معروض · متبقٍ 1 يوم", "معروض الآن", "معروض الآن"]);
+      expect(all(page, MyAdActions).map((e) => e.props.ad)).toStrictEqual([
+        { id: "f-1", isActive: false, approved: true, ended: true, renewable: false },
+        { id: "f-2", isActive: true, approved: true, ended: false, renewable: false },
+        { id: "f-3", isActive: true, approved: true, ended: false, renewable: false },
+        { id: "f-4", isActive: true, approved: true, ended: false, renewable: false },
+      ]);
+    } finally {
+      vi.useRealTimers();
+      server.firebaseAds = [];
+    }
+  });
+});
+
+describe("the publisher's reading of an ad (myAdStanding, the app's _statusLabel with the run's end read first)", () => {
+  const NOW = Date.parse("2026-10-30T12:00:00Z");
+  const at = (iso: string | null) => (iso === null ? null : new Date(iso));
+  it("each state, at each boundary", async () => {
+    const { myAdStanding } = await import("@/lib/models/sponsoredAd");
+    const read = (status: "pending" | "approved" | "rejected", isActive: boolean, expires: string | null) =>
+      myAdStanding(status, isActive, at(expires), NOW);
+    expect(read("approved", true, null)).toEqual({ label: "معروض الآن", ended: false });
+    expect(read("approved", false, null)).toEqual({ label: "متوقف مؤقتًا", ended: false });
+    // The end first: the sweep pauses every ended run, so the app's order would say «متوقف مؤقتًا» beside «إعادة النشر».
+    expect(read("approved", false, "2026-10-30T11:59:59.999Z")).toEqual({ label: "انتهت المدة", ended: true });
+    expect(read("approved", true, "2026-10-30T12:00:00.000Z")).toEqual({ label: "انتهت المدة", ended: true });
+    // One millisecond left, and anything under an hour, is one day; 24 hours is one; 25 is two; thirty days is thirty.
+    expect(read("approved", true, "2026-10-30T12:00:00.001Z")).toEqual({ label: "معروض · متبقٍ 1 يوم", ended: false });
+    expect(read("approved", true, "2026-10-30T12:59:59.999Z").label).toBe("معروض · متبقٍ 1 يوم");
+    expect(read("approved", true, "2026-10-31T12:00:00.000Z").label).toBe("معروض · متبقٍ 1 يوم");
+    expect(read("approved", true, "2026-10-31T13:00:00.000Z").label).toBe("معروض · متبقٍ 2 يوم");
+    // 24h59m: the hours are whole hours, as Dart's inHours takes them — 24, so one day.
+    expect(read("approved", true, "2026-10-31T12:59:59.999Z").label).toBe("معروض · متبقٍ 1 يوم");
+    expect(read("approved", true, "2026-11-29T12:00:00.000Z").label).toBe("معروض · متبقٍ 30 يوم");
+    expect(read("approved", false, "2026-11-29T12:00:00.000Z")).toEqual({ label: "متوقف مؤقتًا", ended: false });
+    // Waiting or refused: the status's own word, whatever its window; `ended` is still the window's, read by the caller.
+    expect(read("pending", true, null)).toEqual({ label: "قيد المراجعة", ended: false });
+    expect(read("pending", false, "2026-10-01T00:00:00.000Z")).toEqual({ label: "قيد المراجعة", ended: true });
+    expect(read("rejected", true, "2026-11-29T12:00:00.000Z")).toEqual({ label: "مرفوض", ended: false });
+  });
+
+  it("the card's chip says the reading when it is handed one, and the status's word when not", async () => {
+    const { AdCard } = await import("@/components/AdCard");
+    const card = {
+      href: "/ads/x", title: "x", coverImage: null, publisher: "أحد المستخدمين", kindLabel: "أقدّم خدمة",
+      postedAt: new Date("2026-10-20T10:00:00Z"), price: null, place: null, trades: [],
+    };
+    const chip = (props: Record<string, unknown>) => {
+      const html = renderToStaticMarkup(createElement("ul", null, createElement(AdCard, { ad: card, ...props } as never)));
+      return ["انتهت المدة", "معتمد", "مرفوض"].filter((w) => html.includes(w));
+    };
+    expect(chip({ status: "approved", statusLabel: "انتهت المدة" })).toEqual(["انتهت المدة"]);
+    expect(chip({ status: "approved" })).toEqual(["معتمد"]);
+    expect(chip({ status: "rejected" })).toEqual(["مرفوض"]);
+    // The board's cards carry no status, and so no chip, whatever reading they are handed.
+    expect(chip({ statusLabel: "انتهت المدة" })).toEqual([]);
   });
 });

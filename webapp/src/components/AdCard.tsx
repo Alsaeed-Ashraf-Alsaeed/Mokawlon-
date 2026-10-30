@@ -41,10 +41,13 @@ export function AdCard({
   ad,
   index = 0,
   status,
+  statusLabel,
 }: {
   ad: AdCardView;
   index?: number;
   status?: AdStatus;
+  /** The owner's reading in place of the status's own word: paused, its run ended, days left (myAdStanding). */
+  statusLabel?: string;
 }) {
   const posted = agoLabel(ad.postedAt);
 
@@ -102,7 +105,7 @@ export function AdCard({
                     : "bg-white/85 text-accent"
               }`}
             >
-              {AD_STATUS_LABEL[status]}
+              {statusLabel ?? AD_STATUS_LABEL[status]}
             </span>
           )}
         </div>

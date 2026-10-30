@@ -142,6 +142,8 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   self: "لا يمكنك التعامل مع حسابك",
   // BG (W-11a): an account with no login number to send the deletion code to.
   no_number: "لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.",
+  // The renewal door (I12, R22-W13-2): an ad already sent for review, or one whose run has not ended, is not renewed.
+  not_renewable: "هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد",
 };
 
 /**
