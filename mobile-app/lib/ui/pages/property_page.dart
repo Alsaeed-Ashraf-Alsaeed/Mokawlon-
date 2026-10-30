@@ -658,9 +658,15 @@ class _PropertyPageState extends State<PropertyPage> {
     );
   }
 
+  /// «مراسلة» where this build's chat can open a conversation with the
+  /// publisher ([_publisher]); the call and WhatsApp where there is a number to
+  /// dial. On the new backend an advert with no number typed has none (0080,
+  /// the owner's answer BC), and «مراسلة» — by the advert — is its one door.
   Widget _contactBar() {
     final String phone = property.callablePhone;
-    if (phone.trim().isEmpty) return const SizedBox.shrink();
+    final bool dial = phone.trim().isNotEmpty;
+    final bool chat = BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone));
+    if (!dial && !chat) return const SizedBox.shrink();
     return Container(
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
       decoration: BoxDecoration(
@@ -671,9 +677,7 @@ class _PropertyPageState extends State<PropertyPage> {
         top: false,
         child: Row(
           children: <Widget>[
-            // Only where this build's chat can open a conversation with the
-            // publisher ([_publisher]); the call and WhatsApp keep their place.
-            if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone)))
+            if (!chat)
               const Spacer()
             else ...<Widget>[
               Expanded(
@@ -712,31 +716,33 @@ class _PropertyPageState extends State<PropertyPage> {
                   ),
                 ),
               ),
-              SizedBox(width: 10.w),
+              if (dial) SizedBox(width: 10.w),
             ],
-            _externalButton(
-              icon: Icons.call,
-              tooltip: 'اتصال',
-              onPressed: () => openExternalUri(
-                context,
-                Uri.parse('tel:$phone'),
-                failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
-              ),
-            ),
-            SizedBox(width: 8.w),
-            _externalButton(
-              icon: Icons.chat,
-              tooltip: 'واتساب',
-              onPressed: () => openExternalUri(
-                context,
-                whatsAppUri(
-                  phone: phone,
-                  message:
-                      'مرحبا، أتواصل معك بخصوص «${property.title}» عبر منصة مقاولون',
+            if (dial) ...<Widget>[
+              _externalButton(
+                icon: Icons.call,
+                tooltip: 'اتصال',
+                onPressed: () => openExternalUri(
+                  context,
+                  Uri.parse('tel:$phone'),
+                  failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
                 ),
-                failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
               ),
-            ),
+              SizedBox(width: 8.w),
+              _externalButton(
+                icon: Icons.chat,
+                tooltip: 'واتساب',
+                onPressed: () => openExternalUri(
+                  context,
+                  whatsAppUri(
+                    phone: phone,
+                    message:
+                        'مرحبا، أتواصل معك بخصوص «${property.title}» عبر منصة مقاولون',
+                  ),
+                  failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -817,15 +823,15 @@ class _PropertyPageState extends State<PropertyPage> {
     }
   }
 
-  /// Who «مراسلة» opens a conversation with: the publisher, by their account
-  /// phone, or by the contact number where the advert names none. The new
-  /// backend names neither the publisher's account nor their login phone (D1:
-  /// no handle to group one advertiser's adverts by), so its chat cannot open
-  /// one here: J2 by advert, which the owner chose (27 Oct), is still to be
-  /// built (the backend's J-2a), and until then this build offers the call
-  /// and WhatsApp alone.
+  /// Who «مراسلة» opens a conversation with: the publisher — on Firestore by
+  /// their account phone, or by the contact number where the advert names
+  /// none; on the new backend by this property, whose publisher the server finds
+  /// (J2 by advert, owner 27 Oct 2026). That backend names neither the
+  /// publisher's account nor their login phone on the page (D1: no handle to
+  /// group one advertiser's adverts by).
   ChatParty _publisher(String phone) => ChatParty(
         name: property.ownerName,
         phone: property.ownerPhone.trim().isEmpty ? phone : property.ownerPhone.trim(),
+        propertyId: property.id,
       );
 }

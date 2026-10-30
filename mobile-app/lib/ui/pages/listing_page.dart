@@ -531,11 +531,18 @@ class _ListingPageState extends State<ListingPage> {
 
   // ----------------------------------------------------------------- actions
 
+  /// «مراسلة» where this build's chat can open a conversation with the
+  /// publisher ([_publisher]); the call and WhatsApp where there is a number to
+  /// dial. On the new backend, which names no publisher's phone (D1), a listing
+  /// with no contact number has none, and «مراسلة» — by the listing — is its
+  /// one door.
   Widget _contactBar() {
     final String phone = listing.contactPhone.trim().isEmpty
         ? listing.ownerPhone.trim()
         : listing.contactPhone.trim();
-    if (phone.isEmpty) return const SizedBox.shrink();
+    final bool dial = phone.isNotEmpty;
+    final bool chat = BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone));
+    if (!dial && !chat) return const SizedBox.shrink();
     return Container(
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
       decoration: BoxDecoration(
@@ -546,9 +553,7 @@ class _ListingPageState extends State<ListingPage> {
         top: false,
         child: Row(
           children: <Widget>[
-            // Only where this build's chat can open a conversation with the
-            // publisher ([_publisher]); the call and WhatsApp keep their place.
-            if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone)))
+            if (!chat)
               const Spacer()
             else ...<Widget>[
               Expanded(
@@ -587,31 +592,33 @@ class _ListingPageState extends State<ListingPage> {
                   ),
                 ),
               ),
-              SizedBox(width: 10.w),
+              if (dial) SizedBox(width: 10.w),
             ],
-            _externalButton(
-              icon: Icons.call,
-              tooltip: 'اتصال',
-              onPressed: () => openExternalUri(
-                context,
-                Uri.parse('tel:$phone'),
-                failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
-              ),
-            ),
-            SizedBox(width: 8.w),
-            _externalButton(
-              icon: Icons.chat,
-              tooltip: 'واتساب',
-              onPressed: () => openExternalUri(
-                context,
-                whatsAppUri(
-                  phone: phone,
-                  message: 'مرحبا، أتواصل معك بخصوص «${listing.title}» '
-                      'عبر منصة مقاولون',
+            if (dial) ...<Widget>[
+              _externalButton(
+                icon: Icons.call,
+                tooltip: 'اتصال',
+                onPressed: () => openExternalUri(
+                  context,
+                  Uri.parse('tel:$phone'),
+                  failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
                 ),
-                failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
               ),
-            ),
+              SizedBox(width: 8.w),
+              _externalButton(
+                icon: Icons.chat,
+                tooltip: 'واتساب',
+                onPressed: () => openExternalUri(
+                  context,
+                  whatsAppUri(
+                    phone: phone,
+                    message: 'مرحبا، أتواصل معك بخصوص «${listing.title}» '
+                        'عبر منصة مقاولون',
+                  ),
+                  failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -689,16 +696,16 @@ class _ListingPageState extends State<ListingPage> {
     }
   }
 
-  /// Who «مراسلة» opens a conversation with: the publisher, by their account
-  /// phone, or by the contact number where the listing names none. The new
-  /// backend names neither the publisher's account nor their login phone (D1:
-  /// no handle to group one advertiser's adverts by), so its chat cannot open
-  /// one here: J2 by advert, which the owner chose (27 Oct), is still to be
-  /// built (the backend's J-2a), and until then this build offers the call
-  /// and WhatsApp alone.
+  /// Who «مراسلة» opens a conversation with: the publisher — on Firestore by
+  /// their account phone, or by the contact number where the listing names
+  /// none; on the new backend by this listing, whose publisher the server finds
+  /// (J2 by advert, owner 27 Oct 2026). That backend names neither the
+  /// publisher's account nor their login phone on the page (D1: no handle to
+  /// group one advertiser's adverts by).
   ChatParty _publisher(String phone) => ChatParty(
         name: listing.ownerName,
         phone: listing.ownerPhone.trim().isEmpty ? phone : listing.ownerPhone.trim(),
+        listingId: listing.id,
       );
 
   Future<void> _share() async {

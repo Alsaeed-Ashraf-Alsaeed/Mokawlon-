@@ -47,8 +47,8 @@ class ChatCubit extends Cubit<ChatStates> {
   bool get takesPhotos => _store.takesPhotos;
 
   /// Whether a conversation with [other] can be opened on this build: by
-  /// their phone on Firestore, by their account on the API (J2). A screen
-  /// offers «مراسلة» only where it can.
+  /// their phone on Firestore, by their account or the advert it is opened
+  /// from on the API (J2). A screen offers «مراسلة» only where it can.
   bool canOpen(ChatParty other) => _store.canOpen(other);
 
   /// Opens my conversation with [other], or finds the one we have
@@ -74,8 +74,9 @@ class ChatCubit extends Cubit<ChatStates> {
       _store.thread(chatId, myPhone: myPhone);
 
   /// What a screen says when [open] fails: the API's refusal in its own
-  /// sentence — a blocked pair, the user's own account, an account no longer
-  /// there — and anything else in the general one.
+  /// sentence — a blocked pair, the user's own account or advert, an account
+  /// or an advert no longer there, too many openings by advert — and anything
+  /// else in the general one.
   static String openFailure(Object error) =>
       error is ApiException ? apiMessage(error) : 'تعذر فتح المحادثة، حاول مرة أخرى';
 

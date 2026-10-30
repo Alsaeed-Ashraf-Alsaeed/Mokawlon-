@@ -5,19 +5,27 @@
 // Where a conversation is opened (P-38): every page opens it through the chat's store, which the
 // cubit chose — by the other party's phone on Firestore, by their account on the API (J2). A
 // contractor's profile opens it by the account C2 named, and the room names them by it; a refusal
-// is said in the API's sentence. A property's or a listing's page holds its publisher's phone
-// alone — the new backend names no publisher's account (D1) — so «مراسلة» is offered there only
-// by a store that keys on the phone, and the call and WhatsApp stay either way. Each absence has its
-// control: the same page over the other store.
+// is said in the API's sentence. A property's or a listing's page holds its publisher's phone and
+// the advert, and the new backend names no publisher's account (D1): there «مراسلة» opens the
+// conversation by the advert (J2, owner 27 Oct 2026), through the API's own store, and the room
+// names the publisher by the account J3 then answers; a refusal — the server's meter on openings by
+// advert among them — is said in its own sentence. The call and WhatsApp are drawn where there is
+// a number to dial: an advert with none offers «مراسلة» alone on the API's store, its one door
+// (R22-J2a-1), and draws no bar on a store keyed by phone, which has nobody to open it with.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -43,6 +51,49 @@ const String _contractor = '+966552160050', _publisher = '+966552160051', _custo
 const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc71';
 const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 const String _thread = '01a0c1d2-0000-7000-8000-00000000ff01';
+const String _owner = '01a0c1d2-0000-7000-8000-00000000cc51';
+
+/// The API's chat store over J2 and J3 as the server answers them for an advert's publisher, each
+/// request recorded; J2 refused with [refusal] when one is set. The room's stream is not configured
+/// (503), so it reads J3 once.
+class _Wire {
+  final List<http.Request> requests = <http.Request>[];
+  (int, String)? refusal;
+
+  List<String> get said => <String>[for (final http.Request r in requests) '${r.method} ${r.url.path}'];
+
+  static http.Response _json(int status, Object body) =>
+      http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+
+  ChatApi api() => ChatApi(ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+        tokens: MemoryTokenStore(Tokens(
+            accountId: '01a0c1d2-0000-7000-8000-00000000cc53', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+            refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+        client: MockClient((http.Request req) async {
+          requests.add(req);
+          final String p = req.url.path;
+          if (p == '/api/v1/chats' && req.method == 'POST') {
+            final (int, String)? no = refusal;
+            return no == null
+                ? _json(200, <String, dynamic>{'id': _thread, 'created': true})
+                : _json(no.$1, <String, dynamic>{'error': <String, dynamic>{'code': no.$2}});
+          }
+          if (p == '/api/v1/chats/$_thread' && req.method == 'GET') {
+            return _json(200, <String, dynamic>{
+              'thread': <String, dynamic>{
+                'id': _thread, 'otherId': _owner, 'otherName': 'معلن', 'otherImageUrl': '', 'projectSummary': '', 'requestId': null,
+                'lastMessageText': '', 'lastMessageAt': null, 'lastMessageMine': false, 'unread': 0, 'createdAt': '2026-10-30T08:00:00.000Z',
+              },
+              'messages': <dynamic>[],
+            });
+          }
+          if (p == '/api/v1/chats/$_thread/stream') return _json(503, <String, dynamic>{'error': <String, dynamic>{'code': 'not_configured'}});
+          if (p == '/api/v1/chats/$_thread/read') return http.Response('', 204);
+          return _json(404, <String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}});
+        }),
+      ));
+}
 
 /// A chat store keyed as the test picks — by account (the API's) or by phone (Firestore's) — that
 /// records each opening, or refuses it with [refusal]; its room is empty.
@@ -126,16 +177,17 @@ class _Listings extends ListingsCubit {
   Future<void> registerListingView(Listing listing) async {}
 }
 
-/// An advert as the new backend serves it: no publisher's phone or account, a contact number.
-Property _property() => Property.fromJson(<String, dynamic>{
-      'ownerPhone': '', 'ownerName': 'معلن', 'contactPhone': _publisher, 'title': 'شقة للبيع', 'description': 'ثلاث غرف',
+/// An advert as the new backend serves it: no publisher's phone or account, and the contact number
+/// typed, if any.
+Property _property({String contact = _publisher}) => Property.fromJson(<String, dynamic>{
+      'ownerPhone': '', 'ownerName': 'معلن', 'contactPhone': contact, 'title': 'شقة للبيع', 'description': 'ثلاث غرف',
       'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale', 'city': 'الرياض', 'area': 150,
       'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved',
       'isActive': true,
     }, id: _id);
 
-Listing _listing() => Listing.fromJson(<String, dynamic>{
-      'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
+Listing _listing({String contact = _publisher}) => Listing.fromJson(<String, dynamic>{
+      'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': contact, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: _id);
@@ -211,30 +263,82 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  for (final (String what, Widget Function() page, String title) in <(String, Widget Function(), String)>[
-    ('A PROPERTY', () => PropertyPage(property: _property()), 'شقة للبيع'),
-    ('A LISTING', () => ListingPage(listing: _listing()), 'حديد تسليح للبيع'),
+  for (final (String what, Widget Function(String contact) page, String title, String advertKey)
+      in <(String, Widget Function(String), String, String)>[
+    ('A PROPERTY', (String c) => PropertyPage(property: _property(contact: c)), 'شقة للبيع', 'propertyId'),
+    ('A LISTING', (String c) => ListingPage(listing: _listing(contact: c)), 'حديد تسليح للبيع', 'listingId'),
   ]) {
-    testWidgets("$what on the API's store offers no «مراسلة» — it names no publisher's account — and keeps the call and WhatsApp",
-        (WidgetTester tester) async {
-      final ChatCubit chat = ChatCubit(store: _Chat(byAccount: true));
+    testWidgets("$what on the API's store offers «مراسلة», which opens the conversation by the advert — J2, then J3 for the "
+        "publisher's account, which the room names them by — and keeps the call and WhatsApp", (WidgetTester tester) async {
+      final _Wire wire = _Wire();
+      final ChatCubit chat = ChatCubit(store: wire.api());
       addTearDown(chat.close);
-      await _pump(tester, chat, page());
-      expect(find.text('مراسلة'), findsNothing);
+      await _pump(tester, chat, page(_publisher));
       expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[1, 1]);
+      await tester.tap(find.text('مراسلة'));
+      await _settle(tester);
+      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread']);
+      expect(jsonDecode(wire.requests.first.body), <String, dynamic>{advertKey: _id, 'projectSummary': title},
+          reason: "by the advert, labelled with its title; no phone and no account");
+      final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
+      expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _owner]);
     });
+
+    for (final (int status, String code, String said) in <(int, String, String)>[
+      (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
+      (429, 'rate_limited', 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا'),
+    ]) {
+      testWidgets("$what on the API's store: J2's $code is said in its own sentence, and no room opens", (WidgetTester tester) async {
+        final _Wire wire = _Wire()..refusal = (status, code);
+        final ChatCubit chat = ChatCubit(store: wire.api());
+        addTearDown(chat.close);
+        await _pump(tester, chat, page(_publisher));
+        await tester.tap(find.text('مراسلة'));
+        await _settle(tester);
+        expect(<Object?>[wire.said, find.text(said).evaluate().length, find.byType(ChatRoomPage).evaluate().length],
+            <Object?>[<String>['POST /api/v1/chats'], 1, 0]);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     testWidgets('$what on a store keyed by phone offers «مراسلة», which opens the conversation with the contact number',
         (WidgetTester tester) async {
       final _Chat store = _Chat(byAccount: false);
       final ChatCubit chat = ChatCubit(store: store);
       addTearDown(chat.close);
-      await _pump(tester, chat, page());
+      await _pump(tester, chat, page(_publisher));
       await tester.tap(find.text('مراسلة'));
       await _settle(tester);
       expect(store.opened, <String>['|$_publisher|$title'], reason: 'by the phone, labelled with the advert\'s title');
       final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
       expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _publisher]);
+    });
+
+    testWidgets("$what with no contact number, on the API's store, offers «مراسلة» alone — no call, no WhatsApp — "
+        'and it opens the conversation by the advert', (WidgetTester tester) async {
+      final _Wire wire = _Wire();
+      final ChatCubit chat = ChatCubit(store: wire.api());
+      addTearDown(chat.close);
+      await _pump(tester, chat, page(''));
+      expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length,
+        find.byTooltip('واتساب').evaluate().length], <int>[1, 0, 0]);
+      await tester.tap(find.text('مراسلة'));
+      await _settle(tester);
+      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread']);
+      expect(jsonDecode(wire.requests.first.body), <String, dynamic>{advertKey: _id, 'projectSummary': title});
+      final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
+      expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _owner]);
+    });
+
+    testWidgets('$what with no contact number, on a store keyed by phone, draws no contact bar at all', (WidgetTester tester) async {
+      final _Chat store = _Chat(byAccount: false);
+      final ChatCubit chat = ChatCubit(store: store);
+      addTearDown(chat.close);
+      await _pump(tester, chat, page(''));
+      final Scaffold scaffold = tester.widget(find.byType(Scaffold).first);
+      expect(scaffold.bottomNavigationBar, isA<SizedBox>().having((SizedBox b) => b.height, 'height', 0.0),
+          reason: 'nobody to open a conversation with, nothing to dial: an empty bar would be a bordered strip');
+      expect(find.text('مراسلة'), findsNothing);
     });
   }
 }

@@ -1183,14 +1183,16 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       ],
       SizedBox(height: 14.h),
       // The account's number stands in for an empty one only where the store
-      // dials it; on the API build an advertisement without one has no contact
-      // buttons at all, and the form says so — the site's sentence, agreed for
-      // both lanes (the phone lane's reviewer, P23-1).
+      // dials it; on the API build an advertisement without one has no call
+      // and no WhatsApp, and its page offers «مراسلة» alone — by the advert
+      // (J-2a) — and the form says so. The site's form says «بدونه لا تظهر
+      // أزرار التواصل في الإعلان» (P23-1), true there while its chat opens
+      // nothing by advert; its port of that chat is the site lane's.
       _label(
         'رقم التواصل',
         accountStandsIn
             ? 'اختياري — اتركه فارغًا لاستخدام رقم حسابك'
-            : 'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
+            : 'اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة',
       ),
       SizedBox(height: 8.h),
       CustomField(

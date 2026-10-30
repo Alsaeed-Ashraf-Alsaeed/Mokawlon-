@@ -1,8 +1,11 @@
 // منصة مقاولون — what the property and ad forms say of an empty contact number, by the build (W-5d). On the new
 // backend an advert with no number has no contact buttons (0080, 0090, 0100; the owner's answer BC), so the property
 // form's «اتركه فارغًا لاستخدام رقم حسابك» and the account's number as the field's hint promised a fallback no page of
-// that build makes; both forms now say what an empty field does, in the words the app's API build says (agreed with the
-// phone lane). A Firebase build keeps its words — the CONTROL, so the build is what decides. The forms run as functions,
+// that build makes; both forms now say what an empty field does, in the words the app's ad form says on its API build
+// (agreed with the phone lane, P-23). The app's property form there has said, since J-2a,
+// «اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة»: its property page offers
+// «مراسلة» by the advert to an advert with no number. The site's property form takes those words with its advert-chat
+// port. A Firebase build keeps its words — the CONTROL, so the build is what decides. The forms run as functions,
 // their state held by stand-ins for React's hooks.
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
