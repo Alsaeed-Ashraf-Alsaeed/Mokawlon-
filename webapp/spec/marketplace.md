@@ -188,6 +188,30 @@ see — «أقل كمية للطلب أكبر من الكمية المتوفرة
 «انتهت جلسة الدخول…». `ContentFilter` runs over title/description/brand/
 model/district.
 
+A failed send is worded by whose failure it is (the phone lane's P-45,
+5efea248): the app's form and «عروضي» both read it through
+`ListingsCubit.failureText`. On the API build both front ends say the server's
+reason or code in the app's words — the cap's refusal (409, `too_many_pending`)
+as the cap's sentence above, the API's 503 as «الخدمة غير متاحة حالياً، برجاء
+المحاولة لاحقا» (`kApiMessages`; the site's `composerMessage` over
+`SIGN_IN_MESSAGES`), any other code those tables name in its own sentence, and
+one they do not name as «تعذر إرسال العرض، برجاء المحاولة مرة أخرى» (the site's
+`SEND_FAILED`, which the app's form passes as its own words). On the Firebase build the app says the rules' refusal
+as «رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة» and Firestore's offline as «لا
+يوجد اتصال بالإنترنت، حاول مرة أخرى». The site's Firebase engine says the refusal
+in the same words, with a full stop for the dash and one at the end («رُفض الحفظ.
+تأكد من اكتمال الحقول المطلوبة.», `REFUSED_BY_RULES`), and says both no connection
+and any failure nothing names in its general sentence («تعذّر الحفظ، حاول مرة
+أخرى.», `SAVE_FAILED`), where the app's form says its own «تعذر إرسال العرض، برجاء
+المحاولة مرة أخرى» for one nothing names. Those three are the exceptions to "app
+copy = site copy" above — so «تعذر إرسال العرض…» in the list holds on the API build
+only — on the Firebase build alone, and are left as they are because that build is
+the old one. «عروضي»'s words differ as well: for a failure nothing names, the app's
+`otherwise` is «تعذر تنفيذ العملية، حاول مرة أخرى» and the site says `apiMessage`'s
+sentence on the API build; on Firebase the site says `RUN_FAILED` («تعذّر التنفيذ،
+حاول مرة أخرى.») for every failure, the rules' refusal and no connection included,
+where the app says the two sentences above (outstanding).
+
 Ceilings live in three places that MUST NOT DRIFT: `_Limits` (Dart),
 `LISTING_LIMITS` (TS), `listingFieldsOk` (rules).
 
