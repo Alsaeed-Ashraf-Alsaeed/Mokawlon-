@@ -2226,3 +2226,24 @@ The transferable shape is twofold.
 First, a race test's second writer is read from what writes the row, not from the doors a client calls. `git grep 'UPDATE sponsored_ads'` and a `prosrc` search find nine functions and two statements in core, and the worker's sweep is one of them. A new door that moves a row out of a sweep's set is a new writer for that sweep to meet.
 
 Second, `UPDATE … WHERE id IN (SELECT … predicate …)` re-checks the id, not the predicate. The predicate held in the snapshot the sub-SELECT read, not necessarily for the row it updates. Wherever another writer can change a row between the choice and the write, repeat the predicate on the target row, or take the rows `FOR UPDATE SKIP LOCKED` inside the sub-SELECT. `retire_expired_listings` and `retire_expired_properties` have the same shape (by reading). (rev11, the R22-W13-2 review.)
+
+## 2026-10-30 — A door placed inside another door's guard inherits that guard's precondition; and a sentence describing an absence is falsified by the door that fills it, in every lane that repeats it
+
+2026-10-30 — J-2a (the app's half), chat by advert on the app's API build, reviewed by rev22 before it was pushed. Its first version (33cbf985) and its fixed version (450cb3be) were never pushed; the pushed J-2a commit carries the fixed version's mobile-app tree, bc6ba44d. The door held. `ChatApi.canOpen` names a property or a listing by its id. J2 is sent with that id and the advert's title, and J3 is read after it for the account the room names. Each J2 refusal is said in its own sentence, and the Firebase build draws what it drew before.
+
+`_contactBar` on the property and listing pages began with `if (phone.isEmpty) return const SizedBox.shrink();`. That line was a precondition of the call and WhatsApp buttons: with no number there is nothing to dial. J-2a put «مراسلة» inside the same bar, below that line, so chat by advert took on a precondition it does not have. On the new backend, an advert names no publisher's phone (D1), and its contact number is only the one typed (BC). So the adverts with no number, where «مراسلة» is the only way to reach the publisher, were exactly the ones that drew no bar at all. The batch's tests opened the conversation from an advert with a number.
+
+Measured with rev22's r22_j2a_no_contact_probe, on both pages, on the API's store, counting [«مراسلة», call, WhatsApp]:
+- as first written (33cbf985, unpushed): [0,0,0] with no number, [1,1,1] with one;
+- with the fix (450cb3be, unpushed; mobile-app tree bc6ba44d, the pushed commit's): [1,0,0] with no number, [1,1,1] with one.
+The bar is now drawn wherever either door holds, and each door is guarded by its own condition.
+
+The fix made a sentence untrue. The API build's property form said «اختياري — بدونه لا تظهر أزرار التواصل في الإعلان» (P23-1), which was true while the bar needed a number. The app now says «اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة». The site keeps P23-1's words, which are still true there because its chat opens nothing by advert.
+
+The site's `contactHint.ts` and its test went further: they said the app's API build uses those same words, "agreed with" the phone lane. J-2a as first written did not touch those files, and no site-lane commit changed them, so that claim was false only in the pair (R22-J2a-3). The pushed commit restates both headers: the app's ad form keeps the agreed words, and its property form has its own.
+
+The transferable shape is twofold.
+
+First, a guard at the top of a container is a precondition of what was in the container when the guard was written, not of whatever is put in it later. Before adding a control inside an existing container, read each early return above it. Ask whether that condition is also the new control's own precondition. Then test the new control in the state the guard excludes, beside a control in the state the guard admits.
+
+Second, a sentence that describes an absence ("no contact buttons", "no «مراسلة» there") is falsified by the door that fills it. Grep for the sentence, and for every claim that another surface says the same words, in both lanes, not only in the file the door is in. A claim of agreement between two front ends is a property of the pair. When one side's words change, the other side's "agreed with" claim breaks in a file that neither diff reaches. (rev22, the J-2a review.)
