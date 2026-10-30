@@ -221,12 +221,16 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     const after = await rowOf(id);
     assert.equal(after.status, 'approved');
     const told = (await noticesFor(me)).slice(-1)[0];
-    assert.equal(told.title, 'تم نشر إعلانك المموّل');
-    // THE INVARIANT ITSELF. Before 0255 this was 0 rows beside that notice.
-    assert.equal(await onTheBoard(id), 1,
+    // THE INVARIANT ITSELF, under the owner's answer of 30 Oct 2026 (0349): approving an EDIT never restarts an ended
+    // run, so the spent window is KEPT and the row is on no board — and the publisher is told so, not «ظاهر الآن».
+    // 0255 replaced the window here instead, and this case passed only because the clock was moved and the sweep never
+    // ran: run, the sweep switches the row off and nothing switched it back. A renewal is the way to run again
+    // (0349_an_ended_ad_runs_again_by_renewal.test.mjs holds it, with the sweep run).
+    assert.equal(await onTheBoard(id), 0, 'approving an edit restarted an ended run');
+    assert.equal(told.title, 'تم اعتماد إعلانك المموّل');
+    assert.ok(!told.body.includes('ظاهر الآن'),
       'the publisher was told the announcement is showing while no board returns it');
-    // And the spent window was replaced rather than kept.
-    assert.equal(Number(after.run_days), 30, 'a spent window was carried into the new approval');
+    assert.equal(Number(after.run_days), -5, 'the ended window was not kept');
 
     // THE ARM 0253 BUILT COALESCE FOR IS UNTOUCHED: approving during a LIVE window leaves it
     // exactly as it was, so a moderator still cannot extend what a publisher was sold.

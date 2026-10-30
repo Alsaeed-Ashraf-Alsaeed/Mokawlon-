@@ -517,6 +517,57 @@ describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
   });
 });
 
+describe('renewing an ended announcement (I12, 0349)', () => {
+  const renew = (app: ReturnType<typeof buildServer>, id: string, payload: object | undefined = {}, headers = me.headers) =>
+    app.inject({ method: 'POST', url: `/api/v1/ads/${id}/renew`, headers, ...(payload === undefined ? {} : { payload }) });
+  /** Approved, then its run ended and the sweep switched it off — what `retire_expired_ads` leaves (0100). */
+  const ended = async (id: string) => owner!.query(
+    `UPDATE sponsored_ads SET status = 'approved', reviewed_at = now(), expires_at = now() - interval '1 day',
+            is_active = false WHERE id = $1`, [id]);
+
+  test('an ended run goes back for review with no run held and switched on; a second press is not_renewable', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft())).json();
+    await ended(id);
+    const res = await renew(app, id);
+    assert.equal(res.statusCode, 200, JSON.stringify(res.json()));
+    assert.deepEqual(res.json(), { id, status: 'pending' });
+    const mine = (await app.inject({ method: 'GET', url: `/api/v1/me/ads/${id}`, headers: me.headers })).json();
+    assert.deepEqual([mine.status, mine.expiresAt, mine.isActive, mine.reviewNote], ['pending', null, true, '']);
+    // The row moved under the page: renewed already, so pending, so refused by its reason.
+    assert.deepEqual(refusal(await renew(app, id)), { status: 409, code: 'conflict', reason: 'not_renewable' });
+    await app.close();
+  });
+
+  test('a run still going is not_renewable, a stranger\'s is a 404, and nothing is sent but {}', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft())).json();
+    await approveInDb(id);
+    await owner!.query("UPDATE sponsored_ads SET expires_at = now() + interval '5 days' WHERE id = $1", [id]);
+    assert.deepEqual(refusal(await renew(app, id)), { status: 409, code: 'conflict', reason: 'not_renewable' });
+    // Not an edit: nothing it says is sent, so a field is a 400 rather than a value dropped. No body at all reaches the
+    // door as `{}` does — the schema requires nothing — and gets the same answer.
+    assert.equal((await renew(app, id, { title: 'عنوان آخر' })).statusCode, 400);
+    assert.deepEqual(refusal(await renew(app, id, undefined)), { status: 409, code: 'conflict', reason: 'not_renewable' });
+    assert.equal((await renew(app, id, {}, APP)).statusCode, 401);
+
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`, [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind)
+       VALUES ($1, $2, 'إعلان الغريب', 'تفاصيل', 'offering') RETURNING id`,
+      [them, `غريب-renew-${Date.now()}`])).rows[0].id;
+    await ended(theirs);
+    assert.deepEqual(refusal(await renew(app, theirs)), { status: 404, code: 'not_found' });
+    assert.equal((await owner!.query('SELECT status FROM sponsored_ads WHERE id = $1', [theirs])).rows[0].status,
+      'approved', 'a stranger renewed somebody else\'s announcement');
+    await app.close();
+  });
+});
+
 describe('the moderator\'s queue and decision (I10, I11)', () => {
   test('403 for a publisher; oldest-first, filtered and exclusive for a moderator', async (t) => {
     if (needDb(t)) return;

@@ -171,6 +171,9 @@ const APP_DEFINERS = [
   { sig: 'property_withdraw(uuid)', call: 'property_withdraw($1)', open: null },
   // 27 (0252): the third withdrawal door. Same shape and same answers as its siblings.
   { sig: 'ad_withdraw(uuid)', call: 'ad_withdraw($1)', open: null },
+  // R22-W13-2 (0349): an ended announcement runs again. Same shape and the same `unknown` as the withdrawal door, and
+  // `not_renewable` for every other state of the caller's own.
+  { sig: 'ad_renew(uuid)', call: 'ad_renew($1)', open: null },
   // 29 (0256): the fourth withdrawal door, and a member of that family.
   { sig: 'request_withdraw(uuid)', call: 'request_withdraw($1)', open: null },
   { sig: 'blocked_between(uuid,uuid)', call: 'blocked_between($1,$2)',
@@ -2954,6 +2957,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
+      'ad_renew',                                         // R22-W13-2: an ended announcement runs again (0349)
       'request_withdraw',                                 // 29: and the project's (0256)
       'retire_expired_properties',
       'property_licence_complete',                        // 0322: one definition of a complete licence
@@ -3734,6 +3738,9 @@ describe('a grant cannot be talked into anything', () => {
         'property_withdraw',
         // 27: and the announcement's, the third of that family (0252).
         'ad_withdraw',
+        // R22-W13-2: an ended announcement renewed, on the same terms — its own row and an outcome the caller acts on
+        // once (0349).
+        'ad_renew',
         // 29: and the project's, the fourth (0256).
         'request_withdraw',
         // 30: and a contractor's own quote (0040, reached for the first time in 0257). It

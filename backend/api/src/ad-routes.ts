@@ -17,7 +17,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  adQueue, createAd, decideAd, editAd, myAd_, myAds, setAdActive, withdrawAd,
+  adQueue, createAd, decideAd, editAd, myAd_, myAds, renewAd, setAdActive, withdrawAd,
   type AdDraft,
 } from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -229,6 +229,37 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     const out = await withActor(r.tx, r.actor, (tx) => withdrawAd(tx, id));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
     return reply.code(204).send();
+  });
+
+  // I12 — an approved announcement whose run has ended runs again (0349). Back for review with no run held: the new
+  // thirty days start at the APPROVAL (owner, 30 Oct 2026), and the moderators are told as an edit tells them (0298).
+  // `{}`, or no body at all: the schema names no field, so an absent body reaches the door as `{}` does (measured,
+  // ad-write.db.test.ts), and any field is a 400.
+  //
+  // Not an edit, so it sends nothing: what the announcement says, its trades and its photographs are untouched. A
+  // refusal names its reason: `not_renewable` is every state but approved-and-ended — pending (renewed already, or an
+  // edit waiting), rejected, still running, or never expiring — so the row moved under the page.
+  app.post('/api/v1/ads/:id/renew', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      body: { type: 'object', additionalProperties: false, properties: {} },
+      response: {
+        200: {
+          type: 'object',
+          properties: { id: { type: 'string' }, status: { type: 'string' } },
+          required: ['id', 'status'],
+        },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => renewAd(tx, id));
+    if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'not_renewable') return fail(reply, 409, 'conflict', { reason: 'not_renewable' });
+    return reply.code(200).send({ id, status: 'pending' });
   });
 
   // I8 — the publisher's own announcements, in whatever state each is in.

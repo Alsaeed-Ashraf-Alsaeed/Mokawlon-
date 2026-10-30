@@ -391,6 +391,15 @@ so the edit form needs both, and a photograph the migration carried over as an a
 `uploadId: null`, which an edit keeps as `{keep: url}` in `photos` (H4i). `GET /api/v1/admin/ads` is the queue, oldest first and
 withdrawn rows excluded, and `POST /api/v1/admin/ads/:id/decision` decides one.
 
+**Running again: `POST /api/v1/ads/:id/renew`** (I12, 0349, R22-W13-2). `{}` or no body; any field is a 400.
+Only an approved announcement whose run has ended goes back for review — with no run held,
+switched on, its `posted_at` kept so it does not jump the strip's queue — and the moderators are
+told as an edit tells them (0298). Its new thirty days start at the APPROVAL, and approving an
+EDIT of an ended announcement keeps it ended: only a renewal restarts a run (the owner, 30 Oct
+2026). 200 `{id, status: 'pending'}`; 404 `not_found` for not yours, never there or withdrawn;
+409 `conflict` with `reason: 'not_renewable'` for any other state — pending, rejected, still
+running, or never expiring — which means the row moved under the page.
+
 **THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**
 `onListingDecided` and `onPropertyDecided` existed and were ported character for character;
 there is no `onAdDecided` — Firebase never told a publisher anything. The slots existed
@@ -399,15 +408,22 @@ in the schema since 0160 and nothing ever filled them. The words are derived fro
 product's own copy — `sponsored_ad_form_page.dart` promises «إعلانك يظهر أعلى الصفحة
 الرئيسية», so the approval says the announcement is where the form promised:
 
-    approved   «تم نشر إعلانك المموّل»     / «إعلانك "…" ظاهر الآن أعلى الصفحة الرئيسية»
-    rejected   «لم يتم نشر إعلانك المموّل» / the note, or «… لم يُقبل. يمكنك تعديله وإعادة إرساله»
+    approved, on the board   «تم نشر إعلانك المموّل»   / «إعلانك "…" ظاهر الآن أعلى الصفحة الرئيسية»
+    approved, run ended      «تم اعتماد إعلانك المموّل» / «… اعتُمد، لكن مدة عرضه انتهت. أعد نشره ليُعرض من جديد»
+    approved, paused         «تم اعتماد إعلانك المموّل» / «… اعتُمد، وهو متوقف مؤقتًا. شغّله ليظهر أعلى الصفحة الرئيسية»
+    approved, owner hidden   «تم اعتماد إعلانك المموّل» / «… اعتُمد»
+    rejected                 «لم يتم نشر إعلانك المموّل» / the note, or «… لم يُقبل. يمكنك تعديله وإعادة إرساله»
+
+«ظاهر الآن» is sent only when `sponsored_ads_live` returns the row after the decision: the
+door looks it up there (0349), so the notice and the board cannot disagree about "showing".
 
 This is the wording to change if the owner wants different words.
 
 Two numbers that differ from the siblings on purpose, neither of them chosen here: `runDays`
 defaults to **30** (0100), against 90 on the marketplace and 60 on the property board; and
 approval uses `coalesce(expires_at, …)` rather than an overwrite, so a moderator cannot
-silently extend a run window a publisher was already sold.
+silently extend a run window a publisher was already sold — nor restart one that has ended
+(0255 did for a while; 0349 put the coalesce back, with the renewal as the way to run again).
 
 **A project is the fourth write surface and the least like the others** (batch 28, 0254).
 `POST /api/v1/requests` and `PATCH /api/v1/requests/:id`, with `GET /api/v1/me/requests` and

@@ -287,6 +287,20 @@ export async function withdrawAd(tx: Queryer, id: string): Promise<'withdrawn' |
   return r.outcome;
 }
 
+/**
+ * I12. An approved announcement whose run has ENDED runs again: back for review with no run held, switched on, its
+ * place in the strip kept, and the new thirty days given at APPROVAL (owner, 30 Oct 2026; 0349). Not an edit — nothing
+ * is sent and nothing it says changes. Anything but approved-and-ended is `not_renewable`: pending (renewed already, or
+ * an edit waiting), rejected, still running, or never expiring.
+ */
+export async function renewAd(tx: Queryer, id: string): Promise<'renewed' | 'not_renewable' | 'unknown'> {
+  const { rows: [r] } = await tx.query('SELECT ad_renew($1) AS outcome', [id]);
+  if (r?.outcome !== 'renewed' && r?.outcome !== 'not_renewable' && r?.outcome !== 'unknown') {
+    throw new Error(`ad_renew answered '${String(r?.outcome)}'`);
+  }
+  return r.outcome;
+}
+
 /** One of the caller's own announcements, in whatever state it is in. */
 /// A photograph beside the upload behind it (H4f-1): I4 replaces the announcement, so the edit form
 /// needs both. `uploadId` null is one the migration carried over as an address, which an edit keeps
