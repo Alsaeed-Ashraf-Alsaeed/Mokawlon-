@@ -114,6 +114,11 @@ void main() {
     expect(said, 'لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.');
   });
 
+  test("the renewal door's refusal of an ad sent for review, or one whose run has not ended, reads as its own sentence, agreed with the site (R22-W13-2)", () {
+    final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_renewable'}));
+    expect(said, 'هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد');
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));

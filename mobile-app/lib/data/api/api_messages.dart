@@ -152,6 +152,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // BG's (P-8, 0224): an account with no login number has nowhere to be sent the code that deleting
   // it needs. Agreed word for word with the site lane, whose copy is held to this table.
   'no_number': 'لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.',
+  // The renewal door's (R22-W13-2, POST /ads/:id/renew): an ad already sent for review, or one whose
+  // run has not ended, is not renewed. Agreed word for word with the site lane, whose copy is held to
+  // this table.
+  'not_renewable': 'هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
