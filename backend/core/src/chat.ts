@@ -129,21 +129,31 @@ export async function myThreads(tx: Queryer, opts: { cursor?: string | null; lim
   return { items, nextCursor };
 }
 
-export type OpenOutcome = { outcome: 'opened'; id: string; created: boolean } | { outcome: 'self' | 'unknown' | 'blocked' | 'unknown_request' };
+export type OpenOutcome =
+  | { outcome: 'opened'; id: string; created: boolean; otherId: string | null }
+  | { outcome: 'self' | 'unknown' | 'blocked' | 'unknown_request' };
 
 /**
  * J2. Open (or find) the caller's thread with `otherId`. A `requestId` that names no request is `unknown_request` — its
  * foreign key, named — rather than a failure: on a pair with no thread yet, conversation_open inserts it and the key
  * refuses it (J-2a's review, F1).
+ *
+ * The answer's `otherId` is the other party as J3 names them on this thread at this moment, read through J3's own query
+ * (`threadRow`), so the answer says nothing J3 does not already say to the same caller: by advert it is the advertiser's
+ * id, known to the people who message them (owner, 27 Oct 2026); and it is `null` exactly when J3 answers 404 — a pair
+ * blocked AFTER their thread exists, whose thread is found (0150: a block is checked on creation only) and closed, or,
+ * when a block commits during the call itself, a thread this call created (`created: true`); J3 answers 404 on it too.
+ * It saves the app the J3 it made after J2 only to learn who it had opened a thread with (the phone lane's J-2a).
  */
 export async function openThread(tx: Queryer, otherId: string, projectSummary?: string | null, requestId?: string | null): Promise<OpenOutcome> {
   const { rows: [had] } = await tx.query(
     'SELECT id FROM conversations WHERE party_low = least(app_account_id(), $1::uuid) AND party_high = greatest(app_account_id(), $1::uuid)', [otherId]);
+  let id: string;
   await tx.query('SAVEPOINT chat_open');
   try {
     const { rows: [r] } = await tx.query('SELECT conversation_open($1, $2, $3) AS id', [otherId, projectSummary ?? '', requestId ?? null]);
     await tx.query('RELEASE SAVEPOINT chat_open');
-    return { outcome: 'opened', id: String(r.id), created: !had };
+    id = String(r.id);
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT chat_open');
     const e = err as { constraint?: string } | null;
@@ -155,6 +165,7 @@ export async function openThread(tx: Queryer, otherId: string, projectSummary?: 
       default: throw err;
     }
   }
+  return { outcome: 'opened', id, created: !had, otherId: (await threadRow(tx, id))?.otherId ?? null };
 }
 
 /**
@@ -183,9 +194,11 @@ export type Advert = { kind: 'property' | 'listing'; id: string };
  * expired, its licence lapsed, deleted, or whose owner is suspended or deleted is `unknown`, the 404 every other miss is.
  * The rest is `openThread`'s: the caller's own advert is `self`, a pair with a block and no thread `blocked`, an owner no
  * longer an account `unknown`; a pair blocked AFTER their thread exists is answered with that thread, `created: false`,
- * as by account (0150: a block is checked on creation only), and J3 then answers 404, the thread closed by the block.
- * The meter is taken first and every answer counts (CHAT_BY_ADVERT). The summary is the caller's when they send one,
- * else the advert's title, as the app's Firebase build sends it; the thread carries no request.
+ * as by account (0150: a block is checked on creation only), its `otherId` null, and J3 then answers 404, the thread
+ * closed by the block. So is a thread this call created (`created: true`) when a block commits during the call itself:
+ * its `otherId` null, and J3 answers 404 on it too. The meter is taken first and every answer counts (CHAT_BY_ADVERT).
+ * The summary is the caller's when they send one, else the advert's title, as the app's Firebase build sends it; the
+ * thread carries no request.
  */
 export async function openThreadByAdvert(
   tx: Queryer, advert: Advert, projectSummary?: string | null,
@@ -206,12 +219,18 @@ export async function threadIsOpen(tx: Queryer, id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+/** The thread `id` as J3 reads it, and J2's `otherId` with it. `null` for a non-party or a pair a block has closed. */
+async function threadRow(tx: Queryer, id: string): Promise<Thread | null> {
+  const { rows: [t] } = await tx.query(`SELECT ${THREAD_COLUMNS} FROM chat_threads_open t WHERE t.id = $1`, [id]);
+  return t ? thread(t) : null;
+}
+
 /** J3. One thread and its newest messages (25), oldest of the page first. `null` for a non-party or a closed pair. */
 export async function threadWithMessages(tx: Queryer, id: string, limit = 25): Promise<{ thread: Thread; messages: Message[] } | null> {
-  const { rows: [t] } = await tx.query(`SELECT ${THREAD_COLUMNS} FROM chat_threads_open t WHERE t.id = $1`, [id]);
+  const t = await threadRow(tx, id);
   if (!t) return null;
   const page = await olderMessages(tx, id, { limit });
-  return { thread: thread(t), messages: page.items };
+  return { thread: t, messages: page.items };
 }
 
 /** J4. Messages before `before` (a message id; uuidv7 is time-ordered), newest first, `limit`. */

@@ -88,8 +88,10 @@ describe('a thread is opened and read (J1, J2, J3)', () => {
       const o = await open(app, a, b.id, { projectSummary: 'ترميم المطبخ' });
       assert.equal(o.statusCode, 200, o.body); assert.equal(o.json().created, true);
       const id = o.json().id as string;
+      // J2 names the other party, as J3 names them to the same caller (below); each side the OTHER.
+      assert.equal(o.json().otherId, b.id);
       const again = await open(app, b, a.id);
-      assert.deepEqual(again.json(), { id, created: false });
+      assert.deepEqual(again.json(), { id, created: false, otherId: a.id });
       assert.deepEqual(refusal(await open(app, a, a.id)), { status: 409, code: 'conflict', reason: 'self' });
       assert.deepEqual(refusal(await open(app, a, NOWHERE)), { status: 404, code: 'not_found' });
       const mineA = (await read(app, a, id)).json();
@@ -157,6 +159,9 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
           assert.deepEqual(refusal(await read(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s thread still opens by id');
           assert.deepEqual(refusal(await older(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s older page still serves');
           assert.deepEqual(refusal(await markRead(app, who, id)), { status: 404, code: 'not_found' }, 'a blocked pair\'s thread still marks read');
+          // J2 finds the pair's thread (a block is checked on creation only) and names nobody: J3 answers 404 on it.
+          assert.deepEqual((await open(app, who, who === a ? b.id : a.id)).json(), { id, created: false, otherId: null },
+            'J2 names the other party of a thread the block has closed');
         }
       } finally {
         await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);

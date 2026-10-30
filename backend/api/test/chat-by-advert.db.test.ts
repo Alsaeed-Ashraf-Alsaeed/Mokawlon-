@@ -124,22 +124,24 @@ const open = (app: Server, who: Who, body: object) => app.inject({ method: 'POST
 const read = (app: Server, who: Who, id: string) => app.inject({ method: 'GET', url: `/api/v1/chats/${id}`, headers: who.headers });
 
 describe('a thread opened BY ADVERT (J2, J-2a)', () => {
-  test('a live property and a live listing reach their owner: one thread for the pair, the advert\'s title as its summary, no owner in the answer', async (t) => {
+  test('a live property and a live listing reach their owner: one thread for the pair, the advert\'s title as its summary, the owner named as J3 names them', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       await freshMeter();
       const p = await open(app, v, { propertyId: AD.property });
       assert.equal(p.statusCode, 200, p.body);
-      // The answer is the thread and nothing else: no owner id, no phone.
-      assert.deepEqual(Object.keys(p.json()).sort(), ['created', 'id']); assert.equal(p.json().created, true);
+      // The answer is the thread and who it is with — the advertiser's id, which J3 names to the same caller (owner,
+      // 27 Oct 2026: known to the people who message them) — and nothing else: no phone, no name.
+      assert.deepEqual(Object.keys(p.json()).sort(), ['created', 'id', 'otherId']); assert.equal(p.json().created, true);
       const id = p.json().id as string;
       const mine = (await read(app, v, id)).json();
       assert.deepEqual([mine.thread.otherId, mine.thread.otherName, mine.thread.projectSummary], [o.id, 'معلن', 'شقة للبيع في الملقا']);
+      assert.equal(p.json().otherId, mine.thread.otherId, 'J2 names someone J3 does not');
       // The advertiser reads the visitor, as from any thread.
       assert.equal((await read(app, o, id)).json().thread.otherId, v.id);
       // Again, and from O's listing: the pair's one thread, found.
-      assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false });
-      assert.deepEqual((await open(app, v, { listingId: AD.listing })).json(), { id, created: false });
+      assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false, otherId: o.id });
+      assert.deepEqual((await open(app, v, { listingId: AD.listing })).json(), { id, created: false, otherId: o.id });
     } finally { await app.close(); }
   });
 
@@ -280,7 +282,7 @@ describe('a thread opened BY ADVERT (J2, J-2a)', () => {
     } finally { await freshMeter(); await app.close(); }
   });
 
-  test('a pair blocked AFTER its thread exists: that thread, created false, as by account — and J3 then 404, the thread closed', async (t) => {
+  test('a pair blocked AFTER its thread exists: that thread, created false, naming nobody, as by account — and J3 then 404, the thread closed', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       await freshMeter();
@@ -291,7 +293,8 @@ describe('a thread opened BY ADVERT (J2, J-2a)', () => {
       const b = await app.inject({ method: 'PUT', url: `/api/v1/me/blocked/${v.id}`, headers: o.headers });
       assert.ok(b.statusCode < 300, `the block did not land: ${b.statusCode} ${b.body}`);
       try {
-        assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false });
+        // The advertiser's id is null: J3 answers 404 on this thread, so J2 says no more than it does.
+        assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false, otherId: null });
         assert.equal((await read(app, v, id)).statusCode, 404);
       } finally {
         const u = await app.inject({ method: 'DELETE', url: `/api/v1/me/blocked/${v.id}`, headers: o.headers });

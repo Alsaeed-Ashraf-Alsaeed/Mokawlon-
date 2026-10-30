@@ -81,7 +81,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   // and carries no `requestId`: a thread from an advert has no request, and a request that is no request would fail the
   // call after the meter's take, rolling the take back with it (J-2a's review, F1). By account, a `requestId` naming no
   // request is a 404 on that field. The summary refuses a NUL, which Postgres text cannot hold: bound, it failed the call
-  // after the take the same way (F3), and by account it was a 500.
+  // after the take the same way (F3), and by account it was a 500. The 200 names the other party, `otherId`, as J3 names
+  // them on that thread at that moment (core's openThread reads it through J3's query), so the app need not read J3 to
+  // learn who it opened a thread with; it is null exactly when J3 answers 404, a pair blocked after their thread exists.
   app.post('/api/v1/chats', {
     schema: {
       body: { type: 'object', additionalProperties: false,
@@ -95,7 +97,11 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         // advert ignored (J-2a's review, F4).
         oneOf: [{ required: ['otherUserId'] }, { required: ['propertyId'] }, { required: ['listingId'] }],
         not: { anyOf: [{ required: ['propertyId', 'requestId'] }, { required: ['listingId', 'requestId'] }] } },
-      response: { 200: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' } }, required: ['id', 'created'] }, ...REFUSALS },
+      response: {
+        200: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' }, otherId: { type: ['string', 'null'] } },
+          required: ['id', 'created', 'otherId'] },
+        ...REFUSALS,
+      },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -106,7 +112,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       ? openThread(tx, otherUserId, projectSummary, requestId)
       : openThreadByAdvert(tx, propertyId !== undefined ? { kind: 'property', id: propertyId } : { kind: 'listing', id: listingId! }, projectSummary));
     switch (out.outcome) {
-      case 'opened': return reply.code(200).send({ id: out.id, created: out.created });
+      case 'opened': return reply.code(200).send({ id: out.id, created: out.created, otherId: out.otherId });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'unknown_request': return fail(reply, 404, 'not_found', { field: 'requestId' });
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });

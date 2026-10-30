@@ -21,9 +21,11 @@ and J7 its live stream (`stream-routes.ts`). No photo is sent there
 The app's API build opens by account where a page holds one, and by advert from
 its listing and property pages, whose `_publisher` carries the advert's id
 (`ChatApi.canOpen`, the phone lane's J-2a client half); by advert it reads J3
-after J2 for the other party's account, which the room names them by and J2's
-200 does not carry yet. The site's port is to open by account where the app
-does, and by advert from a property or a listing (the owner's rule).
+after J2 for the other party's account, which the room names them by. J2's 200
+now carries it too, `otherId` (null on a thread a block has closed, where J3
+answers 404); the app's switch to it is the phone lane's next batch. The site's
+port is to open by account where the app does, and by advert from a property or
+a listing (the owner's rule).
 The site's المحادثات (`/me/chats`) reads Firebase on every build; its port to
 J1–J7 is the site lane's, queued. This file no longer cites `chat_cubit.dart` by
 line (the cubit has been rewritten since it was read); line numbers into other
