@@ -533,9 +533,20 @@ class ChatCubit extends Cubit<ChatStates> {
         projectSummary: thread.projectSummary,
       );
 
-  /// Newest conversation first, as the server orders the page.
-  void _sortThreads() => _threads.sort((ChatThreadModel a, ChatThreadModel b) =>
-      b.lastMessageAt.compareTo(a.lastMessageAt));
+  /// Newest conversation first, as the server orders the page — a conversation
+  /// nobody wrote in by its opening, which is what its lastMessageAt holds on
+  /// both builds — and two level on time by id, newest id first, as both
+  /// servers break that tie: J1 orders by the last message or else the opening,
+  /// then `t.id DESC`, and Firestore orders a tie by the document's name in the
+  /// direction of the last order. List.sort keeps level rows in place only in
+  /// a list of up to 33; from 34 any tie can move, a tie of two included, so
+  /// without the id a patch that changed nothing could reorder such a list into
+  /// an order neither server gave — and the conversations migrated undated were
+  /// all opened at one stand-in instant, so on the API's build that tie is long.
+  void _sortThreads() => _threads.sort((ChatThreadModel a, ChatThreadModel b) {
+        final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
+        return byTime != 0 ? byTime : b.id.compareTo(a.id);
+      });
 
   bool _listed(String chatId) => _threads.any((ChatThreadModel t) => t.id == chatId);
 
