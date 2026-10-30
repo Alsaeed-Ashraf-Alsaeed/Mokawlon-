@@ -47,6 +47,9 @@ and needs to know what to do — not how you got there.
    maintainer would do. Two sentences, not two screens.
 7. **No narration.** Do not restate the request, do not list what you
    considered and rejected, do not describe the tools you used.
+8. **Always say, simply, what you did and what is next.** Every report, every
+   time: two short parts in plain words — what you did, then what is next. The
+   maintainer's rule (30 October 2026).
 
 Long-form is for one case only: a review or audit that was *asked* for, where
 the finding list is the deliverable. Even then, the points come first and the
