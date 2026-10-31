@@ -74,8 +74,9 @@ export function sseParser(): (chunk: string) => SseEvent[] {
 export interface OpenStream {
   /**
    * The events as they arrive. They END when the server ends the stream — a session, a suspension or a block ended it,
-   * the token's `reauth`, or the server went away — and THROW when the connection drops; neither says which, and a
-   * room asks again to learn it, by name. Breaking out of the loop lets the connection go.
+   * the token's `reauth`, or the server went away — and THROW when the connection drops, or, with `idleMs`, when
+   * nothing has come for that long; neither says which, and a room asks again to learn it, by name. Breaking out of the
+   * loop lets the connection go.
    */
   events: AsyncIterable<SseEvent>;
   /** Lets the connection go at once — a stream with nothing to say sends one byte every twenty-five seconds, and a
@@ -96,10 +97,15 @@ export type Opened = ({ ok: true } & OpenStream) | { ok: false; status: number; 
  * 503 `not_configured` for a server with no stream; `network` when nothing answered (or `signal` let it go first), and
  * `internal` for a 200 that is not an event stream. The refresh is asked as the door asks it, without this stream's
  * headers or its signal: other requests may be waiting on that same refresh, and letting the stream go must not end it.
+ *
+ * With `idleMs`, a stream that sends no byte for that long is let go and its events throw, as a dropped one's do: a
+ * connection that died without closing — a laptop asleep, a network that changed under it — says nothing at all, and
+ * a room reading it would wait for ever. J7's keepalive is a byte every twenty-five seconds, so silence past twice that
+ * is a connection gone.
  */
 export async function openEvents(
   path: string,
-  opts: { lastEventId?: string; signal?: AbortSignal } = {},
+  opts: { lastEventId?: string; signal?: AbortSignal; idleMs?: number } = {},
   fetcher: typeof fetch = fetch,
 ): Promise<Opened> {
   const url = `/api/v1${path}`;
@@ -128,34 +134,57 @@ export async function openEvents(
   if (!r.ok) return r;
   const body = held.body;
   if (!body) return { ok: false, status: r.status, error: { code: "internal" } };
-  return { ok: true, events: eventsOf(body, stop.signal), close: () => stop.abort() };
+  return { ok: true, events: eventsOf(body, stop.signal, opts.idleMs), close: () => stop.abort() };
 }
 
-/** The events of `body`, until it ends, drops or `stopped` lets it go. */
-async function* eventsOf(body: ReadableStream<Uint8Array>, stopped: AbortSignal): AsyncGenerator<SseEvent> {
+/** The events of `body`, until it ends, drops, stays silent for `idleMs` or `stopped` lets it go. */
+async function* eventsOf(body: ReadableStream<Uint8Array>, stopped: AbortSignal, idleMs?: number): AsyncGenerator<SseEvent> {
   const reader = body.getReader();
   // Cancelling the reader answers a read it is waiting on at once, as done: the next byte is not waited for.
   const cancel = () => void reader.cancel().catch(() => {});
   if (stopped.aborted) cancel();
   else stopped.addEventListener("abort", cancel, { once: true });
+  // Silence: every chunk read starts the count again, the keepalive's comment among them.
+  let silent = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const watch = () => {
+    if (idleMs === undefined) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      silent = true;
+      cancel();
+    }, idleMs);
+  };
   const decoder = new TextDecoder();
   const parse = sseParser();
   try {
+    watch();
     for (;;) {
       let chunk: ReadableStreamReadResult<Uint8Array>;
       try {
         chunk = await reader.read();
       } catch (error) {
         if (stopped.aborted) return;
-        throw error;
+        throw silent ? new StreamSilent(idleMs!) : error;
       }
       if (stopped.aborted) return;
+      if (silent) throw new StreamSilent(idleMs!);
       if (chunk.done) break;
+      watch();
       yield* parse(decoder.decode(chunk.value, { stream: true }));
     }
     yield* parse(decoder.decode());
   } finally {
+    clearTimeout(timer);
     stopped.removeEventListener("abort", cancel);
     cancel();
+  }
+}
+
+/** What a stream's events throw when it said nothing for `idleMs`. */
+export class StreamSilent extends Error {
+  constructor(idleMs: number) {
+    super(`the stream sent nothing for ${idleMs} ms`);
+    this.name = "StreamSilent";
   }
 }

@@ -3,24 +3,72 @@
 // المؤلف: السيد بدير
 import { notFound, redirect } from "next/navigation";
 import { currentPhone } from "@/lib/auth/server";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { myThread } from "@/lib/data/chat";
 import { adminDb } from "@/lib/firebase/admin";
 import { displayName, messageFromJson, otherParty } from "@/lib/models/chat";
 import { ChatRoom } from "@/components/chat/ChatRoom";
+import { ChatRoomApi } from "@/components/chat/ChatRoomApi";
+import { partyName, roomMessages } from "@/components/chat/chatRoomEngine";
 import { MeShell } from "@/components/me/MeShell";
 import { decodeSegment } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { threadWithMessages } from "../../../../../../backend/core/src/chat.ts";
 
 export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
+/** J3's page: the room asks for older messages only after a whole one. */
+const FIRST_PAGE = 25;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const signIn = (chatId: string) => `/login?next=${encodeURIComponent(`/me/chats/${encodeURIComponent(chatId)}`)}`;
+
+const allChats = (
+  <Link href="/me/chats" spinner={false} className="btn btn-quiet px-4 py-2 text-sm">
+    كل المحادثات
+  </Link>
+);
+
 export default async function ChatRoomPage({ params }: Params) {
-  const phone = await currentPhone();
   const chatId = decodeSegment((await params).id);
-  if (!phone) {
-    redirect(`/login?next=${encodeURIComponent(`/me/chats/${encodeURIComponent(chatId)}`)}`);
-  }
+  return signInFrom(process.env) === "api" ? apiRoom(chatId) : firebaseRoom(chatId);
+}
+
+/**
+ * The room on the new backend (W-14b): the thread and its newest messages read as the visitor (core's
+ * threadWithMessages, the API's J3, under the conversations' row security), so a conversation that is not theirs —
+ * and one a block has closed — is not found, as J3 answers 404 for both. A conversation's id is a uuid there; any
+ * other is no conversation, and is not asked.
+ */
+async function apiRoom(chatId: string) {
+  if (!UUID.test(chatId)) notFound();
+  const found = await asVisitor((tx) => threadWithMessages(tx, chatId, FIRST_PAGE));
+  if (!found) redirect(signIn(chatId));
+  if (!found.value) notFound();
+  const { thread, messages } = found.value;
+  const name = partyName(thread.otherName);
+
+  return (
+    <MeShell title={name} lede={thread.projectSummary || undefined} action={allChats}>
+      <ChatRoomApi
+        chatId={thread.id}
+        otherId={thread.otherId}
+        otherName={name}
+        initial={roomMessages(messages)}
+        initialUnread={thread.unread}
+        hasOlder={messages.length >= FIRST_PAGE}
+      />
+    </MeShell>
+  );
+}
+
+async function firebaseRoom(chatId: string) {
+  const phone = await currentPhone();
+  if (!phone) redirect(signIn(chatId));
 
   // `myThread` returns null unless the caller is in `participants`. A thread id
   // is two phone numbers joined, so it is guessable — without that check,
@@ -63,11 +111,7 @@ export default async function ChatRoomPage({ params }: Params) {
     <MeShell
       title={displayName(thread, other) || other}
       lede={thread.projectSummary || undefined}
-      action={
-        <Link href="/me/chats" spinner={false} className="btn btn-quiet px-4 py-2 text-sm">
-          كل المحادثات
-        </Link>
-      }
+      action={allChats}
     >
       <ChatRoom
         chatId={chatId}

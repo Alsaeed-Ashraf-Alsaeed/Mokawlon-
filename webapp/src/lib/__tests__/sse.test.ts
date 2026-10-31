@@ -2,7 +2,7 @@
 // (stream-routes.ts), and J7 opened through the door every request takes — its refresh, its refusals by name, and a
 // connection let go at once. Against a fetch that answers the refresh and the stream each from its own script.
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { openEvents, sseParser, type SseEvent } from "../api/sse";
+import { StreamSilent, openEvents, sseParser, type SseEvent } from "../api/sse";
 
 /** Every event the parser completes when `text` arrives in `chunks`. */
 function parsed(chunks: string[]): SseEvent[] {
@@ -260,6 +260,33 @@ describe("J7 through the door (openEvents)", () => {
     const f = scripted([{ stream: wire().stream }]);
     await openEvents("/chats/t-1/stream", { signal: AbortSignal.abort() }, f.fetcher);
     expect(f.asked[0].init.signal?.aborted).toBe(true);
+  });
+
+  it("with idleMs, a stream that sends nothing that long is let go and its events throw, as a dropped one's do", async () => {
+    signedIn();
+    const w = wire();
+    const opened = await openEvents("/chats/t-1/stream", { idleMs: 60 }, scripted([{ stream: w.stream }]).fetcher);
+    if (!opened.ok) throw new Error("not opened");
+    const reading = all(opened.events);
+    await expect(reading).rejects.toBeInstanceOf(StreamSilent);
+    expect(w.state.cancelled).toBe(true);
+  });
+
+  it("…every byte starts the count again, the keepalive's comment among them, and a stream that talks is never let go", async () => {
+    signedIn();
+    const w = wire();
+    const opened = await openEvents("/chats/t-1/stream", { idleMs: 90 }, scripted([{ stream: w.stream }]).fetcher);
+    if (!opened.ok) throw new Error("not opened");
+    const reading = all(opened.events);
+    for (let i = 0; i < 6; i++) {
+      await new Promise((r) => setTimeout(r, 40));
+      w.send(i === 3 ? "data: one\n\n" : ": ping\n\n");
+    }
+    // 240 ms in, past the count twice over, and still read.
+    expect(await settles(reading, 40)).toBe(false);
+    w.end();
+    expect(await reading).toEqual([{ event: "message", data: "one", id: "" }]);
+    expect(w.state.cancelled).toBe(false);
   });
 
   it("breaking out of the loop lets the connection go", async () => {
