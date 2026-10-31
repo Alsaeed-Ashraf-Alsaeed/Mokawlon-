@@ -1185,9 +1185,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       // The account's number stands in for an empty one only where the store
       // dials it; on the API build an advertisement without one has no call
       // and no WhatsApp, and its page offers «مراسلة» alone — by the advert
-      // (J-2a) — and the form says so. The site's form says «بدونه لا تظهر
-      // أزرار التواصل في الإعلان» (P23-1), true there while its chat opens
-      // nothing by advert; its port of that chat is the site lane's.
+      // (J-2a) — and the form says so. The site's property page offers it by
+      // the advert too (the site lane's W-14c), and its form says these words.
       _label(
         'رقم التواصل',
         accountStandsIn

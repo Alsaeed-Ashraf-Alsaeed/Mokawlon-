@@ -198,6 +198,9 @@ export interface PageWidgets {
   countView: boolean;
   /** The report and block menu: Firestore by document id AND by the owner's login number. */
   report: boolean;
+  /** «مراسلة» by the advert (J2 with the property's id; W-14c), on the new backend only: the site's Firebase pages
+   *  never offered a conversation from a property. */
+  chat: boolean;
 }
 
 /**
@@ -205,7 +208,9 @@ export interface PageWidgets {
  * new backend (`signIn` "api") the save and the view counter are the API's (W-2v, W-2x),
  * by the listing's id, so they stand with `saveKey`: a Firestore page there has no id to
  * save or count. In a Firebase build they stand with the write key, a Postgres page's
- * Firestore id included, as before. The report menu stands with the write key in both.
+ * Firestore id included, as before. The report menu stands with the write key in both. «مراسلة» stands with
+ * `saveKey` on the new backend alone: the server finds the advert's publisher from that id (J2 by advert, the owner's
+ * rule of 27 Oct 2026), and an advert with no number has it as its one door, as the app's API build offers it.
  */
 export function pageWidgets(v: PropertyDetailView, signIn: "api" | "firebase"): PageWidgets {
   const writable = v.writeId !== null;
@@ -213,5 +218,6 @@ export function pageWidgets(v: PropertyDetailView, signIn: "api" | "firebase"): 
     save: signIn === "api" ? v.saveKey !== null : writable,
     countView: signIn === "api" ? v.saveKey !== null : writable,
     report: writable && v.reportedPhone !== "",
+    chat: signIn === "api" && v.saveKey !== null,
   };
 }

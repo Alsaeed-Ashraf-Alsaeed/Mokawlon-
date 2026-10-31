@@ -1,12 +1,12 @@
 // منصة مقاولون — what the property and ad forms say of an empty contact number, by the build (W-5d). On the new
-// backend an advert with no number has no contact buttons (0080, 0090, 0100; the owner's answer BC), so the property
-// form's «اتركه فارغًا لاستخدام رقم حسابك» and the account's number as the field's hint promised a fallback no page of
-// that build makes; both forms now say what an empty field does, in the words the app's ad form says on its API build
-// (agreed with the phone lane, P-23). The app's property form there has said, since J-2a,
-// «اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة»: its property page offers
-// «مراسلة» by the advert to an advert with no number. The site's property form takes those words with its advert-chat
-// port. A Firebase build keeps its words — the CONTROL, so the build is what decides. The forms run as functions,
-// their state held by stand-ins for React's hooks.
+// backend an advert with no number has no call and no WhatsApp (0080, 0090, 0100; the owner's answer BC), so the
+// property form's «اتركه فارغًا لاستخدام رقم حسابك» and the account's number as the field's hint promised a fallback no
+// page of that build makes. Each form now says what an empty field does there: the ad form, in the words the app's ad
+// form says on its API build (agreed with the phone lane, P-23) — an ad page has no other door; the property form, in
+// the app's property form's words since J-2a, «اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة», since the property
+// page offers «مراسلة» by the advert there (W-14c), its one door with no number. Both read against the app's own files.
+// A Firebase build keeps its words — the CONTROL, so the build is what decides. The forms run as functions, their
+// state held by stand-ins for React's hooks.
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -39,6 +39,8 @@ function text(node: unknown): string {
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const LOGIN = "+966590008011";
 const AGREED = "اختياري — بدونه لا تظهر أزرار التواصل في الإعلان";
+const PROPERTY = "اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة";
+const APP = join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages");
 const FIREBASE_PROMISE = "اختياري — اتركه فارغًا لاستخدام رقم حسابك";
 
 async function built(as: string) {
@@ -62,14 +64,18 @@ async function built(as: string) {
 describe("the contact field says what an empty number does", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
-  it("the agreed words are the module's, character for character", async () => {
-    const { CONTACT_HINT_NEW_BACKEND } = await import("@/lib/contactHint");
+  it("the agreed words are the module's, character for character, and the app's forms say them", async () => {
+    const { CONTACT_HINT_NEW_BACKEND, CONTACT_HINT_PROPERTY_NEW_BACKEND } = await import("@/lib/contactHint");
     expect(CONTACT_HINT_NEW_BACKEND).toBe(AGREED);
+    expect(CONTACT_HINT_PROPERTY_NEW_BACKEND).toBe(PROPERTY);
+    expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form").toContain(`'${AGREED}'`);
+    expect(readFileSync(join(APP, "property_form_page.dart"), "utf8"), "the app's property form").toContain(`'${PROPERTY}'`);
   });
 
-  it("a build for the new backend: both forms say no number means no contact buttons; the property form shows no number as its hint and promises none", async () => {
+  it("a build for the new backend: the ad form says no number means no contact buttons, the property form that «مراسلة» is then the one; the property form shows no number as its hint and promises none", async () => {
     const f = await built("api");
-    expect(f.propertyLabel).toContain(`(${AGREED})`);
+    expect(f.propertyLabel).toContain(`(${PROPERTY})`);
+    expect(f.propertyLabel).not.toContain(AGREED);
     expect(f.propertyLabel).not.toContain("اتركه فارغًا");
     expect(f.placeholder, "no account's number as the hint").toBeUndefined();
     expect(f.adLabel.replace(/\s+/g, " ").trim()).toBe(`رقم التواصل (${AGREED})`);
@@ -95,6 +101,7 @@ describe("the contact field says what an empty number does", () => {
       const f = await built(as);
       expect(f.propertyLabel, as).toContain(`(${FIREBASE_PROMISE})`);
       expect(f.propertyLabel, as).not.toContain(AGREED);
+      expect(f.propertyLabel, as).not.toContain(PROPERTY);
       expect(f.placeholder, as).toBe(LOGIN);
       expect(f.adLabel.trim(), as).toBe("رقم التواصل");
     }

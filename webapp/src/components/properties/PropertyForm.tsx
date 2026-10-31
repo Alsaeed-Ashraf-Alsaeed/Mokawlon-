@@ -53,7 +53,7 @@ import { LocationPicker } from "@/components/map/LocationPicker";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { CONTACT_HINT_NEW_BACKEND } from "@/lib/contactHint";
+import { CONTACT_HINT_PROPERTY_NEW_BACKEND } from "@/lib/contactHint";
 import { loadPropertyEngine } from "./propertyChoice";
 import type { PropertyFields, PropertyOwner } from "./propertyEngine";
 
@@ -675,7 +675,7 @@ export function PropertyForm({
           <label className={label} htmlFor="prop-contact">
             رقم التواصل{" "}
             <span className="font-normal text-ink-faint">
-              ({builtSignIn === "api" ? CONTACT_HINT_NEW_BACKEND : "اختياري — اتركه فارغًا لاستخدام رقم حسابك"})
+              ({builtSignIn === "api" ? CONTACT_HINT_PROPERTY_NEW_BACKEND : "اختياري — اتركه فارغًا لاستخدام رقم حسابك"})
             </span>
           </label>
           <input

@@ -83,7 +83,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   // request is a 404 on that field. The summary refuses a NUL, which Postgres text cannot hold: bound, it failed the call
   // after the take the same way (F3), and by account it was a 500. The 200 names the other party, `otherId`, as J3 names
   // them on that thread at that moment (core's openThread reads it through J3's query), so the app need not read J3 to
-  // learn who it opened a thread with; it is null exactly when J3 answers 404, a pair blocked after their thread exists.
+  // learn who it opened a thread with; it is null exactly when J3 answers 404 on it: a pair blocked after their thread
+  // exists (`created: false`), or a block committed during this call itself, on a thread this call created
+  // (`created: true`). A client reads null as closed whatever `created` says.
   app.post('/api/v1/chats', {
     schema: {
       body: { type: 'object', additionalProperties: false,

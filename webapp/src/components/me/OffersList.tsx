@@ -31,11 +31,22 @@
  * exactly as `approveApplicationFromCubit` does — the winner first, the rivals
  * in one batch after — so a contractor learns they won on their phone whether
  * the customer decided here or in the app.
+ *
+ * ## The conversation, on the new backend (W-14c)
+ *
+ * As the app's API build (applications_section.dart): each offer opens a conversation with its contractor by their
+ * account, about this project (J2 with `requestId`) — «مراسلة» before a hire, «فتح المحادثة» on the hired offer — and
+ * accepting an offer goes on to that conversation. One conversation per pair, so a question asked first and a hire
+ * later land in one. The Firebase build offers none, as before.
  */
 import { useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
+import { StartChatApi } from "@/components/chat/StartChatApi";
+import { openChat } from "@/lib/api/chat";
+import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
 import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
@@ -78,12 +89,15 @@ export function OffersList({
   customerPhone,
   serviceDate,
   requestIsOpen,
+  projectSummary = "",
 }: {
   offers: Application[];
   customerPhone: string;
   /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   requestIsOpen: boolean;
+  /** The project's line in a conversation about it (`projectLabelOf`), on the new backend. */
+  projectSummary?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -127,6 +141,17 @@ export function OffersList({
         router.refresh();
         return;
       }
+      // On to the conversation with the contractor hired, as the app's API build goes on to it after a hire. The hire
+      // has landed whatever this answers, so a failure says both.
+      const chat = chatWith(chosen);
+      if (chat) {
+        const out = openedTo(await openChat(chat, projectSummary), chat);
+        if ("go" in out) {
+          router.push(out.go);
+          return;
+        }
+        setError("تم قبول العرض، وتعذر فتح المحادثة — جرب من تبويب المحادثات");
+      }
       router.refresh();
     } catch {
       // The engine itself did not arrive: nothing was written.
@@ -153,6 +178,9 @@ export function OffersList({
       setBusy(null);
     }
   }
+
+  // Whom an offer's conversation is with, on the new backend: its contractor's account, about this project.
+  const chatWith = (o: Application) => offerChatWith(o.contractorId, serviceDate, builtSignIn);
 
   if (offers.length === 0) {
     return (
@@ -384,6 +412,19 @@ export function OffersList({
                     ? "انتهت صلاحية السعر المعروض"
                     : `السعر محفوظ حتى ${until.toISOString().slice(0, 10)}`}
                 </p>
+              )}
+
+              {chatWith(o) && (
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <StartChatApi
+                    to={chatWith(o)!}
+                    projectSummary={projectSummary}
+                    back={`/me/requests/${encodeURIComponent(serviceDate)}`}
+                    className={o.status === "approved" ? "btn btn-primary px-5 py-2 text-sm" : "btn btn-quiet px-4 py-2 text-sm"}
+                  >
+                    {o.status === "approved" ? "فتح المحادثة" : "مراسلة"}
+                  </StartChatApi>
+                </div>
               )}
 
               {/* Accept and reject show only while there is something to decide:

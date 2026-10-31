@@ -21,6 +21,7 @@ import { Stars } from "@/components/Stars";
 import { VerifiedBadge } from "@/components/ContractorCard";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
+import { StartChatApi } from "@/components/chat/StartChatApi";
 import { ShareButton } from "@/components/ShareButton";
 import { ContactLead } from "@/components/ContactLead";
 import { ContractorCard } from "@/components/ContractorCard";
@@ -425,15 +426,22 @@ export default async function ContractorPage({ params }: Params) {
                   <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
                 </div>
               ))}
-              {actions.chat && worker.writeKey && (
-                <StartChatButton
-                  otherPhone={worker.writeKey.phone}
-                  otherName={worker.name}
-                  className="btn btn-quiet w-full"
-                >
-                  مراسلة داخل المنصة
-                </StartChatButton>
-              )}
+              {actions.chat && (signIn === "api"
+                ? worker.saveKey && (
+                  // J2 by the contractor's account (W-14c), as the app's API build opens it from the profile.
+                  <StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath} className="btn btn-quiet w-full">
+                    مراسلة داخل المنصة
+                  </StartChatApi>
+                )
+                : worker.writeKey && (
+                  <StartChatButton
+                    otherPhone={worker.writeKey.phone}
+                    otherName={worker.name}
+                    className="btn btn-quiet w-full"
+                  >
+                    مراسلة داخل المنصة
+                  </StartChatButton>
+                ))}
               {/* «ادعُ للتقديم على مشروع» (W-8l): the app's invite-to-bid action, on the new backend only, by the
                   contractor's account id — the same key the save, the review form and the lead counter use. */}
               {actions.invite && worker.saveKey && (

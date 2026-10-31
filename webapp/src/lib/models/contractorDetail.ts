@@ -133,14 +133,15 @@ export interface PageActions {
  * `saveKey`: a Firestore page there has no id to address, and a Postgres page in a Firebase
  * build no document. So does the lead counter (W-8k): the API's C9 tells the contractor, by their id. And the
  * invitation to quote (W-8l), which exists on the new backend only: the site never had it on Firebase, and no new
- * Firestore writer is added now — the app's InviteToBidSheet, by the contractor's id (0345).
+ * Firestore writer is added now — the app's InviteToBidSheet, by the contractor's id (0345). And «مراسلة» (W-14c):
+ * J2 by the contractor's account, as the app's API build opens it from the profile.
  */
 export function pageActions(v: ContractorDetailView, signIn: "api" | "firebase"): PageActions {
   const writable = v.writeKey !== null;
   return {
     review: signIn === "api" ? v.saveKey !== null : writable, reply: signIn === "api" ? v.saveKey !== null : writable,
     leadCounter: signIn === "api" ? v.saveKey !== null : writable,
-    chat: writable, save: signIn === "api" ? v.saveKey !== null : writable,
+    chat: signIn === "api" ? v.saveKey !== null : writable, save: signIn === "api" ? v.saveKey !== null : writable,
     report: signIn === "api" ? v.saveKey !== null : writable,
     invite: signIn === "api" && v.saveKey !== null,
   };

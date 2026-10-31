@@ -17,6 +17,7 @@ import { myRequestById } from "../../../../../../backend/core/src/request-write.
 import { listQuotes } from "../../../../../../backend/core/src/application-read.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
+import { projectLabelOf } from "@/lib/models/chatOpen";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { decodeSegment } from "@/lib/safe";
 
@@ -155,6 +156,7 @@ export default async function MyRequestPage({ params }: Params) {
           customerPhone={phone}
           serviceDate={serviceDate}
           requestIsOpen={request.isOpen}
+          projectSummary={projectLabelOf(request.serviceDetails)}
         />
       </div>
 

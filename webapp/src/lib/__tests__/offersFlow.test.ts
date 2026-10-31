@@ -156,15 +156,23 @@ describe("a quote as the customer's offers show it (applicationFromQuote)", () =
     });
   });
 
-  it("hands on no account id core's row carries: not the contractor's, the visit's proposer's or a round's mover's", async () => {
+  it("hands on no account id core's row carries but the contractor's, and that once, as the one «مراسلة» opens by", async () => {
     const { applicationFromQuote } = await import("@/lib/data/myQuotes");
     const rows = await quotes();
     // CONTROL: core's rows do carry all three.
     expect(JSON.stringify(rows)).toContain(CONTRACTOR);
     expect(JSON.stringify(rows)).toContain(PROPOSER);
     expect(JSON.stringify(rows)).toContain(MOVER);
-    const handed = JSON.stringify(rows.map(applicationFromQuote));
-    for (const id of [CONTRACTOR, PROPOSER, MOVER]) expect(handed).not.toContain(id);
+    const offers = rows.map(applicationFromQuote);
+    const handed = JSON.stringify(offers);
+    // The visit's proposer and a round's mover: never (the API's serialiser drops them, QUOTE_ROW and ROUND_OUT).
+    for (const id of [PROPOSER, MOVER]) expect(handed).not.toContain(id);
+    // The contractor's account (W-14c): the API's QUOTE_ROW answers it to this same customer, and the app's API build
+    // opens the offer's conversation by it (applications_section.dart's _chatParty) — handed as `contractorId`, and in
+    // no other field (the second round is the contractor's own, and its `by_id` is not handed on either).
+    expect(offers[0].contractorId).toBe(CONTRACTOR);
+    const { contractorId: _id, ...rest } = offers[0];
+    expect(JSON.stringify(rest)).not.toContain(CONTRACTOR);
   });
 
   it("whose visit it is: the API's word where it gave one, Firebase's phone otherwise; an offer keyed by its address", async () => {
@@ -211,9 +219,16 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(list.serviceDate).toBe(P);
     expect(list.requestIsOpen).toBe(false);
     expect(list.offers.map((o) => o.apiId)).toEqual([Q1, Q2]);
-    // What crosses into the client components is written into the page: no account id of core's.
+    // What crosses into the client components is written into the page: no account id of core's but the contractor's,
+    // as each offer's `contractorId` (W-14c: the API's QUOTE_ROW answers it to this customer, and «مراسلة» opens by
+    // it), and the conversation's line about the project.
     const crossing = JSON.stringify([all(page, OffersList).map((e) => e.props), all(page, CompleteProject).map((e) => e.props)]);
-    for (const id of [CONTRACTOR, PROPOSER, MOVER]) expect(crossing).not.toContain(id);
+    for (const id of [PROPOSER, MOVER]) expect(crossing).not.toContain(id);
+    const offered = all(page, OffersList).map((e) => e.props as { offers: Array<Record<string, unknown>>; projectSummary: string });
+    expect(offered[0].offers.map((o) => o.contractorId)).toEqual([CONTRACTOR, CONTRACTOR]);
+    expect(JSON.stringify(offered[0].offers.map(({ contractorId: _id, ...o }) => o))).not.toContain(CONTRACTOR);
+    expect(JSON.stringify(all(page, CompleteProject).map((e) => e.props))).not.toContain(CONTRACTOR);
+    expect(offered[0].projectSummary).toBe("ترميم حمامين في شقة مسكونة مع تغيير السباكة");
     // In progress: the completion is offered, and — somebody hired — the plan (W-2p), by the project's id.
     expect(all(page, CompleteProject).map((e) => (e.props as { serviceDate: string }).serviceDate)).toEqual([P]);
     expect(all(page, MeShell).map((e) => (e.props.action as { props: { href: string } }).props.href)).toEqual([`/me/requests/${P}/plan`]);

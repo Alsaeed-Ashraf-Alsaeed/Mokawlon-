@@ -144,19 +144,20 @@ describe("a Firestore page's values the mapper now computes", () => {
 describe("which Firestore-writing widgets a page offers", () => {
   it("Firestore: all three", () => {
     expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488")), "firebase"))
-      .toEqual({ save: true, countView: true, report: true });
+      .toEqual({ save: true, countView: true, report: true, chat: false });
   });
   it("Postgres with a Firestore id: save and count, but NO report menu — it needs a login number the page must not carry", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "firebase")).toEqual({ save: true, countView: true, report: false });
+    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "firebase")).toEqual({ save: true, countView: true, report: false, chat: false });
   });
   it("Postgres without one: none", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, null), "firebase")).toEqual({ save: false, countView: false, report: false });
+    expect(pageWidgets(detailFromCore(core(), PLACE, null), "firebase")).toEqual({ save: false, countView: false, report: false, chat: false });
   });
   it("IN A BUILD FOR THE NEW BACKEND THE SAVE AND THE VIEW COUNTER STAND WITH THE LISTING'S ID, Firestore id or none; a Firestore page there has none (W-2v, W-2x)", () => {
-    expect(pageWidgets(detailFromCore(core(), PLACE, null), "api")).toEqual({ save: true, countView: true, report: false });
-    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "api")).toEqual({ save: true, countView: true, report: false });
+    // «مراسلة» by the advert with them (W-14c): the server finds the publisher by the property's id.
+    expect(pageWidgets(detailFromCore(core(), PLACE, null), "api")).toEqual({ save: true, countView: true, report: false, chat: true });
+    expect(pageWidgets(detailFromCore(core(), PLACE, "FsAutoId"), "api")).toEqual({ save: true, countView: true, report: false, chat: true });
     expect(pageWidgets(detailFromProperty(propertyFromJson(raw(), "prop-4488")), "api"))
-      .toEqual({ save: false, countView: false, report: true });
+      .toEqual({ save: false, countView: false, report: true, chat: false });
   });
 });
 

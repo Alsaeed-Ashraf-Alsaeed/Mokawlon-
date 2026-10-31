@@ -15,6 +15,10 @@ import type { ListedQuote } from "../../../../backend/core/src/application-read.
  * which the API's serialiser drops (QUOTE_ROW, ROUND_OUT) and which this keeps out of the offer the page hands its
  * client component — whatever crosses into it is written into the page. No phone either: the new backend sends none,
  * so what the card keys on a phone is not drawn for a quote from it (the app's CustomerQuotes, divergence 1).
+ *
+ * WHAT IT KEEPS: the contractor's account (`contractor.id`), which the API's QUOTE_ROW answers the customer too, and
+ * which «مراسلة» on the offer opens a conversation by (J2 by account, W-14c), as the app's API build opens one
+ * (applications_section.dart's _chatParty).
  */
 export function applicationFromQuote(q: ListedQuote): Application {
   return {
@@ -29,6 +33,7 @@ export function applicationFromQuote(q: ListedQuote): Application {
       proposedStages: q.proposedStages.map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note })),
     }),
     apiId: q.id,
+    contractorId: q.contractor.id,
     visitProposedByMe: q.visit.proposedByMe,
   };
 }

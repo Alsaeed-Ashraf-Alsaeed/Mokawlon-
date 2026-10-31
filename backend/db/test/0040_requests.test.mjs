@@ -145,6 +145,9 @@ describe('the application document is fully covered', () => {
     // sent by, and whose visit proposal it is — read as `visit_proposed_by = app_account_id()`, never the id itself.
     apiId:             ['applications', 'id'],
     visitProposedByMe: ['applications', 'visit_proposed_by'],
+    // And the contractor's account itself (W-14c), which D11 answers the project's customer as `contractor.id`: whom
+    // «مراسلة» opens a conversation with. The column `contractorPhone` keyed on Firebase.
+    contractorId:      ['applications', 'contractor_id'],
   };
   const DROPPED = {
     contractorName:     'a snapshot of accounts.name — JOIN',

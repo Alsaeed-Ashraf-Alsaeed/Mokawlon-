@@ -34,6 +34,11 @@ again (three seconds, doubling to thirty) starts at the shortest whenever the
 server answers with a stream. A refusal by name (a 4xx) is told and not asked
 again, and ends the room: its sentence stays and the composer goes. An outage's
 sentence stays under the messages until a stream opens again.
+The site's API build opens where the app's does (W-14c, `StartChatApi`): by
+account from a contractor's page and from an offer (with its project,
+`requestId`), by advert from a property's and a listing's page (the owner's
+rule), and goes to the room; on `otherId: null` it says the block's sentence and
+goes nowhere.
 On the site's API build, المحادثات (`/me/chats`) and the conversation
 (`/me/chats/[id]`) read J1 and J3 as the visitor on the server, and the room
 follows J7 live from the newest message the page drew, sending by J5, marking
@@ -41,8 +46,6 @@ read by J6 and reading older pages by J4 (W-14b: `ChatRoomApi`,
 `chatRoomEngine.ts`); the Firebase build reads Firebase as before. Its outages
 and refusals are the app's, above, but for one: on a server with no stream, a
 4xx on its one J3 read ends the site's room, where the app's tells it and stays.
-Opening a conversation from the site (J2) is the site lane's next batch
-(W-14c), queued.
 This file no longer cites `chat_cubit.dart` by
 line (the cubit has been rewritten since it was read); line numbers into other
 files are an earlier read's — trust the name beside them.

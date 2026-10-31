@@ -1,12 +1,13 @@
 // منصة مقاولون — one conversation on the new backend, from the browser (W-14b): its older messages (J4), a message
-// sent (J5), the read mark (J6), the conversation read once (J3) and its stream (J7, `./sse`), all signed or not at
-// all — a conversation is only ever a signed-in visitor's, and a guest's request could only be refused again
-// (`Asked.signedOnly`). `backend/api/src/chat-routes.ts` and `stream-routes.ts` answer them. Opening one (J2) is W-14c's.
+// sent (J5), the read mark (J6), the conversation read once (J3) and its stream (J7, `./sse`), and opening one (J2,
+// W-14c), all signed or not at all — a conversation is only ever a signed-in visitor's, and a guest's request could
+// only be refused again (`Asked.signedOnly`). `backend/api/src/chat-routes.ts` and `stream-routes.ts` answer them.
 //
 // The reads are asked past the browser's HTTP cache: the API names no cache policy for J3 or J4, and a conversation
 // read from a copy is one that misses what was written since.
 import { apiRequest, type ApiResult } from "./client";
 import { openEvents, type Opened } from "./sse";
+import { openBody, type ChatWith } from "@/lib/models/chatOpen";
 
 /** A message as J3, J4 and J7 answer it (core's `Message`). */
 export interface WireMessage {
@@ -34,6 +35,15 @@ export function olderChatMessages(
   id: string, before: string, fetcher: typeof fetch = fresh,
 ): Promise<ApiResult<{ items: WireMessage[]; nextCursor: string | null }>> {
   return apiRequest("GET", `${path(id)}/messages?before=${encodeURIComponent(before)}`, undefined, fetcher, { signedOnly: true });
+}
+
+/** POST /chats (J2): the conversation with `to` — opened, or the one there is — and whom it is with, `otherId`, null
+ *  on a conversation a block has closed. 403 `blocked`, 409 `self`, 404 (the account, the advert or the project
+ *  gone), 429 by advert. */
+export function openChat(
+  to: ChatWith, projectSummary = "", fetcher?: typeof fetch,
+): Promise<ApiResult<{ id: string; created: boolean; otherId: string | null }>> {
+  return apiRequest("POST", "/chats", openBody(to, projectSummary), fetcher, { signedOnly: true });
 }
 
 /** POST /chats/:id/messages (J5): words, 1–4000 characters; 403 `blocked`, 404 for a conversation that is not the

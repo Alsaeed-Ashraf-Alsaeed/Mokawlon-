@@ -60,6 +60,9 @@ export interface Application {
   /** On the new backend, whether the visit proposal is the reader's own — the API says so relative to whoever reads,
    *  never by an account id; Firebase compares `visitProposedBy` with the reader's phone (W-2o). */
   visitProposedByMe?: boolean;
+  /** On the new backend, the contractor's account (D11's `contractor.id`, which the API answers the project's customer):
+   *  whom «مراسلة» opens a conversation with (J2 by account, W-14c); absent on Firebase. */
+  contractorId?: string;
   contractorPhone: string;
   contractorName: string;
   contractorImageUrl: string;

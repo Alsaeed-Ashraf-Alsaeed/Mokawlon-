@@ -19,7 +19,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE PAGE'S PUBLIC SURFACE, written out: editing this list changes what a listing page publishes. */
 const DETAIL_KEYS = [
-  "advertiserName", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
+  "advertKey", "advertiserName", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
   "deliveryScope", "description", "district", "hidden", "images", "minOrder", "model", "offerType", "postedAt",
   "price", "priceNegotiable", "priceText", "priceUnit", "quantity", "report", "specs", "title", "unit", "vatIncluded",
 ];
@@ -66,6 +66,9 @@ describe("the page's shape, from either database", () => {
   it("A POSTGRES PAGE CARRIES NO LOGIN NUMBER, NO REPORT MENU, NO HIDDEN STATE, NO MAPS LINK OR RAW DISTRICT", () => {
     const pg = listingDetailFromCore(coreDetail(), { city: "الرياض", district: null });
     expect([pg.report, pg.hidden, pg.advertiserName]).toEqual([null, null, null]);
+    // The one key only a Postgres page carries: the listing's own id, what «مراسلة» opens by (W-14c); none on Firestore.
+    expect(pg.advertKey).toBe(coreDetail().id);
+    expect(detailFromListing(listing()).advertKey).toBeNull();
     expect(JSON.stringify(pg)).not.toMatch(/SENTINEL/);
     expect(pg.contactDigits).toBe("966500000000");
   });

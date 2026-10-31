@@ -28,6 +28,8 @@
  *    number, which a client component then carries into the HTML. The Postgres page has
  *    no such number and must not gain one (as on the property page, `mokawlon-47`), so it
  *    shows no report menu: `null`.
+ *  - `advertKey` is the other way round: the listing's id on the new backend, what «مراسلة» opens a conversation by
+ *    (J2 by advert, W-14c: the server finds the seller from it), `null` on Firestore. A listing's id, never a person's.
  *  - `advertiserName`: Firestore stored the seller's name on the listing. Postgres has it
  *    only on the account, which `accounts_read` does not open to the public for a seller
  *    who is not a contractor; the property page needed a definer for REGA's rule that an
@@ -61,6 +63,8 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   /** Firestore only: what the report menu needs. */
   report: { reportedPhone: string; contentId: string } | null;
   advertiserName: string | null;
+  /** Postgres only: the listing's id, what «مراسلة» opens a conversation by (J2 by advert). */
+  advertKey: string | null;
 }
 
 const given = (s: string | null | undefined): string | null => (s === null || s === undefined || s === "" ? null : s);
@@ -87,6 +91,7 @@ export function detailFromListing(l: Listing): ListingDetailView {
       : { status: l.status === "rejected" ? "rejected" : l.status === "pending" ? "pending" : "paused", reviewNote: l.reviewNote },
     report: { reportedPhone: l.ownerPhone, contentId: l.id },
     advertiserName: given(l.ownerName),
+    advertKey: null,
   };
 }
 
@@ -118,5 +123,6 @@ export function listingDetailFromCore(
     hidden: null,
     report: null,
     advertiserName: null,
+    advertKey: d.id,
   };
 }

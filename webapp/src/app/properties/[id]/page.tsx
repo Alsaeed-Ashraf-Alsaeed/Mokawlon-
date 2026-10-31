@@ -27,6 +27,7 @@ import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
 import { SaveToggle } from "@/components/SaveToggle";
+import { StartChatApi } from "@/components/chat/StartChatApi";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -401,6 +402,19 @@ export default async function PropertyPage({ params }: Params) {
               </p>
 
               <div className="mt-6 space-y-2.5">
+                {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this property's
+                    id, and the conversation is about its title, as the app's API build opens it. With no number it is
+                    the advert's one door, and the main one. */}
+                {widgets.chat && p.saveKey && (
+                  <StartChatApi
+                    to={{ propertyId: p.saveKey }}
+                    projectSummary={p.title}
+                    back={p.canonicalPath}
+                    className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}
+                  >
+                    مراسلة
+                  </StartChatApi>
+                )}
                 {/* No number, no buttons — rather than a `tel:` to nothing. */}
                 {contact && (
                   <>

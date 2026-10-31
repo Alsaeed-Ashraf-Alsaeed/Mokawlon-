@@ -21,6 +21,8 @@ import { decodeSegment, jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { StartChatApi } from "@/components/chat/StartChatApi";
+import { signInFrom } from "@/lib/auth/signInMode";
 
 /**
  * One listing, in full.
@@ -318,6 +320,19 @@ export default async function ListingPage({ params }: Params) {
             </dl>
 
             <div className="mt-6 flex flex-wrap gap-3">
+              {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id,
+                  and the conversation is about its title, as the app's API build opens it — with no number, the
+                  advert's one door. */}
+              {signInFrom(process.env) === "api" && l.advertKey && (
+                <StartChatApi
+                  to={{ listingId: l.advertKey }}
+                  projectSummary={l.title}
+                  back={l.canonicalPath}
+                  className={contact ? "btn btn-outline" : "btn btn-primary"}
+                >
+                  مراسلة
+                </StartChatApi>
+              )}
               {/* No number, no buttons — rather than a `tel:` to nothing. */}
               {contact && (
                 <>
