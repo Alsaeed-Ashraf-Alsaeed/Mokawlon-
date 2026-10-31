@@ -36,10 +36,13 @@ class _ApiWrites implements ListingsWrites {
     published.add(listing);
     return 'L${published.length}';
   }
+  /// The status H5 answers an edit with: pending, unless a test says the save changed nothing.
+  ListingStatus answer = ListingStatus.pending;
   @override
-  Future<void> updateContent(Listing listing) async {
+  Future<ListingStatus> updateContent(Listing listing) async {
     if (refuse != null) throw refuse!;
     updated.add(listing);
+    return answer;
   }
   final List<String> availability = <String>[];
   final List<String> removed = <String>[];
@@ -75,7 +78,7 @@ class _FirestoreWrites implements ListingsFirestore {
   @override
   Future<String> publish(Listing listing) async { published.add(listing); return 'F${published.length}'; }
   @override
-  Future<void> updateContent(Listing listing) async {}
+  Future<ListingStatus> updateContent(Listing listing) async => ListingStatus.pending;
   @override
   Future<void> remove(String id) async { removed.add(id); }
   @override
@@ -168,5 +171,31 @@ void main() {
     final String token = (cubit.state as ListingsActionFailureState).error;
     expect(token, 'photo_gone');
     expect(kApiMessages[token], contains('افتحه من جديد'), reason: 'the form shows kApiMessages[token]; a missing sentence is the generic line');
+  });
+
+  // R22-W13-1: since 0347 an edit that changed nothing keeps the status it had, and H5 answers it. The cubit put
+  // the draft — pending — in «عروضي» and said «تم إرسال التعديل للمراجعة» whatever the answer; now a kept status keeps
+  // the row as it was and says so, and a changed edit is sent back as before (the control).
+  test('AN EDIT THAT CHANGED NOTHING: the listing keeps its status, «عروضي» keeps its row, and the success says so', () async {
+    for (final ListingStatus kept in <ListingStatus>[ListingStatus.approved, ListingStatus.rejected]) {
+      final _ApiWrites api = _ApiWrites()..answer = kept;
+      final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(), listingsWrites: api, notificationsFirestore: _Bell());
+      cubit.bind(_seller);
+      final Listing was = Listing.fromJson(<String, dynamic>{..._draft().toJson(), 'status': kept.name}, id: 'L1');
+      cubit.mine.add(was);
+      expect(await cubit.resubmit(_draft(id: 'L1')), isTrue);
+      expect(<Object?>[cubit.mine.length, identical(cubit.mine.single, was), cubit.mine.single.status], <Object?>[1, true, kept],
+          reason: '$kept');
+      expect((cubit.state as ListingsActionSuccessState).message, 'لم يتغيّر شيء في العرض، فبقي كما كان', reason: '$kept');
+    }
+
+    final _ApiWrites api = _ApiWrites();
+    final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(), listingsWrites: api, notificationsFirestore: _Bell());
+    cubit.bind(_seller);
+    cubit.mine.add(Listing.fromJson(<String, dynamic>{..._draft().toJson(), 'status': 'approved'}, id: 'L1'));
+    final Listing edited = _draft(id: 'L1');
+    expect(await cubit.resubmit(edited), isTrue);
+    expect(<Object?>[identical(cubit.mine.single, edited), cubit.mine.single.status], <Object?>[true, ListingStatus.pending]);
+    expect((cubit.state as ListingsActionSuccessState).message, 'تم إرسال التعديل للمراجعة');
   });
 }

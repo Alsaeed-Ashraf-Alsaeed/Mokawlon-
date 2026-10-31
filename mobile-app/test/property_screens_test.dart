@@ -17,6 +17,7 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/properties_admin_page.dart';
 import 'package:real_state/ui/pages/property_form_page.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// The property screens, rendered at the 400x800 design size with seeded
 /// cubits — the same discipline as `sponsored_screens_test.dart`, plus one
@@ -316,6 +317,32 @@ void main() {
         expect(find.text(arm.value, skipOffstage: false), findsOneWidget);
       });
     }
+
+    // R22-W13-1: an edit says what became of it. The store answers the status it left the advertisement in — kept when the
+    // save changed nothing (0347) — and the form says that, where it said «تم إرسال إعلانك العقاري للمراجعة» whatever the answer.
+    for (final MapEntry<String, String> arm in <String, String>{
+      'approved': 'لم يتغيّر شيء في الإعلان، فبقي كما كان',
+      'rejected': 'لم يتغيّر شيء في الإعلان، فبقي كما كان',
+      'pending': 'تم إرسال التعديل للمراجعة',
+    }.entries) {
+      testWidgets('an edit the store answers «${arm.key}» says «${arm.value}»', (tester) async {
+        final String? Function() session = SignedIn.firebasePhone;
+        SignedIn.firebasePhone = () => _author;
+        addTearDown(() => SignedIn.firebasePhone = session);
+        SharedPreferences.setMockInitialValues(<String, Object>{}); // the draft the form clears on a send
+        final _Answering writes = _Answering(PropertyStatus.values.byName(arm.key));
+        await lastStep(tester, writes: writes);
+        await tester.tap(find.text('إعادة الإرسال للمراجعة'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500)); // the draft cleared, the toast in
+        expect(writes.asked, 1, reason: 'the edit reached the store, or nothing below proves anything');
+        expect(<int>[
+          find.text(arm.value).evaluate().length,
+          find.text('تم إرسال إعلانك العقاري للمراجعة').evaluate().length,
+        ], <int>[1, 0]);
+        await tester.pump(const Duration(seconds: 5)); // the toast, gone
+      });
+    }
   });
 
   group('عقاراتي', () {
@@ -426,6 +453,29 @@ void main() {
 }
 
 /// The new backend's writes, as the form asks them: an advertisement without a contact number shows none.
+/// A store whose every edit is answered with [answer].
+class _Answering implements PropertiesWrites {
+  _Answering(this.answer);
+
+  final PropertyStatus answer;
+  int asked = 0;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
+  @override
+  bool get moderatorsAreTold => true;
+
+  @override
+  Future<PropertyStatus> updateContent(Property property) async {
+    asked++;
+    return answer;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 /// A store whose every edit fails with [failure].
 class _Refusing implements PropertiesWrites {
   _Refusing(this.failure);
@@ -440,7 +490,7 @@ class _Refusing implements PropertiesWrites {
   bool get moderatorsAreTold => false;
 
   @override
-  Future<void> updateContent(Property property) async {
+  Future<PropertyStatus> updateContent(Property property) async {
     asked++;
     throw failure;
   }

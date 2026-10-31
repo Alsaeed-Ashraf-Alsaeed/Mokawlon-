@@ -65,7 +65,7 @@ class _ListingsApi implements ListingsWrites {
   @override
   Future<String> publish(Listing listing) async => '';
   @override
-  Future<void> updateContent(Listing listing) async {}
+  Future<ListingStatus> updateContent(Listing listing) async => ListingStatus.pending;
   @override
   Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {}
   @override
@@ -89,7 +89,7 @@ class _PropertiesApi implements PropertiesWrites {
   @override
   Future<String> publish(Property property) async => '';
   @override
-  Future<void> updateContent(Property property) async {}
+  Future<PropertyStatus> updateContent(Property property) async => PropertyStatus.pending;
   @override
   Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async {}
   @override
@@ -113,7 +113,7 @@ class _AdsApi implements SponsoredAdsWrites {
   @override
   Future<String> publish(SponsoredAd ad) async => '';
   @override
-  Future<void> updateContent(SponsoredAd ad) async {}
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async => SponsoredAdStatus.pending;
   @override
   Future<void> setActive({required String id, required bool isActive}) async {}
   @override

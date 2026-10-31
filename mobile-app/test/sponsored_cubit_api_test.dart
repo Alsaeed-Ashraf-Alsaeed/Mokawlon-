@@ -43,8 +43,10 @@ class _ApiWrites implements SponsoredAdsWrites {
   bool get showsAccountPhoneWithoutContact => false;
   @override
   Future<String> publish(SponsoredAd ad) async { if (refuse != null) throw refuse!; published.add(ad); return 'A${published.length}'; }
+  /// The status I4 answers an edit with: pending, unless a test says the save changed nothing.
+  SponsoredAdStatus answer = SponsoredAdStatus.pending;
   @override
-  Future<void> updateContent(SponsoredAd ad) async { if (refuse != null) throw refuse!; updated.add(ad); }
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async { if (refuse != null) throw refuse!; updated.add(ad); return answer; }
   final List<String> active = <String>[];
   final List<String> deleted = <String>[];
   @override
@@ -89,7 +91,7 @@ class _Firestore implements SponsoredAdsFirestore {
   final List<SponsoredAd> updated = <SponsoredAd>[];
   Object? refuseUpdate;
   @override
-  Future<void> updateContent(SponsoredAd ad) async { if (refuseUpdate != null) throw refuseUpdate!; updated.add(ad); }
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async { if (refuseUpdate != null) throw refuseUpdate!; updated.add(ad); return SponsoredAdStatus.pending; }
   @override
   bool get renewsByDoor => false;
   @override
@@ -238,5 +240,31 @@ void main() {
     expect(DateTime.parse(sent.expiresAt).difference(before).inDays, kSponsoredAdDurationDays);
     fs.refuseUpdate = StateError('offline');
     expect(await cubit.renew(_ended('f2')), 'تعذر إعادة النشر، حاول مرة أخرى');
+  });
+
+  // R22-W13-1: since 0347 an edit that changed nothing keeps the status it had, and I4 answers it. The cubit put
+  // the draft — pending — in «إعلاناتي» and said «تم إرسال التعديل للمراجعة» whatever the answer; now a kept status keeps
+  // the row as it was and says so, and a changed edit is sent back as before (the control).
+  test('AN EDIT THAT CHANGED NOTHING: the announcement keeps its status, «إعلاناتي» keeps its row, and the success says so', () async {
+    for (final SponsoredAdStatus kept in <SponsoredAdStatus>[SponsoredAdStatus.approved, SponsoredAdStatus.rejected]) {
+      final _ApiWrites api = _ApiWrites()..answer = kept;
+      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+      cubit.bind(_publisher);
+      final SponsoredAd was = _one(id: 'A1', status: kept.name);
+      cubit.mine.add(was);
+      expect(await cubit.resubmit(_one(id: 'A1')), isTrue);
+      expect(<Object?>[cubit.mine.length, identical(cubit.mine.single, was), cubit.mine.single.status], <Object?>[1, true, kept],
+          reason: '$kept');
+      expect((cubit.state as SponsoredActionSuccessState).message, 'لم يتغيّر شيء في الإعلان، فبقي كما كان', reason: '$kept');
+    }
+
+    final _ApiWrites api = _ApiWrites();
+    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+    cubit.bind(_publisher);
+    cubit.mine.add(_one(id: 'A1', status: 'approved'));
+    final SponsoredAd edited = _one(id: 'A1');
+    expect(await cubit.resubmit(edited), isTrue);
+    expect(<Object?>[identical(cubit.mine.single, edited), cubit.mine.single.status], <Object?>[true, SponsoredAdStatus.pending]);
+    expect((cubit.state as SponsoredActionSuccessState).message, 'تم إرسال التعديل للمراجعة');
   });
 }

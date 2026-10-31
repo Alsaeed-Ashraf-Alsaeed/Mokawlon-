@@ -553,8 +553,13 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
 3. The cubit replaces `mine[index]` with the new model, sets `_stripLoadedAt = null`,
    fires `_notifyAdmins` unawaited, and emits `SponsoredMineState` +
    `SponsoredActionSuccessState(operation: 'resubmit', message: 'تم إرسال التعديل للمراجعة')`.
-4. The form still shows its own toast `تم إرسال إعلانك للمراجعة` and pops with `true`
-   (`sponsored_ad_form_page.dart:253-254`) — the same toast for both publish and edit.
+   That is every edit on Firestore, whose `updateContent` answers `pending`. On the app's API
+   build `updateContent` answers the status I4 left the ad in, and since 0347 an edit that
+   changed nothing keeps its approval or its refusal: then the row in «إعلاناتي» is left as it
+   was and the message is `لم يتغيّر شيء في الإعلان، فبقي كما كان` (the phone lane's R22-W13-1).
+4. The form toasts the success's message on an edit — `تم إرسال إعلانك للمراجعة` stays the
+   publish's toast — and pops with `true` (R22-W13-1; it showed `تم إرسال إعلانك للمراجعة` for
+   both before).
 
 ### J9 — The author is told the outcome
 
@@ -650,7 +655,8 @@ bool _watchingBlocks
 | any | `loadAdmin` throws | `SponsoredAdminState(adminAds, filter, completed: true, error)` | |
 | any | `publish(ad)` ok | `SponsoredMineState(mine, mineCompleted)` → `SponsoredActionSuccessState('publish', …)` | one `add`; unawaited admin fan-out |
 | any | `publish(ad)` throws | `SponsoredActionFailureState('publish', code)` | returns `null` |
-| any | `resubmit(ad)` ok | `SponsoredMineState` → `SponsoredActionSuccessState('resubmit', …)` | one `update`; `_stripLoadedAt = null`; unawaited fan-out |
+| any | `resubmit(ad)` ok, sent back — every Firestore edit; an API edit that changed something | `SponsoredMineState` → `SponsoredActionSuccessState('resubmit', 'تم إرسال التعديل للمراجعة')` | one `update` (I4's `PUT` on the API); `_stripLoadedAt = null`; unawaited fan-out where the store does not tell the moderators itself (Firestore) |
+| any | `resubmit(ad)` ok, kept — an API edit that changed nothing, I4 answering the status it had (0347, R22-W13-1) | `SponsoredActionSuccessState('resubmit', 'لم يتغيّر شيء في الإعلان، فبقي كما كان')` | one `PUT`; `mine` and the strip's cache left as they were; nobody rung |
 | any | `resubmit` with empty id | — | returns `false` immediately |
 | any | `decide(...)` non-admin | `SponsoredActionFailureState('decide', 'not-admin')` | no write |
 | any | `decide(...)` ok | `SponsoredAdminState(adminAds, filter, completed)` → `SponsoredActionSuccessState('decide', …)` | one `update`; list re-filtered; `_stripLoadedAt = null`; unawaited author notice |
@@ -1399,15 +1405,18 @@ plus photos is more than a sheet can hold without the keyboard fighting it
 
 ## 11. Open questions
 
-1. **Nobody consumes `SponsoredActionSuccessState` / `SponsoredActionFailureState`.**
+1. **Nobody consumes `SponsoredActionSuccessState` / `SponsoredActionFailureState`** — save
+   the publish form, which reads the cubit's state after its own call: the failure's code for
+   its error line (H4f-2), and the success's message after an edit (R22-W13-1).
    I grepped the whole `lib/` tree: no `BlocListener` or `BlocConsumer` narrows to either
    class. Every screen instead branches on the `bool`/`String?` return value and shows its
-   own toast. So the Arabic messages carried on those states —
-   `تم إرسال إعلانك للمراجعة، وسيظهر بعد اعتماده`, `تم إرسال التعديل للمراجعة`,
-   `تم اعتماد الإعلان ونشره`, `تم رفض الإعلان`, `تم تشغيل الإعلان`,
-   `تم إيقاف الإعلان مؤقتًا`, `تم حذف الإعلان` — are, as far as I can tell, **never
-   displayed**. I have listed them in §6 for completeness but I could not verify a render
-   path for any of them.
+   own toast. So of the Arabic messages carried on those states only the edit's is drawn —
+   `تم إرسال التعديل للمراجعة`, or on the API build `لم يتغيّر شيء في الإعلان، فبقي كما كان`
+   for an edit that changed nothing, toasted by the publish form after an edit (R22-W13-1).
+   The rest — `تم إرسال إعلانك للمراجعة، وسيظهر بعد اعتماده`, `تم اعتماد الإعلان ونشره`,
+   `تم رفض الإعلان`, `تم تشغيل الإعلان`, `تم إيقاف الإعلان مؤقتًا`, `تم حذف الإعلان` — are,
+   as far as I can tell, **never displayed**. I have listed them in §6 for completeness but I
+   could not verify a render path for any of those.
 2. **Whether the pricing/duration policy is real.** The form used to say the placement was
    free and lasted 30 days; both lines were removed "at the owner's request" and the tests
    pin the absence of `مجاني` (`sponsored_ad_form_page.dart:407-413`,

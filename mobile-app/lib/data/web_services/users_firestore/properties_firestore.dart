@@ -343,13 +343,14 @@ class PropertiesFirestore implements PropertiesReads, PropertiesWrites, Properti
   /// advertisement, so a renewal that reused the old number would be
   /// advertising on a licence that no longer covers it.
   @override
-  Future<void> updateContent(Property property) async {
+  Future<PropertyStatus> updateContent(Property property) async {
     final Map<String, dynamic> data = property.toJson();
     data['status'] = PropertyStatus.pending.name;
     data['reviewNote'] = '';
     data['reviewedAt'] = '';
     data['reviewedBy'] = '';
     await _properties.doc(property.id).update(data);
+    return PropertyStatus.pending;
   }
 
   /// Removes a listing outright — the author's delete and the admin's

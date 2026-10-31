@@ -159,4 +159,20 @@ void main() {
     await expectLater(c.api().publish(_draft(images: const <String>[b, old, c3], uploadIds: const <String?>[_u2, null, _u3])), _code('photo_not_uploaded'));
     expect(c.writes, isEmpty);
   });
+
+  // R22-W13-1: G8 answers {id, status}, and since 0347 an edit that changed nothing keeps the status it had. The
+  // store answers it, so the page can say so; a status this build does not know reads as pending, never approved.
+  // (Through [_answered], so this file compiles on a lib whose edit answered nothing — there it reads null.)
+  test('THE EDIT\'S ANSWER: the status G8 left the advertisement in — kept when nothing changed, pending when anything did', () async {
+    final List<Object?> got = <Object?>[];
+    for (final String status in <String>['approved', 'rejected', 'pending', 'zz_new_status']) {
+      final _Server s = _Server((http.Request req) =>
+          http.Response(jsonEncode(<String, dynamic>{'id': 'P9', 'status': status}), 200, headers: _json));
+      got.add(await _answered(s.api().updateContent(_draft(id: 'P9'))));
+    }
+    expect(got, <Object?>[PropertyStatus.approved, PropertyStatus.rejected, PropertyStatus.pending, PropertyStatus.pending]);
+  });
 }
+
+/// What an edit answered, read as an object.
+Future<Object?> _answered(Future<Object?> answer) => answer;

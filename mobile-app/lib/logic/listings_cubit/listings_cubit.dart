@@ -611,25 +611,35 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  /// The seller's own edit — always back into review. The alternative is an
-  /// approved listing being edited into something nobody reviewed.
+  /// What the form says when an edit changed nothing, so the store kept the
+  /// status it had — an approval or a refusal (R22-W13-1).
+  static const String unchangedEditText = 'لم يتغيّر شيء في العرض، فبقي كما كان';
+
+  /// The seller's own edit — back into review whenever it changed anything;
+  /// the alternative is an approved listing being edited into something nobody
+  /// reviewed. An edit that changed nothing keeps its status on the API (0347),
+  /// and the store says so: «عروضي» keeps its row as it was, and the
+  /// success's message is [unchangedEditText] rather than «تم إرسال التعديل
+  /// للمراجعة», which the form shows.
   Future<bool> resubmit(Listing listing) async {
     if (listing.id.isEmpty) return false;
     try {
-      await _writes.updateContent(listing);
+      final bool sentBack = await _writes.updateContent(listing) == ListingStatus.pending;
 
-      final int index = mine.indexWhere((Listing l) => l.id == listing.id);
-      if (index >= 0) mine[index] = listing;
-      _stripLoadedAt = null;
-      _boardLoadedAt = null;
-      _mineLoadedAt = null;
+      if (sentBack) {
+        final int index = mine.indexWhere((Listing l) => l.id == listing.id);
+        if (index >= 0) mine[index] = listing;
+        _stripLoadedAt = null;
+        _boardLoadedAt = null;
+        _mineLoadedAt = null;
 
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(listing.id, listing));
+        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(listing.id, listing));
 
-      _push(MyListingsState(listings: mine, completed: mineCompleted));
+        _push(MyListingsState(listings: mine, completed: mineCompleted));
+      }
       _push(ListingsActionSuccessState(
         operation: 'resubmit',
-        message: 'تم إرسال التعديل للمراجعة',
+        message: sentBack ? 'تم إرسال التعديل للمراجعة' : unchangedEditText,
       ));
       return true;
     } catch (e, s) {

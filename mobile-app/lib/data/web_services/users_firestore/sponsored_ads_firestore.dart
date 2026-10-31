@@ -254,13 +254,14 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   /// screen — an author could publish something innocuous, wait for the badge,
   /// and swap in anything they liked. Re-review is what closes that.
   @override
-  Future<void> updateContent(SponsoredAd ad) async {
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     final Map<String, dynamic> data = ad.toJson();
     data['status'] = SponsoredAdStatus.pending.name;
     data['reviewNote'] = '';
     data['reviewedAt'] = '';
     data['reviewedBy'] = '';
     await _ads.doc(ad.id).update(data);
+    return SponsoredAdStatus.pending;
   }
 
   /// Removes an announcement outright. The author's own delete, and the

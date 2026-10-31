@@ -264,13 +264,14 @@ class ListingsFirestore implements ListingsReads, ListingsWrites, ListingsOwnerR
   /// The seller's own edit. Always returns the listing to review — the rules
   /// refuse a content edit that does not.
   @override
-  Future<void> updateContent(Listing listing) async {
+  Future<ListingStatus> updateContent(Listing listing) async {
     final Map<String, dynamic> data = listing.toJson();
     data['status'] = ListingStatus.pending.name;
     data['reviewNote'] = '';
     data['reviewedAt'] = '';
     data['reviewedBy'] = '';
     await _listings.doc(listing.id).update(data);
+    return ListingStatus.pending;
   }
 
   /// Pause, resume, or mark sold. Deliberately does NOT re-enter review —

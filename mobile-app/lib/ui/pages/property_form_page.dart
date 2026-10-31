@@ -596,9 +596,15 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
+    // An edit says what became of it, in the cubit's words: back into review, or — nothing
+    // changed — kept as it was (R22-W13-1). Read now, before the draft's await lets another
+    // state in.
+    final PropertiesStates done = cubit.state;
+    final String said = (_isEditing && done is PropertiesActionSuccessState ? done.message : null) ??
+        'تم إرسال إعلانك العقاري للمراجعة';
     await _clearDraft();
     if (!mounted) return;
-    showDoneToast('تم إرسال إعلانك العقاري للمراجعة', context);
+    showDoneToast(said, context);
     Navigator.of(context).pop(true);
   }
 

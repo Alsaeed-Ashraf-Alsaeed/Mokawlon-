@@ -16,8 +16,12 @@ abstract class SponsoredAdsWrites {
   /// A new announcement, born pending. Answers its id.
   Future<String> publish(SponsoredAd ad);
 
-  /// The publisher's own edit — always back into review.
-  Future<void> updateContent(SponsoredAd ad);
+  /// The publisher's own edit. Answers the status the store left it in: [SponsoredAdStatus.pending] — back
+  /// into review — when anything reviewable changed, which on Firestore is every edit (the rules
+  /// let an author write content only at pending); on the API an edit that changed nothing keeps
+  /// the status it had, an approval or a refusal (0347, the row's own comparison and the
+  /// gallery's), and the route answers it (R22-W13-1).
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad);
 
   /// The publisher switching the announcement off or on (I5, H4h-1) — NOT an
   /// edit: an approved announcement keeps its approval.
@@ -74,9 +78,12 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
   }
 
   @override
-  Future<void> updateContent(SponsoredAd ad) async {
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     final Map<String, dynamic> body = adDraftToApi(ad, await _places.catalogue(), await _trades.catalogue(), edit: true);
-    await _client.sendJson('PUT', '/ads/${ad.id}', body, auth: true);
+    final Map<String, dynamic> answer = await _client.sendJson('PUT', '/ads/${ad.id}', body, auth: true);
+    // I4 answers {id, status}. A status this build does not know reads as pending, as the model
+    // reads one: never as approved.
+    return SponsoredAdStatus.values.asNameMap()[answer['status']] ?? SponsoredAdStatus.pending;
   }
 
   /// I5: `PATCH /ads/:id/active`.

@@ -15,8 +15,12 @@ abstract class PropertiesWrites {
   /// A new advertisement, born pending. Answers its id.
   Future<String> publish(Property property);
 
-  /// The advertiser's own edit — always back into review.
-  Future<void> updateContent(Property property);
+  /// The advertiser's own edit. Answers the status the store left it in: [PropertyStatus.pending] — back
+  /// into review — when anything reviewable changed, which on Firestore is every edit (the rules
+  /// let an author write content only at pending); on the API an edit that changed nothing keeps
+  /// the status it had, an approval or a refusal (0347, the row's own comparison and the
+  /// gallery's), and the route answers it (R22-W13-1).
+  Future<PropertyStatus> updateContent(Property property);
 
   /// The advertiser pausing, resuming, or marking the deal reserved or closed
   /// (G9, H4h-1) — NOT an edit: an approved advertisement keeps its approval,
@@ -66,9 +70,12 @@ class PropertiesWritesApi implements PropertiesWrites {
   }
 
   @override
-  Future<void> updateContent(Property property) async {
+  Future<PropertyStatus> updateContent(Property property) async {
     final Map<String, dynamic> body = propertyDraftToApi(property, await _places.catalogue(), edit: true);
-    await _client.sendJson('PUT', '/properties/${property.id}', body, auth: true);
+    final Map<String, dynamic> answer = await _client.sendJson('PUT', '/properties/${property.id}', body, auth: true);
+    // G8 answers {id, status}. A status this build does not know reads as pending, as the model
+    // reads one: never as approved.
+    return PropertyStatus.values.asNameMap()[answer['status']] ?? PropertyStatus.pending;
   }
 
   /// G9: `PATCH /properties/:id/flags`, only the fields that changed — the

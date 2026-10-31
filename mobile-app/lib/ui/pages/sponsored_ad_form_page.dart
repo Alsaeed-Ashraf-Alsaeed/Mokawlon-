@@ -280,7 +280,12 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
-    showDoneToast('تم إرسال إعلانك للمراجعة', context);
+    // An edit says what became of it, in the cubit's words: back into review, or — nothing
+    // changed — kept as it was (R22-W13-1).
+    final SponsoredStates done = cubit.state;
+    showDoneToast(
+        (_isEditing && done is SponsoredActionSuccessState ? done.message : null) ?? 'تم إرسال إعلانك للمراجعة',
+        context);
     Navigator.of(context).pop(true);
   }
 

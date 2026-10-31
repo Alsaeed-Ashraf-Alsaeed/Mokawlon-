@@ -436,7 +436,54 @@ void main() {
         expect(await scrollTo(tester, find.text(arm.value)), findsOneWidget);
       });
     }
+
+    // R22-W13-1: an edit says what became of it. The store answers the status it left the announcement in — kept when the
+    // save changed nothing (0347) — and the form says that, where it said «تم إرسال إعلانك للمراجعة» whatever the answer.
+    for (final MapEntry<String, String> arm in <String, String>{
+      'approved': 'لم يتغيّر شيء في الإعلان، فبقي كما كان',
+      'rejected': 'لم يتغيّر شيء في الإعلان، فبقي كما كان',
+      'pending': 'تم إرسال التعديل للمراجعة',
+    }.entries) {
+      testWidgets('an edit the store answers «${arm.key}» says «${arm.value}»', (WidgetTester tester) async {
+        final String? Function() session = SignedIn.firebasePhone;
+        SignedIn.firebasePhone = () => '+966500000001';
+        addTearDown(() => SignedIn.firebasePhone = session);
+        final _Answering writes = _Answering(SponsoredAdStatus.values.byName(arm.key));
+        await pumpForm(tester, existing: _ad(), writes: writes);
+        await tester.tap(await scrollTo(tester, find.text('إعادة الإرسال للمراجعة')));
+        await tester.pump();
+        expect(writes.asked, 1, reason: 'the edit reached the store, or nothing below proves anything');
+        expect(<int>[
+          find.text(arm.value).evaluate().length,
+          find.text('تم إرسال إعلانك للمراجعة').evaluate().length,
+        ], <int>[1, 0]);
+        await tester.pump(const Duration(seconds: 5)); // the toast, gone
+      });
+    }
   });
+}
+
+/// A store whose every edit is answered with [answer].
+class _Answering implements SponsoredAdsWrites {
+  _Answering(this.answer);
+
+  final SponsoredAdStatus answer;
+  int asked = 0;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
+  @override
+  bool get moderatorsAreTold => true;
+
+  @override
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
+    asked++;
+    return answer;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// A store whose every edit fails with [failure].
@@ -453,7 +500,7 @@ class _Refusing implements SponsoredAdsWrites {
   bool get moderatorsAreTold => false;
 
   @override
-  Future<void> updateContent(SponsoredAd ad) async {
+  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     asked++;
     throw failure;
   }

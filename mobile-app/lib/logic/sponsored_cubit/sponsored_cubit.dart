@@ -523,31 +523,36 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// from a plain field update because of what editing an *approved* ad would
   /// otherwise allow: publish something innocuous, wait for the badge, then
   /// rewrite the text in place and be unreviewed on the home screen. Every edit
-  /// returns to [SponsoredAdStatus.pending], and the admins are told, exactly
-  /// as they are for a first publish.
+  /// that changed anything returns to [SponsoredAdStatus.pending], and the
+  /// admins are told, exactly as they are for a first publish. One that
+  /// changed nothing keeps its status on the API (0347), and the store says
+  /// so: «إعلاناتي» keeps its row as it was, and the success's message is
+  /// [unchangedEditText], which the form shows.
   Future<bool> resubmit(SponsoredAd ad) async {
     if (ad.id.isEmpty) return false;
     try {
-      await _writes.updateContent(ad);
+      final bool sentBack = await _writes.updateContent(ad) == SponsoredAdStatus.pending;
 
-      // Replace the copy in memory rather than mutating the caller's, so a
-      // half-applied edit cannot leave the list showing new text under an old
-      // status.
-      final int index =
-          mine.indexWhere((SponsoredAd other) => other.id == ad.id);
-      if (index >= 0) mine[index] = ad;
+      if (sentBack) {
+        // Replace the copy in memory rather than mutating the caller's, so a
+        // half-applied edit cannot leave the list showing new text under an old
+        // status.
+        final int index =
+            mine.indexWhere((SponsoredAd other) => other.id == ad.id);
+        if (index >= 0) mine[index] = ad;
 
-      // It was approved a moment ago and is not any more, so whatever the strip
-      // is holding is now wrong.
-      _stripLoadedAt = null;
+        // It was approved a moment ago and is not any more, so whatever the strip
+        // is holding is now wrong.
+        _stripLoadedAt = null;
 
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(ad.id, ad));
+        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(ad.id, ad));
+      }
 
       if (!isClosed) {
-        emit(SponsoredMineState(ads: mine, completed: mineCompleted));
+        if (sentBack) emit(SponsoredMineState(ads: mine, completed: mineCompleted));
         emit(SponsoredActionSuccessState(
           operation: 'resubmit',
-          message: 'تم إرسال التعديل للمراجعة',
+          message: sentBack ? 'تم إرسال التعديل للمراجعة' : unchangedEditText,
         ));
       }
       return true;
@@ -562,6 +567,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       return false;
     }
   }
+
+  /// What the form says when an edit changed nothing, so the store kept the
+  /// status it had — an approval or a refusal (R22-W13-1).
+  static const String unchangedEditText = 'لم يتغيّر شيء في الإعلان، فبقي كما كان';
 
   /// The renewal's own lines, the site's word for word (webapp's myAdEngine.ts,
   /// agreed with the site lane 30 Oct 2026).

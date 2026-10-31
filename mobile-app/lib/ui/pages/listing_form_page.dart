@@ -540,9 +540,15 @@ class _ListingFormPageState extends State<ListingFormPage> {
           ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
       return;
     }
+    // An edit says what became of it, in the cubit's words: back into review, or — nothing
+    // changed — kept as it was (R22-W13-1). Read now, before the draft's await lets another
+    // state in.
+    final ListingsStates done = cubit.state;
+    final String said =
+        _isEditing && done is ListingsActionSuccessState ? done.message : 'تم إرسال عرضك للمراجعة';
     await _clearDraft();
     if (!mounted) return;
-    showDoneToast('تم إرسال عرضك للمراجعة', context);
+    showDoneToast(said, context);
     Navigator.of(context).pop(true);
   }
 

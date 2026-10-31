@@ -33,6 +33,10 @@ class MyListingsPage extends StatefulWidget {
 }
 
 class _MyListingsPageState extends State<MyListingsPage> {
+  /// The cubit's operations this screen starts itself (ListingsCubit.setAvailability and
+  /// deleteListing), the only ones whose outcome it says.
+  static const Set<String> _ownOperations = <String>{'availability', 'delete'};
+
   final ScrollController _scroll = ScrollController();
 
   /// Ids with a write in flight — one spinner per row, so a slow «إيقاف
@@ -87,8 +91,16 @@ class _MyListingsPageState extends State<MyListingsPage> {
         // Only the two that concern this screen. `ListingsActionSuccessState`
         // is a transition, not a list, so it is listened to rather than built
         // from — building on it would clear the list under the reader.
-        listenWhen: (ListingsStates p, ListingsStates c) =>
-            c is ListingsActionSuccessState || c is ListingsActionFailureState,
+        //
+        // And only for what this screen starts: a pause, a deal's status, a
+        // delete. The form opened over it shares the cubit and says its own
+        // send's outcome, so hearing `publish` or `resubmit` here said it a
+        // second time beneath the form — the cap twice (R22-P45-2).
+        listenWhen: (ListingsStates p, ListingsStates c) => _ownOperations.contains(switch (c) {
+              ListingsActionSuccessState(:final String operation) => operation,
+              ListingsActionFailureState(:final String operation) => operation,
+              _ => null,
+            }),
         listener: (BuildContext context, ListingsStates state) {
           if (state is ListingsActionSuccessState) {
             showDoneToast(state.message, context);

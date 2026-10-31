@@ -504,8 +504,9 @@ class _FakeListings implements ListingsFirestore {
   }
 
   @override
-  Future<void> updateContent(Listing listing) async {
+  Future<ListingStatus> updateContent(Listing listing) async {
     contentUpdates.add(listing.id);
+    return ListingStatus.pending;
   }
 
   @override

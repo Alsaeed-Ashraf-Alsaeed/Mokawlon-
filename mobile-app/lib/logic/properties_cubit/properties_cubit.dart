@@ -697,28 +697,37 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     }
   }
 
+  /// What the form says when an edit changed nothing, so the store kept the
+  /// status it had — an approval or a refusal (R22-W13-1).
+  static const String unchangedEditText = 'لم يتغيّر شيء في الإعلان، فبقي كما كان';
+
   /// Saves an edit — or a renewal, which is an edit with a fresh licence —
-  /// and sends the listing back to review. Every edit returns to pending;
-  /// the alternative is unreviewed content on a public board.
+  /// and sends the listing back to review whenever it changed anything; the
+  /// alternative is unreviewed content on a public board. An edit that
+  /// changed nothing keeps its status on the API (0347), and the store says
+  /// so: «عقاراتي» keeps its row as it was, and the success's message is
+  /// [unchangedEditText], which the form shows.
   Future<bool> resubmit(Property property) async {
     if (property.id.isEmpty) return false;
     try {
-      await _writes.updateContent(property);
+      final bool sentBack = await _writes.updateContent(property) == PropertyStatus.pending;
 
-      final int index =
-          mine.indexWhere((Property other) => other.id == property.id);
-      if (index >= 0) mine[index] = property;
+      if (sentBack) {
+        final int index =
+            mine.indexWhere((Property other) => other.id == property.id);
+        if (index >= 0) mine[index] = property;
 
-      _stripLoadedAt = null;
-      _boardLoadedAt = null;
+        _stripLoadedAt = null;
+        _boardLoadedAt = null;
 
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(property.id, property));
+        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(property.id, property));
+      }
 
       if (!isClosed) {
-        emit(PropertiesMineState(properties: mine, completed: mineCompleted));
+        if (sentBack) emit(PropertiesMineState(properties: mine, completed: mineCompleted));
         emit(PropertiesActionSuccessState(
           operation: 'resubmit',
-          message: 'تم إرسال التعديل للمراجعة',
+          message: sentBack ? 'تم إرسال التعديل للمراجعة' : unchangedEditText,
         ));
       }
       return true;

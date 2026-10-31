@@ -16,8 +16,12 @@ abstract class ListingsWrites {
   /// A new listing, born pending. Answers its id.
   Future<String> publish(Listing listing);
 
-  /// The seller's own edit — always back into review.
-  Future<void> updateContent(Listing listing);
+  /// The seller's own edit. Answers the status the store left it in: [ListingStatus.pending] — back
+  /// into review — when anything reviewable changed, which on Firestore is every edit (the rules
+  /// let an author write content only at pending); on the API an edit that changed nothing keeps
+  /// the status it had, an approval or a refusal (0347, the row's own comparison and the
+  /// gallery's), and the route answers it (R22-W13-1).
+  Future<ListingStatus> updateContent(Listing listing);
 
   /// The seller pausing, resuming, or marking reserved or sold (H6) — NOT an
   /// edit: an approved listing keeps its approval. Nothing to say is nothing
@@ -58,9 +62,12 @@ class ListingsWritesApi implements ListingsWrites {
   }
 
   @override
-  Future<void> updateContent(Listing listing) async {
+  Future<ListingStatus> updateContent(Listing listing) async {
     final Map<String, dynamic> body = listingDraftToApi(listing, await _places.catalogue(), edit: true);
-    await _client.sendJson('PUT', '/listings/${listing.id}', body, auth: true);
+    final Map<String, dynamic> answer = await _client.sendJson('PUT', '/listings/${listing.id}', body, auth: true);
+    // H5 answers {id, status}. A status this build does not know reads as pending, as the model
+    // reads one: never as approved.
+    return ListingStatus.values.asNameMap()[answer['status']] ?? ListingStatus.pending;
   }
 
   /// H6: `PATCH /listings/:id/availability`, only the fields that changed —

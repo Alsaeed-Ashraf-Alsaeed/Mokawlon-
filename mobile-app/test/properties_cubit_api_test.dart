@@ -36,8 +36,10 @@ class _ApiWrites implements PropertiesWrites {
   bool get showsAccountPhoneWithoutContact => false;
   @override
   Future<String> publish(Property p) async { if (refuse != null) throw refuse!; published.add(p); return 'P${published.length}'; }
+  /// The status G8 answers an edit with: pending, unless a test says the save changed nothing.
+  PropertyStatus answer = PropertyStatus.pending;
   @override
-  Future<void> updateContent(Property p) async { if (refuse != null) throw refuse!; updated.add(p); }
+  Future<PropertyStatus> updateContent(Property p) async { if (refuse != null) throw refuse!; updated.add(p); return answer; }
   final List<String> flags = <String>[];
   final List<String> deleted = <String>[];
   @override
@@ -71,7 +73,7 @@ class _Firestore implements PropertiesFirestore {
   @override
   Future<String> publish(Property p) async { published.add(p); return 'F${published.length}'; }
   @override
-  Future<void> updateContent(Property p) async {}
+  Future<PropertyStatus> updateContent(Property p) async => PropertyStatus.pending;
   @override
   Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) => throw StateError('Firestore was asked for «عقاراتي» on the API path');
   @override
@@ -154,5 +156,31 @@ void main() {
     expect((cubit.state as PropertiesMineState).properties.map((Property p) => p.id), <String>['p1', 'p2']);
     final Property whole = (await cubit.mineDetail('p1'))!;
     expect(PickedPhoto.paired(whole.images, whole.uploadIds).map((PickedPhoto p) => p.uploadId), <String?>[_u1, null, null]);
+  });
+
+  // R22-W13-1: since 0347 an edit that changed nothing keeps the status it had, and G8 answers it. The cubit put
+  // the draft — pending — in «عقاراتي» and said «تم إرسال التعديل للمراجعة» whatever the answer; now a kept status keeps
+  // the row as it was and says so, and a changed edit is sent back as before (the control).
+  test('AN EDIT THAT CHANGED NOTHING: the advertisement keeps its status, «عقاراتي» keeps its row, and the success says so', () async {
+    for (final PropertyStatus kept in <PropertyStatus>[PropertyStatus.approved, PropertyStatus.rejected]) {
+      final _ApiWrites api = _ApiWrites()..answer = kept;
+      final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+      cubit.bind(_owner);
+      final Property was = Property.fromJson(<String, dynamic>{..._one().toJson(), 'status': kept.name}, id: 'P1');
+      cubit.mine.add(was);
+      expect(await cubit.resubmit(_one(id: 'P1')), isTrue);
+      expect(<Object?>[cubit.mine.length, identical(cubit.mine.single, was), cubit.mine.single.status], <Object?>[1, true, kept],
+          reason: '$kept');
+      expect((cubit.state as PropertiesActionSuccessState).message, 'لم يتغيّر شيء في الإعلان، فبقي كما كان', reason: '$kept');
+    }
+
+    final _ApiWrites api = _ApiWrites();
+    final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+    cubit.bind(_owner);
+    cubit.mine.add(Property.fromJson(<String, dynamic>{..._one().toJson(), 'status': 'approved'}, id: 'P1'));
+    final Property edited = _one(id: 'P1');
+    expect(await cubit.resubmit(edited), isTrue);
+    expect(<Object?>[identical(cubit.mine.single, edited), cubit.mine.single.status], <Object?>[true, PropertyStatus.pending]);
+    expect((cubit.state as PropertiesActionSuccessState).message, 'تم إرسال التعديل للمراجعة');
   });
 }
