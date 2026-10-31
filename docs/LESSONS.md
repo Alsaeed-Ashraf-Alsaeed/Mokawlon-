@@ -2274,3 +2274,13 @@ The transferable shape is twofold.
 First, a retry count stands for "how long this has been failing". Reset it on the event that proves the thing works, here the server answering with a stream. Do not reset it on a payload that a working connection only sometimes sends. Before choosing the reset, list every shape success can take: here a fresh connection (a snapshot), a replay with messages, and a replay with nothing. Then test the empty one.
 
 Second, a value a test reads from the state is not a value the person sees. For each error a feature says it "tells", find the widget that draws it. (rev22, the chat feature's review.)
+
+## 2026-10-31 — A convention between two pieces of code has two sets, its writers and its readers: R22-RN-1 fixed every writer into one reader, and a second reader kept the same convention
+
+2026-10-31 — the app's end of an advert's run on the new backend (R22-RN-1 in d9a04db6, R22-RN-3 in 41ae2b50), reviewed by rev22.
+
+The app decides whether a run has ended by comparing two strings: the stored end against the device's `DateTime.now().toString()`. That is right only while both sides are the device's local stamp ('2026-10-31 12:00:00.000'). The new backend sends the end as an ISO instant in UTC ('2026-10-31T09:00:00.000Z'). Compared as it came, its 'T' sorts after the local stamp's ' ', and its hours are UTC's.
+
+R22-RN-1 fixed the sponsored ads: their readers turn the wire's instant into the local stamp (`adEndFromWire`). Its review swept every converter that feeds `SponsoredAd.isExpired`, and called the set closed. `Property.isExpired` is a second comparator holding the same convention, and the reader of «عقاراتي» (`propertyJsonFromMine`) still passed the wire's string to it. The post-push check measured it: in Riyadh, a run that had ended read «منشور» for up to 21 hours; on a device at UTC+14, a running one read ended.
+
+The transferable shape: a convention between two pieces of code has two sets — the code that writes the value, and the code that reads it under that convention. A finding names one pair. Its fix owes both sets. Enumerate the readers from the convention itself (here, a search for every text comparison against the local now, not for the name of the function the finding touched), then the writers into each reader. Sweeping the writers of the one reader the finding named closes half the set and reads as closing all of it. (rev22, R22-RN-3's review.)
