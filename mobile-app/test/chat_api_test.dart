@@ -27,6 +27,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/reports_api.dart';
@@ -39,6 +40,7 @@ import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/styles/app_theme.dart';
@@ -871,18 +873,70 @@ void main() {
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
-    test("a refusal reads in the API's sentence — a block, by name; a room the server will not open", () async {
+    test("a refusal of the conversation reads in the API's sentence and ENDS the room (R22-CH-2) — J5's block, by name; "
+        'a room J7 will not open — where any other failure is the one action\'s', () async {
+      List<Object?> room() {
+        final ChatRoomState r = cubit.state as ChatRoomState;
+        return <Object?>[r.notice, r.ended, r.error];
+      }
+
       server.refuse['/chats/$_t1/messages'] = (403, 'blocked');
       held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isFalse);
-      expect((cubit.state as ChatRoomState).error, 'لا يمكن التواصل مع هذا الحساب');
+      expect(room(), <Object?>['لا يمكن التواصل مع هذا الحساب', true, null]);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
+
+      server.refuse['/chats/$_t1/messages'] = (500, 'internal');
+      held = cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      expect(room(), <Object?>[null, false, null], reason: 'a room watched again starts whole');
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isFalse);
+      expect(room(), <Object?>[null, false, apiMessage(const ApiException(500, 'internal'))]);
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
 
       server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
       held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
-      expect((cubit.state as ChatRoomState).error, 'العنصر غير موجود');
+      expect(room(), <Object?>['العنصر غير موجود', true, null]);
+      cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
+    });
+
+    test("A PHOTO that fails to go on a Firebase build's store is said as ever, «تعذر إرسال الصورة», the room's error",
+        () async {
+      final ChatCubit firestore = ChatCubit(store: _Firestoreish());
+      addTearDown(firestore.close);
+      firestore.watchRoom('f-t1', myPhone: _me);
+      await pumpEventQueue();
+      expect(
+          await firestore.sendImage(
+              chatId: 'f-t1', senderPhone: _me, recipientPhone: _Firestoreish.contractor, file: File('/nowhere/site.jpg')),
+          isFalse);
+      final ChatRoomState room = firestore.state as ChatRoomState;
+      expect(<Object?>[room.error, room.notice, room.ended, room.uploadingImage],
+          <Object?>['تعذر إرسال الصورة، حاول مرة أخرى', null, false, false]);
+    });
+
+    test('AN OUTAGE is the room\'s notice while it lasts, in the network\'s words, and gone when the stream is back — though '
+        'the replay brings nothing (R22-CH-2); the room is not ended by it', () async {
+      await cubit.close();
+      server = _Server(retries: <int>[]);
+      cubit = ChatCubit(store: server.api());
+      held = cubit.watchRoom(_t1, myPhone: _me);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+      await pumpEventQueue();
+      final List<(String?, bool)> notices = <(String?, bool)>[];
+      final StreamSubscription<ChatStates> watch =
+          cubit.stream.listen((ChatStates s) => notices.add(((s as ChatRoomState).notice, s.ended)));
+      server.wires.last.addError(const SocketException('reset'));
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter, notices.first, notices.last], <Object?>[
+        <String>['', _m1],
+        (apiMessage(const ApiException(0, 'network')), false),
+        (null, false),
+      ]);
+      await watch.cancel();
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
@@ -1111,6 +1165,100 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('مرحبا'), findsOneWidget);
       expect(find.byIcon(Icons.add_a_photo_outlined), findsOneWidget);
+    });
+
+    // R22-CH-2: what the room's state records, the page draws — the reviewer's probe found none of it on screen.
+    // A snackbar shown waits out its four seconds, then leaves, before the next is shown.
+    Future<void> gone(WidgetTester tester) async {
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    Future<void> send(WidgetTester tester, String text) async {
+      await tester.enterText(find.byType(TextField), text);
+      await tester.pump();
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    testWidgets('J7 REFUSED: the room says why where the invitation to write would be, and offers no composer', (WidgetTester tester) async {
+      final _Server server = _Server(retries: <int>[]);
+      server.refuse['/chats/$_t1/stream'] = (404, 'not_found');
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(<int>[
+        find.text('العنصر غير موجود').evaluate().length,
+        find.text('ابدأ المحادثة برسالة').evaluate().length,
+        find.byType(TextField).evaluate().length,
+      ], <int>[1, 0, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets("J5 REFUSED by a block: the room says so, the messages stay, the composer goes — not «تعذر إرسال الرسالة»",
+        (WidgetTester tester) async {
+      final _Server server = _Server(retries: <int>[]);
+      server.refuse['/chats/$_t1/messages'] = (403, 'blocked');
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      await send(tester, 'مرحبا');
+      expect(<int>[
+        find.text('لا يمكن التواصل مع هذا الحساب').evaluate().length,
+        find.text('غدا').evaluate().length,
+        find.byType(TextField).evaluate().length,
+        find.textContaining('تعذر إرسال الرسالة').evaluate().length,
+      ], <int>[1, 1, 0, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets("A SEND REFUSED otherwise says the cubit's sentence once, and the composer stays: the content filter's reason, "
+        "the API's own", (WidgetTester tester) async {
+      const String rude = 'يا شرموطه';
+      final _Server server = _Server(retries: <int>[]);
+      server.refuse['/chats/$_t1/messages'] = (500, 'internal');
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      await send(tester, rude);
+      expect(<Object?>[ContentFilter.rejectionReason(rude) != null, find.text(ContentFilter.rejectionReason(rude)!).evaluate().length],
+          <Object?>[true, 1]);
+      await gone(tester);
+      await send(tester, 'مرحبا');
+      expect(<int>[find.text(apiMessage(const ApiException(500, 'internal'))).evaluate().length, find.byType(TextField).evaluate().length],
+          <int>[1, 1]);
+      await gone(tester);
+    });
+
+    testWidgets("A SEND FAILED on a Firebase build's store says «تعذر إرسال الرسالة», as ever, and the composer stays",
+        (WidgetTester tester) async {
+      final ChatCubit firestore = ChatCubit(store: _Firestoreish());
+      addTearDown(firestore.close);
+      await _room(tester, firestore);
+      await tester.pump(const Duration(milliseconds: 300));
+      await send(tester, 'مرحبا');
+      expect(<int>[find.text('تعذر إرسال الرسالة، حاول مرة أخرى').evaluate().length, find.byType(TextField).evaluate().length],
+          <int>[1, 1]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('AN OUTAGE is said under the messages while it lasts, in the network\'s words, with the composer; gone when the '
+        'stream is back', (WidgetTester tester) async {
+      final _Server server = _Server()..failing = <(int, String)>[(502, '<html><body>502 Bad Gateway</body></html>')];
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      final String outage = apiMessage(const ApiException(0, 'network'));
+      expect(<int>[find.text(outage).evaluate().length, find.byType(TextField).evaluate().length], <int>[1, 1]);
+      await tester.pump(ChatApi.backOff(0));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(<int>[find.text(outage).evaluate().length, find.text('غدا').evaluate().length], <int>[0, 1]);
+      await tester.pump(const Duration(seconds: 5));
     });
   });
 

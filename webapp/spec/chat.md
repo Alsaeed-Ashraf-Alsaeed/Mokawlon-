@@ -32,7 +32,8 @@ stream carries no line, not even the server's keepalive (every twenty-five).
 Each is an outage, told once in the network's words; the wait before asking
 again (three seconds, doubling to thirty) starts at the shortest whenever the
 server answers with a stream. A refusal by name (a 4xx) is told and not asked
-again. The site's
+again, and ends the room: its sentence stays and the composer goes. An outage's
+sentence stays under the messages until a stream opens again. The site's
 port is to open by account where the app does, and by advert from a property or
 a listing (the owner's rule).
 The site's المحادثات (`/me/chats`) reads Firebase on every build; its port to
@@ -329,13 +330,19 @@ file (outstanding).
    * Emit `sending: true`.
    * `ChatFirestore.sendMessage(...)` (one batch, §4.4).
    * Emit plain state, return `true`.
-   * On throw, emit `error: _describe(error)`, return `false`.
-5. Back in `_send`, when `ok == false`:
-   * If the composer is *still empty*, restore the original text
-     (`if (_composer.text.trim().isEmpty) _composer.text = text;`). If the user
-     typed something new during the await, the new text wins — restoring would
-     silently destroy it (`chat_room_page.dart:125-128`).
-   * Show a `SnackBar`: `تعذر إرسال الرسالة، حاول مرة أخرى`.
+   * On throw: on the API build, J5's 403 `blocked` or 404 `not_found` — the
+     conversation itself refused — ends the room (`notice:` the API's sentence,
+     `ended: true`), as its window's refusal does; any other failure emits
+     `error: _describe(error, otherwise: 'تعذر إرسال الرسالة، حاول مرة أخرى')` —
+     the API's own sentence, Firestore's by its code, that line for a failure
+     that names no cause. Return `false`.
+5. Back in `_send`, when `ok == false`: if the composer is *still empty*,
+   restore the original text (`if (_composer.text.trim().isEmpty)
+   _composer.text = text;`). If the user typed something new during the await,
+   the new text wins — restoring would silently destroy it (`ChatRoomPage._send`).
+   Why it failed is the room's `error`, which the page says in a `SnackBar`, once
+   (`_say`, R22-CH-2): the filter's reason, the API's sentence, or the line
+   above.
 6. The message reaches the UI **only via the live listener** — there is no local
    optimistic bubble for text.
 
@@ -363,8 +370,10 @@ file (outstanding).
      and uploads (§5.3), returns the full-size **download URL**.
    * `await _firestore.sendMessage(..., text: '', imageUrl: url)`.
    * Clear `_uploadingImage`, emit, return `true`.
-   * On throw: clear `_uploadingImage`, emit `error:`, return `false`.
-5. On `false`, `SnackBar`: `تعذر إرسال الصورة، حاول مرة أخرى`.
+   * On throw: clear `_uploadingImage`, emit
+     `error: _describe(error, otherwise: 'تعذر إرسال الصورة، حاول مرة أخرى')`,
+     return `false`.
+5. That `error` is the page's `SnackBar` (`_say`).
 6. **No `ContentFilter` runs on an image** — the filter reads text and there is
    none (`ChatCubit.sendImage`). Abuse via images goes through
    report/block.
@@ -605,14 +614,15 @@ bubble wiped mid-flight (`_uploadingImage`'s doc).
 | `BlockedUsers.serverListChanged` (API build) | once a list has been drawn (P-42) | `loadThreads(reset: true, force: true)`: J1's first page again |
 | `watchRoom(id, myPhone:)` | — | the window taken carried into its own row (`_carryWindow`, no emit); `ChatRoomState(chatId: id, messages: [], loading: true)`, then one per snapshot; returns the attachment's number |
 | snapshot arrives | — | `ChatRoomState(messages: _allMessages, uploadingImage: _uploadingImage)` |
-| snapshot error | — | `ChatRoomState(messages: _allMessages, error: …)` |
+| snapshot error | — | `ChatRoomState(notice: …)`: drawn under the messages until the window brings messages again (R22-CH-2) |
+| the window ends after an error (the API's room refused by name) | a notice held | `ChatRoomState(notice: …, ended: true)`: no composer; with no messages, the notice where the empty state would be |
 | `loadOlder` start | not loading, not `_reachedStart`, `_openChatId != null`, messages non-empty | `ChatRoomState(loadingOlder: true)` |
 | `loadOlder` cursor missing | — | `ChatRoomState(reachedStart: true)` |
 | `loadOlder` success | — | `ChatRoomState(reachedStart: !hasMore)` |
 | `loadOlder` lands after another `watchRoom` | — | nothing: the cursor or page dropped (P-43) |
 | `send` blocked by filter | — | `ChatRoomState(error: <filter message>)`, returns `false` |
 | `send` start | — | `ChatRoomState(sending: true)` |
-| `send` success / failure | — | plain / `error:` |
+| `send` success / failure | — | plain / `error:`; J5 `blocked` or `not_found`: `notice:`, `ended: true` |
 | `sendImage` while uploading | — | nothing, returns `false` |
 | `sendImage` start | — | `ChatRoomState(uploadingImage: true)` |
 | `sendImage` end | — | plain / `error:`, `uploadingImage: false` |
@@ -1107,8 +1117,8 @@ numeral entirely**. A naive `منذ $n دقيقة` is wrong for every value exce
 | `التقط صورة` | camera row of the source sheet |
 | `اختر من المعرض` | gallery row |
 | `جارٍ إرسال الصورة…` | the in-flight upload bubble |
-| `تعذر إرسال الرسالة، حاول مرة أخرى` | SnackBar, failed text send |
-| `تعذر إرسال الصورة، حاول مرة أخرى` | SnackBar, failed photo send |
+| `تعذر إرسال الرسالة، حاول مرة أخرى` | SnackBar, failed text send that names no cause |
+| `تعذر إرسال الصورة، حاول مرة أخرى` | SnackBar, failed photo send that names no cause |
 | `تعذر فتح الكاميرا` | SnackBar, picker threw for `camera` |
 | `تعذر فتح معرض الصور` | SnackBar, picker threw for `gallery` |
 | `خيارات` | ⋮ tooltip |
@@ -1517,10 +1527,10 @@ Ordered roughly by how likely they are to be missed in a rebuild.
 
 11. **`ContentFilter` rejection does not clear the composer** — `send` returns
     `false` *before* any write, and `_send` already cleared the field, so the
-    restore branch in (10) puts the text back for the user to edit. The error
-    surfaces through `ChatRoomState.error`, and the SnackBar
-    `تعذر إرسال الرسالة، حاول مرة أخرى` is shown *as well*, which is a slightly
-    misleading pairing (the real reason is in the state, not the SnackBar).
+    restore branch in (10) puts the text back for the user to edit. The reason
+    is `ChatRoomState.error`, and the page's SnackBar says it (`_say`); until
+    R22-CH-2 no widget read that field and the SnackBar said
+    `تعذر إرسال الرسالة، حاول مرة أخرى` instead.
 
 12. **Upload before write.** `sendImage` uploads first and writes second, so a
     dropped connection mid-upload costs nothing but the retry and never leaves a

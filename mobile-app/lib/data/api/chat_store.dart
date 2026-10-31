@@ -167,12 +167,13 @@ class ChatApi implements ChatStore {
   /// came after it — when it drops, when the server ends it, and at `reauth` (the access token's
   /// end; the new request refreshes it). `resync` asks again from a fresh snapshot. A refusal by name —
   /// the conversation closed by a block, or no longer the caller's (404), a session ended — is told and
-  /// not asked again. A server with no stream (503 `not_configured`) is read once, through J3. A
+  /// not asked again, and the window ENDS after it, so the room knows the conversation is over. A server with no stream (503 `not_configured`) is read once, through J3. A
   /// server that fails (any other 5xx — a proxy's 502 while the API restarts reads as a 502 `network`)
   /// is asked again, as a lost network is, and so is a connection silent past [quietLimit], let go
   /// as dead. Each is an outage, told once in the network's words — it says the conversation is out
   /// of reach for now, and nothing about it — and the wait before asking again starts at the
-  /// shortest each time the server answers with a stream.
+  /// shortest each time the server answers with a stream. An outage told is over when the server
+  /// answers with a stream again: the window is handed on once more, whatever the stream brings.
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
     final String path = '/chats/${Uri.encodeComponent(chatId)}';
@@ -406,7 +407,7 @@ class _Room {
       if (error.code == 'not_configured') return _readOnce();
       // A failing server is not a refusal: it may be back in a moment.
       if (error.isNetwork || error.status >= 500) return _again(stack);
-      fail(error, stack);
+      _refused(error, stack);
       return;
     } catch (_, stack) {
       if (!_stopped && asked == _asked) _again(stack);
@@ -421,7 +422,12 @@ class _Room {
     // after the last id carries nothing in a quiet conversation (R22-CH-1). The wait starts again at
     // the shortest, and the outage told is over.
     _failures = 0;
-    _told = false;
+    if (_told) {
+      _told = false;
+      // Handed on again, so the room can stop saying so: a fresh connection's snapshot does it
+      // itself, and a replay may bring nothing.
+      if (_lastId.isNotEmpty) _emit();
+    }
     _events = events.listen(
       _on,
       onError: (Object _, StackTrace stack) {
@@ -430,7 +436,7 @@ class _Room {
       },
       onDone: () {
         // The server ended it: a session or a block ended, or the server went away. Asked again, a
-        // refusal is told by name and the room stops; anything else reconnects.
+        // refusal is told by name and the window ends; anything else reconnects.
         _events = null;
         if (!_stopped) _schedule();
       },
@@ -508,6 +514,13 @@ class _Room {
 
   void fail(Object error, StackTrace stack) {
     if (!_out.isClosed) _out.addError(error, stack);
+  }
+
+  /// A refusal by name: told, and the window ends — nothing more will come through it.
+  void _refused(Object error, StackTrace stack) {
+    fail(error, stack);
+    stop();
+    if (!_out.isClosed) unawaited(_out.close());
   }
 
   /// Newest first by id — the server's own order (uuidv7 is time-ordered; J4 pages by it) — so a

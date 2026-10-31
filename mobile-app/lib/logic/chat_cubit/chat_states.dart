@@ -43,6 +43,8 @@ class ChatRoomState extends ChatStates {
     this.sending = false,
     this.uploadingImage = false,
     this.error,
+    this.notice,
+    this.ended = false,
   });
 
   /// Whose conversation this is. Rooms can stack — a chat push tapped inside a
@@ -62,7 +64,15 @@ class ChatRoomState extends ChatStates {
   /// placeholder bubble for it — a text send is too quick to show anything.
   final bool uploadingImage;
 
+  /// What one action failed with — a send, a photo, an older page — said once, where it happened.
   final String? error;
+
+  /// What the live window says: an outage, until messages come again, or why the conversation
+  /// ended. Drawn for as long as it holds.
+  final String? notice;
+
+  /// The conversation is closed to the user ([notice] says why): nothing is sent from it.
+  final bool ended;
 
   bool get hasError => error != null;
 }

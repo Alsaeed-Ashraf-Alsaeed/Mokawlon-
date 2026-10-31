@@ -133,6 +133,15 @@ class ChatCubit extends Cubit<ChatStates> {
   /// the room whenever the OTHER party sends something, and an upload that ran
   /// through that would have its placeholder bubble wiped mid-flight.
   bool _uploadingImage = false;
+
+  /// What the live window last said went wrong, kept until it brings messages again: an outage
+  /// told once, or why the conversation ended. Fields, not `_emitRoom` parameters, for the same
+  /// reason as [_uploadingImage]: a send or an older page must not wipe it.
+  String? _notice;
+
+  /// The live window ended with a reason: the conversation is closed to the user — a block closed it,
+  /// it is not theirs, their session is over — and nothing more will come or go through it.
+  bool _ended = false;
   String? _openChatId;
 
   /// Which [watchRoom] holds the live window: each call takes the next number.
@@ -298,6 +307,8 @@ class ChatCubit extends Cubit<ChatStates> {
     _reachedStart = false;
     _loadingOlder = false;
     _uploadingImage = false;
+    _notice = null;
+    _ended = false;
 
     _messageSub?.cancel();
     _safeEmit(ChatRoomState(chatId: chatId, messages: const <ChatMessageModel>[], loading: true));
@@ -328,11 +339,22 @@ class ChatCubit extends Cubit<ChatStates> {
           }
         }
         _recent = incoming;
+        // Messages again: whatever went wrong is over.
+        _notice = null;
         _emitRoom();
       },
-      onError: (Object error) => _safeEmit(
-        ChatRoomState(chatId: chatId, messages: _allMessages, error: _describe(error)),
-      ),
+      onError: (Object error) {
+        _notice = _describe(error);
+        _emitRoom();
+      },
+      // A window that ends while it is watched was refused by name (the API's room ends it so,
+      // ChatApi.watchRecentMessages): the conversation is over for this user. One that ends with
+      // nothing said has no reason to give, and the room stays as it is.
+      onDone: () {
+        if (_notice == null) return;
+        _ended = true;
+        _emitRoom();
+      },
     );
     return attachment;
   }
@@ -412,7 +434,15 @@ class ChatCubit extends Cubit<ChatStates> {
       _emitRoom();
       return true;
     } catch (error) {
-      _emitRoom(error: _describe(error));
+      // The conversation itself refused — a block closed it, or it is no longer the user's: the
+      // room ends with that sentence, as when its window is refused. Anything else is this send's.
+      if (error is ApiException && (error.code == 'blocked' || error.code == 'not_found')) {
+        _notice = apiMessage(error);
+        _ended = true;
+        _emitRoom();
+        return false;
+      }
+      _emitRoom(error: _describe(error, otherwise: 'تعذر إرسال الرسالة، حاول مرة أخرى'));
       return false;
     }
   }
@@ -454,7 +484,7 @@ class ChatCubit extends Cubit<ChatStates> {
       return true;
     } catch (error) {
       _uploadingImage = false;
-      _emitRoom(error: _describe(error));
+      _emitRoom(error: _describe(error, otherwise: 'تعذر إرسال الصورة، حاول مرة أخرى'));
       return false;
     }
   }
@@ -623,10 +653,14 @@ class ChatCubit extends Cubit<ChatStates> {
       sending: sending,
       uploadingImage: _uploadingImage,
       error: error,
+      notice: _notice,
+      ended: _ended,
     ));
   }
 
-  String _describe(Object error) {
+  /// [error] in the user's words: the API's own sentence, Firestore's by its code, and [otherwise]
+  /// for a failure that names no cause.
+  String _describe(Object error, {String otherwise = 'حدث خطأ، حاول مرة أخرى'}) {
     if (error is ApiException) return apiMessage(error);
     if (error is FirebaseException) {
       switch (error.code) {
@@ -635,10 +669,10 @@ class ChatCubit extends Cubit<ChatStates> {
         case 'unavailable':
           return 'تعذر الاتصال، تحقق من الإنترنت';
         default:
-          return 'حدث خطأ، حاول مرة أخرى';
+          return otherwise;
       }
     }
-    return 'حدث خطأ، حاول مرة أخرى';
+    return otherwise;
   }
 
   /// Detaching matters: a live Firestore listener keeps billing reads forever,

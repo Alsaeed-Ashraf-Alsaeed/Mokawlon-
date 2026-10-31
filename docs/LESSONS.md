@@ -2255,3 +2255,22 @@ Second, a sentence that describes an absence ("no contact buttons", "no «مرا
 The doc named the null set from the states it had found: "a pair blocked AFTER their thread exists, whose thread is found", which is `created: false`. But the call is two statements in one READ COMMITTED transaction, and each statement takes its own snapshot. A block that commits after `conversation_open` returns and before the thread is read lands inside one call. That was measured on core's `openThread` over an instrumented connection (rev11-j2o-set.db.test.ts, arm R1): the answer was `created: true, otherId: null`, and J3 then answered 404. The code was right, because J3 says the same thing at that moment. But the sentence a client builds against named only one of the two cases.
 
 The transferable shape: when an answer is assembled from more than one statement, its possible answers include every commit that can land between them. Enumerate the combinations its fields can take from the order of the statements. Then say in the contract which of those combinations a client must accept, here null whatever `created` says. (rev11, the J2-otherId review.)
+
+## 2026-10-31 — A retry count is reset by proof that the connection works, not by a payload a working connection may not send; and a state no widget reads tells nobody
+
+2026-10-31 — the chat feature on the app's API build (41f76041 and 681c0766, unpushed), reviewed by rev22 before it was pushed. 681c0766 lets go of a J7 connection that has sent nothing for sixty seconds, and asks again.
+
+The room waits longer after each failure in a row: three seconds, doubling, at most thirty (`ChatApi.backOff`). Its count of failures went back to zero only when a `snapshot` or a `message` arrived. A connection asked again with the last message's id gets no snapshot: J7 replays what came after that id, and on a quiet conversation it sends nothing but its keepalive. So a connection that opened and then went silent was counted as one more failure, although it had opened.
+
+Measured with rev22's probe (r22_ch_room_probe_test, at 681c0766), five connections that each opened and then went silent:
+- in a quiet conversation, the waits were 3, 6, 12, 24 and 30 seconds;
+- with one message on each connection (the control), every wait was 3 seconds.
+The site's room (W-14b) resets its count when a stream opens.
+
+The same review found that the room's errors are recorded and never drawn. The cubit keeps each one in `ChatRoomState.error`, and the tests assert it there, but no widget reads that field. So a room a block has closed draws «ابدأ المحادثة برسالة» and a working composer, and each send says only «تعذر إرسال الرسالة، حاول مرة أخرى». The content filter's reason is not shown either. This is the 24 October lesson again ("A recorded call is not a drawn sentence"), reached through a field of the state instead of an injected function.
+
+The transferable shape is twofold.
+
+First, a retry count stands for "how long this has been failing". Reset it on the event that proves the thing works, here the server answering with a stream. Do not reset it on a payload that a working connection only sometimes sends. Before choosing the reset, list every shape success can take: here a fresh connection (a snapshot), a replay with messages, and a replay with nothing. Then test the empty one.
+
+Second, a value a test reads from the state is not a value the person sees. For each error a feature says it "tells", find the widget that draws it. (rev22, the chat feature's review.)

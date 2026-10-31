@@ -153,11 +153,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     if (!ok) {
       // Put the text back so a failed send does not lose what they typed —
       // unless they typed something NEW during the (possibly long, offline)
-      // await, which restoring the old text would silently destroy.
+      // await, which restoring the old text would silently destroy. Why it
+      // failed is the cubit's to say ([_say]).
       if (_composer.text.trim().isEmpty) _composer.text = text;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر إرسال الرسالة، حاول مرة أخرى')),
-      );
     }
   }
 
@@ -211,17 +209,23 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     }
     if (picked == null || !mounted) return;
 
-    final bool ok = await _cubit.sendImage(
+    // Why it failed, if it does, is the cubit's to say ([_say]).
+    await _cubit.sendImage(
       chatId: widget.chatId,
       senderPhone: widget.myPhone,
       recipientPhone: widget.otherPhone,
       file: File(picked.path),
     );
+  }
 
-    if (!mounted || ok) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('تعذر إرسال الصورة، حاول مرة أخرى')),
-    );
+  /// What one action in this room failed with — a send, a photo, an older
+  /// page, the content filter's reason — said once, as it happens. The cubit
+  /// records it in the room's state ([ChatRoomState.error]); nothing else
+  /// draws it.
+  void _say(BuildContext context, ChatStates state) {
+    final String? error = (state as ChatRoomState).error;
+    if (error == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
 
   /// Whether [ChatRoomPage.otherPhone] names an account (an API build) rather
@@ -285,33 +289,69 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          Expanded(
-            child: BlocBuilder<ChatCubit, ChatStates>(
+      body: BlocListener<ChatCubit, ChatStates>(
+        listenWhen: (_, s) => _isMine(s) && (s as ChatRoomState).error != null,
+        listener: _say,
+        child: Column(
+          children: [
+            Expanded(
+              child: BlocBuilder<ChatCubit, ChatStates>(
+                buildWhen: (_, s) => _isMine(s),
+                builder: (context, state) {
+                  if (state is! ChatRoomState) {
+                    return const SizedBox.shrink();
+                  }
+                  if (state.loading && state.messages.isEmpty) {
+                    return const _MessageSkeleton();
+                  }
+                  // A conversation closed to the user, with nothing in it:
+                  // why, where the invitation to write would be.
+                  if (_closedEmpty(state)) {
+                    return AppEmptyState(
+                      icon: Icons.block,
+                      title: state.notice!,
+                      tone: EmptyStateTone.error,
+                    );
+                  }
+                  // Not when a photo is on its way up — the first message in a
+                  // thread can be an image, and "ابدأ المحادثة" over an upload
+                  // already in progress reads as the upload having been lost.
+                  if (state.messages.isEmpty && !state.uploadingImage) {
+                    return _empty();
+                  }
+                  return _messageList(state);
+                },
+              ),
+            ),
+            // What the live window says, for as long as it holds — an outage,
+            // or why the conversation ended — and the composer while the
+            // conversation is open.
+            BlocBuilder<ChatCubit, ChatStates>(
               buildWhen: (_, s) => _isMine(s),
-              builder: (context, state) {
-                if (state is! ChatRoomState) {
-                  return const SizedBox.shrink();
-                }
-                if (state.loading && state.messages.isEmpty) {
-                  return const _MessageSkeleton();
-                }
-                // Not when a photo is on its way up — the first message in a
-                // thread can be an image, and "ابدأ المحادثة" over an upload
-                // already in progress reads as the upload having been lost.
-                if (state.messages.isEmpty && !state.uploadingImage) {
-                  return _empty();
-                }
-                return _messageList(state);
+              builder: (BuildContext context, ChatStates state) {
+                final ChatRoomState? room =
+                    _isMine(state) ? state as ChatRoomState : null;
+                final String? notice = room?.notice;
+                final bool ended = room?.ended ?? false;
+                return Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (notice != null && !_closedEmpty(room!))
+                      _RoomNotice(text: notice, last: ended),
+                    if (!ended) _composerBar(),
+                  ],
+                );
               },
             ),
-          ),
-          _composerBar(),
-        ],
+          ],
+        ),
       ),
     );
   }
+
+  /// Ended with no message to show: the body says why, and nothing else does.
+  bool _closedEmpty(ChatRoomState state) =>
+      state.ended && state.notice != null && state.messages.isEmpty && !state.uploadingImage;
 
   Widget _empty() => const AppEmptyState(
         icon: Icons.forum_outlined,
@@ -538,6 +578,40 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     final String h = at.hour.toString().padLeft(2, '0');
     final String m = at.minute.toString().padLeft(2, '0');
     return '$h:$m';
+  }
+}
+
+/// What the room's live window says: an outage, until messages come again, or
+/// why the conversation ended — the site's room draws it in the same place.
+class _RoomNotice extends StatelessWidget {
+  const _RoomNotice({required this.text, required this.last});
+
+  final String text;
+
+  /// Nothing below it — the conversation ended and the composer is gone — so it
+  /// keeps clear of the system's bottom inset itself.
+  final bool last;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      top: false,
+      bottom: last,
+      child: Container(
+        width: double.infinity,
+        margin: EdgeInsets.fromLTRB(12.w, 4.h, 12.w, last ? 12.h : 4.h),
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+        decoration: BoxDecoration(
+          color: Colors.red.shade50,
+          border: Border.all(color: Colors.red.shade200),
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 13.r, color: Colors.red.shade700),
+        ),
+      ),
+    );
   }
 }
 
