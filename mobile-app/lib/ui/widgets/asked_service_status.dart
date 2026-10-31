@@ -153,7 +153,7 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
         context,
       );
     } else {
-      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر تحديث حالة الطلب، حاول مرة أخرى', context);
+      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تحديث حالة الطلب، حاول مرة أخرى'), context);
     }
   }
 

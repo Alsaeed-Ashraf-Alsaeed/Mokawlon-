@@ -186,10 +186,11 @@ class UsersCubit extends Cubit<UserStates> {
   /// tabs do not (0317).
   bool get boardHoldsAll => _board.holdsAll;
 
-  /// Why the last project write was refused, as the code the form's message
-  /// table keys on — the server's `reason` or `code` on the API, the
-  /// exception's code on Firestore. Set by [updateAskedServiceFromCubit] when
-  /// it answers false, so the form can say why rather than only that.
+  /// Why the last project write was refused, as the token `writeFailureText`
+  /// words — the server's `reason` or `code` on the API, the exception's code
+  /// prefixed `firestore-` on Firestore. Set by each project write that
+  /// answers false — the edit, the details' edit, open or closed, the
+  /// completion, the withdrawal — so the page can say why rather than only that.
   String? lastRequestFailure;
 
   /// A project's `date` as an instant, whichever shape it arrived in — the
@@ -476,6 +477,12 @@ class UsersCubit extends Cubit<UserStates> {
     if (error is ApiException) return error.reason ?? error.code;
     return error.toString();
   }
+
+  /// [lastRequestFailure]'s token: [_describeError]'s, with Firestore's code in a namespace of its
+  /// own — the API answers some of the same words (`unavailable`), and the pages word it through
+  /// `writeFailureText`, which has to know whose it is (R22-P45-3).
+  static String _failureToken(Object error) =>
+      error is FirebaseException ? 'firestore-${error.code}' : _describeError(error);
 
   static void _logError(String operation, Object error, StackTrace stackTrace) {
     debugPrint('UsersCubit.$operation failed: $error');
@@ -1301,7 +1308,7 @@ class UsersCubit extends Cubit<UserStates> {
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
-      lastRequestFailure = _describeError(e);
+      lastRequestFailure = _failureToken(e);
       _safeEmit(CustomersAskedServices(askedServices, _completedFor(key),
           filter: askedServicesFilter, statusError: _describeError(e)));
       return false;
@@ -2117,7 +2124,7 @@ class UsersCubit extends Cubit<UserStates> {
           completedAt: completedAt, title: _excerpt(askedService.serviceDetails, max: 60));
     } catch (e, s) {
       _logError('completeAskedServiceFromCubit', e, s);
-      lastRequestFailure = _describeError(e);
+      lastRequestFailure = _failureToken(e);
       return false;
     }
 
@@ -2678,7 +2685,7 @@ class UsersCubit extends Cubit<UserStates> {
       return true;
     } catch (e, s) {
       _logError('editAskedSeriveDetails', e, s);
-      lastRequestFailure = _describeError(e);
+      lastRequestFailure = _failureToken(e);
       return false;
     }
   }
@@ -2941,7 +2948,7 @@ class UsersCubit extends Cubit<UserStates> {
       _logError('updateAskedServiceFromCubit', e, s);
       // The form says why, in its own line (H4g-2) — the toast that used to
       // go here said only that, and the form then closed on top of it.
-      lastRequestFailure = _describeError(e);
+      lastRequestFailure = _failureToken(e);
       return false;
     }
   }
@@ -3080,7 +3087,7 @@ class UsersCubit extends Cubit<UserStates> {
       return true;
     } catch (e, s) {
       _logError('deleteAskedService', e, s);
-      lastRequestFailure = _describeError(e);
+      lastRequestFailure = _failureToken(e);
       return false;
     }
   }

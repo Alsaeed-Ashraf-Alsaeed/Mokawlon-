@@ -2,6 +2,7 @@
 // API answers is kept on the model; the door tells the applicants there, so the cubit does not,
 // while on Firestore the phone still does; a refusal lands by its reason for the form; «طلباتي»
 // and one of mine whole come through the owner seam, Firestore not asked.
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -135,6 +136,13 @@ class _Firestore extends UsersFirestore {
     applicantsAsked++;
     return <ServiceApplication>[ServiceApplication.fromJson(<String, dynamic>{'contractorPhone': _applicant, 'contractorName': 'مقاول', 'message': 'عرض'})];
   }
+}
+
+/// Firestore with the network gone: the details' edit fails as the SDK fails it.
+class _OfflineFirestore extends _Firestore {
+  @override
+  Future editAskedServiceDetails(String currentUserPhone, String askedServiceDate, String newDeatils, {List<String>? images}) async =>
+      throw FirebaseException(plugin: 'cloud_firestore', code: 'unavailable');
 }
 
 class _Bell implements NotificationsFirestore {
@@ -303,6 +311,18 @@ void main() {
     c2.askedServices.add(_one(date: 'D3'));
     expect(await c2.editAskedSeriveDetails('D3', 'تفاصيل جديدة كافية للتعديل'), isFalse);
     expect(<Object?>[c2.lastRequestFailure, fs.writes], <Object?>['not_found', <String>[]]);
+  });
+
+  test('WHOSE FAILURE (R22-P45-3): a project write Firestore failed is named as Firestore\'s, so the page says no connection — '
+      'and the API\'s own `unavailable` stays the API\'s', () async {
+    final UsersCubit offline = _cubit(firestore: _OfflineFirestore());
+    expect(await offline.editAskedSeriveDetails('D4', 'تفاصيل جديدة كافية للتعديل'), isFalse);
+    expect(offline.lastRequestFailure, 'firestore-unavailable');
+
+    final UsersCubit down = _cubit(writes: _ApiWrites(refuse: const ApiException(503, 'unavailable')), owner: _Owner(detail: _one(apiId: _id, date: 'D2')));
+    down.myAskedServices.add(_one(apiId: _id, date: 'D2'));
+    expect(await down.editAskedSeriveDetails('D2', 'تفاصيل جديدة كافية للتعديل'), isFalse);
+    expect(down.lastRequestFailure, 'unavailable');
   });
 
   test('on Firestore the dialog\'s edit is the document write it always was, and the applicants are read to be told', () async {

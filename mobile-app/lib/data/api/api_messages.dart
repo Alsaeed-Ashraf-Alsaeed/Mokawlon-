@@ -216,3 +216,21 @@ String apiMessage(ApiException e) {
   }
   return kApiMessages[e.code] ?? kApiGenericMessage;
 }
+
+/// What a person is told when a write of theirs failed, from the token its cubit described the
+/// failure with: one sentence for each failure they can act on, and [otherwise] — the page's own
+/// words — for one nothing names. An API refusal is its reason or its code, and the sentence is
+/// the code's own in [kApiMessages], the one the site says. Firestore's codes arrive prefixed
+/// `firestore-` (each cubit's describer), so a word both backends use — `unavailable`, which the
+/// API answers with a 503 when it runs without its auth or database — reaches [kApiMessages] from
+/// the API alone, and Firestore's reads as no connection (the phone lane's P-45, R22-P45-3).
+String writeFailureText(String? error, {required String otherwise}) {
+  switch (error) {
+    case 'firestore-permission-denied':
+      return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
+    case 'firestore-unavailable':
+      return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
+    default:
+      return kApiMessages[error] ?? otherwise;
+  }
+}

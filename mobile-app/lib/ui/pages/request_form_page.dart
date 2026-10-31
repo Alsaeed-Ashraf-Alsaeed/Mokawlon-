@@ -552,10 +552,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   /// The line under the form when a save is refused: the server's reason in
   /// the message table's words when it has them (H4g-2 — `unknown_trade`,
-  /// `duplicate_request`, `photo_not_uploaded`…), else the one sentence the
-  /// form always had.
+  /// `duplicate_request`, `photo_not_uploaded`…), Firestore's offline as no
+  /// connection (R22-P45-3), else the one sentence the form always had.
   static String _failureText(String? code) =>
-      (code == null ? null : kApiMessages[code]) ?? 'تعذّر حفظ الطلب، حاول مرة أخرى';
+      writeFailureText(code, otherwise: 'تعذّر حفظ الطلب، حاول مرة أخرى');
 
   /// The city to file under, or `''` when the customer walked away from the
   /// picker — in which case the caller abandons the publish rather than falling

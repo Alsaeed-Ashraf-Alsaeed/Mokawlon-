@@ -819,7 +819,7 @@ class _RequestCard extends StatelessWidget {
     if (ok) {
       showDoneToast('تم حذف المشروع', context);
     } else {
-      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر حذف المشروع، حاول مرة أخرى', context);
+      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر حذف المشروع، حاول مرة أخرى'), context);
     }
   }
 }

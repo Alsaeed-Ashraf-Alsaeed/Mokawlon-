@@ -1141,7 +1141,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       // The server says WHICH refusal (H4h-3): a plan still unpaid, a schedule
       // the contractor has not accepted — each its own sentence.
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(kApiMessages[_usersCubit.lastRequestFailure] ?? 'تعذر تأكيد الإنجاز، حاول مرة أخرى')),
+        SnackBar(content: Text(writeFailureText(_usersCubit.lastRequestFailure, otherwise: 'تعذر تأكيد الإنجاز، حاول مرة أخرى'))),
       );
       return;
     }

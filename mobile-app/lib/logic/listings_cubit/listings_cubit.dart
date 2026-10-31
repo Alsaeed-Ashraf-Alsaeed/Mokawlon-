@@ -120,25 +120,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
   static const String tooManyPendingText =
       'لديك $maxPendingPerUser عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
 
-  /// What a seller is told when a write of theirs failed: one sentence for each failure they can
-  /// act on, the same on the form and in «عروضي» — and [otherwise], the page's own words, for one
-  /// nothing names. An API refusal names its reason (H4d); the sentence for it is the code's own,
-  /// the one the site says. Firestore's codes arrive prefixed (see [_describeError]), so a word
-  /// both backends use — `unavailable`, which H4 and H5 answer with a 503 when the API runs
-  /// without its auth or database — reaches `kApiMessages` from the API and only Firestore's
-  /// reads as no connection.
-  static String failureText(String? error, {required String otherwise}) {
-    switch (error) {
-      case 'too-many-pending':
-        return tooManyPendingText;
-      case 'firestore-permission-denied':
-        return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
-      case 'firestore-unavailable':
-        return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
-      default:
-        return kApiMessages[error] ?? otherwise;
-    }
-  }
+  /// What a seller is told when a write of theirs failed, the same on the form and in «عروضي»: the
+  /// cap's sentence for the cubit's own token, else [writeFailureText] — every other page's table,
+  /// where an API refusal names its reason (H4d) and Firestore's codes arrive prefixed (see
+  /// [_describeError]) — and [otherwise], the page's own words, for one nothing names.
+  static String failureText(String? error, {required String otherwise}) =>
+      error == 'too-many-pending' ? tooManyPendingText : writeFailureText(error, otherwise: otherwise);
 
   /// Phone of the signed-in user, or `''` for a guest.
   ///

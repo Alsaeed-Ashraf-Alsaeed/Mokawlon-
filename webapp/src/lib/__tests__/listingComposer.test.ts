@@ -215,15 +215,23 @@ describe("a refusal, as the app's form reads it", () => {
   it("by its reason, else its code, in the app's words; anything else the form's own line, which is the app's", async () => {
     const { composerMessage, SEND_FAILED } = await import("@/components/me/apiListingEngine");
     const form = repo("mobile-app/lib/ui/pages/listing_form_page.dart");
-    // The app's form reads a refusal through its cubit (P-45): kApiMessages by the code, else the form's own line, the
-    // site's SEND_FAILED. The cubit answers some Firestore tokens first; none of them may be a code the API sends to
-    // H4/H5, or the app and the site would word the same refusal two ways.
+    // The app's form reads a refusal through its cubit (P-45), and the cubit through the app's shared table
+    // (R22-P45-3, writeFailureText): the cubit's own token and the table's Firestore tokens first, then kApiMessages by
+    // the code, else the form's own line, the site's SEND_FAILED. None of the tokens answered first may be a code the
+    // API sends to H4/H5, or the app and the site would word the same refusal two ways.
     const cubit = repo("mobile-app/lib/logic/listings_cubit/listings_cubit.dart");
+    const table = repo("mobile-app/lib/data/api/api_messages.dart");
     expect(form).toContain(`ListingsCubit.failureText(code, otherwise: '${SEND_FAILED}')`);
-    const failure = cubit.slice(cubit.indexOf("failureText("));
+    expect(cubit).toContain(
+      "error == 'too-many-pending' ? tooManyPendingText : writeFailureText(error, otherwise: otherwise);",
+    );
+    const at = table.indexOf("String writeFailureText(");
+    expect(at, "the app's shared table of a write's failure").toBeGreaterThanOrEqual(0);
+    const failure = table.slice(at, table.indexOf("\n}", at));
     expect(failure).toMatch(/default:\s+return kApiMessages\[error\] \?\? otherwise;/);
-    const intercepted = [...failure.slice(0, failure.indexOf("default:")).matchAll(/case '([\w-]+)':/g)].map((m) => m[1]);
-    expect(intercepted.length, "the cubit's own words were read").toBeGreaterThan(0);
+    const tokens = [...failure.slice(0, failure.indexOf("default:")).matchAll(/case '([\w-]+)':/g)].map((m) => m[1]);
+    expect(tokens.length, "the table's own words were read").toBeGreaterThan(0);
+    const intercepted = ["too-many-pending", ...tokens];
     const auth = repo("backend/api/src/auth-routes.ts");
     const guard = auth.slice(auth.indexOf("export function guards("), auth.indexOf("const signedIn = async"));
     const routes = repo("backend/api/src/listing-routes.ts");

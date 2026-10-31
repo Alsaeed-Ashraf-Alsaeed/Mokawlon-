@@ -908,7 +908,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   }
 
   static String _describeError(Object error) {
-    if (error is FirebaseException) return error.code;
+    // Firestore's code in a namespace of its own: the API answers some of the same words
+    // (`unavailable`), and a page that words a failure has to know whose it is (R22-P45-3).
+    if (error is FirebaseException) return 'firestore-${error.code}';
     if (error is ApiException) {
       // The server's refusal by its reason or its code (H4f-2), which `kApiMessages`
       // turns into the sentence the form shows.

@@ -273,10 +273,11 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
     if (!ok) {
       // THE SERVER'S OWN REASON when it has one (H4f-2): an unpaired trade, a photograph with no
-      // upload, a contact that is no phone — a publisher has to be able to act on it.
+      // upload, a contact that is no phone — a publisher has to be able to act on it. Firestore's
+      // offline is no connection, not the API's 503 (R22-P45-3).
       final SponsoredStates state = cubit.state;
       final String? code = state is SponsoredActionFailureState ? state.error : null;
-      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
+      setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
     showDoneToast('تم إرسال إعلانك للمراجعة', context);

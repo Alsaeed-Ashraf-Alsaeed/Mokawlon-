@@ -590,9 +590,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!ok) {
       // THE SERVER'S OWN REASON when it has one (H4e-2): a licence refusal names its field, and a
       // person filling in the form has to be able to act on it — «الرخصة منتهية» is not «تعذر».
+      // Firestore's offline is no connection, not the API's 503 (R22-P45-3).
       final PropertiesStates state = cubit.state;
       final String? code = state is PropertiesActionFailureState ? state.error : null;
-      setState(() => _error = kApiMessages[code] ?? 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى');
+      setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
     await _clearDraft();

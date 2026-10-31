@@ -460,7 +460,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
 
     final bool ok = await usersCubit.deleteAskedService(askedService);
     if (!mounted) return;
-    if (!ok) showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر حذف المشروع، حاول مرة أخرى', context);
+    if (!ok) showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر حذف المشروع، حاول مرة أخرى'), context);
   }
 
   Future<void> _editDetails(AskedService askedService) async {
@@ -479,7 +479,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
     if (ok) {
       showDoneToast('تم تعديل الطلب', context);
     } else {
-      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر تعديل الطلب، حاول مرة أخرى', context);
+      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), context);
     }
   }
 

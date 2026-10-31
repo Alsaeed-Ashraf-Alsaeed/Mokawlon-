@@ -889,7 +889,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     if (ok) {
       Navigator.of(context).pop();
     } else {
-      showAlertToast(kApiMessages[usersCubit.lastRequestFailure] ?? 'تعذر حذف الطلب، حاول مرة أخرى', context);
+      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر حذف الطلب، حاول مرة أخرى'), context);
     }
   }
 }

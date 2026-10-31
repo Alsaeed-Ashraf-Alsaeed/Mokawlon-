@@ -1,13 +1,16 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
+import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_properties_page.dart';
@@ -290,6 +293,29 @@ void main() {
       expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
       expect(find.text(_author), findsNothing);
     });
+
+    // R22-P45-3: a save that fails says whose failure it was — Firestore offline as no connection, Firestore's
+    // refusal as the listing form says it, the API's 503 as the API says it (the control). The form read the cubit's
+    // token in the API's table alone, and the cubit gave Firestore's code bare: offline read as the API's 503,
+    // a refusal as the form's general line.
+    for (final MapEntry<Object, String> arm in <Object, String>{
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'): 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى',
+      FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'): 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة',
+      const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
+    }.entries) {
+      testWidgets('an edit that fails with ${arm.key} says «${arm.value}»', (tester) async {
+        // Signed in: the form refuses to send without a session.
+        final String? Function() session = SignedIn.firebasePhone;
+        SignedIn.firebasePhone = () => _author;
+        addTearDown(() => SignedIn.firebasePhone = session);
+        final _Refusing writes = _Refusing(arm.key);
+        await lastStep(tester, writes: writes);
+        await tester.tap(find.text('إعادة الإرسال للمراجعة'));
+        await tester.pumpAndSettle();
+        expect(writes.asked, 1, reason: 'the edit reached the store, or nothing below proves anything');
+        expect(find.text(arm.value, skipOffstage: false), findsOneWidget);
+      });
+    }
   });
 
   group('عقاراتي', () {
@@ -400,6 +426,29 @@ void main() {
 }
 
 /// The new backend's writes, as the form asks them: an advertisement without a contact number shows none.
+/// A store whose every edit fails with [failure].
+class _Refusing implements PropertiesWrites {
+  _Refusing(this.failure);
+
+  final Object failure;
+  int asked = 0;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
+  @override
+  bool get moderatorsAreTold => false;
+
+  @override
+  Future<void> updateContent(Property property) async {
+    asked++;
+    throw failure;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 class _NewBackend implements PropertiesWrites {
   @override
   bool get showsAccountPhoneWithoutContact => false;

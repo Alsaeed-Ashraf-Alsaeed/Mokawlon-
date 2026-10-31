@@ -1,12 +1,15 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
+import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
@@ -410,7 +413,53 @@ void main() {
       expect(button, findsOneWidget,
           reason: 'an edit goes back to review, and says so on the button');
     });
+
+    // R22-P45-3: a save that fails says whose failure it was — Firestore offline as no connection, Firestore's
+    // refusal as the listing form says it, the API's 503 as the API says it (the control). The form read the cubit's
+    // token in the API's table alone, and the cubit gave Firestore's code bare: offline read as the API's 503,
+    // a refusal as the form's general line.
+    for (final MapEntry<Object, String> arm in <Object, String>{
+      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'): 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى',
+      FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'): 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة',
+      const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
+    }.entries) {
+      testWidgets('an edit that fails with ${arm.key} says «${arm.value}»', (WidgetTester tester) async {
+        // Signed in: the form refuses to send without a session.
+        final String? Function() session = SignedIn.firebasePhone;
+        SignedIn.firebasePhone = () => '+966500000001';
+        addTearDown(() => SignedIn.firebasePhone = session);
+        final _Refusing writes = _Refusing(arm.key);
+        await pumpForm(tester, existing: _ad(), writes: writes);
+        await tester.tap(await scrollTo(tester, find.text('إعادة الإرسال للمراجعة')));
+        await tester.pumpAndSettle();
+        expect(writes.asked, 1, reason: 'the edit reached the store, or nothing below proves anything');
+        expect(await scrollTo(tester, find.text(arm.value)), findsOneWidget);
+      });
+    }
   });
+}
+
+/// A store whose every edit fails with [failure].
+class _Refusing implements SponsoredAdsWrites {
+  _Refusing(this.failure);
+
+  final Object failure;
+  int asked = 0;
+
+  @override
+  bool get showsAccountPhoneWithoutContact => true;
+
+  @override
+  bool get moderatorsAreTold => false;
+
+  @override
+  Future<void> updateContent(SponsoredAd ad) async {
+    asked++;
+    throw failure;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// The new backend's writes, as the form asks them: an advert without a contact number shows none.
