@@ -78,6 +78,69 @@ void main() {
     });
   });
 
+  group('SILENCE', () {
+    // Real time with wide margins: a keepalive every 50 ms against a 400 ms limit, and the limit waited out twice over.
+    test('a connection that sends no line for the limit — not even its keepalive — is let go: the bytes cancelled, and '
+        'the events FAIL with a timeout and end, so the reader knows the connection was lost; a keepalive inside the limit '
+        'keeps it open', () async {
+      bool cancelled = false;
+      bool ended = false;
+      final List<Object> errors = <Object>[];
+      final List<String> got = <String>[];
+      final StreamController<List<int>> wire = StreamController<List<int>>(onCancel: () => cancelled = true);
+      parseSse(wire.stream, silence: const Duration(milliseconds: 400))
+          .listen((SseEvent e) => got.add(e.event), onError: errors.add, onDone: () => ended = true);
+      wire.add(utf8.encode('event: snapshot\ndata: {}\n\n'));
+      for (int i = 0; i < 12; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        wire.add(utf8.encode(': ping\n\n'));
+      }
+      await pumpEventQueue();
+      expect(<Object?>[got, ended, cancelled], <Object?>[<String>['snapshot'], false, false],
+          reason: 'pinged inside the limit for 600 ms: still open');
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(<Object?>[ended, cancelled, errors], <Object?>[true, true, <Matcher>[isA<TimeoutException>()]],
+          reason: 'silent past it: let go, and said so');
+    });
+
+    test('a reader that has paused is let go of too: the bytes are cancelled at the limit, not when it resumes — the end '
+        'it is owed waits for the resume, the connection does not', () async {
+      bool cancelled = false;
+      final StreamController<List<int>> wire = StreamController<List<int>>(onCancel: () => cancelled = true);
+      final StreamSubscription<SseEvent> sub = parseSse(wire.stream, silence: const Duration(milliseconds: 150)).listen(null);
+      sub.pause();
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      expect(cancelled, isTrue);
+      await sub.cancel();
+    });
+
+    test('with no limit given a quiet connection stays open, as before', () async {
+      bool ended = false;
+      final StreamController<List<int>> wire = StreamController<List<int>>();
+      final StreamSubscription<SseEvent> sub = parseSse(wire.stream).listen(null, onDone: () => ended = true);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(ended, isFalse);
+      await sub.cancel();
+    });
+
+    test('ApiClient.events hands its limit to the parser', () async {
+      bool cancelled = false;
+      bool ended = false;
+      final List<Object> errors = <Object>[];
+      final StreamController<List<int>> wire = StreamController<List<int>>(onCancel: () => cancelled = true);
+      final ApiClient client = ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+        clock: () => DateTime.utc(2026, 9, 23, 10),
+        client: MockClient.streaming((http.BaseRequest req, _) async =>
+            http.StreamedResponse(wire.stream, 200, headers: <String, String>{'content-type': 'text/event-stream'})),
+      );
+      (await client.events('/chats/c1/stream', silence: const Duration(milliseconds: 150)))
+          .listen(null, onError: errors.add, onDone: () => ended = true);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(<Object?>[ended, cancelled, errors], <Object?>[true, true, <Matcher>[isA<TimeoutException>()]]);
+    });
+  });
+
   group('ApiClient.events', () {
     test('signed, asking for events, with the Last-Event-ID; the events as they come; the end when the server ends it', () async {
       final List<http.BaseRequest> sent = <http.BaseRequest>[];

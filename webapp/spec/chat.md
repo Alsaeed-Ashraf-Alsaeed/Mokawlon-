@@ -25,7 +25,14 @@ names the other party by the account J2's 200 answers, `otherId` (6574e219),
 with no J3 read between; a null `otherId` is a conversation a block has closed,
 whatever `created` says, and is said as a blocked pair is. The user's own advert
 (J2's 409 `self` by advert, which the page cannot foresee: it names no
-publisher) is said as theirs, «هذا إعلانك، ولا يمكنك مراسلة نفسك» (R22-J2a-4). The site's
+publisher) is said as theirs, «هذا إعلانك، ولا يمكنك مراسلة نفسك» (R22-J2a-4).
+The room asks J7 again after a lost network, after any 5xx but 503
+`not_configured` (which reads J3 once), and after sixty seconds in which the
+stream carries no line, not even the server's keepalive (every twenty-five).
+Each is an outage, told once in the network's words; the wait before asking
+again (three seconds, doubling to thirty) starts at the shortest whenever the
+server answers with a stream. A refusal by name (a 4xx) is told and not asked
+again. The site's
 port is to open by account where the app does, and by advert from a property or
 a listing (the owner's rule).
 The site's المحادثات (`/me/chats`) reads Firebase on every build; its port to

@@ -98,6 +98,9 @@ class _Server {
   /// How many of the next J7 asks find no network.
   int unreachable = 0;
 
+  /// What the next J7 asks are answered instead of a stream, in order: a failing server's status and body.
+  List<(int, String)> failing = <(int, String)>[];
+
   /// The thread J3 answers for [_t1].
   Map<String, dynamic> j3 = _thread(_t1);
 
@@ -123,7 +126,7 @@ class _Server {
   void emit(String event, Object data, {String id = ''}) =>
       wires.last.add(utf8.encode('${id.isEmpty ? '' : 'id: $id\n'}event: $event\ndata: ${jsonEncode(data)}\n\n'));
 
-  ChatApi api() => ChatApi(
+  ChatApi api({Duration silence = ChatApi.quietLimit}) => ChatApi(
         ApiClient(
           baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
           client: MockClient.streaming((http.BaseRequest base, http.ByteStream _) async {
@@ -143,6 +146,11 @@ class _Server {
             if (p == '/api/v1/chats/$_t1/stream' && unreachable > 0) {
               unreachable--;
               throw const SocketException('unreachable');
+            }
+            if (p == '/api/v1/chats/$_t1/stream' && failing.isNotEmpty) {
+              final (int status, String body) = failing.removeAt(0);
+              return http.StreamedResponse(Stream<List<int>>.value(utf8.encode(body)), status,
+                  headers: <String, String>{'content-type': body.startsWith('{') ? _json['content-type']! : 'text/html'});
             }
             if (p == '/api/v1/chats/$_t1/stream') {
               final StreamController<List<int>> wire = StreamController<List<int>>();
@@ -186,6 +194,7 @@ class _Server {
             return _answer(404, jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}));
           }),
         ),
+        silence: silence,
         retryDelay: retries == null
             ? null
             : (int failures) {
@@ -443,6 +452,81 @@ void main() {
       await pumpEventQueue();
       expect(<Object?>[errors.length, server.retries!.last], <Object?>[2, 0], reason: 'a new outage, after the room was whole again');
       await sub.cancel();
+    });
+
+    test("J7 FAILING SERVER — a proxy's 502 that is no JSON, the API's 500, its 503 unavailable — is asked again, as a lost "
+        'network is: the outage told once, the snapshot drawn when the server is back (main2\'s reading, 31 Oct)', () async {
+      server = _Server(retries: <int>[])
+        ..failing = <(int, String)>[
+          (502, '<html><body>502 Bad Gateway</body></html>'),
+          (500, '{"error":{"code":"internal"}}'),
+          (503, '{"error":{"code":"unavailable"}}'),
+        ];
+      api = server.api();
+      final List<List<String>> seen = <List<String>>[];
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]), onError: errors.add);
+      await pumpEventQueue();
+      expect(<Object?>[server.said.length, server.retries, errors.length, seen], <Object?>[
+        4,
+        <int>[0, 1, 2],
+        1,
+        <List<String>>[<String>[_m3, _m2]],
+      ], reason: 'three asks fail, each waits longer, the outage is said once, and the fourth is answered');
+      expect(errors.single,
+          isA<ApiException>().having((ApiException e) => (e.status, e.code), 'status and code', (0, 'network')),
+          reason: 'told in the network\'s words, whatever failed first');
+      await sub.cancel();
+    });
+
+    test('J7 SILENT past its limit — no line, not even the keepalive — is let go, told once as an outage in the network\'s '
+        'words, and asked again with the last id', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api(silence: const Duration(milliseconds: 200));
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub =
+          api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: errors.add);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+      await pumpEventQueue();
+      expect(server.askedAfter, <String>[''], reason: 'inside the limit: one connection');
+      await Future<void>.delayed(const Duration(milliseconds: 700));
+      expect(<Object?>[server.askedAfter.length > 1, server.askedAfter.skip(1).toSet(), errors.isNotEmpty], <Object?>[true, <String>{_m1}, true]);
+      expect(errors, everyElement(isA<ApiException>().having((ApiException e) => (e.status, e.code), 'status and code', (0, 'network'))));
+      await sub.cancel();
+    });
+
+    test('J7 OPENED IS WORKING (R22-CH-1): the wait starts at the shortest again each time the server answers with a stream, '
+        'though a replay in a quiet conversation carries nothing — whether the server ends it or it goes silent', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api(silence: const Duration(milliseconds: 150));
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub =
+          api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: errors.add);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+      await pumpEventQueue();
+      for (int i = 0; i < 4; i++) {
+        await server.wires.last.close();
+        await pumpEventQueue();
+      }
+      expect(<Object?>[server.askedAfter, server.retries, errors], <Object?>[
+        <String>['', _m1, _m1, _m1, _m1],
+        <int>[0, 0, 0, 0],
+        isEmpty,
+      ], reason: 'four streams the server ended, each after one that opened: the shortest wait each time, nothing told');
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(<Object?>[server.askedAfter.length >= 7, server.retries!.toSet(), errors.length >= 2],
+          <Object?>[true, <int>{0}, true],
+          reason: 'silent, each after one that opened: told each time, as a new outage, and the shortest wait each time');
+      await sub.cancel();
+    });
+
+    test("THE SILENCE a room allows J7 is a minute: the keepalive comes every twenty-five seconds (stream-routes.ts)", () {
+      expect(ChatApi.quietLimit, const Duration(seconds: 60));
     });
 
     test("THE WAIT before J7 is asked again: three seconds, the stream's own retry, doubling to half a minute", () {

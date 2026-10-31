@@ -34,14 +34,33 @@ class SseEvent {
 /// Cancelling the events cancels [bytes] at once, which closes the connection: an `async*` reader
 /// waiting inside `await for` let it go only when the next byte arrived, and a quiet stream sends
 /// one every twenty-five seconds.
-Stream<SseEvent> parseSse(Stream<List<int>> bytes) {
+///
+/// With [silence], a connection that sends no line for that long — not even the keepalive — is
+/// taken for dead and let go: [bytes] is cancelled, and the events fail with a [TimeoutException]
+/// and end, so the reader knows it lost the connection and asks again. A connection can die
+/// without closing (a phone that changed cell, a proxy that dropped it), and then nothing else
+/// would ever end it.
+Stream<SseEvent> parseSse(Stream<List<int>> bytes, {Duration? silence}) {
   String event = '';
   String id = '';
   final List<String> data = <String>[];
   StreamSubscription<String>? lines;
   late final StreamController<SseEvent> out;
+  Timer? quiet;
+
+  void watch() {
+    if (silence == null) return;
+    quiet?.cancel();
+    quiet = Timer(silence, () {
+      unawaited(lines?.cancel());
+      if (out.isClosed) return;
+      out.addError(TimeoutException('no line from the stream', silence));
+      unawaited(out.close());
+    });
+  }
 
   void field(String line) {
+    watch();
     if (line.isEmpty) {
       if (data.isNotEmpty) out.add(SseEvent(event: event.isEmpty ? 'message' : event, data: data.join('\n'), id: id));
       event = '';
@@ -69,14 +88,19 @@ Stream<SseEvent> parseSse(Stream<List<int>> bytes) {
 
   out = StreamController<SseEvent>(
     onListen: () {
-      lines = bytes
-          .transform(utf8.decoder)
-          .transform(const LineSplitter())
-          .listen(field, onError: out.addError, onDone: out.close);
+      watch();
+      lines = bytes.transform(utf8.decoder).transform(const LineSplitter()).listen(field, onError: out.addError,
+          onDone: () {
+        quiet?.cancel();
+        unawaited(out.close());
+      });
     },
     onPause: () => lines?.pause(),
     onResume: () => lines?.resume(),
-    onCancel: () => lines?.cancel(),
+    onCancel: () {
+      quiet?.cancel();
+      return lines?.cancel();
+    },
   );
   return out.stream;
 }

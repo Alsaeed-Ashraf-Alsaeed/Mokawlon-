@@ -297,8 +297,9 @@ class ApiClient {
   /// one retry after a refresh and a session the server ends are [_exchange]'s — and a refusal before
   /// the stream begins is thrown by name. [lastEventId] asks the server to replay what came after
   /// it. The timeout covers the answer's head only: an open stream is quiet between events by design.
-  /// The stream ends when the server ends it; a connection that drops errors with `network`.
-  Future<Stream<SseEvent>> events(String path, {String lastEventId = ''}) {
+  /// The stream ends when the server ends it; a connection that drops errors with `network`, and
+  /// one that carries no line for [silence], when given, fails with a TimeoutException ([parseSse]).
+  Future<Stream<SseEvent>> events(String path, {String lastEventId = '', Duration? silence}) {
     final Uri url = Uri.parse('$baseUrl$path');
     http.StreamedResponse? open;
     return _exchange(
@@ -324,7 +325,8 @@ class ApiClient {
           decode(response); // a refusal throws by name
           throw const ApiException(0, 'network');
         }
-        return parseSse(streamed.stream.handleError((Object _) => throw const ApiException(0, 'network')));
+        return parseSse(streamed.stream.handleError((Object _) => throw const ApiException(0, 'network')),
+            silence: silence);
       },
     );
   }

@@ -102,7 +102,9 @@ abstract class ChatStore {
 
 /// J1–J7 over the wire, all signed: a conversation is only ever its two parties'.
 class ChatApi implements ChatStore {
-  ChatApi(this._client, {Duration Function(int failures)? retryDelay}) : _retryDelay = retryDelay ?? backOff;
+  ChatApi(this._client, {Duration Function(int failures)? retryDelay, Duration silence = quietLimit})
+      : _retryDelay = retryDelay ?? backOff,
+        _silence = silence;
 
   factory ChatApi.fromEnvironment() => ChatApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
@@ -115,6 +117,13 @@ class ChatApi implements ChatStore {
   /// stays away, so a phone with no signal does not ask every three seconds for as long as a room is
   /// open.
   static Duration backOff(int failures) => Duration(seconds: min(3 << min(failures, 4), 30));
+
+  /// How long J7 may send nothing — not even its keepalive, every twenty-five seconds
+  /// (stream-routes.ts) — before the room takes the connection for dead and asks again: sixty
+  /// seconds, more than twice the keepalive's.
+  static const Duration quietLimit = Duration(seconds: 60);
+
+  final Duration _silence;
 
   /// J1's page, as Firestore's: the server allows up to 50.
   static const int threadsPageSize = ChatFirestore.threadsPageSize;
@@ -158,7 +167,12 @@ class ChatApi implements ChatStore {
   /// came after it — when it drops, when the server ends it, and at `reauth` (the access token's
   /// end; the new request refreshes it). `resync` asks again from a fresh snapshot. A refusal by name —
   /// the conversation closed by a block, or no longer the caller's (404), a session ended — is told and
-  /// not asked again. A server with no stream (503 `not_configured`) is read once, through J3.
+  /// not asked again. A server with no stream (503 `not_configured`) is read once, through J3. A
+  /// server that fails (any other 5xx — a proxy's 502 while the API restarts reads as a 502 `network`)
+  /// is asked again, as a lost network is, and so is a connection silent past [quietLimit], let go
+  /// as dead. Each is an outage, told once in the network's words — it says the conversation is out
+  /// of reach for now, and nothing about it — and the wait before asking again starts at the
+  /// shortest each time the server answers with a stream.
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
     final String path = '/chats/${Uri.encodeComponent(chatId)}';
@@ -176,7 +190,7 @@ class ChatApi implements ChatStore {
     room = _Room(
       out,
       myPhone: myPhone,
-      connect: (String lastEventId) => _client.events('$path/stream', lastEventId: lastEventId),
+      connect: (String lastEventId) => _client.events('$path/stream', lastEventId: lastEventId, silence: _silence),
       // J3 answers its page oldest first.
       readOnce: () async => _messages((await _client.getJson(path, auth: true))['messages'], myPhone),
       retryDelay: _retryDelay,
@@ -390,11 +404,12 @@ class _Room {
     } on ApiException catch (error, stack) {
       if (_stopped || asked != _asked) return;
       if (error.code == 'not_configured') return _readOnce();
-      if (error.isNetwork) return _again(error, stack);
+      // A failing server is not a refusal: it may be back in a moment.
+      if (error.isNetwork || error.status >= 500) return _again(stack);
       fail(error, stack);
       return;
-    } catch (error, stack) {
-      if (!_stopped && asked == _asked) _again(error, stack);
+    } catch (_, stack) {
+      if (!_stopped && asked == _asked) _again(stack);
       return;
     }
     if (_stopped || asked != _asked) {
@@ -402,11 +417,16 @@ class _Room {
       unawaited(events.listen(null).cancel());
       return;
     }
+    // The server answered with a stream: the connection works, whatever it carries next — a replay
+    // after the last id carries nothing in a quiet conversation (R22-CH-1). The wait starts again at
+    // the shortest, and the outage told is over.
+    _failures = 0;
+    _told = false;
     _events = events.listen(
       _on,
-      onError: (Object error, StackTrace stack) {
+      onError: (Object _, StackTrace stack) {
         _events = null;
-        if (!_stopped) _again(error, stack);
+        if (!_stopped) _again(stack);
       },
       onDone: () {
         // The server ended it: a session or a block ended, or the server went away. Asked again, a
@@ -429,12 +449,8 @@ class _Room {
   void _on(SseEvent event) {
     switch (event.event) {
       case 'snapshot':
-        _failures = 0;
-        _told = false;
         take(ChatApi._messages(event.json['messages'], myPhone));
       case 'message':
-        _failures = 0;
-        _told = false;
         final List<ChatMessageModel> one = ChatApi._messages(<Object?>[event.json], myPhone);
         if (one.isEmpty) return;
         _lastId = event.id.isNotEmpty ? event.id : one.single.id;
@@ -456,10 +472,12 @@ class _Room {
     unawaited(_open());
   }
 
-  void _again(Object error, StackTrace stack) {
+  /// An outage — no answer, a server's 5xx, a connection that dropped or went silent — told once, in
+  /// the network's words whatever failed, and asked again after the wait.
+  void _again(StackTrace stack) {
     if (!_told) {
       _told = true;
-      fail(error, stack);
+      fail(const ApiException(0, 'network'), stack);
     }
     _schedule();
   }
