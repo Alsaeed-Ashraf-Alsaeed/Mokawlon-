@@ -130,14 +130,87 @@ void main() {
     expect(blip.refreshes, 1);
   });
 
+  // R22-P47-1b: the same end reached by the clock. A token stale before the request is refreshed first, and the
+  // refresh refused has ended the session exactly as the arm above's did — but the request said `unauthenticated`
+  // («سجّل دخولك للمتابعة», a phone that held no session), where the server's door and the site say the end. Every
+  // signed verb goes through the one exchange; each is asked here. The control: none held is still unauthenticated.
+  // R22-F45-1: in the refusal's own code. A4 refuses with `session_revoked` (an ended session) or `token_invalid` (a
+  // refresh token the database never held); the door said the constant `session_revoked` for both, while the end was
+  // reported — and the site says it — by the refusal's own. A refusal that names no code is `session_revoked`.
+  test('THE CLOCK DOOR: a stale token whose refresh is refused is refused by the refusal\'s own code on every signed '
+      'request — the store cleared, nothing sent unsigned; no tokens at all is still unauthenticated', () async {
+    Tokens stale() => Tokens(accountId: 'a', accessToken: 'acc-old', accessExpiresAt: DateTime.utc(2026, 9, 23, 9), refreshToken: 'ref-old',
+        refreshValidUntil: DateTime.utc(2027));
+    final Map<String, Future<Object?> Function(ApiClient)> verbs = <String, Future<Object?> Function(ApiClient)>{
+      'GET': (ApiClient c) => c.getJson('/me', auth: true),
+      'POST': (ApiClient c) => c.postJson('/chats', <String, dynamic>{}, auth: true),
+      'PUT': (ApiClient c) => c.sendJson('PUT', '/listings/L1', <String, dynamic>{}, auth: true),
+      'DELETE': (ApiClient c) => c.delete('/listings/L1', auth: true),
+    };
+    final Map<String, http.Response Function()> refusals = <String, http.Response Function()>{
+      'session_revoked': () => _refuse(401, 'session_revoked', <String, dynamic>{'reason': 'expired'}),
+      'token_invalid': () => _refuse(401, 'token_invalid'),
+      // No code read (a page from something in front of A4): the end, as the session's.
+      'session_revoked (no code)': () => http.Response('<html>401</html>', 401, headers: <String, String>{'content-type': 'text/html'}),
+    };
+    for (final MapEntry<String, http.Response Function()> refusal in refusals.entries) {
+      for (final MapEntry<String, Future<Object?> Function(ApiClient)> verb in verbs.entries) {
+        final _Server s = _Server((http.Request req) => refusal.value(), tokens: stale());
+        Object? thrown;
+        try {
+          await verb.value(s.client);
+        } catch (e) {
+          thrown = e;
+        }
+        expect(<Object?>[thrown is ApiException ? '${thrown.status} ${thrown.code}' : thrown, s.requests.map((http.Request r) => r.url.path).toList(),
+            await s.store.read()], <Object?>['401 ${refusal.key.split(' ').first}', <String>['/api/v1/auth/refresh'], null],
+            reason: '${refusal.key} ${verb.key}');
+      }
+    }
+    final _Server nobody = _Server((http.Request req) => _ok(<String, dynamic>{}));
+    await expectLater(nobody.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unauthenticated')));
+    expect(nobody.requests, isEmpty);
+  });
+
+  // R22-F45-1's fallback: a store emptied between the stale read and the refresh's own — a sign-out on this device
+  // while the request was on its way — sends nothing and reads no refusal; the end is the session's.
+  test('THE CLOCK DOOR, A STORE EMPTIED BEFORE THE REFRESH READ IT: no refusal to say — session_revoked, nothing sent', () async {
+    final _Vanishing store = _Vanishing(Tokens(accountId: 'a', accessToken: 'acc-old', accessExpiresAt: DateTime.utc(2026, 9, 23, 9),
+        refreshToken: 'ref-old', refreshValidUntil: DateTime.utc(2027)));
+    final List<http.Request> sent = <http.Request>[];
+    final ApiClient client = ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: store,
+      clock: () => DateTime.utc(2026, 9, 23, 10),
+      client: MockClient((http.Request req) async { sent.add(req); return _ok(<String, dynamic>{}); }),
+    );
+    await expectLater(client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'session_revoked')));
+    expect(<Object>[store.reads, sent], <Object>[3, <http.Request>[]]);
+  });
+
   test('token_invalid is refreshed ONCE and the refresh decides (58a fix); no tokens is unauthenticated before any request', () async {
-    // Every answer token_invalid, A4 included: the refresh is refused, so the session is over.
+    // Every answer token_invalid, A4 included: the refresh is refused, so the session is over — said by the refusal's
+    // own code, as the end is reported (R22-F45-1; it was the constant session_revoked).
     final _Server s = _Server((http.Request req) => _refuse(401, 'token_invalid'), tokens: _live());
-    await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'session_revoked')));
+    await expectLater(s.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'token_invalid')));
     expect(s.refreshes, 1);
     expect(await s.store.read(), isNull);
     final _Server nobody = _Server((http.Request req) => _ok(<String, dynamic>{}));
     await expectLater(nobody.client.getJson('/me', auth: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unauthenticated')));
     expect(nobody.requests, isEmpty);
   });
+}
+
+/// A store holding a stale session for its first read only: emptied, as a sign-out empties it, before the next.
+class _Vanishing implements TokenStore {
+  _Vanishing(this._first);
+  final Tokens _first;
+  int reads = 0;
+  @override
+  Object get flightKey => this;
+  @override
+  Future<Tokens?> read() async => ++reads == 1 ? _first : null;
+  @override
+  Future<void> write(Tokens tokens) async {}
+  @override
+  Future<void> clear() async {}
 }

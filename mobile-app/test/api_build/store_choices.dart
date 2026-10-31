@@ -725,9 +725,10 @@ void main() {
 
     http.Response Function(http.Request) always(int status, Map<String, Object?> body) => (http.Request _) => _jsonAnswer(status, body);
     // The refresh refused for an ended session; T1 itself, a token it no longer takes.
-    http.Response refreshRefused(http.Request request) => request.url.path.endsWith('/auth/refresh')
-        ? _jsonAnswer(401, <String, Object?>{'error': <String, Object?>{'code': 'session_revoked'}})
+    http.Response Function(http.Request) refreshRefusedWith(String code) => (http.Request request) => request.url.path.endsWith('/auth/refresh')
+        ? _jsonAnswer(401, <String, Object?>{'error': <String, Object?>{'code': code}})
         : _jsonAnswer(401, <String, Object?>{'error': <String, Object?>{'code': 'token_expired'}});
+    final http.Response Function(http.Request) refreshRefused = refreshRefusedWith('session_revoked');
     const List<String> revoked = <String>['session_revoked', 'تم تسجيل الخروج من هذا الجهاز، سجّل دخولك مرة أخرى'];
     const List<String> signIn = <String>['unauthenticated', 'سجّل دخولك للمتابعة'];
 
@@ -742,17 +743,32 @@ void main() {
     expect(sent, <String>['${ApiConfig.baseUrl}/nafath/start', '${ApiConfig.baseUrl}/auth/refresh']);
     expect(ended, <String>['session_revoked']);
     // THE CLOCK FIRST: a token stale by the clock is refreshed before anything is sent; that refused, the store is
-    // cleared and nothing goes unsigned — ApiClient's own `unauthenticated`, where the site says the refresh's refusal.
-    // The end is reported all the same, and the app's teardown says the refusal's own sentence over the welcome screen.
+    // cleared and nothing goes unsigned. The session has ended as it ends above, and it is said the same way — as the
+    // site says it — where it was ApiClient's `unauthenticated` (R22-P47-1b). The end is reported, and the app's
+    // teardown says the refusal's own sentence over the welcome screen.
     fresh();
     expect(
         await refused(
             MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2000), refreshToken: 'ref',
                 refreshValidUntil: DateTime.utc(2099))),
             refreshRefused),
-        signIn);
+        revoked);
     expect(sent, <String>['${ApiConfig.baseUrl}/auth/refresh']);
     expect(ended, <String>['session_revoked']);
+    // R22-F45-1: A4's other refusal, a refresh token the database never held, by either door — said in its own words,
+    // the words the end is reported in (and the site's), where both doors said session_revoked's.
+    const List<String> invalid = <String>['token_invalid', 'انتهت الجلسة، سجّل دخولك مرة أخرى'];
+    fresh();
+    expect(await refused(_liveSession(), refreshRefusedWith('token_invalid')), invalid);
+    expect(ended, <String>['token_invalid']);
+    fresh();
+    expect(
+        await refused(
+            MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2000), refreshToken: 'ref',
+                refreshValidUntil: DateTime.utc(2099))),
+            refreshRefusedWith('token_invalid')),
+        invalid);
+    expect(<Object>[sent, ended], <Object>[<String>['${ApiConfig.baseUrl}/auth/refresh'], <String>['token_invalid']]);
     // No session held: refused before anything is sent, and nothing has ended.
     fresh();
     expect(await refused(MemoryTokenStore(), always(200, <String, Object?>{'authorizeUrl': 'https://nafath.invalid/a'})), signIn);

@@ -38,6 +38,10 @@ class ApiException implements Exception {
   String toString() => 'ApiException($status $code${issues.isEmpty ? '' : ' $issues'})';
 }
 
+/// What one refresh (A4) came to: the new pair, or none — and when the server refused it, the
+/// refusal's own code, which the session ends with and a signed request is refused with.
+typedef _Refreshed = ({Tokens? tokens, String? refusal});
+
 /// One transport for every `lib/data/api/*` client: the base URL, the two
 /// app headers, a timeout, JSON in and out, and the error envelope turned into
 /// [ApiException]. The [http.Client] is injected so a test drives it with
@@ -107,7 +111,7 @@ class ApiClient {
   /// one refresh token. `session_rotate` forgives fewer than three concurrent
   /// presentations of one refresh token; the fourth is read as theft and
   /// revokes the family (c8, measured through the real door, 58a).
-  static final Map<Object, Future<Tokens?>> _flights = <Object, Future<Tokens?>>{};
+  static final Map<Object, Future<_Refreshed>> _flights = <Object, Future<_Refreshed>>{};
 
   Map<String, String> get _headers => <String, String>{
         'Accept': 'application/json',
@@ -245,7 +249,7 @@ class ApiClient {
       final Map<String, String> headers = <String, String>{..._headers};
       signed = false;
       if (auth || optional) {
-        final Tokens? t = await _currentTokens();
+        final Tokens? t = await _currentTokens(required: auth);
         if (t != null) {
           headers['Authorization'] = 'Bearer ${t.accessToken}';
           signed = true;
@@ -262,11 +266,12 @@ class ApiClient {
 
     http.Response response = await attempt();
     if (signed && response.statusCode == 401 && _tryRefresh.contains(_codeOf(response))) {
-      // Refused → the session is over; unreachable → this request failed. The
-      // same rule as `_currentTokens`, in ONE place (55a fix 2, c8: the collapse
-      // happened twice because the decision lived in two). An OPTIONAL sign-in's
-      // refused refresh has cleared the store, so its retry goes as a guest.
-      if (await _refreshOrThrow() == null && !optional) throw const ApiException(401, 'session_revoked');
+      // Refused → the session is over, said in the refusal's own code;
+      // unreachable → this request failed. The same rule as `_currentTokens`, in
+      // ONE place (55a fix 2, c8: the collapse happened twice because the
+      // decision lived in two). An OPTIONAL sign-in's refused refresh has
+      // cleared the store, so its retry goes as a guest.
+      await _refreshOrThrow(required: !optional);
       response = await attempt();
     }
     // WHICH 401s DOWNGRADE AN OPTIONAL SIGN-IN TO A GUEST, and which are thrown (rev, H5-0b-2a).
@@ -386,43 +391,61 @@ class ApiClient {
 
   /// The stored tokens, refreshed first when the access token is stale — so
   /// a request never carries one that lapses in flight.
-  Future<Tokens?> _currentTokens() async {
+  ///
+  /// A refresh refused here has ended the session, as one refused after the
+  /// server turned the token away does, and a [required] sign-in says it the
+  /// same way, in the refusal's own code ([_refreshOrThrow]). It said
+  /// `unauthenticated` — «سجّل دخولك للمتابعة», a phone that held no session —
+  /// for the same end reached by the clock rather than by the server, where the
+  /// site says the refresh's refusal (the phone lane's reviewer, R22-P47-1b).
+  /// An optional sign-in goes on as a guest; none held is still
+  /// `unauthenticated`, said by the caller.
+  Future<Tokens?> _currentTokens({bool required = false}) async {
     final Tokens? t = await tokens?.read();
     if (t == null) return null; // genuinely signed out
     if (!t.accessStaleAt(_clock())) return t;
-    return _refreshOrThrow();
+    return _refreshOrThrow(required: required);
   }
 
   /// The refresh, with the reason it failed told apart — the one rule both
-  /// readers of [_refresh]'s null share. A REFUSAL cleared the store: null,
-  /// and the caller names the end of the session. Anything else — the network,
-  /// a 5xx, the refresh endpoint alone unhealthy — left the store, and that is
-  /// a failed REQUEST, not a lapsed session: `network`. Before this a phone
-  /// opened after lunch with no signal heard "sign in again" on every request
-  /// until the signal returned (c8, 55a — twice, once per reader).
-  Future<Tokens?> _refreshOrThrow() async {
-    final Tokens? fresh = await _refresh();
-    if (fresh != null) return fresh;
+  /// doors share. A REFUSAL cleared the store: a [required] sign-in throws the
+  /// refusal's own code — `session_revoked` for a session the server ended,
+  /// `token_invalid` for a refresh token it never held — the code the end is
+  /// reported with and the site's client says, and `session_revoked` when the
+  /// store was emptied with no refusal read; an optional one answers null.
+  /// Both doors threw the one constant `session_revoked`, so a `token_invalid`
+  /// end said one sentence on the page and another in the sign-out's notice
+  /// and on the site (the phone lane's reviewer, R22-F45-1). Anything else —
+  /// the network, a 5xx, the refresh endpoint alone unhealthy — left the
+  /// store, and that is a failed REQUEST, not a lapsed session: `network`.
+  /// Before this a phone opened after lunch with no signal heard "sign in
+  /// again" on every request until the signal returned (c8, 55a — twice, once
+  /// per reader).
+  Future<Tokens?> _refreshOrThrow({bool required = false}) async {
+    final _Refreshed refreshed = await _refresh();
+    if (refreshed.tokens != null) return refreshed.tokens;
     if (await tokens?.read() != null) throw const ApiException(0, 'network');
+    if (required) throw ApiException(401, refreshed.refusal ?? 'session_revoked');
     return null;
   }
 
   /// A4, single-flight. The refresh token is rotated by the server: the new
   /// pair replaces the old in the store. A refusal (`session_revoked`,
-  /// `token_invalid`) clears the store — the session is over — and answers
-  /// null; the network answering nothing keeps the store and answers null
-  /// too, so the caller fails this request without signing the phone out.
-  Future<Tokens?> _refresh() {
+  /// `token_invalid`) clears the store — the session is over — and answers no
+  /// tokens and the refusal's code, to every caller waiting on the flight; the
+  /// network answering nothing keeps the store and answers neither, so the
+  /// caller fails this request without signing the phone out.
+  Future<_Refreshed> _refresh() {
     final TokenStore? store = tokens;
-    if (store == null) return Future<Tokens?>.value();
+    if (store == null) return Future<_Refreshed>.value((tokens: null, refusal: null));
     final Object key = store.flightKey;
-    final Future<Tokens?>? inFlight = _flights[key];
+    final Future<_Refreshed>? inFlight = _flights[key];
     if (inFlight != null) return inFlight;
     // Released by `whenComplete`, and only if this flight is still the one on
     // file: a body that finished before its first await would otherwise leave
     // a finished future behind (58a's lesson), and a stale release must never
     // remove a newer flight.
-    late final Future<Tokens?> flight;
+    late final Future<_Refreshed> flight;
     flight = _refreshOnce().whenComplete(() {
       if (identical(_flights[key], flight)) _flights.remove(key);
     });
@@ -430,9 +453,10 @@ class ApiClient {
     return flight;
   }
 
-  Future<Tokens?> _refreshOnce() async {
+  Future<_Refreshed> _refreshOnce() async {
+    const _Refreshed none = (tokens: null, refusal: null);
     final Tokens? current = await tokens?.read();
-    if (current == null || current.refreshToken.isEmpty) return null;
+    if (current == null || current.refreshToken.isEmpty) return none;
     final Uri url = Uri.parse('$baseUrl/auth/refresh');
     http.Response response;
     try {
@@ -440,20 +464,21 @@ class ApiClient {
           .post(url, headers: <String, String>{..._headers, 'Content-Type': 'application/json'}, body: jsonEncode(<String, dynamic>{'refreshToken': current.refreshToken}))
           .timeout(timeout);
     } catch (_) {
-      return null;
+      return none;
     }
     // A security action keyed on a status the SERVER chooses: auth-routes.ts
     // answers 401 for both `token_invalid` and `session_revoked` (its A4
     // handler), and nothing but this comment holds the two together.
     if (response.statusCode == 401) {
-      await _endSession(_codeOf(response) ?? 'session_revoked');
-      return null;
+      final String refusal = _codeOf(response) ?? 'session_revoked';
+      await _endSession(refusal);
+      return (tokens: null, refusal: refusal);
     }
     final Map<String, dynamic> json = decode(response);
     final Tokens fresh = Tokens.fromJson(json, now: _clock());
-    if (!fresh.isComplete) return null;
+    if (!fresh.isComplete) return none;
     await tokens?.write(fresh);
-    return fresh;
+    return (tokens: fresh, refusal: null);
   }
 
   /// The ONE place a session ends on this side (58a): the stored tokens are

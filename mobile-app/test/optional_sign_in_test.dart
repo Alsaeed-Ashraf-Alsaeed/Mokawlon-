@@ -100,6 +100,16 @@ void main() {
     expect(r.ended, <String>['session_revoked']);
   });
 
+  // R22-P47-1b: the signed path now says `session_revoked` when the CLOCK finds the token stale and its refresh is
+  // refused. An optional sign-in is not the signed path: that end makes it a guest, asked once, unsigned.
+  test('A STALE token whose refresh is REFUSED: the session is ended and the board is asked AS A GUEST — the clock\'s end '
+      'is not thrown here, as the signed path throws it', () async {
+    final _Rig r = _Rig((http.Request req) => _isRefresh(req) ? _refuse(401, 'session_revoked') : _ok(<String, dynamic>{'items': <dynamic>[]}),
+        signedIn: _tokens(expires: DateTime.utc(2026, 9, 27, 9)));
+    expect((await r.client.getJson('/requests', authIfSignedIn: true))['items'], isEmpty);
+    expect(<Object?>[r.bearers, r.ended, await r.store.read()], <Object?>[<String?>[null], <String>['session_revoked'], null]);
+  });
+
   test('session_revoked from the DATABASE: ended directly — no refresh — and asked again as a guest', () async {
     int refreshes = 0;
     final _Rig r = _Rig((http.Request req) {

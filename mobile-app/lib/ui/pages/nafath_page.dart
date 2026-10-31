@@ -28,14 +28,14 @@ import '../../styles/app_theme.dart';
 /// sign-in's own words on the API build, which refuses by itself, before
 /// anything is sent, when it holds no session ([ApiNafathStart]). The web half
 /// is `webapp/src/components/me/NafathPanel.tsx` and the two say the same
-/// words, but two: a token stale by the clock whose refresh is refused, which
-/// the site says in the refresh's own refusal (session_revoked's sentence for
-/// an ended session) and this page as ApiClient's `unauthenticated` — the
-/// app's teardown then says the refusal's own over the welcome screen; and a
-/// 401 that carries no sign-in code — a page from something in front of the
-/// API, or the envelope with no code — which this page says as start_failed's
-/// sentence and the site as `internal`'s, «حدث خطأ غير متوقع، برجاء المحاولة
-/// مرة أخرى» (its panel takes any 401 into apiMessage).
+/// words, but one: a 401 that carries no sign-in code — a page from something
+/// in front of the API, or the envelope with no code — which this page says as
+/// start_failed's sentence and the site as `internal`'s, «حدث خطأ غير متوقع،
+/// برجاء المحاولة مرة أخرى» (its panel takes any 401 into apiMessage). A token
+/// stale by the clock whose refresh is refused was a second: this page said it
+/// as «سجّل دخولك للمتابعة», and now says the refusal's own sentence —
+/// session_revoked's, or token_invalid's for a refresh token the server never
+/// held — as the site does (R22-P47-1b, R22-F45-1).
 ///
 /// ## Why there is a "تحديث" button
 ///
