@@ -265,11 +265,17 @@ describe('a lapsed licence stops covering the advertisement, immediately', () =>
 
 describe('isLive is five predicates, and all five are in the view', () => {
   test('the five in the model', () => {
-    const body = /export function isLive[\s\S]*?\n\}/.exec(read('webapp/src/lib/models/property.ts'))[0];
+    const model = read('webapp/src/lib/models/property.ts');
+    const body = /export function isLive[\s\S]*?\n\}/.exec(model)[0];
     for (const p of ['status !== "approved"', '!p.isActive', 'dealStatus === "closed"',
-                     'expires', 'isLicenceExpired']) {
+                     'isRunEnded(', 'isLicenceExpired']) {
       assert.ok(body.includes(p), `isLive should test ${p}`);
     }
+    // The run's end is a predicate of its own since PROP-RUN-END, so «عقاراتي»'s label reads the
+    // board's definition rather than a copy of it: isLive asks it, and it asks the end. The field,
+    // not the word: its local is named `expires`, which a check for that word would find anyway.
+    const run = /export function isRunEnded[\s\S]*?\n\}/.exec(model)[0];
+    assert.ok(run.includes('p.expiresAt'), 'isRunEnded should test p.expiresAt');
   });
 
   for (const [what, patch] of [

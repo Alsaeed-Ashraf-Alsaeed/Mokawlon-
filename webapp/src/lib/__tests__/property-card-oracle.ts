@@ -151,6 +151,14 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "closed deal", overrides: { dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
   { ...BASE, name: "paused by its author", overrides: { isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
   { ...BASE, name: "a lapsed licence", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000" }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  // The listing's own run, which the app's pill reads beside the licence (PROP-RUN-END; it read «منشور» here).
+  { ...BASE, name: "a run that ended", overrides: { expiresAt: "2020-01-01 00:00:00.000000" }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  { ...BASE, name: "a run that ended, as the new backend sends it", overrides: { expiresAt: "2020-01-01T00:00:00.000Z" }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  { ...BASE, name: "no run end: it never ends", overrides: { expiresAt: "" } },
+  { ...BASE, name: "a run end that does not parse: errs open", overrides: { expiresAt: "soon" } },
+  { ...BASE, name: "an ended run, paused: the pause first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
+  { ...BASE, name: "an ended run, closed: the deal first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
+  { ...BASE, name: "an ended run, in review: the review first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },
 ];
 
 export const fixtureProperty = (f: Fixture): Property =>

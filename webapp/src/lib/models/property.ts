@@ -304,6 +304,14 @@ export function metaLine(p: Property): string {
  * is computed from the full listing and handed to the card beside it — the card's
  * own shape carries none of it, because a public board has no business knowing
  * why a listing is not live.
+ *
+ * In the app's order (PropertyStatusPill): the review, the deal, the author's
+ * pause, then the licence or the listing's own run — either one over reads
+ * «منتهي الصلاحية». Each of those takes the listing off the board as `isLive`
+ * reads it, so «منشور» is said only of one that `isLive` keeps. The new
+ * backend's board (properties_live) also asks `owner_visible`, which no client
+ * reads: when an owner's fixed-term suspension ends, their ad reads «منشور» but
+ * is back on the board only at the worker's next `suspension_end_sweep`.
  */
 export interface OwnerStatus {
   label: string;
@@ -318,7 +326,7 @@ export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
         ? DEAL_STATUS_LABEL.closed
         : !p.isActive
           ? "متوقف مؤقتًا"
-          : isLicenceExpired(p, now)
+          : isLicenceExpired(p, now) || isRunEnded(p, now)
             ? "منتهي الصلاحية"
             : PROPERTY_STATUS_LABEL.approved;
   const tone =
@@ -359,17 +367,26 @@ export function isLicenceExpired(p: Property, now = Date.now()): boolean {
 }
 
 /**
+ * Whether the listing's own run is over (`expiresAt`, set at the approval).
+ *
+ * Errs OPEN, unlike the licence: an end that is absent or does not parse never
+ * ends, so a malformed field does not unpublish approved content.
+ */
+export function isRunEnded(p: Pick<Property, "expiresAt">, now = Date.now()): boolean {
+  const expires = parseStamp(p.expiresAt);
+  return expires !== null && expires.getTime() <= now;
+}
+
+/**
  * The single definition of "belongs on a public surface": the admin's
  * answer, the author's switch, the deal, the listing's own run, and the
- * licence clock — all at once. The listing's own expiry errs OPEN (a
- * malformed field must not unpublish approved content); the licence errs
- * closed, per `isLicenceExpired`.
+ * licence clock — all at once. The listing's own expiry errs OPEN, per
+ * `isRunEnded`; the licence errs closed, per `isLicenceExpired`.
  */
 export function isLive(p: Property, now = Date.now()): boolean {
   if (p.status !== "approved" || !p.isActive) return false;
   if (p.dealStatus === "closed") return false;
-  const expires = parseStamp(p.expiresAt);
-  if (expires !== null && expires.getTime() <= now) return false;
+  if (isRunEnded(p, now)) return false;
   return !isLicenceExpired(p, now);
 }
 

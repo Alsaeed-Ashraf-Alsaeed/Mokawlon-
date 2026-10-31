@@ -7,6 +7,7 @@ import { join } from "node:path";
 import {
   isLicenceExpired,
   isLive,
+  isRunEnded,
   mapsHref,
   metaLine,
   offerLabel,
@@ -167,6 +168,19 @@ describe("isLive — every gate at once", () => {
 
   it("errs OPEN on the listing's own missing expiry", () => {
     expect(isLive(propertyFromJson(raw({ expiresAt: "" }), "p"))).toBe(true);
+  });
+
+  it("retires a run that ended, at its instant, and errs OPEN on one that does not parse", () => {
+    expect(isLive(propertyFromJson(raw({ expiresAt: "2020-01-01 00:00:00.000000" }), "p"))).toBe(false);
+    expect(isLive(propertyFromJson(raw({ expiresAt: "2020-01-01T00:00:00.000Z" }), "p"))).toBe(false);
+    expect(isLive(propertyFromJson(raw({ expiresAt: "soon" }), "p"))).toBe(true);
+    // A stamp with no zone is Riyadh's; the run is over AT its end, not after it.
+    const end = Date.parse("2026-11-01T00:00:00+03:00");
+    const p = propertyFromJson(raw({ expiresAt: "2026-11-01 00:00:00.000000" }), "p");
+    expect(isRunEnded(p, end - 1)).toBe(false);
+    expect(isRunEnded(p, end)).toBe(true);
+    expect(isLive(p, end - 1)).toBe(true);
+    expect(isLive(p, end)).toBe(false);
   });
 });
 
