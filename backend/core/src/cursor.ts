@@ -70,6 +70,30 @@ export function decodeCursor(
   }
 }
 
+/** `<col>::text` of a `timestamptz`, as a query mints it: day, time, up to six decimals, an offset or `Z`. */
+const INSTANT = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:[+-](\d{2})(?::?(\d{2}))?|Z)$/;
+
+/**
+ * Whether a cursor's key names an instant `::timestamptz` will take: the shape a query mints, and each field in its
+ * range — a day the month has, an hour under 24, a minute and a second under 60, an offset within ±15:59, a year from
+ * 1.
+ *
+ * F1 (rev11, 30 Oct; W14-2 on 31 Oct, where /me/chats reached it): four routes checked the SHAPE alone, so
+ * `2026-02-30`, month 13, hour 25, minute 61, `+99` and year 0000 reached the cast, and Postgres answered 22008 or
+ * 22009 — a 500 `internal`, and the site's error page, for what is a caller's typo. Measured against Postgres on
+ * 31 Oct: those six refused, `24:00:00`, a leap second and `±15:59` taken. This is stricter than Postgres where
+ * Postgres is lenient (`24:00:00`, `:60`): no query mints either, so no cursor a route issued is refused by it.
+ */
+export function isInstantKey(key: string): boolean {
+  const m = INSTANT.exec(key);
+  if (!m) return false;
+  const [y, mo, d, h, mi, s] = m.slice(1, 7).map(Number);
+  const leap = y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
+  const offH = Number(m[7] ?? 0), offM = Number(m[8] ?? 0);
+  return y >= 1 && days !== undefined && d >= 1 && d <= days && h <= 23 && mi <= 59 && s <= 59 && offH <= 15 && offM <= 59;
+}
+
 /**
  * Mint a cursor from a RAW row — the only sanctioned way.
  *
