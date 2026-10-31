@@ -101,6 +101,12 @@ class _Server {
   /// The thread J3 answers for [_t1].
   Map<String, dynamic> j3 = _thread(_t1);
 
+  /// What J2 answers: the conversation, and whom it is with (6574e219).
+  Map<String, dynamic> j2 = <String, dynamic>{'id': _t1, 'created': true, 'otherId': _other};
+
+  /// The reason a refused `conflict` carries.
+  String reason = 'self';
+
   /// What J3 and J7's snapshot answer for the room, oldest first, as the server orders its page.
   List<Map<String, dynamic>> room = <Map<String, dynamic>>[_message(_m2), _message(_m3, mine: true, text: 'غدا')];
 
@@ -130,7 +136,7 @@ class _Server {
               if (p.endsWith(no.key)) {
                 // A conflict carries its reason, as J2's 409 does (`self`).
                 return _answer(no.value.$1, jsonEncode(<String, dynamic>{
-                  'error': <String, dynamic>{'code': no.value.$2, if (no.value.$2 == 'conflict') 'reason': 'self'},
+                  'error': <String, dynamic>{'code': no.value.$2, if (no.value.$2 == 'conflict') 'reason': reason},
                 }));
               }
             }
@@ -175,7 +181,7 @@ class _Server {
             }
             if (p == '/api/v1/chats/$_t1/read') return http.StreamedResponse(const Stream<List<int>>.empty(), 204);
             if (p == '/api/v1/chats' && req.method == 'POST') {
-              return _answer(200, jsonEncode(<String, dynamic>{'id': _t1, 'created': true}));
+              return _answer(200, jsonEncode(j2));
             }
             return _answer(404, jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}));
           }),
@@ -573,6 +579,12 @@ void main() {
       expect(jsonDecode(server.requests.single.body), <String, dynamic>{'otherUserId': _other},
           reason: 'no label, and no project the API does not name');
 
+      // The room keys the other party as J1 and J3 do: by the account J2 answers, in the server's own spelling.
+      server.requests.clear();
+      final ChatOpened upper = await api.open(
+          myPhone: _me, myName: 'عميل', other: const ChatParty(name: _name, accountId: '01A0C1D2-0000-7000-8000-0000000000A1'));
+      expect(<Object?>[upper.otherKey, server.said], <Object?>[_other, <String>['POST /api/v1/chats']]);
+
       server.requests.clear();
       await expectLater(api.open(myPhone: _me, myName: 'عميل', other: const ChatParty(name: _name, phone: '+966552160050')),
           throwsArgumentError);
@@ -580,7 +592,7 @@ void main() {
     });
 
     test("J2 BY ADVERT (owner, 27 Oct 2026): a property's or a listing's id, signed, its label cut, no project and no phone; "
-        "the other party's account read from J3, and the room names them by it", () async {
+        "the room names the publisher by the account J2 answers, and J3 is not read for it", () async {
       const String advert = '01a0c1d2-0000-7000-8000-0000000000e1';
       const ChatParty property = ChatParty(name: _name, phone: '+966552160050', propertyId: advert);
       const ChatParty listing = ChatParty(name: _name, phone: '+966552160050', listingId: advert);
@@ -591,41 +603,82 @@ void main() {
       ], <bool>[true, true, false], reason: "an advert the API names opens; a Firestore document's id is none");
       final ChatOpened chat =
           await api.open(myPhone: _me, myName: 'عميل', other: property, projectSummary: '  ${'ب' * 260}  ', requestId: _t3);
-      expect(<String>[chat.chatId, chat.otherKey], <String>[_t1, _other], reason: "the room names the publisher by J3's account");
-      expect(<Object?>[server.said, server.requests.map((http.Request r) => r.headers['authorization']).toSet()],
-          <Object?>[<String>['POST /api/v1/chats', 'GET /api/v1/chats/$_t1'], <String>{'Bearer acc'}]);
-      expect(jsonDecode(server.requests.first.body), <String, dynamic>{'propertyId': advert, 'projectSummary': 'ب' * 200},
+      expect(<String>[chat.chatId, chat.otherKey], <String>[_t1, _other], reason: "the room names the publisher by J2's otherId");
+      expect(<Object?>[server.said, server.requests.single.headers['authorization']],
+          <Object?>[<String>['POST /api/v1/chats'], 'Bearer acc'], reason: 'one request: whom it is with is in the answer');
+      expect(jsonDecode(server.requests.single.body), <String, dynamic>{'propertyId': advert, 'projectSummary': 'ب' * 200},
           reason: "no phone, and no project: J2 refuses one beside an advert");
 
       server.requests.clear();
       await api.open(myPhone: _me, myName: 'عميل', other: listing);
-      expect(jsonDecode(server.requests.first.body), <String, dynamic>{'listingId': advert});
-
-      // J3 naming nobody: no room is opened on an account the API does not name.
-      server.requests.clear();
-      server.j3 = <String, dynamic>{..._thread(_t1), 'otherId': ''};
-      await expectLater(api.open(myPhone: _me, myName: 'عميل', other: listing),
-          throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'network')));
-      expect(server.said, <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_t1']);
-
-      // Opened before, and closed by a block since: J2 finds the pair's conversation, and J3 refuses it.
-      server.j3 = _thread(_t1);
-      server.refuse['/api/v1/chats/$_t1'] = (404, 'not_found');
-      await expectLater(api.open(myPhone: _me, myName: 'عميل', other: property),
-          throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      expect(jsonDecode(server.requests.single.body), <String, dynamic>{'listingId': advert});
     });
 
-    test("J2 REFUSED: each refusal in its own sentence (ChatCubit.openFailure), by account and by advert; anything else the "
-        "general one", () async {
+    test("J2's otherId NULL (6574e219) is a conversation a block has closed, by account and by advert, whatever `created` "
+        "says — found, blocked since (false), or made while a block committed (true): refused as a blocked pair is, and "
+        "nothing else read", () async {
+      for (final ChatParty other in <ChatParty>[
+        const ChatParty(name: _name, accountId: _other),
+        const ChatParty(name: _name, propertyId: '01a0c1d2-0000-7000-8000-0000000000e1'),
+        const ChatParty(name: _name, listingId: '01a0c1d2-0000-7000-8000-0000000000e1'),
+      ]) {
+        for (final bool created in <bool>[false, true]) {
+          server.requests.clear();
+          server.j2 = <String, dynamic>{'id': _t1, 'created': created, 'otherId': null};
+          Object? error;
+          try {
+            await api.open(myPhone: _me, myName: 'عميل', other: other);
+          } catch (e) {
+            error = e;
+          }
+          expect(<Object?>[
+            if (error is ApiException) (error.status, error.code) else error,
+            if (error != null) ChatCubit.openFailure(error),
+            server.said,
+          ], <Object?>[
+            (403, 'blocked'),
+            'لا يمكن التواصل مع هذا الحساب',
+            <String>['POST /api/v1/chats'],
+          ], reason: '${other.accountId}${other.propertyId}${other.listingId}, created: $created');
+        }
+      }
+    });
+
+    test('J2 NAMING NOBODY the API names — no otherId at all, an empty one, a phone, a number — opens no room, and says '
+        "the connection's sentence, not a block's", () async {
       for (final ChatParty other in <ChatParty>[
         const ChatParty(name: _name, accountId: _other),
         const ChatParty(name: _name, listingId: '01a0c1d2-0000-7000-8000-0000000000e1'),
       ]) {
-        for (final (int status, String code, String said) in <(int, String, String)>[
-          (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
-          (409, 'conflict', 'لا يمكنك التعامل مع حسابك'),
-          (404, 'not_found', 'العنصر غير موجود'),
-          (429, 'rate_limited', 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا'),
+        for (final Map<String, dynamic> answer in <Map<String, dynamic>>[
+          <String, dynamic>{'id': _t1, 'created': true},
+          <String, dynamic>{'id': _t1, 'created': false, 'otherId': ''},
+          <String, dynamic>{'id': _t1, 'created': false, 'otherId': '+966552160050'},
+          <String, dynamic>{'id': _t1, 'created': true, 'otherId': 7},
+        ]) {
+          server.requests.clear();
+          server.j2 = answer;
+          await expectLater(api.open(myPhone: _me, myName: 'عميل', other: other),
+              throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'network')),
+              reason: '$answer');
+          expect(server.said, <String>['POST /api/v1/chats']);
+        }
+      }
+    });
+
+    test("J2 REFUSED: each refusal in its own sentence (ChatCubit.openFailure), by account and by advert — the user's own "
+        "advert as theirs (R22-J2a-4); anything else the general one", () async {
+      const String own = 'هذا إعلانك، ولا يمكنك مراسلة نفسك';
+      for (final (ChatParty other, String selfCode, String selfSaid) in <(ChatParty, String, String)>[
+        (const ChatParty(name: _name, accountId: _other), 'conflict', 'لا يمكنك التعامل مع حسابك'),
+        (const ChatParty(name: _name, listingId: '01a0c1d2-0000-7000-8000-0000000000e1'), 'own_advert', own),
+        (const ChatParty(name: _name, propertyId: '01a0c1d2-0000-7000-8000-0000000000e1'), 'own_advert', own),
+      ]) {
+        for (final (int status, String code, String thrown, String said) in <(int, String, String, String)>[
+          (403, 'blocked', 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
+          (409, 'conflict', selfCode, selfSaid),
+          (404, 'not_found', 'not_found', 'العنصر غير موجود'),
+          (429, 'rate_limited', 'rate_limited', 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا'),
         ]) {
           server.refuse.clear();
           server.refuse['/api/v1/chats'] = (status, code);
@@ -635,10 +688,17 @@ void main() {
           } catch (e) {
             error = e;
           }
-          expect(error, isA<ApiException>().having((ApiException e) => e.code, 'code', code));
+          expect(error, isA<ApiException>().having((ApiException e) => e.code, 'code', thrown));
           expect(ChatCubit.openFailure(error!), said, reason: 'the refusal J2 answered, as the screens word it');
         }
       }
+
+      // Only `self` is the user's own advert: another conflict by advert is J2's own, as it came.
+      server.reason = 'not_self';
+      server.refuse['/api/v1/chats'] = (409, 'conflict');
+      await expectLater(
+          api.open(myPhone: _me, myName: 'عميل', other: const ChatParty(name: _name, listingId: '01a0c1d2-0000-7000-8000-0000000000e1')),
+          throwsA(isA<ApiException>().having((ApiException e) => (e.code, e.reason), 'code', ('conflict', 'not_self'))));
       expect(ChatCubit.openFailure(StateError('x')), 'تعذر فتح المحادثة، حاول مرة أخرى');
     });
 

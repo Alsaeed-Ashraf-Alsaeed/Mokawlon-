@@ -8,8 +8,9 @@
 // is said in the API's sentence. A property's or a listing's page holds its publisher's phone and
 // the advert, and the new backend names no publisher's account (D1): there «مراسلة» opens the
 // conversation by the advert (J2, owner 27 Oct 2026), through the API's own store, and the room
-// names the publisher by the account J3 then answers; a refusal — the server's meter on openings by
-// advert among them — is said in its own sentence. The call and WhatsApp are drawn where there is
+// names the publisher by the account J2 answers (`otherId`), with nothing read between; a refusal —
+// the server's meter on openings by advert among them, the user's own advert, a conversation a block
+// has closed — is said in its own sentence. The call and WhatsApp are drawn where there is
 // a number to dial: an advert with none offers «مراسلة» alone on the API's store, its one door
 // (R22-J2a-1), and draws no bar on a store keyed by phone, which has nobody to open it with.
 import 'dart:convert';
@@ -54,11 +55,13 @@ const String _thread = '01a0c1d2-0000-7000-8000-00000000ff01';
 const String _owner = '01a0c1d2-0000-7000-8000-00000000cc51';
 
 /// The API's chat store over J2 and J3 as the server answers them for an advert's publisher, each
-/// request recorded; J2 refused with [refusal] when one is set. The room's stream is not configured
-/// (503), so it reads J3 once.
+/// request recorded; J2 refused with [refusal] when one is set (a conflict's reason `self`), and
+/// answering [otherId] as whom the conversation is with. The room's stream is not configured (503),
+/// so it reads J3 once.
 class _Wire {
   final List<http.Request> requests = <http.Request>[];
   (int, String)? refusal;
+  Object? otherId = _owner;
 
   List<String> get said => <String>[for (final http.Request r in requests) '${r.method} ${r.url.path}'];
 
@@ -76,8 +79,10 @@ class _Wire {
           if (p == '/api/v1/chats' && req.method == 'POST') {
             final (int, String)? no = refusal;
             return no == null
-                ? _json(200, <String, dynamic>{'id': _thread, 'created': true})
-                : _json(no.$1, <String, dynamic>{'error': <String, dynamic>{'code': no.$2}});
+                ? _json(200, <String, dynamic>{'id': _thread, 'created': true, 'otherId': otherId})
+                : _json(no.$1, <String, dynamic>{
+                    'error': <String, dynamic>{'code': no.$2, if (no.$2 == 'conflict') 'reason': 'self'},
+                  });
           }
           if (p == '/api/v1/chats/$_thread' && req.method == 'GET') {
             return _json(200, <String, dynamic>{
@@ -268,8 +273,8 @@ void main() {
     ('A PROPERTY', (String c) => PropertyPage(property: _property(contact: c)), 'شقة للبيع', 'propertyId'),
     ('A LISTING', (String c) => ListingPage(listing: _listing(contact: c)), 'حديد تسليح للبيع', 'listingId'),
   ]) {
-    testWidgets("$what on the API's store offers «مراسلة», which opens the conversation by the advert — J2, then J3 for the "
-        "publisher's account, which the room names them by — and keeps the call and WhatsApp", (WidgetTester tester) async {
+    testWidgets("$what on the API's store offers «مراسلة», which opens the conversation by the advert — J2, whose otherId "
+        "the room names the publisher by, with no J3 between — and keeps the call and WhatsApp", (WidgetTester tester) async {
       final _Wire wire = _Wire();
       final ChatCubit chat = ChatCubit(store: wire.api());
       addTearDown(chat.close);
@@ -277,7 +282,8 @@ void main() {
       expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[1, 1]);
       await tester.tap(find.text('مراسلة'));
       await _settle(tester);
-      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread']);
+      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread/stream'],
+          reason: 'the room opens on what J2 answered: its own stream is the next request');
       expect(jsonDecode(wire.requests.first.body), <String, dynamic>{advertKey: _id, 'projectSummary': title},
           reason: "by the advert, labelled with its title; no phone and no account");
       final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
@@ -287,6 +293,8 @@ void main() {
     for (final (int status, String code, String said) in <(int, String, String)>[
       (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
       (429, 'rate_limited', 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا'),
+      // The user's own advert (R22-J2a-4): the page cannot tell it is theirs, and J2 can.
+      (409, 'conflict', 'هذا إعلانك، ولا يمكنك مراسلة نفسك'),
     ]) {
       testWidgets("$what on the API's store: J2's $code is said in its own sentence, and no room opens", (WidgetTester tester) async {
         final _Wire wire = _Wire()..refusal = (status, code);
@@ -300,6 +308,19 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
     }
+
+    testWidgets("$what on the API's store: a conversation a block has closed (J2's otherId null) is said as a blocked pair, "
+        'and no room opens', (WidgetTester tester) async {
+      final _Wire wire = _Wire()..otherId = null;
+      final ChatCubit chat = ChatCubit(store: wire.api());
+      addTearDown(chat.close);
+      await _pump(tester, chat, page(_publisher));
+      await tester.tap(find.text('مراسلة'));
+      await _settle(tester);
+      expect(<Object?>[wire.said, find.text('لا يمكن التواصل مع هذا الحساب').evaluate().length,
+        find.byType(ChatRoomPage).evaluate().length], <Object?>[<String>['POST /api/v1/chats'], 1, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
 
     testWidgets('$what on a store keyed by phone offers «مراسلة», which opens the conversation with the contact number',
         (WidgetTester tester) async {
@@ -324,7 +345,8 @@ void main() {
         find.byTooltip('واتساب').evaluate().length], <int>[1, 0, 0]);
       await tester.tap(find.text('مراسلة'));
       await _settle(tester);
-      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread']);
+      expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread/stream'],
+          reason: 'the room opens on what J2 answered: its own stream is the next request');
       expect(jsonDecode(wire.requests.first.body), <String, dynamic>{advertKey: _id, 'projectSummary': title});
       final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
       expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _owner]);

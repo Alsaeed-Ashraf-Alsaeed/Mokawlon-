@@ -74,9 +74,9 @@ class ChatCubit extends Cubit<ChatStates> {
       _store.thread(chatId, myPhone: myPhone);
 
   /// What a screen says when [open] fails: the API's refusal in its own
-  /// sentence — a blocked pair, the user's own account or advert, an account
-  /// or an advert no longer there, too many openings by advert — and anything
-  /// else in the general one.
+  /// sentence — a blocked pair or a conversation a block has closed, the
+  /// user's own account or advert, an account or an advert no longer there,
+  /// too many openings by advert — and anything else in the general one.
   static String openFailure(Object error) =>
       error is ApiException ? apiMessage(error) : 'تعذر فتح المحادثة، حاول مرة أخرى';
 

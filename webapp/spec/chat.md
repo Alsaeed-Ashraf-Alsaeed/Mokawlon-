@@ -20,10 +20,12 @@ and J7 its live stream (`stream-routes.ts`). No photo is sent there
 (`ChatCubit.takesPhotos`: J-3 is not built), so the room offers no photo button.
 The app's API build opens by account where a page holds one, and by advert from
 its listing and property pages, whose `_publisher` carries the advert's id
-(`ChatApi.canOpen`, the phone lane's J-2a client half); by advert it reads J3
-after J2 for the other party's account, which the room names them by. J2's 200
-now carries it too, `otherId` (null on a thread a block has closed, where J3
-answers 404); the app's switch to it is the phone lane's next batch. The site's
+(`ChatApi.canOpen`, the phone lane's J-2a client half). On both arms the room
+names the other party by the account J2's 200 answers, `otherId` (6574e219),
+with no J3 read between; a null `otherId` is a conversation a block has closed,
+whatever `created` says, and is said as a blocked pair is. The user's own advert
+(J2's 409 `self` by advert, which the page cannot foresee: it names no
+publisher) is said as theirs, «هذا إعلانك، ولا يمكنك مراسلة نفسك» (R22-J2a-4). The site's
 port is to open by account where the app does, and by advert from a property or
 a listing (the owner's rule).
 The site's المحادثات (`/me/chats`) reads Firebase on every build; its port to

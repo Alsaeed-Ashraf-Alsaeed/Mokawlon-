@@ -82,6 +82,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'not_hired': 'التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة',
   'already_reviewed': 'سبق أن قيّمت هذا المشروع',
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
+  // The client's own label for J2's conflict `self` when the conversation is opened by an advert: the
+  // user's own property or listing, which the new backend's page does not say is theirs (D1), so it
+  // offers «مراسلة» on it (ChatApi.open, R22-J2a-4). By account, `self` keeps its own sentence.
+  'own_advert': 'هذا إعلانك، ولا يمكنك مراسلة نفسك',
   'validation_failed': 'أحد الحقول غير صحيح',
   'bad_cursor': 'تعذر تحميل المزيد، أعد فتح الصفحة',
   // Uploads (U1/U2, 0295). `upload_daily_limit` is the client's own label for U1/U2's

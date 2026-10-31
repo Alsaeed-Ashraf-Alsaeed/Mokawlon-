@@ -245,13 +245,18 @@ class ChatApi implements ChatStore {
   bool canOpen(ChatParty other) => isApiId(other.accountId) || isApiId(other.propertyId) || isApiId(other.listingId);
 
   /// J2. The other party is named by account, or by the advert it is opened from, and nothing else:
-  /// their phone is never sent. A blocked pair (403 blocked), the user's own account or advert (409
-  /// self), an account or an advert that is not there (404) and, by advert, the server's meter (429
-  /// rate_limited) are refused, each in its own sentence (apiMessage).
+  /// their phone is never sent. A blocked pair (403 blocked), the user's own account (409 self), an
+  /// account or an advert that is not there (404) and, by advert, the server's meter (429
+  /// rate_limited) are refused, each in its own sentence (apiMessage). The user's own advert is
+  /// refused as `self` too, and said as their advert (`own_advert`): the new backend names no
+  /// publisher on its page (D1), so the page cannot tell it is theirs and offers «مراسلة» (R22-J2a-4).
   ///
-  /// By advert J2 answers the conversation and not whom it is with, and the room names the other party
-  /// by account — its block and its report, and the list it brings up to date when left — so their
-  /// account is read from J3, which the owner's rule names to whoever messages them.
+  /// J2 answers whom the conversation is with, `otherId`, as J3 names them on it, and the room names
+  /// the other party by it — its block and its report, and the list it brings up to date when left;
+  /// by advert it is the publisher, whom the owner's rule names to whoever messages them. NULL IS A
+  /// CONVERSATION A BLOCK HAS CLOSED, whatever `created` says: the pair blocked after it was opened
+  /// (`created: false`), or a block committed during this very call (`created: true`). It is refused
+  /// as a blocked pair is. An answer that names nobody the API names opens no room.
   @override
   Future<ChatOpened> open({
     required String myPhone,
@@ -263,26 +268,33 @@ class ChatApi implements ChatStore {
     if (!canOpen(other)) throw ArgumentError.value(other.accountId, 'other', 'not an account the API names');
     final String summary = cutText(projectSummary.trim(), maxProjectSummary);
     final bool byAccount = isApiId(other.accountId);
-    final Map<String, dynamic> json = await _client.postJson(
-        '/chats',
-        <String, dynamic>{
-          if (byAccount)
-            'otherUserId': other.accountId
-          else if (isApiId(other.propertyId))
-            'propertyId': other.propertyId
-          else
-            'listingId': other.listingId,
-          if (summary.isNotEmpty) 'projectSummary': summary,
-          // An advert's conversation has no project: J2 refuses one beside an advert.
-          if (byAccount && isApiId(requestId)) 'requestId': requestId,
-        },
-        auth: true);
+    final Map<String, dynamic> json;
+    try {
+      json = await _client.postJson(
+          '/chats',
+          <String, dynamic>{
+            if (byAccount)
+              'otherUserId': other.accountId
+            else if (isApiId(other.propertyId))
+              'propertyId': other.propertyId
+            else
+              'listingId': other.listingId,
+            if (summary.isNotEmpty) 'projectSummary': summary,
+            // An advert's conversation has no project: J2 refuses one beside an advert.
+            if (byAccount && isApiId(requestId)) 'requestId': requestId,
+          },
+          auth: true);
+    } on ApiException catch (e) {
+      if (!byAccount && e.code == 'conflict' && e.reason == 'self') throw const ApiException(409, 'own_advert');
+      rethrow;
+    }
     final String id = _text(json['id']);
     if (id.isEmpty) throw const ApiException(0, 'network');
-    if (byAccount) return ChatOpened(chatId: id, otherKey: other.accountId);
-    final String publisher = (await thread(id, myPhone: myPhone))?.otherParticipant(myPhone) ?? '';
-    if (!isApiId(publisher)) throw const ApiException(0, 'network');
-    return ChatOpened(chatId: id, otherKey: publisher);
+    // Null, and not absent: a server that names nobody has not said the conversation is closed.
+    if (json.containsKey('otherId') && json['otherId'] == null) throw const ApiException(403, 'blocked');
+    final String otherId = _text(json['otherId']);
+    if (!isApiId(otherId)) throw const ApiException(0, 'network');
+    return ChatOpened(chatId: id, otherKey: otherId);
   }
 
   /// A J1 or J3 thread, keyed as Firestore's: the caller by [myPhone], the other party by account.
