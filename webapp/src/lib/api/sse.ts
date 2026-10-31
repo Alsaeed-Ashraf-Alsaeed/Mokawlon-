@@ -90,8 +90,8 @@ export type Opened = ({ ok: true } & OpenStream) | { ok: false; status: number; 
  * GETs the stream at `/api/v1${path}` through the door (`apiRequest`), signed or not at all: a stream is only ever a
  * signed-in visitor's, so a token the API refused is refreshed once and the stream asked once more, and a refresh it
  * refused is the answer — never a guest's request, which could only be refused again (`Asked.signedOnly`). With
- * `lastEventId`, the API replays what came after that message (J7's `Last-Event-ID`, at most 200), and sends no
- * snapshot.
+ * `lastEventId`, the API replays what came after that message (J7's `Last-Event-ID`, at most 200, and a full replay
+ * ends with `resync`), and sends no snapshot.
  *
  * A refusal is the API's, by name: J7's 404 for a conversation that is not the visitor's or that a block has closed,
  * 503 `not_configured` for a server with no stream; `network` when nothing answered (or `signal` let it go first), and

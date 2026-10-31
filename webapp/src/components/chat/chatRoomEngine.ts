@@ -96,8 +96,10 @@ export interface RoomView {
 
 /**
  * The live room. `start` connects; `leave` lets the stream go. The stream is asked from the newest message the page
- * rendered, so the API replays what came after it (`Last-Event-ID`) and sends no snapshot of what the page already
- * drew; from a room with no message it is a snapshot.
+ * rendered, so the API replays what came after it (`Last-Event-ID`, up to 200; a full replay ends with `resync`) and
+ * sends no snapshot of what the page already drew; from a room with no message it is a snapshot. The replay is by id:
+ * of two messages sent at once, one whose id is the lower but which commits after the other, while no stream is open,
+ * is replayed by nobody (W14-1's third member, open).
  *
  * - A refusal (4xx) is told by name and ends the room: 404 when the conversation is not the visitor's or a block has
  *   closed it, a sign-in the door could not renew. 503 `not_configured` is a server with no stream: the room reads J3
@@ -108,8 +110,8 @@ export interface RoomView {
  *   asked again after `retryDelayMs`; the sentence goes when a stream opens again. A stream the server ends — a
  *   session, a suspension or a block ended it, or the server went away — is asked again after the same wait, and the
  *   refusal, if there is one, is told then.
- * - `reauth` (the token's end) and `resync` (the server lost events) ask at once, from the last message the stream
- *   carried — a replay from the database, of up to 200.
+ * - `reauth` (the token's end) and `resync` (the server lost events, or a replay filled its 200) ask at once, from the
+ *   last message the stream carried — a replay from the database, of up to 200.
  * - The read mark (J6): on opening when the visitor had unread messages, and on each new message from the other party
  *   while the room is shown; one arriving while the tab is hidden is marked when it is shown again.
  */

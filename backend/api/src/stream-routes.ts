@@ -79,7 +79,16 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     };
 
   // J7 — one thread, live. `snapshot` on a fresh connect; `Last-Event-ID` (a message id) replays
-  // what came after it, at most 200; then `message` and `read` as they happen.
+  // what came after it, at most 200, and a replay that fills the 200 ends with `resync` and the
+  // stream, so the reader asks again from its last; then `message` and `read` as they happen.
+  //
+  // SUBSCRIBED FIRST, THEN READ (W14-1, rev11's measurement). Read and then subscribed, a message
+  // committed between the two was on neither, and once a later one arrived live it sat below every
+  // later `Last-Event-ID`, so no reconnect replayed it: a reader asking again every 5–40 ms lost 42,
+  // 46 and 39 of 1,500. Now a wake heard during the read waits behind the first write (the chain's
+  // first link), and one for a message that write already carried is not written twice. What this
+  // cannot close: two senders at once, the later id committed first — the earlier, committing while
+  // no stream is open, is below the reader's last id and replayed by nobody.
   app.get('/api/v1/chats/:id/stream', {
     schema: { params: { type: 'object', required: ['id'], properties: { id: UUID_SCHEMA } } },
   }, async (req, reply) => {
@@ -97,21 +106,15 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     const stream = openStream(req, reply, r.expiresAt, () => unsubscribe(),
       async () => (await run((tx) => threadIsOpen(tx, id))) === true, deps.pingMs ?? PING_MS);
     run = guarded(r.tx, r.actor, stream);
-    type Initial = { replay: Message[] } | { snapshot: Awaited<ReturnType<typeof threadWithMessages>> };
-    const initial = await run(async (tx): Promise<Initial> => after
-      ? { replay: await messagesAfter(tx, id, after, REPLAY_MAX) }
-      : { snapshot: await threadWithMessages(tx, id) });
-    if (!initial) return reply;
-    if ('replay' in initial) for (const m of initial.replay) stream.write('message', m, m.id);
-    else if (initial.snapshot) stream.write('snapshot', initial.snapshot);
-    else { stream.end(); return reply; }
 
     // Wakes are serialised per stream, so two arriving together cannot interleave their writes.
     let chain: Promise<unknown> = Promise.resolve();
+    const carried = new Set<string>();
     unsubscribe = deps.realtime.subscribe(`conv:${id}`, (wake) => {
       chain = chain.then(async () => {
         if (stream.ended) return;
         if (wake.t === 'resync') { stream.write('resync', {}); return; }
+        if (wake.t === 'message' && carried.has(wake.id)) return;
         const out = await run(async (tx) => {
           if (!(await threadIsOpen(tx, id))) return null;
           if (wake.t === 'message') return { kind: 'message' as const, m: await messageById(tx, id, wake.id) };
@@ -123,6 +126,26 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
         else stream.write('read', { by: out.by });
       }).catch(() => stream.end());
     });
+
+    // The first write, read only now that the stream hears the topic. It is the chain's first link:
+    // a wake can only arrive from the hub's next event, after this line has run.
+    type Initial = { replay: Message[] } | { snapshot: Awaited<ReturnType<typeof threadWithMessages>> };
+    const first = (async () => {
+      const initial = await run(async (tx): Promise<Initial> => after
+        ? { replay: await messagesAfter(tx, id, after, REPLAY_MAX) }
+        : { snapshot: await threadWithMessages(tx, id) });
+      if (!initial) return;
+      if ('replay' in initial) {
+        for (const m of initial.replay) { carried.add(m.id); stream.write('message', m, m.id); }
+        // Full, it says so: what came after its last is not sent, and the reader asks again from there.
+        if (initial.replay.length >= REPLAY_MAX) { stream.write('resync', {}); stream.end(); }
+      } else if (initial.snapshot) {
+        for (const m of initial.snapshot.messages) carried.add(m.id);
+        stream.write('snapshot', initial.snapshot);
+      } else stream.end();
+    })();
+    chain = first.catch(() => {});
+    await first;
     return reply;
   });
 
@@ -138,9 +161,9 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
     const stream = openStream(req, reply, r.expiresAt, () => unsubscribe(),
       async () => (await run(async () => true)) === true, deps.pingMs ?? PING_MS);
     run = guarded(r.tx, r.actor, stream);
-    const first = await run((tx) => unreadBadge(tx, muted));
-    if (!first) return reply;
-    stream.write('unread', first);
+    // Subscribed first and the badge read after, as J7 (W14-1's sibling): read first, a row committed
+    // before the subscription was in neither the badge nor a wake, and the badge stayed short until
+    // the next row.
     let chain: Promise<unknown> = Promise.resolve();
     unsubscribe = deps.realtime.subscribe(`to:${r.actor.accountId}`, (wake) => {
       chain = chain.then(async () => {
@@ -153,6 +176,12 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
         stream.write('unread', out.unread);
       }).catch(() => stream.end());
     });
+    const first = (async () => {
+      const u = await run((tx) => unreadBadge(tx, muted));
+      if (u) stream.write('unread', u);
+    })();
+    chain = first.catch(() => {});
+    await first;
     return reply;
   });
 }

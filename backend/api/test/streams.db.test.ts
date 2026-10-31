@@ -5,7 +5,8 @@
 // the replay after `Last-Event-ID`; that a stream is as live as a request — a session
 // revoked mid-stream delivers NOTHING and the response is ENDED, not idle, and a block
 // mid-stream ends it too; that a stranger never connects; that the hub is one backend
-// however many streams are open; and that a token's end is the stream's end (`reauth`).
+// however many streams are open; that a token's end is the stream's end (`reauth`); and that a
+// row committed between a stream's first read and its hearing the topic still arrives (W14-1).
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -17,8 +18,8 @@ import { jwkSet } from '../src/jwks.ts';
 import { openRealtime, type Realtime } from '../src/realtime.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
-import { withActor } from '../../core/src/actor.ts';
-import { messageById, messagesAfter } from '../../core/src/chat.ts';
+import { withActor, type TxPool } from '../../core/src/actor.ts';
+import { messageById, messagesAfter, sendMessage } from '../../core/src/chat.ts';
 import { notificationById } from '../../core/src/notifications.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -79,8 +80,8 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
  * forever (measured — the first mutation round hung the runner instead of going red).
  */
 const readers: { cancel(): void }[] = [];
-async function listen(pingMs?: number) {
-  const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, realtime: realtime!, streamPingMs: pingMs });
+async function listen(pingMs?: number, tx: TxPool = pool!) {
+  const app = buildServer({ probes: [], keys: [], auth, tx, db: pool!, realtime: realtime!, streamPingMs: pingMs });
   const base = await app.listen({ port: 0, host: '127.0.0.1' });
   return { app, base, close: async () => { for (const r of readers.splice(0)) r.cancel(); await app.close(); } };
 }
@@ -308,5 +309,175 @@ describe('the hub and the clock', () => {
       assert.deepEqual(await f.next(4000), { event: 'reauth', data: {} });
       assert.equal(await f.ended(), true);
     } finally { await s.close(); }
+  });
+});
+
+/**
+ * W14-1: a pool that, once armed, HOLDS the first transaction to run a query matching `pattern` — before that query
+ * (`at: 'query'`) or at its COMMIT (`at: 'commit'`) — until the test lets it go. That is a stream's first read held
+ * where the gap between reading the backlog and hearing the topic would be, as wide as the test needs, with no load
+ * and no timing. `held()` says the hold caught something: a pattern that no longer matches core's SQL would hold
+ * nothing, measure nothing, and pass.
+ */
+function holding(pattern: RegExp, at: 'query' | 'commit') {
+  let armed = false, held = 0;
+  let letGo!: () => void; const gate = new Promise<void>((r) => { letGo = r; });
+  let caught!: () => void; const reached = new Promise<void>((r) => { caught = r; });
+  const tx: TxPool = {
+    async connect() {
+      const c = await pool!.connect(); let mine = false;
+      return {
+        async query(sql: string, params?: unknown[]) {
+          if (armed && held === 0 && pattern.test(sql)) { mine = true; held = 1; if (at === 'query') { caught(); await gate; } }
+          else if (mine && at === 'commit' && sql === 'COMMIT') { caught(); await gate; }
+          return c.query(sql, params);
+        },
+        release: (destroy?: boolean | Error) => c.release(destroy),
+      };
+    },
+  };
+  return { tx, reached, arm: () => { armed = true; }, release: () => letGo(), held: () => held };
+}
+/** Resolves once the hub has broadcast a wake of kind `t` on `topic`: every stream subscribed to it has heard it too. */
+function hear(topic: string, t: 'message' | 'notification'): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => { off(); reject(new Error(`the hub broadcast no ${t} on ${topic} within 3 s`)); }, 3000);
+    const off = realtime!.subscribe(topic, (w) => { if (w.t === t) { clearTimeout(timer); off(); resolve(); } });
+  });
+}
+const newest = async (conv: string) => (await owner!.query('SELECT id::text FROM messages WHERE conversation_id = $1 ORDER BY id DESC LIMIT 1', [conv])).rows[0].id as string;
+const text = (f: Frame | null) => (f?.data as { text?: string } | null)?.text;
+async function drained(): Promise<void> {
+  const until = Date.now() + 3000; while (realtime!.size() > 0 && Date.now() < until) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(realtime!.size(), 0, 'a closed stream left its subscriber in the hub');
+}
+
+describe('W14-1 — the first read and the subscription (rev11, the W-14 review)', () => {
+  test('J7 replay: a message committed after the replay was read, before the stream could hear it, still arrives', async (t) => {
+    if (needDb(t)) return;
+    const h = holding(/m\.id > \$2::uuid/, 'commit'); // messagesAfter's own predicate: the replay's read
+    const s = await listen(undefined, h.tx);
+    try {
+      const { id } = await open(s.base, a, b.id);
+      await send(s.base, a, id, 'قبل الاتصال');
+      h.arm();
+      const f = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`, { 'last-event-id': await newest(id) }));
+      await h.reached; // the replay is read (nothing after the last id) and its COMMIT waits
+      const heard = hear(`conv:${id}`, 'message');
+      await send(s.base, b, id, 'في الفجوة');
+      await heard; // broadcast while the read's transaction is still open
+      h.release();
+      const m = await f.next();
+      assert.equal(h.held(), 1, 'the hold caught no replay: nothing was measured');
+      assert.equal(m!.event, 'message'); assert.equal(text(m), 'في الفجوة', 'the message committed in the gap never arrived');
+      f.cancel();
+    } finally { await s.close(); await drained(); }
+  });
+  test('J7 snapshot: the same gap after a fresh connect\'s snapshot', async (t) => {
+    if (needDb(t)) return;
+    const h = holding(/ORDER BY m\.id DESC LIMIT \$3/, 'commit'); // the snapshot's page of messages
+    const s = await listen(undefined, h.tx);
+    try {
+      const { id } = await open(s.base, a, b.id);
+      await send(s.base, a, id, 'قبل اللقطة');
+      h.arm();
+      const f = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`));
+      await h.reached;
+      const heard = hear(`conv:${id}`, 'message');
+      await send(s.base, b, id, 'بعد اللقطة');
+      await heard;
+      h.release();
+      const snap = await f.next();
+      assert.equal(h.held(), 1, 'the hold caught no snapshot: nothing was measured');
+      assert.equal(snap!.event, 'snapshot');
+      assert.equal((snap!.data as { messages: { text: string }[] }).messages.at(-1)!.text, 'قبل اللقطة');
+      const m = await f.next(); assert.equal(m!.event, 'message'); assert.equal(text(m), 'بعد اللقطة', 'the message committed in the gap never arrived');
+      f.cancel();
+    } finally { await s.close(); await drained(); }
+  });
+  test('J7: a message heard before the replay was read is written once, by the replay', async (t) => {
+    if (needDb(t)) return;
+    const h = holding(/m\.id > \$2::uuid/, 'query'); // held BEFORE the replay's read runs: the stream already hears the topic
+    const s = await listen(undefined, h.tx);
+    try {
+      const { id } = await open(s.base, a, b.id);
+      await send(s.base, a, id, 'قبل الاتصال');
+      h.arm();
+      const f = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`, { 'last-event-id': await newest(id) }));
+      await h.reached;
+      const heard = hear(`conv:${id}`, 'message');
+      await send(s.base, b, id, 'قبل القراءة');
+      await heard; // its wake waits behind the read, which will carry it too
+      h.release();
+      const m1 = await f.next(); assert.equal(text(m1), 'قبل القراءة');
+      await send(s.base, b, id, 'بعدها');
+      const m2 = await f.next(); assert.equal(text(m2), 'بعدها', 'the replayed message was written a second time by its wake');
+      assert.equal(h.held(), 1, 'the hold caught no replay: nothing was measured');
+      f.cancel();
+    } finally { await s.close(); await drained(); }
+  });
+  test('J7: a message heard before the snapshot was read is written once, in the snapshot', async (t) => {
+    if (needDb(t)) return;
+    const h = holding(/ORDER BY m\.id DESC LIMIT \$3/, 'query');
+    const s = await listen(undefined, h.tx);
+    try {
+      const { id } = await open(s.base, a, b.id);
+      h.arm();
+      const f = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`));
+      await h.reached;
+      const heard = hear(`conv:${id}`, 'message');
+      await send(s.base, b, id, 'قبل الصفحة');
+      await heard;
+      h.release();
+      const snap = await f.next(); assert.equal(snap!.event, 'snapshot');
+      assert.equal((snap!.data as { messages: { text: string }[] }).messages.at(-1)!.text, 'قبل الصفحة');
+      await send(s.base, b, id, 'بعدها');
+      const m = await f.next(); assert.equal(text(m), 'بعدها', 'the snapshot\'s message was written a second time by its wake');
+      assert.equal(h.held(), 1, 'the hold caught no snapshot: nothing was measured');
+      f.cancel();
+    } finally { await s.close(); await drained(); }
+  });
+  test('J7: a replay that fills its 200 ends with `resync` and the stream; asked again from its last, the rest, and no resync', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    try {
+      const { id } = await open(s.base, a, b.id);
+      await send(s.base, a, id, 'قبل الغياب');
+      const last = await newest(id);
+      await withActor(pool!, { role: 'user', accountId: b.id, sessionId: await session(b) }, async (tx) => {
+        for (let i = 0; i < 201; i++) assert.equal((await sendMessage(tx, id, `رقم ${i}`)).outcome, 'sent');
+      });
+      const f = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`, { 'last-event-id': last }));
+      const got: Frame[] = [];
+      for (let i = 0; i < 200; i++) { const m = await f.next(); assert.equal(m!.event, 'message', `frame ${i}`); got.push(m!); }
+      assert.equal(text(got.at(-1)!), 'رقم 199');
+      assert.deepEqual(await f.next(), { event: 'resync', data: {} }, 'a full replay said nothing of what it left out');
+      assert.equal(await f.next(), null, 'a full replay left the stream open');
+      const f2 = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`, { 'last-event-id': got.at(-1)!.id! }));
+      const rest = await f2.next(); assert.equal(rest!.event, 'message'); assert.equal(text(rest), 'رقم 200');
+      await assert.rejects(() => f2.next(500), /no frame within/, 'a replay short of its cap ended with a resync');
+      f2.cancel();
+    } finally { await s.close(); await drained(); }
+  });
+  test('K3: a row committed after the badge was read, before the stream could hear it, still arrives, and the badge with it', async (t) => {
+    if (needDb(t)) return;
+    const h = holding(/notifications_unread_count/, 'commit'); // the first badge's read
+    const s = await listen(undefined, h.tx);
+    try {
+      h.arm();
+      const f = frames(await stream(s.base, a, '/api/v1/notifications/stream'));
+      await h.reached;
+      const heard = hear(`to:${a.id}`, 'notification');
+      await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'في الفجوة', 'نص')", [a.id]);
+      await heard;
+      h.release();
+      const first = await f.next();
+      assert.equal(h.held(), 1, 'the hold caught no badge: nothing was measured');
+      assert.equal(first!.event, 'unread');
+      const before = (first!.data as { count: number }).count;
+      const n = await f.next(); assert.equal(n!.event, 'notification', 'the row committed in the gap never arrived');
+      assert.equal((n!.data as { title: string }).title, 'في الفجوة');
+      assert.deepEqual(await f.next(), { event: 'unread', data: { count: before + 1, capped: false } });
+      f.cancel();
+    } finally { await s.close(); await drained(); }
   });
 });
