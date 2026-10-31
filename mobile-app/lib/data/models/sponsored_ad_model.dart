@@ -323,6 +323,10 @@ class SponsoredAd {
   /// String comparison, not date parsing: both sides are in the app-wide
   /// sortable format, so `<=` on the strings is `<=` on the instants — and a
   /// malformed stored value cannot throw here the way `DateTime.parse` would.
+  /// On the API build that holds because every converter stamps the wire's
+  /// ISO instant in that format first (`adEndFromWire`: the strip, the page,
+  /// «إعلاناتي»); one that passed the wire's string on would compare a 'T'
+  /// against the ' ' of "now" (R22-RN-1).
   /// An empty [expiresAt] never expires, which is what every document written
   /// before the field existed reads as. Erring towards *not* expiring is
   /// deliberate: the alternative would silently empty the strip.

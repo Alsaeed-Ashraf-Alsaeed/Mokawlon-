@@ -118,6 +118,10 @@ class _AdsApi implements SponsoredAdsWrites {
   Future<void> setActive({required String id, required bool isActive}) async {}
   @override
   Future<void> delete(String id) async => deleted.add(id);
+  @override
+  bool get renewsByDoor => true;
+  @override
+  Future<void> renew(String id) async {}
 }
 
 /// The providers ABOVE the navigator, so a page pushed as a route — as the app pushes the

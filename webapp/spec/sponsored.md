@@ -335,8 +335,9 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
    - pending → `هذا إعلانك، وهو قيد المراجعة. سيظهر للمستخدمين بعد اعتماده.`
    - rejected with no note → `لم يتم اعتماد هذا الإعلان. يمكنك تعديله وإعادة إرساله.`
    - rejected with a note → `لم يتم اعتماد هذا الإعلان: {reviewNote}`
+   - approved & expired → `انتهت مدة عرض هذا الإعلان.` — read before the pause: the new
+     backend's sweep (`retire_expired_ads`, 0100) switches every ended run off
    - approved & `!isActive` → `هذا إعلانك، وهو متوقف مؤقتًا ولا يظهر للمستخدمين.`
-   - approved & expired → `انتهت مدة عرض هذا الإعلان.`
    - approved, live, `daysRemaining == null` → `هذا إعلانك، وهو معروض الآن في الصفحة الرئيسية.`
    - approved, live, `daysRemaining = n` → `هذا إعلانك، وهو معروض الآن. متبقٍ {n} يومًا.`
 9. **Delete** (`_canDelete` = author **or** a moderator, `:57-58`; `:154-172`):
@@ -501,8 +502,13 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
    `ListView.builder` of `ads.length + 1` items; the last is a `ListEndFooter`
    with `endLabel: 'لا توجد إعلانات أخرى'`. Scroll within 400.h of the bottom calls
    `loadMine(more: true)`.
-5. Per row (`_ownerControls`, `:282-329`): status pill + optional `{n} مشاهدة` +
-   optional `سبب الرفض: {note}`, then a button row:
+5. Per row (`_ownerControls`): status pill + optional `{n} مشاهدة` +
+   optional `سبب الرفض: {note}`, then a button row. The pill (`_statusLabel`): a status
+   other than approved is its own word; approved reads the run's end FIRST — `انتهت المدة` —
+   then the pause — `متوقف مؤقتًا` — then `معروض الآن` / `معروض · متبقٍ {n} يوم`. The end
+   comes first because the new backend's sweep (`retire_expired_ads`, 0100) switches every
+   ended run off, and read the other way round every ended ad said `متوقف مؤقتًا` beside
+   `إعادة النشر`. The buttons:
    - `حذف` (`Colors.redAccent`) and `تعديل` (`AppTheme.textSecondary`) — always;
    - **if approved AND expired** → `إعادة النشر` (`Icons.replay_circle_filled_outlined`);
    - **else if approved** → `إيقاف مؤقت` / `تشغيل` (pause/play icons);
@@ -516,13 +522,20 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
    `تعذر تنفيذ الإجراء`. **Status is untouched** — resuming must not require a second
    approval.
 7. **Edit** → the form with `existing: ad` → `resubmit` (§J8).
-8. **Renew** (`_renew`, `:101-145`): confirm dialog `إعادة نشر الإعلان` /
+8. **Renew** (`_renew` → `SponsoredCubit.renew`): confirm dialog `إعادة نشر الإعلان` /
    `سيُرسل إعلانك للمراجعة من جديد، وبعد اعتماده يُعرض 30 يومًا أخرى.` / confirm
-   `إعادة النشر`. On confirm it rebuilds the ad **unchanged except**:
-   `isActive: true` (a leftover pause must not carry over), `expiresAt = now + 30 days`,
-   `date: ad.date` (keeps its place in the ordering), `views: ad.views`. Then the same
-   `resubmit`. Success toast `أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده`; failure
-   `تعذر إعادة النشر، حاول مرة أخرى`.
+   `إعادة النشر`. Success toast `أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده`.
+   - **Firebase build**: it rebuilds the ad **unchanged except** `isActive: true` (a
+     leftover pause must not carry over), `expiresAt = now + 30 days`, `date: ad.date`
+     (keeps its place in the ordering), `views: ad.views` (`_renewedByEdit`), then the same
+     `resubmit`. Failure `تعذر إعادة النشر، حاول مرة أخرى`.
+   - **API build**: I12, `POST /ads/:id/renew` with `{}` — nothing else is sent. The server
+     puts the ad back in review switched on with no run; its thirty days start at the
+     approval (owner, 30 Oct 2026); the copy in memory is set the same (pending, on, no
+     expiry, no note). Refused, by cause, as the site words them: 409 `not_renewable` →
+     `هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد` and the list read again; 404 →
+     `لم يعد هذا الإعلان موجودًا` and the list read again; the session's four and the 503
+     in `apiMessage`'s words; anything else `تعذر إعادة النشر، حاول مرة أخرى`.
 9. **Delete**: confirm dialog `حذف الإعلان` / `سيتم حذف هذا الإعلان نهائيًا.` /
    confirm `حذف`. Then `deleteAd` → `تم حذف الإعلان` or `تعذر حذف الإعلان`.
 10. `deleteAd` (`sponsored_cubit.dart:656-686`) removes the id from `mine`, `adminAds`
@@ -1196,16 +1209,20 @@ Uploads are capped at 8 MB for GIFs client-side to match the rules.
 15. **`incrementViews` swallows everything** — a missing document (deleted between the tap
     and the write) and a denied write both land in the same empty catch. A view counter
     must not cost the reader the page they were opening.
-16. **Editing renews the window.** The form always writes
-    `expiresAt = now + 30 days` (`sponsored_ad_form_page.dart:237-238`), including on an
-    edit, while keeping the original `date`. So an edit both resets the clock and keeps the
-    ad's place in the ordering.
+16. **Editing renews the window — on the Firebase build only.** The form's draft
+    (`_submit` in `sponsored_ad_form_page.dart`) always sets `expiresAt = now + 30 days`,
+    including on an edit, while keeping the original `date`; Firestore writes it, so there
+    an edit both resets the clock and keeps the ad's place in the ordering. On the API build
+    the draft's expiry is never sent (`adDraftToApi` names none, and I4 takes none): an edit
+    goes back to review, and its approval keeps the end the ad had (0349's `ad_review`,
+    `coalesce(expires_at, …)`), so an ended ad stays ended (the owner, 30 Oct 2026) — the
+    renewal, I12 (J7), is what runs it again.
 17. **Editing loses the locally-displayed view count.** The form constructs a fresh
     `SponsoredAd` with no `views:` argument (default `0`) and `resubmit` writes that object
     into `mine[index]` (`sponsored_cubit.dart:468-470`). The **server** value is untouched
     (`toJson` omits `views`), but إعلاناتي will show `0 مشاهدة` — i.e. hide the count —
-    until the list is re-fetched. `_renew` avoids this by passing `views: ad.views`
-    explicitly (`my_sponsored_ads_page.dart:130`).
+    until the list is re-fetched. Firestore's renewal avoids this by passing
+    `views: ad.views` explicitly (`SponsoredCubit._renewedByEdit`).
 18. **`publisherPhone` on an edit comes from `Session.phone`, not from the existing
     document.** If the two ever diverged, `serverOwnedOnUpdate('publisherPhone')` would
     refuse the update. Under a healthy login they are the same string.

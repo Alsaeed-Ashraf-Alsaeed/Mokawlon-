@@ -26,6 +26,16 @@ abstract class SponsoredAdsWrites {
   /// Off the strip, for good (I6): the photographs go with it.
   Future<void> delete(String id);
 
+  /// An approved announcement whose run has ended, run again (I12, R22-W13-2):
+  /// back to review with nothing else touched, its thirty days counted from
+  /// the approval (owner, 30 Oct 2026). Only where [renewsByDoor].
+  Future<void> renew(String id);
+
+  /// Whether a renewal is its own request ([renew]) — the API's. Firestore
+  /// has none: there a renewal is an edit with a fresh expiry
+  /// ([SponsoredCubit.renew]).
+  bool get renewsByDoor;
+
   /// Whether this store tells the moderators itself (0298 does, on the API).
   bool get moderatorsAreTold;
 
@@ -77,6 +87,17 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
   /// I6: `DELETE /ads/:id`, answered 204.
   @override
   Future<void> delete(String id) => _client.delete('/ads/$id', auth: true);
+
+  @override
+  bool get renewsByDoor => true;
+
+  /// I12: `POST /ads/:id/renew` with `{}` — the door names no field, and any
+  /// is a 400. Answered {id, status: 'pending'}; refused 404 not_found, or 409
+  /// conflict `not_renewable` for every state but approved-and-ended.
+  @override
+  Future<void> renew(String id) async {
+    await _client.postJson('/ads/${Uri.encodeComponent(id)}/renew', <String, dynamic>{}, auth: true);
+  }
 }
 
 /// The draft → the API's `DRAFT_BODY` (ad-routes.ts), one table —

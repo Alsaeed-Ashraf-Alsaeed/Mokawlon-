@@ -114,9 +114,9 @@ export const AD_STATUS_LABEL: Record<AdStatus, string> = {
 /**
  * The publisher's own reading of an ad on «إعلاناتي الممولة» (R22-W13-2): AD_STATUS_LABEL alone says «معتمد» for an ad
  * that is paused or whose run has ended, which is the confusion that page exists to clear — the app's
- * my_sponsored_ads_page.dart `_statusLabel`, in its words, with one difference held on purpose: THE RUN'S END IS READ
- * BEFORE THE PAUSE. On the new backend the sweep (retire_expired_ads, 0100) switches every ended run off, so read the
- * app's way round every ended ad there would say «متوقف مؤقتًا» beside «إعادة النشر» (the phone lane told). `expires`
+ * my_sponsored_ads_page.dart `_statusLabel`, in its words and its order: THE RUN'S END IS READ BEFORE THE PAUSE. On
+ * the new backend the sweep (retire_expired_ads, 0100) switches every ended run off, so read the other way round
+ * every ended ad says «متوقف مؤقتًا» beside «إعادة النشر» (the app's did, before its renewal half). `expires`
  * null is a run that never ends. Days left round up, and anything under an hour is one day, as the app's
  * `daysRemaining`: telling somebody whose ad is still running that none are left is wrong in the direction that makes
  * them re-post.

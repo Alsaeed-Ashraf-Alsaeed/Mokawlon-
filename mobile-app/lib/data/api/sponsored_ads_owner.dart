@@ -100,9 +100,9 @@ List<AdPhoto> adPhotosFromView(Object? raw) => raw is List
 ///   kind as is · cityId → location (the city's name) · tradeIds → services
 ///   (the catalogue's labels; an id it does not know is dropped) · priceText →
 ///   price (the model's free text) · photos → images · postedAt → date ·
-///   status, reviewNote, isActive, expiresAt from the wire · publisherPhone:
-///   the bearer's own, stamped from [phone] · publisherName, publisherImageUrl:
-///   withheld by the API, '' here.
+///   status, reviewNote, isActive from the wire · expiresAt → the model's
+///   stamp ([adEndFromWire]) · publisherPhone: the bearer's own, stamped from
+///   [phone] · publisherName, publisherImageUrl: withheld by the API, '' here.
 Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, TradeNames trades, List<AdPhoto> photos,
     {required String phone}) {
   final List<String> services = <String>[];
@@ -120,7 +120,7 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     'price': a['priceText'] ?? '',
     'images': <String>[for (final AdPhoto p in photos) p.url],
     'date': a['postedAt'] ?? '',
-    'expiresAt': a['expiresAt'] ?? '',
+    'expiresAt': adEndFromWire(a['expiresAt']),
     'status': a['status'] ?? 'pending',
     'reviewNote': a['reviewNote'] ?? '',
     'isActive': a['isActive'] == true,
@@ -132,4 +132,16 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     'publisherImageUrl': '',
     'views': 0,
   };
+}
+
+/// The run's end as [SponsoredAd.isExpired] compares it: the device's local
+/// `DateTime.toString()`, the shape every stamp the app writes has. The wire
+/// sends an ISO instant in UTC ('2026-10-31T09:00:00.000Z'), and compared as
+/// it came, a 'T' sorts after the ' ' of the local "now" — so a run that ended
+/// earlier that UTC day read as still going until it was over — and the hours
+/// were UTC's. Null, none: '' (never ends). One that does not parse is kept as
+/// it came, as the model keeps a stored one.
+String adEndFromWire(Object? raw) {
+  if (raw is! String || raw.trim().isEmpty) return '';
+  return DateTime.tryParse(raw)?.toLocal().toString() ?? raw;
 }

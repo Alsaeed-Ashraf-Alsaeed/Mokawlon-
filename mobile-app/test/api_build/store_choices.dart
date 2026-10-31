@@ -289,6 +289,11 @@ void main() {
     expect(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isFalse);
   });
 
+  test("A RENEWAL is the new backend's own door (I12): «إعادة النشر» sends nothing of the advert, and the run starts at the approval", () {
+    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell());
+    expect((cubit.chosenStores['adsWrites']! as SponsoredAdsWrites).renewsByDoor, isTrue);
+  });
+
   test('SAVED: every shortlist mirrors to L1–L3 under the bearer, by its kind, in preferences of its own', () {
     for (final (SavedIdStore store, String kind, String key) in <(SavedIdStore, String, String)>[
       (savedContractorsStore, 'contractor', 'savedContractors'), (savedGoodsStore, 'listing', 'savedGoods'),

@@ -20,6 +20,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
@@ -115,6 +116,11 @@ void main() {
   test("AN EMPTY CONTACT NUMBER is the account's on Firestore's pages, which dial it: the forms, asking the cubits, say so", () {
     expect(PropertiesCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
     expect(SponsoredCubit(notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isTrue);
+  });
+
+  test("A RENEWAL is an edit on Firestore, which has no door of its own: «إعادة النشر» sends the advert back with a fresh expiry", () {
+    final SponsoredCubit cubit = SponsoredCubit(notificationsFirestore: _Bell());
+    expect((cubit.chosenStores['adsWrites']! as SponsoredAdsWrites).renewsByDoor, isFalse);
   });
 
   test("A STRIP CARD is the whole advert on Firestore, and its views are counted there: the strip opens it as it is", () {

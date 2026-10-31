@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data/api/api_messages.dart' show apiMessage;
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
@@ -561,6 +562,94 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       return false;
     }
   }
+
+  /// The renewal's own lines, the site's word for word (webapp's myAdEngine.ts,
+  /// agreed with the site lane 30 Oct 2026).
+  static const String renewFailed = 'تعذر إعادة النشر، حاول مرة أخرى';
+  static const String renewGone = 'لم يعد هذا الإعلان موجودًا';
+
+  /// The renewal's refusals said in the API's words: the session's four and
+  /// the 503. Any other — no connection, `internal`, a 400 — is [renewFailed].
+  static const Set<String> _renewSaidAsTheApiSays = <String>{
+    'unauthenticated', 'token_expired', 'token_invalid', 'session_revoked', 'unavailable',
+  };
+
+  /// Runs [ad] — approved, its run ended — again, for another review. `null`
+  /// when it was sent, else the sentence that says why not.
+  ///
+  /// Where the store has the door ([SponsoredAdsWrites.renewsByDoor], the
+  /// API's I12): the server sends it back to review switched on, with no run
+  /// held — the new thirty days start at the approval (owner, 30 Oct 2026) —
+  /// and the copy here is left as the server left the row. Nothing else is
+  /// sent, so nothing else moves. Its refusals, by cause:
+  /// - 409 `not_renewable`: renewed already, or its run not over — the ad
+  ///   moved under the page, so the shared table's sentence, and the list is
+  ///   read again (R22-W13-2a-1);
+  /// - 404: withdrawn from another device — [renewGone], and the list is read
+  ///   again;
+  /// - the session's four and the 503 in the API's words; anything else,
+  ///   [renewFailed].
+  ///
+  /// On Firestore, which has no door, the edit the page always sent: the ad
+  /// unchanged but switched on, with a fresh expiry, through [resubmit] — the
+  /// same return to pending and the same note to the admins.
+  Future<String?> renew(SponsoredAd ad) async {
+    if (ad.id.isEmpty) return renewFailed;
+    if (!_writes.renewsByDoor) return await resubmit(_renewedByEdit(ad)) ? null : renewFailed;
+    try {
+      await _writes.renew(ad.id);
+    } on ApiException catch (e, s) {
+      _logError('renew', e, s);
+      if (e.code == 'not_found') {
+        await loadMine(reset: true);
+        return renewGone;
+      }
+      if (e.code == 'conflict' && e.reason == 'not_renewable') {
+        await loadMine(reset: true);
+        return apiMessage(e);
+      }
+      return _renewSaidAsTheApiSays.contains(e.code) ? apiMessage(e) : renewFailed;
+    } catch (e, s) {
+      _logError('renew', e, s);
+      return renewFailed;
+    }
+    // As I12 left the row: in review, switched on, no run, no note — the page's copy and the list's.
+    for (final SponsoredAd one in <SponsoredAd>[ad, ...mine.where((SponsoredAd m) => m.id == ad.id)]) {
+      one
+        ..status = SponsoredAdStatus.pending
+        ..reviewNote = ''
+        ..isActive = true
+        ..expiresAt = '';
+    }
+    if (!isClosed) emit(SponsoredMineState(ads: mine, completed: mineCompleted));
+    return null;
+  }
+
+  /// Firestore's renewal: [ad] as it is, for the edit [resubmit] sends.
+  static SponsoredAd _renewedByEdit(SponsoredAd ad) => SponsoredAd(
+        id: ad.id,
+        title: ad.title,
+        details: ad.details,
+        publisherPhone: ad.publisherPhone,
+        publisherName: ad.publisherName,
+        // The original publication date is kept, exactly as an edit keeps it:
+        // renewing must not jump the queue the strip orders by.
+        date: ad.date,
+        kind: ad.kind,
+        publisherImageUrl: ad.publisherImageUrl,
+        contactPhone: ad.contactPhone,
+        location: ad.location,
+        price: ad.price,
+        services: ad.services,
+        images: ad.images,
+        // A renewal is a request to run again, so a pause left over from the
+        // previous run must not carry into the new one.
+        isActive: true,
+        views: ad.views,
+        expiresAt: DateTime.now()
+            .add(const Duration(days: kSponsoredAdDurationDays))
+            .toString(),
+      );
 
   /// Never throws, and never fails a publish. See [publish].
   Future<void> _notifyAdmins(String id, SponsoredAd ad) async {

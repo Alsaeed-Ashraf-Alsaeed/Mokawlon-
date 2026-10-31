@@ -81,6 +81,15 @@ class SponsoredAdsFirestore implements SponsoredAdsWrites, SponsoredAdsOwnerRead
   @override
   bool get showsAccountPhoneWithoutContact => true;
 
+  /// No renewal of its own: here it is an edit with a fresh expiry
+  /// ([updateContent], through [SponsoredCubit.renew]).
+  @override
+  bool get renewsByDoor => false;
+
+  @override
+  Future<void> renew(String id) =>
+      throw UnsupportedError('Firestore renews by an edit (SponsoredCubit.renew)');
+
   /// A document is the whole advert: the strip opens it as it is.
   @override
   bool get cardsAreWhole => true;

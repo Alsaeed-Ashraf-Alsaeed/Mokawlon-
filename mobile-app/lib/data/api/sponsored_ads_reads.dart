@@ -6,6 +6,7 @@ import '../web_services/users_firestore/sponsored_ads_firestore.dart' show Spons
 import 'api_client.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
+import 'sponsored_ads_owner.dart' show adEndFromWire;
 import 'trades_api.dart';
 
 /// Where the public sponsored strip and one advert are READ: Firestore until the read flip, the
@@ -91,7 +92,8 @@ class SponsoredAdsApi implements SponsoredAdsReads {
 /// AD_CARD / AD_DETAIL → the document shape `SponsoredAd.fromJson` reads. One table:
 ///   cityId → location (the city's name) · tradeIds → services (the catalogue's labels; an id it
 ///   does not know is dropped) · priceText → price (the model's free text) · images (I2), or the
-///   card's coverImage (I1) → images · postedAt → date · expiresAt as is · contactPhone (I2; '' on a
+///   card's coverImage (I1) → images · postedAt → date · expiresAt → the model's stamp
+///   ([adEndFromWire], as «إعلاناتي»'s, R22-RN-1) · contactPhone (I2; '' on a
 ///   card) · status approved and running: I1 and I2 serve only what is live · publisherPhone,
 ///   publisherName, publisherImageUrl: '' — the API names no publisher on a public advert (the
 ///   owner's answer BC: no publisher card, only the number typed).
@@ -115,7 +117,7 @@ Map<String, dynamic> adJsonFromPublic(Map<String, dynamic> a, PlaceNames names, 
     'price': a['priceText'] ?? '',
     'images': images,
     'date': a['postedAt'] ?? '',
-    'expiresAt': a['expiresAt'] ?? '',
+    'expiresAt': adEndFromWire(a['expiresAt']),
     'status': 'approved',
     'isActive': true,
     'publisherPhone': '',

@@ -107,9 +107,11 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
   ///
   /// The only path back used to be تعديل → change nothing → resubmit, which
   /// nobody discovers: an expired ad read as a dead end, and the advertiser
-  /// who liked their thirty days simply disappeared. This is the same
-  /// [SponsoredCubit.resubmit] the edit flow calls — same return to pending,
-  /// same admin notification — with a fresh expiry and nothing else touched.
+  /// who liked their thirty days simply disappeared. [SponsoredCubit.renew]
+  /// sends it: the new backend's own renewal (I12), or on Firestore the same
+  /// [SponsoredCubit.resubmit] the edit flow calls with a fresh expiry and
+  /// nothing else touched. A refusal is said by its cause, and where the ad
+  /// moved under the page the cubit has read the list again.
   Future<void> _renew(SponsoredAd ad) async {
     final bool confirmed = await showConfirmDialog(
       context,
@@ -120,39 +122,14 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
     );
     if (!confirmed || !mounted) return;
 
-    final SponsoredAd renewed = SponsoredAd(
-      id: ad.id,
-      title: ad.title,
-      details: ad.details,
-      publisherPhone: ad.publisherPhone,
-      publisherName: ad.publisherName,
-      // The original publication date is kept, exactly as an edit keeps it:
-      // renewing must not jump the queue the strip orders by.
-      date: ad.date,
-      kind: ad.kind,
-      publisherImageUrl: ad.publisherImageUrl,
-      contactPhone: ad.contactPhone,
-      location: ad.location,
-      price: ad.price,
-      services: ad.services,
-      images: ad.images,
-      // A renewal is a request to run again, so a pause left over from the
-      // previous run must not carry into the new one.
-      isActive: true,
-      views: ad.views,
-      expiresAt: DateTime.now()
-          .add(const Duration(days: kSponsoredAdDurationDays))
-          .toString(),
-    );
-
     setState(() => _busyIds.add(ad.id));
-    final bool ok = await context.read<SponsoredCubit>().resubmit(renewed);
+    final String? refused = await context.read<SponsoredCubit>().renew(ad);
     if (!mounted) return;
     setState(() => _busyIds.remove(ad.id));
-    if (ok) {
+    if (refused == null) {
       showDoneToast('أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده', context);
     } else {
-      showAlertToast('تعذر إعادة النشر، حاول مرة أخرى', context);
+      showAlertToast(refused, context);
     }
   }
 
@@ -388,8 +365,11 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
   /// clear up.
   static String _statusLabel(SponsoredAd ad) {
     if (ad.status != SponsoredAdStatus.approved) return ad.status.label;
-    if (!ad.isActive) return 'متوقف مؤقتًا';
+    // The run's end before the pause: the new backend's sweep
+    // (retire_expired_ads, 0100) switches every ended run off, so read the
+    // other way round every ended ad said «متوقف مؤقتًا» beside «إعادة النشر».
     if (ad.isExpired) return 'انتهت المدة';
+    if (!ad.isActive) return 'متوقف مؤقتًا';
     final int? days = ad.daysRemaining;
     return days == null ? 'معروض الآن' : 'معروض · متبقٍ $days يوم';
   }

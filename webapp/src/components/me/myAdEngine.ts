@@ -28,7 +28,7 @@ export interface MyAdEngine {
 /** The controls' lines for a failure their engine does not name: the ones they always drew. */
 export const UPDATE_FAILED = "تعذر تحديث الإعلان";
 export const DELETE_FAILED = "تعذر حذف الإعلان";
-/** The renewal's, as the app's «إعلاناتي» words them (my_sponsored_ads_page.dart's _renew, and the phone lane's half). */
+/** The renewal's, as the app's «إعلاناتي» words them (my_sponsored_ads_page.dart's _renew, and SponsoredCubit.renew). */
 export const RENEW_FAILED = "تعذر إعادة النشر، حاول مرة أخرى";
 export const RENEW_GONE = "لم يعد هذا الإعلان موجودًا";
 export const RENEW_SENT = "أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده";

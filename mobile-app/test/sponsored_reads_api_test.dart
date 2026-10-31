@@ -53,15 +53,21 @@ const Map<String, dynamic> _trades = <String, dynamic>{
   'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}, <String, dynamic>{'id': 9, 'label': 'كهرباء'}],
 };
 
-Map<String, dynamic> _card(String id, {int? cityId = 7, String? cover = 'https://files.example.invalid/ads/c.webp'}) => <String, dynamic>{
+Map<String, dynamic> _card(String id,
+        {int? cityId = 7, String? cover = 'https://files.example.invalid/ads/c.webp', Object? end = '2099-01-01T00:00:00.000Z'}) =>
+    <String, dynamic>{
       'id': id, 'slug': 's-$id', 'title': 'مؤسسة الإنشاءات', 'details': 'خدمات صيانة', 'kind': 'offering', 'cityId': cityId,
       'regionId': null, 'districtId': null, 'districtRaw': '', 'price': 1250, 'priceText': '١٢٥٠ ريال',
-      'postedAt': '2026-10-01T10:00:00.000Z', 'expiresAt': '2099-01-01T00:00:00.000Z', 'coverImage': cover,
+      'postedAt': '2026-10-01T10:00:00.000Z', 'expiresAt': end, 'coverImage': cover,
       'tradeIds': <int>[3, 9, 99],
     };
 
 class _Api {
   final List<http.Request> requests = <http.Request>[];
+
+  /// The run's end the wire gives [_id], an ISO instant in UTC as I1 and I2 send it.
+  Object? end = '2099-01-01T00:00:00.000Z';
+
   SponsoredAdsApi reads() {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -71,11 +77,12 @@ class _Api {
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/ads/strip')) {
-          return http.Response(jsonEncode(<Map<String, dynamic>>[_card(_id), _card(_id2, cityId: null, cover: null)]), 200, headers: _json);
+          return http.Response(
+              jsonEncode(<Map<String, dynamic>>[_card(_id, end: end), _card(_id2, cityId: null, cover: null)]), 200, headers: _json);
         }
         if (p.endsWith('/ads/$_id')) {
           return http.Response(jsonEncode(<String, dynamic>{
-            ..._card(_id), 'contactPhone': _typed, 'locationUrl': '',
+            ..._card(_id, end: end), 'contactPhone': _typed, 'locationUrl': '',
             'images': <String>['https://files.example.invalid/ads/a.webp', 'https://files.example.invalid/ads/b.webp'],
           }), 200, headers: _json);
         }
@@ -209,6 +216,26 @@ void main() {
       expect(await reads.fetchById('01a0c1d2-0000-7000-8000-00000000dead'), isNull);
       expect(<bool>[reads.cardsAreWhole, reads.countsViews], <bool>[false, false]);
     });
+  });
+
+  test("I1 AND I2, THE RUN'S END (R22-RN-1): the wire's instant is the device's local stamp of it, as «إعلاناتي»'s, so a "
+      'card that ended a minute ago leaves the strip and one ending in an hour stays; I2 the same', () async {
+    final DateTime ended = DateTime.now().toUtc().subtract(const Duration(minutes: 1));
+    final _Api api = _Api()..end = ended.toIso8601String();
+    final SponsoredAd card = (await api.reads().fetchStrip()).ads.first;
+    expect(<Object?>[card.expiresAt, card.isExpired, card.isLive], <Object?>[ended.toLocal().toString(), true, false]);
+    expect((await api.reads().fetchById(_id))?.isExpired, isTrue);
+    final SponsoredCubit cubit = _cubit(_Reads())..adsReads = api.reads();
+    addTearDown(cubit.close);
+    await cubit.loadStrip();
+    expect(cubit.visibleStrip.map((SponsoredAd a) => a.id), <String>[_id2], reason: 'the ended card is not drawn');
+
+    final DateTime running = DateTime.now().toUtc().add(const Duration(hours: 1));
+    api.end = running.toIso8601String();
+    final SponsoredAd later = (await api.reads().fetchStrip()).ads.first;
+    expect(<Object?>[later.expiresAt, later.isLive], <Object?>[running.toLocal().toString(), true]);
+    api.end = null;
+    expect((await api.reads().fetchStrip()).ads.first.expiresAt, '', reason: 'none: never ends, as before');
   });
 
   group('THE CUBIT, through the seam', () {

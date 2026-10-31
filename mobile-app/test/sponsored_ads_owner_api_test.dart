@@ -29,12 +29,13 @@ const Map<String, dynamic> _trades = <String, dynamic>{
   'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}, <String, dynamic>{'id': 9, 'label': 'كهرباء'}],
 };
 
-Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', Object? photos}) => <String, dynamic>{
+Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', Object? photos,
+        Object? expiresAt}) => <String, dynamic>{
       'id': id, 'slug': 's-$id', 'title': 'مؤسسة الإنشاءات', 'details': 'خدمات', 'kind': 'offering', 'priceText': '١٢٥٠ ريال',
       'price': 1250, 'status': status, 'reviewNote': reviewNote, 'isActive': isActive, 'ownerVisible': true,
       'cityId': 7, 'tradeIds': <int>[3, 9],
       'photos': photos ?? <Map<String, dynamic>>[<String, dynamic>{'uploadId': _u1, 'url': 'https://files.mokawlon.com/public/images/t2_$id.webp'}],
-      'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null,
+      'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': expiresAt,
     };
 
 /// EVERY draft field at a NON-default value.
@@ -50,7 +51,7 @@ Map<String, dynamic> _detail() => <String, dynamic>{
 
 class _Server {
   final List<http.Request> requests = <http.Request>[];
-  SponsoredAdsOwnerApi api({Object? cardPhotos}) {
+  SponsoredAdsOwnerApi api({Object? cardPhotos, Object? endOfA1}) {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
       client: MockClient((http.Request req) async {
@@ -60,7 +61,7 @@ class _Server {
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/me/ads')) {
           return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[
-            _card(id: 'p1', photos: cardPhotos), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false),
+            _card(id: 'p1', photos: cardPhotos), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, expiresAt: endOfA1),
           ]}), 200, headers: _json);
         }
         if (p.endsWith('/me/ads/$_id')) return http.Response(jsonEncode(_detail()), 200, headers: _json);
@@ -120,5 +121,17 @@ void main() {
     }
     expect(lost, isEmpty, reason: 'a field the owner reader dropped becomes a default and is written back on every edit');
     expect(body.keys.length, 10, reason: 'DRAFT_BODY\'s keys, every one compared');
+  });
+
+  test('THE RUN\'S END (R22-W13-2): the wire\'s UTC instant becomes the model\'s local stamp, so a run that ended a minute ago reads ended — compared as it came, its "T" sorted after the local now\'s " ", and the run read as going until the day was out', () async {
+    Future<SponsoredAd> a1Ending(Object? end) async =>
+        (await _Server().api(endOfA1: end).fetchByPublisher('+966552170078')).ads.singleWhere((SponsoredAd a) => a.id == 'a1');
+    final DateTime minuteAgo = DateTime.now().subtract(const Duration(minutes: 1));
+    final SponsoredAd ended = await a1Ending(minuteAgo.toUtc().toIso8601String());
+    expect(<Object?>[ended.expiresAt, ended.isExpired, ended.daysRemaining], <Object?>[minuteAgo.toString(), true, null]);
+    final SponsoredAd going = await a1Ending(DateTime.now().add(const Duration(hours: 1)).toUtc().toIso8601String());
+    expect(<Object?>[going.isExpired, going.daysRemaining], <Object?>[false, 1]);
+    expect(<Object?>[(await a1Ending(null)).expiresAt, adEndFromWire(''), adEndFromWire('soon')], <Object?>['', '', 'soon'],
+        reason: 'none never ends; one that does not parse is kept as it came');
   });
 }

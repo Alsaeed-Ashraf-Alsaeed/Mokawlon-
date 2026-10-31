@@ -2,7 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/sponsored_ads_owner.dart';
+import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsPage;
 import 'package:real_state/data.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
@@ -272,6 +278,22 @@ void main() {
       expect(find.textContaining('متوقف'), findsOneWidget);
     });
 
+    testWidgets('the author of an ended run the sweep switched off is told it ended, not that it is paused',
+        (WidgetTester tester) async {
+      // The new backend's sweep (retire_expired_ads, 0100) switches every ended run off.
+      await pumpAd(
+        tester,
+        _ad(
+          status: SponsoredAdStatus.approved,
+          isActive: false,
+          expiresAt: '2000-01-01 00:00:00.000000',
+        ),
+        viewer: _author,
+      );
+      expect(find.textContaining('انتهت مدة'), findsOneWidget);
+      expect(find.textContaining('متوقف'), findsNothing);
+    });
+
     testWidgets('the author is told when an ad has run out of time',
         (WidgetTester tester) async {
       await pumpAd(
@@ -423,6 +445,28 @@ void main() {
           reason: 'but editing it is exactly what a refusal asks for');
     });
 
+    testWidgets(
+        'an ended run the sweep switched off reads «انتهت المدة», not '
+        '«متوقف مؤقتًا», and offers «إعادة النشر» with no switch',
+        (WidgetTester tester) async {
+      await pumpMine(tester, <SponsoredAd>[
+        _ad(
+          status: SponsoredAdStatus.approved,
+          isActive: false,
+          expiresAt: '2000-01-01 00:00:00.000000',
+        ),
+      ]);
+      expect(
+          <int>[
+            find.text('انتهت المدة').evaluate().length,
+            find.text('متوقف مؤقتًا').evaluate().length,
+            find.text('إعادة النشر').evaluate().length,
+            find.text('تشغيل').evaluate().length,
+            find.text('إيقاف مؤقت').evaluate().length,
+          ],
+          <int>[1, 0, 1, 0, 0]);
+    });
+
     testWidgets('shows the view count once there is one',
         (WidgetTester tester) async {
       await pumpMine(tester, <SponsoredAd>[
@@ -441,4 +485,163 @@ void main() {
       expect(find.textContaining('مجاني'), findsNothing);
     });
   });
+
+  group('إعلاناتي on the API: «إعادة النشر» (I12, R22-W13-2)', () {
+    SponsoredAd ended() => _ad(
+          status: SponsoredAdStatus.approved,
+          isActive: false,
+          expiresAt: '2000-01-01 00:00:00.000000',
+        );
+
+    Future<void> settle(WidgetTester tester) async {
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    Future<void> pumpApi(WidgetTester tester, _Door door, _Mine mine) async {
+      userPhone = _author;
+      isGuestUser = false;
+      final SponsoredCubit sponsored =
+          SponsoredCubit(adsWrites: door, adsOwner: mine);
+      final UsersCubit users = UsersCubit();
+      sponsored.bind(_author);
+      addTearDown(sponsored.close);
+      addTearDown(users.close);
+      await _pump(
+        tester,
+        MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: MySponsoredAdsPage(
+            user: UserModel.fromJson(<String, dynamic>{
+              'name': 'السعيد',
+              'phone': _author,
+              'location': 'الرياض',
+              'wasCustomer': false,
+            }),
+          ),
+        ),
+      );
+      await settle(tester);
+    }
+
+    Future<void> renew(WidgetTester tester) async {
+      await tester.tap(find.text('إعادة النشر'));
+      await settle(tester);
+      await tester.tap(find.text('إعادة النشر').last);
+      await settle(tester);
+    }
+
+    testWidgets(
+        'asks first, then renews by the door: said sent, and the ad reads '
+        '«قيد المراجعة» with nothing read again', (WidgetTester tester) async {
+      final _Door door = _Door();
+      final _Mine mine = _Mine(<SponsoredAd>[ended()]);
+      await pumpApi(tester, door, mine);
+      expect(find.text('انتهت المدة'), findsOneWidget);
+      await tester.tap(find.text('إعادة النشر'));
+      await settle(tester);
+      expect(door.renewed, isEmpty,
+          reason: 'nothing is sent before the confirmation');
+      await tester.tap(find.text('إعادة النشر').last);
+      await settle(tester);
+      expect(<Object>[
+        door.renewed,
+        find.text('أُرسل إعلانك للمراجعة، وسيُعرض بعد اعتماده').evaluate().length,
+        find.text('قيد المراجعة').evaluate().length,
+        find.text('إعادة النشر').evaluate().length,
+        mine.reads,
+      ], <Object>[
+        <String>['ad1'], 1, 1, 0, 1,
+      ]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets(
+        'not_renewable — renewed from another device — is said in the shared '
+        'table\'s sentence, and the list is read again (R22-W13-2a-1)',
+        (WidgetTester tester) async {
+      final _Door door = _Door()
+        ..refuse = const ApiException(409, 'conflict',
+            extra: <String, dynamic>{'reason': 'not_renewable'});
+      final _Mine mine = _Mine(<SponsoredAd>[ended()]);
+      await pumpApi(tester, door, mine);
+      mine.ads = <SponsoredAd>[_ad()];
+      await renew(tester);
+      expect(<Object>[
+        find.text('هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد').evaluate().length,
+        mine.reads,
+        find.text('قيد المراجعة').evaluate().length,
+        find.text('انتهت المدة').evaluate().length,
+      ], <Object>[1, 2, 1, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets(
+        'a 404 — withdrawn from another device — says it is gone, and the '
+        'list is read again', (WidgetTester tester) async {
+      final _Door door = _Door()..refuse = const ApiException(404, 'not_found');
+      final _Mine mine = _Mine(<SponsoredAd>[ended()]);
+      await pumpApi(tester, door, mine);
+      mine.ads = <SponsoredAd>[];
+      await renew(tester);
+      expect(<Object>[
+        find.text('لم يعد هذا الإعلان موجودًا').evaluate().length,
+        mine.reads,
+        find.text('أنشئ إعلانك الأول').evaluate().length,
+      ], <Object>[1, 2, 1]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets(
+        'a 503 is said in the API\'s words, and the list is left as it is',
+        (WidgetTester tester) async {
+      final _Door door = _Door()..refuse = const ApiException(503, 'unavailable');
+      final _Mine mine = _Mine(<SponsoredAd>[ended()]);
+      await pumpApi(tester, door, mine);
+      await renew(tester);
+      expect(<Object>[
+        find.text(kApiMessages['unavailable']!).evaluate().length,
+        mine.reads,
+        find.text('انتهت المدة').evaluate().length,
+      ], <Object>[1, 1, 1]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+}
+
+/// The API's renewal door, as the page reaches it through the cubit.
+class _Door implements SponsoredAdsWrites {
+  ApiException? refuse;
+  final List<String> renewed = <String>[];
+  @override
+  bool get renewsByDoor => true;
+  @override
+  Future<void> renew(String id) async {
+    if (refuse != null) throw refuse!;
+    renewed.add(id);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// I8: what the server holds now — a test moves it to stand for the row moving.
+class _Mine implements SponsoredAdsOwnerReads {
+  _Mine(this.ads);
+  List<SponsoredAd> ads;
+  int reads = 0;
+  @override
+  Future<SponsoredAdsPage> fetchByPublisher(String phone,
+      {PageCursor? startAfter, int? limit}) async {
+    reads++;
+    return SponsoredAdsPage(
+        ads: <SponsoredAd>[...ads], cursor: null, exhausted: true);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

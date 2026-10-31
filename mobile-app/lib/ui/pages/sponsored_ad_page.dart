@@ -608,11 +608,13 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
             ? 'لم يتم اعتماد هذا الإعلان. يمكنك تعديله وإعادة إرساله.'
             : 'لم يتم اعتماد هذا الإعلان: ${ad.reviewNote}';
       case SponsoredAdStatus.approved:
-        if (!ad.isActive) {
-          return 'هذا إعلانك، وهو متوقف مؤقتًا ولا يظهر للمستخدمين.';
-        }
+        // The run's end before the pause, as «إعلاناتي» reads it: the new
+        // backend's sweep switches every ended run off.
         if (ad.isExpired) {
           return 'انتهت مدة عرض هذا الإعلان.';
+        }
+        if (!ad.isActive) {
+          return 'هذا إعلانك، وهو متوقف مؤقتًا ولا يظهر للمستخدمين.';
         }
         final int? days = ad.daysRemaining;
         return days == null
