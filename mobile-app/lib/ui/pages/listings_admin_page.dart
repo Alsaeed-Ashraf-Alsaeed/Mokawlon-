@@ -119,7 +119,9 @@ class _ListingsAdminPageState extends State<ListingsAdminPage> {
                                   return ListEndFooter(
                                     loading: admin.loadingMore,
                                     completed: admin.completed,
-                                    error: admin.error,
+                                    error: admin.error == null
+                                        ? null
+                                        : 'تعذر تحميل المزيد من العروض',
                                     endLabel: 'نهاية القائمة',
                                     onLoadMore: () => cubit.loadAdmin(more: true),
                                     onRetry: () => cubit.loadAdmin(more: true),

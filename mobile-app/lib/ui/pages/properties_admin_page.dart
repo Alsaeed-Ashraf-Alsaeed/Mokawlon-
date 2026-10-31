@@ -114,7 +114,9 @@ class _PropertiesAdminPageState extends State<PropertiesAdminPage> {
                                   return ListEndFooter(
                                     loading: admin.loadingMore,
                                     completed: admin.completed,
-                                    error: admin.error,
+                                    error: admin.error == null
+                                        ? null
+                                        : 'تعذر تحميل المزيد من العقارات',
                                     endLabel: 'نهاية القائمة',
                                     onLoadMore: () =>
                                         cubit.loadAdmin(more: true),

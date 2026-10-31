@@ -116,7 +116,9 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                             return ListEndFooter(
                               loading: mine.loadingMore,
                               completed: mine.completed,
-                              error: mine.error,
+                              error: mine.error == null
+                                  ? null
+                                  : 'تعذر تحميل المزيد من الإعلانات',
                               endLabel: 'لا توجد إعلانات أخرى',
                               onLoadMore: () => cubit.loadMine(more: true),
                               onRetry: () => cubit.loadMine(more: true),

@@ -357,7 +357,9 @@ class _PropertiesPageState extends State<PropertiesPage> {
                         return ListEndFooter(
                           loading: board.loadingMore,
                           completed: board.completed,
-                          error: board.error,
+                          error: board.error == null
+                              ? null
+                              : 'تعذر تحميل المزيد من العقارات',
                           endLabel: 'لا توجد عقارات أخرى',
                           onLoadMore: () => cubit.loadBoard(more: true),
                           onRetry: () => cubit.loadBoard(more: true),

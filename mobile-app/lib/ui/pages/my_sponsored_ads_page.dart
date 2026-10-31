@@ -245,7 +245,9 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
                     return ListEndFooter(
                       loading: mine?.loadingMore ?? false,
                       completed: mine?.completed ?? false,
-                      error: mine?.error,
+                      error: mine?.error == null
+                          ? null
+                          : 'تعذر تحميل المزيد من الإعلانات',
                       onRetry: () =>
                           context.read<SponsoredCubit>().loadMine(more: true),
                       onLoadMore: () =>

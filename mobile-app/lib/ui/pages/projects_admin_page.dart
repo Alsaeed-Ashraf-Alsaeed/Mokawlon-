@@ -142,7 +142,9 @@ class _ProjectsAdminPageState extends State<ProjectsAdminPage> {
                                   return ListEndFooter(
                                     loading: queue.loadingMore,
                                     completed: queue.completed,
-                                    error: queue.error,
+                                    error: queue.error == null
+                                        ? null
+                                        : 'تعذر تحميل المزيد من المشاريع',
                                     endLabel: 'نهاية القائمة',
                                     onLoadMore: () =>
                                         cubit.loadProjectsForReview(more: true),

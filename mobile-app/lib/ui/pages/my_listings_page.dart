@@ -138,7 +138,9 @@ class _MyListingsPageState extends State<MyListingsPage> {
                             return ListEndFooter(
                               loading: mine.loadingMore,
                               completed: mine.completed,
-                              error: mine.error,
+                              error: mine.error == null
+                                  ? null
+                                  : 'تعذر تحميل المزيد من العروض',
                               endLabel: 'لا توجد عروض أخرى',
                               onLoadMore: () => cubit.loadMine(more: true),
                               onRetry: () => cubit.loadMine(more: true),

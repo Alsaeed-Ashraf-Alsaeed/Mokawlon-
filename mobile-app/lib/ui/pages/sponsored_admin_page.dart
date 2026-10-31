@@ -275,7 +275,9 @@ class _SponsoredAdminPageState extends State<SponsoredAdminPage> {
                                 return ListEndFooter(
                                   loading: admin?.loadingMore ?? false,
                                   completed: admin?.completed ?? false,
-                                  error: admin?.error,
+                                  error: admin?.error == null
+                                      ? null
+                                      : 'تعذر تحميل المزيد من الإعلانات',
                                   onRetry: () => context
                                       .read<SponsoredCubit>()
                                       .loadAdmin(more: true),

@@ -228,7 +228,9 @@ class _MarketplacePageState extends State<MarketplacePage> {
                       return ListEndFooter(
                         loading: board.loadingMore,
                         completed: board.completed,
-                        error: board.error,
+                        error: board.error == null
+                            ? null
+                            : 'تعذر تحميل المزيد من العروض',
                         endLabel: 'لا توجد عروض أخرى',
                         onLoadMore: () => cubit.loadBoard(more: true),
                         onRetry: () => cubit.loadBoard(more: true),
