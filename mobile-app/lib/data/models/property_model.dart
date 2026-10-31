@@ -382,6 +382,9 @@ class Property {
   /// Whether the listing's own 60-day run is over. String comparison on the
   /// sortable stamps, exactly like `SponsoredAd.isExpired`; empty never
   /// expires, so legacy-shaped documents fail open rather than vanishing.
+  /// Only the device's local `DateTime.toString()` compares right: on the API
+  /// build the owner's reader turns the wire's UTC instant into that stamp
+  /// (`adEndFromWire`), and the public reader sends '' (a served row is live).
   bool get isExpired {
     final String until = expiresAt.trim();
     if (until.isEmpty) return false;

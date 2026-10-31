@@ -3,6 +3,8 @@
 // through the detail and back through the translation, with nothing lost (mokawlon-c8's check).
 import 'dart:convert';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -13,6 +15,7 @@ import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+import 'package:real_state/ui/widgets/properties/property_card.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _u1 = '01a0c1d2-0000-7000-8000-000000000001', _u2 = '01a0c1d2-0000-7000-8000-000000000002';
@@ -25,11 +28,11 @@ const Map<String, dynamic> _places = <String, dynamic>{
   'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'cityId': 7, 'name': 'النرجس'}],
 };
 
-Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', bool lapsed = false}) => <String, dynamic>{
+Map<String, dynamic> _card({required String id, String status = 'pending', bool isActive = true, String reviewNote = '', bool lapsed = false, Object? end}) => <String, dynamic>{
       'id': id, 'slug': 's-$id', 'title': 'فيلا للبيع', 'propertyType': 'villa', 'offerType': 'sale', 'offerGroup': 'sale',
       'price': 1800000, 'status': status, 'reviewNote': reviewNote, 'dealStatus': 'available', 'isActive': isActive, 'ownerVisible': true,
       'adLicenseNumber': '7000012345', 'adLicenseExpiry': lapsed ? '2020-01-01' : '2027-09-24', 'licenceLapsed': lapsed,
-      'coverImage': 'https://files.mokawlon.com/public/images/t2_$id.webp', 'photos': 3, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': null,
+      'coverImage': 'https://files.mokawlon.com/public/images/t2_$id.webp', 'photos': 3, 'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': end,
     };
 
 /// EVERY draft field at a NON-default value: what the detail must carry, and what the translation
@@ -54,6 +57,8 @@ Map<String, dynamic> _detail() => <String, dynamic>{
 
 class _Server {
   final List<http.Request> requests = <http.Request>[];
+  /// «عقاراتي»'s cards when a test serves its own; the three below otherwise.
+  List<Map<String, dynamic>>? cards;
   PropertiesOwnerApi api() {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -62,7 +67,7 @@ class _Server {
         final String p = req.url.path;
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/me/properties')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1'), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الرخصة غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, lapsed: true),
           ]}), 200, headers: _json);
         }
@@ -118,5 +123,40 @@ void main() {
     expect(lost, isEmpty, reason: 'a field the owner reader dropped becomes a default and is written back on every edit');
     expect(body.keys.length, 23, reason: 'DRAFT_BODY\'s keys, every one compared');
     s.requests.clear();
+  });
+
+  test("THE RUN'S END (R22-RN-3): «عقاراتي» reads the wire's UTC instant as the device's local stamp, as «إعلاناتي» does, so a "
+      'run that ended a minute ago reads ended — compared as it came, its "T" sorted after the local now\'s " ", the hours were '
+      "UTC's, and an ended run read as going until the day was out", () async {
+    Future<Property> ending(Object? end) async {
+      final _Server s = _Server()..cards = <Map<String, dynamic>>[_card(id: 'a1', status: 'approved', end: end)];
+      return (await s.api().fetchByOwner('+966552170078')).properties.single;
+    }
+
+    final DateTime minuteAgo = DateTime.now().subtract(const Duration(minutes: 1));
+    final Property ended = await ending(minuteAgo.toUtc().toIso8601String());
+    expect(<Object?>[ended.expiresAt, ended.isExpired, ended.isLive], <Object?>[minuteAgo.toString(), true, false]);
+    final DateTime hourOn = DateTime.now().add(const Duration(hours: 1));
+    final Property going = await ending(hourOn.toUtc().toIso8601String());
+    expect(<Object?>[going.expiresAt, going.isExpired, going.isLive], <Object?>[hourOn.toString(), false, true]);
+    expect(<Object?>[(await ending(null)).expiresAt, (await ending('soon')).expiresAt], <Object?>['', 'soon'],
+        reason: 'none never ends; one that does not parse is kept as it came, as the model keeps a stored one');
+  });
+
+  testWidgets("THE RUN'S END, DRAWN (R22-RN-3): the pill of «عقاراتي» says «منتهي الصلاحية» of a run that ended a minute ago, "
+      'and «منشور» of one ending in an hour', (WidgetTester tester) async {
+    Property mine(DateTime end) => Property.fromJson(
+        propertyJsonFromMine(_card(id: 'a1', status: 'approved', end: end.toUtc().toIso8601String()), PlaceNames.fromJson(_places),
+            phone: '+966552170078'),
+        id: 'a1');
+    Future<void> pill(Property p) => tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (_, __) => MaterialApp(home: Scaffold(body: PropertyStatusPill(property: p))),
+        ));
+
+    await pill(mine(DateTime.now().subtract(const Duration(minutes: 1))));
+    expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[1, 0]);
+    await pill(mine(DateTime.now().add(const Duration(hours: 1))));
+    expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[0, 1]);
   });
 }

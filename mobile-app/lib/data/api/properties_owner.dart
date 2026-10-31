@@ -9,6 +9,7 @@ import 'photo_uploads.dart';
 import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
 import 'secure_token_store.dart';
+import 'sponsored_ads_owner.dart' show adEndFromWire;
 
 /// The advertiser's OWN properties (H4e-3): the list «عقاراتي» and one of them
 /// whole, for the edit form — the shape `ListingsOwnerReads` set. Every state,
@@ -81,9 +82,11 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
 /// document shape. `propertyJsonFromApi` is the public reader and says a row
 /// is approved, active and served live because a public row is; the owner's
 /// rows are in every state, so what the owner's page decides by is taken from
-/// the wire — status · isActive · reviewNote · dealStatus · expiresAt — the
-/// row is NOT marked served-live (liveness is the model's own check again),
-/// and the detail's coordinates come through, which the public reader drops.
+/// the wire — status · isActive · reviewNote · dealStatus · expiresAt, the
+/// last as the model's local stamp ([adEndFromWire], as «إعلاناتي»'s,
+/// R22-RN-3) — the row is NOT marked served-live (liveness is the model's own
+/// check again), and the detail's coordinates come through, which the public
+/// reader drops.
 Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames names, {bool detail = false, required String phone}) {
   final Map<String, dynamic> doc = propertyJsonFromApi(a, names, detail: detail);
   // THE OWNER IS THE BEARER (rev, H4h-1 H1): the public reader leaves it empty because the API
@@ -93,7 +96,7 @@ Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames nam
   doc['isActive'] = a['isActive'] == true;
   doc['reviewNote'] = a['reviewNote'] ?? '';
   doc['dealStatus'] = a['dealStatus'] ?? doc['dealStatus'];
-  doc['expiresAt'] = a['expiresAt'] ?? '';
+  doc['expiresAt'] = adEndFromWire(a['expiresAt']);
   doc['servedLive'] = false;
   if (a['lat'] is num) doc['lat'] = a['lat'];
   if (a['lng'] is num) doc['lng'] = a['lng'];

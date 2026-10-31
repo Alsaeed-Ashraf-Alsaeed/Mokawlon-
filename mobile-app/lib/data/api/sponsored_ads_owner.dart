@@ -134,7 +134,8 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
   };
 }
 
-/// The run's end as [SponsoredAd.isExpired] compares it: the device's local
+/// The run's end as [SponsoredAd.isExpired] compares it, and
+/// `Property.isExpired` (the owner's properties, R22-RN-3): the device's local
 /// `DateTime.toString()`, the shape every stamp the app writes has. The wire
 /// sends an ISO instant in UTC ('2026-10-31T09:00:00.000Z'), and compared as
 /// it came, a 'T' sorts after the ' ' of the local "now" — so a run that ended
