@@ -939,7 +939,8 @@ panel and the first field, and is cleared on the next submit attempt.
   `اختياري — اتركه فارغًا لاستخدام {user.phone}`, and the placeholder is the user's own phone;
   on the API build, where an advert shows only the number typed (BC),
   `اختياري — بدونه لا تظهر أزرار التواصل في الإعلان` and no placeholder — the sentence the site's
-  forms show on the same build (`webapp/src/lib/contactHint.ts`). Both:
+  ad form shows on the same build (`CONTACT_HINT_NEW_BACKEND`, `webapp/src/lib/contactHint.ts`;
+  its property form says «مراسلة» is left, `CONTACT_HINT_PROPERTY_NEW_BACKEND`). Both:
   `TextDirection.ltr`, `TextAlign.left`, `keyboardType: phone`
 - `صور الإعلان` / `اختياري — حتى 4 صور، ويمكن إضافة صور GIF متحركة (حتى 8 ميجا). الصور العريضة (بالعرض) تظهر أفضل في الغلاف`
 - picker tile `أضف صورة`

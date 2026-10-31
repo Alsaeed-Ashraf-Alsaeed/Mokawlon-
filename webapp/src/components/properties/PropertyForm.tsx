@@ -67,7 +67,7 @@ export function PropertyForm({
   /**
    * The advertiser's own number. In a Firebase build, the contact field's placeholder, which an empty field stands for
    * there (the app's Firebase pages dial it); a build for the new backend shows none, since an advert without a number
-   * has no contact buttons (W-5d).
+   * has no call or WhatsApp button (W-5d) and only «مراسلة» (W-14c).
    */
   phone: string;
   /** Firebase's snapshot of the advertiser, written into the ad; none on the new backend, which knows them. */

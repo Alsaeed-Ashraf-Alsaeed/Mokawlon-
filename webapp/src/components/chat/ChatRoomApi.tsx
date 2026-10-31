@@ -30,7 +30,8 @@ export function ChatRoomApi({
   hasOlder,
 }: {
   chatId: string;
-  /** The other party's account, for «إبلاغ» and «حظر»; '' for a deleted one. */
+  /** The other party's account, for «إبلاغ» and «حظر» (J3's `otherId`). Kept for a deleted account too — J3 blanks
+   *  only its name and picture — so both show for a deleted party, as the app's ModerationMenu does. */
   otherId: string;
   otherName: string;
   /** The newest messages, oldest first, as the page read them. */

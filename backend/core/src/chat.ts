@@ -31,7 +31,8 @@ function keys(cursor: string): { at: string; id: string } {
 
 export interface Thread {
   id: string;
-  /** The OTHER party, from the caller's side. Their id, name and picture; '' when deleted.
+  /** The OTHER party, from the caller's side. Their id, name and picture; once they deleted their account the name
+   *  and picture are '' (chat_threads blanks them, 0210) and the id is kept.
    *
    *  The id is kept on purpose (rev's whole-set sweep, 29 Sep, found it the one place a
    *  customer's account id reaches a contractor): it is what blocking (M2, `PUT /me/blocked/:userId`)
