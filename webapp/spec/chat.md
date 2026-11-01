@@ -27,13 +27,16 @@ whatever `created` says, and is said as a blocked pair is. The user's own advert
 (J2's 409 `self` by advert, which the page cannot foresee: it names no
 publisher) is said as theirs, «هذا إعلانك، ولا يمكنك مراسلة نفسك» (R22-J2a-4).
 The room asks J7 again after a lost network, after any 5xx but 503
-`not_configured` (which reads J3 once), and after sixty seconds in which the
+`not_configured` (which reads J3 once, and takes its answer as a stream's: a
+4xx ends the room, no answer or a 5xx is an outage told once, and the room
+stays to send in; neither is asked again), and after sixty seconds in which the
 stream carries no line, not even the server's keepalive (every twenty-five).
 Each is an outage, told once in the network's words; the wait before asking
 again (three seconds, doubling to thirty) starts at the shortest whenever the
 server answers with a stream. A refusal by name (a 4xx) is told and not asked
 again, and ends the room: its sentence stays and the composer goes. An outage's
-sentence stays under the messages until a stream opens again.
+sentence stays under the messages until a stream opens again — a message sent
+during it and answered joins the room, and the sentence stays with it.
 The site's API build opens where the app's does (W-14c, `StartChatApi`): by
 account from a contractor's page and from an offer (with its project,
 `requestId`), by advert from a property's and a listing's page (the owner's
@@ -44,8 +47,15 @@ On the site's API build, المحادثات (`/me/chats`) and the conversation
 follows J7 live from the newest message the page drew, sending by J5, marking
 read by J6 and reading older pages by J4 (W-14b: `ChatRoomApi`,
 `chatRoomEngine.ts`); the Firebase build reads Firebase as before. Its outages
-and refusals are the app's, above, but for one: on a server with no stream, a
-4xx on its one J3 read ends the site's room, where the app's tells it and stays.
+and refusals are the app's, above, the one J3 read on a server with no stream
+included, and so is how long an outage's sentence stays (the app's matched the
+site's in the phone lane's J3-fallback change, R22-J3F-1). Two differences
+remain, neither in what the API answers: a 4xx whose body is not the API's (a
+proxy's own page) ends both rooms, the app's in the network's words and the
+site's in «حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى» — each client's reading
+of a body that is not JSON, the same at every door; and a status below 400,
+which neither J3 nor J7 answers, would end the app's room and be an outage on
+the site's.
 This file no longer cites `chat_cubit.dart` by
 line (the cubit has been rewritten since it was read); line numbers into other
 files are an earlier read's — trust the name beside them.

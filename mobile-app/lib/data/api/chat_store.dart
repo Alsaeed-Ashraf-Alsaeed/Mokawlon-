@@ -167,13 +167,16 @@ class ChatApi implements ChatStore {
   /// came after it — when it drops, when the server ends it, and at `reauth` (the access token's
   /// end; the new request refreshes it). `resync` asks again from a fresh snapshot. A refusal by name —
   /// the conversation closed by a block, or no longer the caller's (404), a session ended — is told and
-  /// not asked again, and the window ENDS after it, so the room knows the conversation is over. A server with no stream (503 `not_configured`) is read once, through J3. A
+  /// not asked again, and the window ENDS after it, so the room knows the conversation is over. A server with no stream (503 `not_configured`) is read once, through J3,
+  /// whose refusal ends the window as the stream's would and whose failure is an outage, told once and not asked again. A
   /// server that fails (any other 5xx — a proxy's 502 while the API restarts reads as a 502 `network`)
   /// is asked again, as a lost network is, and so is a connection silent past [quietLimit], let go
   /// as dead. Each is an outage, told once in the network's words — it says the conversation is out
   /// of reach for now, and nothing about it — and the wait before asking again starts at the
   /// shortest each time the server answers with a stream. An outage told is over when the server
   /// answers with a stream again: the window is handed on once more, whatever the stream brings.
+  /// Until then a window handed on — a send answered — carries the outage again, so the room goes on
+  /// saying it, as the site's does.
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
     final String path = '/chats/${Uri.encodeComponent(chatId)}';
@@ -379,7 +382,7 @@ class _Room {
   int _failures = 0;
 
   /// Whether this outage has been told already: told once, so the room leaves its loading state,
-  /// and not again on every attempt.
+  /// and not again on every attempt — only with each window handed on during it ([_emit]).
   bool _told = false;
   bool _stopped = false;
 
@@ -444,11 +447,20 @@ class _Room {
     );
   }
 
+  /// J3, once, on a server with no stream; its answer is taken as a stream's would be. A refusal by
+  /// name is the conversation's answer and ends the window; no answer or a 5xx says nothing about the
+  /// conversation, so it is an outage, told once in the network's words, and the window stays for the
+  /// room to send in (J5 asks the server on its own). Nothing is asked again. The site's room does
+  /// the same (chatRoomEngine.ts, `readOnce`).
   Future<void> _readOnce() async {
     try {
       take(await readOnce());
-    } catch (error, stack) {
-      if (!_stopped) fail(error, stack);
+    } on ApiException catch (error, stack) {
+      if (_stopped) return;
+      if (error.isNetwork || error.status >= 500) return _tell(stack);
+      _refused(error, stack);
+    } catch (_, stack) {
+      if (!_stopped) _tell(stack);
     }
   }
 
@@ -481,11 +493,15 @@ class _Room {
   /// An outage — no answer, a server's 5xx, a connection that dropped or went silent — told once, in
   /// the network's words whatever failed, and asked again after the wait.
   void _again(StackTrace stack) {
-    if (!_told) {
-      _told = true;
-      fail(const ApiException(0, 'network'), stack);
-    }
+    _tell(stack);
     _schedule();
+  }
+
+  /// The outage, told once.
+  void _tell(StackTrace stack) {
+    if (_told) return;
+    _told = true;
+    fail(const ApiException(0, 'network'), stack);
   }
 
   void _schedule() {
@@ -526,9 +542,15 @@ class _Room {
   /// Newest first by id — the server's own order (uuidv7 is time-ordered; J4 pages by it) — so a
   /// message that arrives after a later one still lands in its place; then the newest
   /// [ChatApi.messagesPageSize], as Firestore's window holds.
+  ///
+  /// A window handed on during an outage told carries the outage again: the room takes a window for
+  /// the end of what went wrong, and a send answered moves it while nothing has been read. The outage
+  /// is over only when the server answers with a stream ([_open]), where the site's room ends it too
+  /// (chatRoomEngine.ts) (R22-J3F-1).
   void _emit() {
     _window.sort((ChatMessageModel a, ChatMessageModel b) => b.id.compareTo(a.id));
     if (_window.length > ChatApi.messagesPageSize) _window = _window.sublist(0, ChatApi.messagesPageSize);
     if (!_out.isClosed) _out.add(List<ChatMessageModel>.unmodifiable(_window));
+    if (_told) fail(const ApiException(0, 'network'), StackTrace.current);
   }
 }

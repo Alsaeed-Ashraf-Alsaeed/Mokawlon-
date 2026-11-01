@@ -134,9 +134,11 @@ class ChatCubit extends Cubit<ChatStates> {
   /// through that would have its placeholder bubble wiped mid-flight.
   bool _uploadingImage = false;
 
-  /// What the live window last said went wrong, kept until it brings messages again: an outage
-  /// told once, or why the conversation ended. Fields, not `_emitRoom` parameters, for the same
-  /// reason as [_uploadingImage]: a send or an older page must not wipe it.
+  /// What the live window last said went wrong, kept until it brings messages with nothing said
+  /// after them: an outage told once, or why the conversation ended. The API's store says an outage
+  /// again with every window it hands on during it, so the sentence stays until a stream opens.
+  /// Fields, not `_emitRoom` parameters, for the same reason as [_uploadingImage]: a send or an older
+  /// page must not wipe it.
   String? _notice;
 
   /// The live window ended with a reason: the conversation is closed to the user — a block closed it,

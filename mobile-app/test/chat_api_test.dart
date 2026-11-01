@@ -97,8 +97,14 @@ class _Server {
   /// The failures each wait before J7 is asked again was given for; null, the store's own pace.
   final List<int>? retries;
 
+  /// How long each of those waits is, where [retries] is recorded.
+  Duration pace = Duration.zero;
+
   /// How many of the next J7 asks find no network.
   int unreachable = 0;
+
+  /// How many of the next J3 asks find no network.
+  int j3Unreachable = 0;
 
   /// What the next J7 asks are answered instead of a stream, in order: a failing server's status and body.
   List<(int, String)> failing = <(int, String)>[];
@@ -128,9 +134,9 @@ class _Server {
   void emit(String event, Object data, {String id = ''}) =>
       wires.last.add(utf8.encode('${id.isEmpty ? '' : 'id: $id\n'}event: $event\ndata: ${jsonEncode(data)}\n\n'));
 
-  ChatApi api({Duration silence = ChatApi.quietLimit}) => ChatApi(
+  ChatApi api({Duration silence = ChatApi.quietLimit, TokenStore? tokens}) => ChatApi(
         ApiClient(
-          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: tokens ?? MemoryTokenStore(_live()),
           client: MockClient.streaming((http.BaseRequest base, http.ByteStream _) async {
             final http.Request req = base as http.Request;
             requests.add(req);
@@ -173,6 +179,10 @@ class _Server {
                   // An empty page is the end, as J1's is.
                   : <String, dynamic>{'items': threads, 'nextCursor': threads.isEmpty ? null : 'J1-next'}));
             }
+            if (p == '/api/v1/chats/$_t1' && req.method == 'GET' && j3Unreachable > 0) {
+              j3Unreachable--;
+              throw const SocketException('unreachable');
+            }
             if (p == '/api/v1/chats/$_t1' && req.method == 'GET') {
               return _answer(200, jsonEncode(<String, dynamic>{'thread': j3, 'messages': room}));
             }
@@ -201,7 +211,7 @@ class _Server {
             ? null
             : (int failures) {
                 retries!.add(failures);
-                return Duration.zero;
+                return pace;
               },
       );
 
@@ -210,6 +220,23 @@ class _Server {
 }
 
 /// M2 and M3 as the block list sees them; every call recorded, and answered once [hold] is (when one is set).
+/// A live session whose storage fails once [breaks] says so — a phone's secure storage can throw
+/// on its own, and what it throws is not the API client's.
+class _Breaking implements TokenStore {
+  _Breaking(this.breaks);
+  final bool Function() breaks;
+  final MemoryTokenStore _store = MemoryTokenStore(_live());
+
+  @override
+  Future<Tokens?> read() => breaks() ? Future<Tokens?>.error(StateError('storage')) : _store.read();
+  @override
+  Future<void> write(Tokens tokens) => _store.write(tokens);
+  @override
+  Future<void> clear() => _store.clear();
+  @override
+  Object get flightKey => _store.flightKey;
+}
+
 class _Blocks implements BlockedRemote {
   final List<String> calls = <String>[];
   Completer<void>? hold;
@@ -555,6 +582,103 @@ void main() {
       final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;
       expect(<Object?>[server.said, first.map((ChatMessageModel m) => m.id).toList()],
           <Object?>[<String>['GET /api/v1/chats/$_t1/stream', 'GET /api/v1/chats/$_t1'], <String>[_m3, _m2]]);
+    });
+
+    // On a server with no stream, J3's one read is answered as a stream's would be (the site's chatRoomEngine.ts
+    // `readOnce`): a refusal by name ends the window; no answer or a 5xx is an outage, told once in the network's words,
+    // and the window stays for the room to send in. Before, the app told any of them as it came and kept the window.
+    // J3's own refusal is one answer, 404, whether the conversation is not the caller's, is not there, or a block closed
+    // it (chat-routes.ts: only the send refuses a block openly); the 403 stands for any other 4xx (R22-J3F-2).
+    test('J7 ON A SERVER WITH NO STREAM, J3 REFUSED BY NAME — 404, a conversation not the caller\'s, not there or closed by '
+        'a block, and any other 4xx: told by its name, and the window ends; neither is asked again', () async {
+      for (final (int, String) refusal in <(int, String)>[(404, 'not_found'), (403, 'forbidden')]) {
+        server = _Server(retries: <int>[]);
+        api = server.api();
+        server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+        server.refuse['/chats/$_t1'] = refusal;
+        final List<Object> errors = <Object>[];
+        bool ended = false;
+        final StreamSubscription<List<ChatMessageModel>> sub =
+            api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: errors.add, onDone: () => ended = true);
+        await pumpEventQueue();
+        expect(<Object?>[errors.length, ended, server.said, server.retries], <Object?>[
+          1,
+          true,
+          <String>['GET /api/v1/chats/$_t1/stream', 'GET /api/v1/chats/$_t1'],
+          isEmpty,
+        ], reason: '${refusal.$2}: told, the window ended, nothing asked again');
+        expect(errors.single, isA<ApiException>().having((ApiException e) => (e.status, e.code), 'status and code', refusal));
+        await sub.cancel();
+      }
+    });
+
+    test("J7 ON A SERVER WITH NO STREAM, J3 UNANSWERED — no network, the API's 500, its 503, a proxy's 502, the phone's "
+        "storage failing — is an outage: "
+        "told once in the network's words, and the window stays; neither is asked again", () async {
+      for (final String failure in <String>['no network', '500 internal', '503 unavailable', '502 internal', 'storage throws']) {
+        final _Server s = server = _Server(retries: <int>[]);
+        // The storage breaks once J7 has been asked, so J3 is the read it fails.
+        api = failure == 'storage throws'
+            ? s.api(tokens: _Breaking(() => s.said.contains('GET /api/v1/chats/$_t1/stream')))
+            : s.api();
+        server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+        if (failure == 'storage throws') {
+          // Asked of J3 nothing reaches the server: its storage failed first.
+        } else if (failure == 'no network') {
+          server.j3Unreachable = 1;
+        } else {
+          server.refuse['/chats/$_t1'] = (int.parse(failure.split(' ').first), failure.split(' ').last);
+        }
+        final List<Object> errors = <Object>[];
+        bool ended = false;
+        final StreamSubscription<List<ChatMessageModel>> sub =
+            api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: errors.add, onDone: () => ended = true);
+        await pumpEventQueue();
+        expect(<Object?>[errors.length, ended, server.said, server.retries], <Object?>[
+          1,
+          false,
+          <String>['GET /api/v1/chats/$_t1/stream', if (failure != 'storage throws') 'GET /api/v1/chats/$_t1'],
+          isEmpty,
+        ], reason: '$failure: told once, the window open, nothing asked again');
+        expect(errors.single, isA<ApiException>().having((ApiException e) => (e.status, e.code), 'status and code', (0, 'network')),
+            reason: "$failure: in the network's words");
+        await sub.cancel();
+      }
+    });
+
+    // R22-J3F-1: an outage told is over only when the server answers with a stream — the site's room clears its sentence
+    // there and nowhere else (chatRoomEngine.ts). A send answered during it moves the window, and before, the window was
+    // handed on alone, which the room takes for the outage's end: a room holding only the user's own message, and no
+    // sentence saying the rest is unread.
+    test('AN OUTAGE TOLD STAYS TOLD until a stream opens: a send answered during it hands the window on with the outage again '
+        '— on the one J3 read of a server with no stream, where no stream opens, and on J7, until one does', () async {
+      for (final String path in <String>['J3 500', 'J3 no network', 'J7 no network']) {
+        final _Server s = server = _Server(retries: <int>[])..pace = const Duration(milliseconds: 200);
+        api = s.api();
+        if (path.startsWith('J3')) s.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+        if (path == 'J3 500') s.refuse['/chats/$_t1'] = (500, 'internal');
+        if (path == 'J3 no network') s.j3Unreachable = 1;
+        if (path == 'J7 no network') s.unreachable = 1;
+        final List<String> heard = <String>[];
+        final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(
+            (List<ChatMessageModel> w) => heard.add('window ${w.map((ChatMessageModel m) => m.id).join(',')}'),
+            onError: (Object e) => heard.add(e is ApiException ? 'outage ${e.status} ${e.code}' : 'error $e'));
+        await pumpEventQueue();
+        await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'هل وصلت؟');
+        await pumpEventQueue();
+        expect(heard, <String>['outage 0 network', 'window $_sent', 'outage 0 network'],
+            reason: '$path: the send answered inside the wait, and the outage is not over');
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+        expect(heard.skip(3).toList(), path == 'J7 no network' ? <String>['window $_sent,$_m3,$_m2'] : isEmpty,
+            reason: path == 'J7 no network'
+                ? 'J7 asked again and opened: its snapshot handed on alone, the outage over'
+                : '$path: nothing asked again, so nothing ends the outage');
+        expect(s.said.where((String r) => r.startsWith('GET')).toList(), <String>[
+          'GET /api/v1/chats/$_t1/stream',
+          if (path.startsWith('J3')) 'GET /api/v1/chats/$_t1' else 'GET /api/v1/chats/$_t1/stream',
+        ], reason: '$path: what was asked');
+        await sub.cancel();
+      }
     });
 
     test('J7 LET GO: leaving the room closes its connection and asks nothing again', () async {
@@ -1195,6 +1319,74 @@ void main() {
         find.byType(TextField).evaluate().length,
       ], <int>[1, 0, 0]);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('J3 REFUSED on a server with no stream: the room says why where the invitation to write would be, and offers '
+        'no composer, as when J7 is refused — the site ends its room so (chatRoomEngine.ts)', (WidgetTester tester) async {
+      final _Server server = _Server(retries: <int>[]);
+      server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+      // J3's one refusal, whether the conversation is not the caller's, not there, or closed by a block (chat-routes.ts).
+      server.refuse['/chats/$_t1'] = (404, 'not_found');
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(<int>[
+        find.text('العنصر غير موجود').evaluate().length,
+        find.text('ابدأ المحادثة برسالة').evaluate().length,
+        find.byType(TextField).evaluate().length,
+      ], <int>[1, 0, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets("J3 UNANSWERED on a server with no stream: the room says so in the network's words, and the composer stays "
+        'to send in', (WidgetTester tester) async {
+      final _Server server = _Server(retries: <int>[]);
+      server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+      server.refuse['/chats/$_t1'] = (500, 'internal');
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(<int>[
+        find.text(apiMessage(const ApiException(0, 'network'))).evaluate().length,
+        find.text(apiMessage(const ApiException(500, 'internal'))).evaluate().length,
+        find.byType(TextField).evaluate().length,
+      ], <int>[1, 0, 1]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    // R22-J3F-1: the outage's sentence stays under the messages until a stream opens, as the site's does
+    // (chatRoomEngine.ts) — where a send answered during it took the sentence away, and left a room holding only the
+    // user's own message with nothing saying the rest was unread.
+    testWidgets("AN OUTAGE'S SENTENCE STAYS through a send answered, until a stream opens: on a server with no stream, "
+        'for good; on J7, until it is asked again and opens', (WidgetTester tester) async {
+      final String network = apiMessage(const ApiException(0, 'network'));
+      for (final String path in <String>['J3 500', 'J7 no network']) {
+        // The store's own wait before J7 is asked again: three seconds.
+        final _Server server = _Server();
+        if (path == 'J3 500') {
+          server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+          server.refuse['/chats/$_t1'] = (500, 'internal');
+        } else {
+          server.unreachable = 1;
+        }
+        final ChatCubit cubit = ChatCubit(store: server.api());
+        await _room(tester, cubit);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(network), findsOneWidget, reason: '$path: the outage told');
+        await send(tester, 'هل وصلت؟');
+        expect(<int>[find.text('هل وصلت؟').evaluate().length, find.text(network).evaluate().length], <int>[1, 1],
+            reason: '$path: the send drawn, and the outage still said');
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(<int>[find.text('غدا').evaluate().length, find.text(network).evaluate().length],
+            path == 'J7 no network' ? <int>[1, 0] : <int>[0, 1],
+            reason: path == 'J7 no network' ? 'J7 opened: its snapshot drawn, the outage over' : '$path: nothing asked again');
+        await tester.pumpWidget(const SizedBox());
+        await cubit.close();
+        await tester.pump(const Duration(seconds: 5));
+      }
     });
 
     testWidgets("J5 REFUSED by a block: the room says so, the messages stay, the composer goes — not «تعذر إرسال الرسالة»",
