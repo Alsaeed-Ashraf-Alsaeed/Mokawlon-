@@ -49,7 +49,11 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
 
   /// P6 signs for sixty seconds, so an address is kept for none: each tap
-  /// asks, and each look is the one recorded.
+  /// asks, and each look is the one recorded. The picture is a second cache:
+  /// Flutter keeps it under the account and the API's address, which do not
+  /// change, so a later look would be drawn from memory with no P6 and no row.
+  /// So every document this page drew is let go of when the list is read
+  /// again and when the page closes ([_letGo]) (rev22, R22-V-2).
   late final SignedReads _reads =
       widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
 
@@ -61,14 +65,36 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
   final Set<String> _busy = <String>{};
   final Set<String> _opened = <String>{};
 
+  /// The documents' addresses drawn since the list was last read.
+  final Set<String> _drawn = <String>{};
+  bool _left = false;
+
   @override
   void initState() {
     super.initState();
     _load();
   }
 
-  /// The elevation lapsed: forgotten, and the page leaves for the gate.
+  @override
+  void dispose() {
+    _letGo();
+    super.dispose();
+  }
+
+  /// Takes every document this page drew out of the image cache, so the next
+  /// look at it asks P6 again and is recorded.
+  void _letGo() {
+    for (final String address in _drawn) {
+      PrivateImage(address, reads: _reads).evict();
+    }
+    _drawn.clear();
+  }
+
+  /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
+  /// however many of its reads are refused.
   void _stepUp() {
+    if (_left) return;
+    _left = true;
     ModeratorSession.instance.clear();
     if (mounted) Navigator.of(context).maybePop();
   }
@@ -76,6 +102,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
   Future<void> _load() async {
+    _letGo();
     setState(() {
       _loading = true;
       _error = null;
@@ -171,9 +198,9 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       _busy.remove(row.accountId);
       _rows = _without(row);
     });
-    // The API tells the contractor nothing of a verdict; the badge and the
-    // note are what they find on their profile.
-    showDoneToast(approve ? 'تم توثيق الحساب' : 'تم رفض الطلب', context);
+    // The verdict's door tells the contractor in the same transaction (0351),
+    // so this says what the Firebase page says.
+    showDoneToast(approve ? 'تم توثيق الحساب وإبلاغ صاحبه' : 'تم رفض الطلب وإبلاغ صاحبه', context);
   }
 
   List<VerificationRow> _without(VerificationRow row) =>
@@ -298,7 +325,10 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
               _documentImage(document)
             else
               OutlinedButton.icon(
-                onPressed: () => setState(() => _opened.add(row.accountId)),
+                onPressed: () => setState(() {
+                  _opened.add(row.accountId);
+                  _drawn.add(document);
+                }),
                 icon: Icon(Icons.image_outlined, size: 16.r, color: AppTheme.accent),
                 label: Text('عرض صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
               ),
@@ -351,12 +381,16 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
                 color: Colors.grey.shade100,
                 child: const CircularProgressIndicator(strokeWidth: 2),
               ),
-        errorBuilder: (BuildContext ctx, Object error, StackTrace? stack) => Container(
-          height: 60.h,
-          alignment: Alignment.center,
-          color: Colors.grey.shade100,
-          child: Text('تعذر تحميل صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint)),
-        ),
+        errorBuilder: (BuildContext ctx, Object error, StackTrace? stack) {
+          // P6 refused the step-up: the gate, as a refused verdict or read is (R22-V-3).
+          if (_lapsed(error)) WidgetsBinding.instance.addPostFrameCallback((_) => _stepUp());
+          return Container(
+            height: 60.h,
+            alignment: Alignment.center,
+            color: Colors.grey.shade100,
+            child: Text('تعذر تحميل صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint)),
+          );
+        },
       ),
     );
   }

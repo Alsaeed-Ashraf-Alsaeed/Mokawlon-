@@ -7,6 +7,7 @@
 // again —, routed — the row stays —, the step-up lapsed — the gate again); the document opened by
 // a tap through P6, never with the row, since every look is recorded. And the hub draws, on this
 // build, only the queue that reaches the API.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -20,6 +21,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/signed_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/verification_queue_api.dart';
+import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/verification_queue_api_page.dart';
 
@@ -48,6 +50,8 @@ class _Server {
   final List<http.Response Function()> pages;
   int _page = 0;
   http.Response Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
+  Future<http.Response> Function() document = () async =>
+      http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
   final List<String> said = <String>[];
   final List<http.Request> requests = <http.Request>[];
   final List<String> store = <String>[];
@@ -58,9 +62,7 @@ class _Server {
     client: MockClient((http.Request req) async {
       said.add('${req.method} ${req.url.path.replaceFirst('/api/v1', '')}${req.url.hasQuery ? '?${req.url.query}' : ''}');
       requests.add(req);
-      if (req.url.path.contains('/document/')) {
-        return http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
-      }
+      if (req.url.path.contains('/document/')) return document();
       if (req.url.path.endsWith('/decision')) return decision();
       final http.Response Function() answer = pages[_page < pages.length ? _page : pages.length - 1];
       _page++;
@@ -180,7 +182,124 @@ void main() {
       expect(find.text('عرض صورة الوثيقة'), findsNothing);
     });
 
-    testWidgets('VERIFIED: confirmed, P5 sent, the row leaves and the toast says only what was done', (WidgetTester tester) async {
+    testWidgets('A SECOND LOOK ASKS AGAIN (R22-V-2): a document opened, the page left and opened again, or the list read again, goes through P6 each time — none is drawn from the image cache, and none stays in it once the page closes', (WidgetTester tester) async {
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])]);
+      const String doc = 'GET /admin/verification/$_a1/document/1';
+      const PrivateImageKey cached = PrivateImageKey('mod', '/api/v1/admin/verification/$_a1/document/1');
+      Future<void> look() async {
+        await tester.tap(find.text('عرض صورة الوثيقة'));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await _settle(tester);
+      }
+
+      await pump(tester, s);
+      await look();
+      expect(s.said.where((String l) => l == doc).length, 1);
+      // Left, and opened again.
+      Navigator.of(tester.element(find.byType(VerificationQueueApiPage))).pop();
+      await _settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      expect(imageCache.containsKey(cached), isFalse, reason: 'the document stayed in memory after the page closed');
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+      await look();
+      expect(s.said.where((String l) => l == doc).length, 2, reason: 'the second look was drawn from memory, with no row');
+      // The list read again (a pull), and opened again.
+      await tester.fling(find.text('مقاول التجربة'), const Offset(0, 400), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      expect(s.said.where((String l) => l.startsWith('GET /admin/verification?')).length, 3, reason: 'the pull did not read the list');
+      await look();
+      expect(s.said.where((String l) => l == doc).length, 3);
+      expect(s.store, List<String>.filled(3, '/private/verification/x.webp'));
+    });
+
+    testWidgets('THE STEP-UP LAPSED while opening a document (R22-V-3): P6\'s 403 is the gate, as a verdict\'s is', (WidgetTester tester) async {
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])]);
+      s.document = () async => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, s);
+      await tester.tap(find.text('عرض صورة الوثيقة'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/verification/$_a1/document/1');
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(VerificationQueueApiPage).evaluate().length], <Object>[false, 0]);
+      expect(find.text('افتح القائمة'), findsOneWidget, reason: 'the page left more than itself');
+    });
+
+    testWidgets('TWO DOCUMENTS REFUSED, the second while the page is leaving, leave it ONCE: the route under it (the hub, the gate) stays', (WidgetTester tester) async {
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])]);
+      final List<Completer<void>> holds = <Completer<void>>[Completer<void>(), Completer<void>()];
+      int asked = 0;
+      s.document = () async {
+        await holds[asked++].future;
+        return _refusal(403, 'forbidden', 'not_elevated');
+      };
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      // The tab, then the hub, then the queue: a second leave would take the hub with it.
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          key: UniqueKey(),
+          home: Builder(
+            builder: (BuildContext tab) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(tab).push(MaterialPageRoute<void>(
+                    builder: (BuildContext hub) => Scaffold(
+                      body: Center(
+                        child: TextButton(
+                          onPressed: () => Navigator.of(hub).push(MaterialPageRoute<void>(
+                              builder: (_) => VerificationQueueApiPage(queue: s.api, reads: s.reads))),
+                          child: const Text('افتح القائمة'),
+                        ),
+                      ),
+                    ),
+                  )),
+                  child: const Text('الإدارة'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('الإدارة'));
+      await _settle(tester);
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+      await tester.tap(find.text('عرض صورة الوثيقة').first);
+      await tester.pump();
+      await tester.tap(find.text('عرض صورة الوثيقة').first);
+      await tester.pump();
+      expect(s.said.where((String l) => l.contains('/document/')).length, 2, reason: 'both documents were not asked for at once');
+      // The first refusal: the page starts to leave. The second lands while it is still on screen, leaving.
+      holds[0].complete();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(VerificationQueueApiPage), findsOneWidget, reason: 'the page was gone before the second refusal');
+      holds[1].complete();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await _settle(tester);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(VerificationQueueApiPage).evaluate().length], <Object>[false, 0]);
+      expect(find.text('افتح القائمة'), findsOneWidget, reason: 'the second refusal took the hub with the page');
+    });
+
+    testWidgets('VERIFIED, then REJECTED: P5 sent, the row leaves, and the toast says what was done and that the contractor was told (0351)', (WidgetTester tester) async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])]);
       await pump(tester, s);
       await tester.tap(find.text('توثيق الحساب').first);
@@ -190,7 +309,16 @@ void main() {
       expect(s.said.last, 'POST /admin/verification/$_a1/decision');
       expect(find.text('مقاول التجربة'), findsNothing);
       expect(find.text('مقاول ثان'), findsOneWidget);
-      expect(find.text('تم توثيق الحساب'), findsOneWidget);
+      expect(find.text('تم توثيق الحساب وإبلاغ صاحبه'), findsOneWidget, reason: 'the Firebase page\'s words: the contractor is told (0351)');
+      await _drainToasts(tester);
+      await tester.tap(find.text('رفض').first);
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), 'الصورة غير واضحة');
+      await tester.tap(find.text('رفض الطلب'));
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/verification/$_a2/decision');
+      expect(find.text('مقاول ثان'), findsNothing);
+      expect(find.text('تم رفض الطلب وإبلاغ صاحبه'), findsOneWidget);
       await _drainToasts(tester);
     });
 
