@@ -156,7 +156,11 @@ export const FIXTURES: Fixture[] = [
   { ...BASE, name: "a run that ended, as the new backend sends it", overrides: { expiresAt: "2020-01-01T00:00:00.000Z" }, status: { label: "منتهي الصلاحية", tone: "other" } },
   { ...BASE, name: "no run end: it never ends", overrides: { expiresAt: "" } },
   { ...BASE, name: "a run end that does not parse: errs open", overrides: { expiresAt: "soon" } },
-  { ...BASE, name: "an ended run, paused: the pause first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
+  // The run and the licence BEFORE the pause (rev11, PILL-SIBLINGS): the worker's sweep switches a lapsed ad off, and
+  // «إعادة التشغيل» cures neither.
+  { ...BASE, name: "an ended run, paused: the run first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  { ...BASE, name: "a lapsed licence, switched off as the sweep leaves it: the licence first", overrides: { adLicenseExpiry: "2020-01-01 00:00:00.000000", isActive: false }, status: { label: "منتهي الصلاحية", tone: "other" } },
+  { ...BASE, name: "paused, a run end that does not parse: the pause", overrides: { expiresAt: "soon", isActive: false }, status: { label: "متوقف مؤقتًا", tone: "other" } },
   { ...BASE, name: "an ended run, closed: the deal first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", dealStatus: "closed" }, status: { label: "تم البيع / التأجير", tone: "other" } },
   { ...BASE, name: "an ended run, in review: the review first", overrides: { expiresAt: "2020-01-01 00:00:00.000000", status: "pending" }, status: { label: "قيد المراجعة", tone: "other" } },
 ];

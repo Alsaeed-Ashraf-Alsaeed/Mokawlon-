@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter } from "next/navigation";
-import { LISTING_DURATION_DAYS } from "@/lib/generated/listingSchema";
+import { RUN_ENDED_NOTICE } from "@/lib/models/listing";
 import { loadMyListingEngine } from "./myListingChoice";
 import { RUN_FAILED, type MyListingEngine, type MyListingResult, type MyListingRow } from "./myListingEngine";
 
@@ -76,14 +76,18 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
         {sold ? "إعادة العرض" : "تعليم كمباع"}
       </button>
 
-      <button
-        type="button"
-        disabled={busy}
-        className="btn btn-outline px-3 py-1.5 text-xs"
-        onClick={() => run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))}
-      >
-        {listing.isActive ? "إيقاف مؤقت" : "استئناف"}
-      </button>
+      {/* Not over a run that has ended: «استئناف» cannot bring it back — the worker's sweep switched it off and would
+          again within the interval, a loop rev11 measured — and pausing it hides nothing. The notice says what does. */}
+      {!listing.sellerStatus.runEnded && (
+        <button
+          type="button"
+          disabled={busy}
+          className="btn btn-outline px-3 py-1.5 text-xs"
+          onClick={() => run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))}
+        >
+          {listing.isActive ? "إيقاف مؤقت" : "استئناف"}
+        </button>
+      )}
 
       <button
         type="button"
@@ -101,12 +105,8 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
         <p className="w-full text-xs text-red-700">سبب الرفض: {listing.reviewNote}</p>
       )}
       {/* Still approved and still in this list, but on no board: without this the seller cannot find it anywhere.
-          The app's words under the same card (my_listings_page.dart). */}
-      {listing.sellerStatus.runEnded && (
-        <p className="w-full text-xs text-amber-800">
-          انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل {LISTING_DURATION_DAYS} يوماً أخرى.
-        </p>
-      )}
+          The app's sentence under the same card (my_listings_page.dart), without its day count (RUN_ENDED_NOTICE). */}
+      {listing.sellerStatus.runEnded && <p className="w-full text-xs text-amber-800">{RUN_ENDED_NOTICE}</p>}
       {error && <p className="w-full text-xs text-red-700">{error}</p>}
     </div>
   );

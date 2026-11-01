@@ -94,7 +94,7 @@ describe("the page's shape, from either database", () => {
     expect(listingDetailFromCore(coreDetail({ deliveryScope: "kingdom" }), { city: null, district: null }).deliveryScope).toBe("kingdom");
   });
 
-  it("a hidden Firestore listing says why, in the seller's pill's order: the review, the sale, the pause, the run", () => {
+  it("a hidden Firestore listing says why, in the seller's label's order: the review, the sale, the run, then the pause", () => {
     expect(detailFromListing(listing()).hidden).toBeNull();
     expect(detailFromListing(listing({ status: "pending" })).hidden).toEqual({ status: "pending", reviewNote: "" });
     expect(detailFromListing(listing({ status: "rejected", reviewNote: "صور غير واضحة" })).hidden)
@@ -105,7 +105,9 @@ describe("the page's shape, from either database", () => {
       [{ dealStatus: "sold" }, "sold"],
       [ended, "ended"],
       [{ expiresAt: "2020-01-01T00:00:00.000Z" }, "ended"],
-      [{ ...ended, isActive: false }, "paused"],
+      // The run before the pause: the worker's sweep switches an ended listing off, and «استئناف» cannot cure it.
+      [{ ...ended, isActive: false }, "ended"],
+      [{ expiresAt: "not a date", isActive: false }, "paused"],
       [{ ...ended, dealStatus: "sold", isActive: false }, "sold"],
       [{ ...ended, status: "pending" }, "pending"],
       [{ ...ended, status: "rejected" }, "rejected"],
@@ -121,7 +123,8 @@ describe("the page's shape, from either database", () => {
       pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
       sold: "تم بيع هذا الإعلان فلا يظهر للزوار",
       paused: "هذا الإعلان متوقف مؤقتاً ولا يظهر للزوار",
-      ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل 90 يوماً أخرى.",
+      // No day count, by the owner's answer (1 Nov 2026): the moderator picks the next run's length.
+      ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.",
       held: "هذا الإعلان لا يظهر للزوار الآن",
     });
   });

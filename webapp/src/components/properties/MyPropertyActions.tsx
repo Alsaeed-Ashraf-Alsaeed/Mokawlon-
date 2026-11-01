@@ -68,14 +68,18 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
       </Link>
       {property.status === "approved" && (
         <>
-          <button
-            type="button"
-            disabled={busy}
-            className={btn}
-            onClick={() => write({ isActive: !property.isActive })}
-          >
-            {property.isActive ? "إيقاف مؤقت" : "إعادة التشغيل"}
-          </button>
+          {/* Not over a lapsed licence or an ended run: «إعادة التشغيل» cannot bring it back, and on the new backend
+              the worker's sweep switches a lapsed ad off again within the interval (rev11, PILL-SIBLINGS). */}
+          {!property.runOver && (
+            <button
+              type="button"
+              disabled={busy}
+              className={btn}
+              onClick={() => write({ isActive: !property.isActive })}
+            >
+              {property.isActive ? "إيقاف مؤقت" : "إعادة التشغيل"}
+            </button>
+          )}
           <select
             disabled={busy}
             className={btn}

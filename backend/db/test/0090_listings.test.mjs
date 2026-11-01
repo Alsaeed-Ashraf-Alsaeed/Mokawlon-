@@ -342,9 +342,15 @@ describe('a listing is live, or it is not', () => {
   }
 
   test('the four predicates are the four in the model', () => {
-    const body = /export function isLive[\s\S]*?\n\}/.exec(read('webapp/src/lib/models/listing.ts'))[0];
-    for (const p of ['status !== "approved"', '!l.isActive', 'dealStatus === "sold"', 'expires'])
+    const model = read('webapp/src/lib/models/listing.ts');
+    const body = /export function isLive[\s\S]*?\n\}/.exec(model)[0];
+    for (const p of ['status !== "approved"', '!l.isActive', 'dealStatus === "sold"', 'isRunEnded('])
       assert.ok(body.includes(p), `isLive should test ${p}`);
+    // The run's end is a predicate of its own since PILL-SIBLINGS, as the property's is since PROP-RUN-END, so the
+    // seller's label reads the board's definition: isLive asks it, and it asks the end. The field, not the word: its
+    // local is named `expires`, which a check for that word would find anyway.
+    const run = /export function isRunEnded[\s\S]*?\n\}/.exec(model)[0];
+    assert.ok(run.includes('l.expiresAt'), 'isRunEnded should test l.expiresAt');
     // And no licence: a listing is not a regulated advertisement.
     assert.ok(!body.includes('Licence') && !body.includes('licence'));
   });

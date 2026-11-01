@@ -352,20 +352,39 @@ export function listingFromJson(
 export function isLive(l: Listing, now = Date.now()): boolean {
   if (l.status !== "approved" || !l.isActive) return false;
   if (l.dealStatus === "sold") return false;
-  const expires = parseStamp(l.expiresAt);
-  if (expires !== null && expires.getTime() <= now) return false;
+  if (isRunEnded(l, now)) return false;
   return true;
 }
 
 /**
+ * Whether the listing's own run is over (`expiresAt`, set at the approval) — a predicate of its own, as the property's
+ * is, so the seller's label reads the board's definition rather than a copy of it. Errs OPEN, per `isLive`.
+ */
+export function isRunEnded(l: Pick<Listing, "expiresAt">, now = Date.now()): boolean {
+  const expires = parseStamp(l.expiresAt);
+  return expires !== null && expires.getTime() <= now;
+}
+
+/**
+ * The seller's notice under an approved, unsold listing whose run is over, and the banner over its page: what to do
+ * about it. No day count, by the owner's answer (1 Nov 2026): the moderator picks the next run's length at the
+ * approval (14, 30, 90 or 180 days), so «ليعمل 90 يوماً أخرى», the app's words, was false three times in four.
+ */
+export const RUN_ENDED_NOTICE = "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.";
+
+/**
  * How a seller's own listing is labelled on «عروضي في السوق», and whether its run is over.
  *
- * In the app's order (ListingStatusPill, listing_card.dart): the review, the sale, the seller's
- * pause, then one `isLive` no longer keeps — which, past those three, is a run that has ended —
- * reads «منتهي الصلاحية». So «منشور» is said only of a listing `isLive` keeps. `runEnded` is the
- * app's notice under the same card (my_listings_page.dart), and its condition: approved, switched
- * on, not sold, and off the board. On the new backend the worker's `retire_expired_listings`
- * switches an ended listing off, and from then it reads «متوقف مؤقتاً» here as in the app.
+ * The review, the sale, then a run that has ended («منتهي الصلاحية»), then the seller's pause («متوقف مؤقتاً»), and
+ * «منشور» only of a listing `isLive` keeps. `runEnded` is the notice under the card (RUN_ENDED_NOTICE): approved, not
+ * sold, and its run over — switched on or not.
+ *
+ * THE RUN BEFORE THE PAUSE, because `is_active` has two writers on the new backend: the seller's pause, and the
+ * worker's `retire_expired_listings`, which switches an ended listing off within one interval (300 s by default) to
+ * keep the board's indexes small. Read pause-first, as the app's ListingStatusPill still reads it, a swept listing said
+ * «متوقف مؤقتاً» and offered «استئناف», which answered 200 and was undone at the next sweep (rev11, PILL-SIBLINGS: a
+ * loop, measured). Switching it back on cannot bring a listing whose run is over back; an edit sent for review can,
+ * so the run is the cause to name. The app's half is the phone lane's (sellerStatus.test.ts holds the gap).
  */
 export interface SellerStatus {
   label: string;
@@ -374,16 +393,16 @@ export interface SellerStatus {
 }
 
 export function sellerStatusOf(l: Listing, now = Date.now()): SellerStatus {
-  const runEnded = l.status === "approved" && l.isActive && l.dealStatus !== "sold" && !isLive(l, now);
+  const runEnded = l.status === "approved" && l.dealStatus !== "sold" && isRunEnded(l, now);
   const label =
     l.status !== "approved"
       ? LISTING_STATUS_LABEL[l.status]
       : l.dealStatus === "sold"
         ? DEAL_STATUS_LABEL.sold
-        : !l.isActive
-          ? "متوقف مؤقتاً"
-          : runEnded
-            ? "منتهي الصلاحية"
+        : runEnded
+          ? "منتهي الصلاحية"
+          : !l.isActive
+            ? "متوقف مؤقتاً"
             : LISTING_STATUS_LABEL.approved;
   const tone =
     l.status === "approved" && label === LISTING_STATUS_LABEL.approved

@@ -180,13 +180,15 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
     expect(state.asked).toEqual(["asVisitor seller", `myListing ${ID}`]);
   });
 
-  it("…in every state the board declines, by the seller's pill's order", async () => {
+  it("…in every state the board declines, by the seller's label's order", async () => {
     state.mode = "postgres"; state.signIn = "api"; state.visitor = "seller";
     for (const [over, want] of [
       [{ status: "pending" }, { status: "pending", reviewNote: "" }],
       [{ status: "rejected", reviewNote: "الصور غير واضحة" }, { status: "rejected", reviewNote: "الصور غير واضحة" }],
       [{ dealStatus: "sold", expiresAt: null }, { status: "sold", reviewNote: "" }],
-      [{ isActive: false }, { status: "paused", reviewNote: "" }],
+      [{ isActive: false, expiresAt: null }, { status: "paused", reviewNote: "" }],
+      // The row the worker's sweep leaves: switched off, its run over. The run, not the pause.
+      [{ isActive: false }, { status: "ended", reviewNote: "" }],
       [{ expiresAt: null, ownerVisible: false }, { status: "held", reviewNote: "" }],
     ] as const) {
       state.mine.set(ID, mine(over));

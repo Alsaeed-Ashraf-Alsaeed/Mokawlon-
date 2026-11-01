@@ -305,10 +305,18 @@ export function metaLine(p: Property): string {
  * own shape carries none of it, because a public board has no business knowing
  * why a listing is not live.
  *
- * In the app's order (PropertyStatusPill): the review, the deal, the author's
- * pause, then the licence or the listing's own run — either one over reads
- * «منتهي الصلاحية». Each of those takes the listing off the board as `isLive`
- * reads it, so «منشور» is said only of one that `isLive` keeps. The new
+ * The review, the deal, then the licence or the listing's own run — either one
+ * over reads «منتهي الصلاحية» — then the author's pause. Each of those takes the
+ * listing off the board as `isLive` reads it, so «منشور» is said only of one
+ * that `isLive` keeps.
+ *
+ * THE LICENCE AND THE RUN BEFORE THE PAUSE, because `is_active` has two writers
+ * on the new backend: the author's pause, and the worker's
+ * `retire_expired_properties`, which switches an ad whose licence lapsed off
+ * within one interval. Read pause-first, as the app's PropertyStatusPill still
+ * reads it, a swept ad said «متوقف مؤقتًا» beneath «عقاراتي»'s own notice that
+ * its licence had lapsed (rev11, PILL-SIBLINGS, measured). Switching it back on
+ * cures neither; the app's half is the phone lane's. The new
  * backend's board (properties_live) also asks `owner_visible`, which no client
  * reads: when an owner's fixed-term suspension ends, their ad reads «منشور» but
  * is back on the board only at the worker's next `suspension_end_sweep`.
@@ -324,10 +332,10 @@ export function ownerStatusOf(p: Property, now = Date.now()): OwnerStatus {
       ? PROPERTY_STATUS_LABEL[p.status]
       : p.dealStatus === "closed"
         ? DEAL_STATUS_LABEL.closed
-        : !p.isActive
-          ? "متوقف مؤقتًا"
-          : isLicenceExpired(p, now) || isRunEnded(p, now)
-            ? "منتهي الصلاحية"
+        : isLicenceExpired(p, now) || isRunEnded(p, now)
+          ? "منتهي الصلاحية"
+          : !p.isActive
+            ? "متوقف مؤقتًا"
             : PROPERTY_STATUS_LABEL.approved;
   const tone =
     p.status === "approved" && label === PROPERTY_STATUS_LABEL.approved

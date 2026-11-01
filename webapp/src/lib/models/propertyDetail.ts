@@ -111,11 +111,12 @@ export interface PropertyDetailView {
 }
 
 /**
- * Why an ad the board does not show is not shown, in the owner's pill's order (`ownerStatusOf`, the app's
- * PropertyStatusPill): the review, the deal, the owner's pause, then the licence or the ad's own run, which the pill
- * calls «منتهي الصلاحية» alike and the remedy tells apart — a new licence, or an edit sent back for review, whose
- * approval starts a new run. `held` is one none of those explains: on the new backend, a suspended owner's
- * (`owner_visible`), which no client reads.
+ * Why an ad the board does not show is not shown, in the owner's label's order (`ownerStatusOf`): the review, the deal,
+ * the licence or the ad's own run, then the owner's pause. The licence and the run, which the label calls
+ * «منتهي الصلاحية» alike, the remedy tells apart — a new licence, or an edit sent back for review, whose approval
+ * starts a new run. Both come BEFORE the pause because the worker's `retire_expired_properties` switches a lapsed ad
+ * off too, and switching it back on cannot cure either (see `ownerStatusOf`). `held` is one none of those explains: on
+ * the new backend, a suspended owner's (`owner_visible`), which no client reads.
  */
 export type PropertyHiddenStatus = "pending" | "rejected" | "closed" | "paused" | "lapsed" | "ended" | "held";
 
@@ -123,9 +124,9 @@ export function whyPropertyHidden(p: Property, now = Date.now()): PropertyHidden
   if (p.status === "rejected") return "rejected";
   if (p.status === "pending") return "pending";
   if (p.dealStatus === "closed") return "closed";
-  if (!p.isActive) return "paused";
   if (isLicenceExpired(p, now)) return "lapsed";
   if (isRunEnded(p, now)) return "ended";
+  if (!p.isActive) return "paused";
   return "held";
 }
 

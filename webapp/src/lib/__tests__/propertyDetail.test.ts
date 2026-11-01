@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { propertyFromJson } from "@/lib/models/property";
 import {
   detailFromCore, detailFromProperty, pageWidgets, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
@@ -223,12 +225,23 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
     expect(pageWidgets(view, "api")).toEqual({ save: false, countView: false, report: false, chat: false });
   });
 
-  it("why, in the owner's pill's order: the review, the deal, the pause, the licence, then the run", () => {
+  // The row the worker's `retire_expired_properties` leaves, as worker.db.test.ts holds the sweep to it.
+  const SWEPT = (JSON.parse(readFileSync(join(__dirname, "..", "..", "..", "..", "backend/api/test/fixtures/swept-rows.json"), "utf8")) as {
+    property: { status: string; dealStatus: string; isActive: boolean; licenceLapsed: boolean };
+  }).property;
+
+  it("why, in the owner's label's order: the review, the deal, the licence, the run, then the pause", () => {
+    expect(SWEPT.licenceLapsed).toBe(true);
+    const swept = { status: SWEPT.status, dealStatus: SWEPT.dealStatus, isActive: SWEPT.isActive };
     for (const [over, want] of [
       [{ status: "rejected", reviewNote: "الصور غير واضحة" }, { status: "rejected", reviewNote: "الصور غير واضحة" }],
       [{ status: "pending" }, { status: "pending", reviewNote: "" }],
       [{ dealStatus: "closed", isActive: false }, { status: "closed", reviewNote: "" }],
-      [{ isActive: false, adLicenseExpiry: "2020-01-01" }, { status: "paused", reviewNote: "" }],
+      // The licence and the run BEFORE the pause: the sweep switches a lapsed ad off, and switching it on cures neither.
+      [{ isActive: false, adLicenseExpiry: "2020-01-01" }, { status: "lapsed", reviewNote: "" }],
+      [{ ...swept, adLicenseExpiry: "2020-01-01" }, { status: "lapsed", reviewNote: "" }],
+      [{ isActive: false, adLicenseExpiry: "2026-11-02" }, { status: "ended", reviewNote: "" }],
+      [{ isActive: false, adLicenseExpiry: "2026-11-02", expiresAt: null }, { status: "paused", reviewNote: "" }],
       [{ adLicenseExpiry: "2020-01-01" }, { status: "lapsed", reviewNote: "" }],
       [{ adLicenseExpiry: "2026-11-01" }, { status: "lapsed", reviewNote: "" }],
       [{ adLicenseExpiry: "2026-11-02", expiresAt: null }, { status: "held", reviewNote: "" }],

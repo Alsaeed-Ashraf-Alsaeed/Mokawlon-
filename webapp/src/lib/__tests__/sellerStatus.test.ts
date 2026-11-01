@@ -4,6 +4,11 @@
 // past its run, where the app's ListingStatusPill reads «تم البيع», «متوقف مؤقتاً» and «منتهي الصلاحية». The
 // expectations are written out, not computed, so a change to a label, to the order, or to how the run's end is read
 // turns them red. Both end shapes are here: the Firebase build's Riyadh stamp and the new backend's ISO instant.
+//
+// The run is read BEFORE the pause (rev11, PILL-SIBLINGS): the worker's sweep switches an ended listing off, so a
+// pause-first label said «متوقف مؤقتاً» of every ended listing one interval after its run ended, and offered
+// «استئناف», which the next sweep undid. The sweep's own row is here, read from the fixture worker.db.test.ts holds
+// the sweep to.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -40,6 +45,10 @@ interface Case {
   want: SellerStatus;
 }
 
+const SWEPT = (JSON.parse(repo("backend/api/test/fixtures/swept-rows.json")) as {
+  listing: { status: string; dealStatus: string; isActive: boolean };
+}).listing;
+
 const LIVE: SellerStatus = { label: "منشور", tone: "live", runEnded: false };
 const ENDED: SellerStatus = { label: "منتهي الصلاحية", tone: "other", runEnded: true };
 const SOLD: SellerStatus = { label: "تم البيع", tone: "other", runEnded: false };
@@ -62,7 +71,11 @@ const CASES: Case[] = [
   { what: "sold, its run ahead", status: "approved", dealStatus: "sold", isActive: true, expiresAt: "2026-11-30T09:00:00.000Z", want: SOLD },
   { what: "sold, its run over", status: "approved", dealStatus: "sold", isActive: true, expiresAt: "2020-01-01 00:00:00.000000", want: SOLD },
   { what: "paused, its run ahead", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2026-11-30T09:00:00.000Z", want: PAUSED },
-  { what: "paused, its run over (the new backend's sweep)", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2020-01-01T00:00:00.000Z", want: PAUSED },
+  { what: "paused, its run over", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2020-01-01T00:00:00.000Z", want: ENDED },
+  { what: "the row the worker's sweep leaves (swept-rows.json)", ...SWEPT, expiresAt: "2026-10-31T08:55:00.000Z", want: ENDED },
+  { what: "paused, a Firebase end passed", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2020-01-01 00:00:00.000000", want: ENDED },
+  { what: "reserved and paused, its run over", status: "approved", dealStatus: "reserved", isActive: false, expiresAt: "2020-01-01T00:00:00.000Z", want: ENDED },
+  { what: "paused, an end nobody can read (errs open)", status: "approved", dealStatus: "available", isActive: false, expiresAt: "not a date", want: PAUSED },
   { what: "sold and paused", status: "approved", dealStatus: "sold", isActive: false, expiresAt: "", want: SOLD },
   { what: "in review, its old run over", status: "pending", dealStatus: "available", isActive: true, expiresAt: "2020-01-01T00:00:00.000Z", want: PENDING },
   { what: "in review", status: "pending", dealStatus: "available", isActive: true, expiresAt: "2026-11-30 12:00:00.000000", want: PENDING },
@@ -72,7 +85,8 @@ const CASES: Case[] = [
 const listingOf = (c: Case) =>
   listingFromJson({ title: "خلاطة خرسانة", status: c.status, dealStatus: c.dealStatus, isActive: c.isActive, expiresAt: c.expiresAt }, "l-1");
 
-const NOTICE = "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل 90 يوماً أخرى.";
+// The owner's answer, 1 Nov 2026: no day count — the moderator picks 14, 30, 90 or 180 days at the approval.
+const NOTICE = "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.";
 const TONE_CLASS = { live: "bg-accent/10 text-accent", rejected: "bg-red-50 text-red-700", other: "bg-tint text-ink-muted" };
 
 describe("the seller's label, in the app's order", () => {
@@ -99,12 +113,16 @@ describe("the controls as they render", () => {
   };
 
   for (const c of CASES) {
-    it(`${c.what}: the label it is handed, in its tone, and the notice only for a run that is over`, () => {
+    it(`${c.what}: the label it is handed, in its tone, the notice only for a run that is over, and no pause over one`, () => {
       const html = render(c);
       const badge = /<span class="rounded-full px-2\.5 py-1 text-xs ([^"]*)">([^<]*)<\/span>/.exec(html);
       expect(badge?.[2]).toBe(c.want.label);
       expect(badge?.[1]).toBe(TONE_CLASS[c.want.tone]);
       expect(html.includes(NOTICE), html).toBe(c.want.runEnded);
+      // «استئناف» cannot bring an ended run back, and the sweep would undo it: neither switch is offered over one.
+      const toggle = html.includes(">استئناف<") || html.includes(">إيقاف مؤقت<");
+      expect(toggle, html).toBe(!c.want.runEnded);
+      expect(html.includes(c.isActive ? ">إيقاف مؤقت<" : ">استئناف<"), html).toBe(!c.want.runEnded);
     });
   }
 });
@@ -119,31 +137,49 @@ describe("the page hands the controls the server's answer", () => {
   });
 });
 
-describe("drift against the app", () => {
-  it("the pill's order and words are ListingStatusPill's", () => {
-    const card = repo("mobile-app/lib/ui/widgets/marketplace/listing_card.dart");
-    const pill = /class ListingStatusPill[\s\S]*?\n\}/.exec(card)?.[0] ?? "";
-    const order = [
-      "listing.status == ListingStatus.rejected",
-      "listing.status == ListingStatus.pending",
-      "listing.dealStatus == ListingDealStatus.sold",
-      "!listing.isActive",
-      "label = 'متوقف مؤقتاً';",
-      "!listing.isLive",
-      "label = 'منتهي الصلاحية';",
-    ];
-    const at = order.map((s) => pill.indexOf(s));
+describe("drift against the app: the gap the phone lane closes", () => {
+  // The site reads the run before the pause and its notice carries no day count (rev11's F1 and the owner's answer on
+  // F4, 1 Nov 2026); the app's ListingStatusPill still reads the pause first, and my_listings_page still asks
+  // `isActive` and says «ليعمل 90 يوماً أخرى». Each `it.fails` below is the app's half as it must read, and fails
+  // until it does: when the phone lane lands it, vitest reports these as passing unexpectedly, and whoever lands it
+  // turns `it.fails` into `it` — the gap is held here, not only in a commit message.
+  const card = repo("mobile-app/lib/ui/widgets/marketplace/listing_card.dart");
+  const pill = /class ListingStatusPill[\s\S]*?\n\}/.exec(card)?.[0] ?? "";
+
+  it("the app's pill reads the review, then the sale, before anything else, as the site does", () => {
+    const at = ["listing.status == ListingStatus.rejected", "listing.status == ListingStatus.pending",
+      "listing.dealStatus == ListingDealStatus.sold"].map((s) => pill.indexOf(s));
     expect(at.every((i) => i >= 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it("the notice and its condition are my_listings_page's", () => {
+  it.fails("the app's pill names an ended run before the pause («منتهي الصلاحية» above «متوقف مؤقتاً»)", () => {
+    const ended = pill.indexOf("label = 'منتهي الصلاحية';"), paused = pill.indexOf("label = 'متوقف مؤقتاً';");
+    const sold = pill.indexOf("listing.dealStatus == ListingDealStatus.sold");
+    expect([sold >= 0, ended > sold, paused > ended]).toEqual([true, true, true]);
+  });
+
+  it.fails("the app's PropertyStatusPill names a lapsed licence or an ended run before the pause, as ownerStatusOf does", () => {
+    const prop = repo("mobile-app/lib/ui/widgets/properties/property_card.dart");
+    const p = /class PropertyStatusPill[\s\S]*?\n\}/.exec(prop)?.[0] ?? "";
+    const closed = p.indexOf("property.dealStatus == PropertyDealStatus.closed");
+    const ended = p.indexOf("label = 'منتهي الصلاحية';"), paused = p.indexOf("label = 'متوقف مؤقتًا';");
+    expect([closed >= 0, ended > closed, paused > ended]).toEqual([true, true, true]);
+  });
+
+  it.fails("the app's notice under the card: the site's sentence, and a condition that does not ask isActive", () => {
     const page = repo("mobile-app/lib/ui/pages/my_listings_page.dart");
-    expect(page).toMatch(
-      /if \(listing\.status == ListingStatus\.approved &&\s+listing\.isActive &&\s+listing\.dealStatus != ListingDealStatus\.sold &&\s+!listing\.isLive\)/,
-    );
+    // Dart's adjacent literals joined, as the sentence reads on screen.
+    const joined = page.replace(/'\s*\n\s*'/g, "");
+    expect(joined).toContain(`'${NOTICE}'`);
+    const at = page.indexOf("انتهت مدة عرض هذا الإعلان");
+    const cond = page.slice(page.lastIndexOf("if (", at), at);
+    expect(cond).not.toContain("isActive");
+  });
+
+  it("the site's notice is the app's day-count sentence with its count dropped, and nothing else", () => {
+    const page = repo("mobile-app/lib/ui/pages/my_listings_page.dart");
     expect(page).toContain("'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله '");
-    expect(page).toContain("'وأعد إرساله ليعمل $kListingDurationDays يوماً أخرى.'");
-    expect(repo("mobile-app/lib/data/marketplace/listing_schema.dart")).toContain("const int kListingDurationDays = 90;");
+    expect(NOTICE.startsWith("انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله")).toBe(true);
   });
 });

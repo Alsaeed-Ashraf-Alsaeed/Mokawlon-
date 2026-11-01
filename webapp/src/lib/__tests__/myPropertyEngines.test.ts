@@ -201,10 +201,11 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.statements[0].text).toContain("WHERE p.owner_id = app_account_id() AND p.deleted_at IS NULL");
     expect(server.statements[0].values).toEqual([50]);
     expect(all(page, MyPropertyActions).map((e) => e.props.property)).toStrictEqual([
-      { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: null },
-      { id: "p-2", status: "approved", isActive: true, dealStatus: "available", views: null },
-      { id: "p-3", status: "rejected", isActive: false, dealStatus: "available", views: null },
-      { id: "p-4", status: "approved", isActive: true, dealStatus: "available", views: null },
+      { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: false },
+      // Its licence lapsed: no «إعادة التشغيل» or «إيقاف مؤقت», which cure nothing (rev11, PILL-SIBLINGS).
+      { id: "p-2", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: true },
+      { id: "p-3", status: "rejected", isActive: false, dealStatus: "available", views: null, runOver: false },
+      { id: "p-4", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: false },
     ]);
     const cards = all(page, PropertyCard).map((e) => e.props.property as { href: string; image?: string; price?: unknown });
     expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/p-2", "/properties/p-3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);
@@ -219,12 +220,21 @@ describe("the page, run with its server reads stood in", () => {
       { ...ROW, id: "p-6", slug: "دور-p6", title: "دور", expires_at: "2020-01-01T00:00:00Z" },
       { ...ROW, id: "p-7", slug: "محل-p7", title: "محل", deal_status: "closed" },
       { ...ROW, id: "p-8", slug: "مكتب-p8", title: "مكتب", is_active: false },
+      // The row the worker's licence sweep leaves (swept-rows.json): switched off, its licence lapsed — the licence.
+      { ...ROW, id: "p-9", slug: "شقة-p9", title: "شقة", is_active: false, ad_license_expiry: "2020-01-01", licence_lapsed: true },
+      // Closed, its run over too: the deal is what it says, and there is nothing to switch.
+      { ...ROW, id: "p-10", slug: "أرض-p10", title: "أرض", deal_status: "closed", expires_at: "2020-01-01T00:00:00Z" },
     ]);
     expect(all(page, PropertyCard).map((e) => [(e.props.property as { href: string }).href, (e.props.status as { label: string }).label]))
       .toEqual([
         ["/properties/p-5", "منشور"], ["/properties/p-6", "منتهي الصلاحية"],
-        ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"],
+        ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"], ["/properties/p-9", "منتهي الصلاحية"],
+        ["/properties/p-10", "تم البيع / التأجير"],
       ]);
+    // The controls are told when switching it on or off cures nothing: a run that is over, or a lapsed licence.
+    const { MyPropertyActions } = await import("@/components/properties/MyPropertyActions");
+    expect(all(page, MyPropertyActions).map((e) => [(e.props.property as { id: string }).id, (e.props.property as { runOver: boolean }).runOver]))
+      .toEqual([["p-5", false], ["p-6", true], ["p-7", false], ["p-8", false], ["p-9", true], ["p-10", false]]);
   });
 
   it("reads each licence as core does: the site's isLicenceExpired agrees with core's licence_lapsed on the day it turns, the day before, none, and a wanted ad", async () => {

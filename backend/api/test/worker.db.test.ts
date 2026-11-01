@@ -2,8 +2,12 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
+import { readFileSync } from 'node:fs';
 import { assertWorkerRole, runSweeps } from '../src/worker.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { myListing, myListings } from '../../core/src/listing-write.ts';
+import { myProperties, myProperty } from '../../core/src/property-write.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -140,5 +144,60 @@ describe('the worker, as the worker role', () => {
     const c = await app!.connect();
     try { await assert.rejects(() => c.query('SELECT property_licence_sweep(1)'), (e: { code?: string }) => e.code === '42501'); }
     finally { c.release(); }
+  });
+});
+
+/**
+ * WHAT THE SWEEPS LEAVE FOR THE OWNER'S OWN READS (rev11, PILL-SIBLINGS, 1 Nov 2026). `is_active` has two writers — the
+ * owner's pause and these sweeps — and the site's labels, read pause-first, named every swept advert the owner's pause.
+ * The labels now read the run and the licence first, and their tests label the row this test holds the sweep to:
+ * swept-rows.json, read here and by sellerStatus.test.ts and propertyDetail.test.ts, so the row a label is tested on is
+ * the one the sweep writes, through the read the site makes (core's myListings/myListing, myProperties/myProperty).
+ */
+describe('the swept rows, as their owner reads them', () => {
+  const SWEPT = JSON.parse(readFileSync(new URL('./fixtures/swept-rows.json', import.meta.url), 'utf8')) as {
+    listing: { status: string; dealStatus: string; isActive: boolean };
+    property: { status: string; dealStatus: string; isActive: boolean; licenceLapsed: boolean };
+  };
+  const pick = (o: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, o[k]]));
+
+  test('an ended listing and a lapsed property: switched off, still approved and available, the end past', async (t) => {
+    if (needDb(t)) return;
+    await clean();
+    const landlord = (await owner!.query(`INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'مالك', true) RETURNING id`, [LANDLORD])).rows[0].id as string;
+    const sessionId = (await owner!.query(
+      `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+       VALUES ($1, uuidv7(), sha256(gen_random_uuid()::text::bytea), now() + interval '1 day') RETURNING id`, [landlord])).rows[0].id as string;
+    // The listing and its photo in one transaction: a listing with none is refused at commit.
+    await owner!.query('BEGIN');
+    let lid: string;
+    try {
+      lid = (await owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, quantity)
+         VALUES ($1, $2, 'خلاطة خرسانة', 'cement', 'sale', 'sale', 1) RETURNING id`, [landlord, `worker-swept-${process.pid}`])).rows[0].id as string;
+      await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`, [lid]);
+      await owner!.query('COMMIT');
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    await owner!.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() - interval '1 minute' WHERE id = $1`, [lid]);
+    const pid = await lapsedProperty(landlord, 'فيلا للبيع بحي الياسمين');
+    const read = () => withActor(app!, { role: 'user', accountId: landlord, sessionId }, async (tx) => ({
+      list: (await myListings(tx, 50)).find((m) => m.id === lid), one: await myListing(tx, lid),
+      props: (await myProperties(tx, 50)).find((m) => m.id === pid), prop: await myProperty(tx, pid),
+    }));
+    // The control: before the sweep both are switched on, so it is the sweep that switches them off.
+    const before = await read();
+    assert.deepEqual([before.list?.isActive, before.one?.isActive, before.props?.isActive, before.prop?.isActive], [true, true, true, true]);
+    await runSweeps(worker!);
+    const after = await read();
+    const L = Object.keys(SWEPT.listing), P = Object.keys(SWEPT.property);
+    for (const [where, row] of [['myListings', after.list], ['myListing', after.one]] as const) {
+      assert.ok(row, `${where}: the owner cannot read their swept listing`);
+      assert.deepEqual(pick(row as never, L), SWEPT.listing, where);
+      assert.ok(Date.parse(String(row!.expiresAt)) <= Date.now(), `${where}: the run's end is not past (${row!.expiresAt})`);
+    }
+    for (const [where, row] of [['myProperties', after.props], ['myProperty', after.prop]] as const) {
+      assert.ok(row, `${where}: the owner cannot read their swept property`);
+      assert.deepEqual(pick(row as never, P), SWEPT.property, where);
+    }
   });
 });

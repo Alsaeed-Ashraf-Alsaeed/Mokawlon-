@@ -41,8 +41,7 @@
  * ## Absence is `null`, as on the card
  */
 import { parseStamp } from "@/lib/models/askedService";
-import { isLive, type Listing } from "@/lib/models/listing";
-import { LISTING_DURATION_DAYS } from "@/lib/generated/listingSchema";
+import { isLive, isRunEnded, RUN_ENDED_NOTICE, type Listing } from "@/lib/models/listing";
 import { cardFromListing, listingCardFromCore, type ListingCardView } from "./listingCard";
 import type { ListingDetail as CoreDetail } from "../../../../backend/core/src/listing-detail.ts";
 
@@ -71,10 +70,11 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
 }
 
 /**
- * Why a listing the board does not show is not shown, in the seller's pill's order (`sellerStatusOf`, the app's
- * ListingStatusPill): the review, the sale, the seller's pause, then a run that has ended. `held` is one none of those
- * explains — approved, on, unsold and in its run, yet off the board: on the new backend, a suspended seller's
- * (`owner_visible`), which no client reads. `notMoved` is the transition's own (`listingPage.ts`).
+ * Why a listing the board does not show is not shown, in the seller's label's order (`sellerStatusOf`): the review, the
+ * sale, a run that has ended, then the seller's pause — the run before the pause, since the worker's sweep switches an
+ * ended listing off too, and it is the run that switching it back on cannot cure (see `sellerStatusOf`). `held` is one
+ * none of those explains — approved, on, unsold and in its run, yet off the board: on the new backend, a suspended
+ * seller's (`owner_visible`), which no client reads. `notMoved` is the transition's own (`listingPage.ts`).
  */
 export type HiddenStatus = "pending" | "rejected" | "sold" | "paused" | "ended" | "held" | "notMoved";
 
@@ -82,14 +82,15 @@ export function whyHidden(l: Listing, now = Date.now()): Exclude<HiddenStatus, "
   if (l.status === "rejected") return "rejected";
   if (l.status === "pending") return "pending";
   if (l.dealStatus === "sold") return "sold";
+  if (isRunEnded(l, now)) return "ended";
   if (!l.isActive) return "paused";
-  return isLive(l, now) ? "held" : "ended";
+  return "held";
 }
 
 /**
  * The banner's sentence over a hidden listing. «متوقف مؤقتاً» is the app's word for the seller's pause, where the page
- * said «موقوف» for a pause, a sale and an ended run alike; an ended run says the app's own notice under the seller's
- * card (my_listings_page.dart), since that is what to do about it.
+ * said «موقوف» for a pause, a sale and an ended run alike; an ended run says the notice under the seller's card
+ * (RUN_ENDED_NOTICE), since that is what to do about it.
  */
 export const HIDDEN_NOTICE: Record<HiddenStatus, string> = {
   notMoved: "هذا الإعلان منشور ولم يُنقل إلى اللوحة الجديدة بعد، فلا يظهر للزوار حتى يُنقل",
@@ -97,7 +98,7 @@ export const HIDDEN_NOTICE: Record<HiddenStatus, string> = {
   pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
   sold: "تم بيع هذا الإعلان فلا يظهر للزوار",
   paused: "هذا الإعلان متوقف مؤقتاً ولا يظهر للزوار",
-  ended: `انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل ${LISTING_DURATION_DAYS} يوماً أخرى.`,
+  ended: RUN_ENDED_NOTICE,
   held: "هذا الإعلان لا يظهر للزوار الآن",
 };
 

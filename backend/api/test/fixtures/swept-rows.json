@@ -1,0 +1,5 @@
+{
+  "why": "What the worker's sweeps leave for the owner's own reads: worker.db.test.ts runs retire_expired_listings and retire_expired_properties and asserts core's myListings/myListing and myProperties/myProperty answer these fields, the run's end past and the licence lapsed; the site's label tests (sellerStatus.test.ts, propertyDetail.test.ts) read the same rows, so the row they label is the one the sweep wrote, not one a fixture shaped (rev11, PILL-SIBLINGS, 1 Nov 2026).",
+  "listing": { "status": "approved", "dealStatus": "available", "isActive": false },
+  "property": { "status": "approved", "dealStatus": "available", "isActive": false, "licenceLapsed": true }
+}

@@ -12,6 +12,11 @@ export interface MyPropertyRow {
   dealStatus: PropertyDealStatus;
   /** Firebase's count; null in a build for the new backend, whose owner's list does not carry one. */
   views: number | null;
+  /**
+   * Approved and not closed, but its licence has lapsed or its run is over (`ownerStatusOf`'s «منتهي الصلاحية»), which
+   * switching it back on cannot cure — and on the new backend the worker's sweep switches a lapsed ad off again.
+   */
+  runOver: boolean;
 }
 
 export type MyPropertyResult = { ok: true } | { ok: false; message: string };
