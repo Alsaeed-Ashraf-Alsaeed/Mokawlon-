@@ -279,7 +279,9 @@ a token claim, so stepping a moderator down or revoking an elevation takes effec
 request. A signed-in caller who is not elevated gets 403 `not_elevated`, not 404: the product
 having an /admin is not a secret, and telling the two apart would make the queue a way to
 probe for listing ids. A DECISION TELLS THE SELLER in the same transaction, in Firebase's own
-words, with the moderator's note — the only place a seller learns why.
+words, with the moderator's note — the only place a seller learns why. One exception, since
+0350: an approval says «ظاهر الآن» only when the board shows the listing, and otherwise says
+why (the table under the sponsored announcements' notice, below).
 
 **A property advertisement is a regulated object, and that is the whole difference** (batch
 24, 0245–0247). `POST /api/v1/properties` and `PUT /api/v1/properties/:id` have the shape of
@@ -351,8 +353,10 @@ REGA review and they are what a moderator is checking; a queue showing the title
 would be asking somebody to approve an advertisement without its licence in front of them.
 A DECISION TELLS THE OWNER in the same transaction, in Firebase's own words — «تم نشر إعلانك
 العقاري» / «لم يتم نشر إعلانك العقاري» — with the moderator's note, which is the only place an
-owner learns why. `runDays` defaults to **60** here and 90 on the marketplace, and that is not
-an inconsistency to tidy: a property advertisement's run is bounded by its licence.
+owner learns why — except that, since 0350, «تم نشر» and «ظاهر الآن» are sent only when the
+board shows the advertisement (the table below). `runDays` defaults to **60** here and 90 on the
+marketplace, and that is not an inconsistency to tidy: a property advertisement's run is bounded
+by its licence.
 
 **A sponsored announcement is the third of a family, and the differences are the point**
 (batch 26, 0251). `POST /api/v1/ads` and `PUT /api/v1/ads/:id` have the shape of the listings
@@ -400,7 +404,8 @@ EDIT of an ended announcement keeps it ended: only a renewal restarts a run (the
 409 `conflict` with `reason: 'not_renewable'` for any other state — pending, rejected, still
 running, or never expiring — which means the row moved under the page.
 
-**THE PUBLISHER'S NOTICE IS THE ONLY COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL.**
+**THE PUBLISHER'S NOTICE WAS THE FIRST COPY IN THIS BACKEND WITH NO FIREBASE ORIGINAL** (the
+goods and property approvals' not-showing notices, 0350, are the others: below).
 `onListingDecided` and `onPropertyDecided` existed and were ported character for character;
 there is no `onAdDecided` — Firebase never told a publisher anything. The slots existed
 though: `notification_type.sponsoredAdUpdate` and `notification_target.sponsoredAd` have been
@@ -418,6 +423,21 @@ product's own copy — `sponsored_ad_form_page.dart` promises «إعلانك ي�
 door looks it up there (0349), so the notice and the board cannot disagree about "showing".
 
 This is the wording to change if the owner wants different words.
+
+**The goods and property approvals choose their notice from the board the same way** (0350,
+PS-1). An approval also switches back on what the worker's sweep switched off — the listing
+whose run had ended, the property retired for its licence once the licence is complete and
+current — so the remedy the ended notices print (edit, send for review) brings the advertisement
+back. A pause made in the middle of a run stays a pause. Firebase's words stay for the one that
+is showing; the rest are new:
+
+    goods, on the board        «تم نشر عرضك في السوق» / «عرضك "…" ظاهر الآن في سوق المواد والمعدات»
+    goods, paused              «تم اعتماد عرضك» / «… اعتُمد، وهو متوقف مؤقتاً. أعد تشغيله ليظهر في سوق المواد والمعدات»
+    goods, sold or owner hidden «تم اعتماد عرضك» / «… اعتُمد»
+    property, on the board     «تم نشر إعلانك العقاري» / «إعلانك "…" ظاهر الآن في قسم العقارات»
+    property, licence          «تم اعتماد إعلانك العقاري» / «… اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر»
+    property, paused           «تم اعتماد إعلانك العقاري» / «… اعتُمد، وهو متوقف مؤقتًا. أعد تشغيله ليظهر في قسم العقارات»
+    property, closed or owner hidden «تم اعتماد إعلانك العقاري» / «… اعتُمد»
 
 Two numbers that differ from the siblings on purpose, neither of them chosen here: `runDays`
 defaults to **30** (0100), against 90 on the marketplace and 60 on the property board; and

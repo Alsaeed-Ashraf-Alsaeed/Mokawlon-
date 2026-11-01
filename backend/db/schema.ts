@@ -1435,11 +1435,11 @@ export interface Properties {
   legacyDateText: string | null;
   legacyKey: string | null;
   /**
-   * When the advertisement was switched off for its licence; NULL if it never was. Written by the hourly sweep (0226) when a shown advertisement's licence lapsed, and by the migration's loader (0322) for one it moved over switched off because its licence was incomplete (flagged licence_incomplete in the load's report). Completing or renewing the licence is an edit, which goes back for review.
+   * When the advertisement was switched off for its licence; NULL if it never was, or once it is switched on again. Written by the hourly sweep (0226) when a shown advertisement's licence lapsed, and by the migration's loader (0322) for one it moved over switched off because its licence was incomplete (flagged licence_incomplete in the load's report). Cleared by trg_properties_publish at any switch-on (0350). Completing or renewing the licence is an edit, which goes back for review, and its approval switches the advertisement back on once the licence is complete and current (property_review, 0350).
    */
   licenceRetiredAt: Timestamp | null;
   /**
-   * The licence expiry the advertisement held when it was switched off. From the sweep (0226), the date that lapsed. From the loader (0322), whatever the advertisement held, which is NULL or a date still to come when the missing term was the number or a broker's FAL number, and is then not why it is off: property_licence_complete() is.
+   * The licence expiry the advertisement held when it was switched off; NULL once it is switched on again (0350). From the sweep (0226), the date that lapsed. From the loader (0322), whatever the advertisement held, which is NULL or a date still to come when the missing term was the number or a broker's FAL number, and is then not why it is off: property_licence_complete() is.
    */
   licenceRetiredExpiry: Timestamp | null;
   location: Point | null;
