@@ -15,12 +15,12 @@ import type { Queryer } from './properties.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
-import { BadCursorError, cursorFor, decodeCursor, isInstantKey } from './cursor.ts';
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 export { BadCursorError };
 /** The two keys of a cursor this route minted; a refusal for any other. */
 function keys(cursor: string): { at: string | null; id: string } {
-  const c = decodeCursor(cursor, null);
-  if (!c || (c.key !== null && !isInstantKey(c.key))) throw new BadCursorError();
+  const c = decodeCursor(cursor, null, 'instant');
+  if (!c) throw new BadCursorError();
   return { at: c.key, id: c.id };
 }
 

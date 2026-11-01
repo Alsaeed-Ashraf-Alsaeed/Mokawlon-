@@ -13,8 +13,9 @@ import {
   listListings, LISTING_PAGE_SCHEMA, MAX_LIMIT, SORTS, type Sort,
   listingStrip, LISTING_CARD_SCHEMA, LISTING_LIST_SCHEMA, STRIP_LIMIT, STRIP_MAX,
   listingSitemap, liveListingCount, SITEMAP_MAX,
+  decodeCursor, // the route's own reader, which names the key's kind for its order
 } from '../../core/src/listings.ts';
-import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
+import { encodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

@@ -382,7 +382,7 @@ export async function listIdeas(db: Queryer, q: IdeaQuery = {}): Promise<IdeaPag
   // own arm is already closed by `NOT p.is_hidden` above.
   where.push('d.owner_visible');
   if (q.cursor !== undefined) {
-    const c = decodeCursor(q.cursor, 'newest');
+    const c = decodeCursor(q.cursor, 'newest', 'instant');
     if (c === null || c.key === null) throw new BadCursorError();
     where.push(`(p.created_at, p.id) < (${push(c.key)}::timestamptz, ${push(c.id)}::uuid)`);
   }

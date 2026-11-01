@@ -77,7 +77,7 @@ describe('C3 names the reviewer and never identifies them', () => {
 
   test('THE SUBJECT IS BOUND AND THE CURSOR IS A PARAMETER', async () => {
     const { db, seen } = spy([review()]);
-    await contractorReviews(db, ID, { cursor: encodeCursor('newest', '2026-01-01', ID), limit: 5 });
+    await contractorReviews(db, ID, { cursor: encodeCursor('newest', '2026-01-01 00:00:00+00', ID), limit: 5 });
     assert.equal(seen[0].params[0], ID, 'the subject is not the first parameter');
     assert.ok(seen[0].sql.includes('r.subject_id = $1::uuid'));
     assert.ok(seen[0].sql.includes('(r.written_at, r.id) < ('),

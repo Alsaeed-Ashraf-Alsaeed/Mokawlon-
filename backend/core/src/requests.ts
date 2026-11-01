@@ -237,8 +237,9 @@ export async function requestSitemap(
 // one. If a second ordering is added the name comes back and every cursor in
 // flight must be refused.
 //
-// The uuid check is the shared module's; the DATE check is this route's, because
-// only this route knows its key is a timestamp.
+// The uuid check is the shared module's, and so is the instant check, named here
+// because only this route knows its key is a timestamp. It was `Date.parse`, which
+// takes 30 February, `+99` and year 0 — each a 22008 from the cast, a 500 (F1's set).
 //
 // THE CLOSED TAB IS THE SECOND ORDERING (0317): the same key over different rows, so its cursors
 // carry the name `closed` and the open board's carry none. A cursor from one tab is refused on the
@@ -249,9 +250,8 @@ export const encodeCursor = (publishedAt: string, id: string, tab: RequestTab = 
   encode(sortOf(tab), publishedAt, id);
 
 export function decodeCursor(raw: string, tab: RequestTab = 'open'): { publishedAt: string; id: string } | null {
-  const c = decode(raw, sortOf(tab));
+  const c = decode(raw, sortOf(tab), 'instant');
   if (c === null || c.key === null) return null;
-  if (Number.isNaN(Date.parse(c.key))) return null;
   return { publishedAt: c.key, id: c.id };
 }
 

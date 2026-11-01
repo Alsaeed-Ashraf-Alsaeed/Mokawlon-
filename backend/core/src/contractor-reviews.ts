@@ -120,7 +120,7 @@ export async function contractorReviews(
   const where = ['r.subject_id = $1::uuid'];
 
   if (q.cursor !== undefined) {
-    const c = decodeCursor(q.cursor, 'newest');
+    const c = decodeCursor(q.cursor, 'newest', 'instant');
     if (c === null || c.key === null) throw new BadCursorError();
     where.push(`(r.written_at, r.id) < (${push(c.key)}::timestamptz, ${push(c.id)}::uuid)`);
   }
@@ -210,7 +210,7 @@ export async function contractorPhotos(
   const where = ['p.account_id = $1::uuid', 'NOT p.is_hidden'];
 
   if (q.cursor !== undefined) {
-    const c = decodeCursor(q.cursor, 'newest');
+    const c = decodeCursor(q.cursor, 'newest', 'instant');
     if (c === null || c.key === null) throw new BadCursorError();
     where.push(`(p.created_at, p.id) < (${push(c.key)}::timestamptz, ${push(c.id)}::uuid)`);
   }

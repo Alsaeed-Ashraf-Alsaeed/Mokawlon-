@@ -169,7 +169,7 @@ export async function myOffers(
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   let after: { key: string | null; id: string } | null = null;
   if (opts.cursor) {
-    after = decodeCursor(opts.cursor, 'filed');
+    after = decodeCursor(opts.cursor, 'filed', 'instant');
     if (!after || after.key === null) throw new BadCursorError();
   }
   const params: unknown[] = [opts.status ?? null, limit + 1];

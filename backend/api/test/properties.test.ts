@@ -11,8 +11,9 @@ import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
 import {
   listProperties, card, publishedCount, PROPERTY_PAGE_SCHEMA, PROPERTY_CARD_SCHEMA, MAX_LIMIT, SORTS, type Sort,
+  decodeCursor, // the route's own reader, which names the key's kind for its order
 } from '../../core/src/properties.ts';
-import { encodeCursor, decodeCursor, BadCursorError } from '../../core/src/cursor.ts';
+import { encodeCursor, BadCursorError } from '../../core/src/cursor.ts';
 
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
 const LEAK = '+9665XXXXXXXX';

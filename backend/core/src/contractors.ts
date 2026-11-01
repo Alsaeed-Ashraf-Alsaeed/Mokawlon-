@@ -195,11 +195,15 @@ export const DEFAULT_LIMIT = 15;
 // uuid. This route's predicate casts it, so a cursor carrying `'; DROP--`
 // reached `::uuid` and Postgres answered 22P02 — measured, and since the error
 // handler landed that is a 500 saying only `internal` for a caller's typo.
+//
+// The key is read as its order casts it: a number under `rating`, which went to
+// `::numeric` unread (F1's set, 1 Nov), and nothing under `newest`, whose key
+// `listContractors` reads back by the id and never takes from the cursor.
 export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
   encode(sort, key, id);
 
 export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
-  decode(raw, sort);
+  decode(raw, sort, sort === 'rating' ? 'number' : 'unread');
 
 export interface Page { items: ContractorCard[]; nextCursor: string | null }
 

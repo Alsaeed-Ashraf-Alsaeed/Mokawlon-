@@ -14,9 +14,9 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { readFileSync } from 'node:fs';
-import { listProperties, SORTS, COUNT_KEYS, roomsKeyOf, type Sort } from '../../core/src/properties.ts';
+import { listProperties, decodeCursor, SORTS, COUNT_KEYS, roomsKeyOf, type Sort } from '../../core/src/properties.ts';
 import { propertyById, resetSpecCatalogue } from '../../core/src/property-detail.ts';
-import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { buildServer } from '../src/server.ts';
 

@@ -12,8 +12,8 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { listListings, listingStrip, listingSitemap, liveListingCount, SORTS, type Sort } from '../../core/src/listings.ts';
-import { encodeCursor, decodeCursor } from '../../core/src/cursor.ts';
+import { listListings, listingStrip, listingSitemap, liveListingCount, decodeCursor, SORTS, type Sort } from '../../core/src/listings.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { buildServer } from '../src/server.ts';
 

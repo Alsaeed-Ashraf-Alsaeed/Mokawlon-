@@ -38,6 +38,13 @@ export function encodeCursor(sort: string | null, key: string | null, id: string
 }
 
 /**
+ * What a route's query casts its cursor's key to, which is what the key must be before the query is asked:
+ * `instant` for a `::timestamptz` (`isInstantKey`), `number` for a `::numeric` (`isNumberKey`), and `unread` for a
+ * key the route never casts — C1's newest order reads its key back by the row's id and drops the cursor's own.
+ */
+export type CursorKey = 'instant' | 'number' | 'unread';
+
+/**
  * The reverse, refusing anything this module did not mint.
  *
  * THE UUID CHECK IS NOT COSMETIC AND IT WAS NOT IN BOTH COPIES. `contractors.ts`
@@ -47,13 +54,20 @@ export function encodeCursor(sort: string | null, key: string | null, id: string
  * landed it is a 500 that says only `internal`. Refusing here makes it the 400
  * it always was.
  *
- * The KEY's format is the caller's business — a timestamp for one route, a
- * numeric score for another — so each validates its own and this only insists it
- * is a string or null. `null` is legitimate: it is how a NULLS LAST tail is
- * addressed.
+ * THE KEY IS READ HERE TOO, AS THE KIND THE CALLER NAMES, and the argument is required. This said the key's format
+ * was the caller's business, "so each validates its own" — and of the seventeen orders that cast a key, four checked
+ * a time key's shape alone until W-14e, the requests board's two asked `Date.parse` (which takes 30 February, `+99`
+ * and year 0), and eleven checked nothing, the boards' price orders and the directory's rating among them: each a
+ * 500 for a caller's typo (F1, rev11, 30 Oct; W14-2, 31 Oct; the rest of the set, 1 Nov). The uuid check above is
+ * here for the reason this file's header gives, and so is this one: a rule each route has to remember is one the
+ * next route forgets. A kind this module does not know fails closed, since a caller run without its types can pass
+ * anything.
+ *
+ * `null` is legitimate under every kind: it is how a NULLS LAST tail is addressed. Whether a route HAS a tail is the
+ * route's to say, and each that has none refuses a null key itself.
  */
 export function decodeCursor(
-  raw: string, sort: string | null,
+  raw: string, sort: string | null, kind: CursorKey,
 ): { key: string | null; id: string } | null {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
@@ -62,6 +76,7 @@ export function decodeCursor(
     if (s !== sort) return null;
     if (typeof id !== 'string' || !UUID.test(id)) return null;
     if (key !== null && typeof key !== 'string') return null;
+    if (key !== null && !keyIs(kind, key)) return null;
     return { key, id };
   } catch {
     // A cursor is caller-supplied text. Anything unreadable is refused, never a
@@ -78,11 +93,12 @@ const INSTANT = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6}
  * range — a day the month has, an hour under 24, a minute and a second under 60, an offset within ±15:59, a year from
  * 1.
  *
- * F1 (rev11, 30 Oct; W14-2 on 31 Oct, where /me/chats reached it): four routes checked the SHAPE alone, so
+ * F1 (rev11, 30 Oct; W14-2 on 31 Oct, where /me/chats reached it): routes checked the SHAPE alone, or nothing, so
  * `2026-02-30`, month 13, hour 25, minute 61, `+99` and year 0000 reached the cast, and Postgres answered 22008 or
  * 22009 — a 500 `internal`, and the site's error page, for what is a caller's typo. Measured against Postgres on
  * 31 Oct: those six refused, `24:00:00`, a leap second and `±15:59` taken. This is stricter than Postgres where
  * Postgres is lenient (`24:00:00`, `:60`): no query mints either, so no cursor a route issued is refused by it.
+ * `decodeCursor` asks it of every `instant` key.
  */
 export function isInstantKey(key: string): boolean {
   const m = INSTANT.exec(key);
@@ -92,6 +108,31 @@ export function isInstantKey(key: string): boolean {
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
   const offH = Number(m[7] ?? 0), offM = Number(m[8] ?? 0);
   return y >= 1 && days !== undefined && d >= 1 && d <= days && h <= 23 && mi <= 59 && s <= 59 && offH <= 15 && offM <= 59;
+}
+
+/** `numeric::text` as a query mints it: an optional minus, digits, and a fraction after a point. */
+const NUMBER = /^-?\d{1,30}(?:\.\d{1,30})?$/;
+
+/**
+ * Whether a cursor's key names a number `::numeric` will take, in the shape `numeric::text` mints (F1's set, 1 Nov:
+ * the boards' price orders and C1's rating order handed any string to the cast, and `''`, `abc`, `1,5` or `1e999999`
+ * came back 22P02 or 22003 — a 500). Stricter than Postgres where Postgres is lenient — an exponent, a sign, a
+ * space, `_`, `NaN`, `Infinity`, hexadecimal — since no query mints any of them: a price is `numeric(15,2)` with a
+ * CHECK that a NaN fails, and a rating score `numeric(6,4)`, which holds no infinity. Thirty digits a side is wider
+ * than either column and far inside what the cast takes, so length cannot reach 22003 either.
+ */
+export function isNumberKey(key: string): boolean {
+  return NUMBER.test(key);
+}
+
+/** One reader per kind, by `switch` and never by an object's index, where `toString` or `__proto__` is a function. */
+function keyIs(kind: CursorKey, key: string): boolean {
+  switch (kind) {
+    case 'instant': return isInstantKey(key);
+    case 'number': return isNumberKey(key);
+    case 'unread': return true;
+    default: return false;
+  }
 }
 
 /**

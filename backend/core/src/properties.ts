@@ -295,8 +295,10 @@ const statedNum = (v: unknown): number | null => {
 export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
   encode(sort, key, id);
 
+/** The key is read as its order casts it — an instant under `newest`, a price under the other two — which went to the
+ *  cast unread (F1's set, 1 Nov). */
 export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
-  decode(raw, sort);
+  decode(raw, sort, sort === 'newest' ? 'instant' : 'number');
 
 /** `pg` gives a `Date`; `String(date)` would serialise the server's timezone. */
 function iso(v: unknown): string {
