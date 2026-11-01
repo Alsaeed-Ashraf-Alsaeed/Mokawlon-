@@ -1269,7 +1269,9 @@ rules say nothing about it. Three visibility facts do change *what* animates:
    `_LiftedIcon` instances exist and where the "أعلن" action sits.
    `home_page.dart:150-228`: a guest has home + services + profile (3 content
    tabs); a signed-in user adds requests + chats (5); a moderator
-   (`Moderators.contains(phone)`, `home_page.dart:141`) adds admin (6). The
+   (`Moderators.drawsTab`, read by `home_page.dart`'s `isAdmin`: the phone list
+   on the Firebase build, B1's `isListedModerator` on the API build) adds
+   admin (6). The
    publish action is inserted at `content.length ~/ 2`, so its index moves.
 2. **The sponsored strip renders nothing when empty or when the query failed**
    (`sponsored_strip.dart:42-45`) — a zero-height box, so no auto-advance timer,

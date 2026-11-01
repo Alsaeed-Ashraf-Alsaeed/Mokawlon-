@@ -1620,6 +1620,14 @@ rules, in a hardcoded list. Membership is decided by `Moderators.contains(userPh
 — which, given the `userPhone` gap in §3.3, is `false` for the whole session
 immediately after signing in.
 
+That is the Firebase build. **On the API build the list is the server's** (V4):
+the tab is drawn from B1's `isListedModerator` — the caller on the database's
+moderators list (`app_is_listed_moderator()`, 0346) — through
+`Moderators.drawsTab`, and the phone list is not asked. B1's `isModerator` is
+this sign-in's step-up, set at every profile load (V2, `ModeratorSession`). And
+`Moderators.canModerate` is false there, so no control that writes Firestore is
+drawn for a moderator; the hub opens «طلبات التوثيق» alone, on P4–P6 (V3).
+
 ---
 
 ## 9. Edge cases, races and guards

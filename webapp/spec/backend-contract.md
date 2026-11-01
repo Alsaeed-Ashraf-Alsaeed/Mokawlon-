@@ -132,6 +132,13 @@ Everything in §2 follows from these, and the web app must preserve both:
 
 ### Journey 3 — Contractor submits verification documents
 
+The steps below are the Firebase build's. **On the API build** (V1) nothing is
+written to Firestore: the document's photograph goes up as a private
+`verification_doc` upload (U1 → PUT → U2) and P1 (`PUT /api/v1/me/verification`)
+files the ask naming it, so a photograph is required there
+(«برجاء إرفاق صورة الوثيقة»); the card shows P1's answer, and a rejection's note is
+read from P2.
+
 1. Contractor writes `verificationRequests/{contractorPhone}` with
    `VerificationRequest.toJson()` — exactly seven keys, `status` pinned to
    `'pending'` (`verification.dart:182-192`; `users_firestore.dart:483-491`).
@@ -187,6 +194,14 @@ Everything in §2 follows from these, and the web app must preserve both:
 5. `set(merge:true)` `{verificationStatus, verificationNote, verifiedAt: status==='verified' ? ISO : ''}`.
 6. Creates the inbox row with a **deterministic id**: `verifDecision|{phone}|{decidedAt || status}`, using `.create()` so a redelivery throws `ALREADY_EXISTS` (gRPC code `6`) and is swallowed (`index.js:1133-1147`).
 7. **Note:** the same moderator write also re-enters `onVerificationRequestCreated`, which returns at the `status !== 'pending'` guard.
+
+**On the API build** (V3) the moderator decides through P5
+(`POST /api/v1/admin/verification/:account/decision`, naming the submission read),
+which is `verification_decide`. Since 0351 that door writes the contractor's notice
+itself, step 6's: the same titles, the note as the body, `system` aimed at the
+contractor's own account, by the system and naming no moderator, once per decision
+(a repeated verdict by the same moderator tells nobody, as the redelivery guard
+above does).
 
 ### Journey 5 — Customer publishes a project → matched contractors are notified
 
@@ -1494,7 +1509,7 @@ Applied on `sponsoredAds/{id}` to `publisherPhone` and `date`.
 `MODERATOR_PHONES` exists in **three** places and each decides a different half of
 the same action (`index.js:2145-2149`):
 
-1. `Moderators.phones` in `lib/data.dart:530-534` — whether the app **draws** the control;
+1. `Moderators.phones` in `lib/data.dart:530-534` — whether the app **draws** the control (the Firebase build's; on the API build the tab follows B1's `isListedModerator` and `Moderators.canModerate` is false, V4);
 2. `isModerator()` in `firestore.rules.next:129-132` — whether a client delete **lands**;
 3. `MODERATOR_PHONES` in `backend/functions/index.js:99` — who gets the report push, whose verification verdict `onVerificationRequestDecided` will honour, and who may call `deleteReview`.
 
