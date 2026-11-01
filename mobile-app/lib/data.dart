@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show Listenable, ValueNotifier, visibleForTesting;
 
 /// Every value a location filter can hold.
 ///
@@ -871,12 +871,32 @@ class Moderators {
 /// stale `true` here draws a button whose write the server then refuses; a
 /// stale `false` hides a button. Neither grants anything, which is what makes
 /// caching it acceptable at all.
+///
+/// ## The API build
+///
+/// No Firebase token there: A7's answer says until when this sign-in is
+/// stepped up ([elevatedUntil]), and B1's `isModerator` says at each profile
+/// load whether it still is — the server's `app_is_moderator()`, read live. B1
+/// says no time, so its yes is held for A7's twelve hours from the read: an
+/// upper bound, wrong only towards the stale `true` above, which the queue's
+/// own refusal (403) clears. Nothing follows Firebase's token on that build.
 class ModeratorSession {
   ModeratorSession._();
 
   static final ModeratorSession instance = ModeratorSession._();
 
-  int _modUntilSeconds = 0;
+  /// How long A7 steps a sign-in up for (0020).
+  static const Duration elevation = Duration(hours: 12);
+
+  final ValueNotifier<int> _until = ValueNotifier<int>(0);
+
+  /// Told when the elevation is taken, cleared or re-read — what the gate
+  /// listens to, so a queue that finds it lapsed sends the moderator back to
+  /// the code from wherever they are.
+  Listenable get changes => _until;
+
+  int get _modUntilSeconds => _until.value;
+  set _modUntilSeconds(int seconds) => _until.value = seconds;
 
   /// Whether an elevation is live right now. Compared against the clock on
   /// every call, so it lapses on its own without anything having to clear it.
@@ -916,8 +936,12 @@ class ModeratorSession {
     }
   }
 
-  /// Forgets the elevation — on sign-out, and after a failed refresh.
+  /// Forgets the elevation — on sign-out, after a failed refresh, and when the
+  /// API refuses a moderator's read as no longer stepped up.
   void clear() => _modUntilSeconds = 0;
+
+  /// The API build's elevation, until [when]: A7's `modUntil`, or B1's yes.
+  void elevatedUntil(DateTime when) => _modUntilSeconds = when.millisecondsSinceEpoch ~/ 1000;
 
   /// A test seam.
   ///

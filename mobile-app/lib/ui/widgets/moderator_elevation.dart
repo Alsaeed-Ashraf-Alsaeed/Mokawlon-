@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
-import '../../data/web_services/functions_api.dart';
+import '../../logic/moderation/moderator_elevator.dart';
 import '../../styles/app_theme.dart';
 
 /// The moderator step-up: six digits from an authenticator app.
@@ -22,7 +22,12 @@ import '../../styles/app_theme.dart';
 ///
 /// `elevateModerator` checks the code against a secret in `serverConfig` —
 /// which `firestore.rules` denies to every client in both directions — and
-/// writes a `modUntil` claim good for twelve hours.
+/// writes a `modUntil` claim good for twelve hours. On the API build A7 checks
+/// it and elevates the sign-in itself ([ApiElevator]); the gate asks whichever
+/// the build has ([buildsElevator]).
+///
+/// The gate follows [ModeratorSession.changes], so an elevation taken here, or
+/// cleared by a queue the server refused as no longer stepped up, redraws it.
 ///
 /// ## Drawn INSIDE the hub, not in front of the tab
 ///
@@ -31,10 +36,13 @@ import '../../styles/app_theme.dart';
 /// up from. The gate is here instead, which is also what `/admin` does on the
 /// site.
 class ModeratorGate extends StatefulWidget {
-  const ModeratorGate({super.key, required this.child});
+  const ModeratorGate({super.key, required this.child, this.elevator});
 
   /// The hub, shown once the code is accepted.
   final Widget child;
+
+  /// Where the code goes; the build's own when none is given.
+  final ModeratorElevator? elevator;
 
   @override
   State<ModeratorGate> createState() => _ModeratorGateState();
@@ -42,6 +50,7 @@ class ModeratorGate extends StatefulWidget {
 
 class _ModeratorGateState extends State<ModeratorGate> {
   final TextEditingController _code = TextEditingController();
+  late final ModeratorElevator _elevator = widget.elevator ?? buildsElevator();
   bool _busy = false;
   String? _error;
 
@@ -58,40 +67,25 @@ class _ModeratorGateState extends State<ModeratorGate> {
       _error = null;
     });
 
-    final ModeratorElevation result =
-        await FunctionsApi().elevateModerator(_code.text.trim());
+    final String? message = await _elevator.elevate(_code.text.trim());
     if (!mounted) return;
-
-    if (result == ModeratorElevation.ok) {
-      // `elevateModerator` already forced the token refresh; this reads the
-      // claim off it so `Moderators.canModerate` answers true on the rebuild.
-      await ModeratorSession.instance.refresh();
-      if (!mounted) return;
-      setState(() => _busy = false);
-      return;
-    }
-
-    // A plain conditional rather than a switch expression: this package still
-    // declares `sdk: <3.0.0`, where that syntax does not exist.
-    String message;
-    if (result == ModeratorElevation.wrongCode) {
-      message = 'الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى';
-    } else if (result == ModeratorElevation.notEnrolled) {
-      message = 'لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد';
-    } else if (result == ModeratorElevation.tooManyAttempts) {
-      message = 'محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى';
-    } else {
-      message = 'تعذر التحقق، حاول مرة أخرى';
-    }
     setState(() {
       _busy = false;
       _error = message;
+      // A code that was used is not offered again: the next gate, after a
+      // lapse, starts from an empty field.
+      if (message == null) _code.clear();
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    if (ModeratorSession.instance.isElevated) return widget.child;
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: ModeratorSession.instance.changes,
+        builder: (BuildContext context, Widget? _) =>
+            ModeratorSession.instance.isElevated ? widget.child : _gate(context),
+      );
+
+  Widget _gate(BuildContext context) {
 
     return Scaffold(
       backgroundColor: AppTheme.surface,

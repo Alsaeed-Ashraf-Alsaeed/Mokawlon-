@@ -87,6 +87,7 @@ import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/data/api/verification_api.dart';
+import 'package:real_state/logic/moderation/moderator_elevator.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/constructor_login_page.dart';
@@ -132,8 +133,11 @@ const Map<String, int> _asks = <String, int>{
   'lib/ui/pages/profile_page.dart': 1,
   // NOT held by a test of either arm: `main()` — the owed kill at start-up, subscribing the
   // ended-session listener (what the listener does is held, in `sign_in_identity_test.dart`), and
-  // the stored phone resolved through B1 — which a unit test cannot run.
-  'lib/main.dart': 3,
+  // the stored phone resolved through B1, and (V2) the Firebase token watcher left off this build,
+  // whose first answer — nobody — would clear an elevation A7 or B1 set — which a unit test cannot run.
+  'lib/main.dart': 4,
+  // The gate's elevator (V2): A7 here (MODERATOR STEP-UP), the callable on the Firestore build.
+  'lib/logic/moderation/moderator_elevator.dart': 1,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
   // The four shortlists' mirror and their preferences key (SAVED), both halves; and the API build's
@@ -861,6 +865,10 @@ void main() {
     expect(cubit.meApi, isA<MeApi>());
     expect(users.asked, isEmpty);
     await cubit.close();
+  });
+
+  test('MODERATOR STEP-UP: the gate sends the code to A7 — not the elevateModerator callable, which has no session to elevate here', () {
+    expect(buildsElevator(), isA<ApiElevator>());
   });
 
   test('SIGNED IN: the forms ask the phone the tokens name, never Firebase — which has no session on this build', () {

@@ -106,7 +106,9 @@ void main() async {
 
   // Start following the moderator elevation claim. Cheap — one listener, and a
   // token read only when the token itself changes. See `ModeratorSession`.
-  ModeratorSession.instance.watch(FirebaseAuth.instance);
+  // Not on the API build, which has no Firebase session: there A7 and B1 say
+  // it, and the token stream's first answer — nobody — would clear it.
+  if (!ApiConfig.enabled) ModeratorSession.instance.watch(FirebaseAuth.instance);
 
   // The Maps SDK reads its token from a process-wide slot rather than from a
   // widget, so it has to be set before the first [MapWidget] is built — not
@@ -410,7 +412,9 @@ bool signedInHere() => userPhone != null;
 /// Back to a guest on this device: the local half of the API build's sign-out,
 /// whether the person tapped it (55c) or the API ended the session (58b). The
 /// Firestore build's is inline in `ProfilePage._signOut` — the same four steps;
-/// keep the two in step until that build is retired.
+/// keep the two in step until that build is retired. A fifth here, the
+/// moderator elevation, is cleared on the Firestore build by the token watcher
+/// when its session ends.
 ///
 /// The النفاذ gate is cached for the run, and the next account may be told
 /// something different. `userPhone` is what the route table reads, and
@@ -421,6 +425,8 @@ bool signedInHere() => userPhone != null;
 /// under Phoenix and outlives whichever screen asked.
 Future<void> resetToGuest() async {
   NafathConfig.forget();
+  // This sign-in's moderator elevation is not the next one's.
+  ModeratorSession.instance.clear();
   userPhone = null;
   isGuestUser = false;
   await loadDeviceStores(owner: '');

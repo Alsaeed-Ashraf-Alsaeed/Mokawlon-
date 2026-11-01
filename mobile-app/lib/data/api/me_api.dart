@@ -21,6 +21,15 @@ class MeApi {
   /// B1. The account behind the bearer.
   Future<UserModel> me() async => userModelFromMe(await _client.getJson('/me', auth: true));
 
+  /// B1, with whether this sign-in is a moderator stepped up right now
+  /// (`isModerator`, the server's `app_is_moderator()`): the profile's load
+  /// hands it to `ModeratorSession`, so the gate does not ask again for an
+  /// elevation the server still holds, nor keep one it no longer does.
+  Future<({UserModel user, bool elevated})> meAndElevation() async {
+    final Map<String, dynamic> m = await _client.getJson('/me', auth: true);
+    return (user: userModelFromMe(m), elevated: m['isModerator'] == true);
+  }
+
   /// B2. The name and the city; either may be left out. `cityId` is the
   /// catalogue's id — an unknown one is refused by name (`invalid`, field
   /// `cityId`), so a caller resolves the picker's word through the catalogue

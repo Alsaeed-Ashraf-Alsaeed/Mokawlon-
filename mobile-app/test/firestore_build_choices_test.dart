@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/logic/moderation/moderator_elevator.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
@@ -82,6 +83,10 @@ void main() {
       'verification': same(cubit.usersFirestore),
     });
     expect(cubit.verificationNeedsPhoto, isFalse, reason: 'Firebase takes an ask with no photograph, and its form only encourages one');
+  });
+
+  test('MODERATOR STEP-UP: the gate sends the code to the elevateModerator callable, as it always has', () {
+    expect(buildsElevator(), isA<FirebaseElevator>());
   });
 
   test('LISTINGS, PROPERTIES AND ADS: every store is the one Firestore instance the cubit was built with', () {
