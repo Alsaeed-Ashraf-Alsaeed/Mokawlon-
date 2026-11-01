@@ -28,7 +28,7 @@ vi.mock("pg", () => {
     async query(sql: string) {
       if (sql.includes("current_user")) return { rows: [{ who: "mokawlon_app" }] };
       if (sql.includes("current_setting")) {
-        return { rows: [{ statement_timeout: "15s", idle_in_transaction_session_timeout: "30s", jit: "off", standard_conforming_strings: "on" }] };
+        return { rows: [{ statement_timeout: "15s", idle_in_transaction_session_timeout: "30s", jit: "off", standard_conforming_strings: "on", datestyle: "ISO, MDY", timezone: "UTC" }] };
       }
       throw new Error(`this fake pool was not told how to answer: ${sql}`);
     }

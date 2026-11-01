@@ -170,7 +170,7 @@
 // 0207 made the views' deal-status condition an equality list, so a one-valued column
 // no longer takes the app role off the ordered index.
 import {
-  encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError,
+  encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError, type CursorKey, type NullKey,
 } from './cursor.ts';
 
 // Re-exported so a caller of this module does not have to know where the class
@@ -296,9 +296,18 @@ export const encodeCursor = (sort: Sort, key: string | null, id: string): string
   encode(sort, key, id);
 
 /** The key is read as its order casts it — an instant under `newest`, a price under the other two — which went to the
- *  cast unread (F1's set, 1 Nov). */
-export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
-  decode(raw, sort, sort === 'newest' ? 'instant' : 'number');
+ *  cast unread (F1's set, 1 Nov). A null key is a price order's unpriced tail and nothing under `newest`, whose
+ *  `posted_at` is NOT NULL: there it compared a row to NULL and answered an empty page (rev11's F-a). Each sort is
+ *  written out, so a new one is a type error until it says (rev11's NIT-1: a ternary gave it the else-branch's kind). */
+const ORDER_KEYS: Record<Sort, readonly [CursorKey, NullKey]> = {
+  newest: ['instant', 'refused'], priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
+};
+
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null => {
+  // Own keys only: an unknown sort reads no prototype's member, and is refused.
+  const order = Object.hasOwn(ORDER_KEYS, sort) ? ORDER_KEYS[sort] : undefined;
+  return order ? decode(raw, sort, order[0], order[1]) : null;
+};
 
 /** `pg` gives a `Date`; `String(date)` would serialise the server's timezone. */
 function iso(v: unknown): string {

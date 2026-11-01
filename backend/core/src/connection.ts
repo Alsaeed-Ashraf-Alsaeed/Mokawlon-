@@ -134,6 +134,9 @@ export const BOUNDED_SETTINGS = ['statement_timeout', 'idle_in_transaction_sessi
  * AND STANDARD STRINGS ON (`refuseNonstandardStrings`, below), read in the same
  * statement: the server's default, which nothing in the repository sets, and
  * which a database, a role or a server file can turn off.
+ *
+ * AND THE PRINTER OF A CURSOR'S KEY (`refuseKeyPrinting`, below): DateStyle's output
+ * ISO and TimeZone UTC, read in the same statement too.
  */
 export async function assertSessionBounds(db: Queryer): Promise<void> {
   const { rows } = await db.query(
@@ -143,6 +146,10 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
             current_setting('standard_conforming_strings') AS standard_conforming_strings,
             (SELECT source FROM pg_settings WHERE name = 'jit') AS jit_source,
             (SELECT source FROM pg_settings WHERE name = 'standard_conforming_strings') AS standard_conforming_strings_source,
+            current_setting('DateStyle') AS datestyle,
+            current_setting('TimeZone') AS timezone,
+            (SELECT source FROM pg_settings WHERE name = 'DateStyle') AS datestyle_source,
+            (SELECT source FROM pg_settings WHERE name = 'TimeZone') AS timezone_source,
             current_database() AS database`);
   const row = rows[0] ?? {};
   const unbounded = BOUNDED_SETTINGS.filter((name) => {
@@ -166,6 +173,44 @@ export async function assertSessionBounds(db: Queryer): Promise<void> {
   refuseNonstandardStrings(row.standard_conforming_strings, {
     role: APP_ROLE, source: row.standard_conforming_strings_source, database: row.database,
   });
+  refuseKeyPrinting('DateStyle', row.datestyle, { role: APP_ROLE, source: row.datestyle_source, database: row.database });
+  refuseKeyPrinting('TimeZone', row.timezone, { role: APP_ROLE, source: row.timezone_source, database: row.database });
+}
+
+/** The zones whose `timestamptz::text` ends in `+00` at every instant: UTC, by its two names. */
+const UTC_ZONES = ['UTC', 'Etc/UTC'];
+
+/**
+ * Refuses a session that prints an instant in any form but the one `decodeCursor` takes back (rev11, F1's set, F-b).
+ *
+ * Every paged route mints its cursor's key in the query, as `<col>::text`, and a `timestamptz`'s text follows the
+ * session's DateStyle and TimeZone. Before F1's set five orders read an instant's shape first (W-14e's four decodes)
+ * and the rest handed the key to `::timestamptz` (the requests board's two after `Date.parse`), which reads its own
+ * session's output whatever the style;
+ * now thirteen do — every order but the four price orders and the directory's rating — and `isInstantKey` takes one
+ * form: ISO's (`2026-11-01 09:15:22.418+00`). Measured by rev11 on one database and one set of rows:
+ * under DateStyle SQL, Postgres or German the goods and property boards' newest order, the requests board and the
+ * ideas gallery refused their OWN second-page cursor, and the site, which restarts at page one on a refused cursor,
+ * would append page one again on every «عرض المزيد». Under Asia/Riyadh an instant before 1947 prints its local mean
+ * time's offset with seconds (`+03:06:52`), which the pattern refuses too.
+ *
+ * `backend/infra/postgres/mokawlon.conf` sets both (`timezone = 'UTC'`, `datestyle = 'iso, mdy'`), and nothing tied
+ * the check to those two lines: a database, the role — which the app's own login can `ALTER` for itself (F8, above)
+ * — or the connection's options outrank the file. So, as JIT and standard strings: refused at start, with the remedy
+ * for wherever the setting came from. DateStyle's second half, the order a date is READ in, prints nothing, and is
+ * not asked.
+ */
+export function refuseKeyPrinting(name: 'DateStyle' | 'TimeZone', value: unknown, at: SettingAt): void {
+  const ok = name === 'DateStyle'
+    ? typeof value === 'string' && /^ISO\s*,/i.test(value)
+    : typeof value === 'string' && UTC_ZONES.includes(value);
+  if (ok) return;
+  throw new StartupRefused(
+    `${name} is '${String(value)}' — refusing to ${at.act ?? 'serve'} unless ${name === 'DateStyle' ? 'its output is ISO' : 'it is UTC'}. `
+    + `A paged route mints its cursor's key as the query prints it (\`<col>::text\`), which follows the session's `
+    + `DateStyle and TimeZone, and takes back only an instant printed in ISO's form in UTC: under any other a board `
+    + `refuses its own second page. ` + remedyFor(name, name === 'DateStyle' ? "'ISO, MDY'" : "'UTC'", at), 'limits',
+    undefined, namesTheDatabase(at.source));
 }
 
 /** Where a session's setting is refused from: the login, and pg_settings.source and the database when they were read. */

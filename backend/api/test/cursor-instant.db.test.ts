@@ -67,3 +67,18 @@ test('every key a number order can mint from its column passes the check', async
     }
   }
 });
+
+// rev11's F-a: a null key is refused unless the order has a NULLS LAST tail, and six orders that took one now refuse
+// it. That loses no cursor a route minted only if none of their sort columns holds a NULL, which the catalogue says:
+// each is NOT NULL on its table (verification's decided order also asks `decided_at IS NOT NULL` in its query).
+test('the orders that refuse a null key sort on columns that hold none', async (t) => {
+  if (!db) { t.skip(`no database: ${why}`); return; }
+  const client: pg.Client = db;
+  const cols = [['listings', 'posted_at'], ['properties', 'posted_at'], ['complaints', 'registered_at'],
+                ['reports', 'filed_at'], ['verification_requests', 'submitted_at']];
+  for (const [rel, col] of cols) {
+    const { rows: [c] } = await client.query<{ notnull: boolean }>(
+      `SELECT attnotnull AS notnull FROM pg_attribute WHERE attrelid = $1::regclass AND attname = $2 AND NOT attisdropped`, [rel, col]);
+    assert.deepEqual([rel, col, c?.notnull], [rel, col, true], `${rel}.${col} can hold a NULL, so a route could mint a null key there`);
+  }
+});

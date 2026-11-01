@@ -45,6 +45,13 @@ export function encodeCursor(sort: string | null, key: string | null, id: string
 export type CursorKey = 'instant' | 'number' | 'unread';
 
 /**
+ * What a `null` key is under a route's order: `tail` where the order sorts a nullable column NULLS LAST, so a null key
+ * addresses that tail, and `refused` everywhere else, which is the default. Three orders have a tail: the goods and
+ * property boards' price orders and the directory's rating order.
+ */
+export type NullKey = 'tail' | 'refused';
+
+/**
  * The reverse, refusing anything this module did not mint.
  *
  * THE UUID CHECK IS NOT COSMETIC AND IT WAS NOT IN BOTH COPIES. `contractors.ts`
@@ -55,19 +62,24 @@ export type CursorKey = 'instant' | 'number' | 'unread';
  * it always was.
  *
  * THE KEY IS READ HERE TOO, AS THE KIND THE CALLER NAMES, and the argument is required. This said the key's format
- * was the caller's business, "so each validates its own" — and of the seventeen orders that cast a key, four checked
- * a time key's shape alone until W-14e, the requests board's two asked `Date.parse` (which takes 30 February, `+99`
- * and year 0), and eleven checked nothing, the boards' price orders and the directory's rating among them: each a
+ * was the caller's business, "so each validates its own" — and of the eighteen orders that cast a key (seventeen decodes:
+ * verification's pending and decided orders share one), five checked a time key's shape alone until W-14e (four
+ * decodes), the requests board's two asked `Date.parse` (which takes 30 February, `+99` and year 0), and eleven
+ * checked nothing, the boards' price orders and the directory's rating among them: each a
  * 500 for a caller's typo (F1, rev11, 30 Oct; W14-2, 31 Oct; the rest of the set, 1 Nov). The uuid check above is
  * here for the reason this file's header gives, and so is this one: a rule each route has to remember is one the
  * next route forgets. A kind this module does not know fails closed, since a caller run without its types can pass
  * anything.
  *
- * `null` is legitimate under every kind: it is how a NULLS LAST tail is addressed. Whether a route HAS a tail is the
- * route's to say, and each that has none refuses a null key itself.
+ * A NULL KEY IS REFUSED UNLESS THE CALLER SAYS ITS ORDER HAS A TAIL (`nulls`, `NullKey`), and saying nothing is
+ * refusing. A null key is how a NULLS LAST tail is addressed, and this said "each route that has none refuses a null
+ * key itself": six orders did not (rev11, F1's set, 1 Nov, measured) — the goods and property boards' newest, the
+ * complaints and reports queues, and verification's pending and decided — and a null key there compared a row to
+ * NULL, matched nothing, and answered 200 with an empty page, which the site drew as the board's empty state. A rule
+ * each route has to remember, again. Under `unread` a null is taken like any key, since the route reads none.
  */
 export function decodeCursor(
-  raw: string, sort: string | null, kind: CursorKey,
+  raw: string, sort: string | null, kind: CursorKey, nulls: NullKey = 'refused',
 ): { key: string | null; id: string } | null {
   try {
     const parsed: unknown = JSON.parse(Buffer.from(raw, 'base64url').toString('utf8'));
@@ -75,8 +87,8 @@ export function decodeCursor(
     const [s, key, id] = parsed as [unknown, unknown, unknown];
     if (s !== sort) return null;
     if (typeof id !== 'string' || !UUID.test(id)) return null;
-    if (key !== null && typeof key !== 'string') return null;
-    if (key !== null && !keyIs(kind, key)) return null;
+    if (key === null) return kind === 'unread' || nulls === 'tail' ? { key, id } : null;
+    if (typeof key !== 'string' || !keyIs(kind, key)) return null;
     return { key, id };
   } catch {
     // A cursor is caller-supplied text. Anything unreadable is refused, never a

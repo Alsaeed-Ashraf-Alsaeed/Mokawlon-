@@ -34,7 +34,9 @@ const TIME_CALLERS: Caller[] = [
   ['myThreads (J1, /me/chats)', null, (cursor) => myThreads(noDb, { cursor })],
   ['complaintQueue', null, (cursor) => complaintQueue(noDb, { cursor })],
   ['reportQueue', null, (cursor) => reportQueue(noDb, { cursor })],
-  ['verificationQueue', null, (cursor) => verificationQueue(noDb, { cursor })],
+  ['verificationQueue, pending', null, (cursor) => verificationQueue(noDb, { cursor })],
+  // The eighteenth order (rev11's H1): decided, newest first, through the pending order's own decode.
+  ['verificationQueue, decided', null, (cursor) => verificationQueue(noDb, { cursor, status: 'verified' })],
   ['myOffers (H1)', 'filed', (cursor) => myOffers(noDb, { cursor })],
   ['contractorReviews (C3)', 'newest', (cursor) => contractorReviews(noDb, UUID, { cursor })],
   ['contractorPhotos (C4)', 'newest', (cursor) => contractorPhotos(noDb, UUID, { cursor })],
@@ -71,10 +73,12 @@ describe('isNumberKey', () => {
   });
 });
 
-describe('each route that pages by a time key refuses one that names no instant before asking the database', () => {
+// And a NULL key, which none of these orders has a tail for (rev11's F-a): six of them — the boards' newest, the
+// complaints and reports queues, verification's two — took it, compared a row to NULL, and answered an empty page.
+describe('each route that pages by a time key refuses one that names no instant, or none, before asking the database', () => {
   for (const [name, sort, call] of TIME_CALLERS) {
     test(name, async () => {
-      for (const k of [...NOT_INSTANTS, ...LENIENT, ...NUMBERS]) {
+      for (const k of [...NOT_INSTANTS, ...LENIENT, ...NUMBERS, null]) {
         await assert.rejects(() => call(encodeCursor(sort, k, UUID)), (e: unknown) => e instanceof BadCursorError, `${name}: ${k}`);
       }
       // The control: a real instant passes the check and reaches the database.
@@ -108,10 +112,13 @@ test('listContractors (C1), rating: a key that is not a number never reaches `::
     assert.equal(asked.length, 1, k.slice(0, 40));
     assert.equal(asked[0].params.includes(k) || asked[0].params.includes(UUID), false, `C1 rating cast ${k.slice(0, 40)}`);
   }
-  // The control: a number it mints is carried into the keyset, with its id.
-  asked.length = 0;
-  await listContractors(db as never, { cursor: encodeCursor('rating', NUMBERS[4], UUID), sort: 'rating' });
-  assert.deepEqual([asked[0].params.includes(NUMBERS[4]), asked[0].params.includes(UUID)], [true, true]);
+  // The controls: a number it mints is carried into the keyset, with its id; and so is the unrated tail's null, the
+  // one order of C1's with a NULLS LAST tail (rev11's F-a).
+  for (const k of [NUMBERS[4], null]) {
+    asked.length = 0;
+    await listContractors(db as never, { cursor: encodeCursor('rating', k, UUID), sort: 'rating' });
+    assert.deepEqual([asked[0].params.includes(k), asked[0].params.includes(UUID)], [true, true], String(k));
+  }
 });
 
 describe('decodeCursor reads the key as the kind it is told, and refuses a kind it does not know', () => {
@@ -121,8 +128,19 @@ describe('decodeCursor reads the key as the kind it is told, and refuses a kind 
     assert.deepEqual([decodeCursor(n, 's', 'number'), decodeCursor(at, 's', 'number')], [{ key: NUMBERS[0], id: UUID }, null]);
     // `unread`: the route reads the key back itself (C1's newest), so the cursor's own is never cast.
     assert.deepEqual(decodeCursor(encodeCursor('s', 'anything', UUID), 's', 'unread'), { key: 'anything', id: UUID });
-    // Null is the NULLS LAST tail's key, under every kind; whether a route has a tail is the route's to say.
-    for (const kind of ['instant', 'number', 'unread'] as const) assert.deepEqual(decodeCursor(none, 's', kind), { key: null, id: UUID }, kind);
+    // Null is the NULLS LAST tail's key, taken where the caller says its order has one and refused where it says
+    // nothing (rev11's F-a: six orders without a tail took it and answered an empty page). `unread` takes it, as any key.
+    for (const kind of ['instant', 'number'] as const) {
+      assert.deepEqual([decodeCursor(none, 's', kind), decodeCursor(none, 's', kind, 'refused'), decodeCursor(none, 's', kind, 'tail')],
+        [null, null, { key: null, id: UUID }], kind);
+    }
+    assert.deepEqual(decodeCursor(none, 's', 'unread'), { key: null, id: UUID });
+  });
+  test('a null key under a tail nobody named fails closed', () => {
+    const none = encodeCursor('s', null, UUID);
+    for (const nulls of ['', 'Tail', 'toString', '__proto__', 'nullsLast']) {
+      assert.equal(decodeCursor(none, 's', 'number', nulls as never), null, nulls);
+    }
   });
   test('a kind nobody named fails closed, as a caller running without its types would pass one', () => {
     for (const kind of [undefined, '', 'toString', '__proto__', 'constructor', 'Instant']) {

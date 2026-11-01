@@ -22,7 +22,7 @@ interface FakePool {
 }
 
 /** A pool that answers the two startup checks with what it is told, and records `end()`. */
-function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: string; jit?: string; scs?: string; raw?: Error }): FakePool {
+function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: string; jit?: string; scs?: string; datestyle?: string; timezone?: string; raw?: Error }): FakePool {
   const pool: FakePool = {
     ended: false,
     async query(sql) {
@@ -33,6 +33,8 @@ function fakePool(answers: { who?: unknown; statement_timeout?: string; idle?: s
         idle_in_transaction_session_timeout: answers.idle ?? '30s',
         jit: answers.jit ?? 'off',
         standard_conforming_strings: answers.scs ?? 'on',
+        datestyle: answers.datestyle ?? 'ISO, MDY',
+        timezone: answers.timezone ?? 'UTC',
       }] };
     },
     async end() { pool.ended = true; },
@@ -50,6 +52,8 @@ describe('openConnection ends the pool whenever it refuses', () => {
     ['a session with no statement limit', { statement_timeout: '0' }],
     ['a session with JIT on (rev, batch B)', { jit: 'on' }],
     ['a session with standard strings off (the review of W-7c, N1)', { scs: 'off' }],
+    ["a session printing instants in SQL's DateStyle (rev11, F1's set, F-b)", { datestyle: 'SQL, DMY' }],
+    ['a session printing instants in Riyadh time (rev11, F-b)', { timezone: 'Asia/Riyadh' }],
     ['a raw failure from the database', { raw: new Error('connection reset') }],
   ] as const) {
     test(`${name}: refused, and the pool is ended`, async () => {

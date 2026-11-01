@@ -151,7 +151,11 @@ prints the remedy for where the setting came from (`pg_settings.source`): the
 role's (`ALTER ROLE mokawlon_app SET standard_conforming_strings = on;`), the
 role's in this database, or — for the connection's own options, which outrank
 both — the option taken out of `DATABASE_URL` or `PGOPTIONS`. The JIT refusal
-does the same.
+does the same. So do the last two (rev11, F1's set): a session whose `DateStyle`
+does not print ISO, or whose `TimeZone` is not UTC. Every paged route mints its
+cursor's key as the query prints it, and takes back only ISO's form in UTC, so
+under any other a board refuses its own second page. `mokawlon.conf` sets both,
+and a database, the role or the connection's options outrank it.
 
 **A startup refusal may name the database's host, port or name — never its
 password**, which `backend/core/src/connection.ts` scrubs from every reason. Keeping

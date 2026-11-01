@@ -48,8 +48,9 @@ describe('the environment is not guessed at', () => {
 
 describe('the session must carry its limits', () => {
   const session = (statement_timeout: unknown, idle_in_transaction_session_timeout: unknown, jit: unknown = 'off',
-                   standard_conforming_strings: unknown = 'on') => ({
-    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout, jit, standard_conforming_strings }] }),
+                   standard_conforming_strings: unknown = 'on', datestyle: unknown = 'ISO, MDY', timezone: unknown = 'UTC') => ({
+    query: async () => ({ rows: [{ statement_timeout, idle_in_transaction_session_timeout, jit, standard_conforming_strings,
+                                   datestyle, timezone }] }),
   });
 
   test('both limits set passes — whatever their values, which are tuning', async () => {
@@ -90,6 +91,56 @@ describe('the session must carry its limits', () => {
     }
     // The control: the same session with the setting on passes.
     await assertSessionBounds(session('15s', '30s', 'off', 'on'));
+  });
+
+  // rev11, F1's set, F-b: a cursor's key is minted `<col>::text`, which prints in the session's DateStyle and TimeZone,
+  // and isInstantKey takes back ISO's form in UTC only. Under SQL, Postgres or German, a board refused its own page two.
+  test('THE KEY PRINTER: DateStyle whose output is not ISO, and a TimeZone that is not UTC, are refused by name with a remedy', async () => {
+    // Written out, not through `session`, whose defaults would answer for an `undefined`: absent is not ISO.
+    const printing = (datestyle: unknown, timezone: unknown) => ({ query: async () => ({ rows: [{
+      statement_timeout: '15s', idle_in_transaction_session_timeout: '30s', jit: 'off', standard_conforming_strings: 'on',
+      ...(datestyle === undefined ? {} : { datestyle }), ...(timezone === undefined ? {} : { timezone }),
+    }] }) });
+    for (const style of ['SQL, DMY', 'SQL, MDY', 'Postgres, MDY', 'German, DMY', '', 'ISO', undefined]) {
+      await assert.rejects(assertSessionBounds(printing(style, 'UTC')), (err: unknown) =>
+        err instanceof StartupRefused && err.kind === 'limits' && err.message.startsWith(`DateStyle is '${String(style)}'`)
+        && err.message.includes("ALTER ROLE mokawlon_app SET DateStyle = 'ISO, MDY';") && /RECONNECT mokawlon/.test(err.message),
+        `DateStyle ${String(style)}: not refused for the setting, or without its remedy`);
+    }
+    for (const zone of ['Asia/Riyadh', 'Europe/London', 'GMT', 'utc', '', undefined]) {
+      await assert.rejects(assertSessionBounds(printing('ISO, MDY', zone)), (err: unknown) =>
+        err instanceof StartupRefused && err.kind === 'limits' && err.message.startsWith(`TimeZone is '${String(zone)}'`)
+        && err.message.includes("ALTER ROLE mokawlon_app SET TimeZone = 'UTC';"),
+        `TimeZone ${String(zone)}: not refused for the setting, or without its remedy`);
+    }
+    // The controls: ISO output whatever the order dates are read in, and UTC by either of its names.
+    for (const [style, zone] of [['ISO, MDY', 'UTC'], ['ISO, DMY', 'UTC'], ['iso, ymd', 'Etc/UTC']]) {
+      await assertSessionBounds(printing(style, zone));
+    }
+  });
+
+  test('THE KEY PRINTER\'S REMEDY IS FOR WHERE THE SETTING CAME FROM, as JIT\'s and standard strings\'', async () => {
+    const at = (name: 'DateStyle' | 'TimeZone', source: unknown) => ({ query: async () => ({ rows: [{
+      statement_timeout: '15s', idle_in_transaction_session_timeout: '30s', jit: 'off', standard_conforming_strings: 'on',
+      datestyle: name === 'DateStyle' ? 'SQL, DMY' : 'ISO, MDY', timezone: name === 'TimeZone' ? 'Asia/Riyadh' : 'UTC',
+      datestyle_source: name === 'DateStyle' ? source : 'configuration file',
+      timezone_source: name === 'TimeZone' ? source : 'configuration file', database: 'mk_f1',
+    }] }) });
+    for (const [name, want] of [['DateStyle', "'ISO, MDY'"], ['TimeZone', "'UTC'"]] as const) {
+      for (const source of ['user', 'database', 'configuration file', undefined, 'database user', 'client', 'session']) {
+        let m = '';
+        try { await assertSessionBounds(at(name, source)); } catch (err) {
+          assert.ok(err instanceof StartupRefused && err.kind === 'limits', `${name} ${String(source)}: not a limits refusal`);
+          assert.equal(err.namesDatabase, source === 'database user', `${name} ${String(source)}: namesDatabase`);
+          m = err.message;
+        }
+        assert.ok(m.startsWith(`${name} is '`), `${name} from ${String(source)} was not refused for it: ${m}`);
+        if (source === 'database user') assert.ok(m.includes(`\n  ALTER ROLE mokawlon_app IN DATABASE mk_f1 SET ${name} = ${want};\n`), m);
+        else if (source === 'client') assert.ok(m.includes(`remove ${name} from DATABASE_URL's options and from PGOPTIONS`) && !m.includes('ALTER ROLE'), m);
+        else if (source === 'session') assert.ok(m.includes(`find what runs SET ${name} on the connection`) && !m.includes('ALTER ROLE'), m);
+        else assert.ok(m.includes(`\n  ALTER ROLE mokawlon_app SET ${name} = ${want};\n`) && !m.includes('IN DATABASE'), m);
+      }
+    }
   });
 
   test('the remedy names the login it is for: the worker\'s is not the app\'s', () => {

@@ -74,7 +74,7 @@
 
 /** Just enough of a client to run a read. Injected, so tests need no database. */
 import {
-  encodeCursor as encode, decodeCursor as decode, cursorFor,
+  encodeCursor as encode, decodeCursor as decode, cursorFor, type CursorKey, type NullKey,
 } from './cursor.ts';
 export interface Queryer {
   query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -198,12 +198,22 @@ export const DEFAULT_LIMIT = 15;
 //
 // The key is read as its order casts it: a number under `rating`, which went to
 // `::numeric` unread (F1's set, 1 Nov), and nothing under `newest`, whose key
-// `listContractors` reads back by the id and never takes from the cursor.
+// `listContractors` reads back by the id and never takes from the cursor. A null
+// key is the rating order's unrated tail. Each sort is written out, so a third
+// is a type error until it says: under the ternary this replaced it took
+// `unread`, and only `newest` reads its key back (rev11's NIT-1).
+const ORDER_KEYS: Record<Sort, readonly [CursorKey, NullKey]> = {
+  newest: ['unread', 'refused'], rating: ['number', 'tail'],
+};
+
 export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
   encode(sort, key, id);
 
-export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
-  decode(raw, sort, sort === 'rating' ? 'number' : 'unread');
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null => {
+  // Own keys only: an unknown sort reads no prototype's member, and is refused.
+  const order = Object.hasOwn(ORDER_KEYS, sort) ? ORDER_KEYS[sort] : undefined;
+  return order ? decode(raw, sort, order[0], order[1]) : null;
+};
 
 export interface Page { items: ContractorCard[]; nextCursor: string | null }
 
