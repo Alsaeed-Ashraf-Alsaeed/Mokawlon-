@@ -4,9 +4,12 @@
 /**
  * The permanent redirect for a request address that is not its slug, decided BEFORE the
  * page renders (7d) — the requests twin of `propertyAddress.ts` and `listingAddress.ts`,
- * whose headers argue why: `requests/loading.tsx` streams the shell, so a redirect from
- * the page answers 200 and a crawler never follows it. The body check measured exactly
+ * whose headers argue why: `requests/loading.tsx` streamed the shell, so a redirect from
+ * the page answered 200 and a crawler never followed it. The body check measured exactly
  * that here — «an old request address answered 200» — which is what that check is for.
+ * Since PRE-1 (1 Nov) the skeleton wraps the board alone (`requests/(board)/loading.tsx`)
+ * and the page's own redirect is a real 308 too; this still answers first, before any
+ * render.
  *
  * Postgres mode only, and only for the two shapes that are not slugs:
  *  - a uuid;

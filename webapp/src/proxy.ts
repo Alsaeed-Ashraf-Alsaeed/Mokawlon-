@@ -58,10 +58,12 @@ async function migratedListingId(ownerPhone: string, date: string) {
  *
  * `/marketplace/{phone}__{date}` is 624 live links. The detail page can
  * resolve them and calls `permanentRedirect`, and a BROWSER follows that
- * happily — but the HTTP status is 200, because `marketplace/loading.tsx`
- * streams the shell before the redirect throws and the headers are already
- * gone. The redirect then lives inside the RSC payload, where a crawler will
- * not see it, and the whole point of a 301 is that a crawler sees it.
+ * happily — but the HTTP status was 200, because `marketplace/loading.tsx`
+ * streamed the shell before the redirect threw and the headers were already
+ * gone. The redirect then lived inside the RSC payload, where a crawler will
+ * not see it, and the whole point of a 301 is that a crawler sees it. (PRE-1,
+ * 1 Nov, moved that skeleton to the board alone, so the page's own redirect is
+ * a real 308 now as well; this still answers first, before anything renders.)
  *
  * So it happens here instead, before anything is rendered. Middleware cannot
  * read Firestore, which is exactly why the migrated id was made derivable

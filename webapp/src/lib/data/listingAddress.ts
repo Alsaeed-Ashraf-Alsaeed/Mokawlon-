@@ -4,7 +4,8 @@
 /**
  * The redirect for a marketplace address that is not its slug, decided BEFORE
  * the page renders (6b) — the listing twin of `propertyAddress.ts`, whose header argues
- * why (`marketplace/loading.tsx` streams, so a redirect from the page answers 200).
+ * why (`marketplace/loading.tsx` streamed, so a redirect from the page answered 200 — until
+ * PRE-1, 1 Nov, moved that skeleton to the board alone).
  *
  * Postgres mode only, and only for the three shapes that are not slugs: a uuid, a
  * Firestore id (20 letters and digits — an auto-id, or the sha1-20 the goods migration

@@ -6,10 +6,13 @@
  * the page renders (5g).
  *
  * The property page resolves a uuid or an old Firestore id and calls `permanentRedirect`
- * — but `properties/loading.tsx` streams the shell first, so the status is already 200
- * and the redirect lives in the stream, where a crawler does not follow it (measured on
+ * — but `properties/loading.tsx` streamed the shell first, so the status was already 200
+ * and the redirect lived in the stream, where a crawler does not follow it (measured on
  * the container: both addresses answered 200). `legacyMarketplaceRedirect` in `proxy.ts`
- * exists for the same reason. So the proxy asks this first, in postgres mode.
+ * exists for the same reason. So the proxy asks this first, in postgres mode. Since PRE-1
+ * (1 Nov) the skeleton wraps the board alone (`properties/(board)/loading.tsx`), so the
+ * page's own redirect is a real 308 or 307 as well; the proxy still answers first, before
+ * anything renders.
  *
  * Only for the two shapes that are not slugs — a uuid and a Firestore auto-id (20
  * letters and digits) — so a slug costs the proxy nothing; the page still resolves

@@ -169,7 +169,7 @@ describe('each module sits where the partition rule puts it', () => {
     assert.equal(runsSql('// db.query(`SELECT 1`) was the old shape'), false, 'a comment is not SQL');
     // The website half: its population, and both import spellings resolved.
     assert.ok(web.length >= 200, `only ${web.length} website source files`);
-    const page = join(WEB_SRC, 'app/properties/page.tsx');
+    const page = join(WEB_SRC, 'app/properties/(board)/page.tsx');
     assert.ok([...webImportsOf(page)].some((f) => f.endsWith('lib/data/properties.ts')),
       'the properties page imports @/lib/data/properties and the alias was not resolved');
     assert.ok([...webImportsOf(join(WEB_SRC, 'lib/postgres/reader.ts'))].includes(join(CORE, 'connection.ts')),

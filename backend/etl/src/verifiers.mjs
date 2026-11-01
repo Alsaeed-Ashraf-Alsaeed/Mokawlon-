@@ -2384,7 +2384,7 @@ export const noPiiForAnalytics = {
     // (`mokawlon-2f` found the family; `mokawlon-52` found the sentence.)
     const PUBLISHED = new Map([
       ['accounts.about_me', 'contractor bio — webapp/src/app/contractor/[phone]/page.tsx'],
-      ['accounts.name', 'display name — webapp/src/app/contractors/page.tsx'],
+      ['accounts.name', 'display name — webapp/src/app/contractors/(board)/page.tsx'],
       ['accounts.image_url', 'a public avatar URL; the digits are the storage path'],
       ['accounts.legacy_serial', 'the old sequential id, not an identity number'],
       ['contractor_portfolio.title', 'a public portfolio entry'],

@@ -264,6 +264,9 @@ async function seed() {
                             districtRaw = S.districtRaw, nationalAddress = S.nationalAddress,
                             expiresInDays = 60, licenceExpiry = '2999-01-01' }) => {
       await db.query('BEGIN');
+      // Written as the ETL, as the deletes above are: the publish trigger (0322) refuses a shown advert whose licence
+      // is lapsed, which the lapsed fixture is on purpose, and exempts only the loader.
+      await db.query("SELECT set_config('app.role', 'etl', true)");
       const id = (await db.query(
         `INSERT INTO properties (owner_id, slug, legacy_key, title, description, property_type, offer_type,
                                  offer_group, city_id, region_id, district_id, district_raw, location,
@@ -597,13 +600,14 @@ async function check() {
     if ([301, 307, 308].includes(r.status) && (r.location ?? '').endsWith(`/properties/${S.slug}`)) ok(`${where} redirects to the slug (${r.status})`);
     else fail(`${where} answered ${r.status} → ${r.location}`);
   }
-  // NOT A 404 STATUS, AND THAT IS DECLARED: `properties/loading.tsx` streams the shell
-  // before the page can call notFound(), so the status is already 200 — the Firestore
-  // page has always answered the same. What must hold is that the page is not the
-  // advert, and tells crawlers not to index it.
+  // A 404 STATUS (PRE-1, 1 Nov). This accepted a 200 with a noindex, and said why: the
+  // board's skeleton (`properties/loading.tsx`) streamed the shell before the page could
+  // call notFound(), so the status was already 200. The skeleton now wraps the board
+  // alone (`properties/(board)/loading.tsx`), and every arm here that read "404 or
+  // noindex" reads 404: a soft 404 is the defect, not a declared exception.
   const pending = await get(`/properties/${S.pendingSlug}`);
-  if (pending.status === 404 || /noindex/.test(pending.body)) ok(`a pending advert is not a page (${pending.status}, noindex)`);
-  else fail(`a pending advert answered ${pending.status} without noindex`);
+  if (pending.status === 404) ok('a pending advert is not a page (404)');
+  else fail(`a pending advert answered ${pending.status}, not 404`);
   mustNotContain(pending.body, 'the not-found page', { ...never, title: S.pendingTitle });
   // A presence control for the not-found page's scan: it rendered the site, not nothing.
   mustContain(pending.body, 'the not-found page', { site: 'مقاولون' });
@@ -617,8 +621,8 @@ async function check() {
      { title: S.lapsedTitle, description: S.lapsedDescription, contactPhone: S.lapsedContactPhone }],
   ]) {
     const r = await get(path);
-    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status}, noindex)`);
-    else fail(`${where} answered ${r.status} without noindex`);
+    if (r.status === 404) ok(`${where} is not a page (404)`);
+    else fail(`${where} answered ${r.status}, not 404`);
     mustNotContain(r.body, where, sentinels);
   }
 
@@ -702,13 +706,13 @@ async function check() {
 
   // A pending listing is not a page for a visitor, and does not name itself.
   const pendingListing = await get(`/marketplace/${L.pendingSlug}`);
-  if (pendingListing.status === 404 || /noindex/.test(pendingListing.body)) ok(`a pending listing is not a page (${pendingListing.status}, noindex)`);
-  else fail(`a pending listing answered ${pendingListing.status} without noindex`);
+  if (pendingListing.status === 404) ok('a pending listing is not a page (404)');
+  else fail(`a pending listing answered ${pendingListing.status}, not 404`);
   mustNotContain(pendingListing.body, 'the not-found listing page', { ...listingNever, title: L.pendingTitle });
 
   const expiredListing = await get(`/marketplace/${L.expiredSlug}`);
-  if (expiredListing.status === 404 || /noindex/.test(expiredListing.body)) ok(`an expired listing is not a page (${expiredListing.status}, noindex)`);
-  else fail(`an expired listing answered ${expiredListing.status} without noindex`);
+  if (expiredListing.status === 404) ok('an expired listing is not a page (404)');
+  else fail(`an expired listing answered ${expiredListing.status}, not 404`);
   mustNotContain(expiredListing.body, 'the expired listing page', {
     title: L.expiredTitle, description: L.expiredDescription, contactPhone: L.expiredContactPhone });
 
@@ -796,14 +800,26 @@ async function check() {
     ok(`an old request address redirects to the slug (${oldRequest.status})`);
   } else fail(`an old request address answered ${oldRequest.status} → ${oldRequest.location}`);
 
-  // A closed request and one awaiting review have no page.
+  // A closed request HAS a page (OC-3, the owner's «publish all», 4 October 2026; e85c8c24): it stays reachable, so a
+  // link to it does not rot, and is kept out of the index. Its description is public as an open one's is (0316), and
+  // its site-access notes are its parties' alone (OC-3's fix, held by backend/api's request-shown.db test, not here).
+  // This arm said "no page" until PRE-1, and "404 or noindex" let it pass on the noindex alone while its details
+  // assertion failed; the status is read now, so the arm says what the page is meant to be.
+  const closedPage = await get(`/requests/${R.closedSlug}`);
+  if (closedPage.status === 200 && /noindex/.test(closedPage.body)) ok('a closed request is a page, kept out of the index (200, noindex)');
+  else fail(`a closed request answered ${closedPage.status}${/noindex/.test(closedPage.body) ? '' : ' without noindex'}`);
+  mustContain(closedPage.body, 'closed request page', { details: R.closedDetails });
+  // Everything else the board never shows, a closed page does not show either: the description alone moved.
+  const { closedDetails: _public, ...closedNever } = requestNever;
+  mustNotContain(closedPage.body, 'closed request page', closedNever);
+
+  // One awaiting review has no page.
   for (const [where, slug, details] of [
-    ['closed request page', R.closedSlug, R.closedDetails],
     ['pending request page', R.pendingSlug, R.pendingDetails],
   ]) {
     const r = await get(`/requests/${slug}`);
-    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status}, noindex)`);
-    else fail(`${where} answered ${r.status} without noindex`);
+    if (r.status === 404) ok(`${where} is not a page (404)`);
+    else fail(`${where} answered ${r.status}, not 404`);
     mustNotContain(r.body, where, { details, ...requestNever });
   }
 
@@ -910,8 +926,8 @@ async function check() {
 
   // A suspended contractor has no page, and does not name themselves.
   const suspendedPage = await get(`/contractor/${C.suspendedSlug}`);
-  if (suspendedPage.status === 404 || /noindex/.test(suspendedPage.body)) ok(`a suspended contractor has no page (${suspendedPage.status})`);
-  else fail(`a suspended contractor's page answered ${suspendedPage.status} without noindex`);
+  if (suspendedPage.status === 404) ok('a suspended contractor has no page (404)');
+  else fail(`a suspended contractor's page answered ${suspendedPage.status}, not 404`);
   mustNotContain(suspendedPage.body, 'the suspended contractor page', { suspendedName: C.suspendedName, suspendedLogin: C.suspendedLoginPhone });
 
   // ## The ideas gallery and a photograph's page (10). The maker is the second contractor:
@@ -990,8 +1006,8 @@ async function check() {
   for (const [where, slug, title] of [['pending ad page', A.pendingSlug, A.pendingTitle],
                                       ['expired ad page', A.expiredSlug, A.expiredTitle]]) {
     const r = await get(`/ads/${slug}`);
-    if (r.status === 404 || /noindex/.test(r.body)) ok(`${where} is not a page (${r.status})`);
-    else fail(`${where} answered ${r.status} without noindex`);
+    if (r.status === 404) ok(`${where} is not a page (404)`);
+    else fail(`${where} answered ${r.status}, not 404`);
     mustNotContain(r.body, where, { title, ...adNever });
   }
 
