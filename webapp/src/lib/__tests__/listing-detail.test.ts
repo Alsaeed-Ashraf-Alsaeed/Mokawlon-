@@ -105,7 +105,7 @@ describe("the page's shape, from either database", () => {
       [{ dealStatus: "sold" }, "sold"],
       [ended, "ended"],
       [{ expiresAt: "2020-01-01T00:00:00.000Z" }, "ended"],
-      // The run before the pause: the worker's sweep switches an ended listing off, and «استئناف» cannot cure it.
+      // The run before the pause: the worker's sweep switches an ended listing off, and «إعادة التشغيل» cannot cure it.
       [{ ...ended, isActive: false }, "ended"],
       [{ expiresAt: "not a date", isActive: false }, "paused"],
       [{ ...ended, dealStatus: "sold", isActive: false }, "sold"],

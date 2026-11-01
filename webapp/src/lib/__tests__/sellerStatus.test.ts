@@ -119,10 +119,10 @@ describe("the controls as they render", () => {
       expect(badge?.[2]).toBe(c.want.label);
       expect(badge?.[1]).toBe(TONE_CLASS[c.want.tone]);
       expect(html.includes(NOTICE), html).toBe(c.want.runEnded);
-      // «استئناف» cannot bring an ended run back, and the sweep would undo it: neither switch is offered over one.
-      const toggle = html.includes(">استئناف<") || html.includes(">إيقاف مؤقت<");
+      // «إعادة التشغيل» cannot bring an ended run back, and the sweep would undo it: neither switch is offered over one.
+      const toggle = html.includes(">إعادة التشغيل<") || html.includes(">إيقاف مؤقت<");
       expect(toggle, html).toBe(!c.want.runEnded);
-      expect(html.includes(c.isActive ? ">إيقاف مؤقت<" : ">استئناف<"), html).toBe(!c.want.runEnded);
+      expect(html.includes(c.isActive ? ">إيقاف مؤقت<" : ">إعادة التشغيل<"), html).toBe(!c.want.runEnded);
     });
   }
 });

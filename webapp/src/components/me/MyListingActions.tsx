@@ -76,7 +76,7 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
         {sold ? "إعادة العرض" : "تعليم كمباع"}
       </button>
 
-      {/* Not over a run that has ended: «استئناف» cannot bring it back — the worker's sweep switched it off and would
+      {/* Not over a run that has ended: «إعادة التشغيل» cannot bring it back — the worker's sweep switched it off and would
           again within the interval, a loop rev11 measured — and pausing it hides nothing. The notice says what does. */}
       {!listing.sellerStatus.runEnded && (
         <button
@@ -85,7 +85,7 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
           className="btn btn-outline px-3 py-1.5 text-xs"
           onClick={() => run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))}
         >
-          {listing.isActive ? "إيقاف مؤقت" : "استئناف"}
+          {listing.isActive ? "إيقاف مؤقت" : "إعادة التشغيل"}
         </button>
       )}
 
