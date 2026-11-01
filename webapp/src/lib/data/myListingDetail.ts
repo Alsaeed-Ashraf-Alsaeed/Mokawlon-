@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { listingFromJson, type Listing } from "@/lib/models/listing";
+import { detailFromListing, whyHidden, type ListingDetailView } from "@/lib/models/listingDetail";
 import type { MyListingDetail } from "../../../../backend/core/src/listing-write.ts";
 import { photosOnce } from "./myPropertyDetail";
 
@@ -25,4 +26,32 @@ export function listingFromMine(mine: MyListingDetail, place: { city: string | n
     locationUrl: mine.locationUrl, deliveryScope: mine.deliveryScope ?? "", contactPhone: mine.contactPhone ?? "",
     images: photosOnce(mine.photos).map((p) => p.url), specs: mine.specs, dealStatus: mine.dealStatus,
   }, mine.id);
+}
+
+/**
+ * The seller's own listing as its page, on the new backend (PILL-SIBLINGS b): what a seller following «عروضي» sees of a
+ * listing the board does not show, as the app's API build opens it from the list with its pill. The page's fields as
+ * Firestore's page reads them (detailFromListing), with the listing's standing too — its review and note, the pause, the
+ * run's end, the posting time — and `hidden` saying why (whyHidden), never null: this read is reached only once the board
+ * has declined the address. No report menu and no «مراسلة»: the seller is the only reader.
+ */
+export function ownListingDetail(
+  mine: MyListingDetail, place: { city: string | null; district: string | null }, now = Date.now(),
+): ListingDetailView {
+  const standing = listingFromJson({
+    status: mine.status, reviewNote: mine.reviewNote, isActive: mine.isActive, dealStatus: mine.dealStatus,
+    expiresAt: mine.expiresAt ?? "", date: mine.postedAt,
+  }, mine.id);
+  const l: Listing = {
+    ...listingFromMine(mine, place),
+    status: standing.status, reviewNote: standing.reviewNote, isActive: standing.isActive,
+    expiresAt: standing.expiresAt, date: standing.date,
+  };
+  return {
+    ...detailFromListing(l),
+    canonicalPath: `/marketplace/${encodeURIComponent(mine.slug)}`,
+    hidden: { status: whyHidden(l, now), reviewNote: l.reviewNote },
+    report: null,
+    advertKey: null,
+  };
 }

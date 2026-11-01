@@ -32,8 +32,23 @@
  *    `owner_visible`), which Firestore does not know. Missing for everyone, the seller too.
  *    A row loaded while pending and approved on Firestore since lands here as well; that is
  *    the load's staleness, and the next load fixes it.
+ *
+ * ## On the new backend's sign-in, the write flip (PILL-SIBLINGS b)
+ *
+ * There the seller writes on Postgres, and Firestore knows neither the listing nor the
+ * visitor: asked for one it holds hidden, the Firebase sign-in refuses the call
+ * (`currentPhone`, "this page is not wired to it yet"). So when the board declines the
+ * address, the page asks only the new backend, as the signed-in visitor: their own listing by
+ * its id (core's myListing, the API's GET /me/listings/:id), whatever its state — a suspended
+ * seller's included, which they already read in «عروضي». «عروضي» links such a listing by its
+ * id for that reason. Anybody else's, an address that is not an id, or nobody signed in, is
+ * missing: the same 404 as an address no listing ever had. Firestore is not asked. A
+ * moderator's view of a hidden listing waits for the review screens' move to the API (core's
+ * listingQueue, 0327).
  */
 import { isModerator } from "@/lib/auth/moderators";
+import { asVisitor } from "@/lib/auth/account";
+import { signInFrom } from "@/lib/auth/signInMode";
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { isLive, type Listing } from "@/lib/models/listing";
@@ -41,6 +56,23 @@ import { detailFromListing } from "@/lib/models/listingDetail";
 import { places } from "./placeCatalogue";
 import { getListing, getListingByLegacySlug } from "./listings";
 import { listingPageFromPostgres, postgresHoldsListingAddress, type ListingPageResult } from "./listingPagePostgres";
+import { ownListingDetail } from "./myListingDetail";
+import { myListing } from "../../../../backend/core/src/listing-write.ts";
+import { placeCatalogue, placeNamesOf } from "../../../../backend/core/src/places.ts";
+import { UUID_PATTERN } from "../../../../backend/core/src/ids.ts";
+
+/** A listing's id as the API takes one: anything else names no listing, and bound unchecked Postgres would refuse it. */
+const AN_ID = new RegExp(UUID_PATTERN);
+
+/** The signed-in visitor's own listing at this id, as its page; missing for anything else. */
+async function ownListingPage(segment: string): Promise<ListingPageResult> {
+  if (!AN_ID.test(segment)) return { kind: "missing" };
+  const found = await asVisitor(async (tx) => {
+    const mine = await myListing(tx, segment);
+    return mine && ownListingDetail(mine, placeNamesOf(await placeCatalogue(tx), mine));
+  });
+  return found?.value ? { kind: "page", view: found.value } : { kind: "missing" };
+}
 
 export type { ListingPageResult };
 
@@ -61,6 +93,7 @@ export async function loadListingPage(segment: string, viewer: Viewer): Promise<
   if (publicReadsFrom(process.env) === "postgres") {
     const found = await listingPageFromPostgres(await publicReader(), places(), segment);
     if (found.kind !== "missing" || segment.includes("__")) return found;
+    if (signInFrom(process.env) === "api") return ownListingPage(segment);
     const l = await getListing(segment);
     if (!l || !isLive(l)) return hiddenFromFirestore(l, viewer);
     // Live on Firestore, not on Postgres: see the header.

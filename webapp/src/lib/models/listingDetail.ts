@@ -21,9 +21,11 @@
  *  - `hidden`: why a listing the public cannot see is being shown — to its seller or a
  *    moderator, who follow «عروضي» and the review queue here. Hidden listings are not in
  *    `listings_live`, and until the write flip their current state is Firestore's, so a
- *    Postgres page is always a live listing and says `null`. `notMoved` is a listing live on
- *    Firestore that Postgres holds no row for yet — approved there after the last load
- *    (`listingPage.ts`).
+ *    public Postgres page is always a live listing and says `null`. `notMoved` is a listing
+ *    live on Firestore that Postgres holds no row for yet — approved there after the last
+ *    load (`listingPage.ts`). On the new backend's sign-in, the write flip, the seller's own
+ *    listing that the board does not show is read as its owner (core's myListing) and says
+ *    why too (`ownListingDetail`, PILL-SIBLINGS b).
  *  - `report`: the report menu writes Firestore by document id AND by the seller's LOGIN
  *    number, which a client component then carries into the HTML. The Postgres page has
  *    no such number and must not gain one (as on the property page, `mokawlon-47`), so it
@@ -40,6 +42,7 @@
  */
 import { parseStamp } from "@/lib/models/askedService";
 import { isLive, type Listing } from "@/lib/models/listing";
+import { LISTING_DURATION_DAYS } from "@/lib/generated/listingSchema";
 import { cardFromListing, listingCardFromCore, type ListingCardView } from "./listingCard";
 import type { ListingDetail as CoreDetail } from "../../../../backend/core/src/listing-detail.ts";
 
@@ -58,14 +61,45 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   /** Every spec answer, filtered by the catalogue on Postgres; the page walks the catalogue to show them. */
   specs: Record<string, unknown>;
   postedAt: Date | null;
-  /** Firestore only: why a hidden listing is shown to its seller or a moderator. */
-  hidden: { status: "pending" | "rejected" | "paused" | "notMoved"; reviewNote: string } | null;
+  /** Why a hidden listing is shown: on Firestore to its seller or a moderator, on the new backend to its seller. */
+  hidden: { status: HiddenStatus; reviewNote: string } | null;
   /** Firestore only: what the report menu needs. */
   report: { reportedPhone: string; contentId: string } | null;
   advertiserName: string | null;
   /** Postgres only: the listing's id, what «مراسلة» opens a conversation by (J2 by advert). */
   advertKey: string | null;
 }
+
+/**
+ * Why a listing the board does not show is not shown, in the seller's pill's order (`sellerStatusOf`, the app's
+ * ListingStatusPill): the review, the sale, the seller's pause, then a run that has ended. `held` is one none of those
+ * explains — approved, on, unsold and in its run, yet off the board: on the new backend, a suspended seller's
+ * (`owner_visible`), which no client reads. `notMoved` is the transition's own (`listingPage.ts`).
+ */
+export type HiddenStatus = "pending" | "rejected" | "sold" | "paused" | "ended" | "held" | "notMoved";
+
+export function whyHidden(l: Listing, now = Date.now()): Exclude<HiddenStatus, "notMoved"> {
+  if (l.status === "rejected") return "rejected";
+  if (l.status === "pending") return "pending";
+  if (l.dealStatus === "sold") return "sold";
+  if (!l.isActive) return "paused";
+  return isLive(l, now) ? "held" : "ended";
+}
+
+/**
+ * The banner's sentence over a hidden listing. «متوقف مؤقتاً» is the app's word for the seller's pause, where the page
+ * said «موقوف» for a pause, a sale and an ended run alike; an ended run says the app's own notice under the seller's
+ * card (my_listings_page.dart), since that is what to do about it.
+ */
+export const HIDDEN_NOTICE: Record<HiddenStatus, string> = {
+  notMoved: "هذا الإعلان منشور ولم يُنقل إلى اللوحة الجديدة بعد، فلا يظهر للزوار حتى يُنقل",
+  rejected: "هذا الإعلان مرفوض ولا يظهر للزوار",
+  pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
+  sold: "تم بيع هذا الإعلان فلا يظهر للزوار",
+  paused: "هذا الإعلان متوقف مؤقتاً ولا يظهر للزوار",
+  ended: `انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل ${LISTING_DURATION_DAYS} يوماً أخرى.`,
+  held: "هذا الإعلان لا يظهر للزوار الآن",
+};
 
 const given = (s: string | null | undefined): string | null => (s === null || s === undefined || s === "" ? null : s);
 
@@ -86,9 +120,7 @@ export function detailFromListing(l: Listing): ListingDetailView {
     contactDigits: l.contactPhone.replace(/\D/g, ""),
     specs: l.specs,
     postedAt: parseStamp(l.date),
-    hidden: isLive(l)
-      ? null
-      : { status: l.status === "rejected" ? "rejected" : l.status === "pending" ? "pending" : "paused", reviewNote: l.reviewNote },
+    hidden: isLive(l) ? null : { status: whyHidden(l), reviewNote: l.reviewNote },
     report: { reportedPhone: l.ownerPhone, contentId: l.id },
     advertiserName: given(l.ownerName),
     advertKey: null,

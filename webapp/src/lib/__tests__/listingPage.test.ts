@@ -23,6 +23,30 @@ const state = vi.hoisted(() => ({
   held: false,
   heldAsked: 0,
   gets: [] as string[],
+  signIn: "firebase" as "firebase" | "api",
+  // The new backend's visitor: who is signed in (null: nobody), and the listings core's myListing answers them.
+  visitor: null as string | null,
+  mine: new Map<string, unknown>(),
+  asked: [] as string[],
+}));
+vi.mock("@/lib/auth/signInMode", async (orig) => ({ ...(await orig<object>()), signInFrom: () => state.signIn }));
+vi.mock("@/lib/auth/account", () => ({
+  asVisitor: async (read: (tx: unknown) => Promise<unknown>) => {
+    state.asked.push(`asVisitor ${state.visitor}`);
+    return state.visitor === null ? null : { value: await read({ visitor: state.visitor }) };
+  },
+}));
+vi.mock("../../../../backend/core/src/listing-write.ts", () => ({
+  myListing: async (tx: { visitor: string }, id: string) => {
+    state.asked.push(`myListing ${id}`);
+    const m = state.mine.get(id) as { ownerId: string } | undefined;
+    return m && m.ownerId === tx.visitor ? m : null;
+  },
+}));
+vi.mock("../../../../backend/core/src/places.ts", async (orig) => ({
+  ...(await orig<object>()),
+  placeCatalogue: async () => ({}),
+  placeNamesOf: () => ({ city: "الرياض", district: null }),
 }));
 vi.mock("@/lib/postgres/mode", () => ({ publicReadsFrom: () => state.mode }));
 vi.mock("@/lib/postgres/reader", () => ({ publicReader: async () => ({ query: async () => ({ rows: [] }) }) }));
@@ -48,6 +72,10 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
     state.postgres = { kind: "missing" };
     state.held = false;
     state.heldAsked = 0;
+    state.signIn = "firebase";
+    state.visitor = null;
+    state.mine.clear();
+    state.asked.length = 0;
   });
 
   it("firestore mode: a live listing is the page, and the session is never read", async () => {
@@ -125,5 +153,67 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
     state.mode = "postgres";
     expect((await loadListingPage("+9665XXXXXXXX__2025-03-02", viewerOf(OWNER_LOGIN).fn)).kind).toBe("missing");
     expect(state.gets).toHaveLength(0);
+  });
+
+  // The new backend's sign-in (PILL-SIBLINGS b): the seller's own listing the board declines, by its id, as its owner.
+  const ID = "0b9d2c3e-5f61-4a7b-8c9d-0e1f2a3b4c5d";
+  const mine = (over: Record<string, unknown> = {}) => ({
+    ownerId: "seller", id: ID, slug: "بلك-l4", status: "approved", reviewNote: "", dealStatus: "available",
+    isActive: true, ownerVisible: true, postedAt: "2026-07-01T09:00:00.000Z", expiresAt: "2026-09-29T09:00:00.000Z",
+    title: "بلك أسمنتي", description: "", categoryKey: "cement", offerType: "sale", offerGroup: "sale",
+    contactPhone: null, condition: null, brand: "", model: "", quantity: 0, minOrder: 0, unitKey: null, unitRaw: null,
+    price: 1200, priceUnit: null, priceNegotiable: false, vatIncluded: false, priceText: "", cityId: 1,
+    districtId: null, locationUrl: "", deliveryScope: null, specs: {}, photos: [], ...over,
+  });
+
+  it("API SIGN-IN: the seller's own listing off the board is its page, saying why, with no report menu and no «مراسلة»; neither Firestore nor its sign-in is asked", async () => {
+    state.mode = "postgres"; state.signIn = "api"; state.visitor = "seller";
+    state.mine.set(ID, mine());
+    const v = viewerOf(OWNER_LOGIN);
+    const r = await loadListingPage(ID, v.fn);
+    expect(r.kind).toBe("page");
+    if (r.kind !== "page") return;
+    expect(r.view.hidden).toEqual({ status: "ended", reviewNote: "" });
+    expect([r.view.report, r.view.advertKey, r.view.title, r.view.city, r.view.canonicalPath])
+      .toEqual([null, null, "بلك أسمنتي", "الرياض", "/marketplace/%D8%A8%D9%84%D9%83-l4"]);
+    expect([state.gets.length, v.calls.n]).toEqual([0, 0]);
+    expect(state.asked).toEqual(["asVisitor seller", `myListing ${ID}`]);
+  });
+
+  it("…in every state the board declines, by the seller's pill's order", async () => {
+    state.mode = "postgres"; state.signIn = "api"; state.visitor = "seller";
+    for (const [over, want] of [
+      [{ status: "pending" }, { status: "pending", reviewNote: "" }],
+      [{ status: "rejected", reviewNote: "الصور غير واضحة" }, { status: "rejected", reviewNote: "الصور غير واضحة" }],
+      [{ dealStatus: "sold", expiresAt: null }, { status: "sold", reviewNote: "" }],
+      [{ isActive: false }, { status: "paused", reviewNote: "" }],
+      [{ expiresAt: null, ownerVisible: false }, { status: "held", reviewNote: "" }],
+    ] as const) {
+      state.mine.set(ID, mine(over));
+      const r = await loadListingPage(ID, viewerOf(OWNER_LOGIN).fn);
+      expect(r.kind === "page" ? r.view.hidden : r, JSON.stringify(over)).toEqual(want);
+    }
+  });
+
+  it("…and missing for anybody else's, for nobody signed in, and for an address that is not an id — the 404 of no listing", async () => {
+    state.mode = "postgres"; state.signIn = "api";
+    state.mine.set(ID, mine());
+    state.visitor = "someone-else";
+    expect((await loadListingPage(ID, viewerOf(OWNER_LOGIN).fn)).kind).toBe("missing");
+    state.visitor = null;
+    expect((await loadListingPage(ID, viewerOf(OWNER_LOGIN).fn)).kind).toBe("missing");
+    expect(state.asked).toEqual(["asVisitor someone-else", `myListing ${ID}`, "asVisitor null"]);
+    state.visitor = "seller"; state.asked.length = 0;
+    for (const address of ["بلك-l4", "FsDocId0000000000001", `${ID}x`]) {
+      expect((await loadListingPage(address, viewerOf(OWNER_LOGIN).fn)).kind, address).toBe("missing");
+    }
+    expect([state.asked, state.gets]).toEqual([[], []]);
+  });
+
+  it("…and what the board answers is the answer: the owner's read is never made for a page the public sees", async () => {
+    state.mode = "postgres"; state.signIn = "api"; state.visitor = "seller";
+    state.postgres = { kind: "redirect", to: "/marketplace/x" };
+    expect(await loadListingPage(ID, viewerOf(OWNER_LOGIN).fn)).toEqual({ kind: "redirect", to: "/marketplace/x" });
+    expect(state.asked).toEqual([]);
   });
 });

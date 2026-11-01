@@ -162,7 +162,8 @@ describe("the page, run with its server reads stood in", () => {
     return out;
   }
   // Rows as the database answers core's statement: a listing on offer, one sold and paused, a rejected one with the
-  // moderator's note, and one still approved and switched on whose run is over.
+  // moderator's note, one still approved and switched on whose run is over, and one the board hides for its seller's
+  // suspension (owner_visible), which the site's model does not hold.
   const ROW = {
     slug: "", title: "", category_key: "cement", offer_type: "sale", offer_group: "sale", price: "1200", price_text: null,
     status: "approved", review_note: null, deal_status: "available", is_active: true, owner_visible: true,
@@ -173,6 +174,7 @@ describe("the page, run with its server reads stood in", () => {
     { ...ROW, id: "l-2", slug: "حديد-l2", title: "حديد", deal_status: "sold", is_active: false, price: null, price_text: "على السوم", cover_image: null },
     { ...ROW, id: "l-3", slug: "رمل-l3", title: "رمل", status: "rejected", review_note: "الصور غير واضحة" },
     { ...ROW, id: "l-4", slug: "بلك-l4", title: "بلك", expires_at: "2020-01-01T00:00:00Z" },
+    { ...ROW, id: "l-5", slug: "بلاط-l5", title: "بلاط", owner_visible: false },
   ];
   async function run(mode: "api" | "firebase", rows: Record<string, unknown>[] | null) {
     server.mode = mode;
@@ -183,7 +185,7 @@ describe("the page, run with its server reads stood in", () => {
     return MyListingsPage();
   }
 
-  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed the five fields and the label the server decided; each card linked by its slug and drawn from its row; Firebase never asked", async () => {
+  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed the five fields and the label the server decided; each card linked by its slug when the board shows it and by its id when not, and drawn from its row; Firebase never asked", async () => {
     const { MyListingActions } = await import("@/components/me/MyListingActions");
     const { ListingCard } = await import("@/components/ListingCard");
     const page = await run("api", ROWS);
@@ -199,10 +201,11 @@ describe("the page, run with its server reads stood in", () => {
         sellerStatus: { label: "مرفوض", tone: "rejected", runEnded: false } },
       { id: "l-4", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
         sellerStatus: { label: "منتهي الصلاحية", tone: "other", runEnded: true } },
+      { id: "l-5", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
+        sellerStatus: { label: "منشور", tone: "live", runEnded: false } },
     ]);
     expect(all(page, ListingCard).map((e) => (e.props.listing as { href: string }).href)).toEqual([
-      "/marketplace/%D8%A7%D8%B3%D9%85%D9%86%D8%AA-l1", "/marketplace/%D8%AD%D8%AF%D9%8A%D8%AF-l2", "/marketplace/%D8%B1%D9%85%D9%84-l3",
-      "/marketplace/%D8%A8%D9%84%D9%83-l4",
+      "/marketplace/%D8%A7%D8%B3%D9%85%D9%86%D8%AA-l1", "/marketplace/l-2", "/marketplace/l-3", "/marketplace/l-4", "/marketplace/l-5",
     ]);
     // What each card shows, read from core's row as the app's API build reads it (listingJsonFromMine): the cover the
     // first photo, the catalogue key the category, the posting time the date, the deal as stored, and a price of none
@@ -215,6 +218,7 @@ describe("the page, run with its server reads stood in", () => {
       ["حديد", null, "cement", "sale", "sold", null, "على السوم", "2026-10-20T10:00:00.000Z"],
       ["رمل", "https://files.mokawlon.com/public/images/t2_b.webp", "cement", "sale", "available", 1200, null, "2026-10-20T10:00:00.000Z"],
       ["بلك", "https://files.mokawlon.com/public/images/t2_b.webp", "cement", "sale", "available", 1200, null, "2026-10-20T10:00:00.000Z"],
+      ["بلاط", "https://files.mokawlon.com/public/images/t2_b.webp", "cement", "sale", "available", 1200, null, "2026-10-20T10:00:00.000Z"],
     ]);
     expect(server.asked).toEqual(["asVisitor"]);
   });

@@ -8,7 +8,7 @@ import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myListings } from "@/lib/data/listings";
 import { myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
-import { listingFromJson, sellerStatusOf, type Listing } from "@/lib/models/listing";
+import { isLive, listingFromJson, sellerStatusOf, type Listing } from "@/lib/models/listing";
 import type { MyListingRow } from "@/components/me/myListingEngine";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
@@ -34,20 +34,24 @@ async function firebaseMine(): Promise<Mine[] | null> {
 /**
  * The same on the new backend (W-2g): the seller's listings in every status, newest first, read as the signed-in
  * visitor (core's myListings, the API's GET /me/listings), each read into the site's own model as the app's API build
- * reads it (categoryKey as the category; a price of none as 0, the cover the first photo). Each card links by the
- * listing's slug, its public address.
+ * reads it (categoryKey as the category; a price of none as 0, the cover the first photo). A card the board shows links
+ * by the listing's slug, its public address; any other by its id, which the page answers to its seller alone with the
+ * listing and why the board does not show it (listingPage.ts, PILL-SIBLINGS b) — the slug of a listing off the board
+ * names nothing anyone may see. The board also asks `owner_visible`, which the site's model does not hold, so it is
+ * asked here.
  */
 async function apiMine(): Promise<Mine[] | null> {
   const found = await asVisitor((tx) => myListingsOnTheNewBackend(tx, 50));
   if (!found) return null;
-  return found.value.map((m) => ({
-    listing: listingFromJson({
+  return found.value.map((m) => {
+    const listing = listingFromJson({
       title: m.title, category: m.categoryKey, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
       priceText: m.priceText, status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
       images: m.coverImage ? [m.coverImage] : [], date: m.postedAt, expiresAt: m.expiresAt ?? "",
-    }, m.id),
-    href: `/marketplace/${encodeURIComponent(m.slug)}`,
-  }));
+    }, m.id);
+    const onTheBoard = m.ownerVisible && isLive(listing);
+    return { listing, href: `/marketplace/${encodeURIComponent(onTheBoard ? m.slug : m.id)}` };
+  });
 }
 
 /** What the seller's controls are handed of a listing. */

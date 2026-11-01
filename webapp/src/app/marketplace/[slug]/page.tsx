@@ -10,7 +10,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { loadListingPage } from "@/lib/data/listingPage";
 import { CONDITION_LABEL, deliveryLabel } from "@/lib/models/listing";
 import { cardMetaLine, cardOfferLabel, cardPriceLabel, cardTypeLabel } from "@/lib/models/listingCard";
-import type { ListingDetailView } from "@/lib/models/listingDetail";
+import { HIDDEN_NOTICE, type ListingDetailView } from "@/lib/models/listingDetail";
 import {
   type SpecField,
   fieldsFor,
@@ -195,15 +195,7 @@ export default async function ListingPage({ params }: Params) {
       {l.hidden !== null && (
         <Container width="wide" className="pt-7">
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
-            <p className="font-semibold">
-              {l.hidden.status === "notMoved"
-                ? "هذا الإعلان منشور ولم يُنقل إلى اللوحة الجديدة بعد، فلا يظهر للزوار حتى يُنقل"
-                : l.hidden.status === "rejected"
-                ? "هذا الإعلان مرفوض ولا يظهر للزوار"
-                : l.hidden.status === "pending"
-                  ? "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد"
-                  : "هذا الإعلان موقوف ولا يظهر للزوار"}
-            </p>
+            <p className="font-semibold">{HIDDEN_NOTICE[l.hidden.status]}</p>
             {l.hidden.reviewNote && <p className="mt-1">{l.hidden.reviewNote}</p>}
             <p className="mt-1 text-amber-800">
               تراه لأنك صاحب الإعلان أو أحد المشرفين.

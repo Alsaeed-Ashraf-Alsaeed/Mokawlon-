@@ -2,7 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { beforeEach, describe, expect, it } from "vitest";
-import { detailFromListing, listingDetailFromCore } from "@/lib/models/listingDetail";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { detailFromListing, HIDDEN_NOTICE, listingDetailFromCore } from "@/lib/models/listingDetail";
 import { listingFromJson, type Listing } from "@/lib/models/listing";
 import { cardMetaLine, cardPriceLabel } from "@/lib/models/listingCard";
 import { listingPageFromPostgres, postgresHoldsListingAddress } from "@/lib/data/listingPagePostgres";
@@ -92,14 +94,42 @@ describe("the page's shape, from either database", () => {
     expect(listingDetailFromCore(coreDetail({ deliveryScope: "kingdom" }), { city: null, district: null }).deliveryScope).toBe("kingdom");
   });
 
-  it("a hidden Firestore listing says why: pending, rejected with its note, or paused for everything else", () => {
+  it("a hidden Firestore listing says why, in the seller's pill's order: the review, the sale, the pause, the run", () => {
     expect(detailFromListing(listing()).hidden).toBeNull();
     expect(detailFromListing(listing({ status: "pending" })).hidden).toEqual({ status: "pending", reviewNote: "" });
     expect(detailFromListing(listing({ status: "rejected", reviewNote: "صور غير واضحة" })).hidden)
       .toEqual({ status: "rejected", reviewNote: "صور غير واضحة" });
-    for (const over of [{ isActive: false }, { dealStatus: "sold" }, { expiresAt: "2020-01-01 00:00:00.000" }]) {
-      expect(detailFromListing(listing(over)).hidden?.status).toBe("paused");
+    const ended = { expiresAt: "2020-01-01 00:00:00.000" };
+    for (const [over, want] of [
+      [{ isActive: false }, "paused"],
+      [{ dealStatus: "sold" }, "sold"],
+      [ended, "ended"],
+      [{ expiresAt: "2020-01-01T00:00:00.000Z" }, "ended"],
+      [{ ...ended, isActive: false }, "paused"],
+      [{ ...ended, dealStatus: "sold", isActive: false }, "sold"],
+      [{ ...ended, status: "pending" }, "pending"],
+      [{ ...ended, status: "rejected" }, "rejected"],
+    ] as const) {
+      expect(detailFromListing(listing(over)).hidden?.status, JSON.stringify(over)).toBe(want);
     }
+  });
+
+  it("each reason's sentence, written out", () => {
+    expect(HIDDEN_NOTICE).toStrictEqual({
+      notMoved: "هذا الإعلان منشور ولم يُنقل إلى اللوحة الجديدة بعد، فلا يظهر للزوار حتى يُنقل",
+      rejected: "هذا الإعلان مرفوض ولا يظهر للزوار",
+      pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
+      sold: "تم بيع هذا الإعلان فلا يظهر للزوار",
+      paused: "هذا الإعلان متوقف مؤقتاً ولا يظهر للزوار",
+      ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل 90 يوماً أخرى.",
+      held: "هذا الإعلان لا يظهر للزوار الآن",
+    });
+  });
+
+  it("the page's banner says the reason's sentence and nothing of its own", () => {
+    const page = readFileSync(join(__dirname, "..", "..", "app", "marketplace", "[slug]", "page.tsx"), "utf8");
+    expect(page).toContain('<p className="font-semibold">{HIDDEN_NOTICE[l.hidden.status]}</p>');
+    expect(page).not.toContain("موقوف");
   });
 
   it("absence is null on a Postgres page: no quantity, no minimum, no model, no date", () => {
