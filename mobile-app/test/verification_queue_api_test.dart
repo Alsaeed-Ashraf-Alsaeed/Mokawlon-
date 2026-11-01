@@ -1,0 +1,294 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The moderators' verification queue on an API build (V3): P4's requests, oldest first, a page at a
+// time; P5's verdict naming the submission read, each refusal in its words (gone, replaced — read
+// again —, routed — the row stays —, the step-up lapsed — the gate again); the document opened by
+// a tap through P6, never with the row, since every look is recorded. And the hub draws, on this
+// build, only the queue that reaches the API.
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/signed_reads.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/api/verification_queue_api.dart';
+import 'package:real_state/ui/pages/admin_hub_page.dart';
+import 'package:real_state/ui/pages/verification_queue_api_page.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _a1 = '01a0c1d2-0000-7000-8000-00000000cd01';
+const String _a2 = '01a0c1d2-0000-7000-8000-00000000cd02';
+const String _a3 = '01a0c1d2-0000-7000-8000-00000000cd03';
+
+http.Response _refusal(int status, String code, [String? reason]) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
+    headers: _json);
+
+Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة', String accountName = 'حساب', bool wellFormed = true, int? ordinal = 1,
+        bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1}) =>
+    <String, dynamic>{
+      'accountId': id, 'contractorName': name, 'accountName': accountName, 'contractorPhone': '+966552160050',
+      'document': 'commercialRegistration', 'documentNumber': '1010101010', 'numberWellFormed': wellFormed, 'submissions': submissions,
+      'status': 'pending', 'note': '', 'submittedAt': '2026-11-01T10:00:00.000Z', 'decidedAt': null, 'decidedBy': null,
+      'documentOrdinal': ordinal, 'documentScanned': scanned, 'documentMatches': matches, 'documentScanNote': scanNote,
+    };
+
+class _Server {
+  _Server(this.pages);
+
+  /// P4's answers in order; the last repeats.
+  final List<http.Response Function()> pages;
+  int _page = 0;
+  http.Response Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
+  final List<String> said = <String>[];
+  final List<http.Request> requests = <http.Request>[];
+  final List<String> store = <String>[];
+
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async {
+      said.add('${req.method} ${req.url.path.replaceFirst('/api/v1', '')}${req.url.hasQuery ? '?${req.url.query}' : ''}');
+      requests.add(req);
+      if (req.url.path.contains('/document/')) {
+        return http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
+      }
+      if (req.url.path.endsWith('/decision')) return decision();
+      final http.Response Function() answer = pages[_page < pages.length ? _page : pages.length - 1];
+      _page++;
+      return answer();
+    }),
+  );
+  late final VerificationQueueApi api = VerificationQueueApi(client);
+  late final SignedReads reads = SignedReads(client, keep: Duration.zero, store: MockClient((http.Request req) async {
+    store.add(req.url.path);
+    return http.Response.bytes(_png, 200);
+  }));
+}
+
+http.Response Function() _page(List<Map<String, dynamic>> rows, [String? next]) =>
+    () => http.Response(jsonEncode(<String, dynamic>{'items': rows, 'nextCursor': next}), 200, headers: _json);
+
+/// One transparent pixel.
+final Uint8List _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
+
+void main() {
+  tearDown(ModeratorSession.instance.clear);
+
+  group('VerificationQueueApi', () {
+    test('P4: signed, the pending requests a page at a time, oldest first as served; a row as the queue draws it', () async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[
+          _row(_a1, name: '  '),
+          _row(_a2, wellFormed: false, ordinal: null, scanned: true, matches: false, scanNote: 'الرقم لا يطابق الصورة'),
+        ], 'next-1'),
+      ]);
+      final VerificationQueuePage page = await s.api.pending();
+      expect(s.said.single, 'GET /admin/verification?status=pending&limit=20');
+      expect(s.requests.single.headers['authorization'], 'Bearer acc');
+      expect(page.nextCursor, 'next-1');
+      final VerificationRow a = page.rows[0], b = page.rows[1];
+      expect(<Object?>[a.name, a.numberMalformed, a.documentAddress, a.scanMismatch, a.submissions],
+          <Object?>['حساب', false, '/api/v1/admin/verification/$_a1/document/1', false, 1],
+          reason: 'a blank asked-for name is the account\'s');
+      expect(<Object?>[b.name, b.numberMalformed, b.documentAddress, b.scanMismatch, b.scanNote],
+          <Object?>['مقاول التجربة', true, null, true, 'الرقم لا يطابق الصورة']);
+      await s.api.pending(cursor: 'next-1');
+      expect(s.said.last, 'GET /admin/verification?status=pending&limit=20&cursor=next-1');
+    });
+
+    test('P5: the verdict on the submission read, the note trimmed and cut at 500 (UTF-16 units, as cutText counts — within the route\'s cap) between characters — none when empty', () async {
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
+      final VerificationRow row = VerificationRow.fromJson(_row(_a1, submissions: 3));
+      // The family is one character of eight units: at 492 it fits, at 493 it is left out whole.
+      const String family = '👨‍👩‍👧';
+      expect(family.length, 8);
+      await s.api.decide(row, approve: true);
+      await s.api.decide(row, approve: false, note: '  ${'ب' * 492}$family  ');
+      await s.api.decide(row, approve: false, note: '${'ب' * 493}$family');
+      await s.api.decide(row, approve: false, note: '   ');
+      expect(s.said, List<String>.filled(4, 'POST /admin/verification/$_a1/decision'));
+      List<Object?> body(int i) {
+        final Map<String, dynamic> b = jsonDecode(s.requests[i].body) as Map<String, dynamic>;
+        return <Object?>[b['status'], b['submissions'], b['note']];
+      }
+      expect(body(0), <Object?>['verified', 3, null]);
+      expect(body(1), <Object?>['rejected', 3, '${'ب' * 492}$family']);
+      expect(body(2), <Object?>['rejected', 3, 'ب' * 493]);
+      expect(body(3), <Object?>['rejected', 3, null]);
+    });
+  });
+
+  group('the page', () {
+    Future<void> pump(WidgetTester tester, _Server s) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          // A fresh navigator for each pump: a page left open by an arm is not the next arm's.
+          key: UniqueKey(),
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => VerificationQueueApiPage(queue: s.api, reads: s.reads))),
+                  child: const Text('افتح القائمة'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+    }
+
+    testWidgets('A ROW: the contractor, the number, a malformed number and the scan in their words — and NO DOCUMENT IS ASKED FOR until the tap; then P6, through the moderator\'s session', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1, wellFormed: false, scanned: true, matches: false, scanNote: 'الرقم لا يطابق الصورة')]),
+      ]);
+      await pump(tester, s);
+      expect(find.text('مقاول التجربة'), findsOneWidget);
+      expect(find.text(kQueueMalformed), findsOneWidget);
+      expect(find.text('الرقم لا يطابق الصورة'), findsOneWidget);
+      expect(s.said, <String>['GET /admin/verification?status=pending&limit=20']);
+      await tester.tap(find.text('عرض صورة الوثيقة'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/verification/$_a1/document/1');
+      expect(s.requests.last.headers['authorization'], 'Bearer acc');
+      expect(s.store, <String>['/private/verification/x.webp']);
+      expect(find.text('عرض صورة الوثيقة'), findsNothing);
+    });
+
+    testWidgets('VERIFIED: confirmed, P5 sent, the row leaves and the toast says only what was done', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])]);
+      await pump(tester, s);
+      await tester.tap(find.text('توثيق الحساب').first);
+      await _settle(tester);
+      await tester.tap(find.text('نعم، وثّق الحساب'));
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/verification/$_a1/decision');
+      expect(find.text('مقاول التجربة'), findsNothing);
+      expect(find.text('مقاول ثان'), findsOneWidget);
+      expect(find.text('تم توثيق الحساب'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED VERDICTS: gone leaves the row; routed keeps it; replaced reads the queue again; anything else keeps it, said', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])]);
+      await pump(tester, s);
+      Future<void> reject(String name) async {
+        await tester.ensureVisible(find.text('رفض').first);
+        await tester.tap(find.text('رفض').first);
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), 'الصورة غير واضحة');
+        await tester.tap(find.text('رفض الطلب'));
+        await _settle(tester);
+      }
+
+      s.decision = () => _refusal(409, 'conflict', 'routed');
+      await reject('مقاول التجربة');
+      expect(<int>[find.text(kQueueRouted).evaluate().length, find.text('مقاول التجربة').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+
+      s.decision = () => _refusal(500, 'internal');
+      await reject('مقاول التجربة');
+      expect(<int>[find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length, find.text('مقاول التجربة').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+
+      final int reads = s.said.where((String l) => l.startsWith('GET /admin/verification?')).length;
+      s.decision = () => _refusal(409, 'conflict', 'replaced');
+      await reject('مقاول التجربة');
+      expect(find.text(kQueueReplaced), findsOneWidget);
+      expect(s.said.where((String l) => l.startsWith('GET /admin/verification?')).length, reads + 1, reason: 'the queue read again');
+      await _drainToasts(tester);
+
+      s.decision = () => _refusal(404, 'not_found');
+      await reject('مقاول التجربة');
+      expect(<int>[find.text(kQueueGone).evaluate().length, find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثان').evaluate().length],
+          <int>[1, 0, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])]);
+      s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, s);
+      await tester.tap(find.text('توثيق الحساب').first);
+      await _settle(tester);
+      await tester.tap(find.text('نعم، وثّق الحساب'));
+      await _settle(tester);
+      expect(ModeratorSession.instance.isElevated, isFalse);
+      expect(find.byType(VerificationQueueApiPage), findsNothing);
+      expect(find.text('افتح القائمة'), findsOneWidget);
+    });
+
+    testWidgets('THE QUEUE REFUSED (403) on its read is the same lapse; no network is said in the network\'s words; any other failure in the page\'s', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      await pump(tester, _Server(<http.Response Function()>[() => _refusal(403, 'forbidden', 'not_elevated')]));
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(VerificationQueueApiPage).evaluate().length], <Object>[false, 0]);
+      await pump(tester, _Server(<http.Response Function()>[() => throw http.ClientException('offline')]));
+      expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget);
+      await pump(tester, _Server(<http.Response Function()>[() => _refusal(500, 'internal')]));
+      expect(find.text('تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف'), findsOneWidget);
+    });
+
+    testWidgets('THE NEXT PAGE is read when the list\'s end is drawn, with the cursor, and joins the list', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1)], 'next-1'),
+        _page(<Map<String, dynamic>>[_row(_a1), _row(_a3, name: 'مقاول ثالث')]),
+      ]);
+      await pump(tester, s);
+      expect(s.said, <String>['GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=next-1']);
+      expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثالث').evaluate().length], <int>[1, 1],
+          reason: 'a row already shown is not drawn twice');
+    });
+  });
+
+  group('the hub', () {
+    Future<void> pump(WidgetTester tester, {required bool onApi}) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(home: AdminHubPage(onApi: onApi)),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    const List<String> doors = <String>['الإعلانات الممولة', 'العقارات', 'المشاريع', 'سوق المواد والمعدات', 'الشكاوى', 'البلاغات', 'طلبات التوثيق'];
+
+    testWidgets('ON THE API BUILD only the queue that reaches the API is a door', (WidgetTester tester) async {
+      await pump(tester, onApi: true);
+      expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], <String>['طلبات التوثيق']);
+    });
+
+    testWidgets('ON FIREBASE all seven, as before', (WidgetTester tester) async {
+      await pump(tester, onApi: false);
+      expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], doors);
+    });
+  });
+}

@@ -138,6 +138,9 @@ const Map<String, int> _asks = <String, int>{
   'lib/main.dart': 4,
   // The gate's elevator (V2): A7 here (MODERATOR STEP-UP), the callable on the Firestore build.
   'lib/logic/moderation/moderator_elevator.dart': 1,
+  // The hub's doors (V3): the queues that reach the API alone here (MODERATION HUB), all seven on the
+  // Firestore build.
+  'lib/ui/pages/admin_hub_page.dart': 1,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
   // The four shortlists' mirror and their preferences key (SAVED), both halves; and the API build's

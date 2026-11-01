@@ -115,6 +115,25 @@ void main() {
       expect(await s.client.location(_photo), _signed, reason: 'CONTROL: the address E1 gives still goes');
     });
 
+    test('A VERIFICATION DOCUMENT (P6, V3) is a signed read for its ordinals 1–50 alone — not the request it belongs to, its verdict, another ordinal, or an account that is no id', () async {
+      const String doc = '/api/v1/admin/verification/01a0c1d2-0000-7000-8000-00000000cd01/document';
+      for (final int n in <int>[1, 9, 10, 19, 49, 50]) {
+        expect(SignedReads.isPrivate('$doc/$n'), isTrue, reason: '$n');
+      }
+      final _Server s = _Server((_) => _redirect());
+      for (final String crafted in <String>[
+        '$doc/0', '$doc/51', '$doc/05', '$doc/100', '$doc/-1', '$doc/1/x', '$doc/1?x=1', '$doc/', doc,
+        '/api/v1/admin/verification/01a0c1d2-0000-7000-8000-00000000cd01',
+        '/api/v1/admin/verification/01a0c1d2-0000-7000-8000-00000000cd01/decision',
+        '/api/v1/admin/verification/me/document/1', '/api/v1/admin/verification/../../me/document/1',
+        '/api/v1/admin/complaints/01a0c1d2-0000-7000-8000-00000000cd01/evidence/1',
+      ]) {
+        await expectLater(s.client.location(crafted), throwsA(isA<ArgumentError>()), reason: crafted);
+      }
+      expect(s.requests, isEmpty);
+      expect(await s.client.location('$doc/50'), _signed, reason: 'CONTROL: P6\'s own address goes');
+    });
+
     test('A REFUSAL is the API\'s, by name; a 200 that redirects nowhere is not an address', () async {
       await expectLater(_Server((_) => _refusal(404, 'not_found')).client.location(_photo),
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));

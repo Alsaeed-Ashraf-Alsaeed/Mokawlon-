@@ -1,0 +1,442 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/api_messages.dart';
+import '../../data/api/secure_token_store.dart';
+import '../../data/api/signed_reads.dart';
+import '../../data/api/verification_queue_api.dart';
+import '../../data/images/private_image.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/home/home_dialogs.dart';
+
+/// «طلبات التوثيق» on the API build (V3): the requests waiting, oldest first
+/// (P4), each decided on the submission the moderator read (P5), its document
+/// opened through the moderator's own session (P6). The Firebase build's page
+/// is `VerificationAdminPage`, and this one says what it says wherever the two
+/// can say the same; the sentences only this backend needs are the site's
+/// (`VERIFICATION_QUEUE_COPY`, webapp/src/lib/models/verificationQueueApi.ts).
+///
+/// The document opens on a tap, never with the row: P6 records every look, so
+/// a list that loaded each document would record looks nobody took.
+///
+/// A refusal of the step-up (403) means the elevation lapsed: it is cleared
+/// and the page leaves, and the hub behind it is the gate again.
+class VerificationQueueApiPage extends StatefulWidget {
+  const VerificationQueueApiPage({super.key, this.queue, this.reads});
+
+  /// The API's queue, and the reads that open a document; the build's own when
+  /// none are given.
+  final VerificationQueueApi? queue;
+  final SignedReads? reads;
+
+  @override
+  State<VerificationQueueApiPage> createState() => _VerificationQueueApiPageState();
+}
+
+/// The sentences only the API's queue says (the site's, word for word).
+const String kQueueMalformed = '⚠ رقم الوثيقة ليس بصيغة هذا النوع من الوثائق';
+const String kQueueGone = 'لم يعد هذا الطلب بانتظار المراجعة';
+const String kQueueReplaced = 'أرسل المقاول طلباً جديداً منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
+const String kQueueRouted = 'لا يمكنك البت في هذا الطلب لصلتك بصاحبه — يبت فيه مشرف آخر';
+
+class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
+  late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
+
+  /// P6 signs for sixty seconds, so an address is kept for none: each tap
+  /// asks, and each look is the one recorded.
+  late final SignedReads _reads =
+      widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
+
+  List<VerificationRow> _rows = <VerificationRow>[];
+  String? _next;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+  final Set<String> _busy = <String>{};
+  final Set<String> _opened = <String>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// The elevation lapsed: forgotten, and the page leaves for the gate.
+  void _stepUp() {
+    ModeratorSession.instance.clear();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final VerificationQueuePage page = await _queue.pending();
+      if (!mounted) return;
+      setState(() {
+        _rows = page.rows;
+        _next = page.nextCursor;
+        _opened.clear();
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_lapsed(e)) return _stepUp();
+      setState(() {
+        _loading = false;
+        _error = e is ApiException && e.isNetwork
+            ? apiMessage(e)
+            : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف';
+      });
+    }
+  }
+
+  /// The next page, when the list's end is drawn. A failure ends the list
+  /// there, said once; a pull to refresh reads it again from the start.
+  Future<void> _more() async {
+    final String? cursor = _next;
+    if (cursor == null || _loadingMore) return;
+    _loadingMore = true;
+    try {
+      final VerificationQueuePage page = await _queue.pending(cursor: cursor);
+      if (!mounted) return;
+      setState(() {
+        final Set<String> shown = <String>{for (final VerificationRow r in _rows) r.accountId};
+        _rows = <VerificationRow>[..._rows, ...page.rows.where((VerificationRow r) => !shown.contains(r.accountId))];
+        _next = page.nextCursor;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_lapsed(e)) return _stepUp();
+      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر تحميل المزيد', context);
+      setState(() => _next = null);
+    } finally {
+      _loadingMore = false;
+    }
+  }
+
+  Future<void> _decide(VerificationRow row, bool approve) async {
+    String note = '';
+    if (!approve) {
+      // A refusal without a reason strands the contractor: the note is the
+      // only thing they are ever told about what to fix.
+      final String? entered = await _askForReason();
+      if (entered == null || !mounted) return;
+      note = entered;
+    } else {
+      final bool confirmed = await showConfirmDialog(
+        context,
+        title: 'توثيق الحساب',
+        message: 'سيظهر شعار «موثق» على حساب ${row.name} '
+            'لكل العملاء. هل راجعت الوثيقة؟',
+        confirmText: 'نعم، وثّق الحساب',
+      );
+      if (!confirmed || !mounted) return;
+    }
+
+    setState(() => _busy.add(row.accountId));
+    try {
+      await _queue.decide(row, approve: approve, note: note);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy.remove(row.accountId));
+      if (_lapsed(e)) return _stepUp();
+      final String? reason = e is ApiException && e.code == 'conflict' ? e.reason : null;
+      if (e is ApiException && e.code == 'not_found') {
+        setState(() => _rows = _without(row));
+        showAlertToast(kQueueGone, context);
+      } else if (reason == 'replaced') {
+        showAlertToast(kQueueReplaced, context);
+        await _load();
+      } else if (reason == 'routed') {
+        showAlertToast(kQueueRouted, context);
+      } else {
+        showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(row.accountId);
+      _rows = _without(row);
+    });
+    // The API tells the contractor nothing of a verdict; the badge and the
+    // note are what they find on their profile.
+    showDoneToast(approve ? 'تم توثيق الحساب' : 'تم رفض الطلب', context);
+  }
+
+  List<VerificationRow> _without(VerificationRow row) =>
+      <VerificationRow>[for (final VerificationRow r in _rows) if (r.accountId != row.accountId) r];
+
+  /// The refusal's reason. The dialog owns its controller, disposed with it
+  /// once its route has gone — a controller disposed when the dialog's future
+  /// completes is still drawn by the closing transition.
+  Future<String?> _askForReason() =>
+      showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'طلبات التوثيق'),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? _errorView()
+                : RefreshIndicator(
+                    color: AppTheme.accent,
+                    onRefresh: _load,
+                    child: _rows.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: <Widget>[
+                              SizedBox(height: 120.h),
+                              Icon(Icons.verified_user_outlined, size: 44.r, color: AppTheme.textFaint),
+                              SizedBox(height: 10.h),
+                              Text(
+                                'لا توجد طلبات توثيق بانتظار المراجعة',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
+                              ),
+                            ],
+                          )
+                        : ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 24.h),
+                            itemCount: _rows.length + (_next == null ? 0 : 1),
+                            itemBuilder: (BuildContext ctx, int index) {
+                              if (index < _rows.length) return _card(_rows[index]);
+                              // The end of what is loaded: the next page.
+                              WidgetsBinding.instance.addPostFrameCallback((_) => _more());
+                              return Padding(
+                                padding: EdgeInsets.all(16.r),
+                                child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                              );
+                            },
+                          ),
+                  ),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(24.r),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 10.h),
+            TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _card(VerificationRow row) {
+    final bool busy = _busy.contains(row.accountId);
+    final String? document = row.documentAddress;
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              if (row.document != null)
+                AppChip(
+                  label: row.document!.label,
+                  icon: Icons.badge_outlined,
+                  color: AppTheme.accent,
+                  background: AppTheme.tint,
+                ),
+              const Spacer(),
+              Flexible(
+                child: Text(
+                  row.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            '${row.phone}\n'
+            'رقم الوثيقة: ${row.documentNumber}',
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 12.r, height: 1.6, color: AppTheme.textSecondary),
+          ),
+          if (row.numberMalformed)
+            Padding(
+              padding: EdgeInsets.only(top: 4.h),
+              child: Text(kQueueMalformed,
+                  textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5.r, color: Colors.redAccent)),
+            ),
+          if (row.scanNote.isNotEmpty) _signalLine(row.scanNote, good: row.documentMatches == true, bad: row.scanMismatch),
+          if (document != null) ...<Widget>[
+            SizedBox(height: 10.h),
+            if (_opened.contains(row.accountId))
+              _documentImage(document)
+            else
+              OutlinedButton.icon(
+                onPressed: () => setState(() => _opened.add(row.accountId)),
+                icon: Icon(Icons.image_outlined, size: 16.r, color: AppTheme.accent),
+                label: Text('عرض صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+              ),
+          ],
+          SizedBox(height: 12.h),
+          Row(
+            children: <Widget>[
+              OutlinedButton.icon(
+                onPressed: busy ? null : () => _decide(row, false),
+                icon: Icon(Icons.close, size: 15.r, color: Colors.redAccent),
+                label: Text('رفض', style: TextStyle(fontSize: 12.r, color: Colors.redAccent)),
+                style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
+              ),
+              const Spacer(),
+              ElevatedButton.icon(
+                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
+                onPressed: busy ? null : () => _decide(row, true),
+                icon: busy
+                    ? SizedBox(
+                        width: 14.r,
+                        height: 14.r,
+                        child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Icon(Icons.verified_outlined, size: 16.r, color: Colors.white),
+                label: Text('توثيق الحساب',
+                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: Colors.white)),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// The document, through P6: the moderator's own session, a sixty-second
+  /// address, never kept on disk.
+  Widget _documentImage(String address) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(12.r),
+      child: Image(
+        image: PrivateImage(address, reads: _reads),
+        height: 220.h,
+        width: double.infinity,
+        fit: BoxFit.cover,
+        loadingBuilder: (BuildContext ctx, Widget child, ImageChunkEvent? progress) => progress == null
+            ? child
+            : Container(
+                height: 160.h,
+                alignment: Alignment.center,
+                color: Colors.grey.shade100,
+                child: const CircularProgressIndicator(strokeWidth: 2),
+              ),
+        errorBuilder: (BuildContext ctx, Object error, StackTrace? stack) => Container(
+          height: 60.h,
+          alignment: Alignment.center,
+          color: Colors.grey.shade100,
+          child: Text('تعذر تحميل صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint)),
+        ),
+      ),
+    );
+  }
+
+  Widget _signalLine(String text, {bool good = false, bool bad = false}) {
+    final Color colour = good
+        ? const Color(0xFF2F8F5B)
+        : bad
+            ? Colors.redAccent
+            : AppTheme.textFaint;
+    return Padding(
+      padding: EdgeInsets.only(top: 4.h),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: <Widget>[
+          Flexible(child: Text(text, textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5.r, color: colour))),
+          SizedBox(width: 5.w),
+          Icon(
+            good
+                ? Icons.check_circle_outline
+                : bad
+                    ? Icons.error_outline
+                    : Icons.remove_circle_outline,
+            size: 14.r,
+            color: colour,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog();
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final TextEditingController _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text('سبب الرفض', style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+        content: TextField(
+          controller: _reason,
+          autofocus: true,
+          maxLines: 3,
+          maxLength: 300,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 13.r),
+          decoration: InputDecoration(
+            hintText: 'يصل هذا النص لصاحب الطلب — اشرح ما يجب تصحيحه',
+            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('إلغاء', style: TextStyle(fontSize: 13.r, color: Colors.black54)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.of(context).pop(_reason.text.trim()),
+            child: Text('رفض الطلب', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}

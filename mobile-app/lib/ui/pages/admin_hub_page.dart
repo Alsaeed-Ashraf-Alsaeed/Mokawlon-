@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/api_config.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -17,6 +18,7 @@ import 'projects_admin_page.dart';
 import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
 import 'verification_admin_page.dart';
+import 'verification_queue_api_page.dart';
 
 /// The الإدارة tab: one place holding every moderation queue.
 ///
@@ -30,8 +32,16 @@ import 'verification_admin_page.dart';
 /// A hub of three doors rather than three tabs inside the tab: each queue is a
 /// full screen with its own filters and refresh, and nesting them would bury
 /// the two new ones behind the one that already worked.
+///
+/// ON THE API BUILD only the queues that reach the API are drawn: today the
+/// verification queue (P4–P6, V3). The other six still read Firestore, which
+/// that build has no session for, so a door would open onto a failure; each
+/// joins as its queue moves (`/admin/*` serves all seven).
 class AdminHubPage extends StatelessWidget {
-  const AdminHubPage({super.key});
+  const AdminHubPage({super.key, this.onApi});
+
+  /// Which build's doors to draw; the build's own when not given.
+  final bool? onApi;
 
   void _push(BuildContext context, Widget page) {
     // The queues live under the hub's providers: the sponsored queue needs its
@@ -62,6 +72,26 @@ class AdminHubPage extends StatelessWidget {
   }
 
   Widget _hub(BuildContext context) {
+    if (onApi ?? ApiConfig.enabled) {
+      return Scaffold(
+        backgroundColor: AppTheme.surface,
+        appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
+        body: SafeArea(
+          child: ListView(
+            padding: EdgeInsets.all(16.r),
+            children: <Widget>[
+              _door(
+                context,
+                icon: Icons.verified_user_outlined,
+                title: 'طلبات التوثيق',
+                subtitle: 'الطلبات التي تحتاج مراجعة بشرية',
+                page: const VerificationQueueApiPage(),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
