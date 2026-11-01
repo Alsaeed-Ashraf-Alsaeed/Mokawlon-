@@ -16,7 +16,7 @@ import {
   roomCountsOf,
   typeLabel,
 } from "@/lib/models/property";
-import { pageWidgets, type PropertyDetailView } from "@/lib/models/propertyDetail";
+import { pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView } from "@/lib/models/propertyDetail";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { fieldsFor, typeSpec, type SpecField } from "@/lib/generated/propertySchema";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
@@ -44,8 +44,9 @@ const load = cache((id: string) => loadPropertyPage(decodeSegment(id)));
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const result = await load((await params).id);
-  // Not live, or not this address: never indexed. A redirect's target has its own.
-  if (result.kind !== "page") {
+  // Not live, or not this address: never indexed. A redirect's target has its own. The owner's own ad off the board
+  // (`hidden`) is the owner's page alone: no title in a <title> or an og: tag, which a shared or cached tab carries.
+  if (result.kind !== "page" || result.view.hidden !== null) {
     return { title: "إعلان غير متاح", robots: { index: false } };
   }
   const p = result.view;
@@ -155,6 +156,17 @@ export default async function PropertyPage({ params }: Params) {
         dangerouslySetInnerHTML={{ __html: jsonLdScript(jsonLd) }}
       />
       {widgets.countView && itemId && <BumpPropertyViews propertyId={itemId} />}
+
+      {/* Why the owner sees an ad the public cannot: only its owner reaches this, on the new backend. */}
+      {p.hidden !== null && (
+        <Container width="wide" className="pt-7">
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+            <p className="font-semibold">{PROPERTY_HIDDEN_NOTICE[p.hidden.status]}</p>
+            {p.hidden.reviewNote && <p className="mt-1">{p.hidden.reviewNote}</p>}
+            <p className="mt-1 text-amber-800">تراه لأنك صاحب الإعلان.</p>
+          </div>
+        </Container>
+      )}
 
       <Container width="wide" className="pt-7">
         <Breadcrumbs

@@ -53,10 +53,18 @@
  *    yet either: showing the live count there is a change of its own.
  *  - The advertiser's name AS POSTED. Firestore stored the name at posting; Postgres
  *    reads the account's current name, so a renamed account shows its new name.
+ *
+ * ## The owner's own ad, off the board (PILL-SIBLINGS c)
+ *
+ *  - `hidden`: why an ad the board does not show is being shown — on the new backend's
+ *    sign-in, to its owner alone, read as its owner (`ownPropertyDetail`, `propertyPage.ts`);
+ *    the app's property page draws its pill for its owner the same way. `null` on every public
+ *    page, of either database: a Firestore page is a live ad or none.
  */
 import { parseStamp } from "@/lib/models/askedService";
-import type {
-  AdvertiserRole, OfferGroup, Property, PropertyDealStatus,
+import {
+  isLicenceExpired, isRunEnded,
+  type AdvertiserRole, type OfferGroup, type Property, type PropertyDealStatus,
 } from "@/lib/models/property";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 
@@ -98,7 +106,39 @@ export interface PropertyDetailView {
   contactPhone: string;
   views: number | null;
   reportedPhone: string;
+  /** Why an ad the board does not show is shown — to its owner, on the new backend; null on a public page. */
+  hidden: { status: PropertyHiddenStatus; reviewNote: string } | null;
 }
+
+/**
+ * Why an ad the board does not show is not shown, in the owner's pill's order (`ownerStatusOf`, the app's
+ * PropertyStatusPill): the review, the deal, the owner's pause, then the licence or the ad's own run, which the pill
+ * calls «منتهي الصلاحية» alike and the remedy tells apart — a new licence, or an edit sent back for review, whose
+ * approval starts a new run. `held` is one none of those explains: on the new backend, a suspended owner's
+ * (`owner_visible`), which no client reads.
+ */
+export type PropertyHiddenStatus = "pending" | "rejected" | "closed" | "paused" | "lapsed" | "ended" | "held";
+
+export function whyPropertyHidden(p: Property, now = Date.now()): PropertyHiddenStatus {
+  if (p.status === "rejected") return "rejected";
+  if (p.status === "pending") return "pending";
+  if (p.dealStatus === "closed") return "closed";
+  if (!p.isActive) return "paused";
+  if (isLicenceExpired(p, now)) return "lapsed";
+  if (isRunEnded(p, now)) return "ended";
+  return "held";
+}
+
+/** The banner's sentence over the owner's hidden ad; the licence's is «عقاراتي»'s own notice. */
+export const PROPERTY_HIDDEN_NOTICE: Record<PropertyHiddenStatus, string> = {
+  pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
+  rejected: "هذا الإعلان مرفوض ولا يظهر للزوار",
+  closed: "تم بيع أو تأجير هذا الإعلان فلا يظهر للزوار",
+  paused: "هذا الإعلان متوقف مؤقتًا ولا يظهر للزوار",
+  lapsed: "انتهت صلاحية ترخيص هذا الإعلان فتوقف عرضه — أصدر ترخيصًا جديدًا من منصة الهيئة العامة للعقار ثم جدّد الإعلان.",
+  ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره — عدّله وأعد إرساله للمراجعة ليُعرض من جديد.",
+  held: "هذا الإعلان لا يظهر للزوار الآن",
+};
 
 const ROLES: readonly AdvertiserRole[] = ["owner", "broker", "agent"];
 const GROUPS: readonly OfferGroup[] = ["sale", "rent", "wanted", "other"];
@@ -145,6 +185,7 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     contactPhone: p.contactPhone,
     views: p.views,
     reportedPhone: p.ownerPhone,
+    hidden: null,
   };
 }
 
@@ -188,6 +229,7 @@ export function detailFromCore(
     // Frozen at the load until the write flip: see the header.
     views: null,
     reportedPhone: "",
+    hidden: null,
   };
 }
 

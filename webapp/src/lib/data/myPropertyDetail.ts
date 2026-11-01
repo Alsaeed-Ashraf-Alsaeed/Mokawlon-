@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { propertyFromJson, type Property } from "@/lib/models/property";
+import { detailFromProperty, whyPropertyHidden, type PropertyDetailView } from "@/lib/models/propertyDetail";
 import type { MyPropertyDetail } from "../../../../backend/core/src/property-write.ts";
 
 /**
@@ -38,4 +39,33 @@ export function propertyFromMine(
     rightsNotes: m.rightsNotes, date: m.postedAt, expiresAt: m.expiresAt ?? "", status: m.status,
     dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
   }, m.id);
+}
+
+/**
+ * The owner's own ad as its page, on the new backend (PILL-SIBLINGS c): what an owner following «عقاراتي» sees of an ad
+ * the board does not show, as the app's API build opens it from the list with its pill. The page's fields as Firestore's
+ * page reads them (detailFromProperty over propertyFromMine), and `hidden` saying why (whyPropertyHidden), never null:
+ * this read is reached only once the board has declined the address. Nothing the public page on the new backend would
+ * not draw, and nothing that writes: no pin (G5 withholds it, so that page shows the maps link and no map), no save,
+ * no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null), no count shown.
+ */
+export function ownPropertyDetail(
+  mine: MyPropertyDetail, place: { city: string | null; district: string | null }, now = Date.now(),
+): PropertyDetailView {
+  const p = propertyFromMine(mine, place, "");
+  return {
+    ...detailFromProperty(p),
+    canonicalPath: `/properties/${encodeURIComponent(mine.slug)}`,
+    writeId: null,
+    saveKey: null,
+    lat: null,
+    lng: null,
+    views: null,
+    reportedPhone: "",
+    // The day as core gives it (Riyadh's, to_char), as the public Postgres page prints it — not the instant
+    // propertyFromMine makes of it for the licence rule, which a page that formats in the server's own zone would print
+    // a day early anywhere west of Riyadh.
+    adLicenseExpiry: mine.adLicenseExpiry && /^\d{4}-\d{2}-\d{2}$/.test(mine.adLicenseExpiry) ? mine.adLicenseExpiry : "",
+    hidden: { status: whyPropertyHidden(p, now), reviewNote: p.reviewNote },
+  };
 }

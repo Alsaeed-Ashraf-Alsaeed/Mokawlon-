@@ -13,7 +13,7 @@ import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyPropertyActions } from "@/components/properties/MyPropertyActions";
 import { Notice } from "@/components/me/Notice";
-import { isLicenceExpired, ownerStatusOf, propertyFromJson, PROPERTY_STATUS_LABEL, type Property } from "@/lib/models/property";
+import { isLicenceExpired, isLive, ownerStatusOf, propertyFromJson, PROPERTY_STATUS_LABEL, type Property } from "@/lib/models/property";
 import type { MyPropertyRow } from "@/components/properties/myPropertyEngine";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +42,9 @@ async function firebaseMine(): Promise<Mine[] | null> {
  * The same on the new backend (W-2f): the owner's ads in every status, newest first, read as the signed-in visitor
  * (core's myProperties, the API's GET /me/properties), each read into the site's own model as the app's API build reads
  * it (propertyJsonFromMine): no place, rooms or views come with the owner's list, so the card shows none and the count
- * is left out; a price of none is «على السوم» (0). Each card links by the ad's slug, its public address. The licence's
+ * is left out; a price of none is «على السوم» (0). A card the board shows links by the ad's slug, its public address; any
+ * other by its id, which the page answers to its owner alone with the ad and why the board does not show it
+ * (propertyPage.ts, PILL-SIBLINGS c) — the board also asks `owner_visible`, which the site's model does not hold. The licence's
  * date comes as the day alone (core's to_char, Riyadh's), which is no stamp parseStamp reads, so a lapsed notice would
  * show on every ad: it is read as the start of that day in Riyadh, the instant core's own licence_lapsed turns at (an
  * expiry on or before Riyadh's today), and none as lapsed, as core reads none.
@@ -50,17 +52,17 @@ async function firebaseMine(): Promise<Mine[] | null> {
 async function apiMine(): Promise<Mine[] | null> {
   const found = await asVisitor((tx) => myPropertiesOnTheNewBackend(tx, 50));
   if (!found) return null;
-  return found.value.map((m) => ({
-    property: propertyFromJson({
+  return found.value.map((m) => {
+    const property = propertyFromJson({
       title: m.title, propertyType: m.propertyType, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
       status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
       adLicenseNumber: m.adLicenseNumber, adLicenseExpiry: m.adLicenseExpiry ? `${m.adLicenseExpiry}T00:00:00+03:00` : "",
       images: m.coverImage ? [m.coverImage] : [],
       date: m.postedAt, expiresAt: m.expiresAt ?? "",
-    }, m.id),
-    href: `/properties/${encodeURIComponent(m.slug)}`,
-    views: null,
-  }));
+    }, m.id);
+    const onTheBoard = m.ownerVisible && isLive(property);
+    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: null };
+  });
 }
 
 /** What the owner's controls are handed of an ad. */

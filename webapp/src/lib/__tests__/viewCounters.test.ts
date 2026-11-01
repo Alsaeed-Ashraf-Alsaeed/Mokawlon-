@@ -378,4 +378,39 @@ describe("the two pages hand the counters the build's key", () => {
     expect(await counters("firebase", await listing("FsAutoId"), "properties")).toEqual([{ propertyId: "FsAutoId" }]);
     expect(await counters("firebase", await listing(null), "properties")).toEqual([]);
   });
+
+  it("the owner's own ad off the board (PILL-SIBLINGS c): no view counted, no save, no «مراسلة», and the banner saying why", async () => {
+    const { ownPropertyDetail } = await import("@/lib/data/myPropertyDetail");
+    const { PROPERTY_HIDDEN_NOTICE } = await import("@/lib/models/propertyDetail");
+    const own = ownPropertyDetail({
+      id: L, slug: "villa-sale-riyadh-7h3k9q", status: "approved", reviewNote: "", dealStatus: "available", isActive: false,
+      ownerVisible: true, postedAt: "2026-03-04T09:00:00.000Z", expiresAt: null, licenceLapsed: false, title: "فيلا للبيع",
+      description: "وصف", propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker",
+      contactPhone: null, cityId: 1, districtId: null, lat: null, lng: null, locationUrl: "", nationalAddress: "", area: 400,
+      price: 2500000, priceNegotiable: false, adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01",
+      falLicenseNumber: "", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: {}, photos: [],
+    } as never, { city: "الرياض", district: null });
+    expect(await counters("api", own, "properties")).toEqual([]);
+    page.mode = "api";
+    page.found = { kind: "page", view: own, similar: [] };
+    const tree = await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: L }) } as never);
+    const named = (n: string) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === n);
+    expect([named("SaveToggle").length, named("StartChatApi").length, named("ModerationMenu").length]).toEqual([0, 0, 0]);
+    expect(all(tree, (e) => e.props.children === PROPERTY_HIDDEN_NOTICE.paused)).toHaveLength(1);
+    expect(all(tree, (e) => e.props.children === "تراه لأنك صاحب الإعلان.")).toHaveLength(1);
+    // And a public page of the same ad draws no banner.
+    page.found = { kind: "page", view: await listing(null), similar: [] };
+    const pub = await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: L }) } as never);
+    expect(all(pub, (e) => e.props.children === "تراه لأنك صاحب الإعلان.")).toHaveLength(0);
+    // CONTROL: the same walk finds the save toggle and «مراسلة» on that public page, so the zeros above are counts.
+    const namedIn = (t: unknown, n: string) => all(t, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === n);
+    expect([namedIn(pub, "SaveToggle").length, namedIn(pub, "StartChatApi").length]).toEqual([1, 1]);
+    // No title or og: tag for the owner's view, which a shared or cached tab carries; the public view's (the control).
+    const { generateMetadata } = await import("@/app/properties/[id]/page");
+    page.found = { kind: "page", view: own, similar: [] };
+    expect(await generateMetadata({ params: Promise.resolve({ id: L }) } as never))
+      .toEqual({ title: "إعلان غير متاح", robots: { index: false } });
+    page.found = { kind: "page", view: await listing(null), similar: [] };
+    expect((await generateMetadata({ params: Promise.resolve({ id: L }) } as never)).title).toBe("فيلا للبيع");
+  });
 });

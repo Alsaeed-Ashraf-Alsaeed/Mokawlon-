@@ -192,7 +192,7 @@ describe("the page, run with its server reads stood in", () => {
     return MyPropertiesPage();
   }
 
-  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed id, status, the flags and no count; each card linked by its slug; the rejected and the lapsed told; Firebase never asked", async () => {
+  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed id, status, the flags and no count; each card linked by its slug when the board shows it and by its id when not; the rejected and the lapsed told; Firebase never asked", async () => {
     const { MyPropertyActions } = await import("@/components/properties/MyPropertyActions");
     const { PropertyCard } = await import("@/components/PropertyCard");
     const { Notice } = await import("@/components/me/Notice");
@@ -207,9 +207,24 @@ describe("the page, run with its server reads stood in", () => {
       { id: "p-4", status: "approved", isActive: true, dealStatus: "available", views: null },
     ]);
     const cards = all(page, PropertyCard).map((e) => e.props.property as { href: string; image?: string; price?: unknown });
-    expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/%D9%81%D9%8A%D9%84%D8%A7-p2", "/properties/%D8%A3%D8%B1%D8%B6-p3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);
+    expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/p-2", "/properties/p-3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);
     expect(all(page, Notice).map((e) => e.props.title)).toEqual(["مرفوض: أرض", "انتهت صلاحية ترخيص «فيلا للإيجار» فتوقف عرضه"]);
     expect(server.asked).toEqual(["asVisitor"]);
+  });
+
+  it("on the new backend, an ad the board hides for its owner's suspension or for a run that is over links by its id, which the page answers to its owner alone", async () => {
+    const { PropertyCard } = await import("@/components/PropertyCard");
+    const page = await run("api", [
+      { ...ROW, id: "p-5", slug: "شقة-p5", title: "شقة", owner_visible: false },
+      { ...ROW, id: "p-6", slug: "دور-p6", title: "دور", expires_at: "2020-01-01T00:00:00Z" },
+      { ...ROW, id: "p-7", slug: "محل-p7", title: "محل", deal_status: "closed" },
+      { ...ROW, id: "p-8", slug: "مكتب-p8", title: "مكتب", is_active: false },
+    ]);
+    expect(all(page, PropertyCard).map((e) => [(e.props.property as { href: string }).href, (e.props.status as { label: string }).label]))
+      .toEqual([
+        ["/properties/p-5", "منشور"], ["/properties/p-6", "منتهي الصلاحية"],
+        ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"],
+      ]);
   });
 
   it("reads each licence as core does: the site's isLicenceExpired agrees with core's licence_lapsed on the day it turns, the day before, none, and a wanted ad", async () => {

@@ -3,7 +3,10 @@
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
 import { propertyFromJson } from "@/lib/models/property";
-import { detailFromCore, detailFromProperty, pageWidgets } from "@/lib/models/propertyDetail";
+import {
+  detailFromCore, detailFromProperty, pageWidgets, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
+} from "@/lib/models/propertyDetail";
+import { ownPropertyDetail } from "@/lib/data/myPropertyDetail";
 import { WITHHELD, raw } from "./property-card-oracle";
 import type { PropertyDetail } from "../../../../backend/core/src/property-detail.ts";
 
@@ -17,7 +20,7 @@ import type { PropertyDetail } from "../../../../backend/core/src/property-detai
 const DETAIL_KEYS = [
   "adLicenseExpiry", "adLicenseNumber", "advertiserName", "advertiserRole", "area", "canonicalPath",
   "city", "contactPhone", "dealStatus", "description", "district", "extraLicenseNumber",
-  "falLicenseNumber", "hasDisputes", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
+  "falLicenseNumber", "hasDisputes", "hidden", "images", "lat", "lng", "locationUrl", "offerGroup", "offerType",
   "postedAt", "price", "priceNegotiable", "propertyType", "reportedPhone", "rightsNotes", "saveKey", "specs",
   "title", "views", "writeId",
 ];
@@ -110,6 +113,7 @@ describe("a Postgres page's values", () => {
       // Frozen at the load until the write flip, so not shown.
       views: null,
       reportedPhone: "",
+      hidden: null,
     });
   });
 
@@ -161,3 +165,94 @@ describe("which Firestore-writing widgets a page offers", () => {
   });
 });
 
+describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)", () => {
+  // Core's myProperty row, written out: a broker's villa, approved and on, its licence valid, its run over.
+  const MINE = {
+    id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", status: "approved", reviewNote: "",
+    dealStatus: "available", isActive: true, ownerVisible: true, postedAt: "2026-03-04T09:00:00.000Z",
+    expiresAt: "2026-05-03T09:00:00.000Z", licenceLapsed: false, title: "فيلا للبيع", description: "وصف",
+    propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker", contactPhone: "+966500000000",
+    cityId: 1, districtId: 7, lat: 24.7136448, lng: 46.6752448, locationUrl: "https://maps.app.goo.gl/x",
+    nationalAddress: "NATIONAL-ADDRESS-SENTINEL-4475", area: 400, price: 2500000, priceNegotiable: true,
+    adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01", falLicenseNumber: "1100", extraLicenseNumber: "",
+    hasDisputes: true, rightsNotes: "رهن لدى البنك", specs: { bathrooms: 4 },
+    photos: [{ uploadId: null, url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.webp" }],
+  };
+  const NOW = Date.UTC(2026, 10, 1, 9, 0, 0);
+  const own = (over: Record<string, unknown> = {}) =>
+    ownPropertyDetail({ ...MINE, ...over } as never, { city: "الرياض", district: "العليا" }, NOW);
+
+  it("EVERY FIELD, written out: what the public page on the new backend would draw, nothing that writes, and why", () => {
+    const view = own();
+    expect(Object.keys(view).sort()).toEqual(DETAIL_KEYS);
+    expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
+      canonicalPath: "/properties/villa-sale-riyadh-7h3k9q",
+      writeId: null,
+      saveKey: null,
+      title: "فيلا للبيع",
+      description: "وصف",
+      images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"],
+      propertyType: "villa",
+      offerType: "sale",
+      offerGroup: "sale",
+      advertiserRole: "broker",
+      advertiserName: "",
+      priceNegotiable: true,
+      dealStatus: "available",
+      postedAt: "2026-03-04T09:00:00.000Z",
+      city: "الرياض",
+      district: "العليا",
+      locationUrl: "https://maps.app.goo.gl/x",
+      lat: null,
+      lng: null,
+      specs: { bathrooms: 4 },
+      price: 2500000,
+      area: 400,
+      adLicenseNumber: "7200012345",
+      adLicenseExpiry: "2099-01-01",
+      falLicenseNumber: "1100",
+      extraLicenseNumber: "",
+      hasDisputes: true,
+      rightsNotes: "رهن لدى البنك",
+      contactPhone: "+966500000000",
+      views: null,
+      reportedPhone: "",
+      hidden: { status: "ended", reviewNote: "" },
+    });
+    expect(JSON.stringify(view)).not.toContain("NATIONAL-ADDRESS-SENTINEL-4475");
+    expect(pageWidgets(view, "api")).toEqual({ save: false, countView: false, report: false, chat: false });
+  });
+
+  it("why, in the owner's pill's order: the review, the deal, the pause, the licence, then the run", () => {
+    for (const [over, want] of [
+      [{ status: "rejected", reviewNote: "الصور غير واضحة" }, { status: "rejected", reviewNote: "الصور غير واضحة" }],
+      [{ status: "pending" }, { status: "pending", reviewNote: "" }],
+      [{ dealStatus: "closed", isActive: false }, { status: "closed", reviewNote: "" }],
+      [{ isActive: false, adLicenseExpiry: "2020-01-01" }, { status: "paused", reviewNote: "" }],
+      [{ adLicenseExpiry: "2020-01-01" }, { status: "lapsed", reviewNote: "" }],
+      [{ adLicenseExpiry: "2026-11-01" }, { status: "lapsed", reviewNote: "" }],
+      [{ adLicenseExpiry: "2026-11-02", expiresAt: null }, { status: "held", reviewNote: "" }],
+      [{ offerType: "wanted", offerGroup: "wanted", adLicenseNumber: "", adLicenseExpiry: null }, { status: "ended", reviewNote: "" }],
+      [{ expiresAt: null, ownerVisible: false }, { status: "held", reviewNote: "" }],
+    ] as const) {
+      expect(own(over).hidden, JSON.stringify(over)).toEqual(want);
+    }
+  });
+
+  it("a public page never says hidden, from either database", () => {
+    expect(detailFromProperty(propertyFromJson(raw(), "prop-4488")).hidden).toBeNull();
+    expect(whyPropertyHidden(propertyFromJson(raw({ status: "pending" }), "prop-4488"))).toBe("pending");
+  });
+
+  it("each reason's sentence, written out", () => {
+    expect(PROPERTY_HIDDEN_NOTICE).toStrictEqual({
+      pending: "هذا الإعلان قيد المراجعة ولا يظهر للزوار بعد",
+      rejected: "هذا الإعلان مرفوض ولا يظهر للزوار",
+      closed: "تم بيع أو تأجير هذا الإعلان فلا يظهر للزوار",
+      paused: "هذا الإعلان متوقف مؤقتًا ولا يظهر للزوار",
+      lapsed: "انتهت صلاحية ترخيص هذا الإعلان فتوقف عرضه — أصدر ترخيصًا جديدًا من منصة الهيئة العامة للعقار ثم جدّد الإعلان.",
+      ended: "انتهت مدة عرض هذا الإعلان فتوقف ظهوره — عدّله وأعد إرساله للمراجعة ليُعرض من جديد.",
+      held: "هذا الإعلان لا يظهر للزوار الآن",
+    });
+  });
+});
