@@ -235,13 +235,22 @@ class ApiPhotoUploads implements PhotoUploads {
   /// type U1 does not sign, nor a file past its ceiling.
   @override
   Future<PickedPhoto> uploadEvidence(File file) async {
+    final String id = await _private(file, _uploads.uploadEvidence);
+    return PickedPhoto(url: '', uploadId: id, preview: file.path);
+  }
+
+  /// A contractor's verification document (V1): private, one size, under the
+  /// evidence's refusals — the photograph of a registration is the last file whose
+  /// camera coordinates should travel. Answers the upload id P1 names.
+  Future<String> uploadVerificationDocument(File file) => _private(file, _uploads.uploadVerificationDocument);
+
+  Future<String> _private(File file, Future<String> Function({required String contentType, required Uint8List bytes}) send) async {
     final String tag = '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32).toRadixString(16)}';
     final CompressedImage full = await _compressor.fullOnly(file, workTag: tag);
     // `fullOnly` hands back the pick itself when it could not re-encode it.
     final bool reencoded = full.file.absolute.path != file.absolute.path;
     if (!reencoded || !kApiPhotoTypes.contains(full.contentType)) throw const ApiException(0, 'unsupported_type');
     if (await full.file.length() > kApiPhotoMaxBytes) throw const ApiException(0, 'upload_too_large');
-    final String id = await _uploads.uploadEvidence(contentType: full.contentType, bytes: await full.file.readAsBytes());
-    return PickedPhoto(url: '', uploadId: id, preview: file.path);
+    return send(contentType: full.contentType, bytes: await full.file.readAsBytes());
   }
 }

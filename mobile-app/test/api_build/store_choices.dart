@@ -86,6 +86,7 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/data/api/verification_api.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/constructor_login_page.dart';
@@ -108,8 +109,9 @@ const String _phone = '+966552160050';
 /// spelling (a trailing comment, a string) counts: this can over-count, which is red, and cannot
 /// under-count a question written with it.
 const Map<String, int> _asks = <String, int>{
-  // Eleven stores (USERS) and B1 for the signed-in account (PROFILE), both halves.
-  'lib/logic/users_cubit/user_cubit.dart': 12,
+  // Twelve stores (USERS — the verification's since V1) and B1 for the signed-in account (PROFILE),
+  // both halves.
+  'lib/logic/users_cubit/user_cubit.dart': 13,
   // Three stores each (LISTINGS, PROPERTIES AND ADS — the ads' public reads since P-27), both halves.
   'lib/logic/listings_cubit/listings_cubit.dart': 3,
   'lib/logic/properties_cubit/properties_cubit.dart': 3,
@@ -254,7 +256,9 @@ void main() {
       'quoteNegotiation': same(chosen['contractorQuotes']),
       'projectReviews': isA<ReviewsApi>(),
       'contractorReviews': same(chosen['projectReviews']),
+      'verification': isA<VerificationApi>(),
     });
+    expect(cubit.verificationNeedsPhoto, isTrue, reason: 'P1 takes no ask without an upload');
   });
 
   test('LISTINGS, PROPERTIES AND ADS: every store is the API\'s, whatever Firestore instance the cubit was built with', () {

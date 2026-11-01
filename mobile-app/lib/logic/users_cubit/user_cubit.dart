@@ -26,6 +26,7 @@ import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/api/uploads_api.dart';
+import 'package:real_state/data/api/verification_api.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/data/models/my_offer.dart';
@@ -290,6 +291,8 @@ class UsersCubit extends Cubit<UserStates> {
         'quoteNegotiation': _negotiation,
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
+        // Firebase files an ask through `usersFirestore` (and `storage` for the photograph).
+        'verification': _verification ?? usersFirestore,
       };
 
   /// Whether this build's review store can ask about [contractor] yet — by phone on Firestore, by
@@ -493,12 +496,27 @@ class UsersCubit extends Cubit<UserStates> {
   /// `users/{phone}` document, which a new API-only account does not have.
   MeApi? meApi;
 
+  /// A contractor's own verification on the API build (V1): the private upload
+  /// and P1 to ask, P2 for a rejection's note. Null on the Firebase build, which
+  /// files through `storage` and `usersFirestore` as it always has. Chosen once,
+  /// on first use, like [contractorsReads].
+  VerificationApi? verificationApi;
+  VerificationApi? _verificationChosen;
+  VerificationApi? get _verification =>
+      verificationApi ?? (ApiConfig.enabled ? _verificationChosen ??= VerificationApi.fromEnvironment() : null);
+
+  /// Whether this build's ask needs the document's photograph: P1 takes no ask
+  /// without an upload, so the API build's form requires what Firebase's only
+  /// encourages.
+  bool get verificationNeedsPhoto => _verification != null;
+
   Future<UserModel?> getCurrentUserData(phone) async {
     if (!isGuestUser) {
       this.phone = phone;
       if (ApiConfig.enabled || meApi != null) {
         meApi ??= MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
         currentUserModel = await meApi!.me();
+        await _readRejectionNote(currentUserModel!);
       } else {
         currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
       }
@@ -509,6 +527,22 @@ class UsersCubit extends Cubit<UserStates> {
       return currentUserModel!;
     }
     return null;
+  }
+
+  /// B1 says where a contractor's verification stands and not the note; on a
+  /// rejection the note is what tells them what to fix, so the API build reads it
+  /// from P2 then — and only then: one request, for a rejected contractor alone.
+  /// A read that fails leaves the card without the note rather than failing the
+  /// profile.
+  Future<void> _readRejectionNote(UserModel me) async {
+    final VerificationApi? api = _verification;
+    if (api == null || me.wasCustomer || me.verificationStatus != VerificationStatus.rejected) return;
+    try {
+      final MyVerification? mine = await api.mine();
+      if (mine != null && mine.status == VerificationStatus.rejected) me.verificationNote = mine.note;
+    } catch (e, s) {
+      _logError('getCurrentUserData P2', e, s);
+    }
   }
 
   /// The "posted within" window the marketplace is narrowed to.
@@ -2432,8 +2466,8 @@ class UsersCubit extends Cubit<UserStates> {
   ///
   /// Returns the problem to show, or `null` on success. The number's shape is
   /// checked here so an obvious typo never costs a round trip — and again in
-  /// the Cloud Function, because a client-side check is a convenience, never a
-  /// guarantee.
+  /// the Cloud Function — or, on the API build, the database's own trigger
+  /// (0110) — because a client-side check is a convenience, never a guarantee.
   Future<String?> submitVerificationFromCubit({
     required VerificationDocument document,
     required String documentNumber,
@@ -2445,6 +2479,9 @@ class UsersCubit extends Cubit<UserStates> {
     final String? problem =
         VerificationRules.describeProblem(documentNumber, document);
     if (problem != null) return problem;
+
+    final VerificationApi? api = _verification;
+    if (api != null) return _askToBeVerified(api, me, document, documentNumber, documentPhoto);
 
     // Uploaded before the request is written, so the trigger never fires on a
     // document that is still uploading. A failed upload is reported rather than
@@ -2483,6 +2520,40 @@ class UsersCubit extends Cubit<UserStates> {
     me.verificationNote = 'تم استلام طلبك وهو قيد المراجعة';
     _safeEmit(UserDataStates(userModel: me));
     return null;
+  }
+
+  /// The API build's ask (V1): the photograph first, private, then P1 naming
+  /// it. Each failure in its own words — the upload's by the API's table, P1's
+  /// refusals by their reason — and the answer, not a guess, is what the card
+  /// then shows: pending with the note the server set, or a malformed number
+  /// refused at once, whose note is this form's to say.
+  Future<String?> _askToBeVerified(
+      VerificationApi api, UserModel me, VerificationDocument document, String documentNumber, File? documentPhoto) async {
+    // The site's sentence, whose form has always required the photograph.
+    if (documentPhoto == null) return 'برجاء إرفاق صورة الوثيقة';
+    final String uploadId;
+    try {
+      uploadId = await api.uploadDocument(documentPhoto);
+    } catch (e, s) {
+      _logError('submitVerificationFromCubit upload', e, s);
+      return e is ApiException ? apiMessage(e) : 'تعذر رفع صورة الوثيقة، حاول مرة أخرى';
+    }
+    final MyVerification answer;
+    try {
+      answer = await api.submit(
+          document: document, documentNumber: VerificationRules.normalise(documentNumber), uploadId: uploadId);
+    } catch (e, s) {
+      _logError('submitVerificationFromCubit', e, s);
+      if (e is! ApiException) return 'تعذر إرسال الطلب، حاول مرة أخرى';
+      // A 403, which apiMessage reads by its code alone; the sentence is this
+      // method's own for a customer, said before anything is sent.
+      if (e.reason == 'not_a_contractor') return 'التوثيق متاح للمقاولين فقط';
+      return apiMessage(e);
+    }
+    me.verificationStatus = answer.status;
+    me.verificationNote = answer.note;
+    _safeEmit(UserDataStates(userModel: me));
+    return answer.status == VerificationStatus.rejected ? answer.note : null;
   }
 
   /// Marks the signed-in contractor as taking on work, or not.

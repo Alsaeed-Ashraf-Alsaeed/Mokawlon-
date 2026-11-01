@@ -69,9 +69,17 @@ class UploadsApi {
   /// A milestone's evidence photograph (E-3b): the private `stage_evidence` kind,
   /// one size — a private object is served only where it was signed, and fetched
   /// whole. U2 answers no address for it; the upload id is what E5 attaches.
-  Future<String> uploadEvidence({required String contentType, required Uint8List bytes}) async {
+  Future<String> uploadEvidence({required String contentType, required Uint8List bytes}) =>
+      _private('stage_evidence', contentType, bytes);
+
+  /// A contractor's verification document (V1): the private `verification_doc`
+  /// kind, as [uploadEvidence] — the upload id is what P1 names.
+  Future<String> uploadVerificationDocument({required String contentType, required Uint8List bytes}) =>
+      _private('verification_doc', contentType, bytes);
+
+  Future<String> _private(String kind, String contentType, Uint8List bytes) async {
     final Map<String, dynamic> signed = await _labelled(() => _client.postJson('/uploads/sign', <String, dynamic>{
-          'kind': 'stage_evidence',
+          'kind': kind,
           'contentType': contentType,
           'bytes': bytes.length,
         }, auth: true));

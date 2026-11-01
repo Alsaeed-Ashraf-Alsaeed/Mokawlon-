@@ -79,7 +79,9 @@ void main() {
       'quoteNegotiation': same(cubit.usersFirestore),
       'projectReviews': same(cubit.reviewsFirestore),
       'contractorReviews': isA<FirestoreContractorReviews>(),
+      'verification': same(cubit.usersFirestore),
     });
+    expect(cubit.verificationNeedsPhoto, isFalse, reason: 'Firebase takes an ask with no photograph, and its form only encourages one');
   });
 
   test('LISTINGS, PROPERTIES AND ADS: every store is the one Firestore instance the cubit was built with', () {

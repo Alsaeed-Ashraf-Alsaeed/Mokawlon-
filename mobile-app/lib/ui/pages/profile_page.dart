@@ -806,7 +806,7 @@ class _ProfilePageState extends State<ProfilePage> {
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: const VerificationPage(),
+          child: VerificationPage(photoRequired: usersCubit.verificationNeedsPhoto),
         ),
       ),
     );

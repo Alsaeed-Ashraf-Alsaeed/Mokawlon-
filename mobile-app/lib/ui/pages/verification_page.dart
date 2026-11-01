@@ -21,7 +21,12 @@ import '../../styles/app_theme.dart';
 /// looks like it awards verification on submit would teach contractors the
 /// badge is automatic, which is exactly the impression the old one gave.
 class VerificationPage extends StatefulWidget {
-  const VerificationPage({Key? key}) : super(key: key);
+  const VerificationPage({Key? key, this.photoRequired = false}) : super(key: key);
+
+  /// Whether the ask needs the document's photograph — the build's answer,
+  /// [UsersCubit.verificationNeedsPhoto], which the page that opens this one
+  /// passes: nothing here asks the cubit until the ask is sent.
+  final bool photoRequired;
 
   @override
   State<VerificationPage> createState() => _VerificationPageState();
@@ -34,8 +39,8 @@ class _VerificationPageState extends State<VerificationPage> {
   bool _sending = false;
   String? _error;
 
-  /// The certificate photo, when the contractor attached one. Optional — see
-  /// [_photoSection] for why it is encouraged rather than required.
+  /// The certificate photo, when the contractor attached one. Optional on the
+  /// Firebase build and required on the API's — see [_photoSection].
   File? _photo;
 
   @override
@@ -202,11 +207,15 @@ class _VerificationPageState extends State<VerificationPage> {
 
   /// Attaching the certificate.
   ///
-  /// Encouraged, not required. The photo lets the scan corroborate the number
-  /// the contractor typed — and a mismatch is grounds for an immediate,
-  /// certain rejection. It can never approve anyone on its own, so demanding it
-  /// would block honest submissions for no gain in what the badge means.
+  /// On the Firebase build, encouraged, not required. The photo lets the scan
+  /// corroborate the number the contractor typed — and a mismatch is grounds
+  /// for an immediate, certain rejection. It can never approve anyone on its
+  /// own, so demanding it would block honest submissions for no gain in what
+  /// the badge means. The API's ask takes no request without a document
+  /// (P1, 0283), so there it is required, as the site's form requires it
+  /// ([VerificationPage.photoRequired]).
   Widget _photoSection() {
+    final bool required = widget.photoRequired;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -234,7 +243,11 @@ class _VerificationPageState extends State<VerificationPage> {
             icon: Icon(Icons.photo_camera_outlined,
                 size: 17.r, color: AppTheme.accent),
             label: Text(
-              _photo == null ? 'إرفاق صورة الوثيقة (مستحسن)' : 'تغيير الصورة',
+              _photo != null
+                  ? 'تغيير الصورة'
+                  : required
+                      ? 'إرفاق صورة الوثيقة'
+                      : 'إرفاق صورة الوثيقة (مستحسن)',
               style: TextStyle(fontSize: 13.r, color: AppTheme.accent),
             ),
           ),

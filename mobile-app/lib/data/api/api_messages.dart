@@ -147,8 +147,13 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
-  // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed.
+  // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed. P1 answers
+  // `nothing_uploaded` too, for an upload it does not hold complete (V1, 0283).
   'nothing_uploaded': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
+  // P1's own (V1, 0283): a photograph already filed with an earlier ask, and the fifty documents an
+  // account may file in all.
+  'duplicate_document': 'سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب',
+  'too_many_documents': 'بلغت الحد الأقصى لعدد الوثائق المرسلة. تواصل مع الدعم.',
   'not_what_was_signed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
   // H4i (0302): the same two sentences as kApiMessages, which a test holds them to.
   'photo_gone': 'إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ',
