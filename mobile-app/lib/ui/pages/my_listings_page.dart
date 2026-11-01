@@ -6,7 +6,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
-import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/listings_cubit/listings_states.dart';
@@ -174,6 +173,11 @@ class _MyListingsPageState extends State<MyListingsPage> {
 
   Widget _tileFooter(Listing listing) {
     final bool busy = _busyIds.contains(listing.id);
+    // Approved, unsold, and its run over — whether or not the worker's sweep
+    // has switched it off yet (the site's sellerStatusOf, `runEnded`).
+    final bool runEnded = listing.status == ListingStatus.approved &&
+        listing.dealStatus != ListingDealStatus.sold &&
+        listing.isRunEnded;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -199,12 +203,10 @@ class _MyListingsPageState extends State<MyListingsPage> {
             ),
           ),
         // A listing whose run has ended is still approved and still in this
-        // list, but is on no board. Without this the seller sees «منشور» and
-        // cannot find it anywhere.
-        if (listing.status == ListingStatus.approved &&
-            listing.isActive &&
-            listing.dealStatus != ListingDealStatus.sold &&
-            !listing.isLive)
+        // list, but is on no board, switched off or not: the sweep's switch is
+        // exactly the case that needs this. No day count, by the owner's
+        // answer (1 Nov 2026): the moderator picks the next run's length.
+        if (runEnded)
           Container(
             margin: EdgeInsets.only(bottom: 8.h),
             padding: EdgeInsets.all(10.r),
@@ -215,7 +217,7 @@ class _MyListingsPageState extends State<MyListingsPage> {
             ),
             child: Text(
               'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله '
-              'وأعد إرساله ليعمل $kListingDurationDays يوماً أخرى.',
+              'وأعد إرساله ليُعرض من جديد.',
               style: TextStyle(
                 fontSize: 11.5.r,
                 height: 1.6,
@@ -257,7 +259,9 @@ class _MyListingsPageState extends State<MyListingsPage> {
                       style: TextStyle(fontSize: 12.5.r),
                     ),
                   ),
-                  if (listing.status == ListingStatus.approved)
+                  // Not over an ended run: the sweep switches it off again
+                  // within the interval, so «إعادة التشغيل» would loop.
+                  if (listing.status == ListingStatus.approved && !runEnded)
                     PopupMenuItem<String>(
                       value: 'toggleActive',
                       child: Text(

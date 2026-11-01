@@ -139,10 +139,9 @@ describe("the page hands the controls the server's answer", () => {
 
 describe("drift against the app: the gap the phone lane closes", () => {
   // The site reads the run before the pause and its notice carries no day count (rev11's F1 and the owner's answer on
-  // F4, 1 Nov 2026); the app's ListingStatusPill still reads the pause first, and my_listings_page still asks
-  // `isActive` and says «ليعمل 90 يوماً أخرى». Each `it.fails` below is the app's half as it must read, and fails
-  // until it does: when the phone lane lands it, vitest reports these as passing unexpectedly, and whoever lands it
-  // turns `it.fails` into `it` — the gap is held here, not only in a commit message.
+  // F4, 1 Nov 2026). The app's ListingStatusPill read the pause first, and my_listings_page asked `isActive` and said
+  // «ليعمل 90 يوماً أخرى»; these three arms were `it.fails` while it did, and the phone lane's PILL-SIBLINGS commit,
+  // which brought the app to the site's reading, turned them into `it` — so the two cannot drift apart again unseen.
   const card = repo("mobile-app/lib/ui/widgets/marketplace/listing_card.dart");
   const pill = /class ListingStatusPill[\s\S]*?\n\}/.exec(card)?.[0] ?? "";
 
@@ -153,13 +152,13 @@ describe("drift against the app: the gap the phone lane closes", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it.fails("the app's pill names an ended run before the pause («منتهي الصلاحية» above «متوقف مؤقتاً»)", () => {
+  it("the app's pill names an ended run before the pause («منتهي الصلاحية» above «متوقف مؤقتاً»)", () => {
     const ended = pill.indexOf("label = 'منتهي الصلاحية';"), paused = pill.indexOf("label = 'متوقف مؤقتاً';");
     const sold = pill.indexOf("listing.dealStatus == ListingDealStatus.sold");
     expect([sold >= 0, ended > sold, paused > ended]).toEqual([true, true, true]);
   });
 
-  it.fails("the app's PropertyStatusPill names a lapsed licence or an ended run before the pause, as ownerStatusOf does", () => {
+  it("the app's PropertyStatusPill names a lapsed licence or an ended run before the pause, as ownerStatusOf does", () => {
     const prop = repo("mobile-app/lib/ui/widgets/properties/property_card.dart");
     const p = /class PropertyStatusPill[\s\S]*?\n\}/.exec(prop)?.[0] ?? "";
     const closed = p.indexOf("property.dealStatus == PropertyDealStatus.closed");
@@ -167,7 +166,7 @@ describe("drift against the app: the gap the phone lane closes", () => {
     expect([closed >= 0, ended > closed, paused > ended]).toEqual([true, true, true]);
   });
 
-  it.fails("the app's notice under the card: the site's sentence, and a condition that does not ask isActive", () => {
+  it("the app's notice under the card: the site's sentence, and a condition that does not ask isActive", () => {
     const page = repo("mobile-app/lib/ui/pages/my_listings_page.dart");
     // Dart's adjacent literals joined, as the sentence reads on screen.
     const joined = page.replace(/'\s*\n\s*'/g, "");
@@ -177,7 +176,7 @@ describe("drift against the app: the gap the phone lane closes", () => {
     expect(cond).not.toContain("isActive");
   });
 
-  it("the site's notice is the app's day-count sentence with its count dropped, and nothing else", () => {
+  it("the site's notice is the app's sentence, which carried a day count, with the count dropped and nothing else", () => {
     const page = repo("mobile-app/lib/ui/pages/my_listings_page.dart");
     expect(page).toContain("'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله '");
     expect(NOTICE.startsWith("انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله")).toBe(true);

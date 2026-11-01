@@ -90,12 +90,14 @@ class ListingStatusPill extends StatelessWidget {
     } else if (listing.dealStatus == ListingDealStatus.sold) {
       label = listing.dealStatus.label;
       ink = AppTheme.textSecondary;
+    } else if (listing.isRunEnded) {
+      // Before the pause: on the new backend the worker's sweep switches an
+      // ended run off, and a pause-first pill named that the owner's pause.
+      label = 'منتهي الصلاحية';
+      ink = const Color(0xFFB3261E);
     } else if (!listing.isActive) {
       label = 'متوقف مؤقتاً';
       ink = AppTheme.textSecondary;
-    } else if (!listing.isLive) {
-      label = 'منتهي الصلاحية';
-      ink = const Color(0xFFB3261E);
     } else {
       label = listing.status.label;
       ink = AppTheme.accent;

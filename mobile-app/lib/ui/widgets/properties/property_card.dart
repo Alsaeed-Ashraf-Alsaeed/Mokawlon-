@@ -131,12 +131,14 @@ class PropertyStatusPill extends StatelessWidget {
     } else if (property.dealStatus == PropertyDealStatus.closed) {
       label = property.dealStatus.label;
       ink = AppTheme.textSecondary;
+    } else if (property.isLicenceExpired || property.isExpired) {
+      // Before the pause: on the new backend the worker's sweep switches a
+      // lapsed or ended ad off, and a pause-first pill named that the owner's.
+      label = 'منتهي الصلاحية';
+      ink = const Color(0xFFB3261E);
     } else if (!property.isActive) {
       label = 'متوقف مؤقتًا';
       ink = AppTheme.textSecondary;
-    } else if (property.isLicenceExpired || property.isExpired) {
-      label = 'منتهي الصلاحية';
-      ink = const Color(0xFFB3261E);
     } else {
       label = property.status.label;
       ink = AppTheme.accent;

@@ -430,9 +430,17 @@ class Listing {
   bool get isLive {
     if (status != ListingStatus.approved || !isActive) return false;
     if (dealStatus == ListingDealStatus.sold) return false;
-    final DateTime? expires = DateTime.tryParse(expiresAt.replaceFirst(' ', 'T'));
-    if (expires != null && !expires.isAfter(DateTime.now())) return false;
+    if (isRunEnded) return false;
     return true;
+  }
+
+  /// Whether the listing's own run is over (`expiresAt`, set at the approval):
+  /// a predicate of its own, as the site's `isRunEnded` is, so the seller's
+  /// pill, notice and pause switch read the board's definition rather than
+  /// `!isLive`, which a pause makes true too. Errs OPEN, as [isLive] does.
+  bool get isRunEnded {
+    final DateTime? expires = DateTime.tryParse(expiresAt.replaceFirst(' ', 'T'));
+    return expires != null && !expires.isAfter(DateTime.now());
   }
 
   /// The price, as a person reads it.

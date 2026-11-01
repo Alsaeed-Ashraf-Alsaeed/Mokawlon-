@@ -142,6 +142,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
     final bool busy = _busyIds.contains(property.id);
     final bool needsFreshLicence = property.isLicenceExpired &&
         property.offerGroup != PropertyOfferGroup.wanted;
+    // Approved, not closed, and its licence lapsed or its run over (the
+    // site's `runOver`): the sweep switches it off again within the interval.
+    final bool runOver = property.status == PropertyStatus.approved &&
+        property.dealStatus != PropertyDealStatus.closed &&
+        (property.isLicenceExpired || property.isExpired);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -220,7 +225,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                       style: TextStyle(fontSize: 12.5.r),
                     ),
                   ),
-                  if (property.status == PropertyStatus.approved)
+                  if (property.status == PropertyStatus.approved && !runOver)
                     PopupMenuItem<String>(
                       value: 'toggleActive',
                       child: Text(
