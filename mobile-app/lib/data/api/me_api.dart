@@ -21,13 +21,15 @@ class MeApi {
   /// B1. The account behind the bearer.
   Future<UserModel> me() async => userModelFromMe(await _client.getJson('/me', auth: true));
 
-  /// B1, with whether this sign-in is a moderator stepped up right now
-  /// (`isModerator`, the server's `app_is_moderator()`): the profile's load
-  /// hands it to `ModeratorSession`, so the gate does not ask again for an
-  /// elevation the server still holds, nor keep one it no longer does.
-  Future<({UserModel user, bool elevated})> meAndElevation() async {
+  /// B1, with where the account stands as a moderator: on the database's list
+  /// (`isListedModerator`, 0346), and stepped up on this sign-in right now
+  /// (`isModerator`, `app_is_moderator()`). The profile's load hands both to
+  /// `ModeratorSession`: the list draws the tab, and the gate neither asks
+  /// again for an elevation the server still holds nor keeps one it no longer
+  /// does.
+  Future<({UserModel user, bool listed, bool elevated})> meAndStanding() async {
     final Map<String, dynamic> m = await _client.getJson('/me', auth: true);
-    return (user: userModelFromMe(m), elevated: m['isModerator'] == true);
+    return (user: userModelFromMe(m), listed: m['isListedModerator'] == true, elevated: m['isModerator'] == true);
   }
 
   /// B2. The name and the city; either may be left out. `cityId` is the

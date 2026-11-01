@@ -425,8 +425,9 @@ bool signedInHere() => userPhone != null;
 /// under Phoenix and outlives whichever screen asked.
 Future<void> resetToGuest() async {
   NafathConfig.forget();
-  // This sign-in's moderator elevation is not the next one's.
-  ModeratorSession.instance.clear();
+  // This account's place on the moderators list and its elevation are not the
+  // next one's.
+  ModeratorSession.instance.forget();
   userPhone = null;
   isGuestUser = false;
   await loadDeviceStores(owner: '');

@@ -66,7 +66,7 @@ class _Elevator implements ModeratorElevator {
 final DateTime _now = DateTime.utc(2026, 11, 1, 12);
 
 void main() {
-  tearDown(ModeratorSession.instance.clear);
+  tearDown(ModeratorSession.instance.forget);
 
   group('A7, through ApiElevator', () {
     test('STEPPED UP: a signed POST of the code, and the session elevated until A7\'s modUntil', () async {
@@ -180,9 +180,12 @@ void main() {
   });
 
   group('B1 at the profile\'s load', () {
-    Future<void> load(bool isModerator) async {
+    Future<void> load(bool isModerator, {bool? listed}) async {
       final _Api api = _Api((_) => http.Response(
-          jsonEncode(<String, dynamic>{'id': 'a', 'phone': '+966552160050', 'name': 'مشرف', 'role': 'customer', 'isModerator': isModerator}), 200,
+          jsonEncode(<String, dynamic>{
+            'id': 'a', 'phone': '+966552160050', 'name': 'مشرف', 'role': 'customer', 'isModerator': isModerator,
+            'isListedModerator': listed ?? isModerator,
+          }), 200,
           headers: _json));
       isGuestUser = false;
       final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())..meApi = MeApi(api.client);
@@ -200,6 +203,24 @@ void main() {
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 5)));
       await load(false);
       expect(ModeratorSession.instance.isElevated, isFalse);
+    });
+
+    test('THE LIST (V4): a listed moderator not stepped up is listed and not elevated — the tab drawn, the gate asked; one '
+        'taken off the list is neither, at the next load', () async {
+      await load(false, listed: true);
+      expect(<bool>[ModeratorSession.instance.isListed, ModeratorSession.instance.isElevated], <bool>[true, false]);
+      await load(true);
+      expect(<bool>[ModeratorSession.instance.isListed, ModeratorSession.instance.isElevated], <bool>[true, true]);
+      await load(false, listed: false);
+      expect(<bool>[ModeratorSession.instance.isListed, ModeratorSession.instance.isElevated], <bool>[false, false]);
+    });
+
+    test('A SIGN-OUT forgets both; a lapsed step-up forgets the elevation alone — the tab stays, and the gate asks', () async {
+      await load(true);
+      ModeratorSession.instance.clear();
+      expect(<bool>[ModeratorSession.instance.isListed, ModeratorSession.instance.isElevated], <bool>[true, false]);
+      ModeratorSession.instance.forget();
+      expect(<bool>[ModeratorSession.instance.isListed, ModeratorSession.instance.isElevated], <bool>[false, false]);
     });
   });
 }

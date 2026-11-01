@@ -121,6 +121,20 @@ describe('the account\'s own row over HTTP (14)', () => {
     await owner!.query(`UPDATE accounts SET email = 'x@example.com' WHERE id = $1`, [b.id]);
     assert.ok(!(await get()).body.includes('example.com'), 'the email is in /me');
 
+    // The caller's place on the moderators list (V4, 0346): none, listed and not stepped up, stepped up on THIS
+    // sign-in — `isModerator` is the step-up alone. B1 only: the writes that answer the view do not carry it.
+    const standing = async () => { const v = (await get()).json(); return [v.isListedModerator, v.isModerator]; };
+    assert.deepEqual(await standing(), [false, false]);
+    const sid = JSON.parse(Buffer.from(b.headers.authorization.split('.')[1], 'base64url').toString()).sid as string;
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [b.id]);
+    assert.deepEqual(await standing(), [true, false], 'a listed moderator not stepped up reads as none, or as stepped up');
+    await owner!.query(`INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`, [b.id, sid]);
+    assert.deepEqual(await standing(), [true, true]);
+    assert.equal((await patch({ aboutMe: 'نبني' })).json().isListedModerator, undefined, 'B2 answers the view without it');
+    await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [b.id]);
+    await owner!.query('DELETE FROM moderators WHERE account_id = $1', [b.id]);
+    assert.deepEqual(await standing(), [false, false], 'a moderator stepped down is none at once');
+
     const changed = await patch({
       name: '  مؤسسة الإنشاء  ', cityId: CITY, aboutMe: 'نبني', locale: 'en',
       contractor: { isAvailable: false, contactPhone: '0552170038', website: 'https://example.com/work', teamSize: 12, minProjectValue: 10, maxProjectValue: 20 },

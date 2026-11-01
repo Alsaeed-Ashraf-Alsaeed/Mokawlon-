@@ -25,7 +25,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, proofHash, readMe,
+  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, proofHash, readMe,
   readPortfolio, removePortfolio, requestDeleteCode,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
@@ -68,6 +68,8 @@ const ME_VIEW = {
     regionId: { type: ['integer', 'null'] }, imageUrl: { type: 'string' }, aboutMe: { type: 'string' },
     locale: { type: 'string' }, verificationStatus: { type: 'string' }, verifiedAt: { type: ['string', 'null'] },
     nafathVerified: { type: 'boolean' }, emailVerified: { type: 'boolean' }, isModerator: { type: 'boolean' },
+    // B1 alone (V4): the caller's place on the moderators list; `isModerator` is this sign-in's step-up.
+    isListedModerator: { type: 'boolean' },
     createdAt: { type: 'string' },
     contractor: {
       type: ['object', 'null'],
@@ -108,10 +110,17 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
   const answer = (me: MeView | null, reply: Parameters<typeof fail>[0]) =>
     me === null ? fail(reply, 401, 'session_revoked') : reply.code(200).send(me);
 
-  // B1
+  // B1, with the caller's place on the moderators list (`isListedModerator`, app_is_listed_moderator(), 0346) beside
+  // `isModerator`, which is this sign-in's step-up: a client draws the moderators' tab from the database's list, as
+  // the website's /admin gate reads moderatorStanding in-process — not from a list of numbers of its own (V4, the
+  // phone lane). Here and not in MeView: the writes that answer the view are not asked it, and the site builds its
+  // own views of MeView.
   app.get('/api/v1/me', { schema: { response: responses } }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    return answer(await withActor(r.tx, r.actor, (tx) => readMe(tx)), reply);
+    return answer(await withActor(r.tx, r.actor, async (tx) => {
+      const me = await readMe(tx);
+      return me && { ...me, isListedModerator: (await moderatorStanding(tx)) !== 'none' };
+    }), reply);
   });
 
   // B2

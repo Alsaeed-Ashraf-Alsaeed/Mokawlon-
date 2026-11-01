@@ -89,7 +89,7 @@ Future<void> _settle(WidgetTester tester) async {
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
 void main() {
-  tearDown(ModeratorSession.instance.clear);
+  tearDown(ModeratorSession.instance.forget);
 
   group('VerificationQueueApi', () {
     test('P4: signed, the pending requests a page at a time, oldest first as served; a row as the queue draws it', () async {

@@ -4,6 +4,8 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart' show Listenable, ValueNotifier, visibleForTesting;
 
+import 'data/api/api_config.dart';
+
 /// Every value a location filter can hold.
 ///
 /// **Append-only.** Accounts and listings store one of these strings verbatim,
@@ -840,14 +842,28 @@ class Moderators {
   static bool contains(String? phone) =>
       phone != null && phones.contains(phone);
 
+  /// Whether the الإدارة tab is drawn for [phone]: on the Firebase build the
+  /// list above; on the API build the database's own list, as B1 said it at
+  /// the profile's load ([ModeratorSession.isListed], 0346) — so a moderator
+  /// the API knows is one, by whatever number, and no number here is one
+  /// there by being written down (V4).
+  static bool drawsTab(String? phone) => ApiConfig.enabled ? ModeratorSession.instance.isListed : contains(phone);
+
   /// Both factors: on the list, and stepped up.
   ///
   /// This is the one to gate a moderator control on. The elevation half lives
   /// in [ModeratorSession], which caches it — the claim is only readable
   /// asynchronously (`getIdTokenResult`) and widgets need an answer while they
   /// build.
+  ///
+  /// NEVER on the API build (V4): every control gated on this — a takedown on
+  /// an advert, a project, a listing, the three boards' queues — writes or
+  /// reads Firestore, which that build has no session for, and stepping up
+  /// there is possible since V2. Each control takes the API's answer here as
+  /// it moves; until then it is not drawn. The verification queue does not ask
+  /// this: its gate is the hub's, and the API's guard is the authority.
   static bool canModerate(String? phone) =>
-      contains(phone) && ModeratorSession.instance.isElevated;
+      !ApiConfig.enabled && contains(phone) && ModeratorSession.instance.isElevated;
 }
 
 /// The `modUntil` claim, cached so a widget can ask synchronously.
@@ -898,6 +914,22 @@ class ModeratorSession {
   int get _modUntilSeconds => _until.value;
   set _modUntilSeconds(int seconds) => _until.value = seconds;
 
+  /// The API build's: whether this account is on the moderators list (B1's
+  /// `isListedModerator`), read at every profile load. Draws the tab
+  /// ([Moderators.drawsTab]); grants nothing.
+  bool get isListed => _listed;
+  bool _listed = false;
+
+  /// What B1 said at the profile's load (the API build).
+  void standing({required bool listed, required bool elevated}) {
+    _listed = listed;
+    if (elevated) {
+      elevatedUntil(DateTime.now().add(elevation));
+    } else {
+      clear();
+    }
+  }
+
   /// Whether an elevation is live right now. Compared against the clock on
   /// every call, so it lapses on its own without anything having to clear it.
   bool get isElevated =>
@@ -942,6 +974,13 @@ class ModeratorSession {
 
   /// The API build's elevation, until [when]: A7's `modUntil`, or B1's yes.
   void elevatedUntil(DateTime when) => _modUntilSeconds = when.millisecondsSinceEpoch ~/ 1000;
+
+  /// A sign-out: the elevation and the place on the list both go — this
+  /// account's, never the next one's.
+  void forget() {
+    _listed = false;
+    clear();
+  }
 
   /// A test seam.
   ///

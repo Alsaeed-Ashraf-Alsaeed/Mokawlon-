@@ -170,8 +170,9 @@ class _HomePageState extends State<HomePage>
 
   /// Whether this account administers الإعلانات الممولة.
   ///
-  /// Decides only whether the tab is *drawn*, so it is the phone list alone —
-  /// deliberately NOT `canModerate`. The second factor is checked inside the
+  /// Decides only whether the tab is *drawn*, so it is the list alone — the
+  /// phone list on Firebase, the database's on the API build
+  /// ([Moderators.drawsTab]) — deliberately NOT `canModerate`. The second factor is checked inside the
   /// hub by [ModeratorGate], because a tab that disappears until you step up
   /// reads as access withdrawn and leaves nowhere to step up FROM. `/admin` on
   /// the site does the same thing for the same reason.
@@ -179,7 +180,7 @@ class _HomePageState extends State<HomePage>
   /// What makes the panel's actions stick is `isModerator()` in
   /// `firestore.rules`, which now requires the number AND a live `modUntil`
   /// claim. See [Moderators] and [ModeratorSession].
-  bool get isAdmin => !isGuestUser && Moderators.contains(widget.phone);
+  bool get isAdmin => !isGuestUser && Moderators.drawsTab(widget.phone);
 
   /// The bar's destinations: the real tabs, with the publish action inserted in
   /// the middle.

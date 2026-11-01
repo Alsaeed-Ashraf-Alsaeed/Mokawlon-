@@ -18,6 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_config.dart';
+import 'package:real_state/data.dart';
 import 'package:real_state/logic/moderation/moderator_elevator.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
@@ -87,6 +88,17 @@ void main() {
 
   test('MODERATOR STEP-UP: the gate sends the code to the elevateModerator callable, as it always has', () {
     expect(buildsElevator(), isA<FirebaseElevator>());
+  });
+
+  test('MODERATORS: the tab is the phone list\'s, and a control is drawn for a listed phone stepped up — the API\'s list is not this build\'s', () {
+    addTearDown(ModeratorSession.instance.forget);
+    const String listed = '+966559020008';
+    expect(Moderators.contains(listed), isTrue, reason: 'CONTROL: the number is on the list');
+    ModeratorSession.instance.standing(listed: true, elevated: false);
+    expect(<bool>[Moderators.drawsTab(listed), Moderators.drawsTab(_uid)], <bool>[true, false]);
+    expect(Moderators.canModerate(listed), isFalse, reason: 'not stepped up');
+    ModeratorSession.instance.elevatedUntilForTest = DateTime.now().add(const Duration(hours: 1));
+    expect(<bool>[Moderators.canModerate(listed), Moderators.canModerate(_uid)], <bool>[true, false]);
   });
 
   test('LISTINGS, PROPERTIES AND ADS: every store is the one Firestore instance the cubit was built with', () {

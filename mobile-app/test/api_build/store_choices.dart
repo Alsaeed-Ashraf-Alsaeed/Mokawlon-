@@ -29,7 +29,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:real_state/data.dart' show jobs;
+import 'package:real_state/data.dart' show ModeratorSession, Moderators, jobs;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/auth_api.dart';
@@ -138,6 +138,9 @@ const Map<String, int> _asks = <String, int>{
   'lib/main.dart': 4,
   // The gate's elevator (V2): A7 here (MODERATOR STEP-UP), the callable on the Firestore build.
   'lib/logic/moderation/moderator_elevator.dart': 1,
+  // The tab and the controls (V4, MODERATORS): the database's list and no Firestore control here, the phone list on
+  // the Firestore build.
+  'lib/data.dart': 2,
   // The hub's doors (V3): the queues that reach the API alone here (MODERATION HUB), all seven on the
   // Firestore build.
   'lib/ui/pages/admin_hub_page.dart': 1,
@@ -872,6 +875,17 @@ void main() {
 
   test('MODERATOR STEP-UP: the gate sends the code to A7 — not the elevateModerator callable, which has no session to elevate here', () {
     expect(buildsElevator(), isA<ApiElevator>());
+  });
+
+  test("MODERATORS: the tab is the database's list, as B1 said it — not the phone list — and no Firestore control is drawn, stepped up or not", () {
+    addTearDown(ModeratorSession.instance.forget);
+    const String onThePhoneList = '+966559020008';
+    expect(Moderators.contains(onThePhoneList), isTrue, reason: 'CONTROL: the number is on the phone list');
+    expect(Moderators.drawsTab(onThePhoneList), isFalse, reason: 'a number written down is no moderator here');
+    ModeratorSession.instance.standing(listed: true, elevated: true);
+    expect(<bool>[Moderators.drawsTab(_phone), ModeratorSession.instance.isElevated], <bool>[true, true]);
+    expect(<bool>[Moderators.canModerate(onThePhoneList), Moderators.canModerate(_phone)], <bool>[false, false],
+        reason: 'every control canModerate gates writes Firestore');
   });
 
   test('SIGNED IN: the forms ask the phone the tokens name, never Firebase — which has no session on this build', () {

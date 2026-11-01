@@ -515,15 +515,12 @@ class UsersCubit extends Cubit<UserStates> {
       this.phone = phone;
       if (ApiConfig.enabled || meApi != null) {
         meApi ??= MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
-        final ({UserModel user, bool elevated}) me = await meApi!.meAndElevation();
+        final ({UserModel user, bool listed, bool elevated}) me = await meApi!.meAndStanding();
         currentUserModel = me.user;
-        // B1 is the authority on the elevation at every load, both ways; it says
-        // no time, so a yes is held for A7's twelve hours (see ModeratorSession).
-        if (me.elevated) {
-          ModeratorSession.instance.elevatedUntil(DateTime.now().add(ModeratorSession.elevation));
-        } else {
-          ModeratorSession.instance.clear();
-        }
+        // B1 is the authority on the moderator's standing at every load, both
+        // ways; it says no time, so a yes is held for A7's twelve hours (see
+        // ModeratorSession).
+        ModeratorSession.instance.standing(listed: me.listed, elevated: me.elevated);
         await _readRejectionNote(currentUserModel!);
       } else {
         currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
