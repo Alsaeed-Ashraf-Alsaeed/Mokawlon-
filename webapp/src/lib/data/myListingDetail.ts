@@ -33,7 +33,9 @@ export function listingFromMine(mine: MyListingDetail, place: { city: string | n
  * listing the board does not show, as the app's API build opens it from the list with its pill. The page's fields as
  * Firestore's page reads them (detailFromListing), with the listing's standing too — its review and note, the pause, the
  * run's end, the posting time — and `hidden` saying why (whyHidden), never null: this read is reached only once the board
- * has declined the address. No report menu and no «مراسلة»: the seller is the only reader.
+ * has declined the address. No report menu, no «مراسلة», and no call or WhatsApp button — the number is the seller's
+ * own, and the app's own page draws no contact bar for the seller (listing_page.dart `_isMine`): the seller is the
+ * only reader (rev11, PILL-SIBLINGS F3).
  */
 export function ownListingDetail(
   mine: MyListingDetail, place: { city: string | null; district: string | null }, now = Date.now(),
@@ -53,5 +55,6 @@ export function ownListingDetail(
     hidden: { status: whyHidden(l, now), reviewNote: l.reviewNote },
     report: null,
     advertKey: null,
+    contactDigits: "",
   };
 }

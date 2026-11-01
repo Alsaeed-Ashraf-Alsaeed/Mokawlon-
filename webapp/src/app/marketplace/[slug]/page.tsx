@@ -201,8 +201,10 @@ export default async function ListingPage({ params }: Params) {
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
             <p className="font-semibold">{HIDDEN_NOTICE[l.hidden.status]}</p>
             {l.hidden.reviewNote && <p className="mt-1">{l.hidden.reviewNote}</p>}
+            {/* Who reaches it: on the new backend's sign-in its seller alone (`ownListingPage`; a moderator's view waits
+                for the review screens' API move), on Firebase's its seller or a moderator. */}
             <p className="mt-1 text-amber-800">
-              تراه لأنك صاحب الإعلان أو أحد المشرفين.
+              {signInFrom(process.env) === "api" ? "تراه لأنك صاحب الإعلان." : "تراه لأنك صاحب الإعلان أو أحد المشرفين."}
             </p>
           </div>
         </Container>

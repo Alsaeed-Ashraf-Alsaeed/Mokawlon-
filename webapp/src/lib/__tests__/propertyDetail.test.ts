@@ -216,7 +216,8 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       extraLicenseNumber: "",
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
-      contactPhone: "+966500000000",
+      // No call or WhatsApp to the owner's own number (rev11, PILL-SIBLINGS F3): the app draws no contact bar for them.
+      contactPhone: "",
       views: null,
       reportedPhone: "",
       hidden: { status: "ended", reviewNote: "" },
