@@ -251,6 +251,17 @@ async function withCsp(request: NextRequest, pathname: string) {
   return response;
 }
 
+/**
+ * An advert's address answered with its slug: a 308 for an old address, which always answers the same, and a 307 for
+ * the id, which is its owner's own page once the advert leaves the board (PILL-SIBLINGS, rev11's F2) — sent `no-store`,
+ * so no browser or cache in between keeps it. See `listingAddress.ts`.
+ */
+function addressRedirect(r: { to: string; permanent: boolean }, request: NextRequest): NextResponse {
+  const res = NextResponse.redirect(new URL(r.to, request.url), r.permanent ? 308 : 307);
+  if (!r.permanent) res.headers.set("cache-control", "private, no-store");
+  return res;
+}
+
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
 
@@ -275,7 +286,7 @@ export async function proxy(request: NextRequest) {
   if (publicReadsFrom(process.env) === "postgres") {
     if (listing) {
       const to = await listingAddressRedirect(publicReader, listing[1]);
-      if (to) return NextResponse.redirect(new URL(to, request.url), 308);
+      if (to) return addressRedirect(to, request);
     }
   } else if (pathname.startsWith("/marketplace/")) {
     const redirect = await legacyMarketplaceRedirect(request);
@@ -288,7 +299,7 @@ export async function proxy(request: NextRequest) {
   const property = /^\/properties\/([^/]+)$/.exec(pathname);
   if (property && publicReadsFrom(process.env) === "postgres") {
     const to = await propertyAddressRedirect(publicReader, property[1]);
-    if (to) return NextResponse.redirect(new URL(to, request.url), 308);
+    if (to) return addressRedirect(to, request);
   }
 
   // The same, for a request address that is not its slug — a uuid, or the posting DATE that

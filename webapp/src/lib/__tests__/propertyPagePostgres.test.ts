@@ -87,14 +87,14 @@ describe("which address serves the page", () => {
 
   it("the uuid redirects to the slug, and loads nothing else", async () => {
     const { db, asked } = fakeDb();
-    expect(await propertyPageFromPostgres(db, places, ID)).toEqual({ kind: "redirect", to: "/properties/villa-riyadh-7h3k9q" });
+    expect(await propertyPageFromPostgres(db, places, ID)).toEqual({ kind: "redirect", to: "/properties/villa-riyadh-7h3k9q", permanent: false });
     expect(asked).toHaveLength(1);
   });
 
   it("a legacy address — a Firestore id in an old URL — redirects when its advert is live", async () => {
     const { db } = fakeDb({ legacy: ID });
     expect(await propertyPageFromPostgres(db, places, "FsOldDocumentId00001")).toEqual({
-      kind: "redirect", to: "/properties/villa-riyadh-7h3k9q",
+      kind: "redirect", to: "/properties/villa-riyadh-7h3k9q", permanent: true,
     });
   });
 

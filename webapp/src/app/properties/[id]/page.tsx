@@ -4,7 +4,7 @@
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { loadPropertyPage } from "@/lib/data/propertyPage";
 import { agoLabel } from "@/lib/models/time";
 import {
@@ -105,7 +105,11 @@ function answeredSpecs(p: PropertyDetailView): { field: SpecField; value: string
 export default async function PropertyPage({ params }: Params) {
   const result = await load((await params).id);
   if (result.kind === "missing") notFound();
-  if (result.kind === "redirect") permanentRedirect(result.to);
+  // For good from an old address, for now from the ad's own id — its owner's page once it leaves the board.
+  if (result.kind === "redirect") {
+    if (result.permanent) permanentRedirect(result.to);
+    redirect(result.to);
+  }
   const { view: p, similar } = result;
   const signIn = signInFrom(process.env);
   const widgets = pageWidgets(p, signIn);

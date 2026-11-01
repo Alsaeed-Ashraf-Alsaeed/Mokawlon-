@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import Image from "next/image";
-import { notFound, permanentRedirect } from "next/navigation";
+import { notFound, permanentRedirect, redirect } from "next/navigation";
 import { cache } from "react";
 
 import { currentPhone } from "@/lib/auth/server";
@@ -124,10 +124,14 @@ export default async function ListingPage({ params }: Params) {
 
   // An address that is not the listing's own — the old `{phone}__{date}` links,
   // an old id — is a permanent redirect, so the link equity consolidates onto
-  // one URL. The proxy answers most of them first with a real 308; this is the
-  // page's fallback.
+  // one URL; the listing's own id only for now, since it is the seller's page
+  // once the listing leaves the board (PILL-SIBLINGS). The proxy answers most of
+  // them first, a real 308 or 307; this is the page's fallback.
   const found = await load(slug);
-  if (found.kind === "redirect") permanentRedirect(found.to);
+  if (found.kind === "redirect") {
+    if (found.permanent) permanentRedirect(found.to);
+    redirect(found.to);
+  }
   if (found.kind === "missing") notFound();
   const l = found.view;
 

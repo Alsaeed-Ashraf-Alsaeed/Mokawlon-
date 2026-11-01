@@ -101,7 +101,7 @@ describe("loadListingPage: the database, and who may see a hidden listing", asyn
     state.mode = "firestore";
     state.legacy.set("+9665XXXXXXXX__2025-03-02", { id: "abcdef0123456789abcd" });
     expect(await loadListingPage("+9665XXXXXXXX__2025-03-02", viewerOf(null).fn))
-      .toEqual({ kind: "redirect", to: "/marketplace/abcdef0123456789abcd" });
+      .toEqual({ kind: "redirect", to: "/marketplace/abcdef0123456789abcd", permanent: true });
   });
 
   it("postgres mode: what Postgres answers is the answer, and neither Firestore nor the session is read", async () => {

@@ -105,7 +105,7 @@ export async function loadListingPage(segment: string, viewer: Viewer): Promise<
   // answers most of them with a 308 first; this is the page's own fallback.
   if (segment.includes("__")) {
     const moved = await getListingByLegacySlug(segment);
-    return moved ? { kind: "redirect", to: `/marketplace/${encodeURIComponent(moved.id)}` } : { kind: "missing" };
+    return moved ? { kind: "redirect", to: `/marketplace/${encodeURIComponent(moved.id)}`, permanent: true } : { kind: "missing" };
   }
   const l = await getListing(segment);
   if (l && isLive(l)) return { kind: "page", view: detailFromListing(l) };

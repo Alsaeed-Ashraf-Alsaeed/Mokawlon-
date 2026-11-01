@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
- * The permanent redirect for a property address that is not its slug, decided BEFORE
+ * The redirect for a property address that is not its slug, decided BEFORE
  * the page renders (5g).
  *
  * The property page resolves a uuid or an old Firestore id and calls `permanentRedirect`
@@ -20,6 +20,13 @@
  * proxy answered a bare 500 for every id-shaped property URL (`mokawlon-47`, measured);
  * any failure here — opening the reader or the lookup — is null, and the page resolves
  * again and answers with its own handling.
+ *
+ * PERMANENT FOR AN OLD ADDRESS, TEMPORARY FOR THE ID (PILL-SIBLINGS, rev11's F2). A 308 is a promise that the address
+ * will always answer the same: a browser caches it, with no Cache-Control, and goes straight to the slug from then on.
+ * An old address keeps that promise. The id does not, since PILL-SIBLINGS: once the advert leaves the board, its id is
+ * its owner's own page, which «عقاراتي» links — so a browser that followed the id while the advert was live sent its owner
+ * to the slug's 404 on every reload, new tab or bookmark (measured in Chromium with its cache on). `permanent` says
+ * which; the proxy answers 308 or 307.
  */
 import { resolveProperty } from "../../../../backend/core/src/property-detail.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
@@ -27,10 +34,10 @@ import type { Queryer } from "../../../../backend/core/src/contractors.ts";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const FIRESTORE_ID = /^[A-Za-z0-9]{20}$/;
 
-/** The path to redirect to, or null to let the page answer. Never throws. */
+/** Where to redirect, and whether for good; or null to let the page answer. Never throws. */
 export async function propertyAddressRedirect(
   reader: () => Promise<Queryer>, segment: string,
-): Promise<string | null> {
+): Promise<{ to: string; permanent: boolean } | null> {
   let address: string;
   try {
     address = decodeURIComponent(segment);
@@ -43,7 +50,7 @@ export async function propertyAddressRedirect(
     // A slug that happens to look like an id is the page itself: redirecting it would
     // send it to itself, for ever.
     if (!hit || hit.matchedBy === "slug" || hit.slug === null) return null;
-    return `/properties/${encodeURIComponent(hit.slug)}`;
+    return { to: `/properties/${encodeURIComponent(hit.slug)}`, permanent: hit.matchedBy !== "id" };
   } catch {
     return null;
   }

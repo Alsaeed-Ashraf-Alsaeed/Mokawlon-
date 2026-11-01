@@ -27,11 +27,11 @@ function reader(opts: { live?: boolean; legacy?: string | null; slugShaped?: str
 }
 
 describe("the proxy's redirect for a property address that is not its slug", () => {
-  it("a uuid redirects to the encoded slug", async () => {
-    expect(await propertyAddressRedirect(reader().get, ID)).toBe(`/properties/${encodeURIComponent(SLUG)}`);
+  it("a uuid redirects to the encoded slug, for now: the id is the owner's own page once the ad leaves the board", async () => {
+    expect(await propertyAddressRedirect(reader().get, ID)).toEqual({ to: `/properties/${encodeURIComponent(SLUG)}`, permanent: false });
   });
-  it("an old Firestore id of a live advert redirects", async () => {
-    expect(await propertyAddressRedirect(reader({ legacy: ID }).get, FS_ID)).toBe(`/properties/${encodeURIComponent(SLUG)}`);
+  it("an old Firestore id of a live advert redirects, for good", async () => {
+    expect(await propertyAddressRedirect(reader({ legacy: ID }).get, FS_ID)).toEqual({ to: `/properties/${encodeURIComponent(SLUG)}`, permanent: true });
   });
   it("A SLUG THAT LOOKS LIKE AN ID IS THE PAGE ITSELF: no redirect, never a loop", async () => {
     expect(await propertyAddressRedirect(reader({ slugShaped: FS_ID }).get, FS_ID)).toBeNull();

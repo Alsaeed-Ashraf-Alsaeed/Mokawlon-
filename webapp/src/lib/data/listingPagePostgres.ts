@@ -9,6 +9,8 @@
  * where the ETL put both old forms: a listing's Firestore document id and the old
  * marketplace's `{phone}__{date}`. Anything but the canonical slug is answered with a
  * REDIRECT to it; a destination that is no longer live is missing, not a redirect to a 404.
+ * The redirect is for good from an old address and only for now from the id, which is the
+ * seller's own page once the listing leaves the board (`listingAddress.ts`, PILL-SIBLINGS).
  */
 import { listingAddressHeld, listingById, resolveListing } from "../../../../backend/core/src/listing-detail.ts";
 import type { Queryer } from "../../../../backend/core/src/contractors.ts";
@@ -17,7 +19,7 @@ import type { Places } from "./placeCatalogue";
 
 export type ListingPageResult =
   | { kind: "missing" }
-  | { kind: "redirect"; to: string }
+  | { kind: "redirect"; to: string; permanent: boolean }
   | { kind: "page"; view: ListingDetailView };
 
 /** Whether Postgres holds any listing, live or not, at this legacy address (a Firestore id). */
@@ -31,7 +33,7 @@ export async function listingPageFromPostgres(db: Queryer, pl: Places, segment: 
   const hit = await resolveListing(db, address);
   if (!hit) return { kind: "missing" };
   if (hit.matchedBy !== "slug" && hit.slug !== null) {
-    return { kind: "redirect", to: `/marketplace/${encodeURIComponent(hit.slug)}` };
+    return { kind: "redirect", to: `/marketplace/${encodeURIComponent(hit.slug)}`, permanent: hit.matchedBy !== "id" };
   }
   const detail = await listingById(db, hit.id);
   if (!detail) return { kind: "missing" };

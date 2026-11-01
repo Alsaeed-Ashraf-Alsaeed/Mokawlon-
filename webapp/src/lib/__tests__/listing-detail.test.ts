@@ -204,11 +204,12 @@ describe("a listing page from Postgres", () => {
     expect(JSON.stringify(r.view)).not.toContain("SENTINEL");
   });
 
-  it("a uuid, a Firestore id and an old {phone}__{date} address redirect to the slug", async () => {
+  it("a uuid, a Firestore id and an old {phone}__{date} address redirect to the slug: for now from the id, for good from an old one", async () => {
     const encoded = `/marketplace/${encodeURIComponent(SLUG)}`;
-    expect(await listingPageFromPostgres(fakeDb().db, places, ID)).toEqual({ kind: "redirect", to: encoded });
+    // The id is the seller's own page once the listing leaves the board (PILL-SIBLINGS, rev11's F2).
+    expect(await listingPageFromPostgres(fakeDb().db, places, ID)).toEqual({ kind: "redirect", to: encoded, permanent: false });
     for (const legacy of ["FsDocId0000000000001", "+9665XXXXXXXX__2025-03-02 10:00:00.000000"]) {
-      expect(await listingPageFromPostgres(fakeDb({ legacy: ID }).db, places, legacy)).toEqual({ kind: "redirect", to: encoded });
+      expect(await listingPageFromPostgres(fakeDb({ legacy: ID }).db, places, legacy)).toEqual({ kind: "redirect", to: encoded, permanent: true });
     }
   });
 
@@ -235,10 +236,11 @@ describe("the proxy's redirect for a marketplace address that is not its slug", 
   const reader = (f: ReturnType<typeof fakeDb>) => async () => f.db;
   const to = `/marketplace/${encodeURIComponent(SLUG)}`;
 
-  it("a uuid, a 20-character Firestore id and a {phone}__{date} address redirect in one hop", async () => {
-    expect(await listingAddressRedirect(reader(fakeDb()), ID)).toBe(to);
-    expect(await listingAddressRedirect(reader(fakeDb({ legacy: ID })), "abcdef0123456789abcd")).toBe(to);
-    expect(await listingAddressRedirect(reader(fakeDb({ legacy: ID })), encodeURIComponent("+9665XXXXXXXX__2025-03-02 10:00:00.000000"))).toBe(to);
+  it("a uuid, a 20-character Firestore id and a {phone}__{date} address redirect in one hop: for now from the id, for good from an old one", async () => {
+    expect(await listingAddressRedirect(reader(fakeDb()), ID)).toEqual({ to, permanent: false });
+    expect(await listingAddressRedirect(reader(fakeDb({ legacy: ID })), "abcdef0123456789abcd")).toEqual({ to, permanent: true });
+    expect(await listingAddressRedirect(reader(fakeDb({ legacy: ID })), encodeURIComponent("+9665XXXXXXXX__2025-03-02 10:00:00.000000")))
+      .toEqual({ to, permanent: true });
   });
 
   it("an ordinary slug, a 21-character id and a leading '__' cost no query", async () => {

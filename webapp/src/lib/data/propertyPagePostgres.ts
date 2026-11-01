@@ -12,7 +12,9 @@
  * `legacy_slugs` — which is where a Firestore document id lands, so every property
  * URL published before the switch still reaches its advert. Anything but the
  * canonical slug is answered with a REDIRECT to it, never a second copy of the page;
- * a destination that is no longer live is missing, not a redirect to a 404.
+ * a destination that is no longer live is missing, not a redirect to a 404. The redirect
+ * is for good from an old address and only for now from the id, which is the owner's own
+ * page once the ad leaves the board (`propertyAddress.ts`, PILL-SIBLINGS).
  */
 import {
   propertyById, propertyFirestoreId, resolveProperty,
@@ -25,7 +27,7 @@ import type { Places } from "./placeCatalogue";
 
 export type PropertyPageResult =
   | { kind: "missing" }
-  | { kind: "redirect"; to: string }
+  | { kind: "redirect"; to: string; permanent: boolean }
   | { kind: "page"; view: PropertyDetailView; similar: PropertyCardView[] };
 
 export async function propertyPageFromPostgres(db: Queryer, pl: Places, segment: string): Promise<PropertyPageResult> {
@@ -34,7 +36,7 @@ export async function propertyPageFromPostgres(db: Queryer, pl: Places, segment:
   const hit = await resolveProperty(db, address);
   if (!hit) return { kind: "missing" };
   if (hit.matchedBy !== "slug" && hit.slug !== null) {
-    return { kind: "redirect", to: `/properties/${encodeURIComponent(hit.slug)}` };
+    return { kind: "redirect", to: `/properties/${encodeURIComponent(hit.slug)}`, permanent: hit.matchedBy !== "id" };
   }
   const detail = await propertyById(db, hit.id);
   if (!detail) return { kind: "missing" };
