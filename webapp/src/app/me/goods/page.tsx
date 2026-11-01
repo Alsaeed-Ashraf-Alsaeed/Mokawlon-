@@ -8,7 +8,7 @@ import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myListings } from "@/lib/data/listings";
 import { myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
-import { listingFromJson, type Listing } from "@/lib/models/listing";
+import { listingFromJson, sellerStatusOf, type Listing } from "@/lib/models/listing";
 import type { MyListingRow } from "@/components/me/myListingEngine";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
@@ -53,6 +53,7 @@ async function apiMine(): Promise<Mine[] | null> {
 /** What the seller's controls are handed of a listing. */
 const rowOf = (l: Listing): MyListingRow => ({
   id: l.id, status: l.status, isActive: l.isActive, dealStatus: l.dealStatus, reviewNote: l.reviewNote,
+  sellerStatus: sellerStatusOf(l),
 });
 
 export default async function MyListingsPage() {

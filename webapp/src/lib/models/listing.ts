@@ -357,6 +357,43 @@ export function isLive(l: Listing, now = Date.now()): boolean {
   return true;
 }
 
+/**
+ * How a seller's own listing is labelled on «عروضي في السوق», and whether its run is over.
+ *
+ * In the app's order (ListingStatusPill, listing_card.dart): the review, the sale, the seller's
+ * pause, then one `isLive` no longer keeps — which, past those three, is a run that has ended —
+ * reads «منتهي الصلاحية». So «منشور» is said only of a listing `isLive` keeps. `runEnded` is the
+ * app's notice under the same card (my_listings_page.dart), and its condition: approved, switched
+ * on, not sold, and off the board. On the new backend the worker's `retire_expired_listings`
+ * switches an ended listing off, and from then it reads «متوقف مؤقتاً» here as in the app.
+ */
+export interface SellerStatus {
+  label: string;
+  tone: "live" | "rejected" | "other";
+  runEnded: boolean;
+}
+
+export function sellerStatusOf(l: Listing, now = Date.now()): SellerStatus {
+  const runEnded = l.status === "approved" && l.isActive && l.dealStatus !== "sold" && !isLive(l, now);
+  const label =
+    l.status !== "approved"
+      ? LISTING_STATUS_LABEL[l.status]
+      : l.dealStatus === "sold"
+        ? DEAL_STATUS_LABEL.sold
+        : !l.isActive
+          ? "متوقف مؤقتاً"
+          : runEnded
+            ? "منتهي الصلاحية"
+            : LISTING_STATUS_LABEL.approved;
+  const tone =
+    l.status === "approved" && label === LISTING_STATUS_LABEL.approved
+      ? "live"
+      : l.status === "rejected"
+        ? "rejected"
+        : "other";
+  return { label, tone, runEnded };
+}
+
 export const typeLabel = (l: Listing): string =>
   typeSpec(l.category)?.label ?? l.category;
 

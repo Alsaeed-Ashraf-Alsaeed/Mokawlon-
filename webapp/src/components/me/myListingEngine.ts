@@ -1,7 +1,7 @@
 // منصة مقاولون — what the seller's controls under one of their listings ask of the sign-in the build runs (W-2g): to
 // set its availability (pause or resume it, mark it sold or back on offer) and to delete it. Firebase's engine writes the
 // listing's document; the new backend's asks the API. Chosen by myListingChoice.ts.
-import type { ListingDealStatus, ListingStatus } from "@/lib/models/listing";
+import type { ListingDealStatus, ListingStatus, SellerStatus } from "@/lib/models/listing";
 import type { ListingAvailability } from "@/lib/api/listings";
 
 /** What the controls read of a listing, and nothing else: they are a client component, whose props the page carries. */
@@ -11,6 +11,8 @@ export interface MyListingRow {
   isActive: boolean;
   dealStatus: ListingDealStatus;
   reviewNote: string;
+  /** Its label and the ended-run notice, decided on the server (`sellerStatusOf`) by the server's clock. */
+  sellerStatus: SellerStatus;
 }
 
 export type MyListingResult = { ok: true } | { ok: false; message: string };

@@ -6,7 +6,7 @@
 import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useRouter } from "next/navigation";
-import { LISTING_STATUS_LABEL } from "@/lib/models/listing";
+import { LISTING_DURATION_DAYS } from "@/lib/generated/listingSchema";
 import { loadMyListingEngine } from "./myListingChoice";
 import { RUN_FAILED, type MyListingEngine, type MyListingResult, type MyListingRow } from "./myListingEngine";
 
@@ -48,14 +48,14 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
     <div className="flex flex-wrap items-center gap-2 text-sm">
       <span
         className={`rounded-full px-2.5 py-1 text-xs ${
-          listing.status === "approved"
+          listing.sellerStatus.tone === "live"
             ? "bg-accent/10 text-accent"
-            : listing.status === "rejected"
+            : listing.sellerStatus.tone === "rejected"
               ? "bg-red-50 text-red-700"
               : "bg-tint text-ink-muted"
         }`}
       >
-        {LISTING_STATUS_LABEL[listing.status]}
+        {listing.sellerStatus.label}
       </span>
 
       <Link
@@ -99,6 +99,13 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
 
       {listing.status === "rejected" && listing.reviewNote && (
         <p className="w-full text-xs text-red-700">سبب الرفض: {listing.reviewNote}</p>
+      )}
+      {/* Still approved and still in this list, but on no board: without this the seller cannot find it anywhere.
+          The app's words under the same card (my_listings_page.dart). */}
+      {listing.sellerStatus.runEnded && (
+        <p className="w-full text-xs text-amber-800">
+          انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليعمل {LISTING_DURATION_DAYS} يوماً أخرى.
+        </p>
       )}
       {error && <p className="w-full text-xs text-red-700">{error}</p>}
     </div>
