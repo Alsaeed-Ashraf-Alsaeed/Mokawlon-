@@ -57,7 +57,8 @@ class _Server {
           said.add('${req.method} ${req.url.path}');
           if (req.url.path.endsWith('/stream')) {
             return http.StreamedResponse(
-                Stream<List<int>>.value(utf8.encode('event: snapshot\ndata: {"messages":[]}\n\n')), 200);
+                Stream<List<int>>.value(utf8.encode('event: snapshot\ndata: {"messages":[]}\n\n')), 200,
+                headers: <String, String>{'content-type': 'text/event-stream'});
           }
           if (refuse != null) {
             return http.StreamedResponse(

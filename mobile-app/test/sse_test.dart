@@ -175,11 +175,31 @@ void main() {
         baseUrl: 'https://mokawlon.test/api/v1', tokens: MemoryTokenStore(_live()), clock: () => DateTime.utc(2026, 9, 23, 10),
         client: MockClient.streaming((http.BaseRequest req, _) async {
           sent.add(req);
-          return http.StreamedResponse(const Stream<List<int>>.empty(), 200);
+          return http.StreamedResponse(const Stream<List<int>>.empty(), 200, headers: <String, String>{'content-type': 'text/event-stream'});
         }),
       );
       await (await client.events('/chats/c1/stream')).toList();
       expect(sent.single.headers.containsKey('Last-Event-ID'), isFalse);
+    });
+
+    test('A 200 THAT IS NO STREAM — a page, or JSON — is thrown as `network`, never opened; the type is read as the site reads it', () async {
+      for (final (String type, String body) in <(String, String)>[('text/html', '<html></html>'), ('application/json', '{}'), ('', 'event: snapshot\ndata: {}\n\n')]) {
+        final ApiClient client = ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', tokens: MemoryTokenStore(_live()), clock: () => DateTime.utc(2026, 9, 23, 10),
+          client: MockClient.streaming((http.BaseRequest req, _) async => http.StreamedResponse(
+              Stream<List<int>>.value(utf8.encode(body)), 200, headers: <String, String>{if (type.isNotEmpty) 'content-type': type})),
+        );
+        await expectLater(client.events('/chats/c1/stream'),
+            throwsA(isA<ApiException>().having((ApiException e) => '${e.status} ${e.code}', 'refusal', '0 network')), reason: type);
+      }
+      // CONTROL: the type with a charset, in capitals, is a stream.
+      final ApiClient client = ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', tokens: MemoryTokenStore(_live()), clock: () => DateTime.utc(2026, 9, 23, 10),
+        client: MockClient.streaming((http.BaseRequest req, _) async => http.StreamedResponse(
+            Stream<List<int>>.value(utf8.encode('event: snapshot\ndata: {}\n\n')), 200,
+            headers: <String, String>{'content-type': 'Text/Event-Stream; charset=utf-8'})),
+      );
+      expect((await (await client.events('/chats/c1/stream')).toList()).single.event, 'snapshot');
     });
 
     test('a refusal before the stream begins is thrown by name', () async {
@@ -201,7 +221,7 @@ void main() {
           asked.add('${req.method} ${req.url.path} ${req.headers['Authorization'] ?? ''}');
           if (req.url.path.endsWith('/auth/refresh')) return _answer(200, _rotated());
           if (req.headers['Authorization'] == 'Bearer acc-new') {
-            return http.StreamedResponse(Stream<List<int>>.value(utf8.encode('event: snapshot\ndata: {}\n\n')), 200);
+            return http.StreamedResponse(Stream<List<int>>.value(utf8.encode('event: snapshot\ndata: {}\n\n')), 200, headers: <String, String>{'content-type': 'text/event-stream'});
           }
           return _answer(401, <String, dynamic>{'error': <String, dynamic>{'code': 'token_expired'}});
         }),
@@ -222,7 +242,7 @@ void main() {
       final StreamController<List<int>> wire = StreamController<List<int>>();
       final ApiClient client = ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', tokens: MemoryTokenStore(_live()), clock: () => DateTime.utc(2026, 9, 23, 10),
-        client: MockClient.streaming((http.BaseRequest req, _) async => http.StreamedResponse(wire.stream, 200)),
+        client: MockClient.streaming((http.BaseRequest req, _) async => http.StreamedResponse(wire.stream, 200, headers: <String, String>{'content-type': 'text/event-stream'})),
       );
       final Stream<SseEvent> events = await client.events('/chats/c1/stream');
       final Completer<Object> failed = Completer<Object>();

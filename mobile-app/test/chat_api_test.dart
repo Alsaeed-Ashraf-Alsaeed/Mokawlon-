@@ -510,6 +510,32 @@ void main() {
       await sub.cancel();
     });
 
+    test("J7 ANSWERED 200 WITH NO STREAM — a proxy's page — is an outage too, as the site's sse.ts takes it: told once, asked "
+        'again with each wait longer, the snapshot drawn when a stream opens (R22-J3F-3) — where any 200 was opened as a '
+        'stream, nothing was told, and every page reset the wait to the shortest', () async {
+      server = _Server(retries: <int>[])
+        ..failing = <(int, String)>[
+          (200, '<html><body>Welcome</body></html>'),
+          (200, '<html><body>Welcome</body></html>'),
+          (200, '{"ok":true}'),
+        ];
+      api = server.api();
+      final List<List<String>> seen = <List<String>>[];
+      final List<Object> errors = <Object>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.id]), onError: errors.add);
+      await pumpEventQueue();
+      expect(<Object?>[server.said.length, server.retries, errors.length, seen], <Object?>[
+        4,
+        <int>[0, 1, 2],
+        1,
+        <List<String>>[<String>[_m3, _m2]],
+      ]);
+      expect(errors.single, isA<ApiException>().having((ApiException e) => (e.status, e.code), 'status and code', (0, 'network')));
+      await sub.cancel();
+    });
+
     test('J7 SILENT past its limit — no line, not even the keepalive — is let go, told once as an outage in the network\'s '
         'words, and asked again with the last id', () async {
       server = _Server(retries: <int>[]);

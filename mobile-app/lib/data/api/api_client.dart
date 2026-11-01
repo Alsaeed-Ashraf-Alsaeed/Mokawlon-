@@ -298,7 +298,9 @@ class ApiClient {
   }
 
   /// A signed stream of server-sent events at [path] (J7's conversation): the events as they arrive,
-  /// once the API has answered 200. Opening it is a signed request like any other — the bearer, the
+  /// once the API has answered 200 with `text/event-stream` — a 200 of anything else (a proxy's
+  /// page) is no stream and is thrown as `network`, an outage, as the site's `sse.ts` takes it
+  /// (R22-J3F-3); it was opened as one, and every page reset the room's backoff. Opening it is a signed request like any other — the bearer, the
   /// one retry after a refresh and a session the server ends are [_exchange]'s — and a refusal before
   /// the stream begins is thrown by name. [lastEventId] asks the server to replay what came after
   /// it. The timeout covers the answer's head only: an open stream is quiet between events by design.
@@ -316,7 +318,7 @@ class ApiClient {
             if (lastEventId.isNotEmpty) 'Last-Event-ID': lastEventId,
           });
         final http.StreamedResponse streamed = await _client.send(req);
-        if (streamed.statusCode == 200) {
+        if (streamed.statusCode == 200 && (streamed.headers['content-type'] ?? '').toLowerCase().startsWith('text/event-stream')) {
           // Kept unread for [read]; the exchange is given its status alone.
           open = streamed;
           return http.Response('', 200);
