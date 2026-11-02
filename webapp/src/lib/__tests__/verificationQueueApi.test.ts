@@ -167,13 +167,15 @@ describe("the half and the page", () => {
     expect(route).toContain(".header('cache-control', 'private, no-store')");
   });
 
-  it("the page on the new backend reads core's queue after the cursor, never Firebase's, and pages", () => {
+  it("the page on the new backend reads core's queue after the cursor, never Firebase's, keyed by what it read, and pages", () => {
     const page = web("app/admin/verification/page.tsx");
     const api = page.slice(page.indexOf('if (gate.state === "api") {'), page.indexOf("const { phone } = gate;"));
     expect(api).toContain('const after = typeof cursor === "string" && cursor !== "" ? cursor : null;');
     expect(api).toContain("const page = await verificationQueuePostgres(after);");
     expect(api).toContain('if (!page) redirect("/login?next=%2Fadmin%2Fverification");');
-    expect(api).toContain("<VerificationQueueApi initial={page.rows} next={page.next} paged={after !== null} />");
+    // Keyed by the cursor: a page reached by a link is a client navigation, which keeps a client component's state, so
+    // without the key the half kept page one's rows (QUEUE-KEY, walked).
+    expect(api).toContain('<VerificationQueueApi key={after ?? ""} initial={page.rows} next={page.next} paged={after !== null} />');
     expect(api).not.toMatch(/verificationQueue\(phone|VerificationQueue initial/);
     const half = web("components/admin/VerificationQueueApi.tsx");
     expect(half).toContain('{next && <Link href={`/admin/verification?cursor=${encodeURIComponent(next)}`}');

@@ -198,12 +198,14 @@ describe("the half and the page", () => {
     expect(half).toContain("onClick={(ev) => open(ev, e.ordinal, e.href as string)}");
   });
 
-  it("the page on the new backend reads core's register by view after the cursor, never Firebase's, under the same lede and views", () => {
+  it("the page on the new backend reads core's register by view after the cursor, never Firebase's, keyed by what it read, under the same lede and views", () => {
     const page = web("app/admin/complaints/page.tsx");
     const api = page.slice(page.indexOf('if (gate.state === "api") {'), page.indexOf("const { phone } = gate;"));
     expect(api).toContain("const page = await complaintQueuePostgres(active.key, after);");
     expect(api).toContain('const after = typeof cursor === "string" && cursor !== "" ? cursor : null;');
-    expect(api).toContain("<ComplaintQueueApi initial={page.rows} view={active.key} next={page.next} paged={after !== null} />");
+    // Keyed by the view and the cursor: a view or a page reached by a link is a client navigation, which keeps a client
+    // component's state, so without the key the half kept the first list's rows (QUEUE-KEY, walked).
+    expect(api).toContain('<ComplaintQueueApi key={`${active.key}:${after ?? ""}`} initial={page.rows} view={active.key} next={page.next} paged={after !== null} />');
     expect(api).toMatch(/if \(!page\) redirect\(`\/login\?next=\$\{encodeURIComponent\(/);
     expect(api).not.toMatch(/complaints\(\s*phone|ComplaintQueue initial/);
     expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(2);

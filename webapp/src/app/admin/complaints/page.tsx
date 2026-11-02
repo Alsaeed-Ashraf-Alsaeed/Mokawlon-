@@ -82,7 +82,8 @@ export default async function ComplaintsAdminPage({
     return (
       <AdminShell title="الشكاوى" unit="شكوى" lede={LEDE}>
         <ViewNav active={active.key} count={page.rows.length} partial={after !== null || page.next !== null} />
-        <ComplaintQueueApi initial={page.rows} view={active.key} next={page.next} paged={after !== null} />
+        {/* Keyed by what was read: a view or a page is a new list, never the last one's rows kept by React's state. */}
+        <ComplaintQueueApi key={`${active.key}:${after ?? ""}`} initial={page.rows} view={active.key} next={page.next} paged={after !== null} />
       </AdminShell>
     );
   }

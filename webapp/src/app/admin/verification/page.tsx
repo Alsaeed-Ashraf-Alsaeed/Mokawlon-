@@ -33,7 +33,8 @@ export default async function VerificationAdminPage({ searchParams }: { searchPa
     if (!page) redirect("/login?next=%2Fadmin%2Fverification");
     return (
       <AdminShell title="طلبات التوثيق">
-        <VerificationQueueApi initial={page.rows} next={page.next} paged={after !== null} />
+        {/* Keyed by what was read: a page is a new list, never the last one's rows kept by React's state. */}
+        <VerificationQueueApi key={after ?? ""} initial={page.rows} next={page.next} paged={after !== null} />
       </AdminShell>
     );
   }
