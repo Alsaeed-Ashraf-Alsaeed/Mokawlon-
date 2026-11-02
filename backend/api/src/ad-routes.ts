@@ -194,8 +194,11 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   // re-review trigger, so an approved announcement keeps its approval.
   //
   // ONE FIELD, where the siblings take two. A listing is sold and a property is closed;
-  // `sponsored_ads` has no `deal_status` at all. And there is no licence here, so unlike a
-  // property this can never be refused — a paused announcement always switches back on.
+  // `sponsored_ads` has no `deal_status` at all. And there is no licence here to have lapsed.
+  // A paused announcement switches back on while its run lasts; over a run that has ended it
+  // is refused, 422 `ad_run_ended` (rev11's S-a on SWITCH-RUN): the sweep would switch it off
+  // again. Its own code, not the listings' `run_ended`, because its way back is «إعادة النشر»
+  // (I12), where theirs is an edit sent for review.
   app.patch('/api/v1/ads/:id/active', {
     schema: {
       params: { type: 'object', required: ['id'],
@@ -212,7 +215,10 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     const { id } = req.params as { id: string };
     const { isActive } = req.body as { isActive: boolean };
     const out = await withActor(r.tx, r.actor, (tx) => setAdActive(tx, id, isActive));
-    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    // Narrowed on `saved`, as H6's and G9's routes are: a refusal added later cannot fall through into the 200.
+    if (out.outcome !== 'saved') {
+      return out.outcome === 'run_ended' ? fail(reply, 422, 'ad_run_ended') : fail(reply, 404, 'not_found');
+    }
     return reply.code(200).send({ isActive: out.isActive });
   });
 

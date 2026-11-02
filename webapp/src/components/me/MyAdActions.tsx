@@ -54,7 +54,10 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
     try {
       const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);
       if (done.ok) router.refresh();
-      else setError(done.message);
+      else {
+        setError(done.message);
+        if (done.reload) router.refresh();
+      }
     } catch {
       setError(UPDATE_FAILED);
     } finally {

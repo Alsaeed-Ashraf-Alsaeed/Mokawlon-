@@ -105,6 +105,16 @@ describe("the new backend's writes to a publisher's ad", () => {
     expect(await apiMyAdEngine.remove("a-1")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
   });
 
+  it("switched on over a run that ended while the page was open: I5's own sentence, «أعد نشره», and the list read again (rev11's S-a, S-b on SWITCH-RUN)", async () => {
+    const { apiMyAdEngine } = await import("@/components/me/apiMyAdEngine");
+    api({ "PATCH /api/v1/ads/a-1/active": [422, { error: { code: "ad_run_ended" } }] });
+    expect(await apiMyAdEngine.setActive("a-1", true)).toEqual({ ok: false, message: "انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد", reload: true });
+    // The code is the route's own, and not the listings' `run_ended`, whose sentence sends the owner to an edit.
+    const routes = webapp("../backend/api/src/ad-routes.ts");
+    expect(routes).toContain("return out.outcome === 'run_ended' ? fail(reply, 422, 'ad_run_ended') : fail(reply, 404, 'not_found');");
+    expect(routes).not.toContain("fail(reply, 422, 'run_ended')");
+  });
+
   it("the renewal: I12 with an empty body, by the ad's id; an ad that moved under the page in its own line and the list read again", async () => {
     const { apiMyAdEngine } = await import("@/components/me/apiMyAdEngine");
     const calls = api({ "POST /api/v1/ads/a%2F1/renew": [200, { id: "a/1", status: "pending" }] });
@@ -199,7 +209,9 @@ describe("the controls", () => {
     expect(controls).toContain("export function MyAdActions({ ad }: { ad: MyAdRow }) {");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).setActive(ad.id, isActive);");
     expect(controls).toContain("const done = await (await loadMyAdEngine()).remove(ad.id);");
-    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(2);
+    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(1);
+    // The switch's refusal reads the list again when its engine says the ad moved (its run ended under the page).
+    expect(controls).toMatch(/setActive\(ad\.id, isActive\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
     expect(controls).toMatch(/catch \{\s+setError\(UPDATE_FAILED\);/);
     expect(controls).toMatch(/catch \{\s+setError\(DELETE_FAILED\);/);
     expect(controls).toContain("onClick={() => setActive(!ad.isActive)}");

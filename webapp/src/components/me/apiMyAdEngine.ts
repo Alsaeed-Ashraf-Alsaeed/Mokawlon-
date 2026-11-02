@@ -15,7 +15,10 @@ const SAID_AS_THE_API_SAYS = new Set(["unauthenticated", "token_expired", "token
 export const apiMyAdEngine: MyAdEngine = {
   async setActive(id, isActive) {
     const done = await patchAdActive(id, isActive);
-    return done.ok ? { ok: true } : { ok: false, message: apiMessage(done.error) };
+    if (done.ok) return { ok: true };
+    // Its run ended while the page was open: the card is redrawn from a fresh read, with «إعادة النشر» in the switch's place.
+    if (done.error.code === "ad_run_ended") return { ok: false, message: apiMessage(done.error), reload: true };
+    return { ok: false, message: apiMessage(done.error) };
   },
   async remove(id) {
     const done = await deleteAd(id);

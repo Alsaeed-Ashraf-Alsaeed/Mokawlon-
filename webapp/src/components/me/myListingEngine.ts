@@ -15,7 +15,9 @@ export interface MyListingRow {
   sellerStatus: SellerStatus;
 }
 
-export type MyListingResult = { ok: true } | { ok: false; message: string };
+/** `reload`: the listing's run ended under the page (`run_ended`), so the list is read again and the card redrawn as
+ *  ended, its switch gone, with the line kept (rev11's S-b on SWITCH-RUN). */
+export type MyListingResult = { ok: true } | { ok: false; message: string; reload?: boolean };
 
 export interface MyListingEngine {
   setAvailability(id: string, flags: ListingAvailability): Promise<MyListingResult>;

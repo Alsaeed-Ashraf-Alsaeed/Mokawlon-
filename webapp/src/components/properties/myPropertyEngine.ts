@@ -21,7 +21,9 @@ export interface MyPropertyRow {
   runOver: boolean;
 }
 
-export type MyPropertyResult = { ok: true } | { ok: false; message: string };
+/** `reload`: the ad's run ended or its licence lapsed under the page (`run_ended`, `licence_expired`), so the list is
+ *  read again and the card redrawn without its switch, with the line kept (rev11's S-b on SWITCH-RUN). */
+export type MyPropertyResult = { ok: true } | { ok: false; message: string; reload?: boolean };
 
 export interface MyPropertyEngine {
   setFlags(id: string, flags: PropertyFlags): Promise<MyPropertyResult>;

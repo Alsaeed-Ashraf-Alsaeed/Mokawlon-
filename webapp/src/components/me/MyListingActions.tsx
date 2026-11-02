@@ -34,7 +34,10 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
     try {
       const done = await write(await loadMyListingEngine());
       if (done.ok) router.refresh();
-      else setError(done.message);
+      else {
+        setError(done.message);
+        if (done.reload) router.refresh();
+      }
     } catch {
       setError(RUN_FAILED);
     } finally {

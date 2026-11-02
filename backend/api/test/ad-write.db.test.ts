@@ -395,8 +395,8 @@ describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
     // sending one is a 400 rather than a value silently dropped.
     assert.equal((await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
       payload: { isActive: true, dealStatus: 'sold' }, headers: me.headers })).statusCode, 400);
-    // AND IT ALWAYS SWITCHES BACK ON. A property can be refused here on a lapsed licence;
-    // an announcement has no licence, so there is no refusal to have.
+    // AND IT SWITCHES BACK ON while its run lasts. A property can be refused here on a lapsed
+    // licence; an announcement has no licence. Over a run that has ended, the next test.
     const on = await app.inject({ method: 'PATCH', url: `/api/v1/ads/${id}/active`,
       payload: { isActive: true }, headers: me.headers });
     assert.deepEqual([on.statusCode, on.json()], [200, { isActive: true }]);
@@ -421,6 +421,46 @@ describe('pausing, withdrawing and listing my own (I5, I6, I8, I9)', () => {
     assert.equal((await owner!.query(
       'SELECT is_active FROM sponsored_ads WHERE id = $1', [theirs])).rows[0].is_active, true,
       'the stranger\'s announcement was switched off');
+    await app.close();
+  });
+
+  test('an approved announcement whose run has ended cannot be switched back on: 422 ad_run_ended, nothing written; off and in review it is free (rev11\'s S-a on SWITCH-RUN)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, draft())).json();
+    await approveInDb(id);
+    const patch = (isActive: boolean, onId = id) =>
+      app.inject({ method: 'PATCH', url: `/api/v1/ads/${onId}/active`, payload: { isActive }, headers: me.headers });
+    const active = async (onId = id) => (await owner!.query('SELECT is_active FROM sponsored_ads WHERE id = $1', [onId])).rows[0].is_active;
+    // THE CONTROL: on its run, switched off and on again.
+    assert.equal((await patch(false)).statusCode, 200);
+    assert.equal((await patch(true)).statusCode, 200);
+
+    // Its run ends (aged by hand, as retire_expired_ads finds it). Off it may go: that hides nothing the run has not.
+    await owner!.query("UPDATE sponsored_ads SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]);
+    assert.deepEqual([(await patch(false)).statusCode, await active()], [200, false]);
+    // ON IT MAY NOT, and nothing is written: it answered 200, stayed off the strip, and the sweep switched it off again.
+    const on = await patch(true);
+    assert.deepEqual([on.statusCode, on.json()], [422, { error: { code: 'ad_run_ended' } }]);
+    assert.equal(await active(), false);
+    // Its way back is the renewal (I12), which the refusal's own code names apart from the listings' `run_ended`.
+    assert.equal((await app.inject({ method: 'POST', url: `/api/v1/ads/${id}/renew`, payload: {}, headers: me.headers })).statusCode, 200);
+    // In review an old run is no run (the approval starts a new one, 0349): the switch is free until then.
+    assert.equal((await owner!.query('SELECT status::text AS s FROM sponsored_ads WHERE id = $1', [id])).rows[0].s, 'pending');
+    assert.equal((await patch(false)).statusCode, 200);
+    assert.equal((await patch(true)).statusCode, 200);
+
+    // Somebody else's ended announcement is a 404, the same as none: the refusal says nothing about anyone else's.
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`, [STRANGER])).rows[0].id;
+    const theirs = (await owner!.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, is_active)
+       VALUES ($1, $2, 'إعلان الغريب', 'تفاصيل', 'offering', false) RETURNING id`,
+      [them, `غريب-ended-${Date.now()}`])).rows[0].id;
+    await owner!.query("UPDATE sponsored_ads SET status = 'approved', reviewed_at = now(), expires_at = now() - interval '1 minute' WHERE id = $1", [theirs]);
+    const notMine = await patch(true, theirs);
+    assert.deepEqual([notMine.statusCode, notMine.json().error.code, await active(theirs)], [404, 'not_found', false]);
     await app.close();
   });
 

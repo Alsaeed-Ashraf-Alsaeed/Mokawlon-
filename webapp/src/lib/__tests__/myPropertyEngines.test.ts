@@ -77,14 +77,18 @@ describe("the new backend's writes to an owner's ad", () => {
 
   it("a refusal reads as the app's sentence for its code: an ad switched back on with its licence past or missing, one already gone, no answer", async () => {
     const { apiMyPropertyEngine } = await import("@/components/properties/apiMyPropertyEngine");
-    for (const [code, sentence] of [
-      ["licence_expired", "انتهت صلاحية رخصة الإعلان"],
-      ["licence_required", "أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر"],
-      ["licence_expiry_required", "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر"],
-      ["fal_licence_required", "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان"],
+    // `reload`: the two that mean the page's reading is stale, a licence lapsed or a run ended under it, read the list
+    // again so the card is drawn without its switch (rev11's S-b on SWITCH-RUN); the others have nothing to redraw.
+    for (const [code, sentence, reload] of [
+      ["licence_expired", "انتهت صلاحية رخصة الإعلان", true],
+      ["run_ended", "انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد", true],
+      ["licence_required", "أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر", false],
+      ["licence_expiry_required", "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر", false],
+      ["fal_licence_required", "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان", false],
     ] as const) {
       api({ "PATCH /api/v1/properties/p-1/flags": [422, { error: { code, field: "adLicenseExpiry" } }] });
-      expect(await apiMyPropertyEngine.setFlags("p-1", { isActive: true }), code).toEqual({ ok: false, message: sentence });
+      expect(await apiMyPropertyEngine.setFlags("p-1", { isActive: true }), code)
+        .toEqual(reload ? { ok: false, message: sentence, reload } : { ok: false, message: sentence });
     }
     api({ "DELETE /api/v1/properties/p-1": [404, { error: { code: "not_found" } }] });
     expect(await apiMyPropertyEngine.remove("p-1")).toEqual({ ok: false, message: "العنصر غير موجود" });
@@ -138,7 +142,8 @@ describe("the controls", () => {
     expect(controls).toContain("export function MyPropertyActions({ property }: { property: MyPropertyRow }) {");
     expect(controls).toContain("const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);");
     expect(controls).toContain("const done = await (await loadMyPropertyEngine()).remove(property.id);");
-    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(2);
+    expect(controls.match(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/g)).toHaveLength(1);
+    expect(controls).toMatch(/setFlags\(property\.id, flags\);\s+if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
     expect(controls).toContain("{property.views !== null && <span");
     expect(controls).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|updateDoc|deleteDoc/);
   });

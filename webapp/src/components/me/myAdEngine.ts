@@ -15,7 +15,8 @@ export interface MyAdRow {
   renewable: boolean;
 }
 
-/** `reload`: the ad moved under the page (renewed or withdrawn elsewhere), so the list is read again with the line. */
+/** `reload`: the ad moved under the page (renewed or withdrawn elsewhere, or its run ended while the page was open), so
+ *  the list is read again with the line. */
 export type MyAdResult = { ok: true } | { ok: false; message: string; reload?: boolean };
 
 export interface MyAdEngine {

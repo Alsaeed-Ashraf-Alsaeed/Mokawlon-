@@ -29,6 +29,7 @@
 
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
+import { RUN_ENDED_SQL } from './listing-write.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
@@ -251,7 +252,7 @@ export async function editAd(tx: Queryer, id: string, draft: AdDraft): Promise<E
 // ---------------------------------------------------------------------------------------
 // I5–I11 — the announcement's life after it is posted (batch 27)
 
-export type ActiveOutcome = { outcome: 'saved'; isActive: boolean } | { outcome: 'unknown' };
+export type ActiveOutcome = { outcome: 'saved'; isActive: boolean } | { outcome: 'unknown' | 'run_ended' };
 
 /**
  * I5. Pausing an announcement, or switching it back on.
@@ -261,7 +262,13 @@ export type ActiveOutcome = { outcome: 'saved'; isActive: boolean } | { outcome:
  *
  * AND THERE IS NO SECOND FIELD. Its siblings take `dealStatus` too — a listing is sold, a
  * property is closed — and `sponsored_ads` has no such column. A paid placement is on or off.
- * There is also no licence to have lapsed, so unlike a property this can never be refused.
+ * There is no licence to have lapsed, as a property's can.
+ *
+ * SWITCHING ON AN ENDED RUN IS REFUSED (`run_ended`, rev11's S-a on SWITCH-RUN: N1's loop, on the third switch). It
+ * answered 200, `sponsored_ads_live` still hid the ad, and `retire_expired_ads` switched it off again at the next sweep.
+ * The predicate is that sweep's (0349) less `is_active`, `RUN_ENDED_SQL`, in the UPDATE's own WHERE, so nothing is
+ * written; which of the two a row-less answer was is asked of the same row after it, as `setAvailability` does. Its
+ * way back is the renewal (I12), never an edit (owner, 30 Oct 2026), so the route answers it with a code of its own.
  */
 export async function setAdActive(tx: Queryer, id: string, isActive: boolean): Promise<ActiveOutcome> {
   // THE PUBLISHER CLAUSE IS REDUNDANT TODAY and is kept, same as in `editAd` and both sibling
@@ -273,9 +280,15 @@ export async function setAdActive(tx: Queryer, id: string, isActive: boolean): P
   const { rows: [row] } = await tx.query(
     `UPDATE sponsored_ads SET is_active = $2
       WHERE id = $1 AND publisher_id = app_account_id() AND deleted_at IS NULL
+        AND NOT ($2::boolean AND ${RUN_ENDED_SQL})
       RETURNING is_active`, [id, isActive]);
-  if (!row) return { outcome: 'unknown' };
-  return { outcome: 'saved', isActive: row.is_active === true };
+  if (row) return { outcome: 'saved', isActive: row.is_active === true };
+  if (isActive) {
+    const { rows: [ended] } = await tx.query(
+      `SELECT 1 FROM sponsored_ads WHERE id = $1 AND publisher_id = app_account_id() AND deleted_at IS NULL AND ${RUN_ENDED_SQL}`, [id]);
+    if (ended) return { outcome: 'run_ended' };
+  }
+  return { outcome: 'unknown' };
 }
 
 /** I6. Off the strip for good, and its pictures let go with it (0252). */

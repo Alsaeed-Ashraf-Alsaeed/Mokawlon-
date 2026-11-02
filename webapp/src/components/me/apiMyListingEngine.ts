@@ -8,7 +8,10 @@ import type { MyListingEngine } from "./myListingEngine";
 export const apiMyListingEngine: MyListingEngine = {
   async setAvailability(id, flags) {
     const done = await patchListingAvailability(id, flags);
-    return done.ok ? { ok: true } : { ok: false, message: apiMessage(done.error) };
+    if (done.ok) return { ok: true };
+    // The page read the run as going and the server reads it as over: the card is redrawn from a fresh read.
+    if (done.error.code === "run_ended") return { ok: false, message: apiMessage(done.error), reload: true };
+    return { ok: false, message: apiMessage(done.error) };
   },
   async remove(id) {
     const done = await deleteListing(id);

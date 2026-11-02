@@ -264,7 +264,9 @@ patches, so an omitted field means "clear it" — and answers the NEW status, be
 seller who is not told will think it is still on the board. The edit REPLACES rather than merges, so a client that omits a
 field clears it — send the listing as it stands, not the fields that changed. `PATCH
 /api/v1/listings/:id/availability` sets `isActive` and `dealStatus`, which are exempt from
-that trigger: marking something sold must not cost the approval. `DELETE
+that trigger: marking something sold must not cost the approval. Switching an approved listing back ON once its run has
+ended is refused, 422 `run_ended` with nothing written (a deal status sent beside it included): the worker's sweep would
+switch it off again, and an edit sent for review is what brings it back. `DELETE
 /api/v1/listings/:id` withdraws it — SOFT (the row is a record, and `listings_live` already
 filters `deleted_at`), FINAL (the photographs are let go the moment it happens — each one no other
 row still shows, 0304 — so there is nothing to restore), and it does NOT retire the address, because a withdrawn listing has
@@ -320,7 +322,7 @@ the board's day is Riyadh's and a date built in the API process is the server's.
 `PATCH /api/v1/properties/:id/flags` sets `isActive` and `dealStatus` — both exempt from the
 re-review trigger, so an owner marking a villa reserved keeps the approval they waited for. A
 property is `available`, `reserved` or `closed`; `sold` is the marketplace's value and is not
-in `property_deal_status`. **Switching one back ON is refused outright when the REGA licence
+in `property_deal_status`. **Switching one back ON is refused when the REGA licence
 has lapsed** — 422 `licence_expired` against `adLicenseExpiry` — which is the rule that
 replaced Firebase's `onPropertyReactivated`, where the advert went live and a trigger pulled
 it back «فور» (a second or two) later. Here it never goes live. Since 0322 it is refused for
@@ -329,7 +331,9 @@ its owner to complete — and the answer is the create's, with its field: `licen
 (no number), `licence_expiry_required` (no expiry date), `licence_expired`, or
 `fal_licence_required`. Completing the licence
 is an edit, so it goes back for review: switched on, the advertisement reaches the board once a
-moderator approves it.
+moderator approves it. And switching an approved advertisement ON once its run has ended is refused, 422 `run_ended`
+with no field — before any licence refusal, so an advertisement whose licence has lapsed AND whose run has ended is
+told `run_ended`: an edit sent for review cures both, and a renewed licence alone would not.
 
 `DELETE /api/v1/properties/:id` withdraws it: SOFT (the row is a record, and `properties_live`
 already filters `deleted_at`), FINAL, and it detaches the photographs so the worker can remove
@@ -391,8 +395,9 @@ it is; `0251_ad_photos.test.mjs` holds them identical and permits exactly that o
 
 **After it is posted: pausing, withdrawing, and the review** (batch 27, 0252–0253).
 `PATCH /api/v1/ads/:id/active` takes **one** field — a listing is sold and a property closed,
-and `sponsored_ads` has no `deal_status` at all — and it can never be refused, because there
-is no licence here to have lapsed. `DELETE /api/v1/ads/:id` withdraws it: soft, final, and it
+and `sponsored_ads` has no `deal_status` at all — and there is no licence here to have lapsed. Switching an approved
+announcement ON once its run has ended is refused, 422 `ad_run_ended`: `retire_expired_ads` would switch it off again,
+and its way back is the renewal below, never an edit, so its code is its own. `DELETE /api/v1/ads/:id` withdraws it: soft, final, and it
 detaches the pictures. `GET /api/v1/me/ads` and `/me/ads/:id` are the publisher's own, in
 whatever state each is in, each photograph as `{uploadId, url}` (H4f-1): I4 replaces the announcement,
 so the edit form needs both, and a photograph the migration carried over as an address has

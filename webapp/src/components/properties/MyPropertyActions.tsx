@@ -30,7 +30,10 @@ export function MyPropertyActions({ property }: { property: MyPropertyRow }) {
     try {
       const done = await (await loadMyPropertyEngine()).setFlags(property.id, flags);
       if (done.ok) router.refresh();
-      else setError(done.message);
+      else {
+        setError(done.message);
+        if (done.reload) router.refresh();
+      }
     } catch {
       setError(UPDATE_FAILED);
     } finally {

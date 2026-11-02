@@ -79,6 +79,10 @@ describe("the new backend's writes to a seller's listing", () => {
     const { apiMyListingEngine } = await import("@/components/me/apiMyListingEngine");
     api({ "PATCH /api/v1/listings/l-1/availability": [404, { error: { code: "not_found" } }] });
     expect(await apiMyListingEngine.setAvailability("l-1", { isActive: true })).toEqual({ ok: false, message: "العنصر غير موجود" });
+    // Its run ended while the page was open: the line, and the list read again so the card is drawn as ended (S-b).
+    api({ "PATCH /api/v1/listings/l-1/availability": [422, { error: { code: "run_ended" } }] });
+    expect(await apiMyListingEngine.setAvailability("l-1", { isActive: true }))
+      .toEqual({ ok: false, message: "انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد", reload: true });
     api({ "DELETE /api/v1/listings/l-1": "throws" });
     expect(await apiMyListingEngine.remove("l-1")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
   });
@@ -128,7 +132,7 @@ describe("the controls", () => {
   it("ask only their engine, by the listing's id, and refresh the page only when it is done", () => {
     expect(controls).toContain("export function MyListingActions({ listing }: { listing: MyListingRow }) {");
     expect(controls).toContain("const done = await write(await loadMyListingEngine());");
-    expect(controls).toMatch(/if \(done\.ok\) router\.refresh\(\);\s+else setError\(done\.message\);/);
+    expect(controls).toMatch(/if \(done\.ok\) router\.refresh\(\);\s+else \{\s+setError\(done\.message\);\s+if \(done\.reload\) router\.refresh\(\);\s+\}/);
     expect(controls).toContain('run((engine) => engine.setAvailability(listing.id, { dealStatus: sold ? "available" : "sold" }))');
     expect(controls).toContain("run((engine) => engine.setAvailability(listing.id, { isActive: !listing.isActive }))");
     expect(controls).toContain("run((engine) => engine.remove(listing.id));");

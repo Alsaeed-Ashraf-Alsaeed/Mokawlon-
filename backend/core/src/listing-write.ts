@@ -343,7 +343,9 @@ export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealSta
 
 /**
  * An approved listing whose run is over: `retire_expired_listings`' own predicate, so the door refuses exactly what the
- * sweep switches off. Shared with the property's flags (`property-write.ts`), whose run is read the same way.
+ * sweep switches off. Shared with the property's flags (`property-write.ts`), whose run is read the same way, and the
+ * sponsored announcement's switch (`setAdActive`), whose sweep, `retire_expired_ads` (0349), asks the same three.
+ * Held to both sweeps and to `properties_live` by value, over a grid of states (run-ended-pin.db.test.ts).
  */
 export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND expires_at <= now()`;
 

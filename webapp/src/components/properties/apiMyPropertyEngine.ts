@@ -5,10 +5,15 @@ import { deleteProperty, patchPropertyFlags } from "@/lib/api/properties";
 import { apiMessage } from "@/lib/api/messages";
 import type { MyPropertyEngine } from "./myPropertyEngine";
 
+/** The two refusals that mean the page's reading of the ad is stale: its `runOver` would have drawn no switch. */
+const STALE = new Set(["run_ended", "licence_expired"]);
+
 export const apiMyPropertyEngine: MyPropertyEngine = {
   async setFlags(id, flags) {
     const done = await patchPropertyFlags(id, flags);
-    return done.ok ? { ok: true } : { ok: false, message: apiMessage(done.error) };
+    if (done.ok) return { ok: true };
+    if (STALE.has(done.error.code)) return { ok: false, message: apiMessage(done.error), reload: true };
+    return { ok: false, message: apiMessage(done.error) };
   },
   async remove(id) {
     const done = await deleteProperty(id);
