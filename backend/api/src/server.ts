@@ -212,6 +212,27 @@ export { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 export const WIDEST_PARAM = 900;
 export const MAX_PARAM_LENGTH = 2 * WIDEST_PARAM;
 
+/**
+ * Whether a parsed part of a request (its parameters, query or body) carries U+0000 anywhere: a string, or an object's
+ * key or value at any depth. Walked with a stack, not by recursion, so a body nested as deep as its size allows cannot
+ * run the walk out of stack (B-NUL).
+ */
+export function hasNul(part: unknown): boolean {
+  const stack: unknown[] = [part];
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (typeof v === 'string') {
+      if (v.includes('\u0000')) return true;
+    } else if (v !== null && typeof v === 'object') {
+      for (const [k, x] of Object.entries(v)) {
+        if (k.includes('\u0000')) return true;
+        stack.push(x);
+      }
+    }
+  }
+  return false;
+}
+
 /** The envelope's body for a refusal written outside Fastify, and its length in BYTES, which is what Content-Length counts. */
 const REFUSED = '{"error":{"code":"bad_request"}}';
 const REFUSED_BYTES = Buffer.byteLength(REFUSED);
@@ -282,6 +303,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   });
   // Before the first route, so the collector sees every one.
   if (deps.onRoute) app.addHook('onRoute', deps.onRoute);
+
+  // A NUL IS REFUSED AT THE DOOR, IN ANY STRING A REQUEST CARRIES (B-NUL). Postgres text cannot hold U+0000, so a value
+  // carrying one passed every schema that does not name it and failed at the bind: a 500 after the route had run, on
+  // the eight public routes keyed by `slugOrId` (rev11, measured) and on any text field the same way (projectSummary
+  // had its own pattern for it, F3). One hook, before validation and before any route's own hooks, reads the
+  // parameters, the query and the body, keys and values at any depth, and answers 400 `validation_failed` naming the
+  // part, never a key or the value: the query's and the body's keys are the caller's own. Headers are not read: Node's
+  // parser refuses a NUL in one before a route is found, a 400 in the envelope (answerClientError). A path no route
+  // matches keeps its one constant answer, 404, whatever it carries (56a).
+  app.addHook('preValidation', async (req, reply) => {
+    if (req.is404) return;
+    const part = hasNul(req.params) ? 'params' : hasNul(req.query) ? 'querystring' : hasNul(req.body) ? 'body' : null;
+    if (part !== null) return reply.code(400).send({ error: { code: 'validation_failed', issues: [`${part} must not contain U+0000`] } });
+  });
 
   // Unauthenticated by design — a load balancer holds no token — so everything
   // it returns is public, and it returns no identifiers.
