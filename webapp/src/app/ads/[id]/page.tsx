@@ -14,6 +14,8 @@ import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { signInFrom } from "@/lib/auth/signInMode";
 
 export const revalidate = 900;
 
@@ -165,20 +167,24 @@ export default async function AdPage({ params }: Params) {
               </ul>
             )}
 
+            {/* Not to the advert's own publisher (PRE-2): on the new backend the visitor's browser asks whether it
+                is theirs, by its id. */}
             {ad.contactPhone && (
-              <div className="mt-8 space-y-2.5">
-                <a
-                  href={`https://wa.me/${ad.contactPhone.replace(/\D/g, "")}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="btn btn-primary w-full"
-                >
-                  واتساب المعلن
-                </a>
-                <a href={`tel:${ad.contactPhone}`} className="btn btn-outline w-full">
-                  اتصال
-                </a>
-              </div>
+              <HiddenFromOwner owned={signInFrom(process.env) === "api" && ad.advertKey ? { adId: ad.advertKey } : null}>
+                <div className="mt-8 space-y-2.5">
+                  <a
+                    href={`https://wa.me/${ad.contactPhone.replace(/\D/g, "")}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn btn-primary w-full"
+                  >
+                    واتساب المعلن
+                  </a>
+                  <a href={`tel:${ad.contactPhone}`} className="btn btn-outline w-full">
+                    اتصال
+                  </a>
+                </div>
+              </HiddenFromOwner>
             )}
 
             {publisher && (

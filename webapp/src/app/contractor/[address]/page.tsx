@@ -24,6 +24,7 @@ import { StartChatButton } from "@/components/chat/StartChatButton";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { ShareButton } from "@/components/ShareButton";
 import { ContactLead } from "@/components/ContactLead";
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ogImages } from "@/lib/og";
 import { AppLink as Link } from "@/components/nav/AppLink";
@@ -410,38 +411,42 @@ export default async function ContractorPage({ params }: Params) {
                   chat button below has its own notification
                   (`onChatMessageCreated`) and the save heart is not a contact
                   at all. The links are untouched and are not delayed by it. */}
-              {worker.phone && (actions.leadCounter && (signIn === "api" ? worker.saveKey : worker.writeKey) ? (
-                <ContactLead
-                  target={signIn === "api"
-                    ? { kind: "contractor", accountId: worker.saveKey! }
-                    : { kind: "worker", ownerPhone: worker.writeKey!.phone }}
-                  className="space-y-2.5"
-                >
-                  <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
-                </ContactLead>
-              ) : (
-                // The number itself, with no lead counter: the page grants none here, or there is no key to
-                // announce by — the account id on a build for the new backend, the write key on Firebase.
-                <div className="space-y-2.5">
-                  <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
-                </div>
-              ))}
-              {actions.chat && (signIn === "api"
-                ? worker.saveKey && (
-                  // J2 by the contractor's account (W-14c), as the app's API build opens it from the profile.
-                  <StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath} className="btn btn-quiet w-full">
-                    مراسلة داخل المنصة
-                  </StartChatApi>
-                )
-                : worker.writeKey && (
-                  <StartChatButton
-                    otherPhone={worker.writeKey.phone}
-                    otherName={worker.name}
-                    className="btn btn-quiet w-full"
+              {/* None of the ways to reach the contractor on their own profile (PRE-2, the owner's answer of 2 Nov 2026):
+                  on the new backend the visitor's browser compares its own account with this one. */}
+              <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>
+                {worker.phone && (actions.leadCounter && (signIn === "api" ? worker.saveKey : worker.writeKey) ? (
+                  <ContactLead
+                    target={signIn === "api"
+                      ? { kind: "contractor", accountId: worker.saveKey! }
+                      : { kind: "worker", ownerPhone: worker.writeKey!.phone }}
+                    className="space-y-2.5"
                   >
-                    مراسلة داخل المنصة
-                  </StartChatButton>
+                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
+                  </ContactLead>
+                ) : (
+                  // The number itself, with no lead counter: the page grants none here, or there is no key to
+                  // announce by — the account id on a build for the new backend, the write key on Firebase.
+                  <div className="space-y-2.5">
+                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
+                  </div>
                 ))}
+                {actions.chat && (signIn === "api"
+                  ? worker.saveKey && (
+                    // J2 by the contractor's account (W-14c), as the app's API build opens it from the profile.
+                    <StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath} className="btn btn-quiet w-full">
+                      مراسلة داخل المنصة
+                    </StartChatApi>
+                  )
+                  : worker.writeKey && (
+                    <StartChatButton
+                      otherPhone={worker.writeKey.phone}
+                      otherName={worker.name}
+                      className="btn btn-quiet w-full"
+                    >
+                      مراسلة داخل المنصة
+                    </StartChatButton>
+                  ))}
+              </HiddenFromOwner>
               {/* «ادعُ للتقديم على مشروع» (W-8l): the app's invite-to-bid action, on the new backend only, by the
                   contractor's account id — the same key the save, the review form and the lead counter use. */}
               {actions.invite && worker.saveKey && (

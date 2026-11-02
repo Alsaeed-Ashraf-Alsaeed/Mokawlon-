@@ -28,6 +28,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ShareButton } from "@/components/ShareButton";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
@@ -418,35 +419,39 @@ export default async function PropertyPage({ params }: Params) {
               </p>
 
               <div className="mt-6 space-y-2.5">
-                {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this property's
-                    id, and the conversation is about its title, as the app's API build opens it. With no number it is
-                    the advert's one door, and the main one. */}
-                {widgets.chat && p.saveKey && (
-                  <StartChatApi
-                    to={{ propertyId: p.saveKey }}
-                    projectSummary={p.title}
-                    back={p.canonicalPath}
-                    className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}
-                  >
-                    مراسلة
-                  </StartChatApi>
-                )}
-                {/* No number, no buttons — rather than a `tel:` to nothing. */}
-                {contact && (
-                  <>
-                    <a
-                      href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-primary w-full"
+                {/* None of the three to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks
+                    whether it is theirs, by its id. */}
+                <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null}>
+                  {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this
+                      property's id, and the conversation is about its title, as the app's API build opens it. With no
+                      number it is the advert's one door, and the main one. */}
+                  {widgets.chat && p.saveKey && (
+                    <StartChatApi
+                      to={{ propertyId: p.saveKey }}
+                      projectSummary={p.title}
+                      back={p.canonicalPath}
+                      className={contact ? "btn btn-quiet w-full" : "btn btn-primary w-full"}
                     >
-                      واتساب المعلن
-                    </a>
-                    <a href={`tel:${contact}`} className="btn btn-outline w-full">
-                      اتصال
-                    </a>
-                  </>
-                )}
+                      مراسلة
+                    </StartChatApi>
+                  )}
+                  {/* No number, no buttons — rather than a `tel:` to nothing. */}
+                  {contact && (
+                    <>
+                      <a
+                        href={`https://wa.me/${contact.replace(/\D/g, "")}?text=${encodeURIComponent(`مرحبا، أتواصل معك بخصوص «${p.title}» عبر منصة مقاولون`)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-primary w-full"
+                      >
+                        واتساب المعلن
+                      </a>
+                      <a href={`tel:${contact}`} className="btn btn-outline w-full">
+                        اتصال
+                      </a>
+                    </>
+                  )}
+                </HiddenFromOwner>
                 <div className="flex gap-2.5">
                   {widgets.save && itemId && <SaveToggle kind="savedProperties" itemId={itemId} />}
                   <ShareButton title={p.title} className="btn btn-quiet flex-1" />

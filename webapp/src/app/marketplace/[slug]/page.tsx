@@ -22,6 +22,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { StartChatApi } from "@/components/chat/StartChatApi";
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
 
 /**
@@ -318,34 +319,38 @@ export default async function ListingPage({ params }: Params) {
             </dl>
 
             <div className="mt-6 flex flex-wrap gap-3">
-              {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id,
-                  and the conversation is about its title, as the app's API build opens it — with no number, the
-                  advert's one door. */}
-              {signInFrom(process.env) === "api" && l.advertKey && (
-                <StartChatApi
-                  to={{ listingId: l.advertKey }}
-                  projectSummary={l.title}
-                  back={l.canonicalPath}
-                  className={contact ? "btn btn-outline" : "btn btn-primary"}
-                >
-                  مراسلة
-                </StartChatApi>
-              )}
-              {/* No number, no buttons — rather than a `tel:` to nothing. */}
-              {contact && (
-                <>
-                  <a
-                    href={`https://wa.me/${contact}`}
-                    className="btn btn-primary"
-                    rel="nofollow"
+              {/* None of the three to the listing's own seller (PRE-2): on the new backend the visitor's browser asks
+                  whether it is theirs, by its id. */}
+              <HiddenFromOwner owned={signInFrom(process.env) === "api" && l.advertKey ? { listingId: l.advertKey } : null}>
+                {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id,
+                    and the conversation is about its title, as the app's API build opens it — with no number, the
+                    advert's one door. */}
+                {signInFrom(process.env) === "api" && l.advertKey && (
+                  <StartChatApi
+                    to={{ listingId: l.advertKey }}
+                    projectSummary={l.title}
+                    back={l.canonicalPath}
+                    className={contact ? "btn btn-outline" : "btn btn-primary"}
                   >
-                    تواصل عبر واتساب
-                  </a>
-                  <a href={`tel:${contact}`} className="btn btn-outline">
-                    اتصال
-                  </a>
-                </>
-              )}
+                    مراسلة
+                  </StartChatApi>
+                )}
+                {/* No number, no buttons — rather than a `tel:` to nothing. */}
+                {contact && (
+                  <>
+                    <a
+                      href={`https://wa.me/${contact}`}
+                      className="btn btn-primary"
+                      rel="nofollow"
+                    >
+                      تواصل عبر واتساب
+                    </a>
+                    <a href={`tel:${contact}`} className="btn btn-outline">
+                      اتصال
+                    </a>
+                  </>
+                )}
+              </HiddenFromOwner>
               {/* Firestore pages only, until the write flip: see `listingDetail.ts`. */}
               {l.report !== null && (
                 <ModerationMenu

@@ -28,6 +28,12 @@
  *  - `publisher`: the publisher's card and its phone address. On Postgres there is none.
  *  - `reportKey`: the publisher's phone, which the report menu writes Firestore by.
  *
+ * ## What only a Postgres page carries
+ *
+ *  - `advertKey`: the advert's id on the new backend, which the page asks the advert's owner-only read by (I9), so that
+ *    its publisher is shown no way to reach themselves (PRE-2, the owner's rule of 2 Nov 2026). An advert's id, never a
+ *    person's, as the listing's and the property's pages carry theirs. `null` on Firestore.
+ *
  * ## What neither carries
  *
  * The maps link core's I2 publishes: the Firestore page never showed one, and a page does
@@ -56,6 +62,8 @@ export interface AdDetailView {
   publisher: { name: string; imageUrl: string; href: string } | null;
   /** Firestore only: what the report menu writes by. */
   reportKey: { publisherPhone: string; adId: string } | null;
+  /** Postgres only: the advert's id, what its owner-only read is asked by (PRE-2). */
+  advertKey: string | null;
 }
 
 const given = (s: string | null | undefined): string | null =>
@@ -82,6 +90,7 @@ export function detailFromAd(a: SponsoredAd, publisher: UserModel | null): AdDet
         }
       : null,
     reportKey: a.publisherPhone ? { publisherPhone: a.publisherPhone, adId: a.id } : null,
+    advertKey: null,
   };
 }
 
@@ -106,5 +115,6 @@ export function adDetailFromCore(d: CoreDetail, names: { trades: string[]; place
     contactPhone: d.contactPhone,
     publisher: null,
     reportKey: null,
+    advertKey: d.id,
   };
 }

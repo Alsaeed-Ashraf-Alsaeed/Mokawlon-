@@ -16,7 +16,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 /** THE AD CARD'S AND PAGE'S PUBLIC SURFACES (9a, 9b), written out: editing either changes what is published. */
 const CARD_KEYS = ["coverImage", "href", "kindLabel", "place", "postedAt", "price", "publisher", "title", "trades"];
 const DETAIL_KEYS = [
-  "canonicalPath", "contactPhone", "details", "images", "kindLabel", "place", "postedAt", "price",
+  "advertKey", "canonicalPath", "contactPhone", "details", "images", "kindLabel", "place", "postedAt", "price",
   "publisher", "reportKey", "title", "trades",
 ];
 
@@ -98,6 +98,8 @@ describe("a Postgres advert carries no publisher and one number, on its page", (
   it("the page: the contact number, no publisher, no report key, no maps link, no typed district", () => {
     const v = adDetailFromCore(coreDetail(), { trades: ["عزل"], place: "الرياض · العليا" });
     expect([v.contactPhone, v.publisher, v.reportKey]).toEqual([CONTACT, null, null]);
+    // The advert's id, what its owner-only read is asked by (PRE-2); a Firestore page has none.
+    expect([v.advertKey, detailFromAd(fsAd(), null).advertKey]).toEqual([coreDetail().id, null]);
     const { contactPhone: _c, ...rest } = v;
     expect(JSON.stringify(rest)).not.toMatch(/552170013|552170014|AD-MAPS|TYPED-DISTRICT/);
   });
