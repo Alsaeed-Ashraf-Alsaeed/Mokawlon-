@@ -4,6 +4,8 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import { createHash } from 'node:crypto';
+import { STATUS_CODES } from 'node:http';
+import type { Socket } from 'node:net';
 import Fastify, { type FastifyError, type FastifyInstance, type RouteOptions } from 'fastify';
 import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
 import { describeRejection } from '../../core/src/errors.ts';
@@ -193,6 +195,32 @@ const ERROR_WITH_ISSUES = {
  */
 export { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 
+/**
+ * THE ROUTER'S BOUND ON A PATH PARAMETER IS THE WIDEST ONE A ROUTE DECLARES, so each route's own schema is the bound
+ * (ENVELOPE-414). find-my-way refuses a parameter longer than `maxParamLength`, 100 by default, before any schema is
+ * read. So C8's legacy arm (`/ideas/:address`), whose addresses are Firebase Storage URLs and which declares 900 for
+ * exactly that reason, answered 414 to every real one, and its tests passed on addresses of 48 and 72 characters.
+ * Held against every route the server registers by test/envelope.test.ts: none may declare more, and one declares this.
+ */
+export const MAX_PARAM_LENGTH = 900;
+
+/**
+ * What the HTTP parser refuses on the socket, before there is a request: a header block over Node's limit, a request
+ * that never finished arriving, one that does not parse. Fastify's own statuses (431, 408, 400), in the envelope, and
+ * nothing of what was sent (ENVELOPE-414). Fastify's default wrote `{"error":"Request Header Fields Too Large",
+ * "message":…}`, outside `{error:{code}}`. A reset connection has nobody left to answer, as in Fastify's own handler.
+ */
+export function answerClientError(err: NodeJS.ErrnoException, socket: Socket): void {
+  if (err.code === 'ECONNRESET' || socket.destroyed) return;
+  const status = err.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? 408 : err.code === 'HPE_HEADER_OVERFLOW' ? 431 : 400;
+  const body = '{"error":{"code":"bad_request"}}';
+  if (socket.writable) {
+    socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nContent-Length: ${body.length}\r\n`
+      + `Content-Type: application/json; charset=utf-8\r\nConnection: close\r\n\r\n${body}`);
+  }
+  socket.destroy(err);
+}
+
 export function buildServer(deps: ServerDeps): FastifyInstance {
   const app = Fastify({
     logger: false,
@@ -219,6 +247,18 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // directions with controls.)
     ajv: { customOptions: { removeAdditional: false } },
     trustProxy: deps.trustProxy ?? false,
+    routerOptions: { maxParamLength: MAX_PARAM_LENGTH },
+    // WHAT THE FRAMEWORK REFUSES BEFORE A ROUTE IS FOUND ANSWERS IN THE ENVELOPE, AND NAMES NOTHING IT WAS SENT
+    // (ENVELOPE-414). A parameter over the bound and a path that does not decode (`%zz`) were written by Fastify
+    // itself, `{"error":"Bad Request","code":"FST_ERR_MAX_PARAM_LENGTH","message":"'<the path>' is exceeding…"}`:
+    // outside `{error:{code}}`, and the path reflected back, which is the not-found handler's defect (56a) by
+    // another door. They now go through the error handler's own body, which keeps a 4xx's status and loses its prose.
+    //
+    // ONE DOOR STAYS OUTSIDE, with no hook to reach it in Fastify 5.12: a request that arrives while the server is
+    // closing is answered 503 by Fastify's constant body (`return503OnClosing`). It echoes nothing. The app reads it
+    // as `bad_request` and the site as `internal`, each by its fallback for a body with no code.
+    frameworkErrors: (err, _req, reply) => route(err, reply),
+    clientErrorHandler: answerClientError,
   });
   // Before the first route, so the collector sees every one.
   if (deps.onRoute) app.addHook('onRoute', deps.onRoute);
@@ -824,7 +864,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // The router hands it over DECODED, which is one decode past the stored id;
   // `ideaByAddress` re-encodes rather than trusting either spelling. The bound
   // is 900 rather than 200 because a Firebase Storage URL escaped twice is long,
-  // and a short bound would 400 exactly the addresses this arm exists for.
+  // and a short bound would 400 exactly the addresses this arm exists for. The
+  // router's own bound did just that, as a 414, until it was held to this one
+  // (`MAX_PARAM_LENGTH`, ENVELOPE-414).
   app.get('/api/v1/ideas/:address', {
     schema: {
       params: {
