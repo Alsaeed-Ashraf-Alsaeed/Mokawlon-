@@ -444,6 +444,60 @@ describe('publishing a listing (H4, H9)', () => {
     await app.close();
   });
 
+  test('a listing whose run has ended cannot be switched back on, sold or not; paused and sold it still may be (rev22\'s N1)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const pic = await uploaded(app);
+    const { id } = (await post(app, {
+      title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic],
+    })).json();
+    await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [id]);
+    const patch = (payload: object) => app.inject({ method: 'PATCH', url: `/api/v1/listings/${id}/availability`, payload, headers: me.headers });
+    const row = async () => (await owner!.query('SELECT is_active, deal_status::text AS deal FROM listings WHERE id = $1', [id])).rows[0];
+    // THE CONTROL: on its run, switched off and on again.
+    assert.equal((await patch({ isActive: false })).statusCode, 200);
+    assert.equal((await patch({ isActive: true })).statusCode, 200);
+
+    // Then its run ends: aged by hand, as the sweep finds it (the clock cannot be moved).
+    await owner!.query("UPDATE listings SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]);
+    // Off it may go, as the sweep would send it: that hides nothing the run has not hidden.
+    const off = await patch({ isActive: false });
+    assert.deepEqual([off.statusCode, off.json()], [200, { isActive: false, dealStatus: 'available' }]);
+    // ON IT MAY NOT, and nothing is written: an edit sent for review brings it back, a switch cannot.
+    const on = await patch({ isActive: true });
+    assert.deepEqual([on.statusCode, on.json()], [422, { error: { code: 'run_ended' } }]);
+    assert.deepEqual(await row(), { is_active: false, deal: 'available' });
+    // A deal status beside it is refused with it: nothing half-applied.
+    assert.equal((await patch({ isActive: true, dealStatus: 'sold' })).statusCode, 422);
+    assert.deepEqual(await row(), { is_active: false, deal: 'available' });
+    // The deal alone is free: sold past its run.
+    const sold = await patch({ dealStatus: 'sold' });
+    assert.deepEqual([sold.statusCode, sold.json()], [200, { isActive: false, dealStatus: 'sold' }]);
+    // And sold, switched on, is the same refusal (the site's and the app's switch were offered there: rev22's F1).
+    assert.deepEqual([(await patch({ isActive: true })).statusCode, await row()], [422, { is_active: false, deal: 'sold' }]);
+
+    // In review, an old run is no run: the approval starts a new one (0349), and the switch is free until then.
+    await owner!.query("UPDATE listings SET status = 'pending' WHERE id = $1", [id]);
+    assert.equal((await patch({ isActive: true })).statusCode, 200);
+
+    // Somebody else's ended listing is a 404, the same as none: the refusal says nothing about anyone else's.
+    const strangerId = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ('+966552170085', 'غريب', true)
+       ON CONFLICT (phone) DO UPDATE SET name = 'غريب' RETURNING id`)).rows[0].id;
+    await owner!.query('BEGIN');
+    const theirs = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price)
+       VALUES ($1, $2, 'أسمنت الغريب', 'cement', 'sale', 'sale', 30) RETURNING id`,
+      [strangerId, `غريب-n1-${Date.now()}`])).rows[0].id;
+    await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/x.webp')", [theirs]);
+    await owner!.query('COMMIT');
+    await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now(), is_active = false, expires_at = now() - interval '1 minute' WHERE id = $1", [theirs]);
+    const notMine = await app.inject({ method: 'PATCH', url: `/api/v1/listings/${theirs}/availability`, payload: { isActive: true }, headers: me.headers });
+    assert.deepEqual([notMine.statusCode, notMine.json().error.code], [404, 'not_found']);
+    await owner!.query("DELETE FROM accounts WHERE phone = '+966552170085'");
+    await app.close();
+  });
+
   test('withdrawing takes it off for good, and its picture with it', async (t) => {
     if (needDb(t)) return;
     const { sweepUploads } = await import('../src/worker.ts');

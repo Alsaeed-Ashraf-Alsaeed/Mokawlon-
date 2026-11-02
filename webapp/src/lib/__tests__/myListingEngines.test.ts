@@ -194,15 +194,15 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.statements[0].values).toEqual([50]);
     expect(all(page, MyListingActions).map((e) => e.props.listing)).toStrictEqual([
       { id: "l-1", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
-        sellerStatus: { label: "منشور", tone: "live", runEnded: false } },
+        sellerStatus: { label: "منشور", tone: "live", runEnded: false, runOver: false } },
       { id: "l-2", status: "approved", isActive: false, dealStatus: "sold", reviewNote: "",
-        sellerStatus: { label: "تم البيع", tone: "other", runEnded: false } },
+        sellerStatus: { label: "تم البيع", tone: "other", runEnded: false, runOver: false } },
       { id: "l-3", status: "rejected", isActive: true, dealStatus: "available", reviewNote: "الصور غير واضحة",
-        sellerStatus: { label: "مرفوض", tone: "rejected", runEnded: false } },
+        sellerStatus: { label: "مرفوض", tone: "rejected", runEnded: false, runOver: false } },
       { id: "l-4", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
-        sellerStatus: { label: "منتهي الصلاحية", tone: "other", runEnded: true } },
+        sellerStatus: { label: "منتهي الصلاحية", tone: "other", runEnded: true, runOver: true } },
       { id: "l-5", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
-        sellerStatus: { label: "منشور", tone: "live", runEnded: false } },
+        sellerStatus: { label: "منشور", tone: "live", runEnded: false, runOver: false } },
     ]);
     expect(all(page, ListingCard).map((e) => (e.props.listing as { href: string }).href)).toEqual([
       "/marketplace/%D8%A7%D8%B3%D9%85%D9%86%D8%AA-l1", "/marketplace/l-2", "/marketplace/l-3", "/marketplace/l-4", "/marketplace/l-5",

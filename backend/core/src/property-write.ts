@@ -29,6 +29,7 @@
 import { type Queryer, publishedCount } from './properties.ts';
 import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
+import { RUN_ENDED_SQL } from './listing-write.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
@@ -379,7 +380,7 @@ async function setPhotos(tx: Queryer, id: string, list: DraftPhoto[]): Promise<R
 
 export type FlagsOutcome =
   | { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' | LicenceRefusal };
+  | { outcome: 'unknown' | 'run_ended' | LicenceRefusal };
 
 /**
  * G9. Pausing an advertisement, and marking the deal reserved or closed.
@@ -400,6 +401,12 @@ export type FlagsOutcome =
  * SWITCHED ON IS NOT ON THE BOARD. An owner completing the licence of an advertisement the
  * migration moved over does it through G8, and an edit goes back for review: switched on, it
  * reaches the board when a moderator approves it, not before.
+ *
+ * AND NOT OVER AN ENDED RUN (`run_ended`, rev22's N1 on PILL-SIBLINGS): an approved ad whose run is over is off the
+ * board whatever its switch says (`properties_live`), and no sweep turns its switch off, so switching it on answered
+ * 200 and changed nothing anyone could see. Read as a listing's run is (`RUN_ENDED_SQL`), in the UPDATE's own WHERE,
+ * so it answers before the licence rule's trigger can: an ad whose licence has lapsed AND whose run is over is
+ * `run_ended`, the cause an edit sent for review cures, where a renewed licence alone would not.
  */
 export async function setPropertyFlags(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -411,11 +418,17 @@ export async function setPropertyFlags(
           SET is_active = coalesce($2, is_active),
               deal_status = coalesce($3::property_deal_status, deal_status)
         WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+          AND NOT ($2::boolean IS TRUE AND ${RUN_ENDED_SQL})
         RETURNING is_active, deal_status::text AS deal_status`,
       [id, patch.isActive ?? null, patch.dealStatus ?? null]);
     await tx.query('RELEASE SAVEPOINT property_flags');
-    if (!row) return { outcome: 'unknown' };
-    return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+    if (row) return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+    if (patch.isActive === true) {
+      const { rows: [ended] } = await tx.query(
+        `SELECT 1 FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL AND ${RUN_ENDED_SQL}`, [id]);
+      if (ended) return { outcome: 'run_ended' };
+    }
+    return { outcome: 'unknown' };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT property_flags');
     // MATCHED ON THE NAME, not on the sentence. The code alone is every CHECK on the table,

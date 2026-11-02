@@ -222,19 +222,22 @@ describe("the page, run with its server reads stood in", () => {
       { ...ROW, id: "p-8", slug: "مكتب-p8", title: "مكتب", is_active: false },
       // The row the worker's licence sweep leaves (swept-rows.json): switched off, its licence lapsed — the licence.
       { ...ROW, id: "p-9", slug: "شقة-p9", title: "شقة", is_active: false, ad_license_expiry: "2020-01-01", licence_lapsed: true },
-      // Closed, its run over too: the deal is what it says, and there is nothing to switch.
+      // Closed, its run over too: the deal is what it says — and no switch, which would cure nothing (rev22's F1).
       { ...ROW, id: "p-10", slug: "أرض-p10", title: "أرض", deal_status: "closed", expires_at: "2020-01-01T00:00:00Z" },
+      // Closed, its licence lapsed: the same (its switch answered 422 licence_expired, a dead action).
+      { ...ROW, id: "p-11", slug: "فيلا-p11", title: "فيلا", deal_status: "closed", ad_license_expiry: "2020-01-01", licence_lapsed: true },
     ]);
     expect(all(page, PropertyCard).map((e) => [(e.props.property as { href: string }).href, (e.props.status as { label: string }).label]))
       .toEqual([
         ["/properties/p-5", "منشور"], ["/properties/p-6", "منتهي الصلاحية"],
         ["/properties/p-7", "تم البيع / التأجير"], ["/properties/p-8", "متوقف مؤقتًا"], ["/properties/p-9", "منتهي الصلاحية"],
-        ["/properties/p-10", "تم البيع / التأجير"],
+        ["/properties/p-10", "تم البيع / التأجير"], ["/properties/p-11", "تم البيع / التأجير"],
       ]);
-    // The controls are told when switching it on or off cures nothing: a run that is over, or a lapsed licence.
+    // The controls are told when switching it on or off cures nothing: a run that is over, or a lapsed licence — closed
+    // or not (rev22's F1 on PILL-SIBLINGS).
     const { MyPropertyActions } = await import("@/components/properties/MyPropertyActions");
     expect(all(page, MyPropertyActions).map((e) => [(e.props.property as { id: string }).id, (e.props.property as { runOver: boolean }).runOver]))
-      .toEqual([["p-5", false], ["p-6", true], ["p-7", false], ["p-8", false], ["p-9", true], ["p-10", false]]);
+      .toEqual([["p-5", false], ["p-6", true], ["p-7", false], ["p-8", false], ["p-9", true], ["p-10", true], ["p-11", true]]);
   });
 
   it("reads each licence as core does: the site's isLicenceExpired agrees with core's licence_lapsed on the day it turns, the day before, none, and a wanted ad", async () => {

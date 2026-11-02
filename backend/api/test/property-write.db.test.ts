@@ -512,6 +512,72 @@ describe('pausing and withdrawing (G9, G10, G12)', () => {
     await app.close();
   });
 
+  test('an advertisement whose run has ended cannot be switched back on, closed or not, whatever its licence says (rev22\'s N1)', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const { id } = (await post(app, await draft(await three(app)))).json();
+    await approveInDb(id);
+    const row = async () => (await owner!.query('SELECT is_active, deal_status::text AS deal FROM properties WHERE id = $1', [id])).rows[0];
+    // A state set as the loader sets it: an owner's session changing the licence would send the ad back for review.
+    const asLoader = async (sql: string) => {
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        await owner!.query(sql, [id]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      assert.equal((await owner!.query('SELECT status::text AS s FROM properties WHERE id = $1', [id])).rows[0].s, 'approved');
+    };
+    // THE CONTROL: on its run, switched off and on again.
+    assert.equal((await patchFlags(app, id, { isActive: false })).statusCode, 200);
+    assert.equal((await patchFlags(app, id, { isActive: true })).statusCode, 200);
+
+    // Its run ends (aged by hand). No sweep switches a property off for that, so it is still on: off it may go.
+    await owner!.query("UPDATE properties SET expires_at = now() - interval '1 minute' WHERE id = $1", [id]);
+    assert.deepEqual(await row(), { is_active: true, deal: 'available' });
+    assert.equal((await patchFlags(app, id, { isActive: false })).statusCode, 200);
+    // ON IT MAY NOT: it answered 200 and changed nothing anyone could see (properties_live asks the run).
+    const on = await patchFlags(app, id, { isActive: true });
+    assert.deepEqual([on.statusCode, on.json()], [422, { error: { code: 'run_ended' } }]);
+    assert.deepEqual(await row(), { is_active: false, deal: 'available' });
+
+    // BOTH a lapsed licence and an ended run: the run answers, the cause an edit sent for review cures.
+    await asLoader("UPDATE properties SET ad_license_expiry = '2020-01-01' WHERE id = $1");
+    assert.deepEqual((await patchFlags(app, id, { isActive: true })).json(), { error: { code: 'run_ended' } });
+    // The licence alone, its run ahead again: the licence's own answer, unchanged.
+    await asLoader("UPDATE properties SET expires_at = now() + interval '30 days' WHERE id = $1");
+    assert.deepEqual((await patchFlags(app, id, { isActive: true })).json(), { error: { code: 'licence_expired', field: 'adLicenseExpiry' } });
+
+    // Closed past its run, its licence live: the deal is free, the switch is not (rev22's F1: the switch was offered).
+    await asLoader(`UPDATE properties SET ad_license_expiry = (now() AT TIME ZONE 'Asia/Riyadh')::date + 200,
+                      expires_at = now() - interval '1 minute' WHERE id = $1`);
+    assert.equal((await patchFlags(app, id, { dealStatus: 'closed' })).statusCode, 200);
+    assert.deepEqual([(await patchFlags(app, id, { isActive: true })).statusCode, await row()], [422, { is_active: false, deal: 'closed' }]);
+
+    // Somebody else's ended advertisement is a 404, the same as none.
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    const them = (await owner!.query(
+      `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`, [STRANGER])).rows[0].id;
+    await owner!.query('BEGIN');
+    const theirs = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group,
+                               area, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, 'فيلا الغريب في حي الورود', 'villa', 'sale', 'sale', 300, '7000099999',
+               (now() AT TIME ZONE 'Asia/Riyadh')::date + 200) RETURNING id`,
+      [them, `غريب-n1-${Date.now()}`])).rows[0].id;
+    for (const i of [1, 2, 3]) {
+      await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)',
+        [theirs, i, `https://files.mokawlon.com/public/images/theirs-n1-${i}.webp`]);
+    }
+    await owner!.query('COMMIT');
+    await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), is_active = false,
+                          expires_at = now() - interval '1 minute' WHERE id = $1`, [theirs]);
+    const notMine = await patchFlags(app, theirs, { isActive: true });
+    assert.deepEqual([notMine.statusCode, notMine.json().error.code], [404, 'not_found']);
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+    await app.close();
+  });
+
   test('withdrawing is final, takes it off the board, and lets the pictures go', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

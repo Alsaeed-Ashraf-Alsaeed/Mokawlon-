@@ -120,6 +120,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       case 'licence_required': return fail(reply, 422, 'licence_required', { field: 'adLicenseNumber' });
       case 'licence_expiry_required': return fail(reply, 422, 'licence_expiry_required', { field: 'adLicenseExpiry' });
       case 'licence_expired': return fail(reply, 422, 'licence_expired', { field: 'adLicenseExpiry' });
+      // G9's alone: switched on over a run that has ended (rev22's N1). No field: no correction to the form cures it,
+      // an edit sent for review does.
+      case 'run_ended': return fail(reply, 422, 'run_ended');
       case 'fal_licence_required': return fail(reply, 422, 'fal_licence_required', { field: 'falLicenseNumber' });
       // 403 rather than 422, because this is about WHO is asking and not about what they
       // sent — no correction to the form makes it go through.

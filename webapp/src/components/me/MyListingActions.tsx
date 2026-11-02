@@ -76,9 +76,10 @@ export function MyListingActions({ listing }: { listing: MyListingRow }) {
         {sold ? "إعادة العرض" : "تعليم كمباع"}
       </button>
 
-      {/* Not over a run that has ended: «إعادة التشغيل» cannot bring it back — the worker's sweep switched it off and would
-          again within the interval, a loop rev11 measured — and pausing it hides nothing. The notice says what does. */}
-      {!listing.sellerStatus.runEnded && (
+      {/* Not over a run that has ended, sold or not: «إعادة التشغيل» cannot bring it back — the API refuses it
+          (`run_ended`), where the worker's sweep once undid it within the interval, a loop rev11 measured — and pausing
+          it hides nothing. The notice says what does (rev22's F1: a sold listing past its run kept the switch). */}
+      {!listing.sellerStatus.runOver && (
         <button
           type="button"
           disabled={busy}

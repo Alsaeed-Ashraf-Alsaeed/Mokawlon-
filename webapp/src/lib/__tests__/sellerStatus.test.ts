@@ -49,12 +49,14 @@ const SWEPT = (JSON.parse(repo("backend/api/test/fixtures/swept-rows.json")) as 
   listing: { status: string; dealStatus: string; isActive: boolean };
 }).listing;
 
-const LIVE: SellerStatus = { label: "منشور", tone: "live", runEnded: false };
-const ENDED: SellerStatus = { label: "منتهي الصلاحية", tone: "other", runEnded: true };
-const SOLD: SellerStatus = { label: "تم البيع", tone: "other", runEnded: false };
-const PAUSED: SellerStatus = { label: "متوقف مؤقتاً", tone: "other", runEnded: false };
-const PENDING: SellerStatus = { label: "قيد المراجعة", tone: "other", runEnded: false };
-const REJECTED: SellerStatus = { label: "مرفوض", tone: "rejected", runEnded: false };
+const LIVE: SellerStatus = { label: "منشور", tone: "live", runEnded: false, runOver: false };
+const ENDED: SellerStatus = { label: "منتهي الصلاحية", tone: "other", runEnded: true, runOver: true };
+const SOLD: SellerStatus = { label: "تم البيع", tone: "other", runEnded: false, runOver: false };
+// Sold past its run: the sale's label and no notice, as before, and no switch either (rev22's F1 on PILL-SIBLINGS).
+const SOLD_OVER: SellerStatus = { label: "تم البيع", tone: "other", runEnded: false, runOver: true };
+const PAUSED: SellerStatus = { label: "متوقف مؤقتاً", tone: "other", runEnded: false, runOver: false };
+const PENDING: SellerStatus = { label: "قيد المراجعة", tone: "other", runEnded: false, runOver: false };
+const REJECTED: SellerStatus = { label: "مرفوض", tone: "rejected", runEnded: false, runOver: false };
 
 const CASES: Case[] = [
   { what: "no end at all", status: "approved", dealStatus: "available", isActive: true, expiresAt: "", want: LIVE },
@@ -69,7 +71,8 @@ const CASES: Case[] = [
   { what: "reserved, its run ahead", status: "approved", dealStatus: "reserved", isActive: true, expiresAt: "2026-11-30T09:00:00.000Z", want: LIVE },
   { what: "reserved, its run over", status: "approved", dealStatus: "reserved", isActive: true, expiresAt: "2020-01-01T00:00:00.000Z", want: ENDED },
   { what: "sold, its run ahead", status: "approved", dealStatus: "sold", isActive: true, expiresAt: "2026-11-30T09:00:00.000Z", want: SOLD },
-  { what: "sold, its run over", status: "approved", dealStatus: "sold", isActive: true, expiresAt: "2020-01-01 00:00:00.000000", want: SOLD },
+  { what: "sold, its run over", status: "approved", dealStatus: "sold", isActive: true, expiresAt: "2020-01-01 00:00:00.000000", want: SOLD_OVER },
+  { what: "sold and paused, its run over", status: "approved", dealStatus: "sold", isActive: false, expiresAt: "2020-01-01T00:00:00.000Z", want: SOLD_OVER },
   { what: "paused, its run ahead", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2026-11-30T09:00:00.000Z", want: PAUSED },
   { what: "paused, its run over", status: "approved", dealStatus: "available", isActive: false, expiresAt: "2020-01-01T00:00:00.000Z", want: ENDED },
   { what: "the row the worker's sweep leaves (swept-rows.json)", ...SWEPT, expiresAt: "2026-10-31T08:55:00.000Z", want: ENDED },
@@ -113,16 +116,17 @@ describe("the controls as they render", () => {
   };
 
   for (const c of CASES) {
-    it(`${c.what}: the label it is handed, in its tone, the notice only for a run that is over, and no pause over one`, () => {
+    it(`${c.what}: the label it is handed, in its tone, the notice only for an unsold run that is over, and no pause over any`, () => {
       const html = render(c);
       const badge = /<span class="rounded-full px-2\.5 py-1 text-xs ([^"]*)">([^<]*)<\/span>/.exec(html);
       expect(badge?.[2]).toBe(c.want.label);
       expect(badge?.[1]).toBe(TONE_CLASS[c.want.tone]);
       expect(html.includes(NOTICE), html).toBe(c.want.runEnded);
-      // «إعادة التشغيل» cannot bring an ended run back, and the sweep would undo it: neither switch is offered over one.
+      // «إعادة التشغيل» cannot bring an ended run back (the API refuses it, `run_ended`): neither switch is offered over
+      // one, sold or not (rev22's F1).
       const toggle = html.includes(">إعادة التشغيل<") || html.includes(">إيقاف مؤقت<");
-      expect(toggle, html).toBe(!c.want.runEnded);
-      expect(html.includes(c.isActive ? ">إيقاف مؤقت<" : ">إعادة التشغيل<"), html).toBe(!c.want.runEnded);
+      expect(toggle, html).toBe(!c.want.runOver);
+      expect(html.includes(c.isActive ? ">إيقاف مؤقت<" : ">إعادة التشغيل<"), html).toBe(!c.want.runOver);
     });
   }
 });

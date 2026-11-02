@@ -52,6 +52,7 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   licence_required: "أدخل رقم رخصة الإعلان العقاري (فال) قبل النشر",
   licence_expiry_required: "أدخل تاريخ انتهاء رخصة الإعلان العقاري قبل النشر",
   licence_expired: "انتهت صلاحية رخصة الإعلان",
+  run_ended: "انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد",
   fal_licence_required: "الوسيط يحتاج إلى رخصة فال إلى جانب رخصة الإعلان",
   // A new property ad (G7, W-2i), as the app's composer reads each, by the refusal's reason, else its code
   // (properties_cubit.dart's _describeError): a photograph with no upload behind it (refused before sending), fewer

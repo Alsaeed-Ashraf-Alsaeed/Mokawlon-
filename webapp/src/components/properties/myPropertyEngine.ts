@@ -13,8 +13,10 @@ export interface MyPropertyRow {
   /** Firebase's count; null in a build for the new backend, whose owner's list does not carry one. */
   views: number | null;
   /**
-   * Approved and not closed, but its licence has lapsed or its run is over (`ownerStatusOf`'s «منتهي الصلاحية»), which
-   * switching it back on cannot cure — and on the new backend the worker's sweep switches a lapsed ad off again.
+   * Approved, and its licence has lapsed or its run is over, closed or not: switching it back on cures neither (the API
+   * refuses it, `licence_expired` or `run_ended`), and on the new backend the worker's sweep switches a lapsed ad off
+   * again. The label's «منتهي الصلاحية» keeps the deal's exclusion (`ownerStatusOf`); the switch does not (rev22's F1 on
+   * PILL-SIBLINGS: a closed ad past its run or its licence kept a switch that did nothing).
    */
   runOver: boolean;
 }

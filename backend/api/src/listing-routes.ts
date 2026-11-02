@@ -334,7 +334,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           properties: { isActive: { type: 'boolean' }, dealStatus: { type: 'string' } },
           required: ['isActive', 'dealStatus'],
         },
-        ...errorResponses, 404: ERROR_WITH_FIELD,
+        ...errorResponses, 404: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
       },
     },
   }, async (req, reply) => {
@@ -342,7 +342,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     const body = req.body as { isActive?: boolean; dealStatus?: string };
     const out = await withActor(r.tx, r.actor, (tx) => setAvailability(tx, id, body));
-    if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    // Narrowed on `saved`, as G9's route is: a refusal added later cannot fall through into the 200. Switched on over a
+    // run that has ended (rev22's N1), an edit sent for review brings it back, a switch cannot.
+    if (out.outcome !== 'saved') {
+      return out.outcome === 'run_ended' ? fail(reply, 422, 'run_ended') : fail(reply, 404, 'not_found');
+    }
     return reply.code(200).send({ isActive: out.isActive, dealStatus: out.dealStatus });
   });
 

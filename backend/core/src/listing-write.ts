@@ -339,7 +339,13 @@ export async function editListing(
 }
 
 export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealStatus: string }
-  | { outcome: 'unknown' };
+  | { outcome: 'unknown' | 'run_ended' };
+
+/**
+ * An approved listing whose run is over: `retire_expired_listings`' own predicate, so the door refuses exactly what the
+ * sweep switches off. Shared with the property's flags (`property-write.ts`), whose run is read the same way.
+ */
+export const RUN_ENDED_SQL = `status = 'approved' AND expires_at IS NOT NULL AND expires_at <= now()`;
 
 /**
  * H6. Pausing a listing, and marking it reserved or sold.
@@ -348,6 +354,11 @@ export type AvailabilityOutcome = { outcome: 'saved'; isActive: boolean; dealSta
  * `deal_status` are on `trg_listings_publish`'s exemption list, so changing them does NOT
  * send an approved listing back for review. A seller marking something sold must not lose
  * their approval for it.
+ *
+ * SWITCHING ON AN ENDED RUN IS REFUSED (`run_ended`, rev22's N1 on PILL-SIBLINGS). It answered 200, and the worker's
+ * sweep switched the listing off again within the interval: a dead action, guarded only by each front end hiding its
+ * switch on the device's clock. Switching off and the deal status stay free. The refusal is in the UPDATE's own
+ * WHERE, so nothing is written; which of the two a row-less answer was is asked of the same row after it.
  */
 export async function setAvailability(
   tx: Queryer, id: string, patch: { isActive?: boolean; dealStatus?: string },
@@ -357,10 +368,16 @@ export async function setAvailability(
         SET is_active = coalesce($2, is_active),
             deal_status = coalesce($3::listing_deal_status, deal_status)
       WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL
+        AND NOT ($2::boolean IS TRUE AND ${RUN_ENDED_SQL})
       RETURNING is_active, deal_status::text AS deal_status`,
     [id, patch.isActive ?? null, patch.dealStatus ?? null]);
-  if (!row) return { outcome: 'unknown' };
-  return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+  if (row) return { outcome: 'saved', isActive: row.is_active === true, dealStatus: String(row.deal_status) };
+  if (patch.isActive === true) {
+    const { rows: [ended] } = await tx.query(
+      `SELECT 1 FROM listings WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL AND ${RUN_ENDED_SQL}`, [id]);
+    if (ended) return { outcome: 'run_ended' };
+  }
+  return { outcome: 'unknown' };
 }
 
 /** H7. Off the marketplace for good, and its photographs let go with it (0241). */

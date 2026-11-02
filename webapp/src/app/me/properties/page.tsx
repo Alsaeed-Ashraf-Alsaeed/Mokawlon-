@@ -68,8 +68,7 @@ async function apiMine(): Promise<Mine[] | null> {
 /** What the owner's controls are handed of an ad. */
 const rowOf = (m: Mine): MyPropertyRow => ({
   id: m.property.id, status: m.property.status, isActive: m.property.isActive, dealStatus: m.property.dealStatus, views: m.views,
-  runOver: m.property.status === "approved" && m.property.dealStatus !== "closed"
-    && (isLicenceExpired(m.property) || isRunEnded(m.property)),
+  runOver: m.property.status === "approved" && (isLicenceExpired(m.property) || isRunEnded(m.property)),
 });
 
 export default async function MyPropertiesPage() {

@@ -377,7 +377,10 @@ export const RUN_ENDED_NOTICE = "انتهت مدة عرض هذا الإعلان 
  *
  * The review, the sale, then a run that has ended («منتهي الصلاحية»), then the seller's pause («متوقف مؤقتاً»), and
  * «منشور» only of a listing `isLive` keeps. `runEnded` is the notice under the card (RUN_ENDED_NOTICE): approved, not
- * sold, and its run over — switched on or not.
+ * sold, and its run over — switched on or not. `runOver` is the pause switch's, without the sale's exclusion: approved
+ * and its run over, sold or not, and there is no switch (rev22's F1 on PILL-SIBLINGS). Switching it on cannot bring it
+ * back — the API refuses it, `run_ended` — and a sold listing past its run offered one that answered 200 and was undone
+ * at the next sweep.
  *
  * THE RUN BEFORE THE PAUSE, because `is_active` has two writers on the new backend: the seller's pause, and the
  * worker's `retire_expired_listings`, which switches an ended listing off within one interval (300 s by default) to
@@ -390,10 +393,12 @@ export interface SellerStatus {
   label: string;
   tone: "live" | "rejected" | "other";
   runEnded: boolean;
+  runOver: boolean;
 }
 
 export function sellerStatusOf(l: Listing, now = Date.now()): SellerStatus {
-  const runEnded = l.status === "approved" && l.dealStatus !== "sold" && isRunEnded(l, now);
+  const runOver = l.status === "approved" && isRunEnded(l, now);
+  const runEnded = runOver && l.dealStatus !== "sold";
   const label =
     l.status !== "approved"
       ? LISTING_STATUS_LABEL[l.status]
@@ -410,7 +415,7 @@ export function sellerStatusOf(l: Listing, now = Date.now()): SellerStatus {
       : l.status === "rejected"
         ? "rejected"
         : "other";
-  return { label, tone, runEnded };
+  return { label, tone, runEnded, runOver };
 }
 
 export const typeLabel = (l: Listing): string =>
