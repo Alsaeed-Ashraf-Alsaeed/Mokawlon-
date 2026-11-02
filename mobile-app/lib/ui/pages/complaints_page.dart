@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,7 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/models/complaint.dart';
-import '../../data/web_services/users_firestore/complaints_api.dart';
+import '../../data/api/complaints_api.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import 'complaints_policy_page.dart';
@@ -38,11 +37,27 @@ import 'complaints_policy_page.dart';
 /// filter on it. A signed-in user gets their number prefilled; nothing else
 /// differs.
 class ComplaintsPage extends StatefulWidget {
-  const ComplaintsPage({Key? key, this.phone = ''}) : super(key: key);
+  const ComplaintsPage({Key? key, this.phone = '', this.api, this.pickImage}) : super(key: key);
 
   /// The signed-in phone, when there is one. Prefills the contact field and
   /// the lookup; empty for a guest, which is a supported case, not a fallback.
   final String phone;
+
+  /// The register's client; the build's own API when null. A test hands one in.
+  final ComplaintsApi? api;
+
+  /// Where an attachment comes from; the gallery when null. A test hands one in.
+  final Future<XFile?> Function()? pickImage;
+
+  /// The type the signed PUT is bound to, from the picked file's name: the
+  /// picker re-encodes what it bounds, and names what it wrote.
+  @visibleForTesting
+  static String imageTypeOf(String name) {
+    final String lower = name.toLowerCase();
+    if (lower.endsWith('.png')) return 'image/png';
+    if (lower.endsWith('.webp')) return 'image/webp';
+    return 'image/jpeg';
+  }
 
   @override
   State<ComplaintsPage> createState() => _ComplaintsPageState();
@@ -52,6 +67,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   /// Which half of the screen is showing. One page rather than two, because on
   /// a phone the two are the same errand a day apart.
   bool _tracking = false;
+
+  late final ComplaintsApi _api = widget.api ?? ComplaintsApi.fromEnvironment();
 
   // ------------------------------------------------------------ filing state
   final TextEditingController _name = TextEditingController();
@@ -86,6 +103,9 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   String? _actionDone;
 
   bool _uploading = false;
+
+  /// What the register lists on the case just filed: zero until Q6b answers.
+  int _receiptFiles = 0;
 
   @override
   void dispose() {
@@ -137,7 +157,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _error = null;
     });
 
-    final ComplaintApiResult result = await ComplaintsApi.submit(
+    final ComplaintApiResult result = await _api.submit(
       name: _name.text.trim(),
       phone: _phone.text.trim(),
       email: _email.text.trim(),
@@ -153,6 +173,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     setState(() {
       _sending = false;
       if (result.success) {
+        _receiptFiles = 0;
         _receipt = _Receipt(
           caseNumber: result.caseNumber ?? '',
           createdAt: result.createdAt ?? '',
@@ -182,7 +203,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _actionDone = null;
     });
 
-    final ComplaintApiResult result = await ComplaintsApi.track(
+    final ComplaintApiResult result = await _api.track(
       caseNumber: _caseNumber.text.trim(),
       phone: _trackPhone.text.trim(),
     );
@@ -224,15 +245,15 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     final ComplaintApiResult result;
     switch (action) {
       case _CaseAction.respond:
-        result = await ComplaintsApi.respond(
+        result = await _api.respond(
             caseNumber: c.caseNumber, phone: phone, message: text);
         break;
       case _CaseAction.appeal:
-        result = await ComplaintsApi.appeal(
+        result = await _api.appeal(
             caseNumber: c.caseNumber, phone: phone, reason: text);
         break;
       case _CaseAction.withdraw:
-        result = await ComplaintsApi.withdraw(
+        result = await _api.withdraw(
             caseNumber: c.caseNumber, phone: phone, reason: text);
         break;
     }
@@ -294,20 +315,12 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       return;
     }
 
-    final XFile? picked = await ImagePicker().pickImage(
-      source: ImageSource.gallery,
-      // Bounded at the source: a photographed contract stays legible far below
-      // a modern phone's full resolution, and this keeps the base64 payload
-      // inside the server's four-megabyte ceiling without a second compress.
-      maxWidth: 2000,
-      imageQuality: 85,
-    );
+    final XFile? picked = await (widget.pickImage ?? _fromGallery)();
     if (picked == null || !mounted) return;
 
     setState(() => _uploading = true);
 
-    final File file = File(picked.path);
-    final List<int> bytes = await file.readAsBytes();
+    final Uint8List bytes = await picked.readAsBytes();
 
     if (bytes.length > ComplaintLimits.maxEvidenceBytes) {
       if (!mounted) return;
@@ -316,31 +329,43 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       return;
     }
 
-    final ComplaintApiResult result = await ComplaintsApi.attach(
+    final ComplaintApiResult result = await _api.attach(
       caseNumber: caseNumber,
       phone: _receipt != null ? _phone.text.trim() : _trackPhone.text.trim(),
-      files: <ComplaintEvidence>[
-        ComplaintEvidence(
-          name: picked.name,
-          contentType:
-              picked.name.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg',
-          bytes: bytes,
-        ),
-      ],
+      evidence: ComplaintEvidence(
+        name: picked.name,
+        contentType: ComplaintsPage.imageTypeOf(picked.name),
+        bytes: bytes,
+      ),
     );
 
     if (!mounted) return;
-    setState(() => _uploading = false);
+    setState(() {
+      _uploading = false;
+      // Q6b answers the case as it now stands, so the attachment appears in
+      // its own record — and the receipt counts toward the ceiling — with no
+      // second lookup spending the address's meter.
+      final TrackedComplaint? now = result.complaint;
+      if (now == null) return;
+      if (_found != null) _found = now;
+      if (_receipt != null) _receiptFiles = now.evidence.length;
+    });
 
     if (!result.success) {
       showAlertToast(result.message, context);
       return;
     }
     showDoneToast('تم إرفاق المستند وتسجيله في سجل الشكوى', context);
-    // Re-read so the attachment appears in the case's own record rather than
-    // only in a toast the user will not see again.
-    if (_found != null) await _look();
   }
+
+  static Future<XFile?> _fromGallery() => ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        // Bounded at the source: a photographed contract stays legible far below
+        // a modern phone's full resolution, and this keeps the document inside
+        // the register's four-megabyte ceiling without a second compress.
+        maxWidth: 2000,
+        imageQuality: 85,
+      );
 
   // --------------------------------------------------------------------- ui
 
@@ -570,7 +595,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         style: AppTheme.caption.copyWith(height: 1.7),
       ),
       SizedBox(height: 10.h),
-      _attachButton(r.caseNumber, 0),
+      _attachButton(r.caseNumber, _receiptFiles),
 
       SizedBox(height: 18.h),
       _primaryButton(

@@ -219,7 +219,8 @@ class ComplaintAttachment {
       );
 }
 
-/// A complaint as `trackComplaint` returns it to the person who filed it.
+/// A complaint as the register answers it to the person who filed it: Q2–Q5
+/// and Q6b (`TrackedComplaint` in `backend/core/src/complaints.ts`).
 class TrackedComplaint {
   const TrackedComplaint({
     required this.caseNumber,
@@ -276,8 +277,8 @@ class TrackedComplaint {
   final bool canRespond;
   final List<ComplaintAttachment> evidence;
 
-  /// The audit trail. Server-owned — `firestore.rules` refuses `timeline` to
-  /// every client, moderators included — which is what makes it worth showing.
+  /// The audit trail. Server-owned — the register writes it and no client
+  /// can, moderators included — which is what makes it worth showing.
   final List<ComplaintStage> timeline;
 
   factory TrackedComplaint.fromJson(Map<String, dynamic> json) {
@@ -288,7 +289,7 @@ class TrackedComplaint {
 
     return TrackedComplaint(
       caseNumber: (json['caseNumber'] as String?) ?? '',
-      createdAt: (json['createdAt'] as String?) ?? '',
+      createdAt: (json['registeredAt'] as String?) ?? '',
       dueAt: (json['dueAt'] as String?) ?? '',
       closedAt: (json['closedAt'] as String?) ?? '',
       status: ComplaintStatus.fromKey(json['status'] as String?),

@@ -92,27 +92,8 @@ class UploadsApi {
     return id;
   }
 
-  /// One signed PUT, straight to the store. The signature fixed the type and
-  /// the size; the store's answer is not the API's envelope, so any refusal is
-  /// `upload_failed` and anything unreachable is `network`.
-  Future<void> _put(Object? signedPut, String contentType, Uint8List bytes) async {
-    if (signedPut is! Map || signedPut['url'] is! String) throw const ApiException(0, 'upload_failed');
-    final Uri? url = Uri.tryParse(signedPut['url'] as String);
-    if (url == null || !url.hasScheme) throw const ApiException(0, 'upload_failed');
-    final Map<String, String> headers = <String, String>{};
-    final Object? signedHeaders = signedPut['headers'];
-    if (signedHeaders is Map) {
-      signedHeaders.forEach((Object? k, Object? v) => headers['$k'.toLowerCase()] = '$v');
-    }
-    headers.putIfAbsent('content-type', () => contentType);
-    http.Response response;
-    try {
-      response = await _store.put(url, headers: headers, body: bytes).timeout(timeout);
-    } catch (_) {
-      throw const ApiException(0, 'network');
-    }
-    if (response.statusCode < 200 || response.statusCode >= 300) throw const ApiException(0, 'upload_failed');
-  }
+  Future<void> _put(Object? signedPut, String contentType, Uint8List bytes) =>
+      putSignedUpload(_store, signedPut, contentType, bytes, timeout: timeout);
 
   /// The two answers whose code means something else elsewhere: `daily_limit`
   /// is also the sign-in code's cap, whose sentence speaks of codes, not photos.
@@ -124,4 +105,27 @@ class UploadsApi {
       rethrow;
     }
   }
+}
+
+/// One signed PUT, straight to the store, as U1 and Q6a sign it. The signature
+/// fixed the type and the size; the store's answer is not the API's envelope,
+/// so any refusal is `upload_failed` and anything unreachable is `network`.
+Future<void> putSignedUpload(http.Client store, Object? signedPut, String contentType, Uint8List bytes,
+    {required Duration timeout}) async {
+  if (signedPut is! Map || signedPut['url'] is! String) throw const ApiException(0, 'upload_failed');
+  final Uri? url = Uri.tryParse(signedPut['url'] as String);
+  if (url == null || !url.hasScheme) throw const ApiException(0, 'upload_failed');
+  final Map<String, String> headers = <String, String>{};
+  final Object? signedHeaders = signedPut['headers'];
+  if (signedHeaders is Map) {
+    signedHeaders.forEach((Object? k, Object? v) => headers['$k'.toLowerCase()] = '$v');
+  }
+  headers.putIfAbsent('content-type', () => contentType);
+  http.Response response;
+  try {
+    response = await store.put(url, headers: headers, body: bytes).timeout(timeout);
+  } catch (_) {
+    throw const ApiException(0, 'network');
+  }
+  if (response.statusCode < 200 || response.statusCode >= 300) throw const ApiException(0, 'upload_failed');
 }
