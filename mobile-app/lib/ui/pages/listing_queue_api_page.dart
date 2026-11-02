@@ -1,0 +1,431 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/api_messages.dart';
+import '../../data/api/listing_queue_api.dart';
+import '../../data/marketplace/listing_schema.dart';
+import '../../data/models/listing_model.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/marketplace/listing_card.dart';
+import 'listing_page.dart';
+
+/// «مراجعة عروض السوق» on the API build: the listings waiting, oldest first
+/// (H10), each approved for a run or refused with a reason the seller reads
+/// (H11), whose door tells the seller in the same transaction (0243). The
+/// Firebase build's page is `ListingsAdminPage`, and this one says what it
+/// says wherever the two can say the same; the sentences only this backend
+/// needs are the site's (`LISTING_QUEUE_COPY`,
+/// webapp/src/lib/models/listingQueueApi.ts).
+///
+/// What the API does not serve is not drawn: no filter (H10 serves the pending
+/// only), no delete (no moderator's delete of a listing on this backend), no
+/// paging (H10 is unpaged at fifty, and says so when full, as the site does),
+/// and no seller's phone (H10 sends none).
+///
+/// A refusal of the step-up (403) means the elevation lapsed: it is cleared
+/// and the page leaves, and the hub behind it is the gate again.
+class ListingQueueApiPage extends StatefulWidget {
+  const ListingQueueApiPage({super.key, this.queue});
+
+  /// The API's queue; the build's own when none is given.
+  final ListingQueueApi? queue;
+
+  @override
+  State<ListingQueueApiPage> createState() => _ListingQueueApiPageState();
+}
+
+/// The sentences only the API's queue says (the site's, word for word).
+const String kListingQueueGone = 'لم يعد هذا العرض بانتظار المراجعة';
+const String kListingNeedsReason = 'اختر سبب الرفض — يصل صاحب العرض كما هو.';
+String listingQueueTruncated(int shown) =>
+    'يعرض هذا الجدول $shown عرضاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+
+class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
+  late final ListingQueueApi _queue = widget.queue ?? ListingQueueApi.fromEnvironment();
+
+  List<Listing> _listings = <Listing>[];
+  bool _loading = true;
+  String? _error;
+
+  /// Per-row busy, not a global flag — deciding on one listing must not lock
+  /// the whole queue.
+  final Set<String> _busy = <String>{};
+  bool _left = false;
+
+  /// The runs a moderator can choose from — the site's (`RUN_OPTIONS`), the
+  /// catalogue's default in the middle. The app's Firebase page also offers 7
+  /// and 120; the site's two halves never did.
+  static const List<int> _runOptions = <int>[14, 30, kListingDurationDays, 180];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
+  /// however many of its reads are refused.
+  void _stepUp() {
+    if (_left) return;
+    _left = true;
+    ModeratorSession.instance.clear();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final List<Listing> listings = await _queue.pending();
+      if (!mounted) return;
+      setState(() {
+        _listings = listings;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_lapsed(e)) return _stepUp();
+      setState(() {
+        _loading = false;
+        _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل القائمة، تحقق من الاتصال';
+      });
+    }
+  }
+
+  Future<void> _approve(Listing listing) async {
+    final int? runDays = await _askForRun();
+    // `null` is a dismissed sheet; nothing was decided.
+    if (runDays == null || !mounted) return;
+    await _decide(listing, approve: true, runDays: runDays);
+  }
+
+  Future<void> _reject(Listing listing) async {
+    final String? note =
+        await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
+    // `null` is a cancelled dialog; the dialog gives no empty reason.
+    if (note == null || !mounted) return;
+    await _decide(listing, approve: false, note: note);
+  }
+
+  Future<void> _decide(Listing listing, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
+    setState(() => _busy.add(listing.id));
+    try {
+      await _queue.decide(listing.id, approve: approve, runDays: runDays, note: note);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy.remove(listing.id));
+      if (_lapsed(e)) return _stepUp();
+      if (e is ApiException && e.code == 'not_found') {
+        setState(() => _listings = _without(listing));
+        showAlertToast(kListingQueueGone, context);
+      } else {
+        showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(listing.id);
+      _listings = _without(listing);
+    });
+    showDoneToast(approve ? 'تم اعتماد العرض ونشره لمدة $runDays يوماً' : 'تم رفض العرض وإبلاغ صاحبه', context);
+  }
+
+  List<Listing> _without(Listing listing) => <Listing>[for (final Listing l in _listings) if (l.id != listing.id) l];
+
+  /// "Approve for how long?" — the Firebase page's sheet, the default
+  /// pre-selected.
+  Future<int?> _askForRun() {
+    return showModalBottomSheet<int>(
+      context: context,
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20.r))),
+      builder: (BuildContext ctx) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 16.h, 20.w, 12.h),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('مدة النشر', textAlign: TextAlign.start, style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold)),
+              SizedBox(height: 4.h),
+              Text(
+                'تُحتسب المدة من لحظة الاعتماد لا من الإرسال، فلا يخسر العرض '
+                'أياماً قضاها في الانتظار.',
+                textAlign: TextAlign.start,
+                style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+              ),
+              SizedBox(height: 12.h),
+              Wrap(
+                spacing: 8.w,
+                runSpacing: 8.h,
+                children: <Widget>[
+                  for (final int days in _runOptions)
+                    ChoiceChip(
+                      label: Text('$days يوماً'),
+                      selected: days == kListingDurationDays,
+                      selectedColor: AppTheme.accent.withValues(alpha: 0.12),
+                      labelStyle: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: days == kListingDurationDays ? FontWeight.bold : FontWeight.normal,
+                        color: days == kListingDurationDays ? AppTheme.accent : Colors.black87,
+                      ),
+                      onSelected: (_) => Navigator.of(ctx).pop(days),
+                    ),
+                ],
+              ),
+              SizedBox(height: 8.h),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'مراجعة عروض السوق'),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? _errorView()
+              : RefreshIndicator(
+                  onRefresh: _load,
+                  child: _listings.isEmpty
+                      ? ListView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          children: const <Widget>[
+                            ListingsEmptyState(icon: Icons.fact_check_outlined, message: 'لا توجد عروض بانتظار المراجعة'),
+                          ],
+                        )
+                      : ListView.builder(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: EdgeInsets.only(top: 4.h, bottom: 30.h),
+                          itemCount: _listings.length + (_full ? 1 : 0),
+                          itemBuilder: (BuildContext ctx, int index) {
+                            if (_full && index == 0) return _truncated();
+                            final Listing listing = _listings[index - (_full ? 1 : 0)];
+                            return ListingListTile(
+                              listing: listing,
+                              onTap: () => openListingPage(context, listing),
+                              trailing: _reviewFooter(listing),
+                            );
+                          },
+                        ),
+                ),
+    );
+  }
+
+  /// The page came back full: there may be more behind it, which show as
+  /// these are decided.
+  bool get _full => _listings.length >= ListingQueueApi.pageSize;
+
+  Widget _truncated() {
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        listingQueueTruncated(ListingQueueApi.pageSize),
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(24.r),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 10.h),
+            TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The Firebase page's footer: what an approval vouches for, the three
+  /// gaps that made the old marketplace unusable flagged, and the verdicts —
+  /// without its delete, which this backend has no door for, and naming the
+  /// seller without a phone, which H10 does not send.
+  Widget _reviewFooter(Listing listing) {
+    final bool busy = _busy.contains(listing.id);
+    final bool thin = listing.city.trim().isEmpty ||
+        listing.price <= 0 && listing.priceText.trim().isEmpty ||
+        listing.description.trim().length < 10;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Container(
+          margin: EdgeInsets.only(bottom: 8.h),
+          padding: EdgeInsets.all(10.r),
+          decoration: BoxDecoration(
+            color: thin ? const Color(0xFFFFF8E6) : AppTheme.tint.withValues(alpha: .4),
+            borderRadius: BorderRadius.circular(12.r),
+          ),
+          child: Text(
+            <String>[
+              'المعلن: ${listing.ownerName}',
+              'الصنف: ${listing.typeLabel} · ${listing.offerType.label}',
+              if (listing.city.trim().isEmpty)
+                '⚠ بدون مدينة — لن يظهر في أي فلتر موقع'
+              else
+                'الموقع: ${listing.city}',
+              if (listing.price <= 0 && listing.priceText.trim().isEmpty)
+                '⚠ بدون سعر — سيظهر «السعر عند الطلب»'
+              else
+                'السعر: ${listing.priceLabel}',
+              if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',
+              if (listing.images.isEmpty && listing.offerGroup != ListingOfferGroup.wanted) '⚠ بدون صور',
+            ].join('\n'),
+            style: TextStyle(fontSize: 11.r, height: 1.7, color: thin ? const Color(0xFF7A5A05) : AppTheme.textSecondary),
+          ),
+        ),
+        // A wrap, not the Firebase page's row: the pill and the verdicts share
+        // a line while they fit and the verdicts drop below when they do not,
+        // so a long pill or a large font never pushes a button off the card.
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          runSpacing: 6.h,
+          children: <Widget>[
+            ListingStatusPill(listing: listing),
+            if (busy)
+              SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  OutlinedButton(
+                    onPressed: () => _reject(listing),
+                    style: OutlinedButton.styleFrom(visualDensity: VisualDensity.compact),
+                    child: Text('رفض', style: TextStyle(fontSize: 11.5.r)),
+                  ),
+                  SizedBox(width: 8.w),
+                  ElevatedButton(
+                    onPressed: () => _approve(listing),
+                    style: ElevatedButton.styleFrom(
+                      elevation: 0,
+                      backgroundColor: AppTheme.accent,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    child: Text('اعتماد ونشر', style: TextStyle(fontSize: 11.5.r, color: Colors.white)),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The refusal dialog, the Firebase page's: [kListingRejectReasons] as
+/// one-tap chips that fill the field, plus free text. Unlike that page it
+/// gives no refusal without a reason, as the site's two halves refuse to send
+/// one: the seller reads it to know what to fix. The dialog owns its
+/// controller, disposed with it once its route has gone.
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog();
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final TextEditingController _reason = TextEditingController();
+  bool _needsReason = false;
+
+  void _send() {
+    final String reason = _reason.text.trim();
+    if (reason.isEmpty) return setState(() => _needsReason = true);
+    Navigator.of(context).pop(reason);
+  }
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: AppTheme.surface,
+      title: Text('سبب الرفض', style: TextStyle(fontSize: 15.r)),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Wrap(
+                spacing: 6.w,
+                runSpacing: 6.h,
+                children: <Widget>[
+                  for (final String reason in kListingRejectReasons)
+                    ActionChip(
+                      label: Text(reason, style: TextStyle(fontSize: 10.5.r)),
+                      onPressed: () => setState(() {
+                        _reason.text = reason;
+                        _needsReason = false;
+                      }),
+                    ),
+                ],
+              ),
+              SizedBox(height: 10.h),
+              TextField(
+                controller: _reason,
+                maxLength: ListingQueueApi.noteMax,
+                maxLines: 3,
+                style: TextStyle(fontSize: 13.r),
+                onChanged: (_) {
+                  if (_needsReason) setState(() => _needsReason = false);
+                },
+                decoration: InputDecoration(
+                  errorText: _needsReason ? kListingNeedsReason : null,
+                  hintText: 'يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله',
+                  hintStyle: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إلغاء', style: TextStyle(fontSize: 13.r)),
+        ),
+        ElevatedButton(
+          onPressed: _send,
+          style: ElevatedButton.styleFrom(elevation: 0, backgroundColor: const Color(0xFFB3261E)),
+          child: Text('رفض العرض', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+        ),
+      ],
+    );
+  }
+}

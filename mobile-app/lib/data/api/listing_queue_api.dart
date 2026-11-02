@@ -1,0 +1,69 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../marketplace/listing_schema.dart';
+import '../models/listing_model.dart';
+import '../text_cut.dart';
+import 'api_client.dart';
+import 'listings_api.dart' show listingJsonFromApi;
+import 'places_api.dart';
+import 'secure_token_store.dart';
+
+/// The moderators' queue of marketplace listings over the API (H10, H11),
+/// behind the `elevated` guard: a sign-in not stepped up is refused 403
+/// `forbidden`, reason `not_elevated`. The site's half is `ListingQueueApi`
+/// (webapp/src/lib/models/listingQueueApi.ts).
+class ListingQueueApi {
+  ListingQueueApi(this._client, this._places);
+
+  factory ListingQueueApi.fromEnvironment() =>
+      ListingQueueApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()), PlacesApi.shared());
+
+  final ApiClient _client;
+  final PlacesApi _places;
+
+  /// H10 is unpaged (0327): the oldest fifty waiting, the site's page. A full
+  /// page says there may be more.
+  static const int pageSize = 50;
+
+  /// H11's note: its route's cap.
+  static const int noteMax = 300;
+
+  /// H10: the listings waiting, oldest first, each as the card draws it — the
+  /// city by the catalogue's name, the seller by the name H10 gives. H10 sends
+  /// no phone of the seller's, and none is stamped, so no page takes the
+  /// moderator for the seller.
+  Future<List<Listing>> pending() async {
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/admin/listings',
+        query: <String, String>{'status': 'pending', 'limit': '$pageSize'}, auth: true);
+    return <Listing>[
+      for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
+        if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names),
+    ];
+  }
+
+  static Listing _fromQueue(Map<String, dynamic> a, PlaceNames names) {
+    final Map<String, dynamic> doc = listingJsonFromApi(<String, dynamic>{...a, 'images': a['photos']}, names)
+      ..['status'] = a['status'] ?? 'pending'
+      ..['isActive'] = true
+      ..['reviewNote'] = a['reviewNote'] ?? ''
+      ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : '';
+    return Listing.fromJson(doc, id: '${a['id']}');
+  }
+
+  /// H11: an approval for its run, which H11 counts from the decision; a
+  /// refusal with the note the seller reads — trimmed, cut between characters
+  /// within the route's cap, none when empty. Refused by name: 404
+  /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
+  /// stepped up).
+  Future<void> decide(String id, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
+    final String cut = cutText(note.trim(), noteMax);
+    await _client.postJson(
+        '/admin/listings/${Uri.encodeComponent(id)}/decision',
+        approve
+            ? <String, dynamic>{'status': 'approved', 'runDays': runDays}
+            : <String, dynamic>{'status': 'rejected', 'note': cut.isEmpty ? null : cut},
+        auth: true);
+  }
+}
