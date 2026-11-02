@@ -134,6 +134,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   bool mineCompleted = false;
   bool adminCompleted = false;
 
+  /// The owner's list came back full from a read that takes a limit and no cursor (the page's
+  /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
+  bool mineTruncated = false;
+
   /// Whether [mine] has ever been filled by an actual fetch.
   ///
   /// [publish] prepends the new ad locally, and `mine.isNotEmpty` cannot tell
@@ -351,6 +355,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
           page.ads.where((SponsoredAd ad) => known.add(ad.id)));
       _mineCursor = page.cursor ?? _mineCursor;
       mineCompleted = page.exhausted;
+      mineTruncated = page.truncated;
       _mineFetched = true;
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
@@ -818,6 +823,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       return true;
     } catch (e, s) {
       _logError('setActive', e, s);
+      // Its run ended while the page was open (I5's 422 `ad_run_ended`): «إعلاناتي» is read again,
+      // so the card offers «إعادة النشر» in the switch's place, as the site's apiMyAdEngine does —
+      // and only then the failure, which the page reads as the cubit's last state.
+      if (e is ApiException && e.code == 'ad_run_ended') await loadMine(reset: true);
       if (!isClosed) {
         emit(SponsoredActionFailureState(
           operation: 'setActive',

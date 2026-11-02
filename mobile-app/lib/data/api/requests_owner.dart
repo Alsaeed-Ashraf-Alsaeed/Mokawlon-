@@ -59,15 +59,16 @@ class RequestsOwnerApi implements RequestsOwnerReads {
     final TradeNames trades = await _trades.catalogue();
     final Map<String, dynamic> json = await _client
         .getJson('/me/requests', query: <String, String>{'limit': '$pageLimit'}, auth: true);
+    final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<PageRow> rows = <PageRow>[
-      for (final Map<dynamic, dynamic> m
-          in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
+      for (final Map<dynamic, dynamic> m in raw.whereType<Map>())
         PageRow(
           id: '${m['id']}',
           data: requestJsonFromMine(Map<String, dynamic>.from(m), names, trades, phone: phone),
         ),
     ];
-    final QueryPage page = QueryPage(rows, exhausted: true);
+    // Full before the tab's post-filter: «مغلقة» narrowing fifty rows to ten still had fifty.
+    final QueryPage page = QueryPage(rows, exhausted: true, truncated: raw.length >= pageLimit);
     if (filter == AskedServiceFilter.all) return page;
     // The same post-filter the Firestore page applies for المغلقة: fifty rows
     // at most, already in hand, and D9's `status` narrows to one word where

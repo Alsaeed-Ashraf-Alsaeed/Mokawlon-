@@ -180,6 +180,10 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   bool mineCompleted = false;
   bool adminCompleted = false;
 
+  /// The owner's list came back full from a read that takes a limit and no cursor (the page's
+  /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
+  bool mineTruncated = false;
+
   /// Whether [mine] has ever been filled by an actual fetch — `publish`
   /// prepends locally, and serving that as "loaded" hides the older rows.
   /// Same trap, same fix, as `SponsoredCubit._mineFetched`.
@@ -542,6 +546,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       mine.addAll(page.properties.where((Property p) => known.add(p.id)));
       _mineCursor = page.cursor ?? _mineCursor;
       mineCompleted = page.exhausted;
+      mineTruncated = page.truncated;
       _mineFetched = true;
       if (!isClosed) {
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
@@ -877,6 +882,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       return true;
     } catch (e, s) {
       _logError('setOwnerFlags', e, s);
+      // The page's reading of the ad was stale: its run ended, or its licence lapsed, after
+      // «عقاراتي» was read, and a fresh card draws no switch. So the list is read again, as the
+      // site's apiMyPropertyEngine does, and only then the failure, which the page reads as the
+      // cubit's last state.
+      if (e is ApiException && staleSwitchCodes.contains(e.code)) await loadMine(reset: true);
       if (!isClosed) {
         emit(PropertiesActionFailureState(
           operation: 'setOwnerFlags',
@@ -886,6 +896,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       return false;
     }
   }
+
+  /// The flags route's refusals that mean the page's copy of the ad is out of date — the site's
+  /// `STALE` in apiMyPropertyEngine: `run_ended` (rev22's N1) and `licence_expired`, each a state
+  /// in which the card offers no switch at all.
+  static const Set<String> staleSwitchCodes = <String>{'run_ended', 'licence_expired'};
 
   /// Removes a listing — the author's delete and the admin's takedown.
   ///

@@ -6,10 +6,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
+import '../../data/api/api_messages.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart' show isGuestUser, userPhone;
 import '../../shared.dart';
@@ -189,10 +191,17 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     // The publisher's own delete goes to the API on an API build; a moderator's
     // takedown stays where the moderator's queue is (H4h-1, H4h-1b).
     final NavigatorState navigator = Navigator.of(context);
-    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad, asModerator: _isTakedown);
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    final bool ok = await cubit.deleteAd(ad, asModerator: _isTakedown);
     if (!mounted) return;
     if (!ok) {
-      showAlertToast('تعذر حذف الإعلان', context);
+      // Why, as «إعلاناتي»'s withdrawal says it through the same deleteAd: the cubit's failure,
+      // its last emit before it answers false, in writeFailureText's words, where this page said
+      // «تعذر حذف الإعلان» for every refusal (rev22, N-b on RUN-ENDED).
+      final SponsoredStates state = cubit.state;
+      showAlertToast(
+          writeFailureText(state is SponsoredActionFailureState ? state.error : null, otherwise: 'تعذر حذف الإعلان'),
+          context);
       return;
     }
     showDoneToast('تم حذف الإعلان', context);

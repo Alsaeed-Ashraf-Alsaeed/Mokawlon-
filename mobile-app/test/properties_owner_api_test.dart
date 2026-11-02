@@ -159,4 +159,12 @@ void main() {
     await pill(mine(DateTime.now().add(const Duration(hours: 1))));
     expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[0, 1]);
   });
+
+  test('a FULL page is truncated: G12 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
+    Future<PropertiesPage> serve(int n) =>
+        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchByOwner('+966552170078');
+    final List<PropertiesPage> pages = <PropertiesPage>[await serve(50), await serve(49), await serve(0)];
+    expect(<Object>[for (final PropertiesPage p in pages) <Object>[p.properties.length, p.truncated, p.exhausted]],
+        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
+  });
 }

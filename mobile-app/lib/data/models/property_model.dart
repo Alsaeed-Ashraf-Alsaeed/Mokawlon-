@@ -403,19 +403,27 @@ class Property {
   /// displayed and a lapsed licence retires the ad, so this errs the *other*
   /// way from [isExpired]: a licence date we cannot read as a date is treated
   /// as lapsed for anything except `wanted` posts (which carry none).
-  bool get isLicenceExpired {
+  bool get isLicenceExpired => isLicenceExpiredAt(DateTime.now());
+
+  /// [isLicenceExpired] at [now].
+  bool isLicenceExpiredAt(DateTime now) {
     if (offerGroup == PropertyOfferGroup.wanted) return false;
     final String until = adLicenseExpiry.trim();
     if (until.isEmpty) return true;
-    // DEVICE-LOCAL midnight of a bare `YYYY-MM-DD`, compared with the device
-    // clock; the server (`properties_live`) uses the RIYADH calendar date. A
-    // device east of Riyadh hides a row up to (offset − 3) hours before the
-    // server stops serving it; west of Riyadh nothing arrives to keep. Bounded,
-    // once a day, fails toward hiding (c8, 53c).
-    final DateTime? end = DateTime.tryParse(until);
+    // A bare `YYYY-MM-DD` is the API's shape, Riyadh's date (core's `to_char`), and it lapses at
+    // the START of that day IN RIYADH: the instant the server's `ad_license_expiry <= Riyadh's
+    // today` turns (`properties_live`, G9's licence check, G12's `licenceLapsed`), as the site's
+    // «عقاراتي» reads it (`${d}T00:00:00+03:00`). Read as the PHONE's midnight it lapsed
+    // (3 − offset) hours late west of Riyadh, where G9 had already refused the switch the card
+    // still offered, and the list read again offered it again (rev22, N-a on RUN-ENDED); east of
+    // Riyadh it hid a served row early (c8, 53c). What is left is the phone's clock against the
+    // server's. Any other shape is the instant it names.
+    final DateTime? end = DateTime.tryParse(_bareDay.hasMatch(until) ? '${until}T00:00:00+03:00' : until);
     if (end == null) return true;
-    return !end.isAfter(DateTime.now());
+    return !end.isAfter(now);
   }
+
+  static final RegExp _bareDay = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 
   /// The single definition of "belongs on a public surface right now":
   /// the admin's answer, the author's switch, the deal, the clock, and the

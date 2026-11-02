@@ -70,7 +70,7 @@ class PageRow {
 /// page's length: a page a post-filter emptied says nothing about whether more
 /// pages exist (see [withRows]).
 class QueryPage {
-  const QueryPage(this.rows, {required this.exhausted});
+  const QueryPage(this.rows, {required this.exhausted, this.truncated = false});
 
   /// Nothing left to read — and no query was issued to find that out.
   static const QueryPage end = QueryPage(<PageRow>[], exhausted: true);
@@ -79,6 +79,12 @@ class QueryPage {
 
   /// No further page exists behind this one.
   final bool exhausted;
+
+  /// The read took a limit and no cursor, and came back FULL: rows may exist past it that no read
+  /// reaches yet (G12, H9, I8 and D9 take a limit of fifty and no cursor), so the list is not
+  /// known to be whole. [exhausted] says no further page can be read; this says the end is not the
+  /// end of the owner's rows (rev22, N-c on RUN-ENDED).
+  final bool truncated;
 
   bool get isEmpty => rows.isEmpty;
   bool get isNotEmpty => rows.isNotEmpty;
@@ -98,5 +104,5 @@ class QueryPage {
   /// Keeps the cursor's verdict intact: filtering every row out of a page says
   /// nothing about whether more pages exist.
   QueryPage withRows(List<PageRow> filtered) =>
-      QueryPage(filtered, exhausted: exhausted);
+      QueryPage(filtered, exhausted: exhausted, truncated: truncated);
 }

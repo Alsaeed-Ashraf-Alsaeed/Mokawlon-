@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
+import '../../data/api/api_messages.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -95,12 +96,20 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
 
   Future<void> _togglePause(SponsoredAd ad) async {
     setState(() => _busyIds.add(ad.id));
-    final bool ok = await context
-        .read<SponsoredCubit>()
-        .setActive(ad: ad, isActive: !ad.isActive);
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    final bool ok = await cubit.setActive(ad: ad, isActive: !ad.isActive);
     if (!mounted) return;
     setState(() => _busyIds.remove(ad.id));
-    if (!ok) showAlertToast('تعذر تنفيذ الإجراء', context);
+    if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر تنفيذ الإجراء'), context);
+  }
+
+  /// Why the cubit's write just failed, as its failure state names it — the server's code on the API, which
+  /// [writeFailureText] says in the site's words: «انتهت مدة عرض هذا الإعلان، أعد نشره…» for a run that ended while
+  /// the page was open, where this page said «تعذر تنفيذ الإجراء». Read as the form reads it (H4f-2): the failure is
+  /// the cubit's last emit before it answers false, after the list it reads again on `ad_run_ended`.
+  static String? _failure(SponsoredCubit cubit) {
+    final SponsoredStates state = cubit.state;
+    return state is SponsoredActionFailureState ? state.error : null;
   }
 
   /// Runs an expired ad again, unchanged, for another review cycle.
@@ -143,13 +152,14 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
     if (!confirmed || !mounted) return;
 
     setState(() => _busyIds.add(ad.id));
-    final bool ok = await context.read<SponsoredCubit>().deleteAd(ad);
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    final bool ok = await cubit.deleteAd(ad);
     if (!mounted) return;
     setState(() => _busyIds.remove(ad.id));
     if (ok) {
       showDoneToast('تم حذف الإعلان', context);
     } else {
-      showAlertToast('تعذر حذف الإعلان', context);
+      showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر حذف الإعلان'), context);
     }
   }
 
@@ -253,6 +263,7 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
                       onLoadMore: () =>
                           context.read<SponsoredCubit>().loadMine(more: true),
                       endLabel: 'لا توجد إعلانات أخرى',
+                      truncated: context.read<SponsoredCubit>().mineTruncated,
                     );
                   }
                   final SponsoredAd ad = ads[index];

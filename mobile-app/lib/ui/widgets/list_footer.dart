@@ -20,6 +20,7 @@ class ListEndFooter extends StatelessWidget {
     this.onRetry,
     this.onLoadMore,
     this.endLabel = 'لا توجد عناصر أخرى',
+    this.truncated = false,
   }) : super(key: key);
 
   /// A page is in flight.
@@ -49,6 +50,12 @@ class ListEndFooter extends StatelessWidget {
   final VoidCallback? onLoadMore;
 
   final String endLabel;
+
+  /// The list is one read that took a limit and no cursor and came back full: there may be rows
+  /// past it that nothing can read yet, so [endLabel] would say what is not known, and nothing is
+  /// drawn in its place — as the site draws no end line under these lists (rev22, N-c on
+  /// RUN-ENDED; the cursor is a feature of its own, for both front ends).
+  final bool truncated;
 
   @override
   Widget build(BuildContext context) {
@@ -92,6 +99,8 @@ class ListEndFooter extends StatelessWidget {
         ),
       );
     }
+
+    if (completed && truncated) return const SizedBox.shrink();
 
     if (completed) {
       return Padding(

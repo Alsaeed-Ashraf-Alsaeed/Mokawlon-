@@ -1200,6 +1200,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// looking at their own posts wants all of them, open and closed.
   AskedServiceFilter myAskedServicesFilter = AskedServiceFilter.all;
 
+  /// «طلباتي»'s first read came back full from D9, which takes a limit and no cursor (the page's
+  /// `truncated`): its footer draws no «لا توجد طلبات أخرى», since requests may exist past it.
+  bool myAskedServicesTruncated = false;
+
   static const String _myAskedServicesKey = 'myAskedServices';
 
   /// See [_askedServicesMaxRoundsPerCall] — the open/closed filter runs
@@ -1247,6 +1251,7 @@ class UsersCubit extends Cubit<UserStates> {
             reset: isFirstRound,
             filter: wanted,
           );
+          myAskedServicesTruncated = page.truncated;
           isFirstRound = false;
 
           myAskedServices.addAll(

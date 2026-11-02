@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/api_messages.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/property_schema.dart';
@@ -120,6 +121,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                                   ? null
                                   : 'تعذر تحميل المزيد من الإعلانات',
                               endLabel: 'لا توجد إعلانات أخرى',
+                              truncated: cubit.mineTruncated,
                               onLoadMore: () => cubit.loadMine(more: true),
                               onRetry: () => cubit.loadMine(more: true),
                             );
@@ -278,7 +280,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
         );
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        if (!ok) showAlertToast('تعذر تحديث الإعلان', context);
+        if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر تحديث الإعلان'), context);
         return;
       case 'deal':
         final PropertyDealStatus? next =
@@ -324,7 +326,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
             await cubit.setOwnerFlags(property: property, dealStatus: next);
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        if (!ok) showAlertToast('تعذر تحديث حالة الصفقة', context);
+        if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر تحديث حالة الصفقة'), context);
         return;
       case 'delete':
         final bool confirmed = await showConfirmDialog(
@@ -338,9 +340,18 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
         final bool ok = await cubit.deleteProperty(property);
         if (!mounted) return;
         setState(() => _busyIds.remove(property.id));
-        if (!ok) showAlertToast('تعذر حذف الإعلان', context);
+        if (!ok) showAlertToast(writeFailureText(_failure(cubit), otherwise: 'تعذر حذف الإعلان'), context);
         return;
     }
+  }
+
+  /// Why the cubit's write just failed, as its failure state names it — the server's code on the API, which
+  /// [writeFailureText] says in the site's words: «انتهت مدة عرض هذا الإعلان…» for a run that ended while the page
+  /// was open, where this page said «تعذر تحديث الإعلان». Read as the form reads it (H4e-2): the failure is the
+  /// cubit's last emit before it answers false, after the list it reads again on a stale switch.
+  static String? _failure(PropertiesCubit cubit) {
+    final PropertiesStates state = cubit.state;
+    return state is PropertiesActionFailureState ? state.error : null;
   }
 
   void _openComposer({Property? existing}) {

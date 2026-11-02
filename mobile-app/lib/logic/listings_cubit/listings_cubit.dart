@@ -194,6 +194,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool mineCompleted = false;
   bool adminCompleted = false;
 
+  /// The owner's list came back full from a read that takes a limit and no cursor (the page's
+  /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
+  bool mineTruncated = false;
+
   PageCursor? _boardCursor;
   PageCursor? _mineCursor;
   PageCursor? _adminCursor;
@@ -509,6 +513,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       mine.addAll(page.listings.where((Listing l) => known.add(l.id)));
       _mineCursor = page.cursor ?? _mineCursor;
       mineCompleted = page.exhausted;
+      mineTruncated = page.truncated;
       _mineLoadedAt = DateTime.now();
       _push(MyListingsState(listings: mine, completed: mineCompleted));
     } catch (e, s) {
@@ -799,6 +804,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
       return true;
     } catch (e, s) {
       _logError('setAvailability', e, s);
+      // Its run ended while «عروضي» was open (H6's 422 `run_ended`): the list is read again, so the
+      // card shows the run's notice and no switch, as the site's apiMyListingEngine does — before
+      // the failure, which the page hears and says in the server's words.
+      if (e is ApiException && e.code == 'run_ended') await loadMine(reset: true);
       _push(ListingsActionFailureState(
         operation: 'availability',
         error: _describeError(e),

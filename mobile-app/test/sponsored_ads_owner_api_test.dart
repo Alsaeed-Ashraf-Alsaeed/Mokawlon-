@@ -51,6 +51,8 @@ Map<String, dynamic> _detail() => <String, dynamic>{
 
 class _Server {
   final List<http.Request> requests = <http.Request>[];
+  /// «إعلاناتي»'s cards when a test serves its own; the three below otherwise.
+  List<Map<String, dynamic>>? cards;
   SponsoredAdsOwnerApi api({Object? cardPhotos, Object? endOfA1}) {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -60,7 +62,7 @@ class _Server {
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/me/ads')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1', photos: cardPhotos), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, expiresAt: endOfA1),
           ]}), 200, headers: _json);
         }
@@ -133,5 +135,13 @@ void main() {
     expect(<Object?>[going.isExpired, going.daysRemaining], <Object?>[false, 1]);
     expect(<Object?>[(await a1Ending(null)).expiresAt, adEndFromWire(''), adEndFromWire('soon')], <Object?>['', '', 'soon'],
         reason: 'none never ends; one that does not parse is kept as it came');
+  });
+
+  test('a FULL page is truncated: I8 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
+    Future<SponsoredAdsPage> serve(int n) =>
+        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchByPublisher('+966552170078');
+    final List<SponsoredAdsPage> pages = <SponsoredAdsPage>[await serve(50), await serve(49), await serve(0)];
+    expect(<Object>[for (final SponsoredAdsPage p in pages) <Object>[p.ads.length, p.truncated, p.exhausted]],
+        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
   });
 }

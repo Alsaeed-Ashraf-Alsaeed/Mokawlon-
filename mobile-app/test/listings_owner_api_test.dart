@@ -44,6 +44,8 @@ Map<String, dynamic> _detail() => <String, dynamic>{
 
 class _Server {
   final List<http.Request> requests = <http.Request>[];
+  /// «عروضي»'s cards when a test serves its own; the three below otherwise.
+  List<Map<String, dynamic>>? cards;
   ListingsOwnerApi api() {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -52,7 +54,7 @@ class _Server {
         final String p = req.url.path;
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/me/listings')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1'), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false),
           ]}), 200, headers: _json);
         }
@@ -102,5 +104,13 @@ void main() {
   test('a listing that is not mine, or none, is null — the same answer', () async {
     expect(await _Server().api().fetchMineDetail('01a0c1d2-0000-7000-8000-0000000000ff', phone: '+966552170078'), isNull);
     expect(await _Server().api().fetchMineDetail('', phone: '+966552170078'), isNull);
+  });
+
+  test('a FULL page is truncated: H9 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
+    Future<ListingsPage> serve(int n) =>
+        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchMine('+966552170078');
+    final List<ListingsPage> pages = <ListingsPage>[await serve(50), await serve(49), await serve(0)];
+    expect(<Object>[for (final ListingsPage p in pages) <Object>[p.listings.length, p.truncated, p.exhausted]],
+        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
   });
 }

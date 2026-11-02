@@ -24,6 +24,7 @@ class SponsoredAdsPage {
     required this.ads,
     required this.cursor,
     required this.exhausted,
+    this.truncated = false,
   });
 
   /// Nothing left to read — and no query was issued to find that out.
@@ -40,6 +41,12 @@ class SponsoredAdsPage {
 
   /// No further page exists behind this one.
   final bool exhausted;
+
+  /// The read took a limit and no cursor, and came back FULL: rows may exist past it that no read
+  /// reaches yet (G12, H9, I8 and D9 take a limit of fifty and no cursor), so the list is not
+  /// known to be whole. [exhausted] says no further page can be read; this says the end is not the
+  /// end of the owner's rows (rev22, N-c on RUN-ENDED).
+  final bool truncated;
 
   /// The same page with [ads] narrowed, for callers that post-filter.
   ///
