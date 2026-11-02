@@ -56,9 +56,10 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   final List<String> store = <String>[];
 
+  final MemoryTokenStore tokens = MemoryTokenStore(_mod());
   late final ApiClient client = ApiClient(
     baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    tokens: tokens,
     client: MockClient((http.Request req) async {
       said.add('${req.method} ${req.url.path.replaceFirst('/api/v1', '')}${req.url.hasQuery ? '?${req.url.query}' : ''}');
       requests.add(req);
@@ -75,6 +76,8 @@ class _Server {
     return http.Response.bytes(_png, 200);
   }));
 }
+
+Tokens _mod() => Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 http.Response Function() _page(List<Map<String, dynamic>> rows, [String? next]) =>
     () => http.Response(jsonEncode(<String, dynamic>{'items': rows, 'nextCursor': next}), 200, headers: _json);
@@ -217,6 +220,37 @@ void main() {
       await look();
       expect(s.said.where((String l) => l == doc).length, 3);
       expect(s.store, List<String>.filled(3, '/private/verification/x.webp'));
+    });
+
+    testWidgets('A SECOND LOOK AFTER THE SESSION ENDED ASKS AGAIN (R22-V-2b): the session ends as the app ends it — signed out first, then the whole tree replaced — and the same moderator, signed in again, looks again through P6; the document left memory under the account that drew it', (WidgetTester tester) async {
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])]);
+      const String doc = 'GET /admin/verification/$_a1/document/1';
+      const PrivateImageKey cached = PrivateImageKey('mod', '/api/v1/admin/verification/$_a1/document/1');
+      Future<void> look() async {
+        await tester.tap(find.text('عرض صورة الوثيقة'));
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await _settle(tester);
+      }
+
+      await pump(tester, s);
+      await look();
+      expect(s.said.where((String l) => l == doc).length, 1);
+      expect(imageCache.containsKey(cached), isTrue, reason: 'the control: the look was drawn and cached under the moderator');
+      // onSessionEnded: signOutLocally clears the tokens, THEN backToGuest restarts the tree (Phoenix keeps the process).
+      await s.tokens.clear();
+      await tester.pumpWidget(const SizedBox());
+      await _settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      expect(imageCache.containsKey(cached), isFalse, reason: 'the document stayed in memory under the moderator after the session ended');
+      // The same moderator signs in again, in the same process, and looks again.
+      await s.tokens.write(_mod());
+      await pump(tester, s);
+      await look();
+      expect(s.said.where((String l) => l == doc).length, 2, reason: 'the second look was drawn from memory, with no P6 and no row');
+      expect(s.store, List<String>.filled(2, '/private/verification/x.webp'));
     });
 
     testWidgets('THE STEP-UP LAPSED while opening a document (R22-V-3): P6\'s 403 is the gate, as a verdict\'s is', (WidgetTester tester) async {

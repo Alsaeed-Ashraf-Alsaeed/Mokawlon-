@@ -69,9 +69,16 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
   final Set<String> _drawn = <String>{};
   bool _left = false;
 
+  /// The account this page draws under, taken once when it opens. Every
+  /// document it draws is cached under it, so it is the one let go of: a
+  /// session's end signs out BEFORE the restart closes the page, and an account
+  /// read then is nobody's, which missed the moderator's copy (rev22, R22-V-2b).
+  late final Future<String> _account;
+
   @override
   void initState() {
     super.initState();
+    _account = _reads.accountId();
     _load();
   }
 
@@ -81,13 +88,17 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     super.dispose();
   }
 
-  /// Takes every document this page drew out of the image cache, so the next
-  /// look at it asks P6 again and is recorded.
+  /// Takes every document this page drew out of the image cache, under the
+  /// account that drew it, so the next look at it asks P6 again and is recorded.
   void _letGo() {
-    for (final String address in _drawn) {
-      PrivateImage(address, reads: _reads).evict();
-    }
+    if (_drawn.isEmpty) return;
+    final List<String> drawn = _drawn.toList();
     _drawn.clear();
+    _account.then((String account) {
+      for (final String address in drawn) {
+        imageCache.evict(PrivateImageKey(account, address));
+      }
+    }, onError: (Object _) {});
   }
 
   /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
