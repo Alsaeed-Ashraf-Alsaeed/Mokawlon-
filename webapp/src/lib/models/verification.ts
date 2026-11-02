@@ -65,3 +65,40 @@ export function numberProblem(raw: string, document: VerificationDocument): stri
   }
   return digits.length < MIN_FREELANCE_LENGTH || digits.length > MAX_FREELANCE_LENGTH ? "رقم الوثيقة غير صحيح" : null;
 }
+
+/** The app's words for the page, the form and the status card (verification_page.dart; verified_badge.dart's
+ *  VerificationStatusCard). `verification.test.ts` finds each in the Dart. */
+export const COPY = {
+  title: "توثيق الحساب",
+  intro: "التوثيق يعني أننا تحققنا من وثائق نشاطك. يظهر للعملاء كعلامة بجوار اسمك، ويزيد فرص اختيارك.",
+  documentLabel: "نوع الوثيقة",
+  numberLabel: "رقم الوثيقة",
+  photoLabel: "صورة الوثيقة",
+  attach: "إرفاق صورة الوثيقة",
+  change: "تغيير الصورة",
+  caption: "الصورة لا تظهر لأي مستخدم آخر، وتُستخدم للتحقق من مطابقة الرقم فقط.",
+  pickFailed: "تعذر اختيار الصورة",
+  submit: "إرسال الطلب",
+  notVerification: "إرسال الطلب لا يعني التوثيق. تتم مراجعة الوثائق أولًا، وسيصلك إشعار بالنتيجة. بياناتك لا تظهر لأي مستخدم آخر.",
+  sent: "تم إرسال طلب التوثيق",
+  verify: "وثّق حسابك",
+  resend: "إعادة إرسال الطلب",
+} as const;
+
+/** The status card's line under its heading, per state. */
+export const STATUS_TEXT: Readonly<Record<VerificationStatus, string>> = {
+  verified: "يظهر لعملائك أنك مقاول موثق. هذا يزيد فرص اختيارك.",
+  pending: "استلمنا طلبك وهو قيد المراجعة. سنخطرك فور صدور القرار.",
+  rejected: "لم يتم قبول الطلب. راجع السبب أدناه وأعد الإرسال.",
+  unverified: "أضف رقم سجلك التجاري أو وثيقة العمل الحر ليظهر لعملائك أنك مقاول موثق.",
+};
+
+/** The status card's heading: «توثيق الحساب: {label}». */
+export function statusHeading(status: VerificationStatus): string {
+  return `${COPY.title}: ${STATUS_LABEL[status]}`;
+}
+
+/** B1's `verificationStatus`, read: anything unknown is no request, as the app's verificationStatusFrom reads it. */
+export function statusFrom(value: unknown): VerificationStatus {
+  return value === "pending" || value === "verified" || value === "rejected" ? value : "unverified";
+}

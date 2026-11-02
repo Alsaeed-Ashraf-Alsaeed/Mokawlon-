@@ -6,8 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  CR_LENGTH, DOCUMENTS, DOCUMENT_HINT, DOCUMENT_LABEL, MAX_FREELANCE_LENGTH, MIN_FREELANCE_LENGTH, STATUS_LABEL,
-  canSubmit, normaliseNumber, numberProblem, type VerificationStatus,
+  COPY, CR_LENGTH, DOCUMENTS, DOCUMENT_HINT, DOCUMENT_LABEL, MAX_FREELANCE_LENGTH, MIN_FREELANCE_LENGTH, STATUS_LABEL,
+  STATUS_TEXT, canSubmit, normaliseNumber, numberProblem, statusFrom, statusHeading, type VerificationStatus,
 } from "../models/verification";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
@@ -86,5 +86,30 @@ describe("numberProblem, at each edge", () => {
   it("nothing but non-digits is no number at all, for either document", () => {
     for (const d of DOCUMENTS) expect(numberProblem(" - ", d)).toBe("أدخل رقم الوثيقة");
     expect(normaliseNumber("CR ١٠-20 x")).toBe("1020");
+  });
+});
+
+describe("the page's, the form's and the status card's words are the app's (VA-2)", () => {
+  // Adjacent literals joined, as Dart joins them: a sentence split over two lines is one string.
+  const joined = (p: string) => repo(p).replace(/'\s*\n\s*'/g, "");
+  const page = joined("mobile-app/lib/ui/pages/verification_page.dart");
+  const card = joined("mobile-app/lib/ui/widgets/request/verified_badge.dart");
+
+  it("every sentence of the form and the card is a literal in the app's page or card", () => {
+    for (const [key, sentence] of Object.entries(COPY)) expect(`${page}${card}`, key).toContain(`'${sentence}'`);
+    // CONTROL: the join found the split sentences, not just the one-line ones.
+    expect(COPY.intro.length).toBeGreaterThan(60);
+  });
+
+  it("each state's line is the one the card's own case returns for it, and its heading is the card's", () => {
+    const cases = Object.fromEntries([...card.matchAll(/case VerificationStatus\.(\w+):\s*return '([^']*)';/g)].map((m) => [m[1], m[2]]));
+    expect(STATUS_TEXT).toEqual(cases);
+    expect(card).toContain("'توثيق الحساب: ${status.label}'");
+    expect(statusHeading("rejected")).toBe(`توثيق الحساب: ${STATUS_LABEL.rejected}`);
+  });
+
+  it("B1's status is read as the app reads it: anything unknown is no request", () => {
+    expect(["pending", "verified", "rejected", "unverified", "", null, "approved"].map(statusFrom))
+      .toEqual(["pending", "verified", "rejected", "unverified", "unverified", "unverified", "unverified"]);
   });
 });
