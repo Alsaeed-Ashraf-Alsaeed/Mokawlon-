@@ -238,7 +238,20 @@ async function cspFor(pathname: string, nonce: string | null): Promise<string> {
  * half, Next's own inline scripts go out un-nonced and the page renders blank
  * under its own policy.
  */
-async function withCsp(request: NextRequest, pathname: string) {
+/**
+ * Whether a request's address carries U+0000 (B-NUL-SITE): escaped in the path (written raw, Node's parser refuses it
+ * before this runs), or in a query key or value, which the URL has already decoded.
+ */
+export function addressCarriesNul(url: URL): boolean {
+  if (url.pathname.includes("%00")) return true;
+  for (const [k, v] of url.searchParams) if (k.includes("\u0000") || v.includes("\u0000")) return true;
+  return false;
+}
+
+/** A path no route can match (an underscored folder is private to the app router), so Next answers it with the 404 page. */
+const NOWHERE = "/_nowhere";
+
+async function withCsp(request: NextRequest, pathname: string, rewrite?: URL) {
   const nonce = isSignedInRoute(pathname)
     ? Buffer.from(crypto.randomUUID()).toString("base64")
     : null;
@@ -248,7 +261,9 @@ async function withCsp(request: NextRequest, pathname: string) {
   requestHeaders.set("Content-Security-Policy", csp);
   if (nonce) requestHeaders.set("x-nonce", nonce);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  const response = rewrite
+    ? NextResponse.rewrite(rewrite, { request: { headers: requestHeaders } })
+    : NextResponse.next({ request: { headers: requestHeaders } });
   response.headers.set("Content-Security-Policy", csp);
   return response;
 }
@@ -266,6 +281,15 @@ function addressRedirect(r: { to: string; permanent: boolean }, request: NextReq
 
 export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
+
+  // A NUL NAMES NOTHING ON THIS SITE, and the answer is the site's own 404 page, before any lookup or page runs
+  // (B-NUL-SITE). Postgres text cannot hold U+0000, so an address carrying one failed at the bind wherever a page read
+  // it: measured, five public pages answered 500 (/ads, /contractor, /marketplace, /properties, /requests), from the
+  // page and from its metadata. They reach core in-process, so the API's door (its preValidation hook) is not theirs.
+  // Here and not in the reader: a page under a loading boundary that threw `notFound()` would answer a 200 (PRE-1),
+  // and only a page may throw one (loadingBoundary.test.ts). A rewrite to a path nothing matches is a real 404, with
+  // this policy on it like any document.
+  if (addressCarriesNul(request.nextUrl)) return withCsp(request, pathname, new URL(NOWHERE, request.url));
 
   // ## Every branch below is now reached by EVERY route
   //
@@ -356,5 +380,8 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml|.*\\.(?:js|mjs|css|map|json|txt|xml|ico|png|jpg|jpeg|gif|svg|webp|avif|woff|woff2|ttf|otf|eot|mp4|webm|mp3|wav|pdf|zip|wasm)$).*)",
+    // AND ANY PATH CARRYING A NUL, whatever it ends in (B-NUL-SITE): `/ads/a%00b.png` is skipped by the line above as
+    // an asset and still reaches the advert's page, which answered 500 there. The proxy's door answers it instead.
+    "/(.*%00.*)",
   ],
 };

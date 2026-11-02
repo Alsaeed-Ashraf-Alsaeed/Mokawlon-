@@ -62,3 +62,28 @@ describe("the middleware matcher", () => {
     expect(runs("/something/v1.2.3")).toBe(true);
   });
 });
+
+/** Every literal in `matcher: [ ... ]`, read the same way: the line above reads the first. */
+const patterns = (() => {
+  const src = readFileSync(join(process.cwd(), "src", "proxy.ts"), "utf8");
+  const block = src.match(/matcher:\s*\[([\s\S]*?)\n\s*\],/);
+  expect(block, "matcher block not found in proxy.ts").toBeTruthy();
+  return [...block![1].matchAll(/^\s*"((?:[^"\\]|\\.)*)",?$/gm)].map((m) => new RegExp(`^${JSON.parse(`"${m[1]}"`) as string}$`));
+})();
+const runsAny = (path: string) => patterns.some((r) => r.test(path));
+
+describe("a path carrying a NUL (B-NUL-SITE)", () => {
+  it("runs the proxy whatever it ends in, so its door answers it and not the page", () => {
+    // `/ads/a%00b.png` was skipped as an asset and reached the advert's page, which answered 500 (measured).
+    for (const p of ["/ads/a%00b.png", "/contractor/a%00b.svg", "/marketplace/a%00b.json", "/x/%00.css", "/a%00"]) {
+      expect(runsAny(p), p).toBe(true);
+    }
+  });
+
+  it("adds nothing else: the first entry and the second, and an asset without a NUL is still skipped", () => {
+    expect(patterns).toHaveLength(2);
+    for (const p of ["/_next/static/chunks/main.js", "/favicon.ico", "/brand/icon_logo.png", "/fonts/x.woff2", "/a%2500.css"]) {
+      expect(runsAny(p), p).toBe(false);
+    }
+  });
+});
