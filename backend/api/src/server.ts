@@ -216,19 +216,28 @@ export const MAX_PARAM_LENGTH = 2 * WIDEST_PARAM;
  * Whether a parsed part of a request (its parameters, query or body) carries U+0000 anywhere: a string, or an object's
  * key or value at any depth. Walked with a stack, not by recursion, so a body nested as deep as its size allows cannot
  * run the walk out of stack (B-NUL).
+ *
+ * It runs before validation, so it meets any anonymous body at its largest and in any shape, and a body with no NUL is
+ * the one it walks to the end. So it allocates nothing per element: arrays by index, objects by their keys, a string
+ * looked at where it is met, and only an object pushed. Through `Object.entries`, a pair per element and every value
+ * pushed, it cost up to nine times the JSON.parse it follows, and the API up to four and a half times as long to
+ * answer the same 400 on a 1 MiB body (rev11's BN-a, measured; this is the walk it prototyped and ran).
  */
 export function hasNul(part: unknown): boolean {
-  const stack: unknown[] = [part];
+  const stack: object[] = [];
+  const look = (x: unknown): boolean => {
+    if (typeof x === 'string') return x.includes('\u0000');
+    if (x !== null && typeof x === 'object') stack.push(x);
+    return false;
+  };
+  if (look(part)) return true;
   while (stack.length > 0) {
-    const v = stack.pop();
-    if (typeof v === 'string') {
-      if (v.includes('\u0000')) return true;
-    } else if (v !== null && typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) {
-        if (k.includes('\u0000')) return true;
-        stack.push(x);
-      }
+    const v = stack.pop() as object;
+    if (Array.isArray(v)) {
+      for (let i = 0; i < v.length; i++) if (look(v[i])) return true;
+      continue;
     }
+    for (const k of Object.keys(v)) if (k.includes('\u0000') || look((v as Record<string, unknown>)[k])) return true;
   }
   return false;
 }
