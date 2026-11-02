@@ -142,10 +142,12 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
     final bool busy = _busyIds.contains(property.id);
     final bool needsFreshLicence = property.isLicenceExpired &&
         property.offerGroup != PropertyOfferGroup.wanted;
-    // Approved, and its licence lapsed or its run over, closed or not: the
-    // sweep switches it off again within the interval and never reads the
-    // deal, and the server refuses a lapsed licence's switch outright (422
-    // licence_expired) — so no switch is offered (rev22's F1).
+    // Approved, and its licence lapsed or its run over, closed or not: no
+    // switch is offered (rev22's F1). A lapsed licence: the sweep switches it
+    // off again within the interval and never reads the deal, and the server
+    // refuses the switch outright (422 licence_expired). An ended run: no
+    // sweep touches it, but the board leaves an ended run out, so switching
+    // it on would show it to nobody.
     final bool runOver = property.status == PropertyStatus.approved &&
         (property.isLicenceExpired || property.isExpired);
     return Column(
