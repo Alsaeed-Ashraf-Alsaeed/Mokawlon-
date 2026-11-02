@@ -1,0 +1,75 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/asked_service_model.dart';
+import '../text_cut.dart';
+import 'api_client.dart';
+import 'places_api.dart';
+import 'requests_api.dart' show requestJsonFromBoard;
+import 'secure_token_store.dart';
+import 'trades_api.dart';
+
+/// The moderators' queue of projects over the API (D20, D21), behind the
+/// `elevated` guard: a sign-in not stepped up is refused 403 `forbidden`,
+/// reason `not_elevated`. The site's half is `ProjectQueueApi`
+/// (webapp/src/lib/models/projectQueueApi.ts).
+class RequestQueueApi {
+  RequestQueueApi(this._client, this._places, this._trades);
+
+  factory RequestQueueApi.fromEnvironment() => RequestQueueApi(
+      ApiClient.fromEnvironment(tokens: SecureTokenStore()), PlacesApi.shared(), TradesApi.shared());
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  /// D20 is unpaged (0327): the oldest fifty waiting, the site's
+  /// `PROJECT_PAGE`. A full page says there may be more.
+  static const int pageSize = 50;
+
+  /// D21's note: the column's own cap (0040), and the site's
+  /// `PROJECT_NOTE_MAX`.
+  static const int noteMax = 500;
+
+  /// D20: the projects waiting, oldest first, each as the card draws it — the
+  /// city by the catalogue's name, the trades by its labels, both galleries,
+  /// the customer by the name D20 gives, and the previous refusal's note. D20
+  /// sends no phone of the customer's and none is stamped, so no page takes
+  /// the moderator for the customer.
+  Future<List<AskedService>> pending() async {
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/admin/requests',
+        query: <String, String>{'status': 'pending', 'limit': '$pageSize'}, auth: true);
+    return <AskedService>[
+      for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
+        if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names, trades),
+    ];
+  }
+
+  static AskedService _fromQueue(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+    // The board's reader, fed D20's names for the same fields: its trades are
+    // `tradeIds`, its day `postedAt` (a waiting project has no publication).
+    final Map<String, dynamic> doc =
+        requestJsonFromBoard(<String, dynamic>{...a, 'trades': a['tradeIds'], 'publishedAt': a['postedAt']}, names, trades)
+          ..['status'] = a['status'] is String ? a['status'] as String : 'pending'
+          ..['reviewNote'] = a['reviewNote'] is String ? a['reviewNote'] as String : ''
+          ..['customerName'] = a['customerName'] is String ? a['customerName'] as String : '';
+    return AskedService.fromJson(doc);
+  }
+
+  /// D21: a publication (`open`), with no note, as the site sends it; or a
+  /// refusal with the reason the customer reads — trimmed and cut between
+  /// characters within the column's cap. The page sends none without one, as
+  /// the site and the Firebase page both refuse to. Refused by name: 404
+  /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
+  /// stepped up).
+  Future<void> decide(String id, {required bool publish, String note = ''}) async {
+    await _client.postJson(
+        '/admin/requests/${Uri.encodeComponent(id)}/decision',
+        publish
+            ? const <String, dynamic>{'status': 'open'}
+            : <String, dynamic>{'status': 'rejected', 'note': cutText(note.trim(), noteMax)},
+        auth: true);
+  }
+}

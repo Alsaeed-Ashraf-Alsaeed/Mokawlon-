@@ -443,9 +443,9 @@ void main() {
 
     const List<String> doors = <String>['الإعلانات الممولة', 'العقارات', 'المشاريع', 'سوق المواد والمعدات', 'الشكاوى', 'البلاغات', 'طلبات التوثيق'];
 
-    testWidgets('ON THE API BUILD only the queues that reach the API are doors: the sponsored adverts (I10), the properties (G13), the marketplace (H10) and verification', (WidgetTester tester) async {
+    testWidgets('ON THE API BUILD only the queues that reach the API are doors: the sponsored adverts (I10), the properties (G13), the projects (D20), the marketplace (H10) and verification', (WidgetTester tester) async {
       await pump(tester, onApi: true);
-      expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], <String>['الإعلانات الممولة', 'العقارات', 'سوق المواد والمعدات', 'طلبات التوثيق']);
+      expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], <String>['الإعلانات الممولة', 'العقارات', 'المشاريع', 'سوق المواد والمعدات', 'طلبات التوثيق']);
     });
 
     testWidgets('ON FIREBASE all seven, as before', (WidgetTester tester) async {

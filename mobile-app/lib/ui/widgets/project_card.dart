@@ -207,10 +207,16 @@ class ProjectCard extends StatelessWidget {
                   Icon(Icons.place_outlined,
                       size: 12.r, color: AppTheme.textFaint),
                   SizedBox(width: 3.w),
-                  Text(
-                    askedService.locationLabel,
-                    style: TextStyle(
-                        fontSize: 11.r, color: AppTheme.textSecondary),
+                  // One line, cut like the heading above it: beside a wide
+                  // pill on a narrow phone, a long city ran off the card.
+                  Flexible(
+                    child: Text(
+                      askedService.locationLabel,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 11.r, color: AppTheme.textSecondary),
+                    ),
                   ),
                 ],
               ),
