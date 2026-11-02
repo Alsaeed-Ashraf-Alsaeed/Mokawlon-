@@ -112,6 +112,29 @@ enum ComplaintStatus {
   static ComplaintStatus fromKey(String? raw) => ComplaintStatus.values
       .firstWhere((ComplaintStatus s) => s.key == raw,
           orElse: () => ComplaintStatus.received);
+
+  /// The same state in a moderator's words. [label] addresses the complainant
+  /// («منك», «بطلبك»); on the moderator's screen those name the complainant
+  /// instead (rev22, N-1).
+  String get moderatorLabel {
+    switch (this) {
+      case ComplaintStatus.awaitingComplainant:
+        return 'بانتظار إيضاح من مقدم الشكوى';
+      case ComplaintStatus.withdrawn:
+        return 'سحبها مقدم الشكوى';
+      default:
+        return label;
+    }
+  }
+
+  /// A stage's status as a moderator reads it: the server's own words, but for
+  /// the states whose words address the complainant.
+  static String moderatorWords(String key, String serverLabel) {
+    for (final ComplaintStatus s in ComplaintStatus.values) {
+      if (s.key == key && s.moderatorLabel != s.label) return s.moderatorLabel;
+    }
+    return serverLabel;
+  }
 }
 
 /// **الإجراءات التي تمت بشأنها** — the actions taken, as a closed vocabulary.

@@ -134,7 +134,7 @@ class ComplaintFile {
         for (final Map<String, dynamic> t in maps(j['timeline']))
           ComplaintFileStage(
             at: DateTime.tryParse(str(t['at'])),
-            statusLabel: str(t['statusLabel']),
+            statusLabel: ComplaintStatus.moderatorWords(str(t['status']), str(t['statusLabel'])),
             actionLabel: str(t['actionLabel']),
             note: str(t['note']),
             internal: t['public'] != true,

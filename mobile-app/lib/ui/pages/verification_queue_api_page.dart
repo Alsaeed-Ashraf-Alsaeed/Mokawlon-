@@ -58,7 +58,12 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
 
   List<VerificationRow> _rows = <VerificationRow>[];
+  /// The queue's next page, and only its answer writes it: null is the end.
   String? _next;
+
+  /// What a failed next page said, while it stands: the list stops asking on
+  /// its own and offers «إعادة المحاولة» at its end (rev22, F-1's sibling).
+  String? _moreFailed;
   bool _loading = true;
   bool _loadingMore = false;
   String? _error;
@@ -116,6 +121,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     _letGo();
     setState(() {
       _loading = true;
+      _moreFailed = null;
       _error = null;
     });
     try {
@@ -139,8 +145,9 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     }
   }
 
-  /// The next page, when the list's end is drawn. A failure ends the list
-  /// there, said once; a pull to refresh reads it again from the start.
+  /// The next page, when the list's end is drawn — also when decisions emptied
+  /// what was loaded. A failure is said once and stops the asking; the cursor
+  /// stays, and the list's end offers the retry.
   Future<void> _more() async {
     final String? cursor = _next;
     if (cursor == null || _loadingMore) return;
@@ -156,8 +163,12 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     } catch (e) {
       if (!mounted) return;
       if (_lapsed(e)) return _stepUp();
-      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر تحميل المزيد', context);
-      setState(() => _next = null);
+      final String said = e is ApiException ? apiMessage(e) : 'تعذر تحميل المزيد';
+      // Nothing left on screen: the failure is the page's, with its retry,
+      // where an empty list would say that nothing waits.
+      if (_rows.isEmpty) return setState(() => _error = said);
+      showAlertToast(said, context);
+      setState(() => _moreFailed = said);
     } finally {
       _loadingMore = false;
     }
@@ -231,12 +242,16 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       body: SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
-            : _error != null
+            // Decisions emptied the list after a next page failed: that
+            // failure is the page's now, never the empty sentence.
+            : _error != null || (_rows.isEmpty && _moreFailed != null)
                 ? _errorView()
                 : RefreshIndicator(
                     color: AppTheme.accent,
                     onRefresh: _load,
-                    child: _rows.isEmpty
+                    // Empty only when the queue says so: decisions that emptied
+                    // what was loaded leave its next page, which the end reads.
+                    child: _rows.isEmpty && _next == null
                         ? ListView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             children: <Widget>[
@@ -256,6 +271,16 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
                             itemCount: _rows.length + (_next == null ? 0 : 1),
                             itemBuilder: (BuildContext ctx, int index) {
                               if (index < _rows.length) return _card(_rows[index]);
+                              // The end after a failed page: asked again only by
+                              // hand, which draws the end below again, and it asks.
+                              if (_moreFailed != null) {
+                                return Center(
+                                  child: TextButton(
+                                    onPressed: () => setState(() => _moreFailed = null),
+                                    child: const Text('إعادة المحاولة'),
+                                  ),
+                                );
+                              }
                               // The end of what is loaded: the next page.
                               WidgetsBinding.instance.addPostFrameCallback((_) => _more());
                               return Padding(
@@ -276,7 +301,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+            Text(_error ?? _moreFailed ?? '', textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
             SizedBox(height: 10.h),
             TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
           ],

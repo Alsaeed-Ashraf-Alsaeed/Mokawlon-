@@ -42,10 +42,10 @@ const String _against = '01a0c1d2-0000-7000-8000-00000000b050';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _againstPhone = '+966552160050', _complainantPhone = '+966552160053';
 
-const String _needsNote = 'اكتب سبب الإغلاق في الخانة أعلاه — لا تُغلق شكوى دون تسجيل النتيجة في السجل.';
+const String _needsNote = 'اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعلاه — لا تُغلق شكوى دون تسجيل النتيجة.';
 const String _needsAction =
     'اختر «الإجراء المتخذ» من القائمة أعلاه أولاً. اللائحة تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها ليست إجراءً.';
-const String _needsAsk = 'اكتب ما تطلبه من مقدم الشكوى — يصله النص كما هو.';
+const String _needsAsk = 'اكتب ما تطلبه من مقدم الشكوى في الخانة أعلاه — يصله النص كما هو.';
 const String _failed = 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.';
 const String _offline = 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت';
 
@@ -200,6 +200,26 @@ void main() {
           reason: 'a case against nobody with an account, and a blank phone, is no one — not an error');
     });
 
+    test('N-1: a stage whose server words address the complainant («منك», «بطلبك») is said in the moderator\'s; every other stage keeps the server\'s words', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      Map<String, dynamic> stage(int i, String status, String label) => <String, dynamic>{'ordinal': i, 'status': status, 'statusLabel': label,
+          'action': 'none', 'actionLabel': 'لا يوجد إجراء', 'actor': 'system', 'at': '2026-11-01T10:05:00.000Z', 'note': '', 'public': true, 'byId': null};
+      s.file = (String n) => http.Response(jsonEncode(<String, dynamic>{
+            ..._case(n),
+            'timeline': <Object>[stage(1, 'received', 'كلمات الخادم'), stage(2, 'awaitingComplainant', 'بانتظار إيضاح منك'),
+              stage(3, 'withdrawn', 'مسحوبة بطلبك'), stage(4, 'resolved', 'تمت المعالجة'), stage(5, 'someNewStatus', 'حالة جديدة')],
+          }), 200, headers: _json);
+      final ComplaintCase got = await s.api.file(_c1);
+      expect(got.file.timeline.map((ComplaintFileStage t) => t.statusLabel).toList(),
+          <String>['كلمات الخادم', 'بانتظار إيضاح من مقدم الشكوى', 'سحبها مقدم الشكوى', 'تمت المعالجة', 'حالة جديدة']);
+    });
+
+    test('N-2: «السجل» counts in Arabic — one and two by their own words, three to ten with the plural, eleven up with the singular', () {
+      expect(<String>[for (final (int, int) c in <(int, int)>[(1, 0), (2, 1), (3, 2), (10, 5), (11, 11), (25, 3)]) complaintRecord(c.$1, c.$2)], <String>[
+        'مرحلة واحدة', 'مرحلتان · مرفق واحد', '3 مراحل · مرفقان', '10 مراحل · 5 مرفقات', '11 مرحلة · 11 مرفقًا', '25 مرحلة · 3 مرفقات',
+      ]);
+    });
+
     test('Q8: the case\'s file — its text, how to reach the complainant, the source, the note, every stage with the internal ones marked, and each file by Q8\'s file door', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       s.file = (String n) => http.Response(jsonEncode(_case(n, email: ' a@mokawlon.test\n')), 200, headers: _json);
@@ -268,14 +288,14 @@ void main() {
   group('the page', () {
     /// [hub]: the page is opened from a screen of its own, as the hub opens it, so a page that
     /// left twice would take that screen with it.
-    Future<_Moderator> pump(WidgetTester tester, _Server s, {bool hub = false}) async {
+    Future<_Moderator> pump(WidgetTester tester, _Server s, {bool hub = false, Widget Function(Uint8List, String)? pdfView}) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
       final _Moderator users = _Moderator();
       Widget opener(BuildContext context) => TextButton(
             onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                builder: (_) => BlocProvider<UsersCubit>.value(value: users, child: ComplaintQueueApiPage(queue: s.api, reads: s.reads)))),
+                builder: (_) => BlocProvider<UsersCubit>.value(value: users, child: ComplaintQueueApiPage(queue: s.api, reads: s.reads, pdfView: pdfView)))),
             child: const Text('افتح القائمة'),
           );
       await tester.pumpWidget(BlocProvider<NotificationsCubit>(
@@ -348,7 +368,7 @@ void main() {
       for (final String text in <String>[
         'الشكاوى', 'المفتوحة', 'المغلقة', _c1, 'إعلان عقاري', 'مقيّدة ومستلمة', 'تظلم ×2', 'مدة المعالجة يومان$kComplaintQueueOverdue',
         'قُيدت 2026-11-01 13:05 · الموعد 2026-11-08', 'إعلان بسعر غير صحيح', 'مشتكي التجربة', _complainantPhone, _againstPhone,
-        '1 مرحلة · 2 مرفق', kComplaintQueueOpenFile, 'الإجراء المتخذ *', 'ما يُسجَّل في السجل ويصل لمقدم الشكوى', 'لا يوجد إجراء',
+        'مرحلة واحدة · مرفقان', kComplaintQueueOpenFile, 'الإجراء المتخذ *', 'ما يُسجَّل في السجل ويصل لمقدم الشكوى', 'لا يوجد إجراء',
         'بدء المعالجة', 'طلب إيضاح', 'تمت المعالجة', 'إغلاق دون إجراء',
       ]) {
         expect(find.text(text), findsOneWidget, reason: text);
@@ -363,6 +383,8 @@ void main() {
       await pump(tester, _Server(<Map<String, dynamic>>[
         _row(_c1, status: 'awaitingComplainant', paused: true, overdue: true, stuck: true, action: 'clarificationRequested'),
       ]));
+      expect(<int>[find.text('بانتظار إيضاح من مقدم الشكوى').evaluate().length, find.text('بانتظار إيضاح منك').evaluate().length], <int>[1, 0],
+          reason: 'the moderator\'s chip addressed the moderator as the complainant (rev22, N-1)');
       expect(<int>[
         find.text('المدة متوقفة — بانتظار مقدم الشكوى').evaluate().length,
         find.textContaining(kComplaintQueueOverdue, skipOffstage: false).evaluate().length,
@@ -373,7 +395,7 @@ void main() {
       expect(find.text('طلب إيضاح من مقدم الشكوى'), findsOneWidget, reason: 'the action picked last is the picker\'s');
       await pump(tester, _Server(<Map<String, dynamic>>[_row(_c2, status: 'inReview', evidence: 0, stages: 3, action: 'underStudy')]));
       expect(<int>[
-        find.text('3 مرحلة').evaluate().length,
+        find.text('3 مراحل').evaluate().length,
         find.text('مدة المعالجة يومان').evaluate().length,
         find.text(kComplaintQueueStuck, skipOffstage: false).evaluate().length,
         find.text('طلب إيضاح').evaluate().length,
@@ -592,16 +614,18 @@ void main() {
       expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length], <int>[0, 1]);
     });
 
-    testWidgets('PAGING: the list\'s end reads the next page by Q7\'s cursor; a case already shown is not drawn twice; a failed page is said once and ends the list', (WidgetTester tester) async {
+    testWidgets('PAGING: the list\'s end reads the next page by Q7\'s cursor; a case already shown is not drawn twice; a failed page is said once, stops the asking, and offers its retry at the end', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       int more = 0;
       s.rows = (http.Request req) {
         if (req.url.queryParameters['cursor'] == null) {
           return http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, subject: 'الأولى')], 'nextCursor': 'next-1'}), 200, headers: _json);
         }
-        return ++more == 1
-            ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, subject: 'الأولى'), _row(_c2, subject: 'الثانية')], 'nextCursor': 'next-2'}), 200, headers: _json)
-            : _refusal(500, 'internal');
+        return switch (++more) {
+          1 => http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, subject: 'الأولى'), _row(_c2, subject: 'الثانية')], 'nextCursor': 'next-2'}), 200, headers: _json),
+          2 => _refusal(500, 'internal'),
+          _ => http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row('MK-2026-000103', subject: 'الثالثة')], 'nextCursor': null}), 200, headers: _json),
+        };
       };
       await pump(tester, s);
       await tester.scrollUntilVisible(find.text('الثانية'), 300, scrollable: find.byType(Scrollable).last);
@@ -615,10 +639,37 @@ void main() {
       expect(s.said, <String>[_open, '$_open&cursor=next-1', '$_open&cursor=next-2']);
       expect(find.text('تعذر تحميل المزيد'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator, skipOffstage: false), findsNothing, reason: 'the list ends at the page that failed');
+      expect(find.text('إعادة المحاولة'), findsOneWidget, reason: 'the end looked like Q7\'s end: no retry was offered');
       await _drainToasts(tester);
       await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
       await _settle(tester);
       expect(s.said.length, 3, reason: 'a failed page was asked again, and again');
+      // Asked again by hand: the same cursor, and the register's end is its own.
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(s.said, <String>[_open, '$_open&cursor=next-1', '$_open&cursor=next-2', '$_open&cursor=next-2']);
+      expect(<int>[find.text('الثالثة').evaluate().length, find.text('إعادة المحاولة').evaluate().length], <int>[1, 0]);
+    });
+
+    testWidgets('A FAILED NEXT PAGE, THEN THE ROWS EMPTIED BY THE MODERATOR\'S OWN CLOSURE, is the page\'s failure with its retry — never «لا توجد شكاوى مفتوحة» (rev22, F-1)', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) => Future<http.Response>.value(req.url.queryParameters['cursor'] == null
+          ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, action: 'adRemoved')], 'nextCursor': 'next-1'}), 200, headers: _json)
+          : _refusal(500, 'internal'));
+      await pump(tester, s);
+      expect(s.said, <String>[_open, '$_open&cursor=next-1'], reason: 'CONTROL: the list\'s end is drawn, and its next page asked and failed');
+      expect(find.text('إعادة المحاولة'), findsOneWidget);
+      await _drainToasts(tester);
+      await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
+      await tapButton(tester, 'تمت المعالجة');
+      await _settle(tester);
+      expect(<int>[find.text(_c1).evaluate().length, find.text('لا توجد شكاوى مفتوحة').evaluate().length, find.text('تعذر تحميل المزيد').evaluate().length,
+          find.text('إعادة المحاولة').evaluate().length], <int>[0, 0, 1, 1], reason: 'the register said that no case was open while the server held another');
+      // The retry reads the register again from its first page.
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(s.said.where((String l) => l.startsWith('GET')).toList(), <String>[_open, '$_open&cursor=next-1', _open, '$_open&cursor=next-1']);
+      await _drainToasts(tester);
     });
 
     for (final bool fails in <bool>[false, true]) {
@@ -691,7 +742,7 @@ void main() {
       expect(imageCache.containsKey(cached), isFalse, reason: 'the picture stayed in memory after the page closed');
     });
 
-    testWidgets('A PDF among the files: Q8\'s file door asked with the moderator\'s session, and the signed address handed to the phone\'s viewer; a refusal is said beside the case, and the lapse leaves', (WidgetTester tester) async {
+    testWidgets('A PDF among the files: Q8\'s file door asked with the moderator\'s session, the file fetched into memory and drawn on a page of the app\'s own — never handed to the phone\'s viewer (rev22, F-2); a refusal is said beside the case, and the lapse leaves', (WidgetTester tester) async {
       final List<String> launched = <String>[];
       const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
@@ -699,17 +750,30 @@ void main() {
         return true;
       });
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+      final List<(Uint8List, String)> drawn = <(Uint8List, String)>[];
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
-      await pump(tester, s);
+      await pump(tester, s, pdfView: (Uint8List bytes, String source) {
+        drawn.add((bytes, source));
+        return const Text('عارض PDF');
+      });
       await openFile(tester);
       await tester.ensureVisible(find.text('عقد.pdf'));
       await tester.tap(find.text('عقد.pdf'));
       await _settle(tester);
+      // The store's answer is a stream read on the real event loop, as a picture's is.
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await _settle(tester);
       expect(s.said.last, 'GET /admin/complaints/$_c1/evidence/2');
       expect(s.requests.last.headers['authorization'], 'Bearer acc');
-      expect(launched, <String>['https://store.test/private/complaints/x.jpg?sig=1']);
-      expect(s.store, isEmpty, reason: 'the app fetched nothing itself');
+      expect(launched, isEmpty, reason: 'the signed address went to the phone\'s viewer, which saved the file to Downloads');
+      expect(s.store, <String>['/private/complaints/x.jpg'], reason: 'the file is fetched by the app, once, with the store\'s client');
+      expect(<Object>[drawn.length, drawn.single.$1, drawn.single.$2], <Object>[1, _png, '/api/v1/admin/complaints/$_c1/evidence/2'],
+          reason: 'the bytes fetched are what is drawn, keyed by the API\'s own address');
+      expect(<int>[find.text('عارض PDF').evaluate().length, find.text('عقد.pdf').evaluate().length], <int>[1, 1], reason: 'a page of its own, titled by the file');
+      tester.state<NavigatorState>(find.byType(Navigator).last).pop();
+      await _settle(tester);
+      expect(<int>[find.text('عارض PDF').evaluate().length, find.text(_c1).evaluate().length], <int>[0, 1]);
       s.evidence = () => _refusal(404, 'not_found');
       await tester.tap(find.text('عقد.pdf'));
       await _settle(tester);
@@ -718,7 +782,8 @@ void main() {
       s.evidence = () => _refusal(403, 'forbidden', 'not_elevated');
       await tester.tap(find.text('عقد.pdf'));
       await _settle(tester);
-      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length, launched.length], <Object>[false, 0, 1]);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length, launched.length, drawn.length],
+          <Object>[false, 0, 0, 1]);
     });
   });
 }

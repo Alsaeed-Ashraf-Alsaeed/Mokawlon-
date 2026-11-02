@@ -59,6 +59,10 @@ dependencies:
   image_picker: ^0.8.7+3
   flutter_rating_bar: ^4.0.1
   url_launcher: ^6.1.10
+  # A complaint's PDF, drawn inside the app from memory (owner, 2 Nov 2026,
+  # after rev22's F-2: the phone's browser saved it to Downloads). PDFium, opened
+  # from bytes: FPDF_LoadMemDocument, or a read over the same bytes — no file.
+  pdfrx: ^2.11.0
   flutter_phoenix: ^1.1.0
   # Imported directly by UsersCubit for basename(); declared explicitly so a
   # transitive drop cannot break the build.
@@ -71,7 +75,8 @@ dependencies:
   flutter_launcher_icons: "^0.13.1"
   marquee: ^2.2.3
   flutter_image_compress: ^2.5.1
-  http: ^0.13.5
+  # ^1.6.0 for pdfrx's engine (the complaint PDF viewer, 2 Nov 2026).
+  http: ^1.6.0
   flutter_native_splash: ^2.3.3
   get: ^4.6.6
   firebase_messaging: ^14.7.10

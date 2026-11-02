@@ -1,9 +1,11 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import '../../data.dart';
 import '../../data/api/api_client.dart';
@@ -36,12 +38,16 @@ import 'report_queue_api_page.dart' show kReportQueueNoPage;
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
 class ComplaintQueueApiPage extends StatefulWidget {
-  const ComplaintQueueApiPage({super.key, this.queue, this.reads});
+  const ComplaintQueueApiPage({super.key, this.queue, this.reads, this.pdfView});
 
   /// The API's register, and the reads that open a case's files; the build's
   /// own when none are given.
   final ComplaintQueueApi? queue;
   final SignedReads? reads;
+
+  /// How a PDF's bytes are drawn; PDFium's viewer (pdfrx) when none is given.
+  /// A test hands one in: PDFium is native code a widget test does not load.
+  final Widget Function(Uint8List bytes, String sourceName)? pdfView;
 
   @override
   State<ComplaintQueueApiPage> createState() => _ComplaintQueueApiPageState();
@@ -55,6 +61,25 @@ const String kComplaintQueueGone = 'لا توجد شكوى بهذا الرقم';
 const String kComplaintQueueOpenFile = 'ملف الشكوى';
 const String kComplaintQueueFileFailed = 'تعذر تحميل ملف الشكوى، حاول مرة أخرى.';
 const String kComplaintQueueInternal = 'داخلي';
+
+/// A count in Arabic, as the number agrees: one and two by their own words,
+/// three to ten with the plural, eleven up with the singular (rev22, N-2).
+@visibleForTesting
+String arabicCount(int n, {required String one, required String two, required String few, required String many}) {
+  if (n == 1) return one;
+  if (n == 2) return two;
+  if (n >= 3 && n <= 10) return '$n $few';
+  return '$n $many';
+}
+
+/// «السجل» on a row: its stages, and its documents when there are any — Q7's
+/// count, which includes an upload not yet completed.
+@visibleForTesting
+String complaintRecord(int stages, int files) {
+  final String said = arabicCount(stages, one: 'مرحلة واحدة', two: 'مرحلتان', few: 'مراحل', many: 'مرحلة');
+  if (files <= 0) return said;
+  return '$said · ${arabicCount(files, one: 'مرفق واحد', two: 'مرفقان', few: 'مرفقات', many: 'مرفقًا')}';
+}
 const String kComplaintQueueUnfinished = 'لم يكتمل رفعه';
 const String kComplaintQueueOverdue = ' · تجاوزت الموعد';
 
@@ -65,8 +90,8 @@ const String kComplaintQueueOverdue = ' · تجاوزت الموعد';
 String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, String note) {
   final bool empty = note.trim().isEmpty;
   if ((status == ComplaintStatus.resolved || status == ComplaintStatus.rejected) && empty) {
-    return 'اكتب سبب الإغلاق في الخانة أعلاه — لا تُغلق شكوى دون '
-        'تسجيل النتيجة في السجل.';
+    return 'اكتب سبب الإغلاق في خانة «ما يُسجَّل في السجل» أعلاه — لا تُغلق '
+        'شكوى دون تسجيل النتيجة.';
   }
   if (action == ComplaintAction.none) {
     return 'اختر «الإجراء المتخذ» من القائمة أعلاه أولاً. اللائحة '
@@ -74,7 +99,7 @@ String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, Str
         'ليست إجراءً.';
   }
   if (status == ComplaintStatus.awaitingComplainant && empty) {
-    return 'اكتب ما تطلبه من مقدم الشكوى — يصله النص كما هو.';
+    return 'اكتب ما تطلبه من مقدم الشكوى في الخانة أعلاه — يصله النص كما هو.';
   }
   return null;
 }
@@ -94,7 +119,14 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
   bool _showClosed = false;
   bool _loading = true;
   bool _loadingMore = false;
+
+  /// Q7's next page, and only Q7 writes it: null is the register's end.
   String? _next;
+
+  /// What a failed next page said, while it stands: the list stops asking on
+  /// its own and offers «إعادة المحاولة» at its end. Not [_next]'s to say — a
+  /// cursor nulled on failure read as the register's end (rev22, F-1).
+  String? _moreFailed;
   String? _error;
 
   /// Which read is current: a tab changed mid-read drops the old tab's answer.
@@ -182,6 +214,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     setState(() {
       _loading = true;
       _loadingMore = false;
+      _moreFailed = null;
       _error = null;
       _rowError = null;
       _rowErrorCase = null;
@@ -207,8 +240,8 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
   }
 
   /// The next page, when the list's end is drawn — also when the moderator's
-  /// own decisions emptied what was loaded. A failure ends the list there,
-  /// said once; a pull to refresh reads it again from the start.
+  /// own decisions emptied what was loaded. A failure is said once and stops
+  /// the asking; the cursor stays, and the list's end offers the retry.
   Future<void> _more() async {
     final String? cursor = _next;
     if (cursor == null || _loadingMore) return;
@@ -228,18 +261,14 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
       final String said = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل المزيد';
       // Nothing left on screen: the failure is the page's, with its retry,
       // where an empty list would say that no case is open.
-      if (_rows.isEmpty) {
-        return setState(() {
-          _next = null;
-          _error = said;
-        });
-      }
+      if (_rows.isEmpty) return setState(() => _error = said);
       showAlertToast(said, context);
-      setState(() => _next = null);
+      setState(() => _moreFailed = said);
     } finally {
       if (read == _read) _loadingMore = false;
     }
   }
+
 
   List<QueuedComplaint> _without(String caseNumber) =>
       <QueuedComplaint>[for (final QueuedComplaint c in _rows) if (c.caseNumber != caseNumber) c];
@@ -351,16 +380,20 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     );
   }
 
-  /// A PDF among the case's files: Q8's file door signs a GET for five
-  /// minutes, and the phone's own viewer opens it, as the site opens it in a
-  /// tab of its own. A picture is drawn in the card instead ([_picture]).
+  /// A PDF among the case's files: fetched into memory through Q8's file door
+  /// — a GET signed for five minutes, followed with the store's client, as a
+  /// picture's is — and drawn inside the app, on a page of its own. Never
+  /// written to disk, and let go of when that page closes. Handed to the
+  /// phone's viewer, the browser saved it to Downloads, where it outlived the
+  /// address, the session and the app (rev22, F-2; the owner, 2 Nov 2026: shown
+  /// in the app). A picture is drawn in the card instead ([_picture]).
   Future<void> _openDocument(ComplaintEvidence e) async {
     final String n = e.caseNumber;
     if (_busy.contains(n)) return;
     setState(() => _busy.add(n));
-    String url;
+    Uint8List bytes;
     try {
-      url = await _reads.resolve(e.address);
+      bytes = await _reads.fetch(e.address);
     } catch (err) {
       if (!mounted) return;
       setState(() => _busy.remove(n));
@@ -369,8 +402,15 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     }
     if (!mounted) return;
     setState(() => _busy.remove(n));
-    await openExternalUri(context, Uri.parse(url), failureMessage: kComplaintQueueFileFailed);
+    // Keyed by the API's own address, which names the case and the file: two
+    // files share a name across cases, never an address.
+    final Widget view = (widget.pdfView ?? _pdfium)(bytes, e.address);
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _PdfPage(name: e.name, view: view)));
   }
+
+  /// From the bytes, never a file: PDFium's `FPDF_LoadMemDocument`, or a read
+  /// over the same bytes for a larger one (pdfrx_engine's `openData`).
+  static Widget _pdfium(Uint8List bytes, String sourceName) => PdfViewer.data(bytes, sourceName: sourceName);
 
   // -------------------------------------------------------------------- build
 
@@ -437,14 +477,17 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     if (_loading) {
       return Center(child: CircularProgressIndicator(color: AppTheme.accent));
     }
-    if (_error != null) {
+    // The moderator's decisions emptied the list after a next page failed:
+    // that failure is the page's now, never «لا توجد شكاوى مفتوحة».
+    final String? failed = _error ?? (_rows.isEmpty ? _moreFailed : null);
+    if (failed != null) {
       return Center(
         child: Padding(
           padding: EdgeInsets.all(24.r),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              Text(_error!, textAlign: TextAlign.center, style: AppTheme.caption.copyWith(height: 1.7)),
+              Text(failed, textAlign: TextAlign.center, style: AppTheme.caption.copyWith(height: 1.7)),
               SizedBox(height: 10.h),
               TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
             ],
@@ -476,6 +519,16 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
               itemCount: _rows.length + (_next == null ? 0 : 1),
               itemBuilder: (BuildContext _, int i) {
                 if (i < _rows.length) return _card(_rows[i]);
+                // The end after a failed page: asked again only by hand, which
+                // draws the end below again, and it asks.
+                if (_moreFailed != null) {
+                  return Center(
+                    child: TextButton(
+                      onPressed: () => setState(() => _moreFailed = null),
+                      child: const Text('إعادة المحاولة'),
+                    ),
+                  );
+                }
                 // The end of what is loaded: the next page.
                 WidgetsBinding.instance.addPostFrameCallback((_) => _more());
                 return Padding(
@@ -525,7 +578,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
           _kv('جواله', c.complainantPhone, ltr: true),
           if (c.againstPhone.isNotEmpty)
             _kv('ضد', c.againstPhone, ltr: true, onTap: c.againstId == null ? null : () => _openAgainst(c)),
-          _kv('السجل', '${c.stageCount} مرحلة${c.evidenceCount > 0 ? ' · ${c.evidenceCount} مرفق' : ''}'),
+          _kv('السجل', complaintRecord(c.stageCount, c.evidenceCount)),
           if (file != null)
             _file(file, busy)
           else
@@ -579,7 +632,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
       children: <Widget>[
         _chip(c.caseNumber, AppTheme.tint, AppTheme.accent, ltr: true),
         Text(c.category.shortLabel, style: AppTheme.caption),
-        _chip(c.status.label, Colors.grey.shade100, AppTheme.textSecondary),
+        _chip(c.status.moderatorLabel, Colors.grey.shade100, AppTheme.textSecondary),
         if (c.appealCount > 0) _chip('تظلم ×${c.appealCount}', Colors.amber.shade50, Colors.brown.shade800),
         if (!c.isOpen)
           _chip('مدة المعالجة $clock', AppTheme.tint, AppTheme.accent)
@@ -901,4 +954,19 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     final String s = at.toUtc().add(const Duration(hours: 3)).toIso8601String();
     return s.substring(0, day ? 10 : 16).replaceFirst('T', ' ');
   }
+}
+
+/// A complaint's PDF, full screen, from memory: leaving the page lets go of it.
+class _PdfPage extends StatelessWidget {
+  const _PdfPage({required this.name, required this.view});
+
+  final String name;
+  final Widget view;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: AppTheme.surface,
+        appBar: AppTheme.appBar(context, name),
+        body: SafeArea(top: false, child: view),
+      );
 }

@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/signed_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/verification_queue_api.dart';
@@ -46,8 +47,8 @@ Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة',
 class _Server {
   _Server(this.pages);
 
-  /// P4's answers in order; the last repeats.
-  final List<http.Response Function()> pages;
+  /// P4's answers in order; the last repeats. One may wait.
+  final List<FutureOr<http.Response> Function()> pages;
   int _page = 0;
   http.Response Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
   Future<http.Response> Function() document = () async =>
@@ -65,7 +66,7 @@ class _Server {
       requests.add(req);
       if (req.url.path.contains('/document/')) return document();
       if (req.url.path.endsWith('/decision')) return decision();
-      final http.Response Function() answer = pages[_page < pages.length ? _page : pages.length - 1];
+      final FutureOr<http.Response> Function() answer = pages[_page < pages.length ? _page : pages.length - 1];
       _page++;
       return answer();
     }),
@@ -425,6 +426,80 @@ void main() {
       expect(s.said, <String>['GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=next-1']);
       expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثالث').evaluate().length], <int>[1, 1],
           reason: 'a row already shown is not drawn twice');
+    });
+
+    testWidgets('A NEXT PAGE THAT FAILED stops the asking and offers its retry at the end; the retry asks the same cursor (rev22, F-1\'s sibling)', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1)], 'next-1'),
+        () => _refusal(500, 'internal'),
+        _page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول ثالث')]),
+      ]);
+      await pump(tester, s);
+      expect(s.said, <String>['GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=next-1']);
+      expect(<int>[find.text('إعادة المحاولة').evaluate().length, find.byType(CircularProgressIndicator).evaluate().length], <int>[1, 0],
+          reason: 'the end looked like the queue\'s end: no retry was offered');
+      await _drainToasts(tester);
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+      await _settle(tester);
+      expect(s.said.length, 2, reason: 'a failed page was asked again on its own');
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/verification?status=pending&limit=20&cursor=next-1');
+      expect(<int>[find.text('مقاول ثالث').evaluate().length, find.text('إعادة المحاولة').evaluate().length], <int>[1, 0]);
+    });
+
+    for (final bool fails in <bool>[false, true]) {
+      testWidgets('DECISIONS THAT EMPTY THE LIST while its next page is on the way say no empty queue: it waits for the page${fails ? ', and a page that fails is the queue\'s failure, with its retry' : ''} (rev22, F-1\'s sibling)', (WidgetTester tester) async {
+        final Completer<http.Response> next = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1)], 'next-1'),
+          () => next.future,
+        ]);
+        await pump(tester, s);
+        expect(s.said.last, 'GET /admin/verification?status=pending&limit=20&cursor=next-1', reason: 'CONTROL: the next page is asked');
+        await tester.tap(find.text('توثيق الحساب').first);
+        await _settle(tester);
+        await tester.tap(find.text('نعم، وثّق الحساب'));
+        await _settle(tester);
+        expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('لا توجد طلبات توثيق بانتظار المراجعة').evaluate().length], <int>[0, 0],
+            reason: 'the queue said nothing waits while the server held another');
+        next.complete(fails ? _refusal(500, 'internal') : _page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول ثالث')])());
+        await _settle(tester);
+        expect(<int>[find.text('مقاول ثالث').evaluate().length, find.text('إعادة المحاولة').evaluate().length, find.text('لا توجد طلبات توثيق بانتظار المراجعة').evaluate().length],
+            fails ? <int>[0, 1, 0] : <int>[1, 0, 0]);
+        // Said once, as the page's failure: no toast over it.
+        expect(find.text(apiMessage(const ApiException(500, 'internal'))).evaluate().length, fails ? 1 : 0);
+        await _drainToasts(tester);
+      });
+    }
+
+    testWidgets('A FAILED NEXT PAGE, THEN THE LIST EMPTIED BY A DECISION, is the queue\'s failure with its retry — never «لا توجد طلبات توثيق بانتظار المراجعة» (rev22, R22-C2)', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1)], 'next-1'),
+        () => _refusal(500, 'internal'),
+        _page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول ثالث')], 'next-2'),
+        _page(<Map<String, dynamic>>[_row(_a2, name: 'مقاول ثان')]),
+      ]);
+      await pump(tester, s);
+      expect(find.text('إعادة المحاولة'), findsOneWidget, reason: 'CONTROL: the next page failed with a row still drawn');
+      await _drainToasts(tester);
+      await tester.tap(find.text('توثيق الحساب').first);
+      await _settle(tester);
+      await tester.tap(find.text('نعم، وثّق الحساب'));
+      await _settle(tester);
+      expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('لا توجد طلبات توثيق بانتظار المراجعة').evaluate().length,
+          find.text('إعادة المحاولة').evaluate().length], <int>[0, 0, 1], reason: 'the queue said nothing waits while the server held another');
+      // The retry reads the queue again from its first page.
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      // A fresh read is a fresh list: its end asks its own next page, with no retry left over.
+      expect(s.said.where((String l) => l.startsWith('GET')).toList(), <String>[
+        'GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=next-1',
+        'GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=next-2',
+      ]);
+      expect(<int>[find.text('مقاول ثالث').evaluate().length, find.text('مقاول ثان').evaluate().length, find.text('إعادة المحاولة').evaluate().length],
+          <int>[1, 1, 0]);
+      await _drainToasts(tester);
     });
   });
 
