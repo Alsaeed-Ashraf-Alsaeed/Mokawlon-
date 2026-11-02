@@ -3,6 +3,10 @@
 // The read's answer and how it is asked; and every file under app/ that draws a way to reach somebody, each either a
 // page that hides it from its own owner or declared not one, with why. And on a contractor's own profile, what makes
 // no sense aimed at yourself (PRE-2c), as the app hides it.
+//
+// What this file reads of the pages is their SPELLING, so it finds which pages there are; it cannot see a link built by
+// a helper, a constant or a component of its own (rev11's P-a on PRE-2). That each page draws its ways to reach its
+// owner inside HiddenFromOwner is held by VALUE, on the rendered pages: ownerPagesReachByValue.test.ts.
 import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

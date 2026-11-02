@@ -258,8 +258,15 @@ describe("the gates that draw by the mark", () => {
     expect(count("lib/api/client.ts", /\bholdsSignIn\(/g), "the door's one read").toBe(1);
     const NOT_GATES = ["components/auth/AccountMenu.tsx", "components/auth/SignInEnded.tsx", "lib/api/client.ts"];
     const LISTENED = /useSyncExternalStore\(\s*subscribeToMark,\s*\(\)\s*=>\s*holdsSignIn\(document\.cookie\)/g;
+    // HiddenFromOwner's one gate also hears the tab coming back into view (PRE-2d, rev11's P-b): its `subscribeHere` is
+    // subscribeToMark and that signal, held here to call subscribeToMark first, and by hiddenFromOwnerTab.test.ts to
+    // hear markMayHaveChanged. Admitted in that file alone.
+    const HIDDEN = "components/HiddenFromOwner.tsx";
+    const LISTENED_HERE = /useSyncExternalStore\(\s*subscribeHere,\s*\(\)\s*=>\s*holdsSignIn\(document\.cookie\)/g;
+    expect(readFileSync(join(SRC, HIDDEN), "utf8")).toMatch(/export function subscribeHere\(listener: \(\) => void, [^)]*\)[^{]*\{\s*const off = subscribeToMark\(listener\);/);
+    const listened = (path: string) => count(path, LISTENED) + (path === HIDDEN ? count(path, LISTENED_HERE) : 0);
     for (const path of readers.filter((p) => !NOT_GATES.includes(p))) {
-      expect(count(path, /\bholdsSignIn\(/g), `${path}: every read of the mark is a gate that listens`).toBe(count(path, LISTENED));
+      expect(count(path, /\bholdsSignIn\(/g), `${path}: every read of the mark is a gate that listens`).toBe(listened(path));
     }
   });
 });
