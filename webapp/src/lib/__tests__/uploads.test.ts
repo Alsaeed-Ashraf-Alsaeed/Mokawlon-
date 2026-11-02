@@ -2,7 +2,7 @@
 // straight to the store with the headers the signature fixed and no cookies, U2's address; and each refusal by the
 // app's code (mobile-app/lib/data/api/uploads_api.dart).
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { uploadPhoto } from "../api/uploads";
+import { uploadPhoto, uploadVerificationDocument } from "../api/uploads";
 
 const STORE = "https://files.mokawlon.com";
 const ID = "0f6c2d6e-1b1a-4c55-9a51-3f7d7f5b9c10";
@@ -85,5 +85,36 @@ describe("uploadPhoto: U1, a PUT per size, U2", () => {
     // Not done is not done, whatever address comes with it.
     expect((await code({ [`POST /api/v1/uploads/${ID}/complete`]: [200, { done: false, url: PUBLIC }] })).code).toBe("upload_failed");
     expect((await code({ [`POST /api/v1/uploads/${ID}/complete`]: [200, { done: true, url: null }] })).code).toBe("upload_failed");
+  });
+});
+
+describe("uploadVerificationDocument: U1 without sizes, one PUT, U2 with no address (VERIFY-API)", () => {
+  const doc = { contentType: "image/webp", full: new Blob(["FULL"], { type: "image/webp" }) };
+  const PRIVATE = { id: ID, upload: { url: `${STORE}/private/incoming/v?X-Amz-Signature=4`, headers: { "Content-Type": "image/webp", "X-Amz-Meta-Kind": "verification_doc" } } };
+  const routes = { "POST /api/v1/uploads/sign": [200, PRIVATE] as Answer, [`PUT ${PRIVATE.upload.url}`]: [200, null] as Answer,
+    [`POST /api/v1/uploads/${ID}/complete`]: [200, { done: true, url: null }] as Answer };
+
+  it("signs the private kind with no sizes, sends the one size with its signed headers and no cookies, and answers the id alone", async () => {
+    const calls = stub(routes);
+    expect(await uploadVerificationDocument(doc)).toEqual({ ok: true, status: 200, data: { id: ID } });
+    expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/uploads/sign", `PUT ${PRIVATE.upload.url}`, `POST /api/v1/uploads/${ID}/complete`]);
+    // U1 refuses rungs for this kind (400 `invalid`, field `rungs`): none is sent, not even empty.
+    expect(calls[0].body).toEqual({ kind: "verification_doc", contentType: "image/webp", bytes: 4 });
+    expect(calls[1]).toMatchObject({ body: "4 bytes", credentials: "omit", headers: { "content-type": "image/webp", "x-amz-meta-kind": "verification_doc" } });
+  });
+
+  it("refuses by the app's codes: U1's or U2's daily cap as the uploads' own, a store's refusal, an unreachable store, a completion not done", async () => {
+    stub({ ...routes, "POST /api/v1/uploads/sign": [429, { error: { code: "daily_limit" } }] });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "upload_daily_limit" } });
+    stub({ ...routes, [`POST /api/v1/uploads/${ID}/complete`]: [429, { error: { code: "daily_limit" } }] });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "upload_daily_limit" } });
+    stub({ ...routes, [`PUT ${PRIVATE.upload.url}`]: [403, null] });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "upload_failed" } });
+    stub({ ...routes, [`PUT ${PRIVATE.upload.url}`]: "throws" });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "network" } });
+    stub({ ...routes, [`POST /api/v1/uploads/${ID}/complete`]: [200, { done: false, url: null }] });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "upload_failed" } });
+    stub({ ...routes, "POST /api/v1/uploads/sign": [200, { upload: PRIVATE.upload }] });
+    expect(await uploadVerificationDocument(doc)).toMatchObject({ ok: false, error: { code: "upload_failed" } });
   });
 });

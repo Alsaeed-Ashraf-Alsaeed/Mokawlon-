@@ -135,6 +135,10 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // A contractor's own quote (W-2s): filed (D13) by an account that is no contractor, on the filer's own project, or
   // re-filed after the customer hired on it; taken back (D14) once the customer has decided.
   not_a_contractor: "هذه الخدمة للمقاولين فقط",
+  // A contractor's verification request (P1; VERIFY-API): a document photo already filed once, and the account's
+  // cap on documents filed.
+  duplicate_document: "سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب",
+  too_many_documents: "بلغت الحد الأقصى لعدد الوثائق المرسلة. تواصل مع الدعم.",
   own_project: "لا يمكنك تقديم عرض على مشروعك",
   already_approved: "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله",
   not_undecided: "لا يُسحب عرض بعد أن قرّر العميل فيه",

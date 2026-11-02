@@ -5,7 +5,7 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { LADDER, MAX_BYTES, ladderPhoto, scaleFor } from "../photoLadder";
+import { LADDER, MAX_BYTES, fullOnlyPhoto, ladderPhoto, scaleFor } from "../photoLadder";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 afterEach(() => vi.unstubAllGlobals());
@@ -90,5 +90,34 @@ describe("ladderPhoto", () => {
     expect(await ladderPhoto(new Blob(["x"], { type: "image/jpeg" }))).toEqual({ ok: false, code: "unsupported_type" });
     canvas(["image/webp"], (rung) => (rung === 0 ? MAX_BYTES + 1 : 10));
     expect(await ladderPhoto(new Blob(["x"], { type: "image/jpeg" }))).toEqual({ ok: false, code: "upload_too_large" });
+  });
+});
+
+describe("fullOnlyPhoto (a private document: the full size alone; VERIFY-API)", () => {
+  it("writes the full size alone, in WebP where the canvas can and JPEG where it cannot", async () => {
+    let drawn = canvas(["image/webp", "image/jpeg"]);
+    expect(await fullOnlyPhoto(new Blob(["x"], { type: "image/jpeg" }))).toMatchObject({ ok: true, contentType: "image/webp" });
+    expect(drawn).toEqual([{ width: 1707, height: 1280, type: "image/webp", quality: 0.82 }]);
+    drawn = canvas(["image/jpeg"]);
+    const r = await fullOnlyPhoto(new Blob(["x"], { type: "image/png" }));
+    expect(r).toMatchObject({ ok: true, contentType: "image/jpeg" });
+    if (!r.ok) throw new Error("refused");
+    expect(r.full.type).toBe("image/jpeg");
+    expect(r).not.toHaveProperty("rungs");
+    expect(drawn.map((d) => d.type)).toEqual(["image/webp", "image/jpeg"]);
+  });
+
+  it("refuses as the ladder does: a GIF undrawn, an undecodable file, a canvas that writes neither, past the ceiling", async () => {
+    const drawn = canvas(["image/webp"]);
+    expect(await fullOnlyPhoto(new Blob(["GIF89a"], { type: "image/gif" }))).toEqual({ ok: false, code: "unsupported_type" });
+    expect(drawn).toEqual([]);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => { throw new DOMException("undecodable"); }));
+    expect(await fullOnlyPhoto(new Blob(["?"], { type: "image/heic" }))).toEqual({ ok: false, code: "unsupported_type" });
+    canvas([]);
+    expect(await fullOnlyPhoto(new Blob(["x"], { type: "image/jpeg" }))).toEqual({ ok: false, code: "unsupported_type" });
+    canvas(["image/webp"], () => MAX_BYTES + 1);
+    expect(await fullOnlyPhoto(new Blob(["x"], { type: "image/jpeg" }))).toEqual({ ok: false, code: "upload_too_large" });
+    canvas(["image/webp"], () => MAX_BYTES);
+    expect(await fullOnlyPhoto(new Blob(["x"], { type: "image/jpeg" }))).toMatchObject({ ok: true });
   });
 });

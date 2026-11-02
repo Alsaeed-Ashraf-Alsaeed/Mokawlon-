@@ -36,29 +36,57 @@ export type Laddered =
   | { ok: true; contentType: "image/webp" | "image/jpeg"; full: Blob; rungs: { medium: Blob; small: Blob } }
   | { ok: false; code: "unsupported_type" | "upload_too_large" };
 
+export type FullOnly =
+  | { ok: true; contentType: "image/webp" | "image/jpeg"; full: Blob }
+  | { ok: false; code: "unsupported_type" | "upload_too_large" };
+
 /** The three sizes of `file`, or the code that refuses it (`./api/messages` has the app's sentence for each). */
 export async function ladderPhoto(file: Blob): Promise<Laddered> {
   if (file.type === "image/gif") return { ok: false, code: "unsupported_type" };
   const bitmap = await createImageBitmap(file).catch(() => null);
   if (!bitmap) return { ok: false, code: "unsupported_type" };
   try {
-    // A browser whose canvas cannot write WebP hands back PNG instead; the full size is asked once, then JPEG.
-    let contentType: "image/webp" | "image/jpeg" = "image/webp";
-    let full = await draw(bitmap, LADDER[0], contentType);
-    if (full?.type !== contentType) {
-      contentType = "image/jpeg";
-      full = await draw(bitmap, LADDER[0], contentType);
-    }
+    const drawn = await drawFull(bitmap);
+    if (!drawn) return { ok: false, code: "unsupported_type" };
+    const { contentType, full } = drawn;
     const medium = await draw(bitmap, LADDER[1], contentType);
     const small = await draw(bitmap, LADDER[2], contentType);
-    if (full?.type !== contentType || medium?.type !== contentType || small?.type !== contentType) {
-      return { ok: false, code: "unsupported_type" };
-    }
+    if (medium?.type !== contentType || small?.type !== contentType) return { ok: false, code: "unsupported_type" };
     if (full.size > MAX_BYTES) return { ok: false, code: "upload_too_large" };
     return { ok: true, contentType, full, rungs: { medium, small } };
   } finally {
     bitmap.close();
   }
+}
+
+/**
+ * The full size alone, as the app's PhotoCompressor.fullOnly makes it for a private object (photo_uploads.dart's
+ * `_private`; VERIFY-API): a private object has no smaller sizes, and a signed address is fetched whole. The ladder's
+ * refusals, all of them: never the original (a registration's photograph is the last file whose camera coordinates
+ * should travel), never a GIF, never past U1's ceiling.
+ */
+export async function fullOnlyPhoto(file: Blob): Promise<FullOnly> {
+  if (file.type === "image/gif") return { ok: false, code: "unsupported_type" };
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) return { ok: false, code: "unsupported_type" };
+  try {
+    const drawn = await drawFull(bitmap);
+    if (!drawn) return { ok: false, code: "unsupported_type" };
+    if (drawn.full.size > MAX_BYTES) return { ok: false, code: "upload_too_large" };
+    return { ok: true, ...drawn };
+  } finally {
+    bitmap.close();
+  }
+}
+
+/** The full size in WebP, or in JPEG where the canvas cannot write WebP (it hands back PNG instead); null when it
+ *  writes neither. */
+async function drawFull(bitmap: ImageBitmap): Promise<{ contentType: "image/webp" | "image/jpeg"; full: Blob } | null> {
+  for (const contentType of ["image/webp", "image/jpeg"] as const) {
+    const full = await draw(bitmap, LADDER[0], contentType);
+    if (full?.type === contentType) return { contentType, full };
+  }
+  return null;
 }
 
 /** One size, drawn and written; null when the canvas could not be had or wrote nothing. */
