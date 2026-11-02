@@ -61,7 +61,7 @@ class _Server {
 
   /// O2's answer to each read, by its request.
   FutureOr<http.Response> Function(http.Request) rows;
-  http.Response Function() decision = () => http.Response(jsonEncode(<String, dynamic>{'report': <String, dynamic>{}}), 200, headers: _json);
+  FutureOr<http.Response> Function() decision = () => http.Response(jsonEncode(<String, dynamic>{'report': <String, dynamic>{}}), 200, headers: _json);
   final List<String> said = <String>[];
   final List<http.Request> requests = <http.Request>[];
 
@@ -225,7 +225,7 @@ void main() {
       expect(s.said, <String>[_read]);
       expect(find.text('البلاغات'), findsOneWidget);
       for (final String text in <String>['محادثة', 'محاولة نصب أو احتيال', 'يطلب تحويل المبلغ خارج المنصة', 'حوّل العربون على هذا الحساب',
-        'المُبلَّغ عنه: مقاول التجربة $_reportedPhone  ·  المُبلِّغ: $_reporterPhone', '$kReportQueueOthersOpen 2', 'عرض الحساب', 'صرف النظر']) {
+        'المُبلَّغ عنه: مقاول التجربة \u2066$_reportedPhone\u2069  ·  المُبلِّغ: \u2066$_reporterPhone\u2069', '$kReportQueueOthersOpen 2', 'عرض الحساب', 'صرف النظر']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
       // «تمت المعالجة» is both the button and the closed tab, as on the Firebase page.
@@ -246,7 +246,7 @@ void main() {
         find.text('عرض الحساب').evaluate().length,
         find.textContaining('المُبلِّغ').evaluate().length,
       ], <int>[0, 0, 0]);
-      expect(find.text('المُبلَّغ عنه: '), findsOneWidget);
+      expect(find.textContaining('المُبلَّغ عنه'), findsNothing, reason: 'a report against no account names no reported party (rev22, R-5)');
     });
 
     testWidgets('THE TABS: each reads its own status; a closed row shows its verdict and its note, and no buttons; empties in the Firebase page\'s words', (WidgetTester tester) async {
@@ -316,6 +316,104 @@ void main() {
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'dismissed', 'note': null});
       expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsNothing);
       expect(find.text('تم صرف البلاغ'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    for (final bool gone in <bool>[false, true]) {
+      testWidgets('A VERDICT ANSWERED AFTER THE TAB CHANGED${gone ? ' (gone, 404)' : ''}: «تمت المعالجة», read meanwhile, keeps the report it lists — only the pending tab loses a decided row, as on the Firebase page (rev22, R-2)', (WidgetTester tester) async {
+        final Completer<http.Response> held = Completer<http.Response>();
+        final _Server s = _Server(<Map<String, dynamic>>[]);
+        s.decision = () => held.future;
+        s.rows = (http.Request req) => _items(<Map<String, dynamic>>[
+              if (req.url.queryParameters['status'] == 'resolved') _row(_r1, status: 'resolved', note: 'تم الحذف') else _row(_r1),
+            ])(req);
+        await pump(tester, s);
+        await tester.tap(find.widgetWithText(ElevatedButton, 'تمت المعالجة'));
+        await _settle(tester);
+        await tester.enterText(find.byType(TextField), 'تم الحذف');
+        await tester.tap(find.text('إغلاق البلاغ'));
+        await _settle(tester);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+        await _settle(tester);
+        expect(s.said, <String>[_read, 'POST /admin/reports/$_r1/resolve', 'GET /admin/reports?status=resolved&limit=20']);
+        expect(find.text('القرار: تم الحذف'), findsOneWidget, reason: 'CONTROL: the closed tab lists the report before the answer');
+        held.complete(gone ? _refusal(404, 'not_found') : http.Response(jsonEncode(<String, dynamic>{'report': <String, dynamic>{}}), 200, headers: _json));
+        await _settle(tester);
+        expect(find.text('القرار: تم الحذف'), findsOneWidget, reason: 'the answer took the report off the tab that lists it');
+        await _drainToasts(tester);
+      });
+    }
+
+    testWidgets('A PAGE EMPTIED BY THE MODERATOR\'S OWN VERDICTS says no empty queue while O2 named a next page: «تحميل المزيد» stays and reads it; emptied at the end, the queue is empty (rev22, R-1)', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) => req.url.queryParameters['cursor'] == null
+          ? _items(<Map<String, dynamic>>[_row(_r1)], next: 'cursor-2')(req)
+          : _items(<Map<String, dynamic>>[_row(_r2, details: 'بلاغ ثان')])(req);
+      await pump(tester, s);
+      await tester.tap(find.text('صرف النظر'));
+      await _settle(tester);
+      expect(<int>[
+        find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length,
+        find.text('تحميل المزيد').evaluate().length,
+        find.text('لا توجد بلاغات بانتظار المراجعة').evaluate().length,
+      ], <int>[0, 1, 0], reason: 'the queue said none pending while O2 held another page');
+      await _drainToasts(tester);
+      await tester.tap(find.text('تحميل المزيد'));
+      await _settle(tester);
+      expect(s.said.last, '$_read&cursor=cursor-2');
+      expect(<int>[find.text('بلاغ ثان').evaluate().length, find.text('تحميل المزيد').evaluate().length], <int>[1, 0]);
+      await tester.tap(find.text('صرف النظر'));
+      await _settle(tester);
+      expect(find.text('لا توجد بلاغات بانتظار المراجعة'), findsOneWidget, reason: 'CONTROL: emptied with no next page, the queue is empty');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE OTHERS OPEN follow the moderator\'s verdicts: a report decided, or gone, is one fewer on each row against the same account, none on another\'s; a list read again meanwhile already counts without it (rev22, R-3)', (WidgetTester tester) async {
+      const String r3 = '01a0c1d2-0000-7000-8000-00000000e003', r4 = '01a0c1d2-0000-7000-8000-00000000e004';
+      const String other = '01a0c1d2-0000-7000-8000-00000000b051';
+      // Three rows a time: a lazy list builds no row past its end, and a count not built is no count.
+      final List<Map<String, dynamic>> three = <Map<String, dynamic>>[
+        _row(r4, details: 'د', open: 2, reportedId: other), _row(_r1, details: 'أ', open: 3), _row(_r2, details: 'ب', open: 3),
+      ];
+      final _Server s = _Server(three);
+      await pump(tester, s);
+      List<String> counts() => <String>[
+            for (final Text t in tester.widgetList<Text>(find.textContaining(kReportQueueOthersOpen, skipOffstage: false))) t.data!.split(' ').last,
+          ];
+      Future<void> readAgain() async {
+        await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+        await _settle(tester);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'بانتظار المراجعة'));
+        await _settle(tester);
+      }
+
+      expect(counts(), <String>['1', '2', '2'], reason: 'CONTROL');
+      await tester.tap(find.text('صرف النظر').at(1));
+      await _settle(tester);
+      expect(counts(), <String>['1', '1'], reason: 'decided: the one left against the account counts it no longer; the other account\'s is unmoved');
+      await _drainToasts(tester);
+
+      await readAgain();
+      expect(counts(), <String>['1', '2', '2'], reason: 'CONTROL: read again');
+      s.decision = () => _refusal(404, 'not_found');
+      await tester.tap(find.text('صرف النظر').at(1));
+      await _settle(tester);
+      expect(counts(), <String>['1', '1'], reason: 'gone: the same');
+      await _drainToasts(tester);
+
+      // A list read again while a verdict is on the way counts without it already: the answer lowers nothing.
+      final Completer<http.Response> held = Completer<http.Response>();
+      s.decision = () => held.future;
+      s.rows = _items(<Map<String, dynamic>>[_row(_r1, details: 'أ', open: 3), _row(_r2, details: 'ب', open: 3), _row(r3, details: 'ج', open: 3)]);
+      await readAgain();
+      await tester.tap(find.text('صرف النظر').first);
+      await _settle(tester);
+      s.rows = _items(<Map<String, dynamic>>[_row(_r2, details: 'ب', open: 2), _row(r3, details: 'ج', open: 2)]);
+      await readAgain();
+      expect(counts(), <String>['1', '1'], reason: 'CONTROL: the list read again without the report');
+      held.complete(http.Response(jsonEncode(<String, dynamic>{'report': <String, dynamic>{}}), 200, headers: _json));
+      await _settle(tester);
+      expect(counts(), <String>['1', '1'], reason: 'the decided report was taken off twice');
       await _drainToasts(tester);
     });
 

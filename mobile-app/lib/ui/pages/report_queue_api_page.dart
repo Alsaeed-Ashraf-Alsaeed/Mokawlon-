@@ -149,7 +149,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
       setState(() => _busyIds.remove(report.id));
       if (_lapsed(e)) return _stepUp();
       if (e is ApiException && e.code == 'not_found') {
-        setState(() => _reports = _without(report));
+        _decided(report);
         showAlertToast(kReportQueueGone, context);
       } else if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
         // The report still waits, for another moderator: the row stays.
@@ -161,17 +161,28 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
     }
 
     if (!mounted) return;
-    setState(() {
-      _busyIds.remove(report.id);
-      // A closed report leaves the pending tab in place rather than on the
-      // next refresh, so working through a backlog reads as progress.
-      _reports = _without(report);
-    });
+    setState(() => _busyIds.remove(report.id));
+    _decided(report);
     showDoneToast(resolved ? 'تم إغلاق البلاغ' : 'تم صرف البلاغ', context);
   }
 
-  List<QueuedReport> _without(QueuedReport report) =>
-      <QueuedReport>[for (final QueuedReport r in _reports) if (r.id != report.id) r];
+  /// A report decided, or found gone, leaves the pending tab in place rather
+  /// than on the next refresh, so working through a backlog reads as progress;
+  /// and the rows against the same account count one fewer open besides
+  /// themselves, as O2 would now count them. Only on the pending tab, as on the
+  /// Firebase page: the answer can arrive after the moderator changed tabs, and
+  /// the closed tab's own read lists the report just closed. Only while the row
+  /// is still drawn: a list read again since counts without it already.
+  void _decided(QueuedReport report) {
+    if (_filter != ReportStatus.pending || !_reports.any((QueuedReport r) => r.id == report.id)) return;
+    final bool counted = report.reportedId.isNotEmpty;
+    setState(() {
+      _reports = <QueuedReport>[
+        for (final QueuedReport r in _reports)
+          if (r.id != report.id) counted && r.reportedId == report.reportedId ? r.oneFewerOpen() : r,
+      ];
+    });
+  }
 
   /// The note, in the Firebase page's dialog. The dialog owns its controller,
   /// disposed with it once its route has gone: disposed when the dialog's
@@ -285,7 +296,10 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
         ),
       );
     }
-    if (_reports.isEmpty) {
+    // Empty only when the server says so: a page the moderator's own verdicts
+    // emptied still has «تحميل المزيد» while there is a next page (rev22, R-1;
+    // the queues' lesson, Q-2).
+    if (_reports.isEmpty && _next == null) {
       return RefreshIndicator(
         color: AppTheme.accent,
         onRefresh: _load,
@@ -333,9 +347,18 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
   Widget _reportCard(QueuedReport report) {
     final bool busy = _busyIds.contains(report.id);
     final ReportStatus status = report.status;
-    final String reported = <String>[report.reportedName.trim(), report.reportedPhone.trim()]
-        .where((String s) => s.isNotEmpty)
-        .join(' ');
+    // Each number isolated left to right, so its «+» stays in front of it in a
+    // right-to-left line, as the property queue isolates its contact.
+    final String reported = <String>[
+      report.reportedName.trim(),
+      if (report.reportedPhone.trim().isNotEmpty) '\u2066${report.reportedPhone.trim()}\u2069',
+    ].where((String s) => s.isNotEmpty).join(' ');
+    // A report against no account names no reported party; a guest's names no
+    // reporter.
+    final String parties = <String>[
+      if (reported.isNotEmpty) 'المُبلَّغ عنه: $reported',
+      if (report.reporterPhone.isNotEmpty) 'المُبلِّغ: \u2066${report.reporterPhone}\u2069',
+    ].join('  ·  ');
 
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
@@ -401,13 +424,14 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
               ),
             ),
           ],
-          SizedBox(height: 8.h),
-          Text(
-            'المُبلَّغ عنه: $reported'
-            '${report.reporterPhone.isNotEmpty ? '  ·  المُبلِّغ: ${report.reporterPhone}' : ''}',
-            textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-          ),
+          if (parties.isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            Text(
+              parties,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+            ),
+          ],
           if (report.othersOpen > 0) ...<Widget>[
             SizedBox(height: 4.h),
             Text(

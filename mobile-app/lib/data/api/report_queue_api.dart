@@ -79,6 +79,24 @@ class QueuedReport {
   /// The OTHER reports still open against the same account, this one not
   /// counted.
   final int othersOpen;
+
+  /// This row once another open report against the same account is decided:
+  /// one fewer besides itself, never below none.
+  QueuedReport oneFewerOpen() => QueuedReport(
+        id: id,
+        kindLabel: kindLabel,
+        reasonLabel: reasonLabel,
+        details: details,
+        contentSummary: contentSummary,
+        filedAt: filedAt,
+        status: status,
+        resolutionNote: resolutionNote,
+        reporterPhone: reporterPhone,
+        reportedId: reportedId,
+        reportedName: reportedName,
+        reportedPhone: reportedPhone,
+        othersOpen: max(0, othersOpen - 1),
+      );
 }
 
 /// One page of a tab, newest filed first, and where the next begins (null: the end).
