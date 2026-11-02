@@ -13,6 +13,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -40,23 +41,27 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     PropertiesWrites? propertiesWrites,
     PropertiesOwnerReads? propertiesOwner,
     NotificationsFirestore? notificationsFirestore,
+    OwnAdvertCheck? ownAdvert,
   }) : this._(
           propertiesFirestore ?? PropertiesFirestore(),
           propertiesReads,
           propertiesWrites,
           propertiesOwner,
           notificationsFirestore ?? NotificationsFirestore(),
+          ownAdvert,
         );
 
   // The public reads come from the API when the build names one
   // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
   // writes still use. A test hands in either. (`ListingsCubit._` is the twin.)
-  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, PropertiesWrites? writes, PropertiesOwnerReads? owner, NotificationsFirestore notifications)
+  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, PropertiesWrites? writes, PropertiesOwnerReads? owner,
+      NotificationsFirestore notifications, OwnAdvertCheck? ownAdvert)
       : _properties = properties,
         _reads = reads ?? (ApiConfig.enabled ? PropertiesApi.fromEnvironment() : properties),
         _writes = writes ?? (ApiConfig.enabled ? PropertiesWritesApi.fromEnvironment() : properties),
         _owner = owner ?? (ApiConfig.enabled ? PropertiesOwnerApi.fromEnvironment() : properties),
         _notifications = notifications,
+        _ownAdvert = ownAdvert ?? (ApiConfig.enabled ? OwnAdvertCheck.fromEnvironment() : null),
         super(PropertiesInitialState());
 
   /// Writes, the author's list and the admin queue: Firestore until the write
@@ -72,11 +77,19 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   final PropertiesWrites _writes;
   final PropertiesOwnerReads _owner;
 
+  /// Whether a property the board shows is the viewer's own ([ownsOnServer]): the API when the
+  /// build names one, else none — a Firestore property names its author, and the page reads that.
+  final OwnAdvertCheck? _ownAdvert;
+
   /// The three stores above, by the parameter a test hands one in through — for
   /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores =>
-      <String, Object>{'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner};
+      <String, Object>{
+        'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner,
+        // None on a Firestore build, whose property names its author.
+        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
+      };
 
   /// The submit doorbell to the admins. The AUTHOR's decision notification
   /// is deliberately NOT sent from here: `onPropertyDecided` writes it
@@ -970,6 +983,21 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       return reason is String ? reason : error.code;
     }
     return error.toString();
+  }
+
+  /// Whether the server says this property is the signed-in viewer's (PRE-2, the owner's answer
+  /// of 2 Nov 2026), for the detail page's contact bar: an API row names no author, so the page's
+  /// own test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200
+  /// — a 404, a refusal, no network — is "no", and the bar stays.
+  Future<bool> ownsOnServer(String id) async {
+    final OwnAdvertCheck? check = _ownAdvert;
+    if (check == null || phone.isEmpty) return false;
+    try {
+      return await check.property(id);
+    } catch (e, s) {
+      _logError('ownsOnServer', e, s);
+      return false;
+    }
   }
 
   /// One of mine, whole, for the edit form (H4e-3): on the API every field and each

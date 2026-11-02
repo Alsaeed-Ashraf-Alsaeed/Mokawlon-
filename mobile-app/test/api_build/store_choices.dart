@@ -44,6 +44,7 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
+import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
@@ -113,10 +114,11 @@ const Map<String, int> _asks = <String, int>{
   // Twelve stores (USERS — the verification's since V1) and B1 for the signed-in account (PROFILE),
   // both halves.
   'lib/logic/users_cubit/user_cubit.dart': 13,
-  // Three stores each (LISTINGS, PROPERTIES AND ADS — the ads' public reads since P-27), both halves.
-  'lib/logic/listings_cubit/listings_cubit.dart': 3,
-  'lib/logic/properties_cubit/properties_cubit.dart': 3,
-  'lib/logic/sponsored_cubit/sponsored_cubit.dart': 3,
+  // Three stores each (LISTINGS, PROPERTIES AND ADS — the ads' public reads since P-27), and the
+  // own-advert check (PRE-2: 'ownAdvert' in each one's pins), both halves.
+  'lib/logic/listings_cubit/listings_cubit.dart': 4,
+  'lib/logic/properties_cubit/properties_cubit.dart': 4,
+  'lib/logic/sponsored_cubit/sponsored_cubit.dart': 4,
   // The inbox — its pages, its badge, its rows marked and deleted (P-30) — and a contact's notice
   // to the contractor (P-34), both halves.
   'lib/logic/notifications_cubit/notifications_cubit.dart': 2,
@@ -276,16 +278,19 @@ void main() {
       'listingsReads': isA<ListingsApi>(),
       'listingsWrites': isA<ListingsWritesApi>(),
       'listingsOwner': isA<ListingsOwnerApi>(),
+      'ownAdvert': isA<OwnAdvertCheck>(),
     });
     _expectStores(PropertiesCubit(propertiesFirestore: _Properties(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'propertiesReads': isA<PropertiesApi>(),
       'propertiesWrites': isA<PropertiesWritesApi>(),
       'propertiesOwner': isA<PropertiesOwnerApi>(),
+      'ownAdvert': isA<OwnAdvertCheck>(),
     });
     _expectStores(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
       'adsReads': isA<SponsoredAdsApi>(),
+      'ownAdvert': isA<OwnAdvertCheck>(),
     });
     _expectStores(NotificationsCubit(notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
       'inbox': isA<NotificationsApi>(),

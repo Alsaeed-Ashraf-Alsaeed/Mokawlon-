@@ -293,7 +293,8 @@ void main() {
     for (final (int status, String code, String said) in <(int, String, String)>[
       (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),
       (429, 'rate_limited', 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا'),
-      // The user's own advert (R22-J2a-4): the page cannot tell it is theirs, and J2 can.
+      // The user's own advert (R22-J2a-4): J2 refuses it wherever the page's own check (PRE-2) has
+      // not answered "yours" — here the page holds none, as a check that failed holds none.
       (409, 'conflict', 'هذا إعلانك، ولا يمكنك مراسلة نفسك'),
     ]) {
       testWidgets("$what on the API's store: J2's $code is said in its own sentence, and no room opens", (WidgetTester tester) async {

@@ -10,6 +10,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_messages.dart' show apiMessage;
+import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
@@ -73,6 +74,13 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredAdsReads get _reads =>
       _readsChosen ??= adsReads ?? (ApiConfig.enabled ? SponsoredAdsApi.fromEnvironment() : _ads);
 
+  /// Whether an advert is the viewer's own ([ownsOnServer]): the API when the build names one, else
+  /// none — a Firestore advert names its publisher, and the page reads that. Chosen as the three
+  /// above are; null here means "not injected".
+  OwnAdvertCheck? ownAdvert;
+  OwnAdvertCheck? get _ownAdvert => ownAdvert ?? (ApiConfig.enabled ? (_ownAdvertBuilt ??= OwnAdvertCheck.fromEnvironment()) : null);
+  OwnAdvertCheck? _ownAdvertBuilt;
+
   /// Whether a strip card is the whole advert, or the page must be read first ([SponsoredAdsReads]).
   bool get cardsAreWhole => _reads.cardsAreWhole;
 
@@ -80,7 +88,11 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores =>
-      <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads};
+      <String, Object>{
+        'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads,
+        // None on a Firestore build, whose advert names its publisher.
+        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
+      };
 
   /// How long a loaded strip is reused before it is re-read.
   ///
@@ -927,6 +939,21 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       return reason is String ? reason : error.code;
     }
     return error.toString();
+  }
+
+  /// Whether the server says this advert is the signed-in viewer's (PRE-2, the owner's answer of
+  /// 2 Nov 2026), for the page's contact bar: an API advert names no publisher, so the page's own
+  /// test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200 — a
+  /// 404, a refusal, no network — is "no", and the bar stays.
+  Future<bool> ownsOnServer(String id) async {
+    final OwnAdvertCheck? check = _ownAdvert;
+    if (check == null || phone.isEmpty) return false;
+    try {
+      return await check.ad(id);
+    } catch (e, s) {
+      _logError('ownsOnServer', e, s);
+      return false;
+    }
   }
 
   /// One of mine, whole, for the edit form (H4f-2): on the API each photograph's upload,

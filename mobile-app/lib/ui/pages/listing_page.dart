@@ -75,11 +75,22 @@ class _ListingPageState extends State<ListingPage> {
   int _photo = 0;
   bool _openingChat = false;
 
+  /// The server's word that this listing is the viewer's, where the row cannot say ([_isMine]).
+  bool _mineOnServer = false;
+
   @override
   void initState() {
     super.initState();
+    final ListingsCubit cubit = context.read<ListingsCubit>();
     // Deduplicated per device, seller excluded — see the cubit.
-    context.read<ListingsCubit>().registerListingView(listing);
+    cubit.registerListingView(listing);
+    // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API row names
+    // no seller, so the viewer's own door is asked once; only its 200 takes the bar away.
+    if (!_isMine) {
+      cubit.ownsOnServer(listing.id).then((bool mine) {
+        if (mine && mounted) setState(() => _mineOnServer = true);
+      });
+    }
   }
 
   bool get _isMine {
@@ -172,7 +183,7 @@ class _ListingPageState extends State<ListingPage> {
           ),
         ],
       ),
-      bottomNavigationBar: _isMine ? null : _contactBar(),
+      bottomNavigationBar: _isMine || _mineOnServer ? null : _contactBar(),
     );
   }
 

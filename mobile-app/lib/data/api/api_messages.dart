@@ -85,8 +85,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'already_reviewed': 'سبق أن قيّمت هذا المشروع',
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
   // The client's own label for J2's conflict `self` when the conversation is opened by an advert: the
-  // user's own property or listing, which the new backend's page does not say is theirs (D1), so it
-  // offers «مراسلة» on it (ChatApi.open, R22-J2a-4). By account, `self` keeps its own sentence.
+  // user's own property or listing, which the new backend's page does not say is theirs (D1). The
+  // page asks the viewer's own door and draws no «مراسلة» on its 200 (PRE-2), so this is said on a
+  // tap before that answer, or after a check that failed (ChatApi.open, R22-J2a-4). By account,
+  // `self` keeps its own sentence.
   'own_advert': 'هذا إعلانك، ولا يمكنك مراسلة نفسك',
   'validation_failed': 'أحد الحقول غير صحيح',
   'bad_cursor': 'تعذر تحميل المزيد، أعد فتح الصفحة',

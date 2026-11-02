@@ -1,0 +1,379 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// PRE-2 and PRE-2b (the owner, 2 Nov 2026): a viewer looking at their own advert — a listing, a
+// property, a sponsored advert — or at their own contractor profile is offered no «مراسلة», call
+// or WhatsApp. A page that already knows the advert is theirs hides the bar and asks nothing. An
+// API row names no publisher (D1), so a signed-in viewer's page asks their own door once,
+// `GET /me/listings|properties|ads/:id`, which answers a stranger's advert 404 as it answers none:
+// only its 200 takes the bar away, and a 404, a refusal or no network keeps it. A guest is asked
+// nothing. A profile is the viewer's by account as well as by phone: the API's C2 answers the
+// proved contact as the phone, which need not be the number its owner signs in with.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/contractor_reviews.dart';
+import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
+import 'package:real_state/data/api/own_advert.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart' show ChatPage, PageCursor;
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/ui/pages/listing_page.dart';
+import 'package:real_state/ui/pages/property_page.dart';
+import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _publisher = '+966552160051', _customer = '+966552160053';
+const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
+const String _me = '01a0c1d2-0000-7000-8000-00000000cc53';
+const String _other = '01a0c1d2-0000-7000-8000-00000000cc71';
+
+/// The viewer's own doors as the server answers them: [status] for every one (0 is no network),
+/// each request recorded as `METHOD path bearer`.
+class _Doors {
+  _Doors(this.status);
+  int status;
+  final List<http.Request> requests = <http.Request>[];
+
+  List<String> get said =>
+      <String>[for (final http.Request r in requests) '${r.method} ${r.url.path} ${r.headers['authorization'] ?? 'unsigned'}'];
+
+  static http.Response _json(int status, Object body) =>
+      http.Response(jsonEncode(body), status, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+
+  OwnAdvertCheck check() => OwnAdvertCheck(ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+        tokens: MemoryTokenStore(Tokens(
+            accountId: _me, accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+            refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+        client: MockClient((http.Request req) async {
+          requests.add(req);
+          if (status == 0) throw http.ClientException('offline');
+          if (status == 200) return _json(200, <String, dynamic>{'id': _id});
+          return _json(status, <String, dynamic>{
+            'error': <String, dynamic>{'code': status == 404 ? 'not_found' : (status == 403 ? 'forbidden' : 'internal')},
+          });
+        }),
+      ));
+}
+
+/// A chat store that can open any conversation: these tests are about whether «مراسلة» is drawn.
+class _Chat implements ChatStore {
+  @override
+  bool canOpen(ChatParty other) => true;
+  @override
+  bool get takesPhotos => false;
+  @override
+  Future<ChatOpened> open(
+          {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) =>
+      throw UnimplementedError();
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) => throw UnimplementedError();
+  @override
+  Future<void> markRead({required String chatId, required String myPhone}) => throw UnimplementedError();
+  @override
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  @override
+  Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
+      throw UnimplementedError();
+  @override
+  Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
+  @override
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) => throw UnimplementedError();
+  @override
+  Future<void> sendMessage(
+          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
+      throw UnimplementedError();
+}
+
+class _Bell implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Firestore, which nothing here may reach.
+class _NoAds implements SponsoredAdsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => throw StateError('Firestore was asked: ${invocation.memberName}');
+}
+
+/// A review store that addresses nobody: these tests are about the contact bar.
+class _NoHire implements ContractorReviews {
+  @override
+  bool canAsk(UserModel contractor) => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The signed-in viewer — account [account] (none on a Firestore build), signing in with
+/// [_customer] — or nobody, for a guest.
+class _Viewer extends UsersCubit {
+  _Viewer({required bool guest, String account = _me}) : _guest = guest, super(notificationsFirestore: _Bell()) {
+    contractorReviews = _NoHire();
+    if (!guest) {
+      currentUserModel = UserModel.fromJson(<String, dynamic>{
+        'apiId': account, 'name': 'مستخدم', 'phone': _customer, 'wasCustomer': false,
+      });
+    }
+  }
+  final bool _guest;
+  @override
+  String get phone => _guest ? '' : _customer;
+  @override
+  Future<UserModel?> loadProfile(String address) async => null;
+  @override
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
+}
+
+class _Listings extends ListingsCubit {
+  _Listings(OwnAdvertCheck? check) : super(notificationsFirestore: _Bell(), ownAdvert: check);
+  @override
+  Future<void> registerListingView(Listing listing) async {}
+}
+
+class _Properties extends PropertiesCubit {
+  _Properties(OwnAdvertCheck? check) : super(notificationsFirestore: _Bell(), ownAdvert: check);
+  @override
+  Future<void> registerPropertyView(Property property) async {}
+  @override
+  Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
+}
+
+class _Sponsored extends SponsoredCubit {
+  _Sponsored(OwnAdvertCheck? check) : super(adsFirestore: _NoAds(), notificationsFirestore: _Bell()) {
+    ownAdvert = check;
+  }
+  @override
+  Future<void> registerAdView(SponsoredAd ad) async {}
+}
+
+/// An advert as the new backend serves it — no publisher's phone or account, and the number typed —
+/// or, with [owner], as «عروضي» stamps one of the viewer's own.
+Property _property({String owner = ''}) => Property.fromJson(<String, dynamic>{
+      'ownerPhone': owner, 'ownerName': 'معلن', 'contactPhone': _publisher, 'title': 'شقة للبيع', 'description': 'ثلاث غرف',
+      'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale', 'city': 'الرياض', 'area': 150,
+      'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved',
+      'isActive': true,
+    }, id: _id);
+
+Listing _listing({String owner = ''}) => Listing.fromJson(<String, dynamic>{
+      'ownerPhone': owner, 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
+      'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
+      'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+    }, id: _id);
+
+SponsoredAd _ad({String owner = ''}) => SponsoredAd(
+      id: _id, title: 'مؤسسة الإنشاءات', details: 'خدمات صيانة', publisherPhone: owner, publisherName: '',
+      date: '2026-10-01T10:00:00.000Z', contactPhone: _publisher, status: SponsoredAdStatus.approved,
+      expiresAt: '2099-01-01T00:00:00.000Z');
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 6; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+/// The page, signed in as [_me] (or as a guest), with each cubit asking [check] — and each cubit's
+/// phone what home_page binds: the viewer's, or `''` for a guest.
+Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, bool guest = false, String account = _me}) async {
+  isGuestUser = guest;
+  userPhone = guest ? null : _customer;
+  final String phone = guest ? '' : _customer;
+  final ChatCubit chat = ChatCubit(store: _Chat());
+  addTearDown(chat.close);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[
+          BlocProvider<NotificationsCubit>(
+              create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore())),
+          BlocProvider<UsersCubit>(create: (_) => _Viewer(guest: guest, account: account)),
+          BlocProvider<PropertiesCubit>(create: (_) => _Properties(check)..phone = phone),
+          BlocProvider<ListingsCubit>(create: (_) => _Listings(check)..phone = phone),
+          BlocProvider<SponsoredCubit>(create: (_) => _Sponsored(check)..phone = phone),
+          BlocProvider<ChatCubit>.value(value: chat),
+        ],
+        child: Directionality(textDirection: TextDirection.rtl, child: page),
+      ),
+    ),
+  ));
+  await _settle(tester);
+}
+
+/// What the contact bar offers: «مراسلة», the call, WhatsApp — by label on the sponsored page,
+/// which draws them as text, and by tooltip on the others.
+List<int> _bar({bool byText = false}) => <int>[
+      find.text('مراسلة').evaluate().length,
+      (byText ? find.text('اتصال') : find.byTooltip('اتصال')).evaluate().length,
+      (byText ? find.text('واتساب') : find.byTooltip('واتساب')).evaluate().length,
+    ];
+
+void main() {
+  late bool wasGuest;
+  late String? wasPhone;
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    wasGuest = isGuestUser;
+    wasPhone = userPhone;
+  });
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+  });
+
+  group("OwnAdvertCheck: the viewer's own door (H4a, H4e-1, I9)", () {
+    test("A 200 is the viewer's: each kind asks its own door, signed, once", () async {
+      final _Doors doors = _Doors(200);
+      final OwnAdvertCheck check = doors.check();
+      expect(<bool>[await check.listing(_id), await check.property(_id), await check.ad(_id)], <bool>[true, true, true]);
+      expect(doors.said, <String>[
+        'GET /api/v1/me/listings/$_id Bearer acc',
+        'GET /api/v1/me/properties/$_id Bearer acc',
+        'GET /api/v1/me/ads/$_id Bearer acc',
+      ]);
+    });
+
+    test('A 404 is not — a stranger\'s answers as none does; a refusal or no network is thrown; no id asks nothing', () async {
+      final _Doors doors = _Doors(404);
+      final OwnAdvertCheck check = doors.check();
+      expect(<bool>[await check.listing(_id), await check.property(_id), await check.ad(_id)], <bool>[false, false, false]);
+      for (final int status in <int>[403, 500, 0]) {
+        doors.status = status;
+        await expectLater(check.listing(_id), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', status)));
+      }
+      doors.requests.clear();
+      expect(<bool>[await check.listing(''), await check.property(''), await check.ad('')], <bool>[false, false, false]);
+      expect(doors.said, isEmpty);
+    });
+  });
+
+  group("The cubits: a guest asks nothing, and any answer but a 200 is \"not yours\"", () {
+    for (final (String what, Future<bool> Function(OwnAdvertCheck? check, String phone) owns, String door)
+        in <(String, Future<bool> Function(OwnAdvertCheck?, String), String)>[
+      ('LISTINGS', (OwnAdvertCheck? c, String p) => (ListingsCubit(notificationsFirestore: _Bell(), ownAdvert: c)..phone = p).ownsOnServer(_id), 'listings'),
+      ('PROPERTIES', (OwnAdvertCheck? c, String p) => (PropertiesCubit(notificationsFirestore: _Bell(), ownAdvert: c)..phone = p).ownsOnServer(_id), 'properties'),
+      ('ADS', (OwnAdvertCheck? c, String p) => (SponsoredCubit(adsFirestore: _NoAds(), notificationsFirestore: _Bell())
+            ..ownAdvert = c
+            ..phone = p).ownsOnServer(_id), 'ads'),
+    ]) {
+      test('$what: signed in, a 200 is yours and nothing else is; a guest asks nothing; a build with no check asks nothing', () async {
+        final _Doors doors = _Doors(200);
+        final List<bool> answers = <bool>[];
+        for (final int status in <int>[200, 404, 403, 500, 0]) {
+          doors.status = status;
+          answers.add(await owns(doors.check(), _customer));
+        }
+        expect(answers, <bool>[true, false, false, false, false]);
+        expect(doors.said, List<String>.filled(5, 'GET /api/v1/me/$door/$_id Bearer acc'));
+
+        doors
+          ..status = 200
+          ..requests.clear();
+        expect(await owns(doors.check(), ''), isFalse, reason: 'a guest');
+        expect(doors.said, isEmpty, reason: 'a guest is asked nothing');
+        expect(await owns(null, _customer), isFalse, reason: 'this run is a Firestore build: no check is chosen');
+      });
+    }
+  });
+
+  group('The pages', () {
+    for (final (String what, Widget Function(String owner) page, String door, bool byText)
+        in <(String, Widget Function(String), String, bool)>[
+      ('A LISTING', (String o) => ListingPage(listing: _listing(owner: o)), 'listings', false),
+      ('A PROPERTY', (String o) => PropertyPage(property: _property(owner: o)), 'properties', false),
+      ('A SPONSORED ADVERT', (String o) => SponsoredAdPage(ad: _ad(owner: o)), 'ads', true),
+    ]) {
+      // The sponsored page offers the call and WhatsApp alone: no «مراسلة».
+      final List<int> whole = byText ? <int>[0, 1, 1] : <int>[1, 1, 1];
+
+      testWidgets("$what the server says is the viewer's (200): no contact bar; their own door asked once", (WidgetTester tester) async {
+        final _Doors doors = _Doors(200);
+        await _pump(tester, page(''), check: doors.check());
+        expect(_bar(byText: byText), <int>[0, 0, 0]);
+        expect(doors.said, <String>['GET /api/v1/me/$door/$_id Bearer acc']);
+      });
+
+      for (final int status in <int>[404, 403, 0]) {
+        testWidgets("$what answered $status: the bar stays whole", (WidgetTester tester) async {
+          final _Doors doors = _Doors(status);
+          await _pump(tester, page(''), check: doors.check());
+          expect(_bar(byText: byText), whole);
+          expect(doors.said, <String>['GET /api/v1/me/$door/$_id Bearer acc']);
+        });
+      }
+
+      testWidgets('$what seen by a guest: the bar stays whole, and nothing is asked', (WidgetTester tester) async {
+        final _Doors doors = _Doors(200);
+        await _pump(tester, page(''), check: doors.check(), guest: true);
+        expect(_bar(byText: byText), whole);
+        expect(doors.said, isEmpty);
+      });
+
+      testWidgets("$what the page already knows is the viewer's (its owner is their phone): no bar, and nothing is asked",
+          (WidgetTester tester) async {
+        final _Doors doors = _Doors(404);
+        await _pump(tester, page(_customer), check: doors.check());
+        expect(_bar(byText: byText), <int>[0, 0, 0]);
+        expect(doors.said, isEmpty);
+      });
+    }
+
+    for (final (String what, Map<String, dynamic> worker, bool mine) in <(String, Map<String, dynamic>, bool)>[
+      // C2 answers the proved contact as the phone: not the number the viewer signs in with.
+      ("THE VIEWER'S OWN PROFILE, by account (the API's, whose phone is the proved contact)",
+          <String, dynamic>{'apiId': _me, 'phone': _publisher}, true),
+      ("THE VIEWER'S OWN PROFILE, by phone (a Firestore profile names no account)",
+          <String, dynamic>{'apiId': '', 'phone': _customer}, true),
+      ("ANOTHER CONTRACTOR'S PROFILE", <String, dynamic>{'apiId': _other, 'phone': _publisher}, false),
+    ]) {
+      testWidgets('$what: ${mine ? 'no contact bar' : 'the bar, whole'}', (WidgetTester tester) async {
+        await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
+          ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
+        })));
+        expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 1, 1]);
+      });
+    }
+
+    testWidgets("ANOTHER CONTRACTOR'S PROFILE on a Firestore build, where neither side names an account: the bar, whole",
+        (WidgetTester tester) async {
+      await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
+        'apiId': '', 'phone': _publisher, 'name': 'مقاول الاختبار', 'wasCustomer': false,
+      })), account: '');
+      expect(_bar(), <int>[1, 1, 1]);
+    });
+
+    testWidgets("A CONTRACTOR'S PROFILE seen by a guest: the bar, whole", (WidgetTester tester) async {
+      await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
+        'apiId': _me, 'phone': _customer, 'name': 'مقاول الاختبار', 'wasCustomer': false,
+      })), guest: true);
+      expect(_bar(), <int>[1, 1, 1]);
+    });
+  });
+}

@@ -267,7 +267,9 @@ class ChatApi implements ChatStore {
   /// account or an advert that is not there (404) and, by advert, the server's meter (429
   /// rate_limited) are refused, each in its own sentence (apiMessage). The user's own advert is
   /// refused as `self` too, and said as their advert (`own_advert`): the new backend names no
-  /// publisher on its page (D1), so the page cannot tell it is theirs and offers «مراسلة» (R22-J2a-4).
+  /// publisher on its page (D1), so the page asks the viewer's own door once and draws no «مراسلة» on
+  /// its 200 (PRE-2) — and a tap before that answer, or after a check that failed, still reaches J2,
+  /// which refuses it (R22-J2a-4).
   ///
   /// J2 answers whom the conversation is with, `otherId`, as J3 names them on it, and the room names
   /// the other party by it — its block and its report, and the list it brings up to date when left;

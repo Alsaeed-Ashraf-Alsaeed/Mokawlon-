@@ -20,6 +20,7 @@ import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
 import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 
@@ -51,23 +52,27 @@ class ListingsCubit extends Cubit<ListingsStates> {
     ListingsWrites? listingsWrites,
     ListingsOwnerReads? listingsOwner,
     NotificationsFirestore? notificationsFirestore,
+    OwnAdvertCheck? ownAdvert,
   }) : this._(
           listingsFirestore ?? ListingsFirestore(),
           listingsReads,
           listingsWrites,
           listingsOwner,
           notificationsFirestore ?? NotificationsFirestore(),
+          ownAdvert,
         );
 
   // The public reads come from the API when the build names one
   // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
   // writes still use. A test hands in either.
-  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, ListingsOwnerReads? owner, NotificationsFirestore notifications)
+  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, ListingsOwnerReads? owner,
+      NotificationsFirestore notifications, OwnAdvertCheck? ownAdvert)
       : _listings = listings,
         _reads = reads ?? (ApiConfig.enabled ? ListingsApi.fromEnvironment() : listings),
         _writes = writes ?? (ApiConfig.enabled ? ListingsWritesApi.fromEnvironment() : listings),
         _owner = owner ?? (ApiConfig.enabled ? ListingsOwnerApi.fromEnvironment() : listings),
         _notifications = notifications,
+        _ownAdvert = ownAdvert ?? (ApiConfig.enabled ? OwnAdvertCheck.fromEnvironment() : null),
         super(ListingsInitialState());
 
   /// Writes and the owner/admin reads: Firestore until the write flip.
@@ -86,11 +91,19 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// writes — every state, and on the API the uploads an edit sends back.
   final ListingsOwnerReads _owner;
 
+  /// Whether a listing the board shows is the viewer's own ([ownsOnServer]): the API when the
+  /// build names one, else none — a Firestore listing names its seller, and the page reads that.
+  final OwnAdvertCheck? _ownAdvert;
+
   /// The three stores above, by the parameter a test hands one in through — for
   /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores =>
-      <String, Object>{'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner};
+      <String, Object>{
+        'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner,
+        // None on a Firestore build, whose listing names its seller.
+        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
+      };
 
   /// The submit doorbell to the admins, and nothing else.
   ///
@@ -648,6 +661,21 @@ class ListingsCubit extends Cubit<ListingsStates> {
         operation: 'resubmit',
         error: _describeError(e),
       ));
+      return false;
+    }
+  }
+
+  /// Whether the server says this listing is the signed-in viewer's (PRE-2, the owner's answer of
+  /// 2 Nov 2026), for the detail page's contact bar: an API row names no seller, so the page's
+  /// own test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200
+  /// — a 404, a refusal, no network — is "no", and the bar stays.
+  Future<bool> ownsOnServer(String id) async {
+    final OwnAdvertCheck? check = _ownAdvert;
+    if (check == null || phone.isEmpty) return false;
+    try {
+      return await check.listing(id);
+    } catch (e, s) {
+      _logError('ownsOnServer', e, s);
       return false;
     }
   }

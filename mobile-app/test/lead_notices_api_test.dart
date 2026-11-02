@@ -36,7 +36,7 @@ import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
-const String _contractor = '+966552160050', _customer = '+966552160053';
+const String _contractor = '+966552160050', _customer = '+966552160053', _contractorSignIn = '+966552160051';
 const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc71';
 
 Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099));
@@ -273,12 +273,18 @@ void main() {
     await _callThenWhatsApp(tester);
     expect(unaddressable.told, isEmpty);
 
-    // One's own profile.
+    // One's own profile, by the account: its phone is the contact C2 publishes, and its owner
+    // signed in with another number (PRE-2b). No call or WhatsApp is drawn there, and the page's
+    // own guard tells nobody if notifyContacted is reached any other way.
     final _Leads self = _Leads();
-    userPhone = _contractor;
-    await _pump(tester, _Told(self), _Viewer(_apiProfile()), _apiProfile());
-    await _callThenWhatsApp(tester);
-    expect(self.told, isEmpty);
+    userPhone = _contractorSignIn;
+    final UserModel owner =
+        UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractorSignIn, 'wasCustomer': false});
+    await _pump(tester, _Told(self), _Viewer(owner), _apiProfile());
+    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[0, 0]);
+    (tester.state(find.byType(EachWorkerPage)) as dynamic).notifyContacted();
+    await _settle(tester);
+    expect(self.asked, 0);
 
     // A guest: the buttons ask them to sign in.
     final _Leads guest = _Leads();

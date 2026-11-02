@@ -48,6 +48,9 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   /// row can show it is doing something and cannot be tapped twice.
   bool _openingProfile = false;
 
+  /// The server's word that this advert is the viewer's, where the advert cannot say ([_isMine]).
+  bool _mineOnServer = false;
+
   bool get _isMine => ad.publisherPhone.isNotEmpty &&
       (ad.publisherPhone == userPhone);
 
@@ -78,7 +81,15 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     // Deduplicated per device and never counts the author's own visit, so this
     // is at most one write per user per ad, ever. Unawaited: a view counter
     // must not hold up the page it is counting.
-    context.read<SponsoredCubit>().registerAdView(ad);
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    cubit.registerAdView(ad);
+    // No call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API advert names no
+    // publisher, so the viewer's own door is asked once; only its 200 takes the bar away.
+    if (!_isMine) {
+      cubit.ownsOnServer(ad.id).then((bool mine) {
+        if (mine && mounted) setState(() => _mineOnServer = true);
+      });
+    }
   }
 
   // ------------------------------------------------------------------ actions
@@ -230,7 +241,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: _isMine || ad.callablePhone.trim().isEmpty ? null : _contactBar(),
+      bottomNavigationBar: _isMine || _mineOnServer || ad.callablePhone.trim().isEmpty ? null : _contactBar(),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on

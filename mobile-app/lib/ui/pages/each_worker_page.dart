@@ -110,10 +110,17 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// re-read of the profile.
   double? workerRate;
 
-  /// A user may never rate or comment on their own profile.
+  /// A user may never rate or comment on their own profile, and is offered no way to message,
+  /// call or WhatsApp themselves (the owner, 2 Nov 2026).
+  ///
+  /// By account as well as by phone: the API's profile answers the proved contact as its phone
+  /// where there is one (C2), which need not be the number its owner signs in with, while its id
+  /// is the account's own (0338) — so a phone match alone missed such a contractor's own profile.
   bool get isViewingSelf {
     final UserModel? me = currentUser;
-    return me != null && me.phone.isNotEmpty && me.phone == eachWorker!.phone;
+    if (me == null) return false;
+    if (me.apiId.isNotEmpty && me.apiId == eachWorker!.apiId) return true;
+    return me.phone.isNotEmpty && me.phone == eachWorker!.phone;
   }
 
   /// The owner's rule: a customer can rate and comment on a contractor, a
@@ -469,7 +476,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           );
         }).toList(),
       ),
-      bottomNavigationBar: _contactBar(),
+      bottomNavigationBar: isViewingSelf ? null : _contactBar(),
     );
   }
 
