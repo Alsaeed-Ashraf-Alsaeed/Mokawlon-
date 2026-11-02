@@ -4,7 +4,7 @@
 // hand it a probe list and a key set without a database, a network or an
 // environment variable. `main.ts` is the only place that reads the world.
 import { createHash } from 'node:crypto';
-import { STATUS_CODES } from 'node:http';
+import { STATUS_CODES, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import Fastify, { type FastifyError, type FastifyInstance, type RouteOptions } from 'fastify';
 import { healthReport, reportFailure, type HealthSink, type Probe } from './health.ts';
@@ -196,13 +196,25 @@ const ERROR_WITH_ISSUES = {
 export { LISTING_CONDITIONS } from '../../core/src/listings.ts';
 
 /**
- * THE ROUTER'S BOUND ON A PATH PARAMETER IS THE WIDEST ONE A ROUTE DECLARES, so each route's own schema is the bound
+ * THE ROUTER LETS THROUGH EVERY PATH PARAMETER A ROUTE'S SCHEMA ACCEPTS, so each route's own schema is the bound
  * (ENVELOPE-414). find-my-way refuses a parameter longer than `maxParamLength`, 100 by default, before any schema is
  * read. So C8's legacy arm (`/ideas/:address`), whose addresses are Firebase Storage URLs and which declares 900 for
  * exactly that reason, answered 414 to every real one, and its tests passed on addresses of 48 and 72 characters.
- * Held against every route the server registers by test/envelope.test.ts: none may declare more, and one declares this.
+ *
+ * THE TWO COUNT IN DIFFERENT UNITS, so the bound is TWICE the widest declared, not equal to it (rev11's EN-a).
+ * find-my-way measures the decoded parameter's `.length`, in UTF-16 code units; ajv's `maxLength` counts code points.
+ * A code point is at most two units: at 900, the idea route's 451 to 900 characters outside the BMP were the router's
+ * 414 although its schema accepts them. At twice the widest, every value a schema accepts reaches it, and a value the
+ * router lets through over a schema's bound is that schema's 400.
+ * Held against every route the server registers by test/envelope.test.ts: none may declare more than half this, one
+ * declares exactly half, and the line is driven on both sides in each unit.
  */
-export const MAX_PARAM_LENGTH = 900;
+export const WIDEST_PARAM = 900;
+export const MAX_PARAM_LENGTH = 2 * WIDEST_PARAM;
+
+/** The envelope's body for a refusal written outside Fastify, and its length in BYTES, which is what Content-Length counts. */
+const REFUSED = '{"error":{"code":"bad_request"}}';
+const REFUSED_BYTES = Buffer.byteLength(REFUSED);
 
 /**
  * What the HTTP parser refuses on the socket, before there is a request: a header block over Node's limit, a request
@@ -213,10 +225,9 @@ export const MAX_PARAM_LENGTH = 900;
 export function answerClientError(err: NodeJS.ErrnoException, socket: Socket): void {
   if (err.code === 'ECONNRESET' || socket.destroyed) return;
   const status = err.code === 'ERR_HTTP_REQUEST_TIMEOUT' ? 408 : err.code === 'HPE_HEADER_OVERFLOW' ? 431 : 400;
-  const body = '{"error":{"code":"bad_request"}}';
   if (socket.writable) {
-    socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nContent-Length: ${body.length}\r\n`
-      + `Content-Type: application/json; charset=utf-8\r\nConnection: close\r\n\r\n${body}`);
+    socket.write(`HTTP/1.1 ${status} ${STATUS_CODES[status]}\r\nContent-Length: ${REFUSED_BYTES}\r\n`
+      + `Content-Type: application/json; charset=utf-8\r\nConnection: close\r\n\r\n${REFUSED}`);
   }
   socket.destroy(err);
 }
@@ -254,11 +265,20 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // outside `{error:{code}}`, and the path reflected back, which is the not-found handler's defect (56a) by
     // another door. They now go through the error handler's own body, which keeps a 4xx's status and loses its prose.
     //
-    // ONE DOOR STAYS OUTSIDE, with no hook to reach it in Fastify 5.12: a request that arrives while the server is
-    // closing is answered 503 by Fastify's constant body (`return503OnClosing`). It echoes nothing. The app reads it
-    // as `bad_request` and the site as `internal`, each by its fallback for a body with no code.
+    // TWO DOORS STAY OUTSIDE, each with nothing to reach it (rev11's EN-b, enumerated from Node's own server,
+    // lib/_http_server.js's parserOnIncoming, and measured): a request that arrives while the server is closing is
+    // answered 503 by Fastify's constant body (`return503OnClosing`, no hook in Fastify 5.12); and an HTTP/1.1
+    // request with no Host is answered 400 with an empty body by Node itself (`requireHostHeader`, no listener).
+    // Neither echoes anything. The app reads each as `bad_request` and the site as `internal`, by its fallback for a
+    // body with no code. Node's third answer there, a 503 past `maxRequestsPerSocket`, cannot fire: that is 0.
     frameworkErrors: (err, _req, reply) => route(err, reply),
     clientErrorHandler: answerClientError,
+  });
+  // AN `Expect:` NODE CANNOT MEET (anything but 100-continue) is 417 in the envelope (rev11's EN-b). With no listener
+  // Node answers it itself, with an empty body. 100-continue is not this door: Node answers it and the route runs.
+  app.server.on('checkExpectation', (_req: IncomingMessage, res: ServerResponse) => {
+    res.writeHead(417, { 'content-type': 'application/json; charset=utf-8', 'content-length': REFUSED_BYTES, connection: 'close' });
+    res.end(REFUSED);
   });
   // Before the first route, so the collector sees every one.
   if (deps.onRoute) app.addHook('onRoute', deps.onRoute);
@@ -865,8 +885,8 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // `ideaByAddress` re-encodes rather than trusting either spelling. The bound
   // is 900 rather than 200 because a Firebase Storage URL escaped twice is long,
   // and a short bound would 400 exactly the addresses this arm exists for. The
-  // router's own bound did just that, as a 414, until it was held to this one
-  // (`MAX_PARAM_LENGTH`, ENVELOPE-414).
+  // router's own bound did just that, as a 414, until it was held above this one
+  // (`MAX_PARAM_LENGTH`, twice the widest, ENVELOPE-414).
   app.get('/api/v1/ideas/:address', {
     schema: {
       params: {
