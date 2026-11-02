@@ -146,6 +146,7 @@ class Property {
     this.lat,
     this.lng,
     this.servedLive = false,
+    this.isCard = false,
     this.locationUrl = '',
     this.nationalAddress = '',
     this.area = 0,
@@ -241,6 +242,13 @@ class Property {
   /// to `isLicenceExpired` and "not absent" here, and that asymmetry fails
   /// closed (mokawlon-c8, 53d).
   final bool servedLive;
+
+  /// A board's card on the API build (G1, G2, G6): the fields a card needs and
+  /// not the advert — no contact number, one photograph, no advertiser, no
+  /// disputes. The page it opens reads the advert whole by its id (rev22,
+  /// O-2). Set only by the API's board reader, never read from a document (the
+  /// reader's argument to [Property.fromJson]), never written.
+  final bool isCard;
 
   /// A pasted maps link, host-whitelisted through
   /// [AskedService.mapsUrlOrEmpty] on the way in and at render.
@@ -489,7 +497,8 @@ class Property {
   }
 
   /// Reads a document back, tolerantly. [id] comes from the snapshot.
-  factory Property.fromJson(Map<dynamic, dynamic> e, {required String id, List<String?> uploadIds = const <String?>[]}) {
+  factory Property.fromJson(Map<dynamic, dynamic> e,
+      {required String id, List<String?> uploadIds = const <String?>[], bool isCard = false}) {
     final Map<String, dynamic> specs = <String, dynamic>{};
     final dynamic rawSpecs = e['specs'];
     if (rawSpecs is Map) {
@@ -498,6 +507,7 @@ class Property {
       });
     }
     return Property(
+      isCard: isCard,
       id: id,
       title: asString(e['title']),
       description: asString(e['description']),

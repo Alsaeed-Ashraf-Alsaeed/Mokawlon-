@@ -51,6 +51,11 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
 
   List<Listing> _listings = <Listing>[];
   bool _loading = true;
+
+  /// The last read came back full: there may be more behind it, which show as
+  /// these are decided. Fixed when the read returns, never recomputed from the
+  /// list the moderator has since shrunk (rev22, Q-2).
+  bool _full = false;
   String? _error;
 
   /// Per-row busy, not a global flag — deciding on one listing must not lock
@@ -90,6 +95,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
       if (!mounted) return;
       setState(() {
         _listings = listings;
+        _full = listings.length >= ListingQueueApi.pageSize;
         _loading = false;
       });
     } catch (e) {
@@ -128,6 +134,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _listings = _without(listing));
         showAlertToast(kListingQueueGone, context);
+        _readAgainIfEmptied();
       } else {
         showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);
       }
@@ -138,9 +145,19 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
       _busy.remove(listing.id);
       _listings = _without(listing);
     });
-    showDoneToast(approve ? 'تم اعتماد العرض ونشره لمدة $runDays يوماً' : 'تم رفض العرض وإبلاغ صاحبه', context);
+    // The decision only: H11 answers its status, and whether the listing is
+    // shown also turns on its owner's pause, which this page does not hold
+    // (rev22, Q-1).
+    showDoneToast(approve ? 'تم اعتماد العرض' : 'تم رفض العرض وإبلاغ صاحبه', context);
+    _readAgainIfEmptied();
   }
 
+
+  /// A full read emptied by the moderator's own decisions may have more behind
+  /// it: read again, rather than say that everything is reviewed (rev22, Q-2).
+  void _readAgainIfEmptied() {
+    if (_full && _listings.isEmpty) _load();
+  }
   List<Listing> _without(Listing listing) => <Listing>[for (final Listing l in _listings) if (l.id != listing.id) l];
 
   /// "Approve for how long?" — the Firebase page's sheet, the default
@@ -227,10 +244,6 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
                 ),
     );
   }
-
-  /// The page came back full: there may be more behind it, which show as
-  /// these are decided.
-  bool get _full => _listings.length >= ListingQueueApi.pageSize;
 
   Widget _truncated() {
     return Container(
@@ -406,6 +419,8 @@ class _ReasonDialogState extends State<_ReasonDialog> {
                 },
                 decoration: InputDecoration(
                   errorText: _needsReason ? kListingNeedsReason : null,
+                  // Two lines: one clipped the sentence beside the counter (rev22, Q-N1).
+                  errorMaxLines: 2,
                   hintText: 'يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله',
                   hintStyle: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),

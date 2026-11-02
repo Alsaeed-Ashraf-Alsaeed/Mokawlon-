@@ -98,6 +98,7 @@ void main() {
       final Property p = (await s.api().fetchBoard(offerGroup: PropertyOfferGroup.sale)).properties.single;
       expect(p.id, 'a');
       expect(p.isLive, isTrue, reason: 'a served row is live: approved, active, licence unexpired — the card must say so');
+      expect(p.isCard, isTrue, reason: 'a board\'s card, which the page it opens reads whole (rev22, O-2)');
       expect(p.adLicenseExpiry, '2027-12-31');
       expect(p.specs, <String, dynamic>{'rooms': 5, 'bedrooms': 4, 'floors': 2}, reason: 'null counts are omitted, not zeroed');
       expect(p.city, 'الخرج');
@@ -156,6 +157,7 @@ void main() {
       final Property? d = await api.fetchById('h');
       expect(d, isNotNull);
       expect(d!.images.length, 2);
+      expect(d.isCard, isFalse, reason: 'the advert whole is not read again');
       expect(d.specs['roomsCount'], 40);
       expect(d.specs['bedrooms'], 4, reason: 'the flat counts still reach specs on a detail');
       expect(d.ownerName, 'مكتب النهضة');

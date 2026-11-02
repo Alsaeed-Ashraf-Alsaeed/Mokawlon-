@@ -286,8 +286,34 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     return parsed;
   }
 
+  /// The page the review store served, once it has answered; null before.
+  /// Kept, so a profile swapped in afterwards does not put the array back over
+  /// it: on the API build C3 often answers before C2, and the fetched model's
+  /// array is empty there, so the reviews drew for a moment and vanished
+  /// (rev22, O-1).
+  List<RateModel>? _served;
+
+  /// The reviews to draw: the array until the store has answered, then
+  /// whichever of the two [loadReviews] explains.
   void setReviews() {
-    reviews = _legacyReviews;
+    final List<RateModel> legacy = _legacyReviews;
+    final List<RateModel>? served = _served;
+    if (served == null) {
+      reviews = legacy;
+      return;
+    }
+    // Whichever source has more is the one that has been migrated. During
+    // the window an old build's review is in the array and not yet in the
+    // subcollection, so taking the longer list is what keeps both visible.
+    //
+    // A FULL served page also wins, whatever the raw lengths say: the fetch
+    // is capped at [ReviewsFirestore.pageSize], so on a profile with more
+    // legacy rows than one page the length comparison alone picked the
+    // frozen array forever — every review filed through the completion
+    // prompt, and every reply the contractor wrote (both live only in the
+    // subcollection), stayed invisible.
+    final bool servedIsMigrated = served.length >= legacy.length || served.length >= ReviewsFirestore.pageSize;
+    reviews = servedIsMigrated ? served : legacy;
   }
 
   /// Loads the first page of reviews from the subcollection.
@@ -304,21 +330,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       debugPrint('each_worker_page: reviews unreadable, using the array: $e');
     }
     if (!mounted) return;
-    final List<RateModel> legacy = _legacyReviews;
     setState(() {
-      // Whichever source has more is the one that has been migrated. During
-      // the window an old build's review is in the array and not yet in the
-      // subcollection, so taking the longer list is what keeps both visible.
-      //
-      // A FULL served page also wins, whatever the raw lengths say: the fetch
-      // is capped at [ReviewsFirestore.pageSize], so on a profile with more
-      // legacy rows than one page the length comparison alone picked the
-      // frozen array forever — every review filed through the completion
-      // prompt, and every reply the contractor wrote (both live only in the
-      // subcollection), stayed invisible.
-      final bool servedIsMigrated = served.length >= legacy.length ||
-          served.length >= ReviewsFirestore.pageSize;
-      reviews = servedIsMigrated ? served : legacy;
+      _served = served;
+      setReviews();
     });
   }
 
@@ -914,6 +928,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // guessing at a number it is no longer allowed to write.
     setState(() {
       reviews = <RateModel>[stored, ...reviews];
+      // Into the served page too, so a profile read landing after it keeps it.
+      if (_served != null) _served = <RateModel>[stored, ..._served!];
       standing = hired.reviewedNow;
       eachWorker!.ratingCount = (eachWorker!.ratingCount ?? 0) + 1;
     });

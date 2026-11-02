@@ -10,6 +10,8 @@
 // address of the project; a refusal by name is said as its sentence, and "already reviewed" at the
 // door turns the card to «قيّمت». Controls: a store that cannot address the card asks nothing, a
 // guest asks nothing, and a card with no address yet is asked about once the page has fetched one.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -136,6 +138,26 @@ class _Self extends UsersCubit {
       ], cursor: null, exhausted: true);
 }
 
+/// C3 answers at once with one review; C2 answers when the test completes [profile] (rev22, O-1).
+class _Race extends _Customer {
+  _Race(this.profile, [_Stand? stand]) : super(stand ?? _Stand());
+  final Future<UserModel?> profile;
+
+  @override
+  Future<UserModel?> loadProfile(String address) {
+    profileReads.add(address);
+    return profile;
+  }
+
+  @override
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async {
+    reviewReads.add(address);
+    return ReviewsPage(reviews: <RateModel>[
+      RateModel(id: _r1, rateAdderPhone: _customer, date: '2026-10-01 10:00:00.000', rate: 4, raterName: 'عميل', body: 'عمل جيد'),
+    ], cursor: null, exhausted: true);
+  }
+}
+
 /// Who the page told, instead of an inbox row written.
 class _Told extends NotificationsCubit {
   _Told() : super(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore());
@@ -237,6 +259,34 @@ void main() {
     final _Customer doc = _Customer(_Stand(byAccount: false));
     await _pump(tester, doc, _firestoreDoc());
     expect(doc.reviewReads, <String>[_contractor]);
+    await _drainToasts(tester);
+  });
+
+  testWidgets('THE REVIEWS SURVIVE A PROFILE THAT ARRIVES AFTER THEM (rev22, O-1): C3 answered before C2, and the profile\'s array — empty on the API — no longer replaces the page C3 served', (WidgetTester tester) async {
+    final Completer<UserModel?> profile = Completer<UserModel?>();
+    final _Race race = _Race(profile.future);
+    // «التقييمات (1)», as rev22 walked it: the card lists the served page only when its count says there is one.
+    UserModel counted(UserModel m) => m..ratingCount = 1;
+    await _pump(tester, race, counted(_apiCard()));
+    await tester.scrollUntilVisible(find.text('عمل جيد'), 300, scrollable: find.byType(Scrollable).first);
+    expect(find.text('عمل جيد'), findsOneWidget, reason: 'CONTROL: C3 answered first, and its review is drawn');
+    profile.complete(counted(_apiProfile()));
+    await _settle(tester);
+    expect(<Object>[race.profileReads, race.reviewReads], <Object>[<String>[_c1], <String>[_c1]]);
+    expect(find.text('عمل جيد'), findsOneWidget, reason: 'the profile that arrived after C3 put its empty array back over the served page');
+    await _drainToasts(tester);
+  });
+
+  testWidgets('A REVIEW FILED BEFORE THE PROFILE ARRIVES STAYS LISTED (rev22, O-1): the row the store handed back joins the served page, so C2 answering afterwards does not draw the page without it', (WidgetTester tester) async {
+    final Completer<UserModel?> profile = Completer<UserModel?>();
+    final _Race race = _Race(profile.future, _Stand(answer: const HireStanding(project: _r1, reviewDue: true)));
+    await _pump(tester, race, _apiCard()..ratingCount = 1);
+    await _reviewOneStar(tester);
+    expect(find.text('كتبته للتو'), findsOneWidget, reason: 'CONTROL: the filed review is listed before the profile arrives');
+    // C2 counts it now.
+    profile.complete(_apiProfile()..ratingCount = 2);
+    await _settle(tester);
+    expect(find.text('كتبته للتو'), findsOneWidget, reason: 'the profile that arrived after the filing drew the served page without it');
     await _drainToasts(tester);
   });
 

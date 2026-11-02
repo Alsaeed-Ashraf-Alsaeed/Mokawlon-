@@ -120,6 +120,22 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a lapsed licence is not drawn with the verified mark — the surfaces that show a lapsed advert say the lapse (rev22, Q-N5)', (tester) async {
+      for (final (String expiry, int lines) in <(String, int)>[('2020-01-01 00:00:00.000000', 0), ('2099-12-31 00:00:00.000000', 1)]) {
+        await _pump(
+          tester,
+          Center(
+            child: SizedBox(
+              width: 380,
+              child: PropertyCard(property: _property()..adLicenseExpiry = expiry, onTap: () {}),
+            ),
+          ),
+        );
+        expect(<int>[find.textContaining('ترخيص الإعلان: 7200012345').evaluate().length, find.byIcon(Icons.verified_outlined).evaluate().length],
+            <int>[lines, lines], reason: expiry);
+      }
+    });
+
     testWidgets('a wanted post with no photos or licence still lays out',
         (tester) async {
       final Property wanted = _property(

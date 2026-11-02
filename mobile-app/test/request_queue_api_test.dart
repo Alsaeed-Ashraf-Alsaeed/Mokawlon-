@@ -21,6 +21,7 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/ui/pages/projects_admin_page.dart' show kProjectRejectReasons;
+import 'package:real_state/styles/app_theme.dart' show AppChip;
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -43,11 +44,11 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 
 /// D20's row.
 Map<String, dynamic> _row(String id,
-        {String customerName = 'عميل التجربة', String reviewNote = '', List<String>? sitePhotos, List<String>? inspiration}) =>
+        {String customerName = 'عميل التجربة', String reviewNote = '', List<String>? sitePhotos, List<String>? inspiration, bool urgent = true}) =>
     <String, dynamic>{
       'id': id, 'slug': 'project-$id', 'details': 'ترميم حمام كامل مع تغيير السباكة والبلاط', 'status': 'pending',
       'reviewNote': reviewNote, 'cityId': 7, 'districtId': null, 'projectTypeKey': 'renovation', 'contractScope': 'labourAndMaterials',
-      'budgetMin': 5000, 'budgetMax': 12000, 'isUrgent': true, 'tradeIds': <int>[4, 3, 99],
+      'budgetMin': 5000, 'budgetMax': 12000, 'isUrgent': urgent, 'tradeIds': <int>[4, 3, 99],
       'sitePhotos': sitePhotos ?? <String>[], 'inspirationPhotos': inspiration ?? <String>[],
       'customerId': '01a0c1d2-0000-7000-8000-00000000d001', 'customerName': customerName,
       'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z',
@@ -151,6 +152,11 @@ void main() {
       await _settle(tester);
     }
 
+    testWidgets('URGENT: a waiting urgent project says so, as the site\'s queue does — the card draws urgency only on an open project, and one waiting here is not open yet (rev22, Q-N2)', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_r1), _row(_r2, customerName: 'عميل ثان', urgent: false)])));
+      expect(find.widgetWithText(AppChip, 'عاجل'), findsOneWidget);
+    });
+
     testWidgets('A ROW: the card a contractor would see, the previous refusal\'s note, the customer by name and no phone, and the two verdicts, with no «المرفوضة» bucket', (WidgetTester tester) async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[
         _row(_r1, reviewNote: 'الصور غير واضحة'),
@@ -205,6 +211,8 @@ void main() {
       await _settle(tester);
       expect(s.said, <String>[_read], reason: 'a refusal with no reason was sent');
       expect(find.text(_needsReason), findsOneWidget);
+      expect(tester.widget<TextField>(find.byType(TextField)).decoration!.errorMaxLines, 2,
+          reason: 'one line clipped the sentence beside the counter (rev22, Q-N1)');
       expect(find.text('رفض المشروع'), findsOneWidget, reason: 'the dialog closed on an empty reason');
       await tester.tap(find.text(kProjectRejectReasons[3]));
       await _settle(tester);
@@ -285,5 +293,41 @@ void main() {
       expect(<Object>[s.said.length, find.textContaining('يعرض هذا الجدول').evaluate().length], <Object>[2, 0],
           reason: 'a pull reads the queue again, and forty-nine is not full');
     });
+
+    for (final bool lastGone in <bool>[false, true]) {
+      testWidgets('A FULL PAGE EMPTIED BY THE MODERATOR\'S OWN DECISIONS (rev22, Q-2): "there may be more" is the read\'s answer and stays after a decision; the last decision reads the queue again, where the page said that all was reviewed while the server held two${lastGone ? ' — and when the last row is answered gone (404), as when another moderator decided it first' : ''}', (WidgetTester tester) async {
+        // The server holds fifty-two waiting and answers the first fifty; each verdict takes its own row away.
+        final List<Map<String, dynamic>> held = <Map<String, dynamic>>[
+          for (int i = 0; i < 52; i++) _row('01a0c1d2-0000-7000-8000-0000000ae${i.toString().padLeft(3, '0')}', customerName: 'عميل $i'),
+        ];
+        late final _Server s;
+        s = _Server(() => http.Response(jsonEncode(<String, dynamic>{'items': held.take(50).toList()}), 200, headers: _json));
+        final http.Response Function() verdict = s.decision;
+        s.decision = () {
+          held.removeWhere((Map<String, dynamic> m) => s.requests.last.url.path.contains(m['id'] as String));
+          // The last row, when [lastGone]: another moderator decided it first, so the page hears 404 and lets it go.
+          if (lastGone && held.length == 2) return _refusal(404, 'not_found');
+          return verdict();
+        };
+        Future<void> decideFirst() async {
+          await tester.tap(find.text('اعتماد ونشر').first);
+          await _settle(tester);
+          await _drainToasts(tester);
+        }
+
+        await pump(tester, s);
+        expect(find.textContaining('يعرض هذا الجدول'), findsOneWidget);
+        await decideFirst();
+        expect(find.textContaining('يعرض هذا الجدول'), findsOneWidget, reason: 'the line went with the first decision');
+        for (int decided = 1; decided < 50; decided++) {
+          await decideFirst();
+        }
+        expect(s.said.where((String l) => l.startsWith('GET')).length, 2, reason: 'the emptied page did not read again');
+        expect(<bool>[find.text('عميل 50').evaluate().isNotEmpty, find.text('عميل 51').evaluate().isNotEmpty], <bool>[true, true],
+            reason: 'the two the server still held');
+        expect(find.textContaining('لا توجد'), findsNothing);
+        expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two is not a full page');
+      });
+    }
   });
 }

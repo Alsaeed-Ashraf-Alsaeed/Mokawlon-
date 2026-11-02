@@ -283,7 +283,11 @@ class PropertyCard extends StatelessWidget {
 
   Widget _body() {
     final String meta = propertyMetaLine(property);
-    final String licence = property.adLicenseNumber.trim();
+    // A lapsed licence is not drawn with the verified mark: every surface that
+    // shows a lapsed advert says the lapse itself (the moderators' row, the
+    // owner's pill), as the site shows the lapse in the number's place (rev22,
+    // Q-N5). A public board never shows one.
+    final String licence = property.isLicenceExpired ? '' : property.adLicenseNumber.trim();
     return Padding(
       padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
       child: Column(

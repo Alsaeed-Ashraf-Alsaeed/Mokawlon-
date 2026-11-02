@@ -127,6 +127,7 @@ void main() {
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('a')], 'nextCursor': null}));
       final Listing l = (await s.api().fetchBoard(offerGroup: ListingOfferGroup.sale)).listings.single;
       expect(l.id, 'a');
+      expect(l.isCard, isTrue, reason: 'a board\'s card, which the page it opens reads whole (rev22, O-2)');
       expect(l.category, 'cement');
       expect(l.condition, ListingCondition.isNew, reason: 'the API says isNew, the model\'s wire word is new');
       expect(l.city, 'الخرج');
@@ -182,6 +183,7 @@ void main() {
       final Listing? d = await api.fetchOne('d');
       expect(d, isNotNull);
       expect(d!.images.length, 2);
+      expect(d.isCard, isFalse, reason: 'the listing whole is not read again');
       expect(d.specs['grade'], '42.5');
       expect(d.contactPhone, '+966552180138');
       expect(d.locationUrl, 'https://maps.example/x');

@@ -306,6 +306,7 @@ class Listing {
     required this.ownerName,
     required this.ownerImageUrl,
     required this.contactPhone,
+    this.isCard = false,
     required this.title,
     required this.description,
     required this.category,
@@ -349,6 +350,13 @@ class Listing {
   final String ownerName;
   final String ownerImageUrl;
   final String contactPhone;
+
+  /// A board's card on the API build (H1 and its strips): the fields a card needs and
+  /// not the advert — no contact number (H1 withholds it), one photograph. The page it opens reads the advert whole by its id (rev22,
+  /// O-2). Set only by the API's board reader, never read from a document (the
+  /// reader's argument to [Listing.fromJson]), never written.
+  final bool isCard;
+
 
   final String title;
   final String description;
@@ -529,7 +537,8 @@ class Listing {
         'legacySlug': legacySlug,
       };
 
-  factory Listing.fromJson(Map<dynamic, dynamic> e, {required String id, List<String?> uploadIds = const <String?>[]}) {
+  factory Listing.fromJson(Map<dynamic, dynamic> e,
+      {required String id, List<String?> uploadIds = const <String?>[], bool isCard = false}) {
     final Map<String, dynamic> specs = <String, dynamic>{};
     final dynamic rawSpecs = e['specs'];
     if (rawSpecs is Map) {
@@ -538,6 +547,7 @@ class Listing {
       });
     }
     return Listing(
+      isCard: isCard,
       id: id,
       ownerPhone: asString(e['ownerPhone']),
       ownerName: asString(e['ownerName']),

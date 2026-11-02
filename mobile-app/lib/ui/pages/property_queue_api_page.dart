@@ -52,6 +52,11 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
 
   List<Property> _properties = <Property>[];
   bool _loading = true;
+
+  /// The last read came back full: there may be more behind it, which show as
+  /// these are decided. Fixed when the read returns, never recomputed from the
+  /// list the moderator has since shrunk (rev22, Q-2).
+  bool _full = false;
   String? _error;
 
   /// Per-row busy, not a global flag — deciding on one advertisement must not
@@ -90,6 +95,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
       if (!mounted) return;
       setState(() {
         _properties = properties;
+        _full = properties.length >= PropertyQueueApi.pageSize;
         _loading = false;
       });
     } catch (e) {
@@ -129,6 +135,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _properties = _without(property));
         showAlertToast(kPropertyQueueGone, context);
+        _readAgainIfEmptied();
       } else {
         showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
       }
@@ -139,9 +146,19 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
       _busy.remove(property.id);
       _properties = _without(property);
     });
-    showDoneToast(approve ? 'تم اعتماد الإعلان ونشره لمدة $runDays يوماً' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
+    // The decision only: G14 answers its status, and whether the advert goes
+    // live also turns on its licence (0350), which the server judges (rev22,
+    // Q-1).
+    showDoneToast(approve ? 'تم اعتماد الإعلان' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
+    _readAgainIfEmptied();
   }
 
+
+  /// A full read emptied by the moderator's own decisions may have more behind
+  /// it: read again, rather than say that everything is reviewed (rev22, Q-2).
+  void _readAgainIfEmptied() {
+    if (_full && _properties.isEmpty) _load();
+  }
   List<Property> _without(Property property) =>
       <Property>[for (final Property p in _properties) if (p.id != property.id) p];
 
@@ -208,8 +225,9 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
                           children: const <Widget>[
+                            // The site's words (PROPERTY_QUEUE_COPY.empty), rev22's Q-N4.
                             PropertiesEmptyState(
-                                icon: Icons.fact_check_outlined, message: 'لا توجد إعلانات بانتظار المراجعة'),
+                                icon: Icons.fact_check_outlined, message: 'لا توجد إعلانات عقارية بانتظار المراجعة'),
                           ],
                         )
                       : ListView.builder(
@@ -229,10 +247,6 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                 ),
     );
   }
-
-  /// The page came back full: there may be more behind it, which show as
-  /// these are decided.
-  bool get _full => _properties.length >= PropertyQueueApi.pageSize;
 
   Widget _truncated() {
     return Container(
@@ -289,7 +303,8 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
           ),
           child: Text(
             <String>[
-              'المعلن: ${property.ownerName} (${property.advertiserRole.label})',
+              // No name is «بدون اسم», as the site and the projects queue say (rev22, Q-N4).
+              'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
               // An isolate, so the digits keep their order inside the Arabic line.
               if (contact.isNotEmpty) '$kPropertyQueueContact: \u2066$contact\u2069',
               if (property.offerGroup != PropertyOfferGroup.wanted)

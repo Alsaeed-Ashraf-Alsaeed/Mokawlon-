@@ -129,7 +129,7 @@ class ListingsApi implements ListingsReads {
       .whereType<Map>()
       .map((Map m) => Map<String, dynamic>.from(m))
       .where((Map<String, dynamic> m) => m['id'] is String && (m['id'] as String).isNotEmpty)
-      .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromApi(m, names), id: m['id'] as String))
+      .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromApi(m, names), id: m['id'] as String, isCard: true))
       .toList();
 
   static String _sortWord(ListingSort sort) {

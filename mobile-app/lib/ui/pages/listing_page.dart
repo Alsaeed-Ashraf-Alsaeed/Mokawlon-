@@ -70,7 +70,10 @@ class ListingPage extends StatefulWidget {
 }
 
 class _ListingPageState extends State<ListingPage> {
-  Listing get listing => widget.listing;
+  /// The listing as drawn: the one handed in, until the listing read whole
+  /// replaces a board's card ([Listing.isCard]).
+  Listing get listing => _whole ?? widget.listing;
+  Listing? _whole;
 
   int _photo = 0;
   bool _openingChat = false;
@@ -84,6 +87,15 @@ class _ListingPageState extends State<ListingPage> {
     final ListingsCubit cubit = context.read<ListingsCubit>();
     // Deduplicated per device, seller excluded — see the cubit.
     cubit.registerListingView(listing);
+    // A board's card is not the listing: one read, the listing whole (H2),
+    // where the page drew no contact number, which H1 withholds — the property
+    // page's gap, found there (rev22, O-2). A card that no longer resolves
+    // keeps drawing the card.
+    if (widget.listing.isCard) {
+      cubit.loadById(widget.listing.id).then((Listing? whole) {
+        if (whole != null && mounted) setState(() => _whole = whole);
+      });
+    }
     // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API row names
     // no seller, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
@@ -713,10 +725,14 @@ class _ListingPageState extends State<ListingPage> {
   /// (J2 by advert, owner 27 Oct 2026). That backend names neither the
   /// publisher's account nor their login phone on the page (D1: no handle to
   /// group one advertiser's adverts by).
+  ///
+  /// By this listing only while it is live, as the property page names its
+  /// advert: J2 by advert answers one nobody else can see with 404 (rev22,
+  /// Q-N3).
   ChatParty _publisher(String phone) => ChatParty(
         name: listing.ownerName,
         phone: listing.ownerPhone.trim().isEmpty ? phone : listing.ownerPhone.trim(),
-        listingId: listing.id,
+        listingId: listing.isLive ? listing.id : '',
       );
 
   Future<void> _share() async {

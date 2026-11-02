@@ -53,6 +53,11 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
 
   List<AskedService> _projects = <AskedService>[];
   bool _loading = true;
+
+  /// The last read came back full: there may be more behind it, which show as
+  /// these are decided. Fixed when the read returns, never recomputed from the
+  /// list the moderator has since shrunk (rev22, Q-2).
+  bool _full = false;
   String? _error;
 
   /// Per-row busy, not a global flag — deciding on one project must not lock
@@ -87,6 +92,7 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
       if (!mounted) return;
       setState(() {
         _projects = projects;
+        _full = projects.length >= RequestQueueApi.pageSize;
         _loading = false;
       });
     } catch (e) {
@@ -118,6 +124,7 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _projects = _without(project));
         showAlertToast(kRequestQueueGone, context);
+        _readAgainIfEmptied();
       } else {
         showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
       }
@@ -129,8 +136,15 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
       _projects = _without(project);
     });
     showDoneToast(publish ? 'تم نشر المشروع' : 'تم رفض المشروع', context);
+    _readAgainIfEmptied();
   }
 
+
+  /// A full read emptied by the moderator's own decisions may have more behind
+  /// it: read again, rather than say that everything is reviewed (rev22, Q-2).
+  void _readAgainIfEmptied() {
+    if (_full && _projects.isEmpty) _load();
+  }
   List<AskedService> _without(AskedService project) =>
       <AskedService>[for (final AskedService p in _projects) if (p.apiId != project.apiId) p];
 
@@ -177,10 +191,6 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
     );
   }
 
-  /// The page came back full: there may be more behind it, which show as
-  /// these are decided.
-  bool get _full => _projects.length >= RequestQueueApi.pageSize;
-
   Widget _truncated() {
     return Container(
       margin: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 8.h),
@@ -225,6 +235,17 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
               );
             },
           ),
+          // The card draws urgency only while a project is open, and one
+          // waiting here is not open yet; the site's queue says it (rev22,
+          // Q-N2). The card's own chip.
+          if (project.isUrgent)
+            Padding(
+              padding: EdgeInsets.only(top: 6.h),
+              child: const Align(
+                alignment: Alignment.centerRight,
+                child: AppChip(label: 'عاجل', icon: Icons.bolt, color: Color(0xFFC62828), background: Color(0x14C62828)),
+              ),
+            ),
           if (project.reviewNote.trim().isNotEmpty)
             Padding(
               padding: EdgeInsets.only(top: 6.h),
@@ -347,6 +368,8 @@ class _ReasonDialogState extends State<_ReasonDialog> {
                 },
                 decoration: InputDecoration(
                   errorText: _needsReason ? kRequestNeedsReason : null,
+                  // Two lines: one clipped the sentence beside the counter (rev22, Q-N1).
+                  errorMaxLines: 2,
                   hintText: 'يصل هذا النص لصاحب المشروع — اشرح ما يجب تعديله',
                   hintStyle: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint),
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),

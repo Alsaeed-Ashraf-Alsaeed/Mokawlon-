@@ -169,32 +169,51 @@ class _Viewer extends UsersCubit {
 }
 
 class _Properties extends PropertiesCubit {
-  _Properties() : super(notificationsFirestore: _Bell());
+  _Properties({this.whole}) : super(notificationsFirestore: _Bell());
+
+  /// What G3 answers for any id, each read recorded (rev22, O-2).
+  final Property? whole;
+  final List<String> read = <String>[];
   @override
   Future<void> registerPropertyView(Property property) async {}
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
+  @override
+  Future<Property?> loadById(String id) async {
+    read.add(id);
+    return whole;
+  }
 }
 
 class _Listings extends ListingsCubit {
-  _Listings() : super(notificationsFirestore: _Bell());
+  _Listings({this.whole}) : super(notificationsFirestore: _Bell());
+
+  /// What H2 answers for any id, each read recorded (rev22, O-2).
+  final Listing? whole;
+  final List<String> read = <String>[];
   @override
   Future<void> registerListingView(Listing listing) async {}
+  @override
+  Future<Listing?> loadById(String id) async {
+    read.add(id);
+    return whole;
+  }
 }
 
 /// An advert as the new backend serves it: no publisher's phone or account, and the contact number
-/// typed, if any.
-Property _property({String contact = _publisher}) => Property.fromJson(<String, dynamic>{
+/// typed, if any. Served live, as `propertyJsonFromApi` marks every row the API serves — so the
+/// page names it in J2, which answers only a live advert (rev22, Q-N3).
+Property _property({String contact = _publisher, String status = 'approved'}) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'contactPhone': contact, 'title': 'شقة للبيع', 'description': 'ثلاث غرف',
       'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale', 'city': 'الرياض', 'area': 150,
-      'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved',
-      'isActive': true,
+      'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': status,
+      'isActive': true, 'servedLive': true,
     }, id: _id);
 
-Listing _listing({String contact = _publisher}) => Listing.fromJson(<String, dynamic>{
+Listing _listing({String contact = _publisher, String status = 'approved'}) => Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': contact, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
-      'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+      'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': status, 'isActive': true,
     }, id: _id);
 
 Future<void> _settle(WidgetTester tester) async {
@@ -203,7 +222,7 @@ Future<void> _settle(WidgetTester tester) async {
   }
 }
 
-Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page) async {
+Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Properties? properties, _Listings? listings}) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -213,8 +232,8 @@ Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page) async {
           BlocProvider<NotificationsCubit>(
               create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore())),
           BlocProvider<UsersCubit>(create: (_) => _Viewer()),
-          BlocProvider<PropertiesCubit>(create: (_) => _Properties()),
-          BlocProvider<ListingsCubit>(create: (_) => _Listings()),
+          BlocProvider<PropertiesCubit>(create: (_) => properties ?? _Properties()),
+          BlocProvider<ListingsCubit>(create: (_) => listings ?? _Listings()),
           BlocProvider<ChatCubit>.value(value: chat),
         ],
         child: Directionality(textDirection: TextDirection.rtl, child: page),
@@ -364,4 +383,57 @@ void main() {
       expect(find.text('مراسلة'), findsNothing);
     });
   }
+
+  for (final (String what, Widget Function() page) in <(String, Widget Function())>[
+    ('A PROPERTY awaiting review', () => PropertyPage(property: _property(status: 'pending'))),
+    ('A LISTING awaiting review', () => ListingPage(listing: _listing(status: 'pending'))),
+  ]) {
+    testWidgets("$what, as the moderators' queue opens it on the API's store, offers no «مراسلة» — J2 by advert answers an "
+        'advert nobody else can see with 404, which the page said as «العنصر غير موجود» — and keeps the call and WhatsApp '
+        '(rev22, Q-N3)', (WidgetTester tester) async {
+      final _Wire wire = _Wire();
+      final ChatCubit chat = ChatCubit(store: wire.api());
+      addTearDown(chat.close);
+      await _pump(tester, chat, page());
+      expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length,
+        find.byTooltip('واتساب').evaluate().length], <int>[0, 1, 1]);
+      expect(wire.said, isEmpty);
+    });
+  }
+
+  testWidgets("A PROPERTY OPENED FROM A BOARD'S CARD reads the advert whole, once (G3), and draws it: the card carried no contact "
+      'number, so the page offered «مراسلة» alone, where the advert has the call and WhatsApp (rev22, O-2); a whole advert asks '
+      'nothing', (WidgetTester tester) async {
+    final _Wire wire = _Wire();
+    final ChatCubit chat = ChatCubit(store: wire.api());
+    addTearDown(chat.close);
+    final Property card = Property.fromJson(<String, dynamic>{..._property(contact: '').toJson(), 'servedLive': true}, id: _id, isCard: true);
+    final _Properties properties = _Properties(whole: _property());
+    await _pump(tester, chat, PropertyPage(property: card), properties: properties);
+    expect(properties.read, <String>[_id]);
+    expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length],
+        <int>[1, 1, 1]);
+    final _Properties none = _Properties(whole: _property());
+    await _pump(tester, chat, PropertyPage(property: _property()), properties: none);
+    expect(none.read, isEmpty, reason: 'an advert handed in whole was read again');
+  });
+
+  testWidgets("A LISTING OPENED FROM A BOARD'S CARD reads the listing whole, once (H2), and draws it: H1 withholds the contact "
+      'number (rev22, O-2, the same gap); a whole listing asks nothing; a card that no longer resolves keeps drawing the card', (WidgetTester tester) async {
+    final _Wire wire = _Wire();
+    final ChatCubit chat = ChatCubit(store: wire.api());
+    addTearDown(chat.close);
+    Listing card() => Listing.fromJson(<String, dynamic>{..._listing(contact: '').toJson()}, id: _id, isCard: true);
+    final _Listings listings = _Listings(whole: _listing());
+    await _pump(tester, chat, ListingPage(listing: card()), listings: listings);
+    expect(listings.read, <String>[_id]);
+    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[1, 1]);
+    final _Listings gone = _Listings();
+    await _pump(tester, chat, ListingPage(listing: card()), listings: gone);
+    expect(<Object>[gone.read, find.text('حديد تسليح للبيع').evaluate().isNotEmpty, find.byTooltip('اتصال').evaluate().length],
+        <Object>[<String>[_id], true, 0]);
+    final _Listings none = _Listings(whole: _listing());
+    await _pump(tester, chat, ListingPage(listing: _listing()), listings: none);
+    expect(none.read, isEmpty, reason: 'a listing handed in whole was read again');
+  });
 }

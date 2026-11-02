@@ -272,5 +272,40 @@ void main() {
       expect(<Object>[s.said.length, find.textContaining('يعرض هذا الجدول').evaluate().length], <Object>[2, 0],
           reason: 'a pull reads the queue again, and forty-nine is not full');
     });
+
+    for (final bool lastGone in <bool>[false, true]) {
+      testWidgets('A FULL PAGE EMPTIED BY THE MODERATOR\'S OWN DECISIONS (rev22, Q-2): "there may be more" is the read\'s answer and stays after a decision; the last decision reads the queue again, where the page said that all was reviewed while the server held two${lastGone ? ' — and when the last row is answered gone (404), as when another moderator decided it first' : ''}', (WidgetTester tester) async {
+        // The server holds fifty-two waiting and answers the first fifty; each verdict takes its own row away.
+        final List<Map<String, dynamic>> held = <Map<String, dynamic>>[
+          for (int i = 0; i < 52; i++) _row('01a0c1d2-0000-7000-8000-0000000ae${i.toString().padLeft(3, '0')}', title: 'إعلان $i'),
+        ];
+        late final _Server s;
+        s = _Server(() => http.Response(jsonEncode(<String, dynamic>{'items': held.take(50).toList()}), 200, headers: _json));
+        final http.Response Function() verdict = s.decision;
+        s.decision = () {
+          held.removeWhere((Map<String, dynamic> m) => s.requests.last.url.path.contains(m['id'] as String));
+          // The last row, when [lastGone]: another moderator decided it first, so the page hears 404 and lets it go.
+          if (lastGone && held.length == 2) return _refusal(404, 'not_found');
+          return verdict();
+        };
+        Future<void> decideFirst() async {
+          await tester.tap(find.text('اعتماد ونشر').first);
+          await _settle(tester);
+          await _drainToasts(tester);
+        }
+
+        await pump(tester, s);
+        expect(find.textContaining('يعرض هذا الجدول'), findsOneWidget);
+        await decideFirst();
+        expect(find.textContaining('يعرض هذا الجدول'), findsOneWidget, reason: 'the line went with the first decision');
+        for (int decided = 1; decided < 50; decided++) {
+          await decideFirst();
+        }
+        expect(s.said.where((String l) => l.startsWith('GET')).length, 2, reason: 'the emptied page did not read again');
+        expect(<int>[find.text('إعلان 50').evaluate().length, find.text('إعلان 51').evaluate().length], <int>[1, 1]);
+        expect(find.textContaining('لا توجد إعلانات بانتظار المراجعة'), findsNothing);
+        expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two is not a full page');
+      });
+    }
   });
 }

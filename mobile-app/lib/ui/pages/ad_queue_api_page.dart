@@ -51,6 +51,11 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
 
   List<SponsoredAd> _ads = <SponsoredAd>[];
   bool _loading = true;
+
+  /// The last read came back full: there may be more behind it, which show as
+  /// these are decided. Fixed when the read returns, never recomputed from the
+  /// list the moderator has since shrunk (rev22, Q-2).
+  bool _full = false;
   String? _error;
 
   /// Ids being decided, so a row's buttons disable themselves without
@@ -85,6 +90,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
       if (!mounted) return;
       setState(() {
         _ads = ads;
+        _full = ads.length >= AdQueueApi.pageSize;
         _loading = false;
       });
     } catch (e) {
@@ -123,6 +129,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _ads = _without(ad));
         showAlertToast(kAdQueueGone, context);
+        _readAgainIfEmptied();
       } else {
         showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
       }
@@ -134,8 +141,15 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
       _ads = _without(ad);
     });
     showDoneToast(approve ? 'تم اعتماد الإعلان' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
+    _readAgainIfEmptied();
   }
 
+
+  /// A full read emptied by the moderator's own decisions may have more behind
+  /// it: read again, rather than say that everything is reviewed (rev22, Q-2).
+  void _readAgainIfEmptied() {
+    if (_full && _ads.isEmpty) _load();
+  }
   List<SponsoredAd> _without(SponsoredAd ad) => <SponsoredAd>[for (final SponsoredAd a in _ads) if (a.id != ad.id) a];
 
   void _open(SponsoredAd ad) {
@@ -191,10 +205,6 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
       ),
     );
   }
-
-  /// The page came back full: there may be more behind it, which show as
-  /// these are decided.
-  bool get _full => _ads.length >= AdQueueApi.pageSize;
 
   Widget _truncated() {
     return Container(

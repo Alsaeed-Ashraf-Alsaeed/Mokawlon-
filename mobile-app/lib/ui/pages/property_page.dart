@@ -44,7 +44,10 @@ class PropertyPage extends StatefulWidget {
 }
 
 class _PropertyPageState extends State<PropertyPage> {
-  Property get property => widget.property;
+  /// The advert as drawn: the one handed in, until the advert read whole
+  /// replaces a board's card ([Property.isCard]).
+  Property get property => _whole ?? widget.property;
+  Property? _whole;
 
   int _photo = 0;
   List<Property>? _similar;
@@ -61,6 +64,15 @@ class _PropertyPageState extends State<PropertyPage> {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     // Deduplicated per device, author excluded — see the cubit.
     cubit.registerPropertyView(property);
+    // A board's card is not the advert: one read, the advert whole (G3), where
+    // the page drew the card's one photograph, no contact number, no
+    // advertiser and no disputes (rev22, O-2). A card that no longer resolves
+    // keeps drawing the card: the page never goes blank.
+    if (widget.property.isCard) {
+      cubit.loadById(widget.property.id).then((Property? whole) {
+        if (whole != null && mounted) setState(() => _whole = whole);
+      });
+    }
     cubit.loadSimilar(property).then((List<Property> similar) {
       if (mounted) setState(() => _similar = similar);
     });
@@ -839,9 +851,14 @@ class _PropertyPageState extends State<PropertyPage> {
   /// (J2 by advert, owner 27 Oct 2026). That backend names neither the
   /// publisher's account nor their login phone on the page (D1: no handle to
   /// group one advertiser's adverts by).
+  ///
+  /// By this property only while it is live: J2 by advert answers an advert
+  /// nobody else can see with 404, so one awaiting review, opened from the
+  /// moderators' queue, names none and draws no «مراسلة» there, where it said
+  /// «العنصر غير موجود» (rev22, Q-N3). The call and WhatsApp still dial.
   ChatParty _publisher(String phone) => ChatParty(
         name: property.ownerName,
         phone: property.ownerPhone.trim().isEmpty ? phone : property.ownerPhone.trim(),
-        propertyId: property.id,
+        propertyId: property.isLive ? property.id : '',
       );
 }
