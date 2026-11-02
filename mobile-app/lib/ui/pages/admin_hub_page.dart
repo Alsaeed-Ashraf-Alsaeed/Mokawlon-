@@ -12,6 +12,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/moderator_elevation.dart';
 import 'ad_queue_api_page.dart';
+import 'complaint_queue_api_page.dart';
 import 'listing_queue_api_page.dart';
 import 'property_queue_api_page.dart';
 import 'request_queue_api_page.dart';
@@ -38,12 +39,10 @@ import 'verification_queue_api_page.dart';
 /// full screen with its own filters and refresh, and nesting them would bury
 /// the two new ones behind the one that already worked.
 ///
-/// ON THE API BUILD only the queues that reach the API are drawn: today the
-/// sponsored adverts (I10, I11), the properties (G13, G14), the projects
-/// (D20, D21), the marketplace (H10, H11), the reports (O2, O3) and
-/// verification (P4–P6, V3). The complaints still read Firestore, which that
-/// build has no session for, so a door would open onto a failure; it joins
-/// when its queue moves (`/admin/*` serves all seven).
+/// ON THE API BUILD every queue reaches the API: the sponsored adverts (I10,
+/// I11), the properties (G13, G14), the projects (D20, D21), the marketplace
+/// (H10, H11), the complaints (Q7–Q9), the reports (O2, O3) and verification
+/// (P4–P6, V3) — the seven `/admin/*` serves.
 class AdminHubPage extends StatelessWidget {
   const AdminHubPage({super.key, this.onApi});
 
@@ -52,7 +51,8 @@ class AdminHubPage extends StatelessWidget {
 
   void _push(BuildContext context, Widget page) {
     // The queues live under the hub's providers: the sponsored queue needs its
-    // cubit, and the reports queue resolves accounts through the users cubit.
+    // cubit, and the reports and complaints queues resolve accounts through
+    // the users cubit.
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
     final PropertiesCubit properties = context.read<PropertiesCubit>();
     final UsersCubit users = context.read<UsersCubit>();
@@ -114,6 +114,15 @@ class AdminHubPage extends StatelessWidget {
                 title: 'سوق المواد والمعدات',
                 subtitle: 'مراجعة واعتماد العروض قبل نشرها',
                 page: const ListingQueueApiPage(),
+              ),
+              // Above البلاغات, as on the Firebase build: this one carries a
+              // published deadline.
+              _door(
+                context,
+                icon: Icons.gavel_outlined,
+                title: 'الشكاوى',
+                subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال ٥ أيام',
+                page: const ComplaintQueueApiPage(),
               ),
               _door(
                 context,

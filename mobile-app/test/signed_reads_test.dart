@@ -134,6 +134,25 @@ void main() {
       expect(await s.client.location('$doc/50'), _signed, reason: 'CONTROL: P6\'s own address goes');
     });
 
+    test('A COMPLAINT\'S FILE (Q8\'s file door) is a signed read for a case number in the route\'s own pattern and its ordinals 1–5 alone — not the case, its decision, another ordinal, or a number in another shape', () async {
+      const String file = '/api/v1/admin/complaints/MK-2026-000123/evidence';
+      for (final String ok in <String>['$file/1', '$file/5', '/api/v1/admin/complaints/mk-2026-000123-AB12/evidence/3']) {
+        expect(SignedReads.isPrivate(ok), isTrue, reason: ok);
+      }
+      final _Server s = _Server((_) => _redirect());
+      for (final String crafted in <String>[
+        '$file/0', '$file/6', '$file/05', '$file/1/x', '$file/1?x=1', '$file/', file,
+        '/api/v1/admin/complaints/MK-2026-000123', '/api/v1/admin/complaints/MK-2026-000123/decision',
+        '/api/v1/admin/complaints/MK-2026-00012/evidence/1', '/api/v1/admin/complaints/MK-2026-000123-AB1/evidence/1',
+        '/api/v1/admin/complaints/M1-2026-000123/evidence/1', '/api/v1/admin/complaints/../../me/evidence/1',
+        '/api/v1/admin/complaints/MK-2026-000123/../../../me/evidence/1', '/api/v1/complaints/MK-2026-000123/evidence/1',
+      ]) {
+        await expectLater(s.client.location(crafted), throwsA(isA<ArgumentError>()), reason: crafted);
+      }
+      expect(s.requests, isEmpty);
+      expect(await s.client.location('$file/5'), _signed, reason: 'CONTROL: the file door\'s own address goes');
+    });
+
     test('A REFUSAL is the API\'s, by name; a 200 that redirects nowhere is not an address', () async {
       await expectLater(_Server((_) => _refusal(404, 'not_found')).client.location(_photo),
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));

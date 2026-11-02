@@ -371,12 +371,14 @@ class ApiClient {
   }
 
   /// The signed reads this API offers, by the shape of their path — the only
-  /// paths [location] sends the bearer to. Two: a milestone's photograph,
+  /// paths [location] sends the bearer to. Three: a milestone's photograph,
   /// exactly as E1 writes its address (plan-routes:
-  /// `/api/v1/requests/<id>/plan/stages/<id>/photos/<1–6>`), and a
-  /// contractor's verification document as a moderator opens it (P6:
-  /// `/api/v1/admin/verification/<account>/document/<1–50>`, V3). A new private
-  /// kind adds its own shape here.
+  /// `/api/v1/requests/<id>/plan/stages/<id>/photos/<1–6>`), a contractor's
+  /// verification document as a moderator opens it (P6:
+  /// `/api/v1/admin/verification/<account>/document/<1–50>`, V3), and a
+  /// complaint's file as a moderator opens it (Q8's file door:
+  /// `/api/v1/admin/complaints/<case number>/evidence/<1–5>`, the case number
+  /// in the route's own pattern). A new private kind adds its own shape here.
   ///
   /// A shape, not a prefix: a prefix test on the raw string passed
   /// `/api/v1/../../admin`, and the bearer went to `/admin` on the API's origin —
@@ -388,6 +390,7 @@ class ApiClient {
   static final List<RegExp> signedReadShapes = <RegExp>[
     RegExp('^/api/v1/requests/$_uuid/plan/stages/$_uuid/photos/[1-6]\$'),
     RegExp('^/api/v1/admin/verification/$_uuid/document/([1-9]|[1-4][0-9]|50)\$'),
+    RegExp('^/api/v1/admin/complaints/[A-Za-z]{2}-[0-9]{4}-[0-9]{6}(-[A-Za-z0-9]{4})?/evidence/[1-5]\$'),
   ];
   static const String _uuid = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 

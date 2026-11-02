@@ -1,0 +1,724 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The complaints register on the API build (Q7–Q9): the client's requests, rows and files, the
+// three rules that stop a move, and the page — what a row shows, the two halves, a case's file
+// read on demand, the four moves and what each answer means, the step-up's lapse, paging, a tab
+// changed mid-read, the party complained about, and a case's files.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/complaint_queue_api.dart';
+import 'package:real_state/data/api/contractor_reviews.dart';
+import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
+import 'package:real_state/data/api/signed_reads.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/images/private_image.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/complaint.dart';
+import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
+import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/ui/pages/report_queue_api_page.dart' show kReportQueueNoPage;
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _c1 = 'MK-2026-000101';
+const String _c2 = 'MK-2026-000102';
+const String _against = '01a0c1d2-0000-7000-8000-00000000b050';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _againstPhone = '+966552160050', _complainantPhone = '+966552160053';
+
+const String _needsNote = 'اكتب سبب الإغلاق في الخانة أعلاه — لا تُغلق شكوى دون تسجيل النتيجة في السجل.';
+const String _needsAction =
+    'اختر «الإجراء المتخذ» من القائمة أعلاه أولاً. اللائحة تلزم السجل بتسجيل الإجراء الذي تم بشأن الشكوى، والحالة وحدها ليست إجراءً.';
+const String _needsAsk = 'اكتب ما تطلبه من مقدم الشكوى — يصله النص كما هو.';
+const String _failed = 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.';
+const String _offline = 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت';
+
+http.Response _refusal(int status, String code, [String? reason]) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
+    headers: _json);
+
+/// Q7's row (complaint-admin-routes.ts's QUEUED), every field it requires.
+Map<String, dynamic> _row(String caseNumber,
+        {String status = 'received', bool open = true, String subject = 'إعلان بسعر غير صحيح', String? againstId = _against,
+        String againstPhone = _againstPhone, String clock = 'يومان', bool overdue = false, bool paused = false, String action = 'none',
+        int appeals = 0, int evidence = 2, int stages = 1, bool stuck = false}) =>
+    <String, dynamic>{
+      'caseNumber': caseNumber, 'status': status, 'statusLabel': 'x', 'isOpen': open, 'category': 'ad', 'categoryLabel': 'x',
+      'subject': subject, 'complainantName': 'مشتكي التجربة', 'complainantPhone': _complainantPhone, 'againstPhone': againstPhone,
+      'againstId': againstId, 'registeredAt': '2026-11-01T10:05:00.000Z', 'dueAt': '2026-11-08T10:05:00.000Z',
+      'closedAt': open ? null : '2026-11-02T09:30:00.000Z', 'elapsedLabel': clock, 'overdue': overdue, 'paused': paused,
+      'metSla': open ? null : true, 'lastAction': action, 'actionLabel': 'x', 'appealCount': appeals, 'evidenceCount': evidence,
+      'stageCount': stages, 'stuck': stuck,
+    };
+
+/// Q8's case (CASE_VIEW): the row, and its file.
+Map<String, dynamic> _case(String caseNumber,
+        {String status = 'received', bool open = true, String action = 'none', String note = 'نراجع الإعلان', String email = 'a@mokawlon.test'}) =>
+    <String, dynamic>{
+      ..._row(caseNumber, status: status, open: open, action: action),
+      'details': 'السعر في الإعلان أقل من السعر الحقيقي', 'reference': 'P-1001', 'complainantEmail': email, 'source': 'app',
+      'resolutionNote': note, 'resolvedAt': null, 'resolvedBy': null,
+      'timeline': <Object>[
+        <String, dynamic>{'ordinal': 1, 'status': 'received', 'statusLabel': 'مقيّدة ومستلمة', 'action': 'none', 'actionLabel': 'لا يوجد إجراء',
+          'actor': 'system', 'at': '2026-11-01T10:05:00.000Z', 'note': '', 'public': true, 'byId': null},
+        <String, dynamic>{'ordinal': 2, 'status': 'inReview', 'statusLabel': 'قيد المعالجة', 'action': 'underStudy', 'actionLabel': 'بدء دراسة الشكوى',
+          'actor': 'moderator', 'at': '2026-11-01T12:00:00.000Z', 'note': 'ملاحظة داخلية', 'public': false, 'byId': 'mod'},
+      ],
+      'evidence': <Object>[
+        <String, dynamic>{'ordinal': 1, 'name': 'صورة.jpg', 'contentType': 'image/jpeg', 'bytes': 1000, 'at': '2026-11-01T10:05:00.000Z', 'completed': true},
+        <String, dynamic>{'ordinal': 2, 'name': 'عقد.pdf', 'contentType': 'application/pdf', 'bytes': 9000, 'at': '2026-11-01T10:05:00.000Z', 'completed': true},
+        <String, dynamic>{'ordinal': 3, 'name': 'ناقص.png', 'contentType': 'image/png', 'bytes': 10, 'at': '2026-11-01T10:05:00.000Z', 'completed': false},
+      ],
+    };
+
+class _Server {
+  _Server(List<Map<String, dynamic>> rows) : rows = _items(rows);
+
+  /// Q7's answer to each read, by its request.
+  FutureOr<http.Response> Function(http.Request) rows;
+  FutureOr<http.Response> Function(String caseNumber) file = (String n) => http.Response(jsonEncode(_case(n)), 200, headers: _json);
+  http.Response Function(Map<String, dynamic> body) decision = (Map<String, dynamic> body) => http.Response(
+      jsonEncode(<String, dynamic>{'complaint': _case(_c1, status: body['status'] as String, open: body['status'] != 'resolved' && body['status'] != 'rejected',
+          action: body['action'] as String, note: (body['note'] as String?) ?? '')}),
+      200,
+      headers: _json);
+  http.Response Function() evidence = () =>
+      http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/complaints/x.jpg?sig=1'});
+  final List<String> said = <String>[];
+  final List<http.Request> requests = <http.Request>[];
+  final List<String> store = <String>[];
+
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async {
+      final String path = req.url.path.replaceFirst('/api/v1', '');
+      said.add('${req.method} $path${req.url.hasQuery ? '?${req.url.query}' : ''}');
+      requests.add(req);
+      if (path.contains('/evidence/')) return evidence();
+      if (path.endsWith('/decision')) return decision(jsonDecode(req.body) as Map<String, dynamic>);
+      if (path.startsWith('/admin/complaints/')) return file(Uri.decodeComponent(path.substring('/admin/complaints/'.length)));
+      return rows(req);
+    }),
+  );
+  late final ComplaintQueueApi api = ComplaintQueueApi(client);
+  late final SignedReads reads = SignedReads(client, keep: Duration.zero, store: MockClient((http.Request req) async {
+    store.add(req.url.path);
+    return http.Response.bytes(_png, 200);
+  }));
+}
+
+FutureOr<http.Response> Function(http.Request) _items(List<Map<String, dynamic>> rows, {String? next}) =>
+    (http.Request _) => http.Response(jsonEncode(<String, dynamic>{'items': rows, 'nextCursor': next}), 200, headers: _json);
+
+/// One transparent pixel.
+final Uint8List _png = base64Decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==');
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
+
+const String _open = 'GET /admin/complaints?open=true&limit=20';
+const String _closed = 'GET /admin/complaints?open=false&limit=20';
+
+class _Bell implements NotificationsFirestore {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A review store that addresses nobody: these tests are about the register.
+class _NoHire implements ContractorReviews {
+  @override
+  bool canAsk(UserModel contractor) => false;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The moderator, whose profile reads (C2) answer [profile] and are recorded by address.
+class _Moderator extends UsersCubit {
+  _Moderator() : super(notificationsFirestore: _Bell()) {
+    contractorReviews = _NoHire();
+  }
+  Future<UserModel?> Function(String address) profile = (String _) async => null;
+  final List<String> asked = <String>[];
+  @override
+  Future<UserModel?> loadProfile(String address) {
+    asked.add(address);
+    return profile(address);
+  }
+
+  @override
+  Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
+}
+
+void main() {
+  tearDown(ModeratorSession.instance.forget);
+
+  group('ComplaintQueueApi', () {
+    test('Q7: a half of twenty as the moderator, newest first, each row in the app\'s own vocabularies; the next page by its cursor', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) => req.url.queryParameters['cursor'] == null
+          ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[
+              _row(_c1, status: 'awaitingComplainant', action: 'clarificationRequested', appeals: 1, paused: true, stuck: true),
+              _row(_c2, againstId: null, againstPhone: '  ', overdue: true),
+            ], 'nextCursor': 'next-1'}), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'items': <Object>[], 'nextCursor': ''}), 200, headers: _json);
+      final ComplaintQueuePage page = await s.api.page(open: true);
+      final ComplaintQueuePage last = await s.api.page(open: false, cursor: 'next-1');
+      expect(s.said, <String>[_open, '$_closed&cursor=next-1']);
+      expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
+      expect(<Object?>[page.nextCursor, last.nextCursor, last.rows.length], <Object?>['next-1', null, 0],
+          reason: 'an empty cursor is no cursor: the list ends, where it would ask for a page with none');
+      final QueuedComplaint a = page.rows.first;
+      expect(<Object?>[a.caseNumber, a.status, a.isOpen, a.category, a.subject, a.complainantName, a.complainantPhone, a.againstPhone, a.againstId,
+        a.registeredAt, a.dueAt, a.closedAt, a.clock, a.overdue, a.paused, a.lastAction, a.appealCount, a.evidenceCount, a.stageCount, a.stuck],
+          <Object?>[_c1, ComplaintStatus.awaitingComplainant, true, ComplaintCategory.ad, 'إعلان بسعر غير صحيح', 'مشتكي التجربة', _complainantPhone,
+            _againstPhone, _against, DateTime.utc(2026, 11, 1, 10, 5), DateTime.utc(2026, 11, 8, 10, 5), null, 'يومان', false, true,
+            ComplaintAction.clarificationRequested, 1, 2, 1, true]);
+      final QueuedComplaint b = page.rows.last;
+      expect(<Object?>[b.againstId, b.againstPhone, b.overdue, b.stuck], <Object?>[null, '', true, false],
+          reason: 'a case against nobody with an account, and a blank phone, is no one — not an error');
+    });
+
+    test('Q8: the case\'s file — its text, how to reach the complainant, the source, the note, every stage with the internal ones marked, and each file by Q8\'s file door', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.file = (String n) => http.Response(jsonEncode(_case(n, email: ' a@mokawlon.test\n')), 200, headers: _json);
+      final ComplaintCase got = await s.api.file(_c1);
+      expect(s.said, <String>['GET /admin/complaints/$_c1']);
+      final ComplaintFile f = got.file;
+      expect(<Object>[got.row.caseNumber, f.details, f.email, f.reference, f.fromApp, f.resolutionNote],
+          <Object>[_c1, 'السعر في الإعلان أقل من السعر الحقيقي', 'a@mokawlon.test', 'P-1001', true, 'نراجع الإعلان']);
+      expect(<List<Object?>>[for (final ComplaintFileStage t in f.timeline) <Object?>[t.at, t.statusLabel, t.actionLabel, t.note, t.internal]],
+          <List<Object?>>[
+            <Object?>[DateTime.utc(2026, 11, 1, 10, 5), 'مقيّدة ومستلمة', 'لا يوجد إجراء', '', false],
+            <Object?>[DateTime.utc(2026, 11, 1, 12), 'قيد المعالجة', 'بدء دراسة الشكوى', 'ملاحظة داخلية', true],
+          ]);
+      expect(<List<Object>>[for (final ComplaintEvidence e in f.evidence) <Object>[e.address, e.name, e.isPicture, e.completed]], <List<Object>>[
+        <Object>['/api/v1/admin/complaints/$_c1/evidence/1', 'صورة.jpg', true, true],
+        <Object>['/api/v1/admin/complaints/$_c1/evidence/2', 'عقد.pdf', false, true],
+        <Object>['/api/v1/admin/complaints/$_c1/evidence/3', 'ناقص.png', true, false],
+      ]);
+      expect(f.evidence.every((ComplaintEvidence e) => SignedReads.isPrivate(e.address)), isTrue,
+          reason: 'each file\'s address is one the client will sign for');
+    });
+
+    test('Q9: the move by the vocabularies\' keys, the note trimmed, cut between characters within 1000, none when empty; the case as the door answers it', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      final ComplaintCase got =
+          await s.api.decide(_c1, status: ComplaintStatus.awaitingComplainant, action: ComplaintAction.clarificationRequested, note: '  أرسل صورة الإعلان  ');
+      await s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy);
+      await s.api.decide(_c1, status: ComplaintStatus.resolved, action: ComplaintAction.adRemoved, note: '😀' * 501);
+      expect(s.said, List<String>.filled(3, 'POST /admin/complaints/$_c1/decision'));
+      final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
+      expect(bodies[0], <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان'});
+      expect(bodies[1], <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null});
+      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 500, reason: 'each emoji is two units: the 501st crosses 1000');
+      expect(<Object>[got.row.status, got.row.lastAction, got.file.resolutionNote],
+          <Object>[ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, 'أرسل صورة الإعلان']);
+    });
+
+    test('a refusal is the API\'s code, for the page to read: 404 not_found, 409 conflict routed, 403 forbidden', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      Future<ComplaintCase> move() => s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy);
+      s.decision = (_) => _refusal(404, 'not_found');
+      await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      s.decision = (_) => _refusal(409, 'conflict', 'routed');
+      await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => '${e.code} ${e.reason}', 'code', 'conflict routed')));
+      s.decision = (_) => _refusal(403, 'forbidden', 'not_elevated');
+      await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
+      s.file = (_) => _refusal(404, 'not_found');
+      await expectLater(s.api.file(_c1), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+    });
+
+    test('THE THREE RULES, before anything is sent: a closure records its outcome, every move names its action, a request to the complainant says what is asked', () {
+      const ComplaintAction acted = ComplaintAction.adRemoved;
+      expect(<String?>[
+        complaintMoveRefused(ComplaintStatus.resolved, acted, '  '),
+        complaintMoveRefused(ComplaintStatus.rejected, acted, ''),
+        complaintMoveRefused(ComplaintStatus.inReview, ComplaintAction.none, 'نص'),
+        complaintMoveRefused(ComplaintStatus.resolved, ComplaintAction.none, 'نص'),
+        complaintMoveRefused(ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, ' '),
+        complaintMoveRefused(ComplaintStatus.inReview, ComplaintAction.underStudy, ''),
+        complaintMoveRefused(ComplaintStatus.resolved, acted, 'حُذف الإعلان'),
+        complaintMoveRefused(ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, 'أرسل الصورة'),
+      ], <String?>[_needsNote, _needsNote, _needsAction, _needsAction, _needsAsk, null, null, null]);
+    });
+  });
+
+  group('the page', () {
+    /// [hub]: the page is opened from a screen of its own, as the hub opens it, so a page that
+    /// left twice would take that screen with it.
+    Future<_Moderator> pump(WidgetTester tester, _Server s, {bool hub = false}) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      final _Moderator users = _Moderator();
+      Widget opener(BuildContext context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                builder: (_) => BlocProvider<UsersCubit>.value(value: users, child: ComplaintQueueApiPage(queue: s.api, reads: s.reads)))),
+            child: const Text('افتح القائمة'),
+          );
+      await tester.pumpWidget(BlocProvider<NotificationsCubit>(
+        create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore()),
+        child: ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            key: UniqueKey(),
+            home: BlocProvider<UsersCubit>.value(
+              value: users,
+              child: Builder(
+                builder: (BuildContext context) => Scaffold(
+                  body: Center(
+                    child: hub
+                        ? TextButton(
+                            onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                                builder: (BuildContext context) =>
+                                    Scaffold(body: Center(child: Column(children: <Widget>[const Text('لوحة الإشراف'), opener(context)]))))),
+                            child: const Text('الأبواب'),
+                          )
+                        : opener(context),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      if (hub) {
+        await tester.tap(find.text('الأبواب'));
+        await _settle(tester);
+      }
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+      return users;
+    }
+
+    Future<void> openFile(WidgetTester tester) async {
+      await tester.ensureVisible(find.text(kComplaintQueueOpenFile).first);
+      await tester.tap(find.text(kComplaintQueueOpenFile).first);
+      await _settle(tester);
+    }
+
+    // A field just typed in scrolls its caret on screen in an animation after the frame, and a list
+    // mid-animation takes no taps: settled first. ensureVisible scrolls and lays out nothing: pumped,
+    // the tap lands where the button now is. A row scrolled past is offstage to a finder, so it is
+    // found with the offstage.
+    Future<void> tapButton(WidgetTester tester, String label) async {
+      await _settle(tester);
+      final Finder button = find
+          .ancestor(of: find.text(label, skipOffstage: false), matching: find.byWidgetPredicate((Widget w) => w is ButtonStyleButton))
+          .first;
+      await tester.ensureVisible(button);
+      await tester.pump();
+      await tester.tap(button);
+      await _settle(tester);
+    }
+
+    Future<void> tapText(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text, skipOffstage: false));
+      await tester.pump();
+      await tester.tap(find.text(text));
+      await _settle(tester);
+    }
+
+    testWidgets('A ROW: the case, its category, status, appeals and the door\'s clock, overdue; registered and due in Riyadh\'s time; the parties; the record\'s size; no file read until asked; the action, the note and the moves an open case offers', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, appeals: 2, overdue: true)]);
+      await pump(tester, s);
+      expect(s.said, <String>[_open]);
+      for (final String text in <String>[
+        'الشكاوى', 'المفتوحة', 'المغلقة', _c1, 'إعلان عقاري', 'مقيّدة ومستلمة', 'تظلم ×2', 'مدة المعالجة يومان$kComplaintQueueOverdue',
+        'قُيدت 2026-11-01 13:05 · الموعد 2026-11-08', 'إعلان بسعر غير صحيح', 'مشتكي التجربة', _complainantPhone, _againstPhone,
+        '1 مرحلة · 2 مرفق', kComplaintQueueOpenFile, 'الإجراء المتخذ *', 'ما يُسجَّل في السجل ويصل لمقدم الشكوى', 'لا يوجد إجراء',
+        'بدء المعالجة', 'طلب إيضاح', 'تمت المعالجة', 'إغلاق دون إجراء',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text(kComplaintQueueStuck), findsNothing);
+      expect(find.text('المدة متوقفة — بانتظار مقدم الشكوى'), findsNothing);
+    });
+
+    testWidgets('A ROW waiting on the complainant, stuck, in review: the clock is stopped, the deadlock is said, and a move already made is not offered again', (WidgetTester tester) async {
+      // Each row on a register of its own: a lazy list builds no row past its end, so an absence
+      // counted over two rows could be a row not yet built.
+      await pump(tester, _Server(<Map<String, dynamic>>[
+        _row(_c1, status: 'awaitingComplainant', paused: true, overdue: true, stuck: true, action: 'clarificationRequested'),
+      ]));
+      expect(<int>[
+        find.text('المدة متوقفة — بانتظار مقدم الشكوى').evaluate().length,
+        find.textContaining(kComplaintQueueOverdue, skipOffstage: false).evaluate().length,
+        find.text(kComplaintQueueStuck).evaluate().length,
+        find.text('طلب إيضاح', skipOffstage: false).evaluate().length,
+        find.text('بدء المعالجة').evaluate().length,
+      ], <int>[1, 0, 1, 0, 1], reason: 'waiting on the complainant: the clock stopped and not overdue, the deadlock said, no second ask');
+      expect(find.text('طلب إيضاح من مقدم الشكوى'), findsOneWidget, reason: 'the action picked last is the picker\'s');
+      await pump(tester, _Server(<Map<String, dynamic>>[_row(_c2, status: 'inReview', evidence: 0, stages: 3, action: 'underStudy')]));
+      expect(<int>[
+        find.text('3 مرحلة').evaluate().length,
+        find.text('مدة المعالجة يومان').evaluate().length,
+        find.text(kComplaintQueueStuck, skipOffstage: false).evaluate().length,
+        find.text('طلب إيضاح').evaluate().length,
+        find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+      ], <int>[1, 1, 0, 1, 0], reason: 'in review: no files counted, the clock running, no deadlock, no second start');
+    });
+
+    testWidgets('THE FILE: one Q8 read on the tap — the text, the email, the advert, the source, the timeline with its internal stage marked, the files; the box starts from the note on record', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await openFile(tester);
+      expect(s.said, <String>[_open, 'GET /admin/complaints/$_c1']);
+      for (final String text in <String>[
+        'السعر في الإعلان أقل من السعر الحقيقي', 'a@mokawlon.test', 'P-1001', 'التطبيق',
+        '2026-11-01 13:05 · مقيّدة ومستلمة · لا يوجد إجراء', '2026-11-01 15:00 · قيد المعالجة · بدء دراسة الشكوى', kComplaintQueueInternal,
+        'ملاحظة داخلية', 'صورة.jpg', 'عقد.pdf', 'ناقص.png ($kComplaintQueueUnfinished)',
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text(kComplaintQueueOpenFile), findsNothing);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'نراجع الإعلان');
+      expect(find.byType(Image), findsNothing, reason: 'no picture is fetched until it is asked for');
+      expect(s.said.any((String l) => l.contains('/evidence/')), isFalse);
+    });
+
+    testWidgets('THE FILE after the moderator typed: the typed note stays; and a site case with no email or advert shows neither', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      s.file = (String n) => http.Response(jsonEncode(<String, dynamic>{..._case(n, email: '  '), 'reference': '', 'source': 'web'}), 200, headers: _json);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField), 'ما كتبه المشرف');
+      await openFile(tester);
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'ما كتبه المشرف');
+      expect(<int>[find.text('بريده').evaluate().length, find.text('مرجع الإعلان').evaluate().length, find.text('الموقع').evaluate().length],
+          <int>[0, 0, 1]);
+    });
+
+    testWidgets('THE FILE REFUSED: no network in the network\'s words and any other failure in the file\'s, beside the case; a case no longer there leaves; the lapse leaves the page', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1), _row(_c2, subject: 'الثانية')]);
+      s.file = (_) => throw http.ClientException('offline');
+      await pump(tester, s);
+      await openFile(tester);
+      expect(find.text(_offline), findsOneWidget);
+      s.file = (_) => _refusal(500, 'internal');
+      await openFile(tester);
+      expect(<int>[find.text(_offline).evaluate().length, find.text(kComplaintQueueFileFailed).evaluate().length], <int>[0, 1]);
+      s.file = (_) => _refusal(404, 'not_found');
+      await openFile(tester);
+      expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length, find.text(kComplaintQueueGone).evaluate().length], <int>[0, 1, 1]);
+      await _drainToasts(tester);
+      s.file = (_) => _refusal(403, 'forbidden', 'not_elevated');
+      await openFile(tester);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length], <Object>[false, 0]);
+    });
+
+    testWidgets('THE THREE RULES on the page: each stops its move beside the case, and nothing is sent', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await tapButton(tester, 'تمت المعالجة');
+      expect(find.text(_needsNote), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'حُذف الإعلان');
+      await tapButton(tester, 'إغلاق دون إجراء');
+      expect(find.text(_needsAction), findsOneWidget);
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.tap(find.text('لا يوجد إجراء'));
+      await _settle(tester);
+      await tester.tap(find.text('طلب إيضاح من مقدم الشكوى').last);
+      await _settle(tester);
+      await tapButton(tester, 'طلب إيضاح');
+      expect(find.text(_needsAsk), findsOneWidget);
+      expect(s.said, <String>[_open], reason: 'a refused move sends nothing');
+    });
+
+    testWidgets('A MOVE that keeps the case open: Q9 with the picked action and the note, the row as the door answers it, its file with it, and the Firebase page\'s toast', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await tester.tap(find.text('لا يوجد إجراء'));
+      await _settle(tester);
+      await tester.tap(find.text('بدء دراسة الشكوى').last);
+      await _settle(tester);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(s.said, <String>[_open, 'POST /admin/complaints/$_c1/decision']);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'inReview', 'action': 'underStudy', 'note': null});
+      expect(<int>[
+        find.text('قيد المعالجة').evaluate().length,
+        find.text('2026-11-01 15:00 · قيد المعالجة · بدء دراسة الشكوى', skipOffstage: false).evaluate().length,
+        find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+        find.text('تم حفظ القرار').evaluate().length,
+        find.text('السعر في الإعلان أقل من السعر الحقيقي').evaluate().length,
+      ], <int>[1, 1, 0, 1, 1], reason: 'the status chip and the stage; no second start; the file came with the answer');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('A CLOSING MOVE leaves the open half at once', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adRemoved'), _row(_c2, subject: 'الثانية')]);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
+      await tapButton(tester, 'تمت المعالجة');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+      expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length, find.text('تم حفظ القرار').evaluate().length], <int>[0, 1, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED MOVES: routed stays beside the case; gone leaves; no network and any other failure are said, and the buttons come back', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy')]);
+      await pump(tester, s);
+      s.decision = (_) => _refusal(409, 'conflict', 'routed');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueRouted).evaluate().length], <int>[1, 1]);
+      s.decision = (_) => throw http.ClientException('offline');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[find.text(kComplaintQueueRouted).evaluate().length, find.text(_offline).evaluate().length], <int>[0, 1]);
+      s.decision = (_) => _refusal(500, 'internal');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(_failed), findsOneWidget);
+      expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'بدء المعالجة')).onPressed, isNotNull,
+          reason: 'a failed move left its row\'s buttons disabled');
+      s.decision = (_) => _refusal(404, 'not_found');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueGone).evaluate().length], <int>[0, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE STEP-UP LAPSED on a move (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy')]);
+      s.decision = (_) => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, s);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length], <Object>[false, 0]);
+      expect(find.text('افتح القائمة'), findsOneWidget);
+    });
+
+    testWidgets('TWO READS REFUSED (403) a moment apart: the page leaves once, to the screen that opened it, and not past it', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1), _row(_c2)]);
+      final Map<String, Completer<http.Response>> held = <String, Completer<http.Response>>{};
+      s.file = (String n) => (held[n] = Completer<http.Response>()).future;
+      await pump(tester, s, hub: true);
+      for (final int i in <int>[0, 1]) {
+        final Finder button = find.text(kComplaintQueueOpenFile, skipOffstage: false).at(i);
+        await tester.ensureVisible(button);
+        await tester.pump();
+        await tester.tap(button);
+        await tester.pump();
+      }
+      expect(held.keys.toList(), <String>[_c1, _c2]);
+      held[_c1]!.complete(_refusal(403, 'forbidden', 'not_elevated'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(ComplaintQueueApiPage), findsOneWidget, reason: 'the page is on its way out, and still mounted');
+      held[_c2]!.complete(_refusal(403, 'forbidden', 'not_elevated'));
+      await _settle(tester);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length, find.text('لوحة الإشراف').evaluate().length],
+          <Object>[false, 0, 1]);
+    });
+
+    testWidgets('THE REGISTER REFUSED (403) on its read is the same lapse; no network is said in the network\'s words; any other failure in the page\'s, with a retry', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server refused = _Server(<Map<String, dynamic>>[]);
+      refused.rows = (http.Request _) => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, refused);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length], <Object>[false, 0]);
+      final _Server offline = _Server(<Map<String, dynamic>>[]);
+      offline.rows = (http.Request _) => throw http.ClientException('offline');
+      await pump(tester, offline);
+      expect(find.text(_offline), findsOneWidget);
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request _) => _refusal(500, 'internal');
+      await pump(tester, s);
+      expect(find.text('تعذر تحميل الشكاوى — تأكد أنك مسجل بحساب مشرف'), findsOneWidget);
+      s.rows = _items(<Map<String, dynamic>>[_row(_c1)]);
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(<Object>[s.said.length, find.text(_c1).evaluate().length], <Object>[2, 1]);
+    });
+
+    testWidgets('THE CLOSED HALF: read by Q7\'s open=false; a closed case is its record — closed when, how long, the action — with the note once its file is read, and no moves; the empties in the Firebase page\'s words', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) => http.Response(jsonEncode(<String, dynamic>{'items': <Object>[
+            if (req.url.queryParameters['open'] == 'false') _row(_c1, status: 'resolved', open: false, action: 'adRemoved', clock: '3 أيام'),
+          ]}), 200, headers: _json);
+      s.file = (String n) => http.Response(jsonEncode(_case(n, status: 'resolved', open: false, action: 'adRemoved', note: 'حُذف الإعلان')), 200, headers: _json);
+      await pump(tester, s);
+      expect(find.text('لا توجد شكاوى مفتوحة'), findsOneWidget);
+      await tester.tap(find.text('المغلقة'));
+      await _settle(tester);
+      expect(s.said, <String>[_open, _closed]);
+      for (final String text in <String>['تمت المعالجة', 'مدة المعالجة 3 أيام', 'أُغلقت', '2026-11-02 12:30', '3 أيام', 'إزالة الإعلان من المنصة']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(<int>[find.byType(TextField).evaluate().length, find.text('بدء المعالجة').evaluate().length, find.text('إغلاق دون إجراء').evaluate().length],
+          <int>[0, 0, 0]);
+      expect(find.text('حُذف الإعلان'), findsNothing);
+      await openFile(tester);
+      expect(find.text('حُذف الإعلان'), findsOneWidget);
+      s.rows = _items(<Map<String, dynamic>>[]);
+      await tester.fling(find.text(_c1), const Offset(0, 400), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(find.text('لم تُغلق أي شكوى بعد'), findsOneWidget);
+    });
+
+    testWidgets('A HALF CHANGED MID-READ: the old half\'s late answer is dropped', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      final Completer<http.Response> slow = Completer<http.Response>();
+      s.rows = (http.Request req) => req.url.queryParameters['open'] == 'true'
+          ? slow.future
+          : Future<http.Response>.value(http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c2, status: 'rejected', open: false)]}), 200, headers: _json));
+      await pump(tester, s);
+      await tester.tap(find.text('المغلقة'));
+      await _settle(tester);
+      slow.complete(http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1)]}), 200, headers: _json));
+      await _settle(tester);
+      expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length], <int>[0, 1]);
+    });
+
+    testWidgets('PAGING: the list\'s end reads the next page by Q7\'s cursor; a case already shown is not drawn twice; a failed page is said once and ends the list', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      int more = 0;
+      s.rows = (http.Request req) {
+        if (req.url.queryParameters['cursor'] == null) {
+          return http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, subject: 'الأولى')], 'nextCursor': 'next-1'}), 200, headers: _json);
+        }
+        return ++more == 1
+            ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, subject: 'الأولى'), _row(_c2, subject: 'الثانية')], 'nextCursor': 'next-2'}), 200, headers: _json)
+            : _refusal(500, 'internal');
+      };
+      await pump(tester, s);
+      await tester.scrollUntilVisible(find.text('الثانية'), 300, scrollable: find.byType(Scrollable).last);
+      await _settle(tester);
+      expect(s.said.take(2), <String>[_open, '$_open&cursor=next-1']);
+      expect(<int>[find.text('الأولى', skipOffstage: false).evaluate().length, find.text('الثانية').evaluate().length], <int>[1, 1]);
+      // The list's end is built before it is scrolled to (a lazy list builds past its edge), so the
+      // third page may already have been asked: the end is reached however far it is.
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+      await _settle(tester);
+      expect(s.said, <String>[_open, '$_open&cursor=next-1', '$_open&cursor=next-2']);
+      expect(find.text('تعذر تحميل المزيد'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator, skipOffstage: false), findsNothing, reason: 'the list ends at the page that failed');
+      await _drainToasts(tester);
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -3000));
+      await _settle(tester);
+      expect(s.said.length, 3, reason: 'a failed page was asked again, and again');
+    });
+
+    for (final bool fails in <bool>[false, true]) {
+      testWidgets('AN OPEN HALF EMPTIED BY THE MODERATOR\'S OWN CLOSURE while its next page is on the way says no empty register: it waits for the page${fails ? ', and a page that fails is the register\'s failure, with its retry' : ''} (rev22\'s lesson on the queues, Q-2)', (WidgetTester tester) async {
+        final _Server s = _Server(<Map<String, dynamic>>[]);
+        final Completer<http.Response> next = Completer<http.Response>();
+        s.rows = (http.Request req) async => req.url.queryParameters['cursor'] == null
+            ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c1, action: 'adRemoved')], 'nextCursor': 'next-1'}), 200, headers: _json)
+            : await next.future;
+        await pump(tester, s);
+        expect(s.said.last, '$_open&cursor=next-1', reason: 'CONTROL: the list\'s end is drawn, and its next page asked');
+        await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
+        await tapButton(tester, 'تمت المعالجة');
+        expect(<int>[find.text(_c1).evaluate().length, find.text('لا توجد شكاوى مفتوحة').evaluate().length], <int>[0, 0],
+            reason: 'the register said that no case was open while the server held another');
+        next.complete(fails
+            ? _refusal(500, 'internal')
+            : http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_c2, subject: 'الثانية')], 'nextCursor': null}), 200, headers: _json));
+        await _settle(tester);
+        if (fails) {
+          expect(<int>[find.text('تعذر تحميل المزيد').evaluate().length, find.text('إعادة المحاولة').evaluate().length, find.text('لا توجد شكاوى مفتوحة').evaluate().length],
+              <int>[1, 1, 0]);
+        } else {
+          expect(<int>[find.text('الثانية').evaluate().length, find.text('لا توجد شكاوى مفتوحة').evaluate().length], <int>[1, 0]);
+        }
+        await _drainToasts(tester);
+      });
+    }
+
+    testWidgets('«ضد»: asked of C2 by the account complained about; one with no public page is said so; one with a page opens; a party with no account is not a link', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1), _row(_c2, againstId: null, againstPhone: '+966552160051')]);
+      final _Moderator users = await pump(tester, s);
+      TextDecoration? drawn(String phone) => tester.widget<Text>(find.text(phone, skipOffstage: false)).style?.decoration;
+      expect(<TextDecoration?>[drawn('+966552160051'), drawn(_againstPhone)], <TextDecoration?>[null, TextDecoration.underline],
+          reason: 'a party with no account is drawn as text, not as a link that does nothing');
+      await tapText(tester, '+966552160051');
+      expect(users.asked, isEmpty);
+      await tapText(tester, _againstPhone);
+      expect(users.asked, <String>[_against]);
+      expect(<int>[find.text(kReportQueueNoPage).evaluate().length, find.byType(EachWorkerPage).evaluate().length], <int>[1, 0]);
+      await _drainToasts(tester);
+      users.profile = (String id) async => UserModel.fromJson(<String, dynamic>{
+            'apiId': id, 'name': 'مقاول التجربة', 'phone': _againstPhone, 'wasCustomer': false,
+          });
+      await tapText(tester, _againstPhone);
+      expect(users.asked, <String>[_against, _against]);
+      expect(find.byType(EachWorkerPage), findsOneWidget);
+    });
+
+    testWidgets('A PICTURE among the files: drawn in the card on the tap, through Q8\'s file door with the moderator\'s session, fetched from the store with no bearer, and let go of when the page closes', (WidgetTester tester) async {
+      imageCache
+        ..clear()
+        ..clearLiveImages();
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await openFile(tester);
+      await tester.ensureVisible(find.text('صورة.jpg'));
+      await tester.tap(find.text('صورة.jpg'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/complaints/$_c1/evidence/1');
+      expect(s.requests.last.headers['authorization'], 'Bearer acc');
+      expect(s.store, <String>['/private/complaints/x.jpg']);
+      final Image image = tester.widget<Image>(find.byType(Image));
+      expect((image.image as PrivateImage).address, '/api/v1/admin/complaints/$_c1/evidence/1');
+      const PrivateImageKey cached = PrivateImageKey('mod', '/api/v1/admin/complaints/$_c1/evidence/1');
+      Navigator.of(tester.element(find.byType(ComplaintQueueApiPage))).pop();
+      await _settle(tester);
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      expect(imageCache.containsKey(cached), isFalse, reason: 'the picture stayed in memory after the page closed');
+    });
+
+    testWidgets('A PDF among the files: Q8\'s file door asked with the moderator\'s session, and the signed address handed to the phone\'s viewer; a refusal is said beside the case, and the lapse leaves', (WidgetTester tester) async {
+      final List<String> launched = <String>[];
+      const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
+        if (call.method == 'launch') launched.add('${(call.arguments as Map<Object?, Object?>)['url']}');
+        return true;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await openFile(tester);
+      await tester.ensureVisible(find.text('عقد.pdf'));
+      await tester.tap(find.text('عقد.pdf'));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/complaints/$_c1/evidence/2');
+      expect(s.requests.last.headers['authorization'], 'Bearer acc');
+      expect(launched, <String>['https://store.test/private/complaints/x.jpg?sig=1']);
+      expect(s.store, isEmpty, reason: 'the app fetched nothing itself');
+      s.evidence = () => _refusal(404, 'not_found');
+      await tester.tap(find.text('عقد.pdf'));
+      await _settle(tester);
+      expect(<int>[find.text(kComplaintQueueFileFailed).evaluate().length, find.text(_c1).evaluate().length], <int>[1, 1],
+          reason: 'a file not there is the file\'s sentence; the case stays');
+      s.evidence = () => _refusal(403, 'forbidden', 'not_elevated');
+      await tester.tap(find.text('عقد.pdf'));
+      await _settle(tester);
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(ComplaintQueueApiPage).evaluate().length, launched.length], <Object>[false, 0, 1]);
+    });
+  });
+}
