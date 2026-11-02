@@ -11,6 +11,7 @@ import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/moderator_elevation.dart';
+import 'ad_queue_api_page.dart';
 import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
 import 'listings_admin_page.dart';
@@ -34,9 +35,10 @@ import 'verification_queue_api_page.dart';
 /// the two new ones behind the one that already worked.
 ///
 /// ON THE API BUILD only the queues that reach the API are drawn: today the
-/// verification queue (P4–P6, V3). The other six still read Firestore, which
-/// that build has no session for, so a door would open onto a failure; each
-/// joins as its queue moves (`/admin/*` serves all seven).
+/// sponsored adverts (I10, I11) and verification (P4–P6, V3). The other five
+/// still read Firestore, which that build has no session for, so a door would
+/// open onto a failure; each joins as its queue moves (`/admin/*` serves all
+/// seven).
 class AdminHubPage extends StatelessWidget {
   const AdminHubPage({super.key, this.onApi});
 
@@ -80,6 +82,13 @@ class AdminHubPage extends StatelessWidget {
           child: ListView(
             padding: EdgeInsets.all(16.r),
             children: <Widget>[
+              _door(
+                context,
+                icon: Icons.campaign_outlined,
+                title: 'الإعلانات الممولة',
+                subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
+                page: const AdQueueApiPage(),
+              ),
               _door(
                 context,
                 icon: Icons.verified_user_outlined,

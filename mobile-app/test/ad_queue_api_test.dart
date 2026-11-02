@@ -1,0 +1,276 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The sponsored adverts' queue on the API build (I10, I11): the client's
+// requests and rows, and the page — what a row shows, the two verdicts, the
+// refusals by code, the step-up's lapse, and a full page said as full.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/api/ad_queue_api.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/ui/pages/ad_queue_api_page.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _ad1 = '01a0c1d2-0000-7000-8000-0000000ad001';
+const String _ad2 = '01a0c1d2-0000-7000-8000-0000000ad002';
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[],
+};
+const Map<String, dynamic> _trades = <String, dynamic>{
+  'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}],
+};
+
+http.Response _refusal(int status, String code, [String? reason]) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
+    headers: _json);
+
+/// I10's row (AD_VIEW plus the publisher), with no photograph unless asked.
+Map<String, dynamic> _row(String id, {String title = 'إعلان التجربة', String? publisherName = 'مؤسسة التجربة', List<Object>? photos}) =>
+    <String, dynamic>{
+      'id': id, 'slug': 'ad-$id', 'title': title, 'details': 'تفاصيل الإعلان', 'kind': 'service', 'priceText': '١٠٠ ريال',
+      'price': 100, 'status': 'pending', 'reviewNote': null, 'isActive': true, 'ownerVisible': true, 'cityId': 7,
+      'tradeIds': <int>[3], 'photos': photos ?? <Object>[], 'postedAt': '2026-11-01T10:00:00.000Z', 'expiresAt': null,
+      'contactPhone': '+966552160050', 'publisherId': '01a0c1d2-0000-7000-8000-00000000b001',
+      if (publisherName != null) 'publisherName': publisherName, 'updatedAt': '2026-11-01T10:00:00.000Z',
+    };
+
+class _Server {
+  _Server(this.rows);
+
+  /// I10's answer, read again at every read.
+  http.Response Function() rows;
+  http.Response Function() decision = () => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json);
+  final List<String> said = <String>[];
+  final List<http.Request> requests = <http.Request>[];
+
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async {
+      final String path = req.url.path.replaceFirst('/api/v1', '');
+      if (path == '/places') return http.Response(jsonEncode(_places), 200, headers: _json);
+      if (path == '/trades') return http.Response(jsonEncode(_trades), 200, headers: _json);
+      said.add('${req.method} $path${req.url.hasQuery ? '?${req.url.query}' : ''}');
+      requests.add(req);
+      if (path.endsWith('/decision')) return decision();
+      return rows();
+    }),
+  );
+  late final AdQueueApi api = AdQueueApi(client, PlacesApi(client), TradesApi(client));
+}
+
+http.Response Function() _items(List<Map<String, dynamic>> rows) =>
+    () => http.Response(jsonEncode(<String, dynamic>{'items': rows}), 200, headers: _json);
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
+
+const String _read = 'GET /admin/ads?status=pending&limit=50';
+
+void main() {
+  tearDown(ModeratorSession.instance.forget);
+
+  group('AdQueueApi', () {
+    test('I10: the pending fifty as the moderator, each as the card draws it — the city and trade by name, the publisher by I10\'s name, and NO phone stamped as its author', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_ad1, photos: <Object>[<String, dynamic>{'uploadId': 'u1', 'url': 'https://files.test/a.webp'}]),
+        _row(_ad2, publisherName: null),
+      ]));
+      final List<SponsoredAd> ads = await s.api.pending();
+      expect(s.said, <String>[_read]);
+      expect(s.requests.single.headers['authorization'], 'Bearer acc');
+      final SponsoredAd a = ads.first;
+      expect(<Object>[a.id, a.title, a.details, a.location, a.services, a.images, a.publisherName, a.publisherPhone, a.contactPhone, a.status],
+          <Object>[_ad1, 'إعلان التجربة', 'تفاصيل الإعلان', 'الرياض', <String>['سباكة'], <String>['https://files.test/a.webp'],
+            'مؤسسة التجربة', '', '+966552160050', SponsoredAdStatus.pending]);
+      expect(ads.last.publisherName, '', reason: 'a publisher I10 names with none is no one, not an error');
+    });
+
+    test('I11: the verdict and the note — trimmed, cut between characters within the route\'s 300 (cutText counts UTF-16 units, so it never passes the cap), none when empty', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[]));
+      await s.api.decide(_ad1, approve: true);
+      await s.api.decide(_ad1, approve: false, note: '  الصورة لا تخص الإعلان  ');
+      await s.api.decide(_ad1, approve: false, note: '😀' * 301);
+      await s.api.decide(_ad1, approve: false, note: '   ');
+      expect(s.said, List<String>.filled(4, 'POST /admin/ads/$_ad1/decision'));
+      final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
+      expect(bodies[0], <String, dynamic>{'status': 'approved', 'note': null});
+      expect(bodies[1], <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان'});
+      expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
+      expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': null});
+      expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
+    });
+
+    test('a refusal is the API\'s code, for the page to read: 404 not_found, 403 forbidden', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[]));
+      s.decision = () => _refusal(404, 'not_found');
+      await expectLater(s.api.decide(_ad1, approve: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+      s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
+      await expectLater(s.api.decide(_ad1, approve: true), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
+    });
+  });
+
+  group('the page', () {
+    Future<void> pump(WidgetTester tester, _Server s) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          key: UniqueKey(),
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => AdQueueApiPage(queue: s.api))),
+                  child: const Text('افتح القائمة'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+    }
+
+    testWidgets('A ROW: the advert as the strip draws it, its publisher, «قيد المراجعة», and the two verdicts — no delete and no filter, which this backend has no door for', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1), _row(_ad2, title: 'إعلان ثان', publisherName: '')]));
+      await pump(tester, s);
+      expect(s.said, <String>[_read]);
+      expect(find.text('إدارة الإعلانات'), findsOneWidget);
+      expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[1, 1]);
+      expect(find.text('مؤسسة التجربة'), findsNWidgets(2), reason: 'the card names its publisher, and so does the row under it, as on the Firebase page');
+      expect(find.text('+966552160050'), findsWidgets, reason: 'a row whose publisher is unnamed shows the number it publishes');
+      expect(find.text('قيد المراجعة'), findsNWidgets(2));
+      expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 0]);
+      expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two rows are not a full page');
+    });
+
+    testWidgets('NOTHING WAITING: the Firebase page\'s words', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[])));
+      expect(find.text('لا توجد إعلانات بانتظار المراجعة.\nكل شيء تمت مراجعته.'), findsOneWidget);
+    });
+
+    testWidgets('APPROVED: I11 sent, the row leaves, «تم اعتماد الإعلان»', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1), _row(_ad2, title: 'إعلان ثان')]));
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/ads/$_ad1/decision');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null});
+      expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[0, 1]);
+      expect(find.text('تم اعتماد الإعلان'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED: the reason is asked for; a cancelled dialog sends nothing; the reason sent is the one typed; «تم رفض الإعلان وإبلاغ صاحبه»', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      await pump(tester, s);
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      expect(find.text('سبب الرفض'), findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(s.said, <String>[_read], reason: 'a cancelled refusal sent a verdict');
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), ' الصورة لا تخص الإعلان ');
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان'});
+      expect(find.text('إعلان التجربة'), findsNothing);
+      expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED VERDICTS: gone (404) leaves the row, said in the site\'s words; anything else keeps it, said in the Firebase page\'s', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      s.decision = () => _refusal(500, 'internal');
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('تعذر اعتماد الإعلان').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+      s.decision = () => throw http.ClientException('offline');
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('تعذر رفض الإعلان').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+      expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'اعتماد ونشر')).onPressed, isNotNull,
+          reason: 'a failed verdict left its row\'s buttons disabled');
+      s.decision = () => _refusal(404, 'not_found');
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text(kAdQueueGone).evaluate().length], <int>[0, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      expect(ModeratorSession.instance.isElevated, isFalse);
+      expect(find.byType(AdQueueApiPage), findsNothing);
+      expect(find.text('افتح القائمة'), findsOneWidget);
+    });
+
+    testWidgets('THE QUEUE REFUSED (403) on its read is the same lapse; no network is said in the network\'s words; any other failure in the page\'s, with a retry', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      await pump(tester, _Server(() => _refusal(403, 'forbidden', 'not_elevated')));
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(AdQueueApiPage).evaluate().length], <Object>[false, 0]);
+      await pump(tester, _Server(() => throw http.ClientException('offline')));
+      expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget);
+      final _Server s = _Server(() => _refusal(500, 'internal'));
+      await pump(tester, s);
+      expect(find.text('تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف'), findsOneWidget);
+      s.rows = _items(<Map<String, dynamic>>[_row(_ad1)]);
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(<Object>[s.said.length, find.text('إعلان التجربة').evaluate().length], <Object>[2, 1]);
+    });
+
+    testWidgets('A FULL PAGE (fifty) says there may be more, in the site\'s words; forty-nine does not', (WidgetTester tester) async {
+      final List<Map<String, dynamic>> fifty = <Map<String, dynamic>>[
+        for (int i = 0; i < 50; i++) _row('01a0c1d2-0000-7000-8000-0000000ad${i.toString().padLeft(3, '0')}', title: 'إعلان $i'),
+      ];
+      final _Server s = _Server(_items(fifty));
+      await pump(tester, s);
+      expect(find.text('يعرض هذا الجدول 50 إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
+      s.rows = _items(fifty.sublist(1));
+      await tester.fling(find.text('إعلان 1'), const Offset(0, 400), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(<Object>[s.said.length, find.textContaining('يعرض هذا الجدول').evaluate().length], <Object>[2, 0],
+          reason: 'a pull reads the queue again, and forty-nine is not full');
+    });
+  });
+}

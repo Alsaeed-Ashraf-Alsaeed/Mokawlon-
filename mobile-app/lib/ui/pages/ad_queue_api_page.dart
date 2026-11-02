@@ -1,0 +1,360 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data.dart';
+import '../../data/api/ad_queue_api.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/api_messages.dart';
+import '../../data/models/sponsored_ad_model.dart';
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/sponsored/sponsored_card.dart';
+import '../widgets/sponsored/sponsored_strip.dart';
+import 'sponsored_ad_page.dart';
+
+/// «إدارة الإعلانات» on the API build: the adverts waiting, oldest first (I10),
+/// each approved or refused with a note the publisher reads (I11), whose door
+/// tells the publisher in the same transaction (0253). The Firebase build's
+/// page is `SponsoredAdminPage`, and this one says what it says wherever the
+/// two can say the same; the sentences only this backend needs are the site's
+/// (`AD_QUEUE_COPY`, webapp/src/lib/models/adQueueApi.ts).
+///
+/// What the API does not serve is not drawn: no filter (I10 serves the pending
+/// only), no delete (no moderator's delete of an advert on this backend), no
+/// paging (I10 is unpaged at fifty, and says so when full, as the site does).
+///
+/// A refusal of the step-up (403) means the elevation lapsed: it is cleared
+/// and the page leaves, and the hub behind it is the gate again.
+class AdQueueApiPage extends StatefulWidget {
+  const AdQueueApiPage({super.key, this.queue});
+
+  /// The API's queue; the build's own when none is given.
+  final AdQueueApi? queue;
+
+  @override
+  State<AdQueueApiPage> createState() => _AdQueueApiPageState();
+}
+
+/// The sentences only the API's queue says (the site's, word for word).
+const String kAdQueueGone = 'لم يعد هذا الإعلان بانتظار المراجعة';
+String adQueueTruncated(int shown) =>
+    'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
+
+class _AdQueueApiPageState extends State<AdQueueApiPage> {
+  late final AdQueueApi _queue = widget.queue ?? AdQueueApi.fromEnvironment();
+
+  List<SponsoredAd> _ads = <SponsoredAd>[];
+  bool _loading = true;
+  String? _error;
+
+  /// Ids being decided, so a row's buttons disable themselves without
+  /// freezing the rest of the queue.
+  final Set<String> _busy = <String>{};
+  bool _left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
+  /// however many of its reads are refused.
+  void _stepUp() {
+    if (_left) return;
+    _left = true;
+    ModeratorSession.instance.clear();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final List<SponsoredAd> ads = await _queue.pending();
+      if (!mounted) return;
+      setState(() {
+        _ads = ads;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      if (_lapsed(e)) return _stepUp();
+      setState(() {
+        _loading = false;
+        _error = e is ApiException && e.isNetwork
+            ? apiMessage(e)
+            : 'تعذر تحميل الإعلانات — تأكد أنك مسجل بحساب مشرف';
+      });
+    }
+  }
+
+  Future<void> _approve(SponsoredAd ad) => _decide(ad, approve: true);
+
+  /// Refuses [ad], asking for a reason first. Optional but prompted for, as on
+  /// the Firebase page: the note is the only thing the publisher is told about
+  /// what to change.
+  Future<void> _reject(SponsoredAd ad) async {
+    final String? note =
+        await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
+    // `null` is a cancelled dialog; an empty string a refusal with no reason.
+    if (note == null || !mounted) return;
+    await _decide(ad, approve: false, note: note);
+  }
+
+  Future<void> _decide(SponsoredAd ad, {required bool approve, String note = ''}) async {
+    setState(() => _busy.add(ad.id));
+    try {
+      await _queue.decide(ad.id, approve: approve, note: note);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy.remove(ad.id));
+      if (_lapsed(e)) return _stepUp();
+      if (e is ApiException && e.code == 'not_found') {
+        setState(() => _ads = _without(ad));
+        showAlertToast(kAdQueueGone, context);
+      } else {
+        showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
+      }
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(ad.id);
+      _ads = _without(ad);
+    });
+    showDoneToast(approve ? 'تم اعتماد الإعلان' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
+  }
+
+  List<SponsoredAd> _without(SponsoredAd ad) => <SponsoredAd>[for (final SponsoredAd a in _ads) if (a.id != ad.id) a];
+
+  void _open(SponsoredAd ad) {
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: SponsoredAdPage(ad: ad),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'إدارة الإعلانات'),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _error != null
+                ? _errorView()
+                : RefreshIndicator(
+                    color: AppTheme.accent,
+                    onRefresh: _load,
+                    child: _ads.isEmpty
+                        ? ListView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            children: const <Widget>[
+                              SponsoredEmptyState(
+                                message: 'لا توجد إعلانات بانتظار المراجعة.\nكل شيء تمت مراجعته.',
+                                icon: Icons.inbox_outlined,
+                              ),
+                            ],
+                          )
+                        : ListView.builder(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: EdgeInsets.only(top: 12.h, bottom: 24.h),
+                            itemCount: _ads.length + (_full ? 1 : 0),
+                            itemBuilder: (BuildContext ctx, int index) {
+                              if (_full && index == 0) return _truncated();
+                              final SponsoredAd ad = _ads[index - (_full ? 1 : 0)];
+                              return SponsoredAdListTile(ad: ad, onTap: () => _open(ad), trailing: _controls(ad));
+                            },
+                          ),
+                  ),
+      ),
+    );
+  }
+
+  /// The page came back full: there may be more behind it, which show as
+  /// these are decided.
+  bool get _full => _ads.length >= AdQueueApi.pageSize;
+
+  Widget _truncated() {
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+      padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.2)),
+      ),
+      child: Text(
+        adQueueTruncated(AdQueueApi.pageSize),
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
+      ),
+    );
+  }
+
+  Widget _errorView() {
+    return Center(
+      child: Padding(
+        padding: EdgeInsets.all(24.r),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+            SizedBox(height: 10.h),
+            TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Who wrote the advert and the two verdicts — the Firebase page's row,
+  /// without its delete, which this backend has no door for.
+  Widget _controls(SponsoredAd ad) {
+    final bool busy = _busy.contains(ad.id);
+    final String who = ad.publisherName.trim().isNotEmpty ? ad.publisherName : ad.callablePhone;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            const Spacer(),
+            Flexible(
+              child: Text(
+                who,
+                textAlign: TextAlign.right,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+              ),
+            ),
+            SizedBox(width: 6.w),
+            AppChip(
+              label: SponsoredAdStatus.pending.label,
+              color: SponsoredPalette.ink,
+              background: SponsoredPalette.ink.withValues(alpha: 0.12),
+            ),
+          ],
+        ),
+        SizedBox(height: 8.h),
+        Row(
+          children: <Widget>[
+            SizedBox(
+              height: 34.h,
+              child: OutlinedButton.icon(
+                onPressed: busy ? null : () => _reject(ad),
+                icon: Icon(Icons.close, size: 15.r, color: const Color(0xFFB4442F)),
+                label: Text('رفض', style: TextStyle(fontSize: 12.r, color: const Color(0xFFB4442F))),
+                style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.symmetric(horizontal: 10.w),
+                  side: BorderSide(color: const Color(0xFFB4442F).withValues(alpha: 0.6)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+                ),
+              ),
+            ),
+            const Spacer(),
+            SizedBox(
+              height: 34.h,
+              child: ElevatedButton.icon(
+                onPressed: busy ? null : () => _approve(ad),
+                icon: Icon(Icons.check, size: 15.r, color: Colors.white),
+                label: Text('اعتماد ونشر',
+                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: Colors.white)),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent,
+                  disabledBackgroundColor: AppTheme.accent.withValues(alpha: 0.5),
+                  padding: EdgeInsets.symmetric(horizontal: 12.w),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// The refusal's reason, in the Firebase page's words. The dialog owns its
+/// controller, disposed with it once its route has gone.
+class _ReasonDialog extends StatefulWidget {
+  const _ReasonDialog();
+
+  @override
+  State<_ReasonDialog> createState() => _ReasonDialogState();
+}
+
+class _ReasonDialogState extends State<_ReasonDialog> {
+  final TextEditingController _reason = TextEditingController();
+
+  @override
+  void dispose() {
+    _reason.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      backgroundColor: Colors.white,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
+      title: Text(
+        'سبب الرفض',
+        textAlign: TextAlign.end,
+        style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+      ),
+      content: Directionality(
+        textDirection: TextDirection.rtl,
+        child: TextField(
+          controller: _reason,
+          autofocus: true,
+          maxLines: 3,
+          maxLength: AdQueueApi.noteMax,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 14.r),
+          decoration: InputDecoration(
+            hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',
+            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+      ),
+      actionsAlignment: MainAxisAlignment.spaceBetween,
+      actions: <Widget>[
+        ElevatedButton(
+          style: ElevatedButton.styleFrom(
+            backgroundColor: Colors.redAccent,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: () => Navigator.of(context).pop(_reason.text.trim()),
+          child: Text('رفض الإعلان', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text('إلغاء', style: TextStyle(fontSize: 13.r, color: Colors.black54)),
+        ),
+      ],
+    );
+  }
+}

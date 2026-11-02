@@ -1,0 +1,66 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../models/sponsored_ad_model.dart';
+import '../text_cut.dart';
+import 'api_client.dart';
+import 'places_api.dart';
+import 'secure_token_store.dart';
+import 'sponsored_ads_owner.dart' show AdPhoto, adJsonFromMine, adPhotosFromView;
+import 'trades_api.dart';
+
+/// The moderators' queue of sponsored adverts over the API (I10, I11), behind
+/// the `elevated` guard: a sign-in not stepped up is refused 403 `forbidden`,
+/// reason `not_elevated`. The site's half is `AdQueueApi`
+/// (webapp/src/lib/models/adQueueApi.ts).
+class AdQueueApi {
+  AdQueueApi(this._client, this._places, this._trades);
+
+  factory AdQueueApi.fromEnvironment() =>
+      AdQueueApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()), PlacesApi.shared(), TradesApi.shared());
+
+  final ApiClient _client;
+  final PlacesApi _places;
+  final TradesApi _trades;
+
+  /// I10 is unpaged (0327): the oldest fifty waiting, the site's `AD_PAGE`. A
+  /// full page says there may be more.
+  static const int pageSize = 50;
+
+  /// I11's note: its route's cap.
+  static const int noteMax = 300;
+
+  /// I10: the adverts waiting, oldest first, each as the card draws it — the
+  /// city by the catalogue's name, the publisher by the name I10 gives.
+  Future<List<SponsoredAd>> pending() async {
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json = await _client.getJson('/admin/ads',
+        query: <String, String>{'status': 'pending', 'limit': '$pageSize'}, auth: true);
+    return <SponsoredAd>[
+      for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
+        if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names, trades),
+    ];
+  }
+
+  static SponsoredAd _fromQueue(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+    final List<AdPhoto> photos = adPhotosFromView(a['photos']);
+    // The publisher is not the bearer here: no phone is stamped, so no page
+    // takes a moderator for the ad's author. I10 names them instead.
+    final Map<String, dynamic> m = adJsonFromMine(a, names, trades, photos, phone: '')
+      ..['publisherName'] = a['publisherName'] is String ? a['publisherName'] as String : '';
+    return SponsoredAd.fromJson(m, id: '${a['id']}');
+  }
+
+  /// I11: the verdict, with the note the publisher reads — trimmed, cut between
+  /// characters, none when empty. The run is the API's default, thirty days
+  /// (0100), as the site sends none. Refused by name: 404 `not_found` (the ad
+  /// is no longer there to decide), 403 `forbidden` (no longer stepped up).
+  Future<void> decide(String id, {required bool approve, String note = ''}) async {
+    final String cut = cutText(note.trim(), noteMax);
+    await _client.postJson('/admin/ads/${Uri.encodeComponent(id)}/decision', <String, dynamic>{
+      'status': approve ? 'approved' : 'rejected',
+      'note': cut.isEmpty ? null : cut,
+    }, auth: true);
+  }
+}
