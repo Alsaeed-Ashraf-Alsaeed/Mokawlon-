@@ -91,6 +91,16 @@ export const COMPLAINT_STATUS_LABEL: Record<ComplaintStatus, string> = {
   withdrawn: "مسحوبة بطلبك",
 };
 
+/**
+ * The same states in a moderator's words. Two of the complainant's address them («منك», «بطلبك»); on a moderator's
+ * screen those name the complainant instead, as the app's ComplaintStatus.moderatorLabel does (rev22's N-1).
+ */
+export const COMPLAINT_STATUS_MODERATOR_LABEL: Record<ComplaintStatus, string> = {
+  ...COMPLAINT_STATUS_LABEL,
+  awaitingComplainant: "بانتظار إيضاح من مقدم الشكوى",
+  withdrawn: "سحبها مقدم الشكوى",
+};
+
 /** What each state means to the person waiting, in one line. */
 export const COMPLAINT_STATUS_NOTE: Record<ComplaintStatus, string> = {
   received: "تم قيد شكواك في السجل وإصدار رقم القيد. لم تبدأ المراجعة بعد.",

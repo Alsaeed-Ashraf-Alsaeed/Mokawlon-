@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { staticReach } from "./codeScan";
 import type { ApiResult } from "@/lib/api/client";
-import { COMPLAINT_ACTIONS } from "@/lib/models/complaint";
+import { COMPLAINT_ACTIONS, COMPLAINT_STATUS_LABEL } from "@/lib/models/complaint";
 import {
-  COMPLAINT_NOTE_MAX, COMPLAINT_QUEUE_COPY, caseFile, complaintDecisionAnswered, complaintDecisionBody, complaintRow,
-  evidenceReadAnswered, viewOpen,
+  COMPLAINT_NOTE_MAX, COMPLAINT_QUEUE_COPY, arabicCount, caseFile, complaintDecisionAnswered, complaintDecisionBody, complaintRecord,
+  complaintRow, evidenceReadAnswered, viewOpen,
 } from "@/lib/models/complaintQueueApi";
 import type { ModeratorCase, QueuedComplaint } from "../../../../backend/core/src/complaints-admin.ts";
 
@@ -72,6 +72,29 @@ describe("what a row and a file carry to the browser", () => {
     expect([other.againstPhone, other.againstHref, other.lastAction, other.closed, other.stuck]).toEqual([null, null, "none", "2026-10-27 13:00", true]);
   });
 
+  // rev22's N-1 and N-2 on the app (CMPFIX, 1cc917ca), the same words here.
+  it("the chip names the complainant where their own page addresses them, and that page keeps its words (N-1)", () => {
+    expect(complaintRow({ ...QUEUED, status: "awaitingComplainant" }).statusLabel).toBe("بانتظار إيضاح من مقدم الشكوى");
+    expect(complaintRow({ ...QUEUED, status: "withdrawn", isOpen: false }).statusLabel).toBe("سحبها مقدم الشكوى");
+    for (const s of ["received", "inReview", "appealed", "resolved", "rejected"] as const) {
+      expect(complaintRow({ ...QUEUED, status: s }).statusLabel, s).toBe(COMPLAINT_STATUS_LABEL[s]);
+    }
+    // CONTROL: the complainant's tracker reads the complainant's words, unchanged.
+    expect([COMPLAINT_STATUS_LABEL.awaitingComplainant, COMPLAINT_STATUS_LABEL.withdrawn]).toEqual(["بانتظار إيضاح منك", "مسحوبة بطلبك"]);
+    expect(web("components/complaints/ComplaintTracker.tsx")).not.toContain("COMPLAINT_STATUS_MODERATOR_LABEL");
+  });
+
+  it("«السجل» counts in Arabic: one and two by their own words, three to ten plural, eleven up singular, no files no count (N-2)", () => {
+    const w = { one: "مرحلة واحدة", two: "مرحلتان", few: "مراحل", many: "مرحلة" };
+    expect([1, 2, 3, 10, 11, 100].map((n) => arabicCount(n, w))).toEqual(["مرحلة واحدة", "مرحلتان", "3 مراحل", "10 مراحل", "11 مرحلة", "100 مرحلة"]);
+    expect(complaintRecord(5, 3)).toBe("5 مراحل · 3 مرفقات");
+    expect(complaintRecord(1, 0)).toBe("مرحلة واحدة");
+    expect(complaintRecord(2, 1)).toBe("مرحلتان · مرفق واحد");
+    expect(complaintRecord(12, 2)).toBe("12 مرحلة · مرفقان");
+    expect(complaintRecord(4, 11)).toBe("4 مراحل · 11 مرفقًا");
+    expect(web("components/admin/ComplaintQueueApi.tsx")).toContain('<dd className="font-medium">{complaintRecord(c.stageCount, c.evidenceCount)}</dd>');
+  });
+
   it("a case's file: the text, how to reach them, the timeline with its internal stages marked, each finished file through Q8's door", () => {
     expect(caseFile(CASE)).toEqual({
       details: CASE.details, email: null, reference: "AD-77", source: "التطبيق", resolutionNote: CASE.resolutionNote,
@@ -86,6 +109,13 @@ describe("what a row and a file carry to the browser", () => {
     });
     expect(caseFile({ ...CASE, source: "web", complainantEmail: "n@example.com" })).toMatchObject({ source: "الموقع", email: "n@example.com" });
     expect(JSON.stringify(caseFile(CASE))).not.toContain('"x"'); // who signed an internal stage stays on the server
+    // A stage whose server words address the complainant names them instead, on the moderator's screen (N-1).
+    const said = caseFile({ ...CASE, timeline: [
+      { ...CASE.timeline[0], ordinal: 3, status: "awaitingComplainant", statusLabel: "بانتظار إيضاح منك" },
+      { ...CASE.timeline[0], ordinal: 4, status: "withdrawn", statusLabel: "مسحوبة بطلبك" },
+      { ...CASE.timeline[0], ordinal: 5, status: "resolved", statusLabel: "تمت المعالجة" },
+    ] }).timeline.map((t) => t.statusLabel);
+    expect(said).toEqual(["بانتظار إيضاح من مقدم الشكوى", "سحبها مقدم الشكوى", "تمت المعالجة"]);
     expect(route()).toContain("app.get('/api/v1/admin/complaints/:caseNumber/evidence/:ordinal'");
     expect(route()).toContain("app.get('/api/v1/admin/complaints/:caseNumber', {");
   });

@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { COMPLAINT_ACTIONS, COMPLAINT_ACTION_LABEL, asComplaintAction, type ComplaintAction } from "@/lib/models/complaint";
 import {
-  COMPLAINT_NOTE_MAX, COMPLAINT_QUEUE_COPY as COPY, caseFile, complaintDecisionAnswered, complaintDecisionBody,
+  COMPLAINT_NOTE_MAX, COMPLAINT_QUEUE_COPY as COPY, caseFile, complaintDecisionAnswered, complaintDecisionBody, complaintRecord,
   complaintRow, evidenceReadAnswered, type CaseFileApi, type ComplaintRowApi, type ComplaintView, type MoveStatus,
 } from "@/lib/models/complaintQueueApi";
 import { decisionAnswered } from "@/lib/models/adminDecision";
@@ -196,10 +196,7 @@ export function ComplaintQueueApi({
                 )}
                 <div className="flex gap-2">
                   <dt className="text-ink-faint">السجل</dt>
-                  <dd className="font-medium">
-                    {c.stageCount} مرحلة
-                    {c.evidenceCount > 0 && ` · ${c.evidenceCount} مرفق`}
-                  </dd>
+                  <dd className="font-medium">{complaintRecord(c.stageCount, c.evidenceCount)}</dd>
                 </div>
               </dl>
 

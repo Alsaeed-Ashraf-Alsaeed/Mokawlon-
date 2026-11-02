@@ -8,7 +8,7 @@
 // page carries none of them, so fifty rows are not fifty more reads.
 import type { ApiResult } from "../api/client";
 import {
-  COMPLAINT_ACTION_LABEL, COMPLAINT_CATEGORY_SHORT, COMPLAINT_STATUS_LABEL, asComplaintAction, asComplaintCategory,
+  COMPLAINT_ACTION_LABEL, COMPLAINT_CATEGORY_SHORT, COMPLAINT_STATUS_MODERATOR_LABEL, asComplaintAction, asComplaintCategory,
   asComplaintStatus, type ComplaintAction,
 } from "./complaint";
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
@@ -66,7 +66,7 @@ export function complaintRow(c: {
     caseNumber: c.caseNumber,
     category: COMPLAINT_CATEGORY_SHORT[asComplaintCategory(c.category)],
     status: c.status,
-    statusLabel: COMPLAINT_STATUS_LABEL[asComplaintStatus(c.status)],
+    statusLabel: COMPLAINT_STATUS_MODERATOR_LABEL[asComplaintStatus(c.status)],
     isOpen: c.isOpen,
     appealCount: c.appealCount,
     clock: c.elapsedLabel,
@@ -102,7 +102,7 @@ export interface CaseFileApi {
 
 export function caseFile(c: {
   caseNumber: string; details: string; reference: string; complainantEmail: string; source: string; resolutionNote: string;
-  timeline: { ordinal: number; statusLabel: string; actionLabel: string; at: string; note: string; public: boolean }[];
+  timeline: { ordinal: number; status: string; statusLabel: string; actionLabel: string; at: string; note: string; public: boolean }[];
   evidence: { ordinal: number; name: string; completed: boolean }[];
 }): CaseFileApi {
   const n = encodeURIComponent(c.caseNumber);
@@ -113,12 +113,36 @@ export function caseFile(c: {
     source: c.source === "app" ? "التطبيق" : "الموقع",
     resolutionNote: c.resolutionNote,
     timeline: c.timeline.map((t) => ({
-      ordinal: t.ordinal, at: riyadh(t.at, 16), statusLabel: t.statusLabel, actionLabel: t.actionLabel, note: t.note, public: t.public,
+      ordinal: t.ordinal, at: riyadh(t.at, 16), statusLabel: moderatorWords(t.status, t.statusLabel), actionLabel: t.actionLabel, note: t.note,
+      public: t.public,
     })),
     evidence: c.evidence.map((e) => ({
       ordinal: e.ordinal, name: e.name, href: e.completed ? `/api/v1/admin/complaints/${n}/evidence/${e.ordinal}` : null,
     })),
   };
+}
+
+/**
+ * A stage's status as a moderator reads it: the server's own words (its `label_ar`), but for the two states whose words
+ * address the complainant, which name them instead (the app's ComplaintStatus.moderatorWords, rev22's N-1).
+ */
+export function moderatorWords(status: string, serverLabel: string): string {
+  return status === "awaitingComplainant" || status === "withdrawn" ? COMPLAINT_STATUS_MODERATOR_LABEL[status] : serverLabel;
+}
+
+/** A count in Arabic, as the number agrees: one and two by their own words, three to ten with the plural, eleven up with the singular (rev22's N-2, the app's arabicCount). */
+export function arabicCount(n: number, w: { one: string; two: string; few: string; many: string }): string {
+  if (n === 1) return w.one;
+  if (n === 2) return w.two;
+  if (n >= 3 && n <= 10) return `${n} ${w.few}`;
+  return `${n} ${w.many}`;
+}
+
+/** «السجل» on a row: its stages, and its files when there are any — Q7's count, which includes an upload not yet completed. The app's complaintRecord. */
+export function complaintRecord(stages: number, files: number): string {
+  const said = arabicCount(stages, { one: "مرحلة واحدة", two: "مرحلتان", few: "مراحل", many: "مرحلة" });
+  if (files <= 0) return said;
+  return `${said} · ${arabicCount(files, { one: "مرفق واحد", two: "مرفقان", few: "مرفقات", many: "مرفقًا" })}`;
 }
 
 /** Q9's note: its route's cap and its column's, as the Firebase half cuts it. */
