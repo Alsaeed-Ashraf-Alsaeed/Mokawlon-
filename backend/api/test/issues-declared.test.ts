@@ -5,7 +5,10 @@
 // fast-json-stringify drops any property the schema does not declare: nineteen routes declared a 400 without `issues`
 // (eleven in server.ts as `ERROR_ONLY`, eight in me-routes.ts), so their callers got the code and nothing else. Held
 // by VALUE across the whole set, taken from the definer: every route the server registers, as Fastify registers it.
-// A new route whose 400 drops `issues` fails here however its schema is spelled.
+// Each route's 400 is read the way Fastify picks the schema it serialises a 400 through: `400`, then `4xx`, then
+// `default`, keys lowercased (lib/schemas.js getSchemaSerializer, lib/validation.js), so `4XX` counts too. The set
+// fixes WHICH routes are read; the lookup is HOW, and a key we spell is only a spelling (rev11's IS-a). A 400 keyed
+// by media type (`content`) reads as not carrying `issues`: a failure, the safe side.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import type { RouteOptions } from 'fastify';
@@ -18,14 +21,20 @@ const carriesIssues = (s: unknown): boolean => {
   return issues?.type === 'array' && issues.items?.type === 'string';
 };
 const routeName = (r: RouteOptions) => `${[r.method].flat().join(',')} ${r.url}`;
+/** The schema Fastify serialises a 400 through, in its own order. */
+const for400 = (response: Record<string, unknown> | undefined): unknown => {
+  const byKey = Object.fromEntries(Object.entries(response ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  return byKey['400'] ?? byKey['4xx'] ?? byKey.default;
+};
+const response = (r: RouteOptions) => (r.schema as { response?: Record<string, unknown> } | undefined)?.response;
 
 describe('a declared 400 carries the validation failure\'s issues (ISSUES-19)', () => {
   const routes: RouteOptions[] = [];
   buildServer({ probes: [], keys: [], onRoute: (r) => { routes.push(r); } });
-  const declared = routes.filter((r) => (r.schema as { response?: Record<string, unknown> } | undefined)?.response?.['400'] !== undefined);
+  const declared = routes.filter((r) => for400(response(r)) !== undefined);
 
   test('every route the server registers that declares a 400 declares `issues` in it', () => {
-    const without = declared.filter((r) => !carriesIssues((r.schema as { response: Record<string, unknown> }).response['400'])).map(routeName);
+    const without = declared.filter((r) => !carriesIssues(for400(response(r)))).map(routeName);
     assert.deepEqual(without, []);
     // CONTROL: the walk read the route table, and nearly every route declares a 400.
     assert.ok(declared.length > 190, `only ${declared.length} routes declare a 400`);
@@ -36,6 +45,19 @@ describe('a declared 400 carries the validation failure\'s issues (ISSUES-19)', 
     assert.equal(carriesIssues(errorOnly), false);
     assert.equal(carriesIssues({ properties: { error: { properties: { issues: { type: 'string' } } } } }), false);
     assert.equal(carriesIssues({ properties: { error: { properties: { issues: { type: 'array', items: { type: 'string' } } } } } }), true);
+  });
+
+  test('CONTROL: a 400 is read where Fastify reads it, whichever key it is spelled under', () => {
+    const withIssues = { properties: { error: { properties: { issues: { type: 'array', items: { type: 'string' } } } } } };
+    const errorOnly = { properties: { error: { properties: { code: { type: 'string' } } } } };
+    for (const key of ['400', '4xx', '4XX', 'default']) {
+      assert.equal(carriesIssues(for400({ [key]: errorOnly })), false, key);
+      assert.equal(carriesIssues(for400({ [key]: withIssues })), true, key);
+    }
+    // The status first: a 400 that carries `issues` is not answered for by a `4xx` or a `default` that does not.
+    assert.equal(carriesIssues(for400({ default: withIssues, '4xx': errorOnly })), false);
+    assert.equal(carriesIssues(for400({ '4xx': withIssues, 400: errorOnly })), false);
+    assert.equal(for400({ 200: withIssues, '5xx': withIssues }), undefined);
   });
 
   test('a validation failure on one route from each file that was fixed arrives with its issues, naming the field', async () => {
