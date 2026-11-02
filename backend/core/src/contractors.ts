@@ -74,7 +74,7 @@
 
 /** Just enough of a client to run a read. Injected, so tests need no database. */
 import {
-  encodeCursor as encode, decodeCursor as decode, cursorFor, type CursorKey, type NullKey,
+  encodeCursor as encode, decodeOrder, cursorFor, BadCursorError, type OrderKey,
 } from './cursor.ts';
 export interface Queryer {
   query(sql: string, params?: readonly unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -199,21 +199,21 @@ export const DEFAULT_LIMIT = 15;
 // The key is read as its order casts it: a number under `rating`, which went to
 // `::numeric` unread (F1's set, 1 Nov), and nothing under `newest`, whose key
 // `listContractors` reads back by the id and never takes from the cursor. A null
-// key is the rating order's unrated tail. Each sort is written out, so a third
-// is a type error until it says: under the ternary this replaced it took
-// `unread`, and only `newest` reads its key back (rev11's NIT-1).
-const ORDER_KEYS: Record<Sort, readonly [CursorKey, NullKey]> = {
-  newest: ['unread', 'refused'], rating: ['number', 'tail'],
+// key is the rating order's unrated tail. Under `newest` a null is the key the
+// cursor never carries, taken like any, so that entry names no NullKey: it said
+// `'refused'`, which nothing did, and `OrderKey` now takes none for `unread`
+// (rev11's NIT on F1's set b). Each sort is written out, so a third is a type
+// error until it says: under the ternary this replaced it took `unread`, and
+// only `newest` reads its key back (rev11's NIT-1).
+const ORDER_KEYS: Record<Sort, OrderKey> = {
+  newest: ['unread'], rating: ['number', 'tail'],
 };
 
 export const encodeCursor = (sort: Sort, key: string | null, id: string): string =>
   encode(sort, key, id);
 
-export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null => {
-  // Own keys only: an unknown sort reads no prototype's member, and is refused.
-  const order = Object.hasOwn(ORDER_KEYS, sort) ? ORDER_KEYS[sort] : undefined;
-  return order ? decode(raw, sort, order[0], order[1]) : null;
-};
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
+  decodeOrder(raw, sort, ORDER_KEYS);
 
 export interface Page { items: ContractorCard[]; nextCursor: string | null }
 
@@ -297,18 +297,26 @@ export async function listContractors(db: Queryer, q: ListQuery = {}): Promise<P
   // elevated moderator, so the public set is stated here (0338 puts the flag on the view), never inherited.
   where.push('d.owner_visible');
 
+  // A CURSOR THIS ROUTE DID NOT MINT IS REFUSED, `BadCursorError` and the route's 400 `bad_cursor`, as on every other
+  // paged route (NIT-2b). It answered page one, which the app appends under «عرض المزيد» with no dedupe, so the
+  // directory repeated from the top and its next cursor carried on from there; the site's board stopped the append
+  // (`restartedAtPageOne`), the app had nothing to stop it with.
   let cursor = q.cursor ? decodeCursor(q.cursor, sort) : null;
+  if (q.cursor && !cursor) throw new BadCursorError();
   // THE NEWEST CURSOR CARRIES ONLY THE ID. Its key would be the account's exact creation
   // instant, which the card rounds to a day on purpose: C1 takes `limit=1`, so a key in the
   // cursor would hand out every contractor's instant one page at a time (`mokawlon-47`,
   // 8a verification). So the key is read back here by primary key and never leaves the
   // server. A cursor whose contractor has since left the directory has no key to read, and
-  // starts again at the first page, as an unreadable cursor does. A cursor minted before
-  // this change still carries a key; it is ignored.
+  // is refused as an unreadable one is (NIT-2b), where it started again at page one. Reading
+  // the departed account's instant instead would answer, for any account's id, the page after
+  // its creation: an oracle on when anyone joined. A cursor minted before the key left the
+  // cursor still carries one; it is ignored.
   if (cursor && sort === 'newest') {
     const { rows: [at] } = await db.query(
       'SELECT created_at::text AS k FROM contractor_directory WHERE id = $1', [cursor.id]);
-    cursor = at ? { key: String(at.k), id: cursor.id } : null;
+    if (!at) throw new BadCursorError();
+    cursor = { key: String(at.k), id: cursor.id };
   }
   if (cursor) {
     // Keyset, not OFFSET: a page that moves under the reader repeats or skips

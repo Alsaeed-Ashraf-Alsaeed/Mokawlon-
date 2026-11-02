@@ -12,7 +12,7 @@
  *  - «موثق فقط» as `verified`, a rating floor as `minRating`, the rating order as `sort`;
  *  - «انضم خلال» (a Riyadh calendar date) as that day's Riyadh midnight, under the newest
  *    order only, as the page already decides;
- *  - a cursor core did not mint restarts at the first page; any other failure throws.
+ *  - a cursor core refuses restarts at the first page, and the page says so (`restarted`); any other failure throws.
  *
  * ## Where the answers DIFFER from the Firestore board, on purpose
  *
@@ -66,6 +66,12 @@ import type { ListOptions } from "./contractors";
 export interface ContractorCardsPage {
   cards: ContractorCardView[];
   nextCursor: string | null;
+  /**
+   * The reader was handed a cursor core refused — one it did not mint, or one whose contractor has left the directory
+   * — and read page one instead (rev11's B-a on NIT-2b). A «عرض المزيد» that gets this back ends the list rather than
+   * appending page one under what is shown, whatever page the visitor started on (`endsTheList`).
+   */
+  restarted: boolean;
 }
 
 const PAGE_SIZE = 15;
@@ -75,9 +81,9 @@ export async function contractorCardsFromPostgres(
   db: Queryer, pl: Places, tr: Trades, opts: ListOptions = {},
 ): Promise<ContractorCardsPage> {
   const where = await pl.boardPlaceFilter(opts.location);
-  if (where === NO_PLACE) return { cards: [], nextCursor: null };
+  if (where === NO_PLACE) return { cards: [], nextCursor: null, restarted: false };
   const trade = await tr.tradeFilter(opts.service);
-  if (trade === NO_TRADE) return { cards: [], nextCursor: null };
+  if (trade === NO_TRADE) return { cards: [], nextCursor: null, restarted: false };
   const byRating = opts.byRating === true || (opts.minRating ?? null) !== null;
   const q: ListQuery = {
     ...where,
@@ -90,18 +96,20 @@ export async function contractorCardsFromPostgres(
     ...(opts.cursor ? { cursor: opts.cursor } : {}),
   };
   let page;
+  let restarted = false;
   try {
     page = await listContractors(db, q);
   } catch (err) {
     if (!(err instanceof BadCursorError) || q.cursor === undefined) throw err;
     const { cursor: _dropped, ...first } = q;
     page = await listContractors(db, first);
+    restarted = true;
   }
   const cards = await Promise.all(page.items.map(async (item) => contractorCardFromCore(item, {
     trades: await tr.tradeNames(item.trades),
     city: (await pl.cardPlaceNames({ cityId: item.cityId, districtId: null })).city,
   })));
-  return { cards, nextCursor: page.nextCursor };
+  return { cards, nextCursor: page.nextCursor, restarted };
 }
 
 /** Whether anybody in the Postgres directory is rated. */
@@ -110,17 +118,25 @@ export async function anyRatedFromPostgres(db: Queryer): Promise<boolean> {
 }
 
 /**
- * Whether a "load more" page is page one again. Core restarts at page one when the
- * contractor a cursor names has left the directory between two pages (a suspension or a
- * deletion in those seconds). Appended under the rows already shown, that repeats them,
- * with duplicate React keys. So the board ends the list quietly instead
- * (`mokawlon-47`, 8a verification).
+ * Whether a "load more" page is page one again, which appended under the rows already shown repeats them, with
+ * duplicate React keys: the board ends the list quietly instead (`mokawlon-47`, 8a verification).
  *
- * `pageOneFirst` is the first card's href on the page the reader started from, when that
- * page WAS page one, and `null` otherwise. A reader who arrived on a later page through a
- * `?after=` link is not guarded. Page one is not in hand there, and fetching it to compare
- * would cost a query on every "load more".
+ * Postgres says so itself. Core refuses a cursor whose contractor has left the directory between two pages (a
+ * suspension or a deletion in those seconds), and one it cannot read (core restarted at page one itself until NIT-2b,
+ * which the app appended under its list), and the reader above then reads page one and marks it `restarted` — from
+ * any page the visitor started on, a later one reached by a `?after=` link included (rev11's B-a).
+ *
+ * Firestore's reader does not: a rating cursor that will not parse is dropped and the query reads page one
+ * (`contractors.ts`). `restartedAtPageOne` is that path's guard, by the first card: `pageOneFirst` is the first card's
+ * href on the page the visitor started from, when that page WAS page one, and `null` otherwise — so on Firestore a
+ * visitor who arrived on a later page is not guarded, as page one is not in hand there and fetching it to compare
+ * would cost a read on every "load more".
  */
+export function endsTheList(page: ContractorCardsPage, pageOneFirst: string | null): boolean {
+  return page.restarted || restartedAtPageOne(pageOneFirst, page.cards);
+}
+
+/** Firestore's guard, by the first card (`endsTheList`). */
 export function restartedAtPageOne(
   pageOneFirst: string | null, cards: readonly ContractorCardView[],
 ): boolean {

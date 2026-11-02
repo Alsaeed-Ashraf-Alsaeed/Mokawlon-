@@ -106,11 +106,9 @@ const CRAFTED: Record<string, string> = {
   'an envelope for no route\'s order': encodeCursor('no-such-order', '2026-01-01 00:00:00+00', '0192f4c1-7b3e-7cde-8a11-0000000000a1'),
 };
 
-// THE ONE EXCEPTION, declared and pinned by behaviour: C1 starts again at page one for a cursor it cannot read.
-// contractors.ts says so where the newest order reads its key back by the id ("starts again at the first page, as an
-// unreadable cursor does"), since a real cursor whose contractor has left the directory has no key to go on from. It
-// answers 200 with page one's first row, held here, so changing C1 means changing this line (queued: NIT-2b).
-const RESTARTS = new Set(['/api/v1/contractors']);
+// NO EXCEPTION. C1 started again at page one for a cursor it could not read, and was declared here as the one
+// exception, pinned by behaviour, until NIT-2b made it refuse as the rest do: the app appends a page under the rows it
+// already shows, so a page one there repeated the directory from the top.
 
 describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT-2)', () => {
   test('THE SET: the walk saw exactly the thirteen paged routes, the five that answered `validation_failed` among them', () => {
@@ -128,6 +126,15 @@ describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT
       assert.ok(urls.includes(u), `${u} is not in the walk`);
     }
     assert.ok(!urls.includes('/api/v1/chats/:id/messages'), 'J4 pages by `before`, and is not a cursor route');
+  });
+
+  test('EACH paged route DECLARES the 400 it answers, by a shape naming `code`', () => {
+    // An undeclared status is serialised by no schema at all (server.ts, at ERROR_ONLY), so a route that answered
+    // `bad_cursor` without declaring a 400 would be right on the wire by luck. C1 declared none until NIT-2b.
+    type Declared = { response?: Record<string, { properties?: { error?: { properties?: Record<string, unknown> } } }> };
+    const undeclared = paged.filter((r) => !((r.schema ?? {}) as Declared).response?.['400']?.properties?.error?.properties?.code)
+      .map((r) => r.url);
+    assert.deepEqual(undeclared, []);
   });
 
   test('ONE CLASS: no module here declares a `BadCursorError` but cursor.ts, and the inbox exports cursor.ts\'s', () => {
@@ -168,17 +175,11 @@ describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT
             continue;
           }
           reached++;
-          if (RESTARTS.has(r.url)) {
-            const first = (p: { body: string }) => (JSON.parse(p.body) as { items: Array<{ id: string }> }).items[0]?.id;
-            if (res.statusCode !== 200 || first(res) !== first(one)) wrong.push(`${r.url}, ${what}: ${res.statusCode}, not page one (the declared restart)`);
-            continue;
-          }
           if (res.statusCode !== 400 || code !== 'bad_cursor') wrong.push(`${r.url}, ${what}: ${res.statusCode} ${res.body}, not 400 bad_cursor`);
         }
         if (reached === 0) wrong.push(`${r.url}: no crafted cursor fits its bound, so none reached the route`);
       }
       assert.deepEqual(wrong, [], `a paged route answered otherwise:\n  ${wrong.join('\n  ')}`);
-      for (const u of RESTARTS) assert.ok(paged.some((r) => r.url === u), `${u} is declared a restart and is not in the walk`);
     } finally { await app.close(); }
   });
 });

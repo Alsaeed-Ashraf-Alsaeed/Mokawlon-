@@ -2,7 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
-import { contractorCardsFromPostgres, restartedAtPageOne } from "@/lib/data/contractorCardsPostgres";
+import { contractorCardsFromPostgres, endsTheList, restartedAtPageOne } from "@/lib/data/contractorCardsPostgres";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
 import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
@@ -76,7 +78,7 @@ describe("the directory's filters reach core translated", () => {
   it("A PLACE OR A TRADE THAT RESOLVES TO NOTHING IS AN EMPTY BOARD AND NO QUERY", async () => {
     for (const opts of [{ location: "أتلانتس" }, { service: "نجار فضائي" }]) {
       const { db, seen } = fakeDb([row()]);
-      expect(await contractorCardsFromPostgres(db, places, trades, opts)).toEqual({ cards: [], nextCursor: null });
+      expect(await contractorCardsFromPostgres(db, places, trades, opts)).toEqual({ cards: [], nextCursor: null, restarted: false });
       expect(seen).toHaveLength(0);
     }
   });
@@ -112,6 +114,8 @@ describe("the directory's filters reach core translated", () => {
     const page = await contractorCardsFromPostgres(stale.db, places, trades, { cursor: "+9665XXXXXXXX" });
     expect(stale.seen).toHaveLength(1);
     expect(page.cards).toHaveLength(1);
+    // And says so, whatever page the visitor started on (rev11's B-a): the board's «عرض المزيد» ends on it.
+    expect(page.restarted).toBe(true);
     const minted = encodeCursor("newest", "2025-01-02 03:04:05.123456+00", "01890a5d-ac96-774b-bcce-b302099d0001");
     const down = fakeDb([row()], new Error("ECONNRESET"));
     await expect(contractorCardsFromPostgres(down.db, places, trades, { cursor: minted })).rejects.toThrow("ECONNRESET");
@@ -130,6 +134,30 @@ describe("the directory's filters reach core translated", () => {
 
 describe("a load-more that came back as page one again", () => {
   const card = (href: string) => ({ href }) as Parameters<typeof restartedAtPageOne>[1][number];
+  const page = (restarted: boolean, ...hrefs: string[]) => ({ cards: hrefs.map(card), nextCursor: "next", restarted });
+
+  it("ends the list when the reader says it restarted, from any page the visitor started on (rev11's B-a)", async () => {
+    // A visitor who arrived on a later page by a `?after=` link: page one is not in hand (`pageOneFirst` null).
+    expect(endsTheList(page(true, "/contractor/a"), null)).toBe(true);
+    expect(endsTheList(page(true, "/contractor/a"), "/contractor/z")).toBe(true);
+    // A genuine next page goes on, from page one or from a later one.
+    expect(endsTheList(page(false, "/contractor/c"), null)).toBe(false);
+    expect(endsTheList(page(false, "/contractor/c"), "/contractor/a")).toBe(false);
+    // Firestore's reader says nothing: its guard is the first card, when page one is known.
+    expect(endsTheList(page(false, "/contractor/a"), "/contractor/a")).toBe(true);
+    // A cursor the reader takes reads no restart.
+    const { db } = fakeDb([row()]);
+    const minted = encodeCursor("newest", "2025-01-02 03:04:05.123456+00", "01890a5d-ac96-774b-bcce-b302099d0001");
+    expect((await contractorCardsFromPostgres(db, places, trades, { cursor: minted })).restarted).toBe(false);
+  });
+
+  it("is what the board's «عرض المزيد» asks, with the page it read", () => {
+    const board = readFileSync(join(__dirname, "..", "..", "app", "contractors", "(board)", "page.tsx"), "utf8");
+    const loadMore = board.slice(board.indexOf("async function loadMore("), board.indexOf("const filtered ="));
+    expect(loadMore).toMatch(/const page = await listContractorCards\(/);
+    expect(loadMore).toMatch(/if \(endsTheList\(page, pageOneFirst\)\) return \{ rows: null, next: null, href: null \};/);
+  });
+
   it("is recognised by its first card, and only when page one is known", () => {
     expect(restartedAtPageOne("/contractor/a", [card("/contractor/a"), card("/contractor/b")])).toBe(true);
     // A genuine next page, an empty one, and a reader who started past page one.

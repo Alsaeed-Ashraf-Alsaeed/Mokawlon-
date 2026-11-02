@@ -101,16 +101,16 @@ describe('each route that pages by a number refuses a key that is not one before
   }
 });
 
-// C1 answers a cursor it cannot read with the first page, by its own decision (contractors.ts), where the routes
-// above answer 400 — so what is under test there is that the key never reaches the cast: no query carries it.
-test('listContractors (C1), rating: a key that is not a number never reaches `::numeric`, and restarts', async () => {
+// C1 refuses a cursor it cannot read, as the routes above do (NIT-2b), where it answered the first page by its own
+// decision, which the app appended under the rows it already showed. So, as above: BadCursorError, and no query.
+test('listContractors (C1), rating: a key that is not a number never reaches `::numeric`, and is refused', async () => {
   const asked: { sql: string; params: unknown[] }[] = [];
   const db = { query: async (sql: string, params: unknown[] = []) => { asked.push({ sql, params }); return { rows: [] }; } };
   for (const k of [...NOT_NUMBERS, ...LENIENT_NUMBERS, INSTANTS[0]]) {
     asked.length = 0;
-    await listContractors(db as never, { cursor: encodeCursor('rating', k, UUID), sort: 'rating' });
-    assert.equal(asked.length, 1, k.slice(0, 40));
-    assert.equal(asked[0].params.includes(k) || asked[0].params.includes(UUID), false, `C1 rating cast ${k.slice(0, 40)}`);
+    await assert.rejects(listContractors(db as never, { cursor: encodeCursor('rating', k, UUID), sort: 'rating' }),
+      BadCursorError, k.slice(0, 40));
+    assert.equal(asked.length, 0, `C1 rating asked the database for ${k.slice(0, 40)}`);
   }
   // The controls: a number it mints is carried into the keyset, with its id; and so is the unrated tail's null, the
   // one order of C1's with a NULLS LAST tail (rev11's F-a).

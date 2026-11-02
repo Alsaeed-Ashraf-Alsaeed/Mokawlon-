@@ -24,6 +24,7 @@ import { listContractors, encodeCursor, decodeCursor, contractorSitemap, type Qu
 // expression and the same defect, and were found separately — a second copy
 // here would need the next shape found twice as well.
 import { describeRejection } from '../../core/src/errors.ts';
+import { BadCursorError } from '../../core/src/cursor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 
@@ -243,7 +244,7 @@ describe('the directory query is valid against the schema it describes', () => {
     const id = '00000000-0000-7000-8000-000000000001';
     await listContractors(db(), { sort: 'rating', cursor: encodeCursor('rating', '4.5', id) });
     // NOT the newest predicate any more: its cursor carries only an id, and an id with no
-    // directory row starts again at page one, so a made-up id reaches no keyset at all.
+    // directory row is refused (NIT-2b), so a made-up id reaches no keyset at all.
     // The partition test below follows real newest cursors through that predicate.
     await listContractors(db(), { sort: 'rating', cursor: encodeCursor('rating', null, id) });
   });
@@ -416,10 +417,11 @@ describe('the directory query is valid against the schema it describes', () => {
             cursor = r.nextCursor;
           }
           if (sort === 'newest') {
-            // A cursor whose contractor is not in the directory starts again at page one.
-            const again = await listContractors(via, { sort, limit: 2,
-              cursor: encodeCursor('newest', null, '00000000-0000-7000-8000-00000000abcd') });
-            assert.deepEqual(again.items.map((c) => c.id), firstPage);
+            // A cursor whose contractor is not in the directory is refused (NIT-2b), where it started again at
+            // page one; `firstPage` is the control that the walk itself began there.
+            await assert.rejects(listContractors(via, { sort, limit: 2,
+              cursor: encodeCursor('newest', null, '00000000-0000-7000-8000-00000000abcd') }), BadCursorError);
+            assert.ok(firstPage && firstPage.length > 0, 'the walk read no first page');
           }
           const unique = new Set(seen);
           // THE FIXTURE MUST ACTUALLY REACH THE VIEW, and this says so by

@@ -11,6 +11,7 @@ import {
   listContractors, encodeCursor, decodeCursor, CONTRACTOR_PAGE_SCHEMA, anyRatedContractor,
   CONTRACTOR_QUERY_SCHEMA, CONTRACTOR_FILTERS, type Queryer, contractorSitemap, SITEMAP_MAX,
 } from '../../core/src/contractors.ts';
+import { BadCursorError } from '../../core/src/cursor.ts';
 
 /** A database that returns whatever it is handed, and records the SQL. */
 function fakeDb(rows: Record<string, unknown>[]) {
@@ -171,11 +172,16 @@ describe('paging', () => {
       }
   });
 
-  test('an unreadable cursor starts again rather than erroring', () => {
+  test('an unreadable cursor decodes to nothing, and C1 refuses it before any query (NIT-2b)', async () => {
+    // It started again at page one, which the app appends under the rows it already shows.
     for (const bad of ['', 'not-base64!!', Buffer.from('{}').toString('base64url'),
                        Buffer.from('[1,2]').toString('base64url'),
                        Buffer.from('["newest",null,3]').toString('base64url')]) {
       assert.equal(decodeCursor(bad, 'newest'), null, `${bad} was accepted`);
+      if (bad === '') continue;   // an empty cursor is no cursor: the route's schema takes none shorter than one
+      const { db, seen } = fakeDb([row()]);
+      await assert.rejects(listContractors(db, { cursor: bad }), BadCursorError, `${bad} answered a page`);
+      assert.equal(seen.length, 0, `${bad} reached the database`);
     }
   });
 
@@ -206,12 +212,12 @@ describe('paging', () => {
   test('and following it reads the key back by id, before the page query', async () => {
     const { db, seen } = fakeDb([]);
     const id = '00000000-0000-7000-8000-000000000001';
-    await listContractors(db, { cursor: encodeCursor('newest', null, id) });
+    // No row comes back, so the contractor left the directory: refused (NIT-2b), and no page is read — where the page
+    // started again with no keyset predicate at all, and the app appended page one under the list.
+    await assert.rejects(listContractors(db, { cursor: encodeCursor('newest', null, id) }), BadCursorError);
     assert.match(seen[0].sql, /SELECT created_at::text AS k FROM contractor_directory WHERE id = \$1/);
     assert.deepEqual(seen[0].params, [id]);
-    // No row came back, so the contractor left the directory: the page starts again,
-    // with no keyset predicate at all.
-    assert.ok(!/< \(\$/.test(seen[1].sql), 'a vanished cursor row still filtered the page');
+    assert.equal(seen.length, 1, 'a page was read for a cursor whose contractor left');
   });
 });
 

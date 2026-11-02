@@ -24,7 +24,8 @@ export async function listContractorCards(opts: ListOptions = {}): Promise<Contr
     return contractorCardsFromPostgres(await publicReader(), places(), trades(), opts);
   }
   const page = await listContractorsCached(opts);
-  return { cards: page.workers.map(cardFromUser), nextCursor: page.nextCursor };
+  // Firestore's reader drops a cursor it cannot parse and reads page one without saying so: `restartedAtPageOne`.
+  return { cards: page.workers.map(cardFromUser), nextCursor: page.nextCursor, restarted: false };
 }
 
 /** Whether the directory offers its rating sort: anybody rated, on the database public pages read. */

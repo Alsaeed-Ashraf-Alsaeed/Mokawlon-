@@ -60,7 +60,7 @@
 // semantic one, and hesitating over a cost that is not there would be the wrong
 // lesson to carry across.
 import {
-  encodeCursor as encode, decodeCursor as decode, cursorFor, BadCursorError, type CursorKey, type NullKey,
+  encodeCursor as encode, decodeOrder, cursorFor, BadCursorError, type OrderKey,
 } from './cursor.ts';
 
 export { BadCursorError };
@@ -161,15 +161,12 @@ export const encodeCursor = (sort: Sort, key: string | null, id: string): string
  *  cast unread (F1's set, 1 Nov). A null key is a price order's unpriced tail and nothing under `newest`, whose
  *  `posted_at` is NOT NULL: there it compared a row to NULL and answered an empty page (rev11's F-a). Each sort is
  *  written out, so a new one is a type error until it says (rev11's NIT-1: a ternary gave it the else-branch's kind). */
-const ORDER_KEYS: Record<Sort, readonly [CursorKey, NullKey]> = {
+const ORDER_KEYS: Record<Sort, OrderKey> = {
   newest: ['instant', 'refused'], priceAsc: ['number', 'tail'], priceDesc: ['number', 'tail'],
 };
 
-export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null => {
-  // Own keys only: an unknown sort reads no prototype's member, and is refused.
-  const order = Object.hasOwn(ORDER_KEYS, sort) ? ORDER_KEYS[sort] : undefined;
-  return order ? decode(raw, sort, order[0], order[1]) : null;
-};
+export const decodeCursor = (raw: string, sort: Sort): { key: string | null; id: string } | null =>
+  decodeOrder(raw, sort, ORDER_KEYS);
 
 /**
  * `nullif(col, 0)` for the two columns whose zero means "not stated". One

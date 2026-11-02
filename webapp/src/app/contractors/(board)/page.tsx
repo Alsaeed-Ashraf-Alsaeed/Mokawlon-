@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { directoryHasRatings, listContractorCards } from "@/lib/data/contractorCards";
-import { restartedAtPageOne } from "@/lib/data/contractorCardsPostgres";
+import { endsTheList } from "@/lib/data/contractorCardsPostgres";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ContractorFilters } from "@/components/ContractorFilters";
 import { PageHero } from "@/components/layout/PageHero";
@@ -149,7 +149,7 @@ export default async function ContractorsPage({
   // put on it by `withCursor`, which is a module import rather than captured
   // state.
   const baseHref = qs({ after: undefined });
-  // A string, so the Server Function may close over it: see `restartedAtPageOne`.
+  // A string, so the Server Function may close over it: see `endsTheList`.
   const pageOneFirst = after ? null : (workers[0]?.href ?? null);
 
   /**
@@ -175,7 +175,7 @@ export default async function ContractorsPage({
       joinedAfter,
       cursor,
     });
-    if (restartedAtPageOne(pageOneFirst, page.cards)) return { rows: null, next: null, href: null };
+    if (endsTheList(page, pageOneFirst)) return { rows: null, next: null, href: null };
     return {
       rows: page.cards.map((w, i) => (
         <ContractorCard key={w.href} worker={w} index={i} />

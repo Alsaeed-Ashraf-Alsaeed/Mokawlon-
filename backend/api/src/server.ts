@@ -159,6 +159,24 @@ const ERROR_ONLY = {
 } as const;
 
 /**
+ * The envelope of a route that declares its 400: `issues` IS PART OF THIS SHAPE. Every 400 on such a route is
+ * serialised through it, the framework's validation failure included, and a schema that leaves `issues` out strips
+ * them — or, as it once was, does not describe the failure at all and turns it into a 500. Three boards wrote it out;
+ * C1 needed it when it came to declare its own 400 (NIT-2b).
+ */
+const ERROR_WITH_ISSUES = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: { code: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+/**
  * `listing_condition`, hand-copied because `backend/db/schema.ts` cannot be
  * imported from here — TS1294 under `erasableSyntaxOnly` for its runtime enums,
  * and TS2307 for its kysely and postgres-interval imports, both documented in
@@ -251,9 +269,10 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // through it, including its own validation error, whose shape has no `error`
   // object — so serialisation fails and the answer is
   // `FST_ERR_FAILED_ERROR_SERIALIZATION`, a 500, for a caller who mistyped a
-  // query parameter. C1 escapes only because it declares no 400 at all, which
-  // is luck rather than design: the first route to describe its own 400 breaks
-  // every framework 400 beside it.
+  // query parameter. C1 escaped only because it declared no 400 at all, which
+  // was luck rather than design: the first route to describe its own 400 breaks
+  // every framework 400 beside it. (C1 declares one since NIT-2b, for
+  // `bad_cursor`, as `ERROR_WITH_ISSUES`.)
   //
   // The 500 arm also stops the default handler putting `err.message` in the
   // body. That is the same disclosure the health endpoint was cleaned of, and
@@ -364,6 +383,9 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       // is the one place this route could return an unfiltered object.
       response: {
         200: CONTRACTOR_PAGE_SCHEMA,
+        // A cursor this route did not mint (NIT-2b), and the framework's own validation failure, whose `issues`
+        // this shape carries (an `ERROR_ONLY` 400 would strip them).
+        400: ERROR_WITH_ISSUES,
         // A token that does not verify: the app refreshes and asks again.
         401: ERROR_ONLY,
         503: ERROR_ONLY,
@@ -381,7 +403,14 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       trade?: number; city?: number; region?: number; verified?: boolean; minRating?: number; joinedAfter?: string;
       sort?: Sort; limit?: number; cursor?: string;
     };
-    return asCaller(who, deps.db, (db) => listContractors(db, q));
+    try {
+      return await asCaller(who, deps.db, (db) => listContractors(db, q));
+    } catch (err) {
+      // A MANGLED CURSOR IS 400 AND NAMES ITSELF (NIT-2b), as on every other paged route: C1 answered page one, which
+      // the app appends under the rows it already shows.
+      if (err instanceof BadCursorError) return reply.code(400).send({ error: { code: 'bad_cursor' } });
+      throw err;
+    }
   });
 
   // ---------------------------------------------------------------- C2
@@ -868,14 +897,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // defect this route's 400 declaration caused in the first place: a
         // validation failure serialised through a schema that does not describe
         // it comes back as a 500.
-        400: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: {
-            code: { type: 'string' },
-            issues: { type: 'array', items: { type: 'string' } },
-          }, required: ['code'] } },
-          required: ['error'],
-        },
+        400: ERROR_WITH_ISSUES,
         // A token that does not verify: the app refreshes and asks again.
         401: ERROR_ONLY,
         503: ERROR_ONLY,
@@ -953,14 +975,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // `issues` is part of this shape. Leaving it out recreates the defect a
         // 400 declaration caused on the contractors route: a validation failure
         // serialised through a schema that does not describe it becomes a 500.
-        400: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: {
-            code: { type: 'string' },
-            issues: { type: 'array', items: { type: 'string' } },
-          }, required: ['code'] } },
-          required: ['error'],
-        },
+        400: ERROR_WITH_ISSUES,
         // A token that does not verify: the app refreshes and asks again.
         401: ERROR_ONLY,
         503: ERROR_ONLY,
@@ -1029,14 +1044,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       },
       response: {
         200: LISTING_PAGE_SCHEMA,
-        400: {
-          type: 'object',
-          properties: { error: { type: 'object', properties: {
-            code: { type: 'string' },
-            issues: { type: 'array', items: { type: 'string' } },
-          }, required: ['code'] } },
-          required: ['error'],
-        },
+        400: ERROR_WITH_ISSUES,
         503: ERROR_ONLY,
       },
     },

@@ -97,6 +97,26 @@ export function decodeCursor(
   }
 }
 
+/**
+ * A paged order as the route that pages it declares it: what its key is cast to and what a null key is under it, or
+ * for an order that reads no key from its cursor (`unread`) nothing more, since a null there is taken like any key.
+ * The pair is written only where it means something. C1's newest said `['unread', 'refused']`, which `decodeCursor`
+ * does not do — F-a's shape, in the line the next route copies (rev11's NIT on F1's set b) — and now cannot.
+ */
+export type OrderKey = readonly ['instant' | 'number', NullKey] | readonly ['unread'];
+
+/**
+ * `decodeCursor` under the order a route declares for `sort`, from its own table: own keys only, so an unknown sort
+ * reads no prototype's member and is refused. One copy, where the three boards each carried their own.
+ */
+export function decodeOrder<S extends string>(
+  raw: string, sort: S, orders: Readonly<Record<S, OrderKey>>,
+): { key: string | null; id: string } | null {
+  const order = Object.hasOwn(orders, sort) ? orders[sort] : undefined;
+  if (!order) return null;
+  return order[0] === 'unread' ? decodeCursor(raw, sort, 'unread') : decodeCursor(raw, sort, order[0], order[1]);
+}
+
 /** `<col>::text` of a `timestamptz`, as a query mints it: day, time, up to six decimals, an offset or `Z`. */
 const INSTANT = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:[+-](\d{2})(?::?(\d{2}))?|Z)$/;
 

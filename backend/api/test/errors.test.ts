@@ -56,12 +56,14 @@ describe('every failure arrives in one envelope', () => {
     });
 
   test('and the route WITHOUT a declared 400 answers the same way', async () => {
-    // C1 declares no 400, so it never hit the defect above — and before the
+    // A route that declares no 400 never hit the defect above — and before the
     // handler existed it answered `code: "FST_ERR_VALIDATION"`, a framework
-    // constant where the plan promises a domain code. Both routes now agree,
-    // which is the point of a handler rather than a per-route fix.
+    // constant where the plan promises a domain code. Both kinds now agree,
+    // which is the point of a handler rather than a per-route fix. This was C1
+    // until C1 declared its own 400 for `bad_cursor` (NIT-2b); /api/v1/places
+    // declares none, and refuses a key it does not know.
     const app = buildServer({ probes: [], keys: [], db: okDb });
-    const res = await app.inject({ method: 'GET', url: '/api/v1/contractors?bogus=1' });
+    const res = await app.inject({ method: 'GET', url: '/api/v1/places?bogus=1' });
     assert.equal(res.statusCode, 400);
     assert.equal(res.json().error.code, 'validation_failed');
     await app.close();
