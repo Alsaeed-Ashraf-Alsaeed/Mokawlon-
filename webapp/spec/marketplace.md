@@ -276,9 +276,12 @@ indistinguishable from an auto id, and idempotent by construction, which is
 what lets the copy phase be resumed after a partial failure. The old identity
 survives as `legacySlug`, and `/marketplace/{phone}__{date}` resolves through
 it and **308s** to the canonical URL. That redirect lives in `proxy.ts`
-(middleware) and not in the page: `loading.tsx` streams the shell before
-`permanentRedirect` can set a status, so the instruction ended up in the RSC
-payload where crawlers do not read it. Notification deep links written before
+(middleware) and not in the page. It was put there because the board's
+`loading.tsx` then wrapped the listing page too and streamed the shell before
+`permanentRedirect` could set a status, so the instruction ended up in the RSC
+payload where crawlers do not read it. Since PRE-1 that skeleton wraps the
+board alone (`marketplace/(board)/loading.tsx`), so the page's own fallback
+(`listingPage.ts`) is no longer streamed; the proxy still answers first. Notification deep links written before
 the rebuild carry the composed `{ownerPhone}/{date}` target and resolve through
 the same field.
 

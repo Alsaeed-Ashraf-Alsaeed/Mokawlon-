@@ -262,11 +262,12 @@ async function seed() {
     const advert = async ({ slug, title, offerType, offerGroup, approve, legacyKey = null,
                             description = S.description, contactPhone = S.contactPhone,
                             districtRaw = S.districtRaw, nationalAddress = S.nationalAddress,
-                            expiresInDays = 60, licenceExpiry = '2999-01-01' }) => {
+                            expiresInDays = 60, licenceExpiry = '2999-01-01', lapsedLicence = false }) => {
       await db.query('BEGIN');
-      // Written as the ETL, as the deletes above are: the publish trigger (0322) refuses a shown advert whose licence
-      // is lapsed, which the lapsed fixture is on purpose, and exempts only the loader.
-      await db.query("SELECT set_config('app.role', 'etl', true)");
+      // The lapsed fixture alone is written as the ETL: the publish trigger (0322) refuses a shown advert whose licence
+      // is lapsed, which that fixture is on purpose, and exempts only the loader. Every other advert meets the trigger
+      // as production's writes do, so one in a state production refuses fails the seed (rev11's P-c on PRE-1).
+      if (lapsedLicence) await db.query("SELECT set_config('app.role', 'etl', true)");
       const id = (await db.query(
         `INSERT INTO properties (owner_id, slug, legacy_key, title, description, property_type, offer_type,
                                  offer_group, city_id, region_id, district_id, district_raw, location,
@@ -309,7 +310,7 @@ async function seed() {
     // APPROVED, unexpired, and its REGA licence runs out TODAY in Riyadh — the view wants
     // `ad_license_expiry > today`, so this advert is live by every other condition.
     await advert({ slug: S.lapsedSlug, title: S.lapsedTitle, offerType: 'sale', offerGroup: 'sale', approve: true,
-                   licenceExpiry: (await db.query(`SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date AS d`)).rows[0].d,
+                   lapsedLicence: true, licenceExpiry: (await db.query(`SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date AS d`)).rows[0].d,
                    description: S.lapsedDescription, contactPhone: S.lapsedContactPhone });
     await db.query(`INSERT INTO legacy_slugs (entity, old_slug, entity_id) VALUES ('property', $1, $2)`,
       [S.oldAddress, live]);

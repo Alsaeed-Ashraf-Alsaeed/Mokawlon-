@@ -256,10 +256,10 @@ extension ListingGroupInfo on ListingGroup {
       //
       // And each label is DISTINCT, not four repetitions of «أخرى». The site's
       // board writes this label into the URL and reads it back through
-      // `groupFrom` in `webapp/src/app/marketplace/page.tsx`, which resolves it
-      // with a `find` — so two groups sharing a label means the second is
-      // unreachable from the board, and its listings are filtered as the
-      // first's.
+      // `groupFrom` in `webapp/src/app/marketplace/(board)/page.tsx`, which
+      // resolves it with a `find` — so two groups sharing a label means the
+      // second is unreachable from the board, and its listings are filtered as
+      // the first's.
       case ListingGroup.miscMaterials:
         return 'مواد أخرى';
       case ListingGroup.miscEquipment:

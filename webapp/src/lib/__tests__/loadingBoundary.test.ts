@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import ts from "typescript";
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
@@ -20,7 +21,15 @@ import { join, relative, sep } from "node:path";
  * The mechanism read here is the import: a page can throw a navigation only through a
  * name imported from `next/navigation`. A helper that throws one on a page's behalf would
  * be invisible to that reading, so the second test holds that no module but a page
- * imports them, and fails rather than letting a helper widen the set unseen.
+ * imports them, and fails rather than letting a helper widen the set unseen. And the
+ * reading reads one spelling, `import { … } from "next/navigation"`, so the third holds
+ * that every reference to the module is that spelling: a namespace import (`nav.notFound()`),
+ * a default one, a re-export (a helper the page imports the throw through) or an `import()`
+ * fails rather than passing blind (rev11's P-b on PRE-1).
+ *
+ * KNOWN BLIND SPOT, by construction: a `<Suspense>` in a layout or a template above a
+ * throwing page streams the shell the same way (`loading.tsx` IS such a Suspense), and
+ * nothing here reads one. None of the site's layouts or templates has one (2 Nov 2026).
  */
 
 const APP = join(__dirname, "..", "..", "app");
@@ -53,6 +62,27 @@ function throwsImported(path: string): string[] {
   return names;
 }
 
+/** Every reference a module makes to next/navigation, and whether `throwsImported` reads it: a named import
+ *  (`import { … }`, types too) is read; anything else is not. Read by TypeScript's parser, so a comment is none. */
+function navigationReferences(path: string): { readable: boolean; text: string }[] {
+  const source = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true,
+    /x$/.test(path) ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const found: { readable: boolean; text: string }[] = [];
+  const named = (n: ts.Node) => ts.isStringLiteral(n) && n.text === "next/navigation";
+  const visit = (n: ts.Node): void => {
+    if ((ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) && n.moduleSpecifier && named(n.moduleSpecifier)) {
+      const clause = ts.isImportDeclaration(n) ? n.importClause : undefined;
+      const readable = !!clause && !clause.name && !!clause.namedBindings && ts.isNamedImports(clause.namedBindings);
+      found.push({ readable, text: n.getText() });
+    } else if (ts.isCallExpression(n) && n.arguments.some(named)) {
+      found.push({ readable: false, text: n.getText() });
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(source);
+  return found;
+}
+
 const files = walk(SRC).filter(isModule);
 const pages = files.filter((f) => /\/page\.(t|j)sx?$/.test(f));
 const boundaries = files.filter((f) => /\/loading\.(t|j)sx?$/.test(f));
@@ -74,6 +104,13 @@ describe("a loading boundary wraps no public page that answers 404 or redirects 
   it("only a page imports a navigation throw, so reading the pages reads the whole set", () => {
     const helpers = files.filter((f) => !pages.includes(f) && throwsImported(f).length > 0).map(rel);
     expect(helpers).toEqual([]);
+  });
+
+  it("every reference to next/navigation is the one spelling the reading reads, a named import", () => {
+    const unread = files.flatMap((f) => navigationReferences(f).filter((r) => !r.readable).map((r) => `${rel(f)}: ${r.text}`));
+    expect(unread).toEqual([]);
+    // A presence control: the sweep reads the site's references, not nothing.
+    expect(files.filter((f) => navigationReferences(f).length > 0).length).toBeGreaterThan(50);
   });
 
   it("the reading sees what it guards: the boards' boundaries, the measured pages, the private trees", () => {

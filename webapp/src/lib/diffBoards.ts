@@ -495,7 +495,7 @@ function urlOf(board: Board, params: Record<string, string>, sort = "newest", si
 /**
  * The marketplace board's URLs (6d).
  *
- * ITS FILTERS ARE ARABIC LABELS, not keys: `marketplace/page.tsx` maps `category` through
+ * ITS FILTERS ARE ARABIC LABELS, not keys: `marketplace/(board)/page.tsx` maps `category` through
  * `LISTING_GROUPS` labels and `condition` through `CONDITION_LABEL`, so a URL carrying a key
  * filters nothing on either site. The labels below are those two lists', and
  * `diffBoards.test.ts` holds each against the catalogue rather than against this file.
