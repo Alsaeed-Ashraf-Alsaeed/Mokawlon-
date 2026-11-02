@@ -7,6 +7,12 @@
 // the door's WHERE: somebody else's id is a no-op, not a refusal, so a notification id
 // cannot be walked to learn whether it exists.
 import type { Queryer } from './properties.ts';
+// The inbox pages by id, not by a minted key, but its refusal is `cursor.ts`'s one class. Until NIT-2 this
+// file declared a second: a handler checking the shared class would answer this one 500 (cursor.ts's note on
+// the class). Its route checked this copy, so it answered 400, but `validation_failed`, which the app shows as
+// «أحد الحقول غير صحيح», where every other paged route answers `bad_cursor`.
+import { BadCursorError } from './cursor.ts';
+export { BadCursorError };
 
 export interface Notification {
   id: string;
@@ -51,7 +57,6 @@ export const NOTIFICATION_TYPES = [
 export type NotificationType = typeof NOTIFICATION_TYPES[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export class BadCursorError extends Error { constructor() { super('bad cursor'); this.name = 'BadCursorError'; } }
 
 const row = (r: Record<string, unknown>): Notification => {
   const resolved = r.target_id !== null && r.target_id !== undefined;

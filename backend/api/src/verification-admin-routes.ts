@@ -44,7 +44,7 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
     try {
       return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => verificationQueue(tx, { status, cursor, limit })));
     } catch (err) {
-      if (err instanceof BadCursorError) return fail(reply, 400, 'validation_failed', { issues: ['cursor is not one this route minted'] });
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
       throw err;
     }
   });

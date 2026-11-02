@@ -246,9 +246,11 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
         cursor = res.nextCursor; if (!cursor) break;
       }
       assert.deepEqual(seen, want, 'the walk did not return the five exactly once, in order');
-      // A cursor with no time addressed the NULLS LAST tail, which is gone: refused, not a page of nothing.
+      // A cursor with no time addressed the NULLS LAST tail, which is gone: refused, not a page of nothing — and refused
+      // as every paged route refuses a cursor it did not mint (NIT-2, bad-cursor.db.test.ts), where it was
+      // `validation_failed`.
       const tail = refusal(await list(app, a, `?cursor=${encodeCursor(null, null, ids[3])}`));
-      assert.deepEqual([tail.status, tail.code], [400, 'validation_failed']);
+      assert.deepEqual([tail.status, tail.code], [400, 'bad_cursor']);
     } finally {
       await etl(async () => { await owner!.query("DELETE FROM accounts WHERE legacy_phone LIKE 'j1-e5-%'"); });
       await app.close();

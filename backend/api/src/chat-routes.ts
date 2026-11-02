@@ -70,7 +70,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
       const out = await withActor(r.tx, r.actor, (tx) => myThreads(tx, { cursor, limit }));
       return reply.code(200).send(out);
     } catch (err) {
-      if (err instanceof BadCursorError) return fail(reply, 400, 'validation_failed', { issues: ['cursor is not one this route minted'] });
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
       throw err;
     }
   });
