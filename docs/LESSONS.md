@@ -2374,3 +2374,29 @@ The transferable shape: an eviction is correct only if it rebuilds the same key 
 PILL-SIBLINGS stopped «عروضي» and «عقاراتي» from offering «إعادة التشغيل» over an advert the worker's sweep had switched off, because the next sweep undid it. It hid the switch with the predicate it had just written for the notice under the card: `runEnded`, approved and not sold with the run over, and on properties `runOver`, approved and not closed with the licence lapsed or the run over. The "not sold" belongs to the notice, because a sold listing needs no "edit and resubmit". The switch has no reason to skip it, and neither does the sweep: `retire_expired_listings` and `retire_expired_properties` ask nothing about the deal. rev22 walked it on Mokawlon_Phone. A sold listing past its run still offered «إعادة التشغيل». The API answered 200 and the app said «تم تفعيل العرض». The worker's sweep switched it off again, and after a refresh it offered «إعادة التشغيل» again. That is the loop the batch closed, still open in the one case the borrowed predicate leaves out. On a closed property with a lapsed licence, the switch is offered and the server always refuses it (422 `licence_expired`), so the owner sees «تعذر تحديث الإعلان». The test that pins the batch built both rows and expected the switch to stay on them, "as the site keeps it", while its header says no switch is offered over an ended run or a lapsed licence. The borrowed exclusion was pinned as intended behaviour, copied from the site, where the same predicate gates the same switch.
 
 The transferable shape: a predicate is named for the consumer it was written for, and it carries that consumer's exclusions. Reused as a second consumer's gate, it brings exclusions the second consumer never asked for, and they look deliberate because the name fits. Before reusing one, write down, for each consumer, which rows it must act on. Here, the notice acts on approved, unsold listings whose run is over, and the switch on every approved row the next sweep will switch off. Compare that set with the rows the writer acts on (the sweep's WHERE), not with the sibling condition or the other client. A test whose expectation is copied from the other client ("as the site keeps it") pins the exclusion instead of questioning it. Take each excluded row's expectation from the writer: a sold listing past its run, and a closed ad with a lapsed licence, are switched off by the sweep, so no switch should be offered over them. (rev22, the review of PILL-SIBLINGS on the API build.)
+
+## 2026-11-02 — A sentence about the server's state needs a source in the server's answer: the approve toast said «ونشره» where the decision answers only its status, and «كل شيء تمت مراجعته» was counted from a list the moderator had emptied
+
+2026-11-02 — the review of the API moderation queues, part 1 (3fc37b49..afe6a01f), by rev22.
+
+The new API queues told the moderator two things about the server that no answer from it said.
+
+The first was on approval. The property and marketplace pages said «تم اعتماد الإعلان ونشره لمدة 60 يوماً» and «تم اعتماد العرض ونشره لمدة 90 يوماً». The decision route answers `{status}` and nothing more. Whether an approved advert goes live depends on state the page does not hold: a property goes live only with a current licence (0350), and a listing its owner paused stays paused. rev22 walked it on Mokawlon_Phone:
+- A villa whose licence lapsed in 2019 was approved with «…ونشره لمدة 60 يوماً». It was not in `properties_live`, and its owner was told «اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية».
+- A paused listing was approved with «…ونشره لمدة 90 يوماً». It was not in `listings_live`, and its owner was told «اعتُمد، وهو متوقف مؤقتاً».
+
+So the moderator and the owner were told opposite things about the same row.
+
+The second was the page's end. Each page decided that its page of fifty was full with `list.length >= pageSize`, computed over the live list. The read happened once, and every removal after it was the moderator's own. After one decision, the "there may be more" line went. After fifty, the page said «لا توجد إعلانات بانتظار المراجعة. كل شيء تمت مراجعته.» while the database still held two pending, which a pull then showed. The site computes the same fact once, when it renders the page, and keeps it.
+
+The transferable shape: a sentence that states the server's state is a read, and it needs a source. Before you write one, name the field of a server answer it comes from.
+- «ونشره» named none. The request asked for a publication, but the answer confirms only the decision. The honest sentence states the decision: «تم اعتماد الإعلان».
+- «كل شيء تمت مراجعته» named a real source, the read's length, but recomputed it after local removals. That turned a fact about the server's answer into a count of the moderator's clicks.
+
+So fix a property of a read when the read returns, and never recompute it from a list the user has since shrunk. Where the sentence must stay true after local changes, read again before saying it.
+
+Each half needs its own test:
+- For the first, a fixture where the request and its effect differ: a lapsed licence, or a pause.
+- For the second, a test that makes decisions and then checks the sentence, against a server that still holds rows.
+
+A fixture where approving always publishes, and a page that always empties the server, confirm both sentences by accident. (rev22, the review of the API moderation queues on the API build.)
