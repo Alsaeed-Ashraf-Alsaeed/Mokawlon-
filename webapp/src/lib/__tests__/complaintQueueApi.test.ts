@@ -128,14 +128,17 @@ describe("a decision: Q9, under the Firebase half's three rules", () => {
       .toContain("resolution_note = coalesce(left(p_note, 1000), c.resolution_note),");
   });
 
-  it("a moderator with a connection is routed and the row stays; 404 gone; the step-up; the rest the Firebase half's line", () => {
+  it("a moderator with a connection is routed and the row stays; a case closed since is closed; 404 gone; the step-up; the rest the Firebase half's line", () => {
     expect(complaintDecisionAnswered(no(409, "conflict", "routed"))).toEqual({ kind: "routed", message: COMPLAINT_QUEUE_COPY.routed });
+    expect(complaintDecisionAnswered(no(409, "conflict", "closed"))).toEqual({ kind: "closed", message: COMPLAINT_QUEUE_COPY.closed });
     expect(complaintDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: COMPLAINT_QUEUE_COPY.failed });
     expect(complaintDecisionAnswered(no(400, "validation_failed"))).toEqual({ kind: "failed", message: COMPLAINT_QUEUE_COPY.failed });
     expect(complaintDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: COMPLAINT_QUEUE_COPY.gone });
     expect(complaintDecisionAnswered(no(403, "forbidden", "not_elevated"))).toEqual({ kind: "stepUp" });
     expect(complaintDecisionAnswered({ ok: true, status: 200, data: { complaint: CASE } })).toEqual({ kind: "decided" });
     expect(route()).toContain("if (out.code === 'complaint_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });");
+    // rev22's O-1: a decision on a case closed since the page was read reopened it (0352).
+    expect(route()).toContain("if (out.code === 'case_closed') return fail(reply, 409, 'conflict', { reason: 'closed' });");
   });
 
   it("the Firebase half's words, each whole, and its 1000", () => {
@@ -161,6 +164,10 @@ describe("the half and the page", () => {
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
     expect(half).toContain("const now = complaintRow(r.data.complaint);");
     expect(half).toContain('view === "open" && !now.isOpen');
+    // Closed since the page was read: Q8 again, the row as it now stands (no buttons), and the sentence on it.
+    expect(half).toMatch(/if \(out\.kind === "closed"\) \{\s*\/\/[^\n]*\n\s*const now = await apiGet<ModeratorCase>\(`\/admin\/complaints\/\$\{encodeURIComponent\(caseNumber\)\}`\);/);
+    expect(half).toContain("setRows((list) => list.map((x) => (x.caseNumber === caseNumber ? complaintRow(now.data) : x)));");
+    expect(half).toMatch(/complaintRow\(now\.data\) : x\)\)\);\s*\}\s*setError\(\{ caseNumber, message: out\.message \}\);\s*return;/);
     expect(route()).toContain("app.post('/api/v1/admin/complaints/:caseNumber/decision'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
     expect([...staticReach(SRC, ["components/admin/ComplaintQueueApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);

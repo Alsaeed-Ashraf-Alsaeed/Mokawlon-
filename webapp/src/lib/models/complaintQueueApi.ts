@@ -149,6 +149,7 @@ export const COMPLAINT_QUEUE_COPY = {
   unfinished: "لم يكتمل رفعه",
   stuck: "⚠ لا يوجد مشرف بلا صلة بطرفي هذه الشكوى — يجوز لك البت فيها رغم صلتك، ويُسجَّل ذلك في الملف",
   routed: "لا يمكنك البت في هذه الشكوى لصلتك بأحد طرفيها — يبت فيها مشرف آخر",
+  closed: "أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة",
   gone: "لا توجد شكوى بهذا الرقم",
   next: "الصفحة التالية",
   first: "أول القائمة",
@@ -172,12 +173,17 @@ export function complaintDecisionBody(
   return { ok: true, body: { status, action, note: text } };
 }
 
-/** What Q9's answer means: the shared rules, and the conflict only routing makes. */
-export type ComplaintDecided = Decided | { kind: "routed"; message: string };
+/** What Q9's answer means: the shared rules, and the two conflicts only this register makes. */
+export type ComplaintDecided = Decided | { kind: "routed"; message: string } | { kind: "closed"; message: string };
 
-/** Q9's answer. 409 `routed`: a moderator with a connection to the case, and the row stays for another; else shared. */
+/**
+ * Q9's answer. 409 `routed`: a moderator with a connection to the case, and the row stays for another. 409 `closed`:
+ * the case was closed since the page was read (by another moderator, or withdrawn by its complainant), and no decision
+ * reopens it or answers it again (0352); the row is read again and drawn as it now stands. Else shared.
+ */
 export function complaintDecisionAnswered(r: ApiResult<unknown>): ComplaintDecided {
   if (!r.ok && r.error.code === "conflict" && r.error.reason === "routed") return { kind: "routed", message: COMPLAINT_QUEUE_COPY.routed };
+  if (!r.ok && r.error.code === "conflict" && r.error.reason === "closed") return { kind: "closed", message: COMPLAINT_QUEUE_COPY.closed };
   return answered(r, { gone: COMPLAINT_QUEUE_COPY.gone, failed: COMPLAINT_QUEUE_COPY.failed });
 }
 

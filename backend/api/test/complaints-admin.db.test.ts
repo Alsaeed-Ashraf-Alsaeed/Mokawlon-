@@ -217,4 +217,32 @@ describe('the decision answers by name (Q9)', () => {
       assert.ok(!JSON.stringify(mine).includes(moderator.id));
     } finally { await app.close(); }
   });
+
+  // rev22's O-1: «بدء المعالجة» on a stale row reopened a case its complainant had withdrawn, `closed_at` kept (0352).
+  test('a case closed since the page was read is 409 `closed` and unchanged; the same decision again is its 200', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const w = await fileOne(app, { subject: 'شكوى تُسحب ثم يُبت فيها' });
+      const out = await app.inject({ method: 'POST', url: '/api/v1/complaints/withdraw', headers: WEB, payload: { caseNumber: w, phone: COMPLAINANT } });
+      assert.equal(out.statusCode, 200, out.body);
+      const before = (await one(app, moderator, w)).json();
+      for (const status of ['inReview', 'awaitingComplainant', 'resolved']) {
+        assert.deepEqual(refusal(await decide(app, moderator, w, { status, action: 'underStudy', note: 'قرار على شكوى مسحوبة' })), { status: 409, code: 'conflict', reason: 'closed' }, status);
+      }
+      assert.deepEqual((await one(app, moderator, w)).json(), before, 'a refused decision changed the case');
+      const mine = (await app.inject({ method: 'POST', url: '/api/v1/complaints/track', headers: WEB, payload: { caseNumber: w, phone: COMPLAINANT } })).json().complaint;
+      assert.equal(mine.status, 'withdrawn');
+
+      const r = await fileOne(app, { subject: 'شكوى تُغلق مرتين' });
+      const body = { status: 'resolved', action: 'adRemoved', note: 'أزيل الإعلان.' };
+      assert.equal((await decide(app, moderator, r, body)).statusCode, 200);
+      const closed = (await one(app, moderator, r)).json();
+      assert.deepEqual(refusal(await decide(app, moderator, r, { ...body, status: 'rejected' })), { status: 409, code: 'conflict', reason: 'closed' });
+      // A double click, or a retry after a lost answer: the decision that closed it, answered as it was.
+      const again = await decide(app, moderator, r, body);
+      assert.equal(again.statusCode, 200, again.body);
+      assert.deepEqual(again.json().complaint, closed);
+    } finally { await app.close(); }
+  });
 });

@@ -96,6 +96,16 @@ export function ComplaintQueueApi({
         router.refresh();
         return;
       }
+      if (out.kind === "closed") {
+        // Closed since the page was read: the case as it now stands, its buttons gone, and why nothing was saved.
+        const now = await apiGet<ModeratorCase>(`/admin/complaints/${encodeURIComponent(caseNumber)}`);
+        if (now.ok) {
+          setFiles((f) => ({ ...f, [caseNumber]: caseFile(now.data) }));
+          setRows((list) => list.map((x) => (x.caseNumber === caseNumber ? complaintRow(now.data) : x)));
+        }
+        setError({ caseNumber, message: out.message });
+        return;
+      }
       if (out.kind !== "decided") {
         setError({ caseNumber, message: out.message });
         return;

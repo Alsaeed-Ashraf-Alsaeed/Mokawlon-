@@ -505,11 +505,11 @@ describe('the complainant’s own three actions', () => {
     } finally { await worker.end(); }
   });
 
-  test('every refusal in the decision door is named, and none is a real constraint (0279)', async () => {
+  test('every refusal in the decision door is named, and none is a real constraint (0279, 0352)', async () => {
     const { rows } = await db.query(`SELECT count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises, count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
       FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line WHERE proname = 'complaint_decide'`);
-    assert.equal(Number(rows[0].raises), 5); assert.equal(Number(rows[0].named), 5, 'the decision door has an unnamed raise');
-    for (const name of ['moderator_elevated', 'decision_required', 'case_missing', 'complaint_routed', 'status_complainants'])
+    assert.equal(Number(rows[0].raises), 6); assert.equal(Number(rows[0].named), 6, 'the decision door has an unnamed raise');
+    for (const name of ['moderator_elevated', 'decision_required', 'case_missing', 'complaint_routed', 'status_complainants', 'case_closed'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
     const { case_number } = await file();
     await assert.rejects(() => db.query(`SELECT complaint_decide($1,'inReview','underStudy')`, [case_number]), (e) => e.constraint === 'moderator_elevated');

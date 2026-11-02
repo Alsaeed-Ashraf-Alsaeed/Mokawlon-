@@ -120,6 +120,8 @@ export function registerComplaintAdminRoutes(app: FastifyInstance, deps: AuthRou
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'refused':
         if (out.code === 'complaint_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });
+        // Closed since the page was read: a moderator never reopens one, nor answers it twice (0352).
+        if (out.code === 'case_closed') return fail(reply, 409, 'conflict', { reason: 'closed' });
         if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
         return fail(reply, 400, 'validation_failed', { issues: [out.code] });
     }
