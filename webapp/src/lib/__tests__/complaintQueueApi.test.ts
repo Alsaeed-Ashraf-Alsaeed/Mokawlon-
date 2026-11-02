@@ -216,4 +216,17 @@ describe("the half and the page", () => {
     expect(page).toContain("<ViewNav active={active.key} count={rows.length} />");
     expect(page).toContain('{count} شكوى{partial && " في هذه الصفحة"}');
   });
+
+  // rev11's PR-a, found on the reports queue, holds here: Back after a client navigation draws the list Next's router
+  // kept from the first read, and the half, keyed to its address, starts again from it, decided cases with their
+  // buttons live. So every way off the list is a document load: its views, its pages, and the party's page.
+  it("leaves the list only by a document load: its views, its pages and the party's page (QUEUE-KEY-b)", () => {
+    const half = web("components/admin/ComplaintQueueApi.tsx");
+    const page = web("app/admin/complaints/page.tsx");
+    for (const src of [half, page]) expect(src).not.toMatch(/AppLink|from "next\/link"|router\.push/);
+    expect(page).toMatch(/<a\s+key=\{v\.key\}\s+href=\{v\.key === "open" \? "\/admin\/complaints" : `\/admin\/complaints\?view=\$\{v\.key\}`\}/);
+    expect(half).toContain('{paged && <a href={view === "open" ? "/admin/complaints" : `/admin/complaints?view=${view}`}');
+    expect(half).toContain('{next && <a href={`/admin/complaints?${view === "open" ? "" : `view=${view}&`}cursor=${encodeURIComponent(next)}`}');
+    expect(half).toContain('{c.againstHref ? <a href={c.againstHref} className="text-accent">');
+  });
 });

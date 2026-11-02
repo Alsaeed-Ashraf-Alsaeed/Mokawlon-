@@ -11,7 +11,6 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { COMPLAINT_ACTIONS, COMPLAINT_ACTION_LABEL, asComplaintAction, type ComplaintAction } from "@/lib/models/complaint";
 import {
@@ -115,8 +114,10 @@ export function ComplaintQueueApi({
 
   const pages = (
     <div className="mt-6 flex gap-4 text-sm">
-      {paged && <Link href={view === "open" ? "/admin/complaints" : `/admin/complaints?view=${view}`} className="text-accent">{COPY.first}</Link>}
-      {next && <Link href={`/admin/complaints?${view === "open" ? "" : `view=${view}&`}cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</Link>}
+      {/* Document loads, as the page's views are, and as the party's page below: Back from a client navigation would
+          draw this list as first read, its decided cases with their buttons live (PR-a). */}
+      {paged && <a href={view === "open" ? "/admin/complaints" : `/admin/complaints?view=${view}`} className="text-accent">{COPY.first}</a>}
+      {next && <a href={`/admin/complaints?${view === "open" ? "" : `view=${view}&`}cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</a>}
     </div>
   );
 
@@ -179,7 +180,7 @@ export function ComplaintQueueApi({
                   <div className="flex gap-2">
                     <dt className="text-ink-faint">ضد</dt>
                     <dd dir="ltr" className="font-medium tabular-nums">
-                      {c.againstHref ? <Link href={c.againstHref} className="text-accent">{c.againstPhone}</Link> : c.againstPhone}
+                      {c.againstHref ? <a href={c.againstHref} className="text-accent">{c.againstPhone}</a> : c.againstPhone}
                     </dd>
                   </div>
                 )}

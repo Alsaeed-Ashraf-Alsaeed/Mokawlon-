@@ -178,7 +178,17 @@ describe("the half and the page", () => {
     expect(api).toContain('<VerificationQueueApi key={after ?? ""} initial={page.rows} next={page.next} paged={after !== null} />');
     expect(api).not.toMatch(/verificationQueue\(phone|VerificationQueue initial/);
     const half = web("components/admin/VerificationQueueApi.tsx");
-    expect(half).toContain('{next && <Link href={`/admin/verification?cursor=${encodeURIComponent(next)}`}');
-    expect(half).toContain('{paged && <Link href="/admin/verification"');
+    expect(half).toContain('{next && <a href={`/admin/verification?cursor=${encodeURIComponent(next)}`}');
+    expect(half).toContain('{paged && <a href="/admin/verification"');
+  });
+
+  // rev11's PR-a, found on the reports queue, holds here: Back after a client navigation draws the list Next's router
+  // kept from the first read, and the half, keyed to its address, starts again from it, decided requests with their
+  // buttons live. So every way off the list is a document load: its pages, and the contractor's page.
+  it("leaves the list only by a document load: its pages and the contractor's page (QUEUE-KEY-b)", () => {
+    const half = web("components/admin/VerificationQueueApi.tsx");
+    const page = web("app/admin/verification/page.tsx");
+    for (const src of [half, page]) expect(src).not.toMatch(/AppLink|from "next\/link"|router\.push/);
+    expect(half).toContain("<a href={r.profileHref} className=");
   });
 });

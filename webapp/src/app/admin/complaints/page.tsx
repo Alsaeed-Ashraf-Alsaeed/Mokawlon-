@@ -3,7 +3,6 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { adminGate } from "@/lib/auth/adminGate";
 import {
   complaints,
@@ -130,11 +129,13 @@ function ViewNav({ active, count, partial = false }: { active: View; count: numb
       aria-label="عرض السجل"
       className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5"
     >
+      {/* A document load, never a client navigation: Back to a list left by one draws it as first read, decided
+          cases among it with their buttons live, and the half, keyed to its address, starts again from that copy
+          (rev11's PR-a, on the reports queue). */}
       {VIEWS.map((v) => (
-        <Link
+        <a
           key={v.key}
           href={v.key === "open" ? "/admin/complaints" : `/admin/complaints?view=${v.key}`}
-          spinner={false}
           className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
             v.key === active
               ? "bg-accent text-white"
@@ -142,7 +143,7 @@ function ViewNav({ active, count, partial = false }: { active: View; count: numb
           }`}
         >
           {v.label}
-        </Link>
+        </a>
       ))}
       <span className="ms-auto self-center text-sm tabular-nums text-ink-faint">
         {count} شكوى{partial && " في هذه الصفحة"}

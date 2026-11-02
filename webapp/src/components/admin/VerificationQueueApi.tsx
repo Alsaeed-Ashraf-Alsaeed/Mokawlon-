@@ -11,7 +11,6 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { apiGet, apiPost } from "@/lib/api/client";
 import {
   VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY as COPY, documentReadAnswered, verificationDecisionAnswered,
@@ -82,8 +81,10 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
 
   const pages = (
     <div className="mt-6 flex gap-4 text-sm">
-      {paged && <Link href="/admin/verification" className="text-accent">{COPY.first}</Link>}
-      {next && <Link href={`/admin/verification?cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</Link>}
+      {/* Document loads, as the contractor's page below: Back from a client navigation would draw this list as first
+          read, its decided requests with their buttons live (rev11's PR-a, on the reports queue). */}
+      {paged && <a href="/admin/verification" className="text-accent">{COPY.first}</a>}
+      {next && <a href={`/admin/verification?cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</a>}
     </div>
   );
 
@@ -108,9 +109,9 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
           <li key={r.accountId} className="card p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <Link href={r.profileHref} className="font-semibold hover:text-accent">
+                <a href={r.profileHref} className="font-semibold hover:text-accent">
                   {r.name}
-                </Link>
+                </a>
                 <p className="text-sm text-ink-muted" dir="ltr">
                   {r.phone}
                 </p>
