@@ -3,7 +3,6 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { adminGate } from "@/lib/auth/adminGate";
 import { reports, NotAModerator,
   NeedsElevation, QUEUE_LIMIT } from "@/lib/data/moderation";
@@ -63,11 +62,13 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 function TabNav({ active }: { active: ReportTab }) {
   return (
     <nav aria-label="حالة البلاغ" className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5">
+      {/* A document load, never a client navigation: Back to a list left by one draws it as first read, decided
+          reports among it with their verdicts live, and this half, keyed to its address, starts again from that copy
+          (rev11, PR-a). */}
       {REPORT_TABS.map((t) => (
-        <Link
+        <a
           key={t.key}
           href={reportsHref(t.key)}
-          spinner={false}
           aria-current={t.key === active ? "page" : undefined}
           className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
             t.key === active
@@ -76,7 +77,7 @@ function TabNav({ active }: { active: ReportTab }) {
           }`}
         >
           {t.label}
-        </Link>
+        </a>
       ))}
     </nav>
   );

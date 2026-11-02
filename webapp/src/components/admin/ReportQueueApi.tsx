@@ -10,7 +10,6 @@
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { AppLink as Link } from "@/components/nav/AppLink";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
 import {
@@ -87,8 +86,9 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
 
   const pages = (paged || next) && (
     <div className="mt-6 flex gap-4 text-sm">
-      {paged && <Link href={reportsHref(tab)} className="text-accent">{COPY.first}</Link>}
-      {next && <Link href={reportsHref(tab, next)} className="text-accent">{COPY.next}</Link>}
+      {/* Document loads, as the page's tabs are: Back from a client navigation would draw this list as first read (PR-a). */}
+      {paged && <a href={reportsHref(tab)} className="text-accent">{COPY.first}</a>}
+      {next && <a href={reportsHref(tab, next)} className="text-accent">{COPY.next}</a>}
     </div>
   );
 

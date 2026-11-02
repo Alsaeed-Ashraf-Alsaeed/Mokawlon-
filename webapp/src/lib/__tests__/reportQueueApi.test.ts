@@ -16,13 +16,6 @@ import {
 const core = vi.hoisted(() => ({ asked: [] as unknown[], visitor: true, badCursor: false }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
-vi.mock("@/components/nav/AppLink", async () => {
-  const react = await import("react");
-  return {
-    AppLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) =>
-      react.createElement("a", { href, className }, children),
-  };
-});
 vi.mock("@/lib/auth/account", () => ({
   asVisitor: async (read: (tx: unknown) => Promise<unknown>) => (core.visitor ? { value: await read({}) } : null),
 }));
@@ -284,5 +277,17 @@ describe("the page", () => {
     expect(api).not.toMatch(/reports\(phone\)|ReportQueue initial/);
     expect(page).toContain("rows = await reports(phone);");
     expect(page).toContain("href={reportsHref(t.key)}");
+  });
+
+  // rev11's pin for FEATURE REVIEW 6's PR-a. Back after a client navigation draws the list Next's router kept from
+  // the first read, and the half, keyed to its address, starts again from it: reports decided since were drawn again
+  // with their verdicts, and a second press replaced the first (O3 does not refuse, W-12 F1). Red at 90f24c0a.
+  it("moves between its tabs and pages by a document load, never a client navigation (PR-a)", () => {
+    const half = web("components/admin/ReportQueueApi.tsx");
+    const page = web("app/admin/reports/page.tsx");
+    for (const src of [half, page]) expect(src).not.toMatch(/AppLink|from "next\/link"|router\.push/);
+    expect(page).toMatch(/<a\s+key=\{t\.key\}\s+href=\{reportsHref\(t\.key\)\}/);
+    expect(half).toContain("<a href={reportsHref(tab, next)}");
+    expect(half).toContain("<a href={reportsHref(tab)}");
   });
 });
