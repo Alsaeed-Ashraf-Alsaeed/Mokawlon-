@@ -1,0 +1,524 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../data.dart';
+import '../../data/api/api_client.dart';
+import '../../data/api/api_messages.dart';
+import '../../data/api/report_queue_api.dart';
+import '../../data/models/company_model.dart';
+import '../../data/models/content_report_model.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../shared.dart';
+import '../../styles/app_theme.dart';
+import '../widgets/notifications/arabic_relative_time.dart';
+import 'each_worker_page.dart';
+
+/// «البلاغات» on the API build: the reports by tab, newest filed first (O2),
+/// each closed as acted on or as needing nothing (O3). The Firebase build's
+/// page is `ReportsAdminPage`, and this one says what it says wherever the two
+/// can say the same; the sentences only this backend needs are the site's
+/// (`REPORT_QUEUE_COPY`, webapp/src/lib/models/reportQueueApi.ts).
+///
+/// What the API does not serve is not drawn: no «الكل» tab (O2 serves one
+/// status at a time). What it serves beyond the Firebase page is: the reported
+/// account's name, and how many other reports are open against it.
+///
+/// A refusal of the step-up (403) means the elevation lapsed: it is cleared
+/// and the page leaves, and the hub behind it is the gate again.
+class ReportQueueApiPage extends StatefulWidget {
+  const ReportQueueApiPage({super.key, this.queue});
+
+  /// The API's queue; the build's own when none is given.
+  final ReportQueueApi? queue;
+
+  @override
+  State<ReportQueueApiPage> createState() => _ReportQueueApiPageState();
+}
+
+/// The sentences only the API's queue says (the site's, word for word).
+const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
+const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
+const String kReportQueueOthersOpen = 'بلاغات أخرى مفتوحة ضده:';
+
+/// «عرض الحساب» on an account C2 does not answer: a customer, a suspended
+/// contractor or a deleted account have no public page, and C2 says the same
+/// 404 for each, so this says what is true of all three.
+const String kReportQueueNoPage = 'لا توجد صفحة عامة لهذا الحساب';
+
+class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
+  late final ReportQueueApi _queue = widget.queue ?? ReportQueueApi.fromEnvironment();
+
+  List<QueuedReport> _reports = <QueuedReport>[];
+  ReportStatus _filter = ReportStatus.pending;
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _next;
+  String? _error;
+
+  /// Which read is current: a tab changed mid-read drops the old tab's answer.
+  int _read = 0;
+
+  /// Report ids mid-write, so one row's buttons disable without freezing the
+  /// rest of the queue.
+  final Set<String> _busyIds = <String>{};
+  bool _left = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
+  /// however many of its reads are refused.
+  void _stepUp() {
+    if (_left) return;
+    _left = true;
+    ModeratorSession.instance.clear();
+    if (mounted) Navigator.of(context).maybePop();
+  }
+
+  bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
+
+  Future<void> _load() async {
+    final int read = ++_read;
+    setState(() {
+      _loading = true;
+      _loadingMore = false;
+      _error = null;
+    });
+    try {
+      final ReportQueuePage page = await _queue.page(_filter);
+      if (!mounted || read != _read) return;
+      setState(() {
+        _reports = page.rows;
+        _next = page.nextCursor;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted || read != _read) return;
+      if (_lapsed(e)) return _stepUp();
+      setState(() {
+        _loading = false;
+        _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف';
+      });
+    }
+  }
+
+  Future<void> _loadMore() async {
+    final String? cursor = _next;
+    if (_loadingMore || cursor == null) return;
+    final int read = _read;
+    setState(() => _loadingMore = true);
+    try {
+      final ReportQueuePage page = await _queue.page(_filter, cursor: cursor);
+      if (!mounted || read != _read) return;
+      setState(() {
+        final Set<String> shown = <String>{for (final QueuedReport r in _reports) r.id};
+        _reports = <QueuedReport>[..._reports, ...page.rows.where((QueuedReport r) => !shown.contains(r.id))];
+        _next = page.nextCursor;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted || read != _read) return;
+      if (_lapsed(e)) return _stepUp();
+      setState(() => _loadingMore = false);
+      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر تحميل المزيد', context);
+    }
+  }
+
+  Future<void> _close(QueuedReport report, {required bool resolved}) async {
+    // A dismissal needs no explanation; a resolution is worth one line so the
+    // second moderator knows what was actually done.
+    String note = '';
+    if (resolved) {
+      final String? entered = await _askForNote();
+      if (entered == null || !mounted) return;
+      note = entered;
+    }
+
+    setState(() => _busyIds.add(report.id));
+    try {
+      await _queue.decide(report.id, resolved: resolved, note: note);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busyIds.remove(report.id));
+      if (_lapsed(e)) return _stepUp();
+      if (e is ApiException && e.code == 'not_found') {
+        setState(() => _reports = _without(report));
+        showAlertToast(kReportQueueGone, context);
+      } else if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
+        // The report still waits, for another moderator: the row stays.
+        showAlertToast(kReportQueueRouted, context);
+      } else {
+        showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
+      }
+      return;
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _busyIds.remove(report.id);
+      // A closed report leaves the pending tab in place rather than on the
+      // next refresh, so working through a backlog reads as progress.
+      _reports = _without(report);
+    });
+    showDoneToast(resolved ? 'تم إغلاق البلاغ' : 'تم صرف البلاغ', context);
+  }
+
+  List<QueuedReport> _without(QueuedReport report) =>
+      <QueuedReport>[for (final QueuedReport r in _reports) if (r.id != report.id) r];
+
+  /// The note, in the Firebase page's dialog. The dialog owns its controller,
+  /// disposed with it once its route has gone: disposed when the dialog's
+  /// future completed, it was still read by the field animating out.
+  Future<String?> _askForNote() =>
+      showDialog<String>(context: context, builder: (BuildContext ctx) => const _NoteDialog());
+
+  /// Opens the reported account's public page (C2, by the account's id), as
+  /// the Firebase page opens it by phone. C2 answers a contractor who is
+  /// listed; anyone else has no page to open.
+  Future<void> _openReportedAccount(QueuedReport report) async {
+    if (report.reportedId.isEmpty) return;
+    final UsersCubit users = context.read<UsersCubit>();
+    UserModel? reported;
+    try {
+      reported = await users.loadProfile(report.reportedId);
+    } catch (e) {
+      if (!mounted) return;
+      showAlertToast(e is ApiException ? apiMessage(e) : kReportQueueNoPage, context);
+      return;
+    }
+    if (!mounted) return;
+    final UserModel? page = reported;
+    if (page == null) {
+      showAlertToast(kReportQueueNoPage, context);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => BlocProvider<UsersCubit>.value(
+          value: users,
+          child: EachWorkerPage(worker: page),
+        ),
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------- build
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'البلاغات'),
+      body: SafeArea(
+        child: Column(
+          children: <Widget>[
+            _filterBar(),
+            Expanded(child: _body()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _filterBar() {
+    return SizedBox(
+      height: 52.h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        reverse: true,
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+        children: <Widget>[
+          for (final ReportStatus filter in ReportStatus.values)
+            Padding(
+              padding: EdgeInsets.only(left: 8.w),
+              child: ChoiceChip(
+                label: Text(
+                  filter.label,
+                  style: TextStyle(
+                    fontSize: 12.r,
+                    fontWeight: FontWeight.bold,
+                    color: filter == _filter ? Colors.white : AppTheme.textSecondary,
+                  ),
+                ),
+                selected: filter == _filter,
+                showCheckmark: false,
+                backgroundColor: Colors.white,
+                selectedColor: AppTheme.accent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20.r),
+                  side: BorderSide(color: AppTheme.border),
+                ),
+                onSelected: (_) {
+                  setState(() => _filter = filter);
+                  _load();
+                },
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _body() {
+    if (_loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: EdgeInsets.all(24.r),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+              SizedBox(height: 10.h),
+              TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+            ],
+          ),
+        ),
+      );
+    }
+    if (_reports.isEmpty) {
+      return RefreshIndicator(
+        color: AppTheme.accent,
+        onRefresh: _load,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: <Widget>[
+            SizedBox(height: 120.h),
+            Icon(Icons.inbox_outlined, size: 44.r, color: AppTheme.textFaint),
+            SizedBox(height: 10.h),
+            Text(
+              _filter == ReportStatus.pending ? 'لا توجد بلاغات بانتظار المراجعة' : 'لا توجد بلاغات هنا',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return RefreshIndicator(
+      color: AppTheme.accent,
+      onRefresh: _load,
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 24.h),
+        itemCount: _reports.length + 1,
+        itemBuilder: (BuildContext ctx, int index) {
+          if (index == _reports.length) {
+            if (_next == null) return SizedBox(height: 12.h);
+            return Padding(
+              padding: EdgeInsets.symmetric(vertical: 12.h),
+              child: Center(
+                child: _loadingMore
+                    ? const CircularProgressIndicator()
+                    : TextButton(onPressed: _loadMore, child: const Text('تحميل المزيد')),
+              ),
+            );
+          }
+          return _reportCard(_reports[index]);
+        },
+      ),
+    );
+  }
+
+  Widget _reportCard(QueuedReport report) {
+    final bool busy = _busyIds.contains(report.id);
+    final ReportStatus status = report.status;
+    final String reported = <String>[report.reportedName.trim(), report.reportedPhone.trim()]
+        .where((String s) => s.isNotEmpty)
+        .join(' ');
+
+    return Container(
+      margin: EdgeInsets.only(bottom: 10.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              AppChip(
+                label: report.kindLabel,
+                icon: Icons.flag_outlined,
+                color: AppTheme.accent,
+                background: AppTheme.tint,
+              ),
+              SizedBox(width: 6.w),
+              if (status != ReportStatus.pending)
+                AppChip(
+                  label: status.label,
+                  color: status == ReportStatus.resolved ? const Color(0xFF2F8F5B) : Colors.blueGrey,
+                  background: Colors.grey.shade100,
+                ),
+              const Spacer(),
+              Text(
+                arabicRelativeTime(report.filedAt),
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+              ),
+            ],
+          ),
+          SizedBox(height: 10.h),
+          Text(
+            report.reasonLabel,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+          ),
+          if (report.details.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              report.details,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textSecondary),
+            ),
+          ],
+          if (report.contentSummary.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            // The reported words themselves, kept apart from the reporter's —
+            // captured at report time, so they survive the author deleting the
+            // content.
+            Container(
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(
+                color: Colors.grey.shade50,
+                borderRadius: BorderRadius.circular(10.r),
+                border: Border.all(color: AppTheme.border),
+              ),
+              child: Text(
+                report.contentSummary,
+                textAlign: TextAlign.right,
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+          SizedBox(height: 8.h),
+          Text(
+            'المُبلَّغ عنه: $reported'
+            '${report.reporterPhone.isNotEmpty ? '  ·  المُبلِّغ: ${report.reporterPhone}' : ''}',
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+          ),
+          if (report.othersOpen > 0) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              '$kReportQueueOthersOpen ${report.othersOpen}',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
+            ),
+          ],
+          if (status != ReportStatus.pending && report.resolutionNote.trim().isNotEmpty) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              'القرار: ${report.resolutionNote}',
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+            ),
+          ],
+          SizedBox(height: 10.h),
+          // A Wrap, not the Firebase page's Row: at a Pixel 6's width the
+          // three buttons did not fit one line, and the verdicts go under
+          // «عرض الحساب» rather than off the card.
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8.w,
+            runSpacing: 6.h,
+            children: <Widget>[
+              if (report.reportedId.isNotEmpty)
+                OutlinedButton.icon(
+                  onPressed: busy ? null : () => _openReportedAccount(report),
+                  icon: Icon(Icons.person_search_outlined, size: 15.r, color: AppTheme.accent),
+                  label: Text('عرض الحساب', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+                  style: OutlinedButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 10.w)),
+                ),
+              if (status == ReportStatus.pending)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    OutlinedButton(
+                      onPressed: busy ? null : () => _close(report, resolved: false),
+                      style: OutlinedButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 10.w)),
+                      child: Text('صرف النظر', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                    ),
+                    SizedBox(width: 8.w),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppTheme.accent,
+                        padding: EdgeInsets.symmetric(horizontal: 12.w),
+                      ),
+                      onPressed: busy ? null : () => _close(report, resolved: true),
+                      child: Text('تمت المعالجة', style: TextStyle(fontSize: 12.r, color: Colors.white)),
+                    ),
+                  ],
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «ما الذي تم عمله؟»: the Firebase page's dialog, in its words.
+class _NoteDialog extends StatefulWidget {
+  const _NoteDialog();
+
+  @override
+  State<_NoteDialog> createState() => _NoteDialogState();
+}
+
+class _NoteDialogState extends State<_NoteDialog> {
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text('ما الذي تم عمله؟',
+            style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+        content: TextField(
+          controller: _note,
+          autofocus: true,
+          maxLines: 3,
+          maxLength: ReportQueueApi.noteMax,
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 13.r),
+          decoration: InputDecoration(
+            hintText: 'مثال: تم حذف المحتوى المخالف',
+            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+            border: const OutlineInputBorder(),
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('إلغاء', style: TextStyle(fontSize: 13.r, color: Colors.black54)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
+            onPressed: () => Navigator.of(context).pop(_note.text.trim()),
+            child: Text('إغلاق البلاغ', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}

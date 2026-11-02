@@ -1,0 +1,137 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'dart:math' show max;
+
+import '../models/content_report_model.dart';
+import '../text_cut.dart';
+import 'api_client.dart';
+import 'secure_token_store.dart';
+
+/// One report as O2 answers it, narrowed to what the queue draws. The kind
+/// and the reason come with their labels (0120's `report_targets` and
+/// `report_reasons`, the same words as [ReportedContentKindLabel] and
+/// [ReportReasonLabel]), so a kind this build does not know is still named.
+class QueuedReport {
+  const QueuedReport({
+    required this.id,
+    required this.kindLabel,
+    required this.reasonLabel,
+    required this.details,
+    required this.contentSummary,
+    required this.filedAt,
+    required this.status,
+    required this.resolutionNote,
+    required this.reporterPhone,
+    required this.reportedId,
+    required this.reportedName,
+    required this.reportedPhone,
+    required this.othersOpen,
+  });
+
+  /// Tolerant of missing and wrong-typed fields, as [ContentReport.fromJson]
+  /// is: one malformed row must never take down the whole queue.
+  factory QueuedReport.fromJson(Map<String, dynamic> j) {
+    String str(Object? v) => v is String ? v : '';
+    final ReportStatus status = reportStatusFrom(j['status']);
+    final int open = j['openAgainstReported'] is num ? (j['openAgainstReported'] as num).toInt() : 0;
+    return QueuedReport(
+      id: str(j['id']),
+      kindLabel: str(j['kindLabel']),
+      reasonLabel: str(j['reasonLabel']),
+      details: str(j['details']),
+      contentSummary: str(j['contentSummary']),
+      filedAt: DateTime.tryParse(str(j['filedAt'])) ?? DateTime(2000),
+      status: status,
+      resolutionNote: str(j['resolutionNote']),
+      reporterPhone: str(j['reporterPhone']),
+      reportedId: str(j['reportedId']),
+      reportedName: str(j['reportedName']),
+      reportedPhone: str(j['reportedPhone']),
+      // O2's count is report_queue's open_against_reported (0120): every
+      // PENDING report against the account, so a pending row counts itself and
+      // a closed one does not (the site's reportRow, which lists pending only).
+      othersOpen: max(0, status == ReportStatus.pending ? open - 1 : open),
+    );
+  }
+
+  final String id;
+  final String kindLabel;
+  final String reasonLabel;
+
+  /// What the reporter typed. May be empty.
+  final String details;
+
+  /// The reported words, captured when the report was filed.
+  final String contentSummary;
+  final DateTime filedAt;
+  final ReportStatus status;
+  final String resolutionNote;
+
+  /// Empty for a guest's report.
+  final String reporterPhone;
+
+  /// The reported account; empty for a report against no account.
+  final String reportedId;
+  final String reportedName;
+  final String reportedPhone;
+
+  /// The OTHER reports still open against the same account, this one not
+  /// counted.
+  final int othersOpen;
+}
+
+/// One page of a tab, newest filed first, and where the next begins (null: the end).
+class ReportQueuePage {
+  const ReportQueuePage(this.rows, this.nextCursor);
+  final List<QueuedReport> rows;
+  final String? nextCursor;
+}
+
+/// The moderators' queue of content reports over the API (O2, O3), behind the
+/// `elevated` guard: a sign-in not stepped up is refused 403 `forbidden`,
+/// reason `not_elevated`. The site's half is `reportQueueApi.ts`
+/// (webapp/src/lib/models/reportQueueApi.ts).
+class ReportQueueApi {
+  ReportQueueApi(this._client);
+
+  factory ReportQueueApi.fromEnvironment() => ReportQueueApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+
+  final ApiClient _client;
+
+  /// A page of a tab: O2's default, as the site reads it.
+  static const int pageSize = 20;
+
+  /// O3's note: its route's cap.
+  static const int noteMax = 300;
+
+  /// O2: the reports in [status], newest filed first. O2 serves the three
+  /// tabs one at a time; there is no "all".
+  Future<ReportQueuePage> page(ReportStatus status, {String? cursor}) async {
+    final Map<String, dynamic> json = await _client.getJson('/admin/reports',
+        query: <String, Object?>{'status': status.name, 'limit': '$pageSize', 'cursor': cursor}, auth: true);
+    final List<QueuedReport> rows = json['items'] is List
+        ? <QueuedReport>[
+            for (final Object? item in json['items'] as List)
+              if (item is Map) QueuedReport.fromJson(Map<String, dynamic>.from(item)),
+          ]
+        : <QueuedReport>[];
+    final Object? next = json['nextCursor'];
+    return ReportQueuePage(rows, next is String && next.isNotEmpty ? next : null);
+  }
+
+  /// O3: closes the report as acted on ([resolved]) or as needing nothing,
+  /// with the note the next moderator reads — trimmed, cut between
+  /// characters, none when empty. No takedown is asked: the Firebase page
+  /// takes nothing down from here either, and the site sends none. Refused by
+  /// name: 404 `not_found` (no such report), 409 `conflict` with reason
+  /// `routed` (this moderator is related to a party), 403 `forbidden` (no
+  /// longer stepped up).
+  Future<void> decide(String id, {required bool resolved, String note = ''}) async {
+    final String cut = cutText(note.trim(), noteMax);
+    await _client.postJson('/admin/reports/${Uri.encodeComponent(id)}/resolve', <String, dynamic>{
+      'status': resolved ? ReportStatus.resolved.name : ReportStatus.dismissed.name,
+      'note': cut.isEmpty ? null : cut,
+    }, auth: true);
+  }
+}

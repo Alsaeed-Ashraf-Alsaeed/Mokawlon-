@@ -22,6 +22,7 @@ import 'projects_admin_page.dart';
 import 'properties_admin_page.dart';
 import 'sponsored_admin_page.dart';
 import 'verification_admin_page.dart';
+import 'report_queue_api_page.dart';
 import 'verification_queue_api_page.dart';
 
 /// The الإدارة tab: one place holding every moderation queue.
@@ -39,9 +40,10 @@ import 'verification_queue_api_page.dart';
 ///
 /// ON THE API BUILD only the queues that reach the API are drawn: today the
 /// sponsored adverts (I10, I11), the properties (G13, G14), the projects
-/// (D20, D21), the marketplace (H10, H11) and verification (P4–P6, V3). The
-/// other two still read Firestore, which that build has no session for, so a door would open onto
-/// a failure; each joins as its queue moves (`/admin/*` serves all seven).
+/// (D20, D21), the marketplace (H10, H11), the reports (O2, O3) and
+/// verification (P4–P6, V3). The complaints still read Firestore, which that
+/// build has no session for, so a door would open onto a failure; it joins
+/// when its queue moves (`/admin/*` serves all seven).
 class AdminHubPage extends StatelessWidget {
   const AdminHubPage({super.key, this.onApi});
 
@@ -112,6 +114,13 @@ class AdminHubPage extends StatelessWidget {
                 title: 'سوق المواد والمعدات',
                 subtitle: 'مراجعة واعتماد العروض قبل نشرها',
                 page: const ListingQueueApiPage(),
+              ),
+              _door(
+                context,
+                icon: Icons.flag_outlined,
+                title: 'البلاغات',
+                subtitle: 'بلاغات المستخدمين عن المحتوى المخالف',
+                page: const ReportQueueApiPage(),
               ),
               _door(
                 context,
