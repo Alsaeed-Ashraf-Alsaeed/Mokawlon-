@@ -2400,3 +2400,11 @@ Each half needs its own test:
 - For the second, a test that makes decisions and then checks the sentence, against a server that still holds rows.
 
 A fixture where approving always publishes, and a page that always empties the server, confirm both sentences by accident. (rev22, the review of the API moderation queues on the API build.)
+
+## 2026-11-02 — A pin by value over a grid is only as fine as its cells: a line that moves between two cells moves unseen
+
+2026-11-02 — the post-push check of SWITCH-RUN b (35054dcd), by rev11.
+
+SWITCH-RUN b held each switch's door equal to its sweep and its board by value. It used a grid of status × run × switched on or off, where the run was never ending, ended (2000-01-01) or going (30 days ahead). Every door, sweep and board agreed on every cell. Then a reviewer gave `retire_expired_ads` a day's grace in their own database. An approved ad that was switched on and whose run had ended an hour ago was hidden by the board and refused by the door, but the sweep left it switched on. The pin still passed 3/3, and so did the ad door's own suite. Every cell sat weeks or years from the line, so any line drawn between them agreed with all three. A fourth run, ended five minutes ago, failed the ads row under the same mutant and passed without it.
+
+The transferable shape: a grid checks agreement at its cells, not at the threshold between them. For each threshold a pin claims to hold, put a cell on each side of it, as close as the clock or the data allow. Make that distance smaller than the smallest drift that would matter. A grace period or a day-granular comparison moves the line by less than any distant cell can show.

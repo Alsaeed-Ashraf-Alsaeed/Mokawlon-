@@ -4,7 +4,10 @@
 // (`tel:`) or WhatsApp (`wa.me/`), and every chat starter, must sit inside the marker HiddenFromOwner is drawn as.
 // A link built by a helper, a constant, or a component of its own is caught the same as one written inline, because
 // what is read is the address the page drew, not how its source spells it (hiddenFromOwner.test.ts's pin reads the
-// spelling, and finds which pages there are).
+// spelling, and finds which pages there are). And a link counts by the NUMBER it carries as well as by its scheme
+// (rev11's PP-a): `whatsapp://send?phone=…`, as the app writes its WhatsApp links, `api.whatsapp.com/send` and `sms:`
+// each passed a walk that knew only `tel:` and `wa.me/`. Only links are read: the profile's JSON-LD `telephone` sits
+// outside the marker by design.
 //
 // Stood in: the loaders (a public view, with its number), the sign-in mode, the visitor's phone; HiddenFromOwner and
 // the two chat starters as markers; ContactLead as what it draws on the server (its children: the lead counter is a
@@ -43,7 +46,10 @@ vi.mock("next/navigation", async (orig) => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 
+// Declared in backend/etl/fixtures/known-numbers.txt. Two, so the profile's WhatsApp link carries a number of its own.
 const NUMBER = "+966500000000";
+const WHATSAPP = "+966500000001";
+const DIGITS = [NUMBER, WHATSAPP].map((n) => n.slice(4));
 const ID = "01890a5d-ac96-774b-bcce-b302099e0001";
 
 /** An async server component's output, awaited, all the way down; anything else is left to React. */
@@ -61,8 +67,9 @@ async function html(page: () => Promise<ReactNode>): Promise<string> {
   return renderToStaticMarkup(await resolved(await page()) as ReactElement);
 }
 
-/** Each way to reach somebody in the HTML, and whether it sits inside the marker: a tag walk, depth counted. With
- *  `selfAimed`, the profile's three that make no sense aimed at yourself as well. */
+/** Each way to reach somebody in the HTML, and whether it sits inside the marker: a tag walk, depth counted. A link is
+ *  one by its scheme or by carrying a stood-in number's digits, whatever its scheme. With `selfAimed`, the profile's
+ *  three that make no sense aimed at yourself as well. */
 function reaches(markup: string, selfAimed = false): { what: string; hidden: boolean }[] {
   const out: { what: string; hidden: boolean }[] = [];
   let depth = 0;
@@ -73,7 +80,12 @@ function reaches(markup: string, selfAimed = false): { what: string; hidden: boo
     if (tag === "x-start-chat") out.push({ what: "chat", hidden: depth > 0 });
     if (selfAimed && tag === "x-self-aimed") out.push({ what: /data-what="(\w+)"/.exec(attrs)![1], hidden: depth > 0 });
     const href = /\shref="([^"]*)"/.exec(attrs)?.[1] ?? "";
-    if (href.startsWith("tel:") || href.includes("wa.me/")) out.push({ what: href.startsWith("tel:") ? "call" : "whatsapp", hidden: depth > 0 });
+    // A link with no number in it (a share to WhatsApp, say) reaches nobody.
+    const carries = DIGITS.some((d) => href.includes(d));
+    const what = href.startsWith("tel:") ? "call"
+      : href.includes("wa.me/") || (carries && href.includes("whatsapp")) ? "whatsapp"
+      : carries ? "number" : null;
+    if (what) out.push({ what, hidden: depth > 0 });
   }
   expect(depth, "the marker's tags did not balance").toBe(0);
   return out;
@@ -115,7 +127,7 @@ const PAGES = {
     const { contractorDetailFromCore } = await import("@/lib/models/contractorDetail");
     state.found = { kind: "page", similar: [], view: contractorDetailFromCore({
       id: ID, slug: "moassasat-albinaa-7h3k", matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1,
-      regionId: 1, verified: false, nafathVerified: false, phone: NUMBER, whatsapp: "", joinedAt: "2025-01-02", isAvailable: true,
+      regionId: 1, verified: false, nafathVerified: false, phone: NUMBER, whatsapp: WHATSAPP, joinedAt: "2025-01-02", isAvailable: true,
       ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
       trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
       portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
@@ -146,5 +158,8 @@ describe("every way to reach somebody an owner's page draws is drawn inside Hidd
   it("CONTROL: a link drawn outside the marker is found outside it, whatever spelled it", () => {
     const outside = `<div><x-hidden-from-owner data-owned="{}"><a href="tel:${NUMBER}"></a></x-hidden-from-owner><a href="https://wa.me/966500000000"></a><x-start-chat></x-start-chat></div>`;
     expect(reaches(outside)).toEqual([{ what: "call", hidden: true }, { what: "whatsapp", hidden: false }, { what: "chat", hidden: false }]);
+    // By the number, whatever the scheme (PP-a): the app's spelling, WhatsApp's other host, a text message.
+    const byNumber = `<p><a href="whatsapp://send?phone=966500000000"></a><a href="https://api.whatsapp.com/send?phone=966500000001"></a><a href="sms:${NUMBER}"></a><a href="https://api.whatsapp.com/send?text=x"></a><a href="/contractors"></a></p>`;
+    expect(reaches(byNumber)).toEqual([{ what: "whatsapp", hidden: false }, { what: "whatsapp", hidden: false }, { what: "number", hidden: false }]);
   });
 });

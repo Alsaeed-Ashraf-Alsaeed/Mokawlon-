@@ -4,13 +4,18 @@
 // `RUN_ENDED_SQL` (core/src/listing-write.ts) is a SPELLING of three things nothing else held equal to it:
 // `retire_expired_listings`' WHERE (0090) and `retire_expired_ads`' (0349), each less `is_active`, and the complement
 // of the board views' `expires_at IS NULL OR expires_at > now()` (listings_live, properties_live, sponsored_ads_live).
-// So this is held by VALUE, not by text: over a grid of states — status × run (never ending, ended, going) × switched
-// on or off — the rows each sweep would switch off (run as the worker, in a transaction rolled back) are the rows its
+// So this is held by VALUE, not by text: over a grid of states — status × run (never ending, ended, just ended, ending
+// soon, going) × switched on or off — the rows each sweep would switch off (run as the worker, in a transaction rolled back) are the rows its
 // door refuses ON that are switched on, and among approved rows switched on the door refuses exactly what the board
 // hides. Properties have no run sweep (the worker's reads the licence), so theirs is held to the board alone.
 //
 // And all three are held to the grid's own definition, written out below and not read from any of them: an approved
-// row whose run has ended, switched on or off. Two per table.
+// row whose run has ended, switched on or off. Four per table.
+//
+// THE LINE HAS A CELL ON EACH SIDE OF IT, five minutes away (rev11's PP-b). With cells only years and a month from now,
+// a sweep given a day's grace still agreed with the door and the board on every cell, and the pin passed 3/3. Five
+// minutes is closer than a day-granular comparison or a time zone's hours, the drifts that would matter, and far
+// enough that a slow run does not carry `soon` across the line before its door is asked.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -61,21 +66,24 @@ function needDb(t: { skip(r: string): void }): boolean {
 const asSeller = <T>(f: (tx: never) => Promise<T>) =>
   withActor(app!, { role: 'user', accountId: A.id, sessionId: A.sessionId }, f as never) as Promise<T>;
 
-// THE GRID. `ended` is far in the past so that each sweep, which takes its oldest first under a limit, reaches it.
+// THE GRID. `ended` is far in the past so that each sweep, which takes its oldest first under a limit, reaches it;
+// `just` ended five minutes ago and `soon` ends in five, so the threshold itself is held (see `swept` for the limit).
 const STATUSES = ['pending', 'approved', 'rejected'] as const;
-const RUNS = { never: null, ended: '2000-01-01T00:00:00Z', going: 'in a month' } as const;
+const RUNS = { never: null, ended: '2000-01-01T00:00:00Z', just: 'five minutes ago', soon: 'in five minutes', going: 'in a month' } as const;
 type Cell = { id: string; status: string; run: keyof typeof RUNS; active: boolean };
 const grid = () => STATUSES.flatMap((status) => (Object.keys(RUNS) as (keyof typeof RUNS)[])
   .flatMap((run) => [true, false].map((active) => ({ status, run, active }))));
 /** The grid's own answer, not any of the three's: approved, and its run over. */
-const overByDefinition = (c: Cell) => c.status === 'approved' && c.run === 'ended';
+const overByDefinition = (c: Cell) => c.status === 'approved' && (c.run === 'ended' || c.run === 'just');
 const name = (c: Cell) => `${c.status}/${c.run}/${c.active ? 'on' : 'off'}`;
 
 /** Each cell's state, written as the owner after the row exists. */
 async function setState(table: string, c: Omit<Cell, 'id'>, id: string): Promise<void> {
   await owner!.query(
     `UPDATE ${table} SET status = $2::moderation_status, reviewed_at = now(), is_active = $4,
-            expires_at = CASE $3::text WHEN 'never' THEN NULL WHEN 'ended' THEN $5::timestamptz ELSE now() + interval '30 days' END
+            expires_at = CASE $3::text WHEN 'never' THEN NULL WHEN 'ended' THEN $5::timestamptz
+                                       WHEN 'just' THEN now() - interval '5 minutes' WHEN 'soon' THEN now() + interval '5 minutes'
+                                       ELSE now() + interval '30 days' END
       WHERE id = $1`, [id, c.status, c.run, c.active, RUNS.ended]);
 }
 
@@ -126,7 +134,11 @@ async function swept(sweep: string, cells: Cell[]): Promise<Set<string>> {
   const c = await worker!.connect();
   try {
     await c.query('BEGIN');
-    const ids = new Set((await c.query(`SELECT id FROM ${sweep}(200)`)).rows.map((r) => String(r.id)));
+    const rows = (await c.query(`SELECT id FROM ${sweep}(200)`)).rows;
+    // CONTROL: the sweep took fewer than its limit, so a `just` cell it left was not left by the limit. It takes its
+    // oldest first, and `just` is the newest run it may take.
+    assert.ok(rows.length < 200, `${sweep} reached its limit (${rows.length}): this database holds too many ended runs to read the line`);
+    const ids = new Set(rows.map((r) => String(r.id)));
     await c.query('ROLLBACK');
     return new Set(cells.filter((x) => ids.has(x.id)).map(name));
   } finally { c.release(); }
@@ -155,14 +167,14 @@ describe('the door refuses ON over exactly the run its sweep and its board call 
     const cells = await listings();
     const sweep = await swept('retire_expired_listings', cells), board = await onBoard('listings_live', cells);
     const refused = await refusedOn(cells, (tx, id) => setAvailability(tx, id, { isActive: true }));
-    // The grid's definition, written out: two cells, on and off.
+    // The grid's definition, written out: four cells, ended long ago and just now, each on and off.
     assert.deepEqual(sorted(refused), where(cells, overByDefinition));
-    assert.equal(refused.size, 2);
+    assert.equal(refused.size, 4);
     // The sweep switches off exactly the refused cells that are switched on.
     assert.deepEqual(sorted(sweep), where(cells, (c) => overByDefinition(c) && c.active));
     // Among approved cells switched on, the board hides exactly what the door refuses (CONTROL: it shows the rest).
     assert.deepEqual(where(cells, (c) => c.status === 'approved' && c.active && !board.has(name(c))), where(cells, (c) => overByDefinition(c) && c.active));
-    assert.equal(where(cells, (c) => board.has(name(c))).length, 2);
+    assert.equal(where(cells, (c) => board.has(name(c))).length, 3);
   });
 
   test('sponsored announcements: setAdActive ≡ retire_expired_ads ≡ sponsored_ads_live (rev11\'s S-a)', async (t) => {
@@ -171,10 +183,10 @@ describe('the door refuses ON over exactly the run its sweep and its board call 
     const sweep = await swept('retire_expired_ads', cells), board = await onBoard('sponsored_ads_live', cells);
     const refused = await refusedOn(cells, (tx, id) => setAdActive(tx, id, true));
     assert.deepEqual(sorted(refused), where(cells, overByDefinition));
-    assert.equal(refused.size, 2);
+    assert.equal(refused.size, 4);
     assert.deepEqual(sorted(sweep), where(cells, (c) => overByDefinition(c) && c.active));
     assert.deepEqual(where(cells, (c) => c.status === 'approved' && c.active && !board.has(name(c))), where(cells, (c) => overByDefinition(c) && c.active));
-    assert.equal(where(cells, (c) => board.has(name(c))).length, 2);
+    assert.equal(where(cells, (c) => board.has(name(c))).length, 3);
   });
 
   test('property advertisements: setPropertyFlags ≡ properties_live (no sweep reads their run)', async (t) => {
@@ -183,8 +195,8 @@ describe('the door refuses ON over exactly the run its sweep and its board call 
     const board = await onBoard('properties_live', cells);
     const refused = await refusedOn(cells, (tx, id) => setPropertyFlags(tx, id, { isActive: true }));
     assert.deepEqual(sorted(refused), where(cells, overByDefinition));
-    assert.equal(refused.size, 2);
+    assert.equal(refused.size, 4);
     assert.deepEqual(where(cells, (c) => c.status === 'approved' && c.active && !board.has(name(c))), where(cells, (c) => overByDefinition(c) && c.active));
-    assert.equal(where(cells, (c) => board.has(name(c))).length, 2);
+    assert.equal(where(cells, (c) => board.has(name(c))).length, 3);
   });
 });
