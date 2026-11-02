@@ -80,9 +80,12 @@ describe("a path carrying a NUL (B-NUL-SITE)", () => {
     }
   });
 
+  // This file reads each literal as a regex over the path as written. Which form Next tests them against is measured on a
+  // build, not modelled here: `/ads/a%00b.png` and `/ads/x%2500y.png` both run the proxy, `/ads/x%25y.png` does not
+  // (rev11, FEATURE REVIEW 9). So no claim about `%2500` is made here; the door's own reading is proxyNul.test.ts's.
   it("adds nothing else: the first entry and the second, and an asset without a NUL is still skipped", () => {
     expect(patterns).toHaveLength(2);
-    for (const p of ["/_next/static/chunks/main.js", "/favicon.ico", "/brand/icon_logo.png", "/fonts/x.woff2", "/a%2500.css"]) {
+    for (const p of ["/_next/static/chunks/main.js", "/favicon.ico", "/brand/icon_logo.png", "/fonts/x.woff2"]) {
       expect(runsAny(p), p).toBe(false);
     }
   });

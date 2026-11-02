@@ -239,11 +239,23 @@ async function cspFor(pathname: string, nonce: string | null): Promise<string> {
  * under its own policy.
  */
 /**
- * Whether a request's address carries U+0000 (B-NUL-SITE): escaped in the path (written raw, Node's parser refuses it
- * before this runs), or in a query key or value, which the URL has already decoded.
+ * Whether a request's address carries U+0000 (B-NUL-SITE): in a path segment AS A PAGE READS IT, or in a query key or
+ * value, which the URL has already decoded. Written raw, a NUL in the path is refused by Node's parser before this runs.
+ *
+ * A page reads its segment decoded twice: once by Next, then by its own decodeSegment. So `%2500`, `%25%30%30` and
+ * their kin are a NUL at the page as `%00` is, and the page bound it behind a correct-looking 404 (rev11's BS-a,
+ * measured: one failed bind logged for each; none for a third encoding). Each segment is decoded as far as that here.
+ * `%00` is still looked for as written, so a segment that does not decode is not let through on that account.
  */
 export function addressCarriesNul(url: URL): boolean {
   if (url.pathname.includes("%00")) return true;
+  for (const segment of url.pathname.split("/")) {
+    let v = segment;
+    for (let i = 0; i < 2; i++) {
+      try { v = decodeURIComponent(v); } catch { break; }
+      if (v.includes("\u0000")) return true;
+    }
+  }
   for (const [k, v] of url.searchParams) if (k.includes("\u0000") || v.includes("\u0000")) return true;
   return false;
 }
@@ -289,7 +301,10 @@ export async function proxy(request: NextRequest) {
   // Here and not in the reader: a page under a loading boundary that threw `notFound()` would answer a 200 (PRE-1),
   // and only a page may throw one (loadingBoundary.test.ts). A rewrite to a path nothing matches is a real 404, with
   // this policy on it like any document.
-  if (addressCarriesNul(request.nextUrl)) return withCsp(request, pathname, new URL(NOWHERE, request.url));
+  //
+  // The policy is the 404 page's, never the route's: under a signed-in route it would be the nonce policy, and the
+  // prerendered 404 page's scripts carry no nonce, so the browser refused them (rev11's BS-b, measured: 18 refused).
+  if (addressCarriesNul(request.nextUrl)) return withCsp(request, NOWHERE, new URL(NOWHERE, request.url));
 
   // ## Every branch below is now reached by EVERY route
   //
