@@ -162,7 +162,9 @@ const ERROR_ONLY = {
  * The envelope of a route that declares its 400: `issues` IS PART OF THIS SHAPE. Every 400 on such a route is
  * serialised through it, the framework's validation failure included, and a schema that leaves `issues` out strips
  * them — or, as it once was, does not describe the failure at all and turns it into a 500. Three boards wrote it out;
- * C1 needed it when it came to declare its own 400 (NIT-2b).
+ * C1 needed it when it came to declare its own 400 (NIT-2b); and every other 400 in this file was `ERROR_ONLY` until
+ * ISSUES-19, so a validation failure there arrived as `{"error":{"code":"validation_failed"}}` and nothing else. Every
+ * route the server registers that declares a 400 is held to carry `issues` in it (test/issues-declared.test.ts).
  */
 const ERROR_WITH_ISSUES = {
   type: 'object',
@@ -541,7 +543,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           },
           additionalProperties: false,
         },
-        response: { 200: schema, 301: ERROR_ONLY, 400: ERROR_ONLY,
+        response: { 200: schema, 301: ERROR_ONLY, 400: ERROR_WITH_ISSUES,
                     404: ERROR_ONLY, 503: ERROR_ONLY },
       },
     }, async (req, reply) => {
@@ -590,7 +592,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.post('/api/v1/resolve', {
     schema: {
       body: RESOLVE_BODY_SCHEMA,
-      response: { 200: RESOLVE_SCHEMA, 400: ERROR_ONLY, 404: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: RESOLVE_SCHEMA, 400: ERROR_WITH_ISSUES, 404: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -624,7 +626,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
           city: { type: 'integer', minimum: 1 },
         },
       },
-      response: { 200: AD_LIST_SCHEMA, 400: ERROR_ONLY, 401: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: AD_LIST_SCHEMA, 400: ERROR_WITH_ISSUES, 401: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -679,7 +681,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get('/api/v1/config/app-version', {
     schema: {
       querystring: { type: 'object', additionalProperties: false, properties: {} },
-      response: { 200: APP_VERSION_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: APP_VERSION_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
     },
   }, async (_req, reply) => {
     // 503 AND NOT A FABRICATED ZERO. Returning `minBuild: 0` here would be
@@ -709,7 +711,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get('/api/v1/config/nafath', {
     schema: {
       querystring: { type: 'object', additionalProperties: false, properties: {} },
-      response: { 200: NAFATH_GATE_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: NAFATH_GATE_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
     },
   }, async (_req, reply) => {
     // 503 and not a fabricated `false`, as S1: the app reads the gate off on any
@@ -744,7 +746,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   app.get('/api/v1/contractors/stats', {
     schema: {
       querystring: { type: 'object', additionalProperties: false, properties: {} },
-      response: { 200: SITE_STATS_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: SITE_STATS_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
     },
   }, async (_req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -770,7 +772,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: { city: { type: 'integer', minimum: 1 } },
       },
-      response: { 200: GEO_INDEX_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: GEO_INDEX_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -799,7 +801,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         },
       },
       // 401: a token that does not verify; the app refreshes and asks again.
-      response: { 200: IDEA_PAGE_SCHEMA, 400: ERROR_ONLY, 401: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: IDEA_PAGE_SCHEMA, 400: ERROR_WITH_ISSUES, 401: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -1101,7 +1103,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: { limit: { type: 'integer', minimum: 1, maximum: LIST_STRIP_MAX } },
       },
-      response: { 200: LISTING_LIST_SCHEMA, 400: ERROR_ONLY, 503: ERROR_ONLY },
+      response: { 200: LISTING_LIST_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
@@ -1218,7 +1220,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       },
       response: {
         200: PIN_COLLECTION_SCHEMA,
-        400: ERROR_ONLY,
+        400: ERROR_WITH_ISSUES,
         503: ERROR_ONLY,
       },
     },

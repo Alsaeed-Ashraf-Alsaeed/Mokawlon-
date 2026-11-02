@@ -49,6 +49,9 @@ const ERROR_WITH_FIELD = {
       properties: {
         code: { type: 'string' }, field: { type: 'string' }, reason: { type: 'string' },
         attemptsRemaining: { type: 'integer' }, retryAfterSeconds: { type: 'integer' },
+        // The framework's validation failure names what to fix (server.ts's error handler); undeclared, it was
+        // stripped from every 400 here (ISSUES-19).
+        issues: { type: 'array', items: { type: 'string' } },
       },
       required: ['code'],
     },
