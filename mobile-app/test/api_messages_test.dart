@@ -42,6 +42,8 @@ const List<String> _wireCodes = <String>[
   'duplicate_stage', 'too_many_stages',
   // H5-1b (0307): the withdrawal budget, D14's 429.
   'withdraw_limit',
+  // SWITCH-RUN (37bd12f3, 35054dcd): a switch over an ended run, the boards' 422 and the sponsored adverts' own.
+  'run_ended', 'ad_run_ended',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
