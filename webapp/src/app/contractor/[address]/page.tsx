@@ -449,11 +449,18 @@ export default async function ContractorPage({ params }: Params) {
               </HiddenFromOwner>
               {/* «ادعُ للتقديم على مشروع» (W-8l): the app's invite-to-bid action, on the new backend only, by the
                   contractor's account id — the same key the save, the review form and the lead counter use. */}
-              {actions.invite && worker.saveKey && (
-                <InviteToBid contractorId={worker.saveKey} contractorName={worker.name || "مقاول"} />
-              )}
+              {/* Nor, on their own profile, what makes no sense aimed at yourself — the invitation to bid, the save,
+                  and report or block below — each refused with 409 `self` behind it, and each hidden by the app
+                  already (PRE-2c): one /me read answers all four places. */}
+              <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>
+                {actions.invite && worker.saveKey && (
+                  <InviteToBid contractorId={worker.saveKey} contractorName={worker.name || "مقاول"} />
+                )}
+              </HiddenFromOwner>
               <div className="flex gap-2.5">
-                {actions.save && saveId && <SaveToggle kind="saved" itemId={saveId} />}
+                <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>
+                  {actions.save && saveId && <SaveToggle kind="saved" itemId={saveId} />}
+                </HiddenFromOwner>
                 <ShareButton
                   title={worker.name || "مقاول"}
                   className="btn btn-quiet flex-1"
@@ -482,12 +489,14 @@ export default async function ContractorPage({ params }: Params) {
             ? worker.saveKey && (
               // The profile by its account, as the app's API build files it: the account is the content too, and
               // the about text what the moderator reads (W-10a).
-              <ReportOrBlock
-                subject={{ account: worker.saveKey }}
-                kind="profile"
-                contentId={worker.saveKey}
-                contentSummary={worker.aboutMe}
-              />
+              <HiddenFromOwner owned={{ accountId: worker.saveKey }}>
+                <ReportOrBlock
+                  subject={{ account: worker.saveKey }}
+                  kind="profile"
+                  contentId={worker.saveKey}
+                  contentSummary={worker.aboutMe}
+                />
+              </HiddenFromOwner>
             )
             : worker.writeKey && (
               <ModerationMenu

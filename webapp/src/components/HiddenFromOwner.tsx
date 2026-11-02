@@ -6,7 +6,8 @@
 /**
  * The ways to reach somebody — «مراسلة», a call, WhatsApp — drawn for everybody but that somebody: an advert's own
  * publisher, or the contractor on their own profile (PRE-2, the owner's rule of 2 Nov 2026 and its answer the same
- * day; `@/lib/models/ownAdvert`).
+ * day; `@/lib/models/ownAdvert`). And on the profile, what makes no sense aimed at yourself — invite, save, report,
+ * block — as the app already hides them there (PRE-2c). Several on one page share one read (`askIfMine`).
  *
  * The page is one cached page for every visitor (ISR), so who is looking is decided here, after hydration: a guest is
  * nobody's own and is asked nothing, and a signed-in visitor's browser asks one read once (an advert's owner-only

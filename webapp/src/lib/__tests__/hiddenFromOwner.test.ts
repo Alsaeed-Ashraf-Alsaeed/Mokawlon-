@@ -1,7 +1,8 @@
 // منصة مقاولون — PRE-2: no way to reach yourself — not on an advert you published (the owner's rule, 2 Nov 2026,
 // decided by the server comparing both ids), and not on your own contractor profile (the owner's answer the same day).
 // The read's answer and how it is asked; and every file under app/ that draws a way to reach somebody, each either a
-// page that hides it from its own owner or declared not one, with why.
+// page that hides it from its own owner or declared not one, with why. And on a contractor's own profile, what makes
+// no sense aimed at yourself (PRE-2c), as the app hides it.
 import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -55,6 +56,29 @@ describe("the owner-only read the page asks", () => {
     vi.stubGlobal("document", { cookie: "" });
     const none = await askIfMine({ propertyId: ID });
     expect([none.ok, none.status, asked.length]).toEqual([false, 401, 1]);
+  });
+
+  it("is asked once by every place on a page that asks it at once, and afresh once it has answered (PRE-2c)", async () => {
+    const asked: string[] = [];
+    const answers: (() => void)[] = [];
+    vi.stubGlobal("fetch", ((url: string) => {
+      asked.push(url);
+      return new Promise<Response>((done) => answers.push(() =>
+        done(new Response(JSON.stringify({ id: ID }), { status: 200, headers: { "Content-Type": "application/json" } }))));
+    }) as unknown as typeof fetch);
+    vi.stubGlobal("document", { cookie: "mk_in=1" });
+    const profile: Owned = { accountId: ID };
+    const four = [askIfMine(profile), askIfMine(profile), askIfMine({ accountId: ID }), askIfMine(profile)];
+    const advert = askIfMine({ listingId: ID });
+    await vi.waitFor(() => expect(asked).toEqual(["/api/v1/me", `/api/v1/me/listings/${ID}`]));
+    answers.forEach((answer) => answer());
+    expect((await Promise.all(four)).map((r) => isOwnersAnswer(r, profile))).toEqual([true, true, true, true]);
+    expect(isOwnersAnswer(await advert, { listingId: ID })).toBe(true);
+
+    const next = askIfMine(profile);
+    await vi.waitFor(() => expect(asked).toEqual(["/api/v1/me", `/api/v1/me/listings/${ID}`, "/api/v1/me"]));
+    answers[2]();
+    expect(isOwnersAnswer(await next, profile)).toBe(true);
   });
 });
 
@@ -120,6 +144,25 @@ describe("every file under app/ that draws a way to reach somebody", () => {
 
   it("is a page hidden from its owner or declared nobody's", () => {
     expect(files).toEqual([...Object.keys(OWNED), ...Object.keys(NOBODYS)].sort());
+  });
+
+  // What makes no sense aimed at yourself, on your own profile (PRE-2c): the app hides each there already. Each is
+  // refused with 409 `self` behind it.
+  const SELF_AIMED = ["InviteToBid", "SaveToggle", "ReportOrBlock"];
+  it("app/contractor/[address]/page.tsx: its invitation to bid, its save and its report-or-block are each drawn inside HiddenFromOwner, asked by the accountId", () => {
+    const page = "app/contractor/[address]/page.tsx";
+    const found: ts.Node[] = [];
+    const walk = (n: ts.Node): void => { if (SELF_AIMED.includes(tagOf(n) ?? "")) found.push(n); ts.forEachChild(n, walk); };
+    walk(parse(page));
+    expect(found.map((n) => tagOf(n)).sort()).toEqual([...SELF_AIMED].sort());
+    for (const n of found) {
+      const hiders = hiddenBy(n);
+      expect(hiders.length, `${tagOf(n)} is hidden from its owner`).toBeGreaterThan(0);
+      for (const hider of hiders) {
+        const owned = hider.openingElement.attributes.properties.find((a) => ts.isJsxAttribute(a) && a.name.getText() === "owned");
+        expect(owned?.getText() ?? "", "asked by the profile's account").toMatch(/\{\s*accountId:/);
+      }
+    }
   });
 
   for (const [path, kind] of Object.entries(OWNED)) {
