@@ -25,7 +25,9 @@ export interface QueuedReport {
   tookDown: boolean; tookDownAt: string | null;
   reporterId: string | null; reporterPhone: string | null;
   reportedId: string | null; reportedPhone: string | null; reportedName: string | null;
-  /** How many other reports are still open against the same party. */
+  /** How many reports are still open (pending) against the same party — THIS one included while it is pending (0120's
+   *  `report_queue`: two pending reports against one account each read 2). The site and the app show one fewer on a
+   *  pending row, the count itself on a closed one. */
   openAgainstReported: number;
   /** Whether this kind has an automatic takedown (a table and a column to hide by). */
   takedownAvailable: boolean;
