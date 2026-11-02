@@ -1,0 +1,320 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The properties' queue on the API build (G13, G14): the client's requests and
+// rows, and the page — what a row shows (the compliance facts the review
+// checks), the run an approval picks, the refusal's reason, the refusals by
+// code, the step-up's lapse, and a full page said as full.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/property_queue_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
+import 'package:real_state/ui/pages/property_queue_api_page.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+const String _p1 = '01a0c1d2-0000-7000-8000-0000000ac001';
+const String _p2 = '01a0c1d2-0000-7000-8000-0000000ac002';
+
+/// The declared fixture (backend/etl/fixtures/known-numbers.txt).
+const String _contact = '+966552160050';
+
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 70, 'name': 'النرجس', 'cityId': 7}],
+};
+
+http.Response _refusal(int status, String code, [String? reason]) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
+    headers: _json);
+
+/// G13's row: a villa for sale with a good licence, unless asked otherwise.
+Map<String, dynamic> _row(String id,
+        {String title = 'فيلا التجربة',
+        String ownerName = 'مالك التجربة',
+        String? contactPhone = _contact,
+        String offerGroup = 'sale',
+        bool licenceLapsed = false,
+        String? expiry = '2099-12-31',
+        bool hasDisputes = false,
+        List<String>? photos}) =>
+    <String, dynamic>{
+      'id': id, 'slug': 'villa-$id', 'title': title, 'description': 'فيلا دورين مع ملحق', 'propertyType': 'villa',
+      'offerType': offerGroup == 'sale' ? 'sale' : 'unknown', 'offerGroup': offerGroup, 'price': 1500000, 'area': 400,
+      'rooms': 6, 'bedrooms': 5, 'bathrooms': 4, 'floors': 2, 'status': 'pending', 'reviewNote': '', 'cityId': 7,
+      'districtId': 70, 'contactPhone': contactPhone, 'hasDisputes': hasDisputes,
+      'rightsNotes': hasDisputes ? 'نزاع على الحد الشمالي' : '', 'adLicenseNumber': '7200000001', 'adLicenseExpiry': expiry,
+      'licenceLapsed': licenceLapsed, 'advertiserRole': 'owner', 'falLicenseNumber': '', 'photos': photos ?? <String>[],
+      'ownerId': '01a0c1d2-0000-7000-8000-00000000c001', 'ownerName': ownerName,
+      'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z',
+    };
+
+class _Server {
+  _Server(this.rows);
+
+  /// G13's answer, read again at every read.
+  http.Response Function() rows;
+  http.Response Function() decision = () => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json);
+  final List<String> said = <String>[];
+  final List<http.Request> requests = <http.Request>[];
+
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async {
+      final String path = req.url.path.replaceFirst('/api/v1', '');
+      if (path == '/places') return http.Response(jsonEncode(_places), 200, headers: _json);
+      said.add('${req.method} $path${req.url.hasQuery ? '?${req.url.query}' : ''}');
+      requests.add(req);
+      if (path.endsWith('/decision')) return decision();
+      return rows();
+    }),
+  );
+  late final PropertyQueueApi api = PropertyQueueApi(client, PlacesApi(client));
+}
+
+http.Response Function() _items(List<Map<String, dynamic>> rows) =>
+    () => http.Response(jsonEncode(<String, dynamic>{'items': rows}), 200, headers: _json);
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
+
+const String _read = 'GET /admin/properties?status=pending&limit=50';
+
+void main() {
+  tearDown(ModeratorSession.instance.forget);
+
+  group('PropertyQueueApi', () {
+    test('G13: the pending fifty as the moderator, each as the card draws it — the city and district by name, the advertiser by G13\'s name, the photographs, the published number — and NO phone stamped as its owner', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_p1, photos: <String>['https://files.test/p1.webp']),
+        _row(_p2, contactPhone: null),
+      ]));
+      final List<Property> properties = await s.api.pending();
+      expect(s.said, <String>[_read]);
+      expect(s.requests.single.headers['authorization'], 'Bearer acc');
+      final Property p = properties.first;
+      expect(<Object>[p.id, p.title, p.city, p.district, p.images, p.ownerName, p.ownerPhone, p.contactPhone, p.status, p.advertiserRole],
+          <Object>[_p1, 'فيلا التجربة', 'الرياض', 'النرجس', <String>['https://files.test/p1.webp'], 'مالك التجربة', '', _contact,
+            PropertyStatus.pending, AdvertiserRole.owner]);
+      expect(p.isLicenceExpired, isFalse);
+      expect(properties.last.contactPhone, '', reason: 'a number G13 gives as null is unstated, not an error');
+    });
+
+    test('G13\'s LICENCE is the server\'s word: lapsed reads lapsed whatever the date says; no expiry reads lapsed; a "wanted" post needs none', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_p1, licenceLapsed: true),
+        _row(_p2, expiry: null),
+        _row('01a0c1d2-0000-7000-8000-0000000ac003', offerGroup: 'wanted', expiry: null),
+      ]));
+      final List<Property> properties = await s.api.pending();
+      expect(<bool>[for (final Property p in properties) p.isLicenceExpired], <bool>[true, true, false]);
+    });
+
+    test('G14: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[]));
+      await s.api.decide(_p1, approve: true, runDays: 14);
+      await s.api.decide(_p1, approve: true);
+      await s.api.decide(_p1, approve: false, note: '  ${kPropertyRejectReasons.first}  ');
+      await s.api.decide(_p1, approve: false, note: 'س' * 301);
+      await s.api.decide(_p1, approve: false);
+      expect(s.said, List<String>.filled(5, 'POST /admin/properties/$_p1/decision'));
+      final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
+      expect(bodies.sublist(0, 3), <Object>[
+        <String, dynamic>{'status': 'approved', 'runDays': 14},
+        <String, dynamic>{'status': 'approved', 'runDays': 60},
+        <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons.first},
+      ]);
+      expect((bodies[3]! as Map<String, dynamic>)['note'], 'س' * 300);
+      expect(bodies[4], <String, dynamic>{'status': 'rejected', 'note': null});
+    });
+  });
+
+  group('the page', () {
+    Future<void> pump(WidgetTester tester, _Server s) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          key: UniqueKey(),
+          home: Builder(
+            builder: (BuildContext context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(builder: (_) => PropertyQueueApiPage(queue: s.api))),
+                  child: const Text('افتح القائمة'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('افتح القائمة'));
+      await _settle(tester);
+    }
+
+    testWidgets('A ROW: the advertisement as the board draws it, and the Firebase page\'s footer — the advertiser by name and role, the published number in the site\'s words, the licence, a disclosed dispute — and the two verdicts, with no delete and no filter', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_p1),
+        _row(_p2, title: 'فيلا بترخيص منتهٍ', licenceLapsed: true, hasDisputes: true, contactPhone: null),
+      ]));
+      await pump(tester, s);
+      expect(s.said, <String>[_read]);
+      expect(find.text('مراجعة العقارات'), findsOneWidget);
+      expect(find.textContaining('المعلن: مالك التجربة (مالك العقار)'), findsNWidgets(2));
+      expect(find.textContaining('رقم التواصل: \u2066$_contact\u2069'), findsOneWidget);
+      expect(find.textContaining('الترخيص: 7200000001 حتى 2099-12-31'), findsOneWidget);
+      expect(find.textContaining('⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'), findsOneWidget);
+      expect(find.textContaining('⚠ أفصح عن نزاع: نزاع على الحد الشمالي'), findsOneWidget);
+      expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 0]);
+      expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
+    });
+
+    testWidgets('NOTHING WAITING: the Firebase page\'s words', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[])));
+      expect(find.text('لا توجد إعلانات بانتظار المراجعة'), findsOneWidget);
+    });
+
+    testWidgets('APPROVED for a run: the sheet offers the Firebase page\'s runs, which are the site\'s, a dismissed sheet sends nothing, the run picked is sent, the row leaves, and the toast names the run', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_p1), _row(_p2, title: 'فيلا ثانية')]));
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      // The site's RUN_OPTIONS (webapp/src/lib/models/propertyQueueApi.ts).
+      expect(<String>[for (final int d in <int>[7, 14, 30, 60, 90, 120, 180]) if (find.text('$d يوماً').evaluate().isNotEmpty) '$d'],
+          <String>['7', '14', '30', '60', '90', '180']);
+      await tester.tapAt(const Offset(200, 100));
+      await _settle(tester);
+      expect(s.said, <String>[_read], reason: 'a dismissed sheet sent a verdict');
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      await tester.tap(find.text('90 يوماً'));
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/properties/$_p1/decision');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 90});
+      expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('فيلا ثانية').evaluate().length], <int>[0, 1]);
+      expect(find.text('تم اعتماد الإعلان ونشره لمدة 90 يوماً'), findsOneWidget);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED: a cancelled dialog sends nothing; a reason chip fills the field and is sent; a refusal with no reason is sent with none, as the Firebase page and the site both allow; «تم رفض الإعلان وإبلاغ صاحبه»', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_p1), _row(_p2, title: 'فيلا ثانية')]));
+      await pump(tester, s);
+      await tester.tap(find.text('رفض').first);
+      await _settle(tester);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(s.said, <String>[_read], reason: 'a cancelled refusal sent a verdict');
+      await tester.tap(find.text('رفض').first);
+      await _settle(tester);
+      await tester.tap(find.text(kPropertyRejectReasons[1]));
+      await _settle(tester);
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'note': kPropertyRejectReasons[1]});
+      expect(find.text('فيلا التجربة'), findsNothing);
+      expect(find.text('تم رفض الإعلان وإبلاغ صاحبه'), findsOneWidget);
+      await _drainToasts(tester);
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(<Object?>[s.said.last, jsonDecode(s.requests.last.body)],
+          <Object?>['POST /admin/properties/$_p2/decision', <String, dynamic>{'status': 'rejected', 'note': null}]);
+      expect(find.text('فيلا ثانية'), findsNothing);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('REFUSED VERDICTS: gone (404) leaves the row, said in the site\'s words; anything else keeps it with its buttons, said in the Firebase page\'s', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_p1)]));
+      s.decision = () => _refusal(500, 'internal');
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      await tester.tap(find.text('$kPropertyDurationDays يوماً'));
+      await _settle(tester);
+      expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('تعذر اعتماد الإعلان').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+      s.decision = () => throw http.ClientException('offline');
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('تعذر رفض الإعلان').evaluate().length], <int>[1, 1]);
+      await _drainToasts(tester);
+      expect(find.text('اعتماد ونشر'), findsOneWidget, reason: 'a failed verdict left its row busy');
+      s.decision = () => _refusal(404, 'not_found');
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      await tester.tap(find.text('$kPropertyDurationDays يوماً'));
+      await _settle(tester);
+      expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text(kPropertyQueueGone).evaluate().length], <int>[0, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_p1)]));
+      s.decision = () => _refusal(403, 'forbidden', 'not_elevated');
+      await pump(tester, s);
+      await tester.tap(find.text('رفض'));
+      await _settle(tester);
+      await tester.tap(find.text('رفض الإعلان'));
+      await _settle(tester);
+      expect(ModeratorSession.instance.isElevated, isFalse);
+      expect(find.byType(PropertyQueueApiPage), findsNothing);
+      expect(find.text('افتح القائمة'), findsOneWidget);
+    });
+
+    testWidgets('THE QUEUE REFUSED (403) on its read is the same lapse; no network is said in the network\'s words; any other failure in the Firebase page\'s, with a retry', (WidgetTester tester) async {
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      await pump(tester, _Server(() => _refusal(403, 'forbidden', 'not_elevated')));
+      expect(<Object>[ModeratorSession.instance.isElevated, find.byType(PropertyQueueApiPage).evaluate().length], <Object>[false, 0]);
+      await pump(tester, _Server(() => throw http.ClientException('offline')));
+      expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget);
+      final _Server s = _Server(() => _refusal(500, 'internal'));
+      await pump(tester, s);
+      expect(find.text('تعذر تحميل القائمة، تحقق من الاتصال'), findsOneWidget);
+      s.rows = _items(<Map<String, dynamic>>[_row(_p1)]);
+      await tester.tap(find.text('إعادة المحاولة'));
+      await _settle(tester);
+      expect(<Object>[s.said.length, find.text('فيلا التجربة').evaluate().length], <Object>[2, 1]);
+    });
+
+    testWidgets('A FULL PAGE (fifty) says there may be more, in the site\'s words; forty-nine does not', (WidgetTester tester) async {
+      final List<Map<String, dynamic>> fifty = <Map<String, dynamic>>[
+        for (int i = 0; i < 50; i++) _row('01a0c1d2-0000-7000-8000-0000000ac${i.toString().padLeft(3, '0')}', title: 'فيلا $i'),
+      ];
+      final _Server s = _Server(_items(fifty));
+      await pump(tester, s);
+      expect(find.text('يعرض هذا الجدول 50 إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
+      s.rows = _items(fifty.sublist(1));
+      await tester.fling(find.text('فيلا 1'), const Offset(0, 400), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(<Object>[s.said.length, find.textContaining('يعرض هذا الجدول').evaluate().length], <Object>[2, 0],
+          reason: 'a pull reads the queue again, and forty-nine is not full');
+    });
+  });
+}

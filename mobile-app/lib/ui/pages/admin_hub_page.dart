@@ -13,6 +13,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/moderator_elevation.dart';
 import 'ad_queue_api_page.dart';
 import 'listing_queue_api_page.dart';
+import 'property_queue_api_page.dart';
 import 'complaints_admin_page.dart';
 import 'reports_admin_page.dart';
 import 'listings_admin_page.dart';
@@ -36,10 +37,10 @@ import 'verification_queue_api_page.dart';
 /// the two new ones behind the one that already worked.
 ///
 /// ON THE API BUILD only the queues that reach the API are drawn: today the
-/// sponsored adverts (I10, I11), the marketplace (H10, H11) and verification
-/// (P4–P6, V3). The other four still read Firestore, which that build has no
-/// session for, so a door would open onto a failure; each joins as its queue
-/// moves (`/admin/*` serves all seven).
+/// sponsored adverts (I10, I11), the properties (G13, G14), the marketplace
+/// (H10, H11) and verification (P4–P6, V3). The other three still read
+/// Firestore, which that build has no session for, so a door would open onto
+/// a failure; each joins as its queue moves (`/admin/*` serves all seven).
 class AdminHubPage extends StatelessWidget {
   const AdminHubPage({super.key, this.onApi});
 
@@ -89,6 +90,13 @@ class AdminHubPage extends StatelessWidget {
                 title: 'الإعلانات الممولة',
                 subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
                 page: const AdQueueApiPage(),
+              ),
+              _door(
+                context,
+                icon: Icons.home_work_outlined,
+                title: 'العقارات',
+                subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
+                page: const PropertyQueueApiPage(),
               ),
               _door(
                 context,
