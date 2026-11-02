@@ -381,10 +381,10 @@ export const RUN_ENDED_NOTICE = "انتهت مدة عرض هذا الإعلان 
  *
  * THE RUN BEFORE THE PAUSE, because `is_active` has two writers on the new backend: the seller's pause, and the
  * worker's `retire_expired_listings`, which switches an ended listing off within one interval (300 s by default) to
- * keep the board's indexes small. Read pause-first, as the app's ListingStatusPill still reads it, a swept listing said
- * «متوقف مؤقتاً» and offered «استئناف», which answered 200 and was undone at the next sweep (rev11, PILL-SIBLINGS: a
- * loop, measured). Switching it back on cannot bring a listing whose run is over back; an edit sent for review can,
- * so the run is the cause to name. The app's half is the phone lane's (sellerStatus.test.ts holds the gap).
+ * keep the board's indexes small. Read pause-first, as both halves once read it, a swept listing said «متوقف مؤقتاً»
+ * and offered «استئناف», which answered 200 and was undone at the next sweep (rev11, PILL-SIBLINGS: a loop, measured).
+ * Switching it back on cannot bring a listing whose run is over back; an edit sent for review can, so the run is the
+ * cause to name. The app's ListingStatusPill reads the same order (PILL-SIBLINGS, the app's half).
  */
 export interface SellerStatus {
   label: string;

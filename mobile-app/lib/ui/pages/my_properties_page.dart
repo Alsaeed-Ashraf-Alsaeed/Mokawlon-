@@ -142,10 +142,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
     final bool busy = _busyIds.contains(property.id);
     final bool needsFreshLicence = property.isLicenceExpired &&
         property.offerGroup != PropertyOfferGroup.wanted;
-    // Approved, not closed, and its licence lapsed or its run over (the
-    // site's `runOver`): the sweep switches it off again within the interval.
+    // Approved, and its licence lapsed or its run over, closed or not: the
+    // sweep switches it off again within the interval and never reads the
+    // deal, and the server refuses a lapsed licence's switch outright (422
+    // licence_expired) — so no switch is offered (rev22's F1).
     final bool runOver = property.status == PropertyStatus.approved &&
-        property.dealStatus != PropertyDealStatus.closed &&
         (property.isLicenceExpired || property.isExpired);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

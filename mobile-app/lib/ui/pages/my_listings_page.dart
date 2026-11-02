@@ -173,11 +173,16 @@ class _MyListingsPageState extends State<MyListingsPage> {
 
   Widget _tileFooter(Listing listing) {
     final bool busy = _busyIds.contains(listing.id);
-    // Approved, unsold, and its run over — whether or not the worker's sweep
-    // has switched it off yet (the site's sellerStatusOf, `runEnded`).
-    final bool runEnded = listing.status == ListingStatus.approved &&
-        listing.dealStatus != ListingDealStatus.sold &&
-        listing.isRunEnded;
+    // Approved and its run over, sold or not: retire_expired_listings never
+    // reads the deal, so it switches a sold listing off too, and a switch
+    // back on would loop (rev22's F1). That gates the switch.
+    final bool runOver =
+        listing.status == ListingStatus.approved && listing.isRunEnded;
+    // The same, unsold — whether or not the worker's sweep has switched it off
+    // yet (the site's sellerStatusOf, `runEnded`). That gates the notice: a
+    // sold listing has nothing to resubmit for.
+    final bool runEnded =
+        runOver && listing.dealStatus != ListingDealStatus.sold;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -259,9 +264,10 @@ class _MyListingsPageState extends State<MyListingsPage> {
                       style: TextStyle(fontSize: 12.5.r),
                     ),
                   ),
-                  // Not over an ended run: the sweep switches it off again
-                  // within the interval, so «إعادة التشغيل» would loop.
-                  if (listing.status == ListingStatus.approved && !runEnded)
+                  // Not over an ended run, sold or not: the sweep switches it
+                  // off again within the interval, so «إعادة التشغيل» would
+                  // loop.
+                  if (listing.status == ListingStatus.approved && !runOver)
                     PopupMenuItem<String>(
                       value: 'toggleActive',
                       child: Text(

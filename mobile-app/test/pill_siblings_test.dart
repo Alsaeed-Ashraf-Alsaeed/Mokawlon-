@@ -8,7 +8,9 @@
 // called the sweep's switch «متوقف مؤقتاً»; «إعادة التشغيل» was offered, answered, and undone at the
 // next sweep. Now the run's end reads first, the notice under «عروضي»'s card shows for a switched-off
 // listing too, in the owner's words, and no pause switch is offered over an ended run or a lapsed
-// licence — the site's sellerStatusOf, ownerStatusOf, MyListingActions and MyPropertyActions.
+// licence — the site's sellerStatusOf, ownerStatusOf, MyListingActions and MyPropertyActions —
+// sold or closed included, where the site still keeps it (rev22's F1): the sweeps never read the
+// deal, so a sold listing's «إعادة التشغيل» looped, and a closed ad's lapsed licence answered 422.
 //
 // The sentences are written out: an expectation read from the code would agree with whatever it says.
 import 'package:flutter/material.dart';
@@ -226,8 +228,13 @@ void main() {
     testWidgets('live: no notice, and «إيقاف مؤقت»', (WidgetTester tester) async {
       expect(await _myListing(tester, _listing(expiresAt: _future)), <int>[0, 1, 0, 1, 1, 1]);
     });
-    testWidgets('sold, its run over: no notice, and the switch stays, as the site keeps it', (WidgetTester tester) async {
-      expect(await _myListing(tester, _listing(deal: 'sold', expiresAt: _past)), <int>[0, 1, 0, 1, 1, 1]);
+    // The sweep never reads the deal: a sold listing past its run is switched off like any other
+    // (rev22's F1, walked: «إعادة التشغيل» answered 200 and the next sweep undid it).
+    testWidgets('sold, its run over, switched off by the sweep: no notice, and no switch to undo it', (WidgetTester tester) async {
+      expect(await _myListing(tester, _listing(deal: 'sold', isActive: false, expiresAt: _past)), <int>[0, 0, 0, 1, 1, 1]);
+    });
+    testWidgets('sold, its run over, still switched on: no notice, and no pause', (WidgetTester tester) async {
+      expect(await _myListing(tester, _listing(deal: 'sold', expiresAt: _past)), <int>[0, 0, 0, 1, 1, 1]);
     });
   });
 
@@ -248,9 +255,14 @@ void main() {
     testWidgets('live: «إيقاف مؤقت»', (WidgetTester tester) async {
       expect(await _myProperty(tester, _property()), <int>[1, 0, 1, 1]);
     });
-    testWidgets('closed, its licence lapsed: the switch stays, as the site keeps it', (WidgetTester tester) async {
-      expect(await _myProperty(tester, _property(deal: PropertyDealStatus.closed, licence: '2020-01-01')),
-          <int>[1, 0, 1, 1]);
+    // Closed or not: the server refuses a lapsed licence's switch (422 licence_expired), and the
+    // sweep never reads the deal (rev22's F1, walked: «تعذر تحديث الإعلان»).
+    testWidgets('closed, its licence lapsed, switched off: no switch to undo it', (WidgetTester tester) async {
+      expect(await _myProperty(tester, _property(deal: PropertyDealStatus.closed, isActive: false, licence: '2020-01-01')),
+          <int>[0, 0, 1, 1]);
+    });
+    testWidgets('closed, its run over, still switched on: no pause', (WidgetTester tester) async {
+      expect(await _myProperty(tester, _property(deal: PropertyDealStatus.closed, expiresAt: _past)), <int>[0, 0, 1, 1]);
     });
   });
 }

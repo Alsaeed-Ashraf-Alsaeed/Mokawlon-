@@ -313,10 +313,11 @@ export function metaLine(p: Property): string {
  * THE LICENCE AND THE RUN BEFORE THE PAUSE, because `is_active` has two writers
  * on the new backend: the author's pause, and the worker's
  * `retire_expired_properties`, which switches an ad whose licence lapsed off
- * within one interval. Read pause-first, as the app's PropertyStatusPill still
- * reads it, a swept ad said «متوقف مؤقتًا» beneath «عقاراتي»'s own notice that
- * its licence had lapsed (rev11, PILL-SIBLINGS, measured). Switching it back on
- * cures neither; the app's half is the phone lane's. The new
+ * within one interval. Read pause-first, as both halves once read it, a swept
+ * ad said «متوقف مؤقتًا» beneath «عقاراتي»'s own notice that its licence had
+ * lapsed (rev11, PILL-SIBLINGS, measured). Switching it back on cures neither;
+ * the app's PropertyStatusPill reads the same order (PILL-SIBLINGS, the app's
+ * half). The new
  * backend's board (properties_live) also asks `owner_visible`, which no client
  * reads: when an owner's fixed-term suspension ends, their ad reads «منشور» but
  * is back on the board only at the worker's next `suspension_end_sweep`.
