@@ -129,9 +129,8 @@ function ViewNav({ active, count, partial = false }: { active: View; count: numb
       aria-label="عرض السجل"
       className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5"
     >
-      {/* A document load, never a client navigation: Back to a list left by one draws it as first read, decided
-          cases among it with their buttons live, and the half, keyed to its address, starts again from that copy
-          (rev11's PR-a, on the reports queue). */}
+      {/* A document load, so Back to the list from a view is a fresh read (rev11's PR-a). It covers these links
+          only: from the shell's, Back draws the router's copy, which the half reads again after each decision (QB-a). */}
       {VIEWS.map((v) => (
         <a
           key={v.key}

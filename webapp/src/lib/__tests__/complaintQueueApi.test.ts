@@ -254,10 +254,10 @@ describe("the half and the page", () => {
     expect(page).toContain('{count} شكوى{partial && " في هذه الصفحة"}');
   });
 
-  // rev11's PR-a, found on the reports queue, holds here: Back after a client navigation draws the list Next's router
-  // kept from the first read, and the half, keyed to its address, starts again from it, decided cases with their
-  // buttons live. So every way off the list is a document load: its views, its pages, and the party's page.
-  it("leaves the list only by a document load: its views, its pages and the party's page (QUEUE-KEY-b)", () => {
+  // rev11's PR-a, found on the reports queue: Back after a client navigation draws the copy Next's router keeps, and the
+  // half, keyed to its address, starts again from it. The list's own ways off are document loads, its views, its pages
+  // and the party's page; the shell's are not, and adminQueueReadAgain.test.ts holds what covers those (QB-a).
+  it("leaves the list by a document load from its views, its pages and the party's page (QUEUE-KEY-b)", () => {
     const half = web("components/admin/ComplaintQueueApi.tsx");
     const page = web("app/admin/complaints/page.tsx");
     for (const src of [half, page]) expect(src).not.toMatch(/AppLink|from "next\/link"|router\.push/);

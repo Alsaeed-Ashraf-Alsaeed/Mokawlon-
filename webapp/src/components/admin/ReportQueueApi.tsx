@@ -8,7 +8,7 @@
  * API's O3 by the moderator's own sign-in. What each answer means is decided in `lib/models/reportQueueApi.ts`; this
  * file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
@@ -21,6 +21,19 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   // Per row: a message above a tall list is off-screen. A row that left has no card to carry its sentence, so that one
   // sits above the list (`id` empty).
   const [said, setSaid] = useState<{ id: string; message: string; done: boolean } | null>(null);
@@ -29,7 +42,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   async function decide(row: ReportRowApi, status: "resolved" | "dismissed") {
-    if (busy) return;
+    if (held) return;
     setBusy(row.id);
     setSaid(null);
     try {
@@ -42,6 +55,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
       if (out.kind === "decided" || out.kind === "gone") {
         setRows((r) => withoutDecided(r, row));
         setAsking((a) => (a === row.id ? null : a));
+        readAgain();
       }
       if (out.kind === "decided") setSaid({ id: "", message: status === "resolved" ? COPY.resolved : COPY.dismissed, done: true });
       else setSaid({ id: out.kind === "gone" ? "" : row.id, message: out.message, done: false });
@@ -52,8 +66,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
 
   /**
    * «عرض الحساب»: the reported account's public page, in a tab of its own — opened inside the click, so no blocker refuses
-   * it, and cut from this page — once C2 says there is one. Not this tab: Back would draw this list as it was first read,
-   * the reports decided since among it.
+   * it, and cut from this page — once C2 says there is one. Not this tab, so the list stays where the moderator left it.
    */
   async function openAccount(row: ReportRowApi) {
     if (busy || row.reportedId === "") return;
@@ -86,7 +99,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
 
   const pages = (paged || next) && (
     <div className="mt-6 flex gap-4 text-sm">
-      {/* Document loads, as the page's tabs are: Back from a client navigation would draw this list as first read (PR-a). */}
+      {/* Document loads, as the page's tabs are, so Back from them is a fresh read; from the shell's, the copy readAgain left. */}
       {paged && <a href={reportsHref(tab)} className="text-accent">{COPY.first}</a>}
       {next && <a href={reportsHref(tab, next)} className="text-accent">{COPY.next}</a>}
     </div>
@@ -149,7 +162,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                   {r.reportedId !== "" && (
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={held}
                       onClick={() => openAccount(r)}
                       className="btn btn-outline px-3 py-2 text-sm disabled:opacity-60"
                     >
@@ -160,7 +173,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                     <div className="flex gap-2">
                       <button
                         type="button"
-                        disabled={busy !== null}
+                        disabled={held}
                         onClick={() => decide(r, "dismissed")}
                         className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
                       >
@@ -168,7 +181,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                       </button>
                       <button
                         type="button"
-                        disabled={busy !== null}
+                        disabled={held}
                         onClick={() => setAsking(r.id)}
                         className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
                       >
@@ -197,7 +210,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                   <div className="mt-2 flex gap-2">
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={held}
                       onClick={() => decide(r, "resolved")}
                       className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60"
                     >
@@ -205,7 +218,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                     </button>
                     <button
                       type="button"
-                      disabled={busy !== null}
+                      disabled={held}
                       onClick={() => closeNote(r.id)}
                       className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60"
                     >

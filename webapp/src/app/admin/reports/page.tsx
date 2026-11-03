@@ -62,9 +62,8 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 function TabNav({ active }: { active: ReportTab }) {
   return (
     <nav aria-label="حالة البلاغ" className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5">
-      {/* A document load, never a client navigation: Back to a list left by one draws it as first read, decided
-          reports among it with their verdicts live, and this half, keyed to its address, starts again from that copy
-          (rev11, PR-a). */}
+      {/* A document load, so Back to the list from a tab is a fresh read (rev11's PR-a). It covers these links only:
+          from the shell's, Back draws the router's copy, which the half reads again after each decision (QB-a). */}
       {REPORT_TABS.map((t) => (
         <a
           key={t.key}

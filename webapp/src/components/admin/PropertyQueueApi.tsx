@@ -8,7 +8,7 @@
  * run, the decision sent to the API's G14 by the moderator's own sign-in, which tells the owner in the same
  * transaction. What each answer means is decided in `lib/models/propertyQueueApi.ts`; this file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { apiPost } from "@/lib/api/client";
@@ -24,13 +24,26 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
   async function decide(id: string, status: "approved" | "rejected") {
-    if (busy) return;
+    if (held) return;
     setBusy(id);
     setError(null);
     try {
@@ -40,7 +53,10 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
         router.refresh();
         return;
       }
-      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind === "decided" || out.kind === "gone") {
+        setRows((r) => r.filter((x) => x.id !== id));
+        readAgain();
+      }
       if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
     } finally {
       setBusy(null);
@@ -108,7 +124,7 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
                 <button
                   key={reason}
                   type="button"
-                  disabled={busy !== null}
+                  disabled={held}
                   className="rounded-full border border-line bg-card px-3 py-1 text-[11px] text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent"
                   onClick={() => setNotes((n) => ({ ...n, [p.id]: reason }))}
                 >
@@ -145,10 +161,10 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
                   ))}
                 </select>
               </label>
-              <button type="button" disabled={busy !== null} onClick={() => decide(p.id, "approved")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
+              <button type="button" disabled={held} onClick={() => decide(p.id, "approved")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
                 {COPY.approve}
               </button>
-              <button type="button" disabled={busy !== null} onClick={() => decide(p.id, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+              <button type="button" disabled={held} onClick={() => decide(p.id, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
                 {COPY.reject}
               </button>
             </div>

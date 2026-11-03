@@ -119,7 +119,7 @@ describe("the half and the page", () => {
     const half = web("components/admin/ProjectQueueApi.tsx");
     expect(half).toContain("apiPost(`/admin/requests/${encodeURIComponent(id)}/decision`, asked.body)");
     expect(half).toMatch(/if \(!asked\.ok\) \{\s*setError\(\{ id, message: asked\.message \}\);\s*return;/);
-    expect(half).toContain('disabled={busy !== null || !(notes[r.id] ?? "").trim()}');
+    expect(half).toContain('disabled={held || !(notes[r.id] ?? "").trim()}');
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
     expect(readFileSync(join(REPO, "backend/api/src/request-routes.ts"), "utf8")).toContain("app.post('/api/v1/admin/requests/:id/decision'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");

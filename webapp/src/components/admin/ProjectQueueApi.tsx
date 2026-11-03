@@ -8,7 +8,7 @@
  * D21 by the moderator's own sign-in, which tells the customer — and, the first time, the contractors it fits — in the
  * same transaction. What each answer means is decided in `lib/models/projectQueueApi.ts`; this file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { apiPost } from "@/lib/api/client";
@@ -22,12 +22,25 @@ export function ProjectQueueApi({ initial }: { initial: ProjectRowApi[] }) {
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Per row: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
   async function decide(id: string, status: "open" | "rejected") {
-    if (busy) return;
+    if (held) return;
     const asked = projectDecisionBody(status, notes[id] ?? "");
     if (!asked.ok) {
       setError({ id, message: asked.message });
@@ -41,7 +54,10 @@ export function ProjectQueueApi({ initial }: { initial: ProjectRowApi[] }) {
         router.refresh();
         return;
       }
-      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind === "decided" || out.kind === "gone") {
+        setRows((r) => r.filter((x) => x.id !== id));
+        readAgain();
+      }
       if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
     } finally {
       setBusy(null);
@@ -105,7 +121,7 @@ export function ProjectQueueApi({ initial }: { initial: ProjectRowApi[] }) {
                 <button
                   key={reason}
                   type="button"
-                  disabled={busy !== null}
+                  disabled={held}
                   className="rounded-full border border-line bg-card px-3 py-1 text-[11px] text-ink-muted transition-colors duration-fast hover:border-accent/50 hover:text-accent"
                   onClick={() => setNotes((n) => ({ ...n, [r.id]: reason }))}
                 >
@@ -127,12 +143,12 @@ export function ProjectQueueApi({ initial }: { initial: ProjectRowApi[] }) {
             </label>
 
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => decide(r.id, "open")} className="btn btn-primary px-5 py-2 text-sm disabled:opacity-60">
+              <button type="button" disabled={held} onClick={() => decide(r.id, "open")} className="btn btn-primary px-5 py-2 text-sm disabled:opacity-60">
                 {COPY.approve}
               </button>
               <button
                 type="button"
-                disabled={busy !== null || !(notes[r.id] ?? "").trim()}
+                disabled={held || !(notes[r.id] ?? "").trim()}
                 onClick={() => decide(r.id, "rejected")}
                 className="btn btn-outline px-5 py-2 text-sm text-red-700 disabled:opacity-40"
                 // Said, rather than left to be discovered by a disabled button that gives no reason.

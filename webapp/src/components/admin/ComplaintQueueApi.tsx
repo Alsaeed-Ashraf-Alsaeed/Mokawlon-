@@ -9,7 +9,7 @@
  * to the complainant, and answers with the case as it now stands. A case's text, timeline and files are its file,
  * Q8's, read when opened. What each answer means is decided in `lib/models/complaintQueueApi.ts`; this file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { COMPLAINT_ACTIONS, COMPLAINT_ACTION_LABEL, asComplaintAction, type ComplaintAction } from "@/lib/models/complaint";
@@ -26,6 +26,19 @@ export function ComplaintQueueApi({
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   // Per case: the buttons sit at the foot of a tall card, and a message above the list is off-screen.
   const [error, setError] = useState<{ caseNumber: string; message: string } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -80,7 +93,7 @@ export function ComplaintQueueApi({
   }
 
   async function decide(c: ComplaintRowApi, status: MoveStatus) {
-    if (busy) return;
+    if (held) return;
     const caseNumber = c.caseNumber;
     const asked = complaintDecisionBody(status, actions[caseNumber] ?? c.lastAction, notes[caseNumber] ?? "");
     if (!asked.ok) {
@@ -117,6 +130,7 @@ export function ComplaintQueueApi({
       setRows((list) => (view === "open" && !now.isOpen
         ? list.filter((x) => x.caseNumber !== caseNumber)
         : list.map((x) => (x.caseNumber === caseNumber ? now : x))));
+      readAgain();
     } finally {
       setBusy(null);
     }
@@ -124,8 +138,8 @@ export function ComplaintQueueApi({
 
   const pages = (
     <div className="mt-6 flex gap-4 text-sm">
-      {/* Document loads, as the page's views are, and as the party's page below: Back from a client navigation would
-          draw this list as first read, its decided cases with their buttons live (PR-a). */}
+      {/* Document loads, as the page's views are, and as the party's page below, so Back to the list from them is a
+          fresh read. The shell's links are client navigations: Back from those draws the copy readAgain left. */}
       {paged && <a href={view === "open" ? "/admin/complaints" : `/admin/complaints?view=${view}`} className="text-accent">{COPY.first}</a>}
       {next && <a href={`/admin/complaints?${view === "open" ? "" : `view=${view}&`}cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</a>}
     </div>
@@ -201,7 +215,7 @@ export function ComplaintQueueApi({
               </dl>
 
               {file ? <CaseFile file={file} open={(e, ordinal, href) => openEvidence(e, c.caseNumber, ordinal, href)} /> : (
-                <button type="button" disabled={busy !== null} onClick={() => openFile(c.caseNumber)} className="mt-3 text-sm font-semibold text-accent disabled:opacity-60">
+                <button type="button" disabled={held} onClick={() => openFile(c.caseNumber)} className="mt-3 text-sm font-semibold text-accent disabled:opacity-60">
                   {COPY.openFile}
                 </button>
               )}
@@ -261,19 +275,19 @@ export function ComplaintQueueApi({
 
                   <div className="mt-3 flex flex-wrap gap-2">
                     {c.status !== "inReview" && (
-                      <button type="button" disabled={busy !== null} onClick={() => decide(c, "inReview")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+                      <button type="button" disabled={held} onClick={() => decide(c, "inReview")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
                         {COPY.start}
                       </button>
                     )}
                     {c.status !== "awaitingComplainant" && (
-                      <button type="button" disabled={busy !== null} onClick={() => decide(c, "awaitingComplainant")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+                      <button type="button" disabled={held} onClick={() => decide(c, "awaitingComplainant")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
                         {COPY.askComplainant}
                       </button>
                     )}
-                    <button type="button" disabled={busy !== null} onClick={() => decide(c, "resolved")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
+                    <button type="button" disabled={held} onClick={() => decide(c, "resolved")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
                       {COPY.resolve}
                     </button>
-                    <button type="button" disabled={busy !== null} onClick={() => decide(c, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+                    <button type="button" disabled={held} onClick={() => decide(c, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
                       {COPY.reject}
                     </button>
                   </div>

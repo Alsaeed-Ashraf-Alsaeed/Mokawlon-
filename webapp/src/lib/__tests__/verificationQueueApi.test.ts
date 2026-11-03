@@ -127,7 +127,7 @@ describe("the half and the page", () => {
     expect(half).toContain("apiPost(`/admin/verification/${encodeURIComponent(id)}/decision`, body)");
     expect(half).toContain("verificationDecisionBody(status, row.submissions, notes[id] ?? \"\")");
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
-    expect(half).toContain('if (out.kind === "replaced") router.refresh();');
+    expect(half).toContain('if (out.kind === "decided" || out.kind === "gone" || out.kind === "replaced") readAgain();');
     expect(half).toContain('if (out.kind === "decided" || out.kind === "gone") setRows');
     expect(readFileSync(join(REPO, "backend/api/src/verification-admin-routes.ts"), "utf8")).toContain("app.post('/api/v1/admin/verification/:accountId/decision'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
@@ -182,10 +182,10 @@ describe("the half and the page", () => {
     expect(half).toContain('{paged && <a href="/admin/verification"');
   });
 
-  // rev11's PR-a, found on the reports queue, holds here: Back after a client navigation draws the list Next's router
-  // kept from the first read, and the half, keyed to its address, starts again from it, decided requests with their
-  // buttons live. So every way off the list is a document load: its pages, and the contractor's page.
-  it("leaves the list only by a document load: its pages and the contractor's page (QUEUE-KEY-b)", () => {
+  // rev11's PR-a, found on the reports queue: Back after a client navigation draws the copy Next's router keeps, and the
+  // half, keyed to its address, starts again from it. The list's own ways off are document loads, its pages and the
+  // contractor's page; the shell's are not, and adminQueueReadAgain.test.ts holds what covers those (QB-a).
+  it("leaves the list by a document load from its pages and the contractor's page (QUEUE-KEY-b)", () => {
     const half = web("components/admin/VerificationQueueApi.tsx");
     const page = web("app/admin/verification/page.tsx");
     for (const src of [half, page]) expect(src).not.toMatch(/AppLink|from "next\/link"|router\.push/);

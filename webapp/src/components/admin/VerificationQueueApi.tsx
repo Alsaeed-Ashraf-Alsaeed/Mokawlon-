@@ -9,7 +9,7 @@
  * the verdict sent to P5 by the moderator's own sign-in, naming the submission the row shows. What each answer means is
  * decided in `lib/models/verificationQueueApi.ts`; this file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api/client";
 import {
@@ -21,12 +21,25 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Per row: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
   async function decide(row: VerificationRowApi, status: "verified" | "rejected") {
-    if (busy) return;
+    if (held) return;
     const id = row.accountId;
     setBusy(id);
     setError(null);
@@ -37,9 +50,10 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
         router.refresh();
         return;
       }
-      // A newer submission: its sentence stays on the row while the page is read again with what was sent now.
-      if (out.kind === "replaced") router.refresh();
       if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.accountId !== id));
+      // The page read again: after a decision, so Back finds it; after a newer submission, whose sentence stays on the
+      // row, so the row shows what was sent now.
+      if (out.kind === "decided" || out.kind === "gone" || out.kind === "replaced") readAgain();
       if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
     } finally {
       setBusy(null);
@@ -70,7 +84,7 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
         return;
       }
       tab?.close();
-      if (out.kind === "stepUp" || out.kind === "replaced") router.refresh();
+      if (out.kind === "stepUp" || out.kind === "replaced" || out.kind === "gone") readAgain();
       if (out.kind === "stepUp") return;
       if (out.kind === "gone") setRows((r) => r.filter((x) => x.accountId !== id));
       setError({ id: out.kind === "gone" ? "" : id, message: out.message });
@@ -81,8 +95,8 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
 
   const pages = (
     <div className="mt-6 flex gap-4 text-sm">
-      {/* Document loads, as the contractor's page below: Back from a client navigation would draw this list as first
-          read, its decided requests with their buttons live (rev11's PR-a, on the reports queue). */}
+      {/* Document loads, as the contractor's page below, so Back to the list from them is a fresh read. The shell's
+          links are client navigations: Back from those draws the copy readAgain left. */}
       {paged && <a href="/admin/verification" className="text-accent">{COPY.first}</a>}
       {next && <a href={`/admin/verification?cursor=${encodeURIComponent(next)}`} className="text-accent">{COPY.next}</a>}
     </div>
@@ -153,10 +167,10 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
             </label>
 
             <div className="mt-3 flex gap-2">
-              <button type="button" disabled={busy !== null} onClick={() => decide(r, "verified")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
+              <button type="button" disabled={held} onClick={() => decide(r, "verified")} className="btn btn-primary px-4 py-2 text-sm disabled:opacity-60">
                 {COPY.verify}
               </button>
-              <button type="button" disabled={busy !== null} onClick={() => decide(r, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
+              <button type="button" disabled={held} onClick={() => decide(r, "rejected")} className="btn btn-quiet px-4 py-2 text-sm disabled:opacity-60">
                 {COPY.reject}
               </button>
             </div>

@@ -8,7 +8,7 @@
  * to the API's H11 by the moderator's own sign-in, which tells the seller in the same transaction. What each answer
  * means is decided in `lib/models/listingQueueApi.ts`; this file draws it.
  */
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { apiPost } from "@/lib/api/client";
@@ -22,13 +22,26 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
+  // The page's list, taken again whenever the page is read again: state seeded once from it drew the first read after
+  // every re-read, a request sent again among it (rev11's QB-b).
+  const [read, setRead] = useState(initial);
+  if (read !== initial) {
+    setRead(initial);
+    setRows(initial);
+  }
+  // After a decision the page is read again, so the copy Next's router keeps holds it: Back restores that copy whichever
+  // link left the list, the shell's included (rev11's QB-a). Nothing is decided on this list until the new read is drawn,
+  // or a read taken before the second decision would draw its row again, live.
+  const [reading, startReading] = useTransition();
+  const readAgain = () => startReading(() => router.refresh());
+  const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row, as the Firebase half's: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string } | null>(null);
 
   async function decide(id: string, status: "approved" | "rejected") {
-    if (busy) return;
+    if (held) return;
     const asked = listingDecisionBody(status, notes[id] ?? "", runDays[id] ?? LISTING_DURATION_DAYS);
     if (!asked.ok) {
       setError({ id, message: asked.message });
@@ -42,7 +55,10 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
         router.refresh();
         return;
       }
-      if (out.kind === "decided" || out.kind === "gone") setRows((r) => r.filter((x) => x.id !== id));
+      if (out.kind === "decided" || out.kind === "gone") {
+        setRows((r) => r.filter((x) => x.id !== id));
+        readAgain();
+      }
       if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
     } finally {
       setBusy(null);
@@ -104,7 +120,7 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
                       <button
                         key={reason}
                         type="button"
-                        disabled={busy !== null}
+                        disabled={held}
                         onClick={() => setNotes((n) => ({ ...n, [l.id]: chosen ? "" : reason }))}
                         className={`rounded-full border px-3 py-1.5 text-xs transition-colors duration-fast ${
                           chosen ? "border-red-400 bg-red-50 text-red-700" : "border-line text-ink-muted hover:border-red-300"
@@ -133,10 +149,10 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
                     </select>
                   </label>
 
-                  <button type="button" disabled={busy !== null} onClick={() => decide(l.id, "approved")} className="btn btn-primary px-4 py-2 text-sm">
+                  <button type="button" disabled={held} onClick={() => decide(l.id, "approved")} className="btn btn-primary px-4 py-2 text-sm">
                     {COPY.approve}
                   </button>
-                  <button type="button" disabled={busy !== null} onClick={() => decide(l.id, "rejected")} className="btn btn-outline px-4 py-2 text-sm text-red-700">
+                  <button type="button" disabled={held} onClick={() => decide(l.id, "rejected")} className="btn btn-outline px-4 py-2 text-sm text-red-700">
                     {COPY.reject}
                   </button>
                 </div>
