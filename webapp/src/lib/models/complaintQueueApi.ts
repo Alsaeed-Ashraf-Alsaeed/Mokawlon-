@@ -8,8 +8,8 @@
 // page carries none of them, so fifty rows are not fifty more reads.
 import type { ApiResult } from "../api/client";
 import {
-  COMPLAINT_ACTION_LABEL, COMPLAINT_CATEGORY_SHORT, COMPLAINT_STATUS_MODERATOR_LABEL, asComplaintAction, asComplaintCategory,
-  asComplaintStatus, type ComplaintAction,
+  COMPLAINT_ACTION_LABEL, COMPLAINT_CATEGORY_SHORT, COMPLAINT_STATUSES, COMPLAINT_STATUS_LABEL, COMPLAINT_STATUS_MODERATOR_LABEL,
+  asComplaintAction, asComplaintCategory, asComplaintStatus, type ComplaintAction, type ComplaintStatus,
 } from "./complaint";
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
 
@@ -123,11 +123,15 @@ export function caseFile(c: {
 }
 
 /**
- * A stage's status as a moderator reads it: the server's own words (its `label_ar`), but for the two states whose words
- * address the complainant, which name them instead (the app's ComplaintStatus.moderatorWords, rev22's N-1).
+ * A stage's status as a moderator reads it: the server's own words (its `label_ar`), but for a state given moderator's
+ * words of its own, which name the complainant where the server's address them (the app's
+ * ComplaintStatus.moderatorWords, rev22's N-1). Asked of the map the chip reads, so a state given words there reaches
+ * the timeline too, and a status the map does not hold keeps the server's (rev11's PC-a).
  */
 export function moderatorWords(status: string, serverLabel: string): string {
-  return status === "awaitingComplainant" || status === "withdrawn" ? COMPLAINT_STATUS_MODERATOR_LABEL[status] : serverLabel;
+  if (!(COMPLAINT_STATUSES as readonly string[]).includes(status)) return serverLabel;
+  const s = status as ComplaintStatus;
+  return COMPLAINT_STATUS_MODERATOR_LABEL[s] !== COMPLAINT_STATUS_LABEL[s] ? COMPLAINT_STATUS_MODERATOR_LABEL[s] : serverLabel;
 }
 
 /** A count in Arabic, as the number agrees: one and two by their own words, three to ten with the plural, eleven up with the singular (rev22's N-2, the app's arabicCount). */
