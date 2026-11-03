@@ -425,7 +425,7 @@ export async function myRequests(
   tx: Queryer, opts: { status?: string; cursor?: string | null; limit?: number } = {},
 ): Promise<Page<MyRequest>> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
-  const after = afterNewest(opts.cursor);
+  const after = afterNewest(opts.cursor, 'D9');
   const { rows } = await tx.query(
     `SELECT ${MY_COLUMNS}, r.posted_at::text AS sort_key FROM requests r
       WHERE r.customer_id = app_account_id() AND r.deleted_at IS NULL
@@ -436,7 +436,7 @@ export async function myRequests(
     [opts.status ?? null, limit + 1, after?.id ?? null, after?.key ?? null]);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { items: page.map(myRequest), nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
+  return { items: page.map(myRequest), nextCursor: rows.length > limit && last ? cursorFor(last, 'D9') : null };
 }
 
 /** D10. One of them, by id. `null` is "not yours or not there" — one answer. */

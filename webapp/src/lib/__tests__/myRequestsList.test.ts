@@ -174,15 +174,18 @@ describe("the list page, run with its server reads stood in", () => {
     const first = await (database(Array.from({ length: 51 }, (_, i) => ROW(`r-${i}`, "open", { sort_key: at }))), run("api"));
     expect(server.statements.find((s) => s.text.includes("FROM requests r"))?.values).toEqual([null, 51, null, null]);
     expect(all(first, MyRequestActions)).toHaveLength(50);
-    expect(older(first)).toEqual([`/me/requests?cursor=${encodeURIComponent(encodeCursor(null, at, "r-49"))}`]);
+    expect(older(first)).toEqual([`/me/requests?cursor=${encodeURIComponent(encodeCursor("D9", at, "r-49"))}`]);
     // The next page: the cursor reaches core as its id and key, and the last page has no link.
-    const last = await (database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor(null, at, id)));
+    const last = await (database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor("D9", at, id)));
     expect(server.statements.find((s) => s.text.includes("FROM requests r"))?.values).toEqual([null, 51, id, at]);
     expect(older(last)).toEqual([]);
-    // Not D9's (a board's cursor names its sort), and past rows since removed: the first page, by a redirect.
+    // Not D9's: a board's cursor names its sort, a sibling list's names that list (G12), and /chats' and the moderators'
+    // queues' name none, the shape every owner list minted before rev11's MC-a. And past rows since removed. Each the first
+    // page, by a redirect.
     await expect((database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor("newest", at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
+    for (const other of ["G12", null]) await expect((database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor(other, at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
     expect(!server.statements.some((s) => s.text.includes("FROM requests r"))).toBe(true);
-    await expect((database([]), run("api", encodeCursor(null, at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
+    await expect((database([]), run("api", encodeCursor("D9", at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
     expect(server.asked).toContain("redirect /me/requests");
   });
 

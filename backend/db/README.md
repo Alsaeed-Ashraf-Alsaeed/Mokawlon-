@@ -1229,13 +1229,14 @@ first ETL run.
   between the page's own would decide 0319's and 0321's the same way. The catalogue holds eleven such pairs at
   0331, read as an index whose keys, after the leading columns a query binds by equality, are another's, on the same
   predicate or none.
-- **An owner's lists stop at fifty.** G12 (`myProperties`), H9 (`myListings`)
-  and I8 (`myAds`) return the newest fifty and take no cursor, where Firebase
-  paged «إعلاناتي» (`fetchByOwner`, `startAfter`). An owner with more than fifty
-  adverts cannot reach the rest, and an advert with no readable date, which
-  sorts last since LB-6a, is the first to fall off. Paging the three lists — a
-  cursor in core, in the routes and in both clients — lands before
-  `publicReadsFrom` is set to postgres and before the app's new build ships.
+- **An owner's lists page in core, the routes and the site; the app's half is
+  outstanding.** G12 (`myProperties`), H9 (`myListings`), I8 (`myAds`) and D9
+  (`myRequests`) stopped at the newest fifty with no cursor, where Firebase paged
+  «إعلاناتي» (`fetchByOwner`, `startAfter`). Since MINE-CURSOR each takes its own
+  cursor, `(posted_at, id)` with the list's name in the sort slot (MINE-CURSOR-b),
+  and the site's four pages follow it by «… أقدم». The app's four lists still read
+  the first fifty until the phone lane's half lands, which is due before the
+  app's new build ships.
 - **`0030`–`0080` have no "where every field lands" ledger.** `0180_grants` has
   `app_write_surface` and the counter tables have their sweep; the five middle
   migrations have nothing that fails when a Firestore field has no column. That

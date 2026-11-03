@@ -528,7 +528,7 @@ export async function myProperties(
   tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
 ): Promise<Page<MyProperty>> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
-  const after = afterNewest(opts.cursor);
+  const after = afterNewest(opts.cursor, 'G12');
   const { rows } = await tx.query(
     `SELECT p.id, p.slug, p.title, p.property_type, p.offer_type, p.offer_group, p.price,
             p.status::text AS status, p.review_note, p.deal_status::text AS deal_status,
@@ -572,7 +572,7 @@ export async function myProperties(
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
   }));
-  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
+  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'G12') : null };
 }
 
 export interface QueuedProperty {

@@ -187,7 +187,8 @@ const UTC_ZONES = ['UTC', 'Etc/UTC'];
  * session's DateStyle and TimeZone. Before F1's set five orders read an instant's shape first (W-14e's four decodes)
  * and the rest handed the key to `::timestamptz` (the requests board's two after `Date.parse`), which reads its own
  * session's output whatever the style;
- * now thirteen do — every order but the four price orders and the directory's rating — and `isInstantKey` takes one
+ * now seventeen do — every order but the four price orders and the directory's rating, the four owner lists of
+ * MINE-CURSOR among them — and `isInstantKey` takes one
  * form: ISO's (`2026-11-01 09:15:22.418+00`). Measured by rev11 on one database and one set of rows:
  * under DateStyle SQL, Postgres or German the goods and property boards' newest order, the requests board and the
  * ideas gallery refused their OWN second-page cursor, and the site, which restarts at page one on a refused cursor,

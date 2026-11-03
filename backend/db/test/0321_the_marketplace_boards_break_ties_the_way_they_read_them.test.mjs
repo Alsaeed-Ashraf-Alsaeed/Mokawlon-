@@ -233,8 +233,8 @@ describe('0321 the marketplace boards break ties the way they read them', () => 
   });
 
   test('«إعلاناتي», as the seller: the newest fifty of a stand-in run larger than fifty, and a page inside it by the list\'s own cursor, each read in order from the owner index', async () => {
-    for (const [name, call, index, t] of [['H9 myListings', myListings, 'listings_owner', 'listings'], ['G12 myProperties', myProperties, 'properties_owner', 'properties']]) {
-      for (const [page, opts] of [['first page', { limit: 50 }], ['a page in the run', { limit: 50, cursor: ownCursor(null, cursor[t].own.k, cursor[t].own.id) }]]) {
+    for (const [name, call, index, t, list] of [['H9 myListings', myListings, 'listings_owner', 'listings', 'H9'], ['G12 myProperties', myProperties, 'properties_owner', 'properties', 'G12']]) {
+      for (const [page, opts] of [['first page', { limit: 50 }], ['a page in the run', { limit: 50, cursor: ownCursor(list, cursor[t].own.k, cursor[t].own.id) }]]) {
         const p = await planOf((q) => call(q, opts), seller);
         assert.deepEqual(p.sorts, [], `${name}, ${page}: the page is sorted`);
         assert.equal(p.index, index, `${name}, ${page}: read through another index`);

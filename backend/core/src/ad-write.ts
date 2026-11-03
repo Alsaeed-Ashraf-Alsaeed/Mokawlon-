@@ -392,7 +392,7 @@ export async function myAds(
   tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
 ): Promise<Page<MyAd>> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
-  const after = afterNewest(opts.cursor);
+  const after = afterNewest(opts.cursor, 'I8');
   const { rows } = await tx.query(
     `SELECT ${AD_COLUMNS}, a.posted_at::text AS sort_key FROM sponsored_ads a
       WHERE a.publisher_id = app_account_id() AND a.deleted_at IS NULL
@@ -401,7 +401,7 @@ export async function myAds(
       LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  return { items: page.map(myAd), nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
+  return { items: page.map(myAd), nextCursor: rows.length > limit && last ? cursorFor(last, 'I8') : null };
 }
 
 /** I9. One of the caller's own, by id. `null` is "not yours or not there" — one answer. */

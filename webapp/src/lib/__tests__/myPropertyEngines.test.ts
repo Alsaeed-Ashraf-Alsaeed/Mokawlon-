@@ -229,15 +229,18 @@ describe("the page, run with its server reads stood in", () => {
     const first = await run("api", Array.from({ length: 51 }, (_, i) => ({ ...ROW, id: `p-${i}`, slug: `s-${i}`, title: `عقار ${i}`, sort_key: at })));
     expect(server.statements[0].values).toEqual([51, null, null]);
     expect(all(first, PropertyCard)).toHaveLength(50);
-    expect(older(first)).toEqual([`/me/properties?cursor=${encodeURIComponent(encodeCursor(null, at, "p-49"))}`]);
+    expect(older(first)).toEqual([`/me/properties?cursor=${encodeURIComponent(encodeCursor("G12", at, "p-49"))}`]);
     // The next page: the cursor reaches core as its id and key, and the last page has no link.
-    const last = await run("api", ROWS, encodeCursor(null, at, id));
+    const last = await run("api", ROWS, encodeCursor("G12", at, id));
     expect(server.statements[0].values).toEqual([51, id, at]);
     expect(older(last)).toEqual([]);
-    // Not G12's (a board's cursor names its sort), and past rows since removed: the first page, by a redirect.
+    // Not G12's: a board's cursor names its sort, a sibling list's names that list (H9), and /chats' and the moderators'
+    // queues' name none, the shape every owner list minted before rev11's MC-a. And past rows since removed. Each the first
+    // page, by a redirect.
     await expect(run("api", ROWS, encodeCursor("newest", at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
+    for (const other of ["H9", null]) await expect(run("api", ROWS, encodeCursor(other, at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
     expect(server.statements.length === 0).toBe(true);
-    await expect(run("api", [], encodeCursor(null, at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
+    await expect(run("api", [], encodeCursor("G12", at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
     expect(server.asked).toContain("redirect /me/properties");
   });
 

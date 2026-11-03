@@ -432,7 +432,7 @@ export async function myListings(
   tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
 ): Promise<Page<MyListing>> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
-  const after = afterNewest(opts.cursor);
+  const after = afterNewest(opts.cursor, 'H9');
   const { rows } = await tx.query(
     `SELECT l.id, l.slug, l.title, l.category_key, l.offer_type, l.offer_group, l.price,
             l.price_text, l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
@@ -468,7 +468,7 @@ export async function myListings(
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
   }));
-  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
+  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'H9') : null };
 }
 
 /** One photograph of the seller's own listing, and the upload it came from — null for one the

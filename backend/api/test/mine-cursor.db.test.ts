@@ -197,13 +197,20 @@ describe('MINE-CURSOR: the owner\'s own lists are paged', () => {
       if (needDb(t)) return;
       const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
       const id = '00000000-0000-4000-8000-000000000001';
+      // A cursor a sibling list really minted, from the owner's own first page there (rev11's MC-a): the same three
+      // fields, and only the name in the sort slot says which list. Before, each list named none and took all six.
+      const sibling = LISTS[(LISTS.indexOf(l) + 1) % LISTS.length];
+      const theirs = ((await get(app, withQuery(sibling.url, { limit: 2 }))).json() as Page).nextCursor;
+      assert.ok(theirs, `${sibling.name} minted no cursor to send`);
       for (const [name, cursor] of [
         ['not base64 JSON', 'not-a-cursor'],
         ['a board\'s cursor, which names its sort', encodeCursor('newest', '2026-10-01 10:00:00.123456+00', id)],
-        ['a null key', encodeCursor(null, null, id)],
-        ['a day the month does not have', encodeCursor(null, '2026-02-30 10:00:00+00', id)],
-        ['an id that is not a uuid', encodeCursor(null, '2026-10-01 10:00:00+00', "'; DROP--")],
-      ] as const) {
+        [`${sibling.name}'s own, a sibling list's`, theirs],
+        ['the shape /chats and the moderators\' queues mint, naming no list', encodeCursor(null, '2026-10-01 10:00:00.123456+00', id)],
+        ['a null key', encodeCursor(l.name, null, id)],
+        ['a day the month does not have', encodeCursor(l.name, '2026-02-30 10:00:00+00', id)],
+        ['an id that is not a uuid', encodeCursor(l.name, '2026-10-01 10:00:00+00', "'; DROP--")],
+      ]) {
         const res = await get(app, withQuery(l.url, { cursor }));
         assert.deepEqual([res.statusCode, res.json().error?.code], [400, 'bad_cursor'], `${name}: ${res.body}`);
       }

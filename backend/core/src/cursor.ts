@@ -117,15 +117,21 @@ export function decodeOrder<S extends string>(
   return order[0] === 'unread' ? decodeCursor(raw, sort, 'unread') : decodeCursor(raw, sort, order[0], order[1]);
 }
 
+/** The owner's own lists, each the name its cursor carries in the sort slot (MINE-CURSOR-b). */
+export type OwnList = 'G12' | 'H9' | 'I8' | 'D9';
+
 /**
  * Where a newest-first list resumes, `(posted_at, id)` below the cursor's, or `null` for its first page: the one order
- * of the owner's own lists (G12, H9, I8, D9: `posted_at DESC, id DESC`, sort `null`, `posted_at` NOT NULL, so a null
- * key is refused). A cursor not minted that way throws BadCursorError, which the route answers 400. One copy for the
- * four, where each reader of a cursor here has carried its own three lines.
+ * of the owner's own lists (G12, H9, I8, D9: `posted_at DESC, id DESC`, `posted_at` NOT NULL, so a null key is
+ * refused). Each list mints its cursor with its own name in the sort slot (`cursorFor(last, 'G12')`), and takes only
+ * that: the shape alone, `[null, an instant, a uuid]`, is what /chats and the complaints and reports queues mint too,
+ * so a sibling's cursor read as the list's own and resumed mid-list (rev11's MC-a). A cursor not minted by this list
+ * throws BadCursorError, which the route answers 400. One copy for the four, where each reader of a cursor here has
+ * carried its own three lines.
  */
-export function afterNewest(cursor: string | null | undefined): { key: string; id: string } | null {
+export function afterNewest(cursor: string | null | undefined, list: OwnList): { key: string; id: string } | null {
   if (!cursor) return null;
-  const c = decodeCursor(cursor, null, 'instant');
+  const c = decodeCursor(cursor, list, 'instant');
   if (!c || c.key === null) throw new BadCursorError();
   return { key: c.key, id: c.id };
 }

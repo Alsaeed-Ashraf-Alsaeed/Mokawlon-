@@ -135,7 +135,7 @@ describe('0319 the project board breaks ties the way it reads them', () => {
     }
     // D9, as the customer, through core's own statement (MINE-CURSOR): the first page, and a page from inside the run
     // by D9's own cursor, each fifty and the one that says there is more, read in order from the owner index.
-    for (const [name, opts] of [['first page', {}], ['a page in the run', { cursor: encodeCursor(null, mineAt.k, mineAt.id) }]]) {
+    for (const [name, opts] of [['first page', {}], ['a page in the run', { cursor: encodeCursor('D9', mineAt.k, mineAt.id) }]]) {
       const mine = await planOf(...await statementOf((q) => myRequests(q, opts)), customerId);
       assert.deepEqual(mine.sorts, [], `«طلباتي», ${name}: the page is sorted`);
       assert.equal(mine.index, 'requests_customer', `«طلباتي», ${name}: read through another index`);
