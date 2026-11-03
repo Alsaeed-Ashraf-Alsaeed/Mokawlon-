@@ -19,6 +19,7 @@ import {
   type PropertyRowApi,
 } from "@/lib/models/propertyQueueApi";
 import { safeImageUrl } from "@/lib/safe";
+import { withLeft } from "./LeftRow";
 
 export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const router = useRouter();
@@ -40,7 +41,7 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
 
   async function decide(id: string, status: "approved" | "rejected") {
     if (held) return;
@@ -57,14 +58,18 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
         setRows((r) => r.filter((x) => x.id !== id));
         readAgain();
       }
-      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+      if (out.kind !== "decided") {
+        setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
+      }
     } finally {
       setBusy(null);
     }
   }
 
-  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
-  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+  // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
+  // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
+  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (
@@ -77,9 +82,8 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
 
   return (
     <>
-      {above}
       <ul className="flex flex-col gap-4">
-        {rows.map((p) => (
+        {withLeft(rows.map((p) => (
           <li key={p.id} className="card p-6">
             <p className="text-xs text-ink-faint">
               {p.typeLabel}
@@ -171,7 +175,7 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
 
             {error?.id === p.id && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
           </li>
-        ))}
+        )), left)}
       </ul>
     </>
   );

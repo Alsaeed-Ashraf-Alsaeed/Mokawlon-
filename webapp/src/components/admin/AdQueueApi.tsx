@@ -15,6 +15,7 @@ import { apiPost } from "@/lib/api/client";
 import { NOTE_MAX } from "@/lib/models/adminDecision";
 import { AD_QUEUE_COPY as COPY, adDecisionAnswered, adDecisionBody, type AdRowApi } from "@/lib/models/adQueueApi";
 import { safeImageUrl } from "@/lib/safe";
+import { withLeft } from "./LeftRow";
 
 export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
   const router = useRouter();
@@ -33,7 +34,8 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
-  const [error, setError] = useState<string | null>(null);
+  // Per row, as the other queues' halves: a message above a tall list is off-screen.
+  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   async function decide(id: string, status: "approved" | "rejected") {
@@ -50,16 +52,22 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
         setRows((r) => r.filter((x) => x.id !== id));
         readAgain();
       }
-      if (out.kind !== "decided") setError(out.message);
+      if (out.kind !== "decided") {
+        setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
+      }
     } finally {
       setBusy(null);
     }
   }
 
+  // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
+  // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
+
   if (rows.length === 0) {
     return (
       <>
-        {error && <p role="alert" className="mt-4 text-sm text-red-600">{error}</p>}
+        {left && <p role="alert" className="mt-4 text-sm text-red-600">{left.message}</p>}
         <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
       </>
     );
@@ -67,13 +75,8 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
 
   return (
     <>
-      {error && (
-        <p role="alert" className="mt-4 text-sm text-red-600">
-          {error}
-        </p>
-      )}
       <ul className="flex flex-col gap-4">
-        {rows.map((a) => (
+        {withLeft(rows.map((a) => (
           <li key={a.id} className="card p-6">
             <p className="font-semibold">{a.title}</p>
             <p className="mt-1 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
@@ -130,8 +133,10 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
                 {COPY.reject}
               </button>
             </div>
+
+            {error?.id === a.id && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
           </li>
-        ))}
+        )), left)}
       </ul>
     </>
   );

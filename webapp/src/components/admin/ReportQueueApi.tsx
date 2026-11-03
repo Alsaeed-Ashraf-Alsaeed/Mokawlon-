@@ -16,6 +16,7 @@ import {
   NOTE_MAX, REPORT_QUEUE_COPY as COPY, REPORT_TABS, accountPageAnswered, decisionAnswered, decisionBody, reportedParty,
   reportsHref, withoutDecided, type ReportRowApi, type ReportTab,
 } from "@/lib/models/reportQueueApi";
+import { withLeft } from "./LeftRow";
 
 export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportRowApi[]; tab: ReportTab; next: string | null; paged: boolean }) {
   const router = useRouter();
@@ -36,7 +37,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
   const held = busy !== null || reading;
   // Per row: a message above a tall list is off-screen. A row that left has no card to carry its sentence, so that one
   // sits above the list (`id` empty).
-  const [said, setSaid] = useState<{ id: string; message: string; done: boolean } | null>(null);
+  const [said, setSaid] = useState<{ id: string; message: string; done: boolean; at?: number } | null>(null);
   // The row whose «ما الذي تم عمله؟» is open, and what it says.
   const [asking, setAsking] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -57,8 +58,10 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
         setAsking((a) => (a === row.id ? null : a));
         readAgain();
       }
-      if (out.kind === "decided") setSaid({ id: "", message: status === "resolved" ? COPY.resolved : COPY.dismissed, done: true });
-      else setSaid({ id: out.kind === "gone" ? "" : row.id, message: out.message, done: false });
+      // A row that left takes its sentence to its place in the list (LeftRow, rev11's CDB-a).
+      const at = rows.findIndex((x) => x.id === row.id);
+      if (out.kind === "decided") setSaid({ id: "", message: status === "resolved" ? COPY.resolved : COPY.dismissed, done: true, at });
+      else setSaid(out.kind === "gone" ? { id: "", message: out.message, done: false, at } : { id: row.id, message: out.message, done: false });
     } finally {
       setBusy(null);
     }
@@ -93,6 +96,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
     setNotes((n) => ({ ...n, [id]: "" }));
   }
 
+  const left = said && said.id === "" ? { at: said.at ?? 0, message: said.message, done: said.done } : null;
   const above = said && said.id === "" ? (
     <p role={said.done ? "status" : "alert"} className={`mb-4 text-sm ${said.done ? "text-emerald-700" : "text-red-700"}`}>{said.message}</p>
   ) : null;
@@ -120,9 +124,8 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
 
   return (
     <>
-      {above}
       <ul className="flex flex-col gap-4">
-        {rows.map((r) => {
+        {withLeft(rows.map((r) => {
           const party = reportedParty(r);
           return (
             <li key={r.id} className="card p-6">
@@ -229,7 +232,7 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
               )}
             </li>
           );
-        })}
+        }), left)}
       </ul>
       {pages}
     </>

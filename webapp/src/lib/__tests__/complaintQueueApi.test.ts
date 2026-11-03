@@ -194,15 +194,16 @@ describe("the half and the page", () => {
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
     expect(half).toContain("const now = complaintRow(r.data.complaint);");
     expect(half).toContain('view === "open" && !now.isOpen');
-    // Closed since the page was read (CLOSED-DECIDE-b): on the open half the case leaves the list and the sentence goes
-    // above it; on the others Q8 again, the row as it now stands (no buttons), and the sentence on it. Either way the
+    // Closed since the page was read (CLOSED-DECIDE-b): on the open half the case leaves the list and the sentence takes
+    // its place (CLOSED-DECIDE-c, rev11's CDB-a); on the others Q8 again, the row as it now stands (no buttons), and the sentence on it. Either way the
     // page is read again before the branch returns, or Back by a client link draws the case open, buttons live.
-    expect(half).toMatch(/if \(out\.kind === "closed"\) \{(?:\s*\/\/[^\n]*\n)+\s*if \(view === "open"\) \{\s*setRows\(\(list\) => list\.filter\(\(x\) => x\.caseNumber !== caseNumber\)\);\s*setError\(\{ caseNumber: "", message: out\.message \}\);\s*\} else \{\s*const now = await apiGet<ModeratorCase>\(`\/admin\/complaints\/\$\{encodeURIComponent\(caseNumber\)\}`\);/);
+    expect(half).toMatch(/if \(out\.kind === "closed"\) \{(?:\s*\/\/[^\n]*\n)+\s*if \(view === "open"\) \{\s*setRows\(\(list\) => list\.filter\(\(x\) => x\.caseNumber !== caseNumber\)\);\s*setError\(\{ caseNumber: "", message: out\.message, at: rows\.findIndex\(\(x\) => x\.caseNumber === caseNumber\) \}\);\s*\} else \{\s*const now = await apiGet<ModeratorCase>\(`\/admin\/complaints\/\$\{encodeURIComponent\(caseNumber\)\}`\);/);
     expect(half).toContain("setRows((list) => list.map((x) => (x.caseNumber === caseNumber ? complaintRow(now.data) : x)));");
     expect(half).toMatch(/complaintRow\(now\.data\) : x\)\)\);\s*\}\s*setError\(\{ caseNumber, message: out\.message \}\);\s*\}\s*readAgain\(\);\s*return;/);
-    // The sentence with no case to sit under is drawn above the list, whether the list is empty or not.
-    expect(half).toContain('const above = error && error.caseNumber === "" ? <p role="alert"');
-    expect(half.match(/\{above\}/g)).toHaveLength(2);
+    // The sentence with no case to sit under takes the case's place in the list (adminQueueLeftRow.test.ts holds the set),
+    // and sits above the empty state when the case was the last.
+    expect(half).toContain('const left = error && error.caseNumber === "" ? { at: error.at ?? 0, message: error.message } : null;');
+    expect(half.match(/\{above\}/g)).toHaveLength(1);
     expect(route()).toContain("app.post('/api/v1/admin/complaints/:caseNumber/decision'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
     expect([...staticReach(SRC, ["components/admin/ComplaintQueueApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);

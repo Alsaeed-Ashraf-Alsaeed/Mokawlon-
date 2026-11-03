@@ -19,6 +19,7 @@ import {
 } from "@/lib/models/complaintQueueApi";
 import { decisionAnswered } from "@/lib/models/adminDecision";
 import type { ModeratorCase } from "../../../../backend/core/src/complaints-admin.ts";
+import { withLeft } from "./LeftRow";
 
 export function ComplaintQueueApi({
   initial, view, next, paged,
@@ -40,7 +41,7 @@ export function ComplaintQueueApi({
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
   // Per case: the buttons sit at the foot of a tall card, and a message above the list is off-screen.
-  const [error, setError] = useState<{ caseNumber: string; message: string } | null>(null);
+  const [error, setError] = useState<{ caseNumber: string; message: string; at?: number } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [actions, setActions] = useState<Record<string, ComplaintAction>>({});
   const [files, setFiles] = useState<Record<string, CaseFileApi>>({});
@@ -111,11 +112,11 @@ export function ComplaintQueueApi({
       }
       if (out.kind === "closed") {
         // Closed since the page was read: the case as it now stands, its buttons gone, and why nothing was saved. On
-        // the open half it leaves the list, as a case closed here does, and the sentence goes above the list. Then the
+        // the open half it leaves the list, as a case closed here does, and the sentence takes its place (LeftRow). Then the
         // page is read again, as after a decision, or Back by a client link draws the copy from before, open and live.
         if (view === "open") {
           setRows((list) => list.filter((x) => x.caseNumber !== caseNumber));
-          setError({ caseNumber: "", message: out.message });
+          setError({ caseNumber: "", message: out.message, at: rows.findIndex((x) => x.caseNumber === caseNumber) });
         } else {
           const now = await apiGet<ModeratorCase>(`/admin/complaints/${encodeURIComponent(caseNumber)}`);
           if (now.ok) {
@@ -153,8 +154,10 @@ export function ComplaintQueueApi({
     </div>
   );
 
-  // A case that left with its sentence has no card to carry it, so that one sentence sits above the list.
-  const above = error && error.caseNumber === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+  // A case that left with its sentence has no card to carry it: the sentence takes the case's place in the list, in
+  // view (LeftRow, rev11's CDB-a: above the list it sat 1,811 px off-screen), and above the empty state when it was the last.
+  const left = error && error.caseNumber === "" ? { at: error.at ?? 0, message: error.message } : null;
+  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (
@@ -170,9 +173,8 @@ export function ComplaintQueueApi({
 
   return (
     <>
-      {above}
       <ul className="flex flex-col gap-4">
-        {rows.map((c) => {
+        {withLeft(rows.map((c) => {
           const file = files[c.caseNumber];
           return (
             <li key={c.caseNumber} className="card p-6">
@@ -314,7 +316,7 @@ export function ComplaintQueueApi({
               )}
             </li>
           );
-        })}
+        }), left)}
       </ul>
       {pages}
     </>

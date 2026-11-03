@@ -17,6 +17,7 @@ import {
   LISTING_QUEUE_COPY as COPY, RUN_OPTIONS, listingDecisionAnswered, listingDecisionBody, type ListingRowApi,
 } from "@/lib/models/listingQueueApi";
 import { safeImageUrl } from "@/lib/safe";
+import { withLeft } from "./LeftRow";
 
 export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
   const router = useRouter();
@@ -38,7 +39,7 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row, as the Firebase half's: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
 
   async function decide(id: string, status: "approved" | "rejected") {
     if (held) return;
@@ -59,14 +60,18 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
         setRows((r) => r.filter((x) => x.id !== id));
         readAgain();
       }
-      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+      if (out.kind !== "decided") {
+        setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
+      }
     } finally {
       setBusy(null);
     }
   }
 
-  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
-  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+  // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
+  // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
+  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (
@@ -79,9 +84,8 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
 
   return (
     <>
-      {above}
       <ul className="space-y-6">
-        {rows.map((l) => (
+        {withLeft(rows.map((l) => (
           <li key={l.id} className="panel p-5">
             <div className="flex flex-wrap gap-5">
               <div className="relative size-28 shrink-0 overflow-hidden rounded-2xl bg-tint">
@@ -161,7 +165,7 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
               </div>
             </div>
           </li>
-        ))}
+        )), left)}
       </ul>
     </>
   );

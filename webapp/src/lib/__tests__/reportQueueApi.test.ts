@@ -257,7 +257,7 @@ describe("the half, as it draws", () => {
     const half = web("components/admin/ReportQueueApi.tsx");
     expect(half).toContain("apiPost(`/admin/reports/${encodeURIComponent(row.id)}/resolve`, decisionBody(status, notes[row.id] ?? \"\"))");
     expect(half).toMatch(/if \(out\.kind === "stepUp"\) \{\s*router\.refresh\(\);/);
-    expect(half).toContain('else setSaid({ id: out.kind === "gone" ? "" : row.id, message: out.message, done: false });');
+    expect(half).toContain('else setSaid(out.kind === "gone" ? { id: "", message: out.message, done: false, at } : { id: row.id, message: out.message, done: false });');
     expect(repo("backend/api/src/report-routes.ts")).toContain("app.post('/api/v1/admin/reports/:id/resolve'");
     const isFirebase = (s: string) => s === "firebase" || s.startsWith("firebase/") || s.startsWith("@firebase/");
     expect([...staticReach(SRC, ["components/admin/ReportQueueApi.tsx"]).packages.keys()].filter(isFirebase)).toEqual([]);

@@ -16,6 +16,7 @@ import {
   VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY as COPY, documentReadAnswered, verificationDecisionAnswered,
   verificationDecisionBody, type VerificationRowApi,
 } from "@/lib/models/verificationQueueApi";
+import { withLeft } from "./LeftRow";
 
 export function VerificationQueueApi({ initial, next, paged }: { initial: VerificationRowApi[]; next: string | null; paged: boolean }) {
   const router = useRouter();
@@ -36,7 +37,7 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
   const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Per row: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
 
   async function decide(row: VerificationRowApi, status: "verified" | "rejected") {
     if (held) return;
@@ -54,7 +55,9 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
       // The page read again: after a decision, so Back finds it; after a newer submission, whose sentence stays on the
       // row, so the row shows what was sent now.
       if (out.kind === "decided" || out.kind === "gone" || out.kind === "replaced") readAgain();
-      if (out.kind !== "decided") setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+      if (out.kind !== "decided") {
+        setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.accountId === id) } : { id, message: out.message });
+      }
     } finally {
       setBusy(null);
     }
@@ -87,7 +90,7 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
       if (out.kind === "stepUp" || out.kind === "replaced" || out.kind === "gone") readAgain();
       if (out.kind === "stepUp") return;
       if (out.kind === "gone") setRows((r) => r.filter((x) => x.accountId !== id));
-      setError({ id: out.kind === "gone" ? "" : id, message: out.message });
+      setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.accountId === id) } : { id, message: out.message });
     } finally {
       setBusy(null);
     }
@@ -102,8 +105,10 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
     </div>
   );
 
-  // A row that left with its sentence has no card to carry it, so that one sentence sits above the list.
-  const above = error && error.id === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+  // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
+  // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
+  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (
@@ -117,9 +122,8 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
 
   return (
     <>
-      {above}
       <ul className="flex flex-col gap-4">
-        {rows.map((r) => (
+        {withLeft(rows.map((r) => (
           <li key={r.accountId} className="card p-6">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -177,7 +181,7 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
 
             {error?.id === r.accountId && <p role="alert" className="mt-3 text-sm text-red-700">{error.message}</p>}
           </li>
-        ))}
+        )), left)}
       </ul>
       {pages}
     </>
