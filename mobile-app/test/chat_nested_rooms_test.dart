@@ -22,13 +22,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053', _a = '+966552160050', _b = '+966552160054';
@@ -93,8 +93,6 @@ class _Rooms implements ChatStore {
     return threads[chatId];
   }
 
-  @override
-  bool get takesPhotos => false;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 

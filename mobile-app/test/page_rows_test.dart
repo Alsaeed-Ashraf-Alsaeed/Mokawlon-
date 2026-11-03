@@ -137,26 +137,15 @@ void main() {
     });
 
     test('every feed in the cubit reads wellFormed, none reads rows', () {
-      // A gate on the seam: the seven map sites cannot be unit-tested without
-      // Firestore, so the identifier is pinned instead — `page.rows` in the
-      // cubit is a site where a blank card came back.
+      // A gate on the seam: the map sites are pinned by identifier — `page.rows`
+      // in the cubit is a site where a blank card came back.
       final String src =
           File('lib/logic/users_cubit/user_cubit.dart').readAsStringSync();
       expect(src.contains('page.rows'), isFalse);
       expect(RegExp(r'page\.wellFormed').allMatches(src).length,
-          greaterThanOrEqualTo(8),
-          reason: 'the control: the eight feed sites are there');
-      // The ninth, the gallery's, moved with its Firestore query into the
-      // gallery seam's Firestore twin (P-16): held there, by the same rule.
-      final String fs = File(
-              'lib/data/web_services/users_firestore/users_firestore.dart')
-          .readAsStringSync();
-      final int at = fs.indexOf('Future<IdeasPage> paginateIdeas(');
-      expect(at, greaterThanOrEqualTo(0),
-          reason: 'the control: the gallery\'s Firestore twin is there');
-      final String twin = fs.substring(at, fs.indexOf('\n  }\n', at));
-      expect(twin.contains('page.rows'), isFalse);
-      expect(twin.contains('page.wellFormed'), isTrue);
+          greaterThanOrEqualTo(5),
+          reason: 'the control: the five feed sites are there — the directory, '
+              'its by-rating twin, the board, «طلباتي» and «عروضي»');
     });
   });
 

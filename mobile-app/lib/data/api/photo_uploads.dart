@@ -7,14 +7,12 @@ import 'dart:typed_data';
 
 import '../images/image_variants.dart';
 import '../images/photo_ladder.dart';
-import '../web_services/users_firestore/firebase_storage.dart';
 import 'api_client.dart';
 import 'uploads_api.dart';
 
-/// A photo the app has put somewhere: the address it is shown at, and — on the
-/// API — the upload the write routes take as `uploadIds`. Firestore documents
-/// store the address; the API's rows store the upload, and a URL from a client
-/// is never accepted as a picture (0235).
+/// A photo the app has put somewhere: the address it is shown at, and the
+/// upload the write routes take as `uploadIds`. The API's rows store the
+/// upload, and a URL from a client is never accepted as a picture (0235).
 class PickedPhoto {
   const PickedPhoto({required this.url, this.uploadId, this.preview});
 
@@ -24,8 +22,8 @@ class PickedPhoto {
 
   final String url;
 
-  /// Null in a Firebase build, and for a photo the migration carried over as an
-  /// address — which an API edit keeps by that address, as `{keep: url}` (H4i).
+  /// Null for a photo the migration carried over as an address — which an edit
+  /// keeps by that address, as `{keep: url}` (H4i).
   final String? uploadId;
 
   /// The picked file on this phone, for a photo that has NO address anyone can
@@ -40,7 +38,7 @@ class PickedPhoto {
 
   /// A listing's addresses beside the uploads behind them, by position (H4d-2):
   /// null where the migration carried an address alone, and everywhere when a
-  /// Firestore listing carries no uploads at all.
+  /// listing carries no uploads at all.
   static List<PickedPhoto> paired(Iterable<String>? urls, List<String?>? uploadIds) {
     final List<String> list = <String>[...?urls];
     return <PickedPhoto>[
@@ -68,8 +66,8 @@ class PickedPhoto {
       : const <PickedPhoto>[];
 
   /// The form a draft keeps (H4c-2): the bare address when there is no upload —
-  /// so a Firebase build's drafts are byte for byte what they were, and a draft
-  /// written today reads back on a build that knows only strings — and a map
+  /// so a draft an older version wrote is byte for byte what it was, and a draft
+  /// written today reads back on a version that knows only strings — and a map
   /// when there is one, because the id is the whole point of keeping it.
   Object toDraft() => uploadId == null ? url : <String, String>{'url': url, 'uploadId': uploadId!};
 
@@ -110,8 +108,9 @@ List<T> dropRepeatedAddresses<T>(Iterable<T> photos,
 
 /// What an API CREATE sends for a gallery: the upload behind each photograph,
 /// by position — or `photo_not_uploaded` before a byte is sent, when one has
-/// none: an address alone (a Firestore photo, or a draft written before uploads
-/// were kept), which a create cannot keep, because a new row holds nothing yet.
+/// none: an address alone (a photo migrated from Firestore, or a draft written
+/// before uploads were kept), which a create cannot keep, because a new row
+/// holds nothing yet.
 /// One definition for the four boards, where there were four copies.
 List<String> createUploadsToApi(List<String> urls, List<String?> uploadIds) {
   if (uploadIds.length != urls.length) throw const ApiException(0, 'photo_not_uploaded');
@@ -137,7 +136,7 @@ List<Map<String, String>> editPhotosToApi(List<String> urls, List<String?> uploa
           <String, String>{'keep': urls[i]},
     ];
 
-/// What the Firestore writes and the drafts take from a list of photos.
+/// What the writes and the drafts take from a list of photos.
 extension PickedPhotos on List<PickedPhoto> {
   List<String> get urls => <String>[for (final PickedPhoto p in this) p.url];
   /// What an API write sends for the pictures (H4d): null where a photo has none.
@@ -145,8 +144,8 @@ extension PickedPhotos on List<PickedPhoto> {
   List<Object> toDraft() => <Object>[for (final PickedPhoto p in this) p.toDraft()];
 }
 
-/// Where a picked public image goes (H4c): Firebase Storage in today's build,
-/// U1 → the PUTs → U2 in an API build — down the same ladder either way.
+/// Where a picked public image goes (H4c): U1 → the PUTs → U2, down the ladder.
+/// A seam, so a test can stand in for the store.
 abstract class PhotoUploads {
   Future<PickedPhoto> uploadPublicImage(File file);
 
@@ -154,24 +153,6 @@ abstract class PhotoUploads {
   /// (`stage_evidence`), served only to the schedule's two parties, so it comes
   /// back with an upload id and no address — [PickedPhoto.preview] draws it.
   Future<PickedPhoto> uploadEvidence(File file);
-}
-
-/// Today's build: `Storage.uploadImage`, unchanged, answering the address alone.
-class FirebasePhotoUploads implements PhotoUploads {
-  FirebasePhotoUploads(this._storage);
-
-  final Storage _storage;
-
-  @override
-  Future<PickedPhoto> uploadPublicImage(File file) async =>
-      PickedPhoto(url: await _storage.uploadImage(file, ''));
-
-  /// Firebase's evidence is what it has always been: a public image. The
-  /// schedule reads its photographs by address, and `storage.rules` lets every
-  /// read of `images/` through — the exposure `UsersCubit.uploadStagePhoto`
-  /// names, left to the Firebase build as it was (mokawlon-c8, H4c-2).
-  @override
-  Future<PickedPhoto> uploadEvidence(File file) => uploadPublicImage(file);
 }
 
 /// The types U1 signs for a public image (0295). Anything else is refused here,
@@ -182,7 +163,7 @@ const Set<String> kApiPhotoTypes = <String>{'image/webp', 'image/jpeg', 'image/p
 /// file read rather than a refusal after signing.
 const int kApiPhotoMaxBytes = 8 * 1024 * 1024;
 
-/// An API build: the ladder's bytes through [UploadsApi].
+/// The ladder's bytes through [UploadsApi].
 class ApiPhotoUploads implements PhotoUploads {
   ApiPhotoUploads(this._uploads, {PhotoCompressor compressor = const PlatformPhotoCompressor()})
       : _compressor = compressor;
@@ -204,10 +185,9 @@ class ApiPhotoUploads implements PhotoUploads {
     // wrote into it, the coordinates included — under the type its extension
     // claims. `keepExif: false` strips that only on the path that re-encodes,
     // and the server does not read the bytes, so a public image would carry a
-    // person's home. Firebase stores it rather than fail (as it always has); an
-    // API build refuses it as `unsupported_type` — the platform could not read
-    // the file, which is what that code says to the user. That covers the HEIC
-    // case too, where Firebase would have stored it as picked.
+    // person's home. It is refused as `unsupported_type` — the platform could
+    // not read the file, which is what that code says to the user. That covers
+    // the HEIC case too.
     // (mokawlon-c8, H4c-1 F1.)
     if (photo.animated || !photo.reencoded || !kApiPhotoTypes.contains(photo.full.contentType)) {
       throw const ApiException(0, 'unsupported_type');

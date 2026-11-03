@@ -65,7 +65,7 @@ export function projectRow(
  * Presets rather than free text alone because the reason is shown verbatim to
  * the customer, and a moderator writing the same sentence forty times writes it
  * differently the fortieth. KEEP IN SYNC with `kProjectRejectReasons` in
- * `mobile-app/lib/ui/pages/projects_admin_page.dart` (projectQueueApi.test reads both). Both of this site's halves
+ * `mobile-app/lib/ui/pages/request_queue_api_page.dart` (projectQueueApi.test reads both). Both of this site's halves
  * read it here, so the new backend's reaches no Firebase by importing the old one's component.
  */
 export const PROJECT_REJECT_REASONS = [

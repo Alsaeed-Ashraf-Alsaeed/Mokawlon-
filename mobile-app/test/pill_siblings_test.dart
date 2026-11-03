@@ -22,8 +22,6 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
@@ -33,6 +31,8 @@ import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -105,17 +105,7 @@ class _Owner implements ListingsOwnerReads {
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
-class _Fs implements ListingsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Api implements ListingsWrites {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -125,7 +115,7 @@ Future<List<int>> _myListing(WidgetTester tester, Listing listing) async {
   userPhone = _seller;
   isGuestUser = false;
   final ListingsCubit cubit =
-      ListingsCubit(listingsFirestore: _Fs(), listingsWrites: _Api(), listingsOwner: _Owner(listing), notificationsFirestore: _Bell());
+      ListingsCubit(listingsWrites: _Api(), listingsOwner: _Owner(listing));
   cubit.bind(_seller);
   addTearDown(cubit.close);
   await _pump(tester, BlocProvider<ListingsCubit>.value(value: cubit, child: MyListingsPage(user: _user())));

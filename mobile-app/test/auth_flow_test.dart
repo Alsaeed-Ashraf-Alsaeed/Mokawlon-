@@ -73,7 +73,6 @@ void main() {
       return _refuse(404, 'not_found');
     });
     final AuthCubit c = s.cubit();
-    expect(c.apiSignIn, isTrue);
     expect(await c.verifyCode('123456', phone: _phone), OtpResult.success);
     expect(c.lastVerify!.isNew, isFalse);
     expect(c.signedInPhone, _phone);
@@ -139,14 +138,6 @@ void main() {
     expect(s2.calls().where((String call) => call.contains('/me/services')), isEmpty, reason: 'a customer never calls B3');
     expect(s2.body('/auth/register')['role'], 'customer');
     await c2.close();
-  });
-
-  test('the existence check is refused at the SOURCE on the API build, whatever a page does', () async {
-    final _Server s = _Server((http.Request req) => _refuse(404, 'not_found'));
-    final AuthCubit c = s.cubit();
-    await expectLater(c.checkUserExistanceFromCubit(_phone), throwsStateError);
-    expect(s.requests, isEmpty, reason: 'no query of any kind was issued');
-    await c.close();
   });
 
   test('a profile write refused AFTER registration is not a failed sign-up, and a refused city does not cost the trades', () async {

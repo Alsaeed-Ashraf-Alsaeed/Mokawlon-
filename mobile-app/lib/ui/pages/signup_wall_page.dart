@@ -12,7 +12,7 @@ import 'privacy_policy_page.dart';
 import 'terms_page.dart';
 import 'package:real_state/shared.dart';
 
-/// The signup wall (API build only): reached from the sign-in page when the
+/// The signup wall: reached from the sign-in page when the
 /// code was right and the number has NO account — which is the first moment
 /// the app may know that; asking earlier would be the enumeration oracle the
 /// API refuses to be. Name, role and «الموافقة على الشروط» are all A3 takes —

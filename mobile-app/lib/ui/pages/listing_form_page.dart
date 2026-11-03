@@ -27,10 +27,10 @@ import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
 
-/// Field ceilings, mirroring `firestore.rules` (`listingFieldsOk`) and
-/// `LISTING_LIMITS` in `webapp/src/lib/models/listing.ts`.
+/// Field ceilings, mirroring the API's draft schema (`DRAFT_BODY`,
+/// listing-routes.ts) and `LISTING_LIMITS` in `webapp/src/lib/models/listing.ts`.
 ///
-/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the rules do
+/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
 /// produces a publish that fails at the last step with nothing useful to say.
 class _Limits {
   _Limits._();
@@ -41,9 +41,10 @@ class _Limits {
   static const int contact = 20;
 
   /// Kept although nothing types into the حي any more: it is the ceiling
-  /// `firestore.rules` still enforces on the stored field, and the number the
-  /// site's `LISTING_LIMITS.district` mirrors. Deleting it here would leave the
-  /// rule as the only place the number is written down.
+  /// `firestore.rules` enforces on the Firestore field, and the number the
+  /// site's `LISTING_LIMITS.district` mirrors; the API takes a district by id.
+  /// Deleting it here would leave the rule as the only place the number is
+  /// written down.
   // ignore: unused_field
   static const int district = 60;
   static const int brand = 40;
@@ -436,9 +437,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       }
     }
 
-    // The session, not `widget.user.phone` — in the Firestore build the rules
-    // compare against its uid, and reading it directly makes the match true by
-    // construction; in the API build it is the account the tokens name.
+    // The session, not `widget.user.phone`: the account the tokens name. The
+    // bearer decides who publishes.
     final String uid = _sessionPhone;
     if (uid.isEmpty) {
       setState(() =>
@@ -470,8 +470,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       description: _description.text.trim(),
       category: _typeKey!,
       offerType: _offer!,
-      // Lifted out of `specs` onto the document, because the board filters on
-      // them and Firestore cannot index inside a map.
+      // Lifted out of `specs` into fields of their own, which the API takes as
+      // such and its board filters on (H1's `condition`, `brand`).
       condition: conditionFromOption(_specs['condition'] as String?),
       brand: _brand.text.trim(),
       model: _model.text.trim(),

@@ -271,16 +271,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
     cubit.channel = _channel;
     setState(() => wasSignig = true);
     try {
-      // The API build learns "already used" only after the code (see AuthCubit).
-      final bool exists = await cubit.numberTakenBeforeCode(userModel.phone);
-      if (!mounted) return;
-      if (exists) {
-        showToast('هذا الرقم مستخدم مسبقاً',
-            position: StyledToastPosition.top,
-            backgroundColor: Colors.red,
-            context: context);
-        return;
-      }
+      // "Already used" is learned only after the code (see AuthCubit).
       await cubit.verifyPhoneNumber2(
         wasExisted: false,
         phone: userModel.phone,

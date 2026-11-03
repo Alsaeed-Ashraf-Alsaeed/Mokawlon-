@@ -28,13 +28,11 @@ ApiClient _client(List<http.Request> seen, {int status = 204, String body = ''})
       }),
     );
 
-/// A remote that records what the store asked of it, and keeps a failed write itself, as Firestore's
-/// SDK does (the store's own marks are `saved_pending_test.dart`'s).
+/// A remote that records what the store asked of it (the store's own marks for a failed write are
+/// `saved_pending_test.dart`'s).
 class _Remote implements SavedRemote {
   final List<String> calls = <String>[];
   List<String> server = <String>[];
-  @override
-  bool get keepsUnsentWrites => true;
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async {
     calls.add('fetch $ownerPhone');
@@ -117,7 +115,7 @@ void main() {
 
     test('mirrors a save and an unsave for somebody signed in, and nothing for a guest', () async {
       final _Remote remote = _Remote();
-      final SavedIdStore store = SavedIdStore(prefsKey: 'k1', remoteCollection: 'unused', kind: 'request', remote: remote);
+      final SavedIdStore store = SavedIdStore(prefsKey: 'k1', kind: 'request', remote: remote);
       await store.load();
       await store.save(_id, ownerPhone: '');
       await store.unsave(_id, ownerPhone: '');
@@ -130,7 +128,7 @@ void main() {
 
     test('a sign-in takes the server\'s list in as a union, so nothing saved on the device is lost', () async {
       final _Remote remote = _Remote()..server = <String>[_id2];
-      final SavedIdStore store = SavedIdStore(prefsKey: 'k2', remoteCollection: 'unused', kind: 'request', remote: remote);
+      final SavedIdStore store = SavedIdStore(prefsKey: 'k2', kind: 'request', remote: remote);
       await store.load();
       await store.save(_id, ownerPhone: '');
       await store.syncFromServer('+966500000001', force: true);

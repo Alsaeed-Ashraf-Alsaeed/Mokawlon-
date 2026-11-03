@@ -3,31 +3,30 @@
 // المؤلف: السيد بدير
 import '../models/property_model.dart';
 import '../properties/property_schema.dart';
-import '../web_services/users_firestore/properties_firestore.dart' show PropertiesPage;
 import 'page.dart';
 
 /// The public reads of قسم العقارات as the cubit consumes them — the board,
-/// the home strip, one property by id, and the similar rail — whichever store
-/// answers. `PropertiesFirestore` implements it today; `PropertiesApi` against
-/// the API; a build chooses by `ApiConfig.enabled`. Writes, the author's own
-/// list and the admin queue stay on `PropertiesFirestore` and are not part of
-/// this seam. The map's pins joined it in 53d, as `List<Property>` with the
+/// the home strip, one property by id, and the similar rail. `PropertiesApi`
+/// implements it against the API; a seam, so a test hands the cubit a store
+/// of its own. Writes, the author's own list and the admin queue are not part
+/// of this seam. The map's pins joined it in 53d, as `List<Property>` with the
 /// cap made visible ([PinsResult.truncated]).
 ///
-/// WHERE THE TWO IMPLEMENTATIONS DIFFER, ON PURPOSE — one list, so the next
-/// divergence arrives as the fourth and not as a first, and so the day the
-/// Firestore half is deleted this is the list of behaviours that stop being
-/// divergences and become the behaviour (c8, 53d):
-///   1. the place sentinel — both normalise «الكل»/whitespace first (was a
-///      divergence in 53b, closed; kept here as the rule);
-///   2. [fetchSimilar] on a subject the server does not consider live —
-///      Firestore answers neighbours, the API answers an EMPTY rail (fails
-///      toward showing less);
-///   3. [PinsResult.truncated]'s basis — Firestore: the document cap was
-///      reached before the liveness filter (may say «أول» when N is all there
-///      is, never under-claims); API: the pin cap was reached, exact. The
-///      count shown is the pins rendered on both.
+/// WHAT THE BOARD DOES, ON PURPOSE (c8, 53d):
+///   1. the place sentinel — «الكل»/whitespace is normalised first (53b; kept
+///      here as the rule);
+///   2. [fetchSimilar] on a subject the server does not consider live answers
+///      an EMPTY rail (fails toward showing less);
+///   3. [PinsResult.truncated] says the pin cap was reached, exact. The count
+///      shown is the pins rendered.
 abstract class PropertiesReads {
+  /// Rows fetched per page of a board.
+  static const int pageSize = 15;
+
+  /// How many adverts the home strip asks for — paid on every cold start of
+  /// the home screen, so it stays small. Matches the sponsored strip.
+  static const int stripSize = 6;
+
   Future<PropertiesPage> fetchBoard({
     required PropertyOfferGroup offerGroup,
     String place = '',
@@ -45,11 +44,10 @@ abstract class PropertiesReads {
 
   Future<Property?> fetchById(String id);
 
-  /// The two implementations DIFFER here on purpose (c8, 53c): Firestore
-  /// answers neighbours for a subject in any state; the API answers 404 for a
-  /// subject `properties_live` does not serve — a seller's own expired or
-  /// pending advert — and that is an EMPTY rail, not an error. Empty is the
-  /// safe direction; the seam's promise holds everywhere else.
+  /// On purpose (c8, 53c): the API answers 404 for a subject
+  /// `properties_live` does not serve — a seller's own expired or pending
+  /// advert — and that is an EMPTY rail, not an error. Empty is the safe
+  /// direction.
   Future<List<Property>> fetchSimilar(Property property, {int limit = 4});
 
   /// Every live, pinned advert — one bounded read. [truncated] says the cap
@@ -65,4 +63,48 @@ class PinsResult {
 
   /// The cap was reached: there are pins the map is not showing.
   final bool truncated;
+}
+
+/// One page of listings plus the cursor for the next one.
+///
+/// The cursor is handed back to the caller rather than cached on the service —
+/// the board, the home strip, "عقاراتي" and the admin queue are alive at the
+/// same time and walk this collection at different speeds, so each holds its
+/// own position. Same contract as `SponsoredAdsPage`.
+class PropertiesPage {
+  const PropertiesPage({
+    required this.properties,
+    required this.cursor,
+    required this.exhausted,
+    this.truncated = false,
+  });
+
+  /// Nothing left to read — and no query was issued to find that out.
+  static const PropertiesPage end = PropertiesPage(
+    properties: <Property>[],
+    cursor: null,
+    exhausted: true,
+  );
+
+  final List<Property> properties;
+
+  /// Pass back as `startAfter` to advance. `null` once the end is reached.
+  final PageCursor? cursor;
+
+  final bool exhausted;
+
+  /// The read took a limit and no cursor, and came back FULL: rows may exist past it that no read
+  /// reaches yet (G12, H9, I8 and D9 take a limit of fifty and no cursor), so the list is not
+  /// known to be whole. [exhausted] says no further page can be read; this says the end is not the
+  /// end of the owner's rows (rev22, N-c on RUN-ENDED).
+  final bool truncated;
+
+  /// The same page with [properties] narrowed, for callers that post-filter
+  /// (liveness, blocks). Keeps the cursor and the verdict intact.
+  PropertiesPage withProperties(List<Property> filtered) => PropertiesPage(
+        properties: filtered,
+        cursor: cursor,
+        exhausted: exhausted,
+        truncated: truncated,
+      );
 }

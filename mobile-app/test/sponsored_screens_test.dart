@@ -8,25 +8,21 @@ import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsPage;
-import 'package:real_state/data.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
-import 'package:real_state/ui/pages/sponsored_admin_page.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 
-// The three screens that only exist once there is data, rendered with data.
+// The author's screens, which only exist once there is data, rendered with data.
 //
-// These are the surfaces a screenshot run cannot reach: the admin queue needs
-// an account in `Moderators.phones` (a real WhatsApp code), and the author's
-// screens sat behind the modal commission pledge until the owner removed it
-// (24 Oct 2026). Everything here is the same
-// widget tree the app builds, driven from a seeded cubit state rather than
-// from Firestore.
+// These are surfaces a screenshot run could not reach: they sat behind the
+// modal commission pledge until the owner removed it (24 Oct 2026). Everything
+// here is the same widget tree the app builds, driven from a seeded cubit
+// state rather than from the API.
 //
 // What they are actually checking is that the *distinctions* survive to the
 // screen. An ad can fail to be showing for four different reasons — refused,
@@ -34,7 +30,6 @@ import 'package:real_state/data/models/company_model.dart';
 // from the home feed. If this app tells an author "منشور" for an ad nobody can
 // see, the feature has failed at the only job its status field has.
 
-const String _admin = '+966559020008';
 const String _author = '+966500000001';
 
 Future<void> _pump(WidgetTester tester, Widget child) {
@@ -76,17 +71,6 @@ SponsoredAd _ad({
 }
 
 void main() {
-
-  // A moderator now needs two factors: the phone number, and a live `modUntil`
-  // claim written by `elevateModerator` after a TOTP check. `Moderators
-  // .canModerate` — which every admin control reads — requires both, so a test
-  // exercising an admin control has to stand the second one up. See
-  // `ModeratorSession` in `lib/data.dart`.
-  setUp(() {
-    ModeratorSession.instance.elevatedUntilForTest =
-        DateTime.now().add(const Duration(hours: 1));
-  });
-  tearDown(() => ModeratorSession.instance.elevatedUntilForTest = null);
   // `userPhone` and `isGuestUser` are app-wide globals that these screens read
   // to decide whose ad this is. Restored after every test so one case cannot
   // leak an identity into the next.
@@ -95,117 +79,6 @@ void main() {
   tearDown(() {
     userPhone = savedPhone;
     isGuestUser = savedGuest;
-  });
-
-  group('the admin queue', () {
-    Future<SponsoredCubit> pumpPanel(
-      WidgetTester tester,
-      List<SponsoredAd> ads, {
-      SponsoredAdFilter filter = SponsoredAdFilter.pending,
-    }) async {
-      userPhone = _admin;
-      isGuestUser = false;
-      final SponsoredCubit sponsored = SponsoredCubit();
-      final UsersCubit users = UsersCubit();
-      sponsored.bind(_admin);
-      addTearDown(sponsored.close);
-      addTearDown(users.close);
-
-      await _pump(
-        tester,
-        MultiBlocProvider(
-          providers: [
-            BlocProvider<SponsoredCubit>.value(value: sponsored),
-            BlocProvider<UsersCubit>.value(value: users),
-          ],
-          child: const SponsoredAdminPage(),
-        ),
-      );
-      // `initState` fires a real query that cannot reach Firebase in a test; the
-      // cubit catches it and emits an error state, which is then replaced here.
-      await tester.pump();
-      sponsored.emit(SponsoredAdminState(
-        ads: ads,
-        filter: filter,
-        completed: true,
-      ));
-      // Twice, and it matters. A cubit delivers state over a stream, so the
-      // first pump runs the listener — which only calls `setState` — and the
-      // second is the frame that actually rebuilds with it. Pumping once leaves
-      // the previous state on screen and every assertion below reads the empty
-      // list rather than the seeded one.
-      await tester.pump();
-      await tester.pump();
-      return sponsored;
-    }
-
-    testWidgets('offers approve, refuse and delete on a waiting ad',
-        (WidgetTester tester) async {
-      await pumpPanel(tester, <SponsoredAd>[_ad()]);
-
-      expect(find.text('اعتماد ونشر'), findsOneWidget);
-      expect(find.text('رفض'), findsOneWidget);
-      expect(find.text('حذف'), findsOneWidget);
-      expect(find.text('قيد المراجعة'), findsWidgets);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('does not offer to approve an ad that is already approved',
-        (WidgetTester tester) async {
-      // A queue that keeps offering a decision already taken is a queue an
-      // admin cannot work through.
-      await pumpPanel(
-        tester,
-        <SponsoredAd>[_ad(status: SponsoredAdStatus.approved)],
-        filter: SponsoredAdFilter.approved,
-      );
-      expect(find.text('اعتماد ونشر'), findsNothing);
-      expect(find.text('رفض'), findsOneWidget);
-    });
-
-    testWidgets('shows the refusal reason back to the admin',
-        (WidgetTester tester) async {
-      await pumpPanel(
-        tester,
-        <SponsoredAd>[
-          _ad(status: SponsoredAdStatus.rejected, reviewNote: 'صورة غير واضحة'),
-        ],
-        filter: SponsoredAdFilter.rejected,
-      );
-      expect(find.textContaining('صورة غير واضحة'), findsOneWidget);
-      expect(find.text('رفض'), findsNothing,
-          reason: 'an already-refused ad has nothing left to refuse');
-    });
-
-    testWidgets('an empty queue says so in the words of its own filter',
-        (WidgetTester tester) async {
-      await pumpPanel(tester, const <SponsoredAd>[]);
-      expect(find.textContaining('بانتظار المراجعة'), findsOneWidget);
-    });
-
-    testWidgets('every filter is reachable', (WidgetTester tester) async {
-      await pumpPanel(tester, const <SponsoredAd>[]);
-      for (final SponsoredAdFilter filter in SponsoredAdFilter.values) {
-        expect(find.text(filter.label), findsWidgets,
-            reason: '${filter.name} has no chip');
-      }
-    });
-
-    testWidgets('a non-admin gets an empty panel, not other people\'s ads',
-        (WidgetTester tester) async {
-      // The panel is drawn from the tab list, which already checks this — but a
-      // cubit bound to a non-admin must refuse to fetch as well, so a mis-wired
-      // route cannot become a data leak.
-      final SponsoredCubit sponsored = SponsoredCubit();
-      addTearDown(sponsored.close);
-      sponsored.bind(_author);
-      expect(sponsored.isAdmin, isFalse);
-
-      await sponsored.loadAdmin(filter: SponsoredAdFilter.pending);
-      final SponsoredStates state = sponsored.state;
-      expect(state, isA<SponsoredAdminState>());
-      expect((state as SponsoredAdminState).ads, isEmpty);
-    });
   });
 
   group('the ad detail page', () {
@@ -239,16 +112,6 @@ void main() {
       await pumpAd(tester, _ad(status: SponsoredAdStatus.approved),
           viewer: '+966500000009');
       expect(find.textContaining('وليس توصية من مقاولون'), findsOneWidget);
-    });
-
-    testWidgets('a reader gets contact buttons and the publisher row',
-        (WidgetTester tester) async {
-      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved),
-          viewer: '+966500000009');
-      expect(find.text('اتصال'), findsOneWidget);
-      expect(find.text('واتساب'), findsOneWidget);
-      expect(find.text('عرض حساب المعلن'), findsOneWidget,
-          reason: 'the avatar row is the route to the publisher\'s account');
     });
 
     testWidgets('the author gets a status line instead of calling themselves',
@@ -307,14 +170,17 @@ void main() {
       expect(find.textContaining('انتهت مدة'), findsOneWidget);
     });
 
-    testWidgets('a reader is offered report and block, not delete',
+    testWidgets('a reader is not offered delete — nor, yet, report or block: O1 and M2 name the author by account, which an advert does not carry',
         (WidgetTester tester) async {
       // Guideline 1.2: an ad is user-written text placed above every feed, so
-      // it carries the same controls every other public surface does.
+      // it owes the same controls every other public surface has. OUTSTANDING
+      // (rev22, 27 Oct): O1 needs `reportedUserId`, and an advert names no
+      // account (owner, 27 Oct). When O1 takes an advert by its id, this flips.
       await pumpAd(tester, _ad(status: SponsoredAdStatus.approved),
           viewer: '+966500000009');
-      expect(find.byIcon(Icons.more_vert), findsOneWidget);
       expect(find.byIcon(Icons.delete_outline), findsNothing);
+      expect(find.byIcon(Icons.more_vert), findsNothing,
+          reason: 'OUTSTANDING 1.2: the menu hides itself with no account to name');
     });
 
     testWidgets('the author is offered delete, not report on themselves',
@@ -322,13 +188,6 @@ void main() {
       await pumpAd(tester, _ad(), viewer: _author);
       expect(find.byIcon(Icons.delete_outline), findsOneWidget);
       expect(find.byIcon(Icons.more_vert), findsNothing);
-    });
-
-    testWidgets('an admin is offered delete on somebody else\'s ad',
-        (WidgetTester tester) async {
-      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved),
-          viewer: _admin);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
     });
   });
 
@@ -617,8 +476,6 @@ void main() {
 class _Door implements SponsoredAdsWrites {
   ApiException? refuse;
   final List<String> renewed = <String>[];
-  @override
-  bool get renewsByDoor => true;
   @override
   Future<void> renew(String id) async {
     if (refuse != null) throw refuse!;

@@ -5,11 +5,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/api_client.dart';
-import '../../../data/api/api_config.dart';
 import '../../../data/api/api_messages.dart';
 import '../../../data/api/reports_api.dart';
 import '../../../data/models/content_report_model.dart';
-import '../../../data/web_services/users_firestore/moderation_firestore.dart';
 import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
 import '../../../styles/my_style.dart';
@@ -24,10 +22,9 @@ import '../../../styles/my_style.dart';
 /// Returns `true` when a report was actually written. The caller uses that to
 /// decide whether to offer blocking as a follow-up.
 ///
-/// [reportedId] is the reported account as the API names it, which is what an
-/// API build files against (O1); a Firebase build files against
-/// [reportedPhone]. [filer] is for a test; a screen leaves it to the build
-/// ([reportFilerForBuild]).
+/// [reportedId] is the reported account as the API names it, which is what the
+/// report is filed against (O1). [filer] is for a test; a screen leaves it to
+/// [reportFilerForBuild].
 Future<bool> showReportSheet(
   BuildContext context, {
   required String reportedPhone,
@@ -53,10 +50,8 @@ Future<bool> showReportSheet(
   return sent ?? false;
 }
 
-/// Where this build files a report: the API's O1 on an API build, Firestore's
-/// `reports` otherwise.
-ReportFiler reportFilerForBuild() =>
-    debugReportFiler ?? (ApiConfig.enabled ? ReportsApi.fromEnvironment() : ModerationFirestore());
+/// Where a report is filed: the API's O1.
+ReportFiler reportFilerForBuild() => debugReportFiler ?? ReportsApi.fromEnvironment();
 
 /// For a widget test of a screen whose menu files a report: where it goes.
 /// Null outside a test.

@@ -1,15 +1,14 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import 'package:cloud_firestore/cloud_firestore.dart';
 
 import 'json_parsing.dart';
 
 /// The kinds of event that can land in a user's inbox.
 ///
-/// Stored as the plain wire string in Firestore (`'newRating'`, ...) rather
-/// than as an index, so re-ordering this enum can never re-label documents that
-/// are already in production.
+/// Carried as the plain wire string (`'newRating'`, ...) rather than as an
+/// index — by the API as by the Firestore documents before it — so re-ordering
+/// this enum can never re-label rows that already exist.
 enum NotificationType {
   newRating,
   newComment,
@@ -194,16 +193,16 @@ class NotificationTargetPath {
   const NotificationTargetPath({required this.ownerPhone, required this.date});
 }
 
-/// One entry of `users/{phone}/notifications/{id}`.
+/// One entry of the signed-in user's inbox (K1).
 ///
-/// A document here is both the in-app inbox entry **and** the trigger for push
-/// delivery: the `onNotificationCreated` Cloud Function watches this
-/// subcollection and pushes the same title/body to the recipient's registered
-/// devices over the FCM HTTP v1 API.
+/// A row here is both the in-app inbox entry **and** the trigger for push
+/// delivery: the API's worker turns every `notification.created` event into a
+/// push to the recipient's registered devices over FCM v1 (`push_job`,
+/// backend/api's worker.ts).
 ///
 /// That is the whole contract, and it is what makes "every event notifies"
-/// cheap to hold true: a feature that writes one of these documents gets push
-/// for free and never touches a device token, an API key, or the network.
+/// cheap to hold true: the server writes the row in the act it announces, and
+/// the app never touches a device token, an API key, or the network to notify.
 /// Nothing on the client may post to FCM directly - the old build shipped a
 /// hard-coded server key inside the APK and posted to
 /// `https://fcm.googleapis.com/fcm/send`, an endpoint decommissioned in June
@@ -214,8 +213,7 @@ class NotificationTargetPath {
 /// its own unread counter and one inbox document per message would double the
 /// write cost of sending a message and bury every other notification.
 class NotificationModel {
-  /// Firestore document id. Empty only for a model that has not been written
-  /// yet.
+  /// The notice's id. Empty only for a model that has not been written yet.
   final String id;
   final NotificationType type;
   final String title;
@@ -262,21 +260,8 @@ class NotificationModel {
       targetId != null &&
       targetId!.isNotEmpty;
 
-  Map<String, dynamic> toJson() {
-    return {
-      'type': type.wire,
-      'title': title,
-      'body': body,
-      'read': read,
-      'createdAt': Timestamp.fromDate(createdAt),
-      'targetId': targetId,
-      'targetType': targetType,
-      'actorPhone': actorPhone,
-    };
-  }
-
-  /// [id] comes from the [DocumentSnapshot], never from the document body, so
-  /// it cannot drift from the path the writes target.
+  /// [id] is passed apart from the body, so it cannot drift from the row the
+  /// writes target.
   factory NotificationModel.fromJson(Map e, {required String id}) {
     return NotificationModel(
       id: id,
@@ -318,13 +303,10 @@ String? _asNullableString(dynamic value) {
 
 /// Reads a stored `createdAt` in every shape production may hold.
 ///
-/// Writes use [FieldValue.serverTimestamp], which resolves to a [Timestamp] on
-/// the server but is echoed back to the *writing* client as `null` for one
-/// frame; older/hand-written documents may hold epoch numbers or an ISO string.
-/// Falling back to "now" keeps such an entry at the top of the newest-first
-/// list instead of dropping it into 1970.
+/// The API sends an ISO string; epoch numbers are read too. Falling back to
+/// "now" keeps an unreadable entry at the top of the newest-first list instead
+/// of dropping it into 1970.
 DateTime parseNotificationDate(dynamic value, {DateTime? fallback}) {
-  if (value is Timestamp) return value.toDate();
   if (value is DateTime) return value;
   if (value is num && value.isFinite) {
     final int raw = value.toInt();

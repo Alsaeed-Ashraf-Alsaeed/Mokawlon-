@@ -19,11 +19,9 @@ import '../../data/models/quote_comparison.dart';
 import '../../data/models/rate__model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/text_cut.dart';
-import '../../data/web_services/users_firestore/reviews_firestore.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
-import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../main.dart';
@@ -69,9 +67,8 @@ String projectLabelOf(String serviceDetails) {
 /// Contractor side: one offer per request — a message, and a quote (price,
 /// duration, who supplies the materials).
 /// Customer side: the offers on their project, comparable against each other,
-/// and an approve action that opens a chat between the two — by the
-/// contractor's phone on Firestore; on the API the decision's own door opens
-/// the thread (0259), and the app finds it by the contractor's account (J2).
+/// and an approve action whose own door opens a chat between the two (0259),
+/// which the app finds by the contractor's account (J2).
 ///
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
@@ -124,7 +121,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Which offer is mid-round, so two taps cannot file two.
   ///
   /// Keyed by the quote (`ServiceApplication.quoteKey`), as is [_visitBusyFor] — its address on
-  /// the API, its contractor's phone on Firestore. Every quote from the API carries the same empty
+  /// the API, else its contractor's phone. Every quote from the API carries the same empty
   /// phone, so a mark by phone would mark them all (rev, H5-1c; wired with D15/D17, H5-1d).
   String? _roundBusyFor;
 
@@ -161,49 +158,37 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return !isGuestUser && me != null && !me.wasCustomer;
   }
 
-  /// Whether rounds and site visits reach a store in this build (`ContractorQuotes.negotiates`) —
-  /// asked of the store, never of the build. Both stores negotiate now (the API through D15 and
-  /// D17, H5-1d); a store that did not would have the section — the contractor's side and the
-  /// customer's — show the quotes and leave the negotiation out rather than aim it elsewhere.
-  bool get _negotiates => _usersCubit.quotesNegotiate;
-
   /// Whether [application] carries the address the phone's own doors key on: the contractor's
-  /// phone. A quote from the API carries none (`CustomerQuotes`, divergence 1), so its profile
+  /// phone. A quote from the API carries none (`CustomerQuotes`), so its profile
   /// opens by account instead, a report goes by account where the server holds the block list
   /// ([_reportable]), the chat by account where its store opens one so ([_opensChat]), and its
   /// review through the review store's own address ([_canReview], H6).
-  static bool _phoneKeyed(ServiceApplication application) =>
-      application.contractorPhone.isNotEmpty;
-
-  /// Who a conversation about [application] is with: its contractor, by the phone a Firestore
-  /// quote carries and the account an API quote names.
+  /// Who a conversation about [application] is with: its contractor, by the account an API quote
+  /// names (and the phone, where a quote carries one).
   static ChatParty _chatParty(ServiceApplication application) => ChatParty(
         name: application.contractorName,
         phone: application.contractorPhone,
         accountId: application.contractorId,
       );
 
-  /// Whether this build's chat can open a conversation with [application]'s contractor — by phone
-  /// on Firestore, by account on the API (J2) — asked of the chat's store, never of the build.
+  /// Whether the chat can open a conversation with [application]'s contractor — by account
+  /// (J2) — asked of the chat's store.
   bool _opensChat(ServiceApplication application) =>
       BlocProvider.of<ChatCubit>(context).canOpen(_chatParty(application));
 
-  /// Whether a report and a block of [application]'s contractor name somebody on
-  /// this build: the phone on a Firebase build, the account where the server
-  /// holds the block list and files the report (an API build).
-  static bool _reportable(ServiceApplication application) => BlockedUsers.instance.serverHoldsTheList
-      ? isApiId(application.contractorId)
-      : _phoneKeyed(application);
+  /// Whether a report and a block of [application]'s contractor name somebody:
+  /// the account, which the server's block list and report take.
+  static bool _reportable(ServiceApplication application) => isApiId(application.contractorId);
 
-  /// Whether this build's review store can review [application]'s contractor (H6) — by phone on
-  /// Firestore, by account on the API (`ProjectReviews.canAddress`).
+  /// Whether the review store can review [application]'s contractor (H6) — by account
+  /// (`ProjectReviews.canAddress`).
   bool _canReview(ServiceApplication application) => _usersCubit.canReviewQuote(application);
 
   /// The application the customer has approved, or `null` while nobody is
   /// hired yet.
   ///
   /// Read off the list this widget has already fetched — deciding whether to
-  /// offer the payment schedule costs no extra Firestore reads.
+  /// offer the payment schedule costs no extra request.
   /// A one-line label for the project these chats are about, so a customer
   /// running three villas can tell their conversations apart.
   String get _projectLabel => projectLabelOf(widget.askedService.serviceDetails);
@@ -345,8 +330,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// their own — the cubit reads which side is filing from the session, so this
   /// sheet does not need to know and must not assume.
   ///
-  /// A counter is a round, never a status change — which is what keeps the
-  /// never-self-approve clause in `firestore.rules` untouched and leaves
+  /// A counter is a round, never a status change — which kept the
+  /// never-self-approve clause in `firestore.rules` untouched, and leaves
   /// «قبلت العرض» meaning the one thing it has always meant.
   Future<void> _openCounterSheet(ServiceApplication application) async {
     final TextEditingController priceField = TextEditingController(
@@ -805,9 +790,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       for (final ServiceApplication other in _applications)
         if (!other.isSameQuoteAs(application) && other.isPending) other,
     ].length;
-    // A thread is opened after the decision wherever this build's chat can address the
-    // contractor: by phone on Firestore; on the API the decision's own door opens it (0259) and
-    // J2 finds it by account. Where it cannot, the dialog does not promise one.
+    // A thread is opened after the decision wherever the chat can address the contractor: the
+    // decision's own door opens it (0259) and J2 finds it by account. Where it cannot, the dialog
+    // does not promise one.
     final bool opensChat = _opensChat(application);
 
     final confirmed = await showDialog<bool>(
@@ -887,7 +872,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      // Approval is what unlocks contact. One thread per pair on both builds,
+      // Approval is what unlocks contact. One thread per pair,
       // so calling this twice cannot create a duplicate thread.
       final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
@@ -975,10 +960,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Future<void> _openContractorProfile(ServiceApplication application) async {
-    final UserModel worker = _phoneKeyed(application)
-        ? await _usersCubit.getEachWorkerDataFromCubit(application.contractorPhone)
-        : contractorCardOf(application);
-    if (!mounted) return;
+    final UserModel worker = contractorCardOf(application);
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
@@ -1177,13 +1159,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool _mayReview(ServiceApplication approved) =>
       _canReview(approved) && !(_review?.written ?? false) && (_review?.mayWrite ?? false);
 
-  /// The same composer as the profile page's, through the build's review store
-  /// (`ProjectReviews`): by the contractor's phone and the project's date on
-  /// Firestore, by the contractor's account and the project (F1) on the API.
+  /// The same composer as the profile page's, through the review store
+  /// (`ProjectReviews`): by the contractor's account and the project (F1).
   /// The profile page files through the same door by its own seam
-  /// (`ContractorReviews`): the same `ReviewsApi` on the API, and on Firestore a
-  /// `FirestoreContractorReviews` writing through this same `reviewsFirestore` —
-  /// so both pages file one review per job.
+  /// (`ContractorReviews`): the same `ReviewsApi` — so both pages file one
+  /// review per job.
   Future<void> _openReviewComposer(ServiceApplication approved) async {
     final UserModel? me = _usersCubit.currentUserModel;
     if (me == null || !_mayReview(approved) || !mounted) return;
@@ -1204,7 +1184,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (review == null || !mounted) return;
 
     try {
-      // Through the review store (H6): by phone on Firestore, by account and project on the API.
+      // Through the review store (H6): by account and project.
       await _usersCubit.reviewQuote(widget.askedService, approved, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
@@ -1432,7 +1412,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ],
                     // The other half of the same arrangement the customer sees
                     // on their copy of this offer.
-                    if (_negotiates && _mine!.isActionableAt(DateTime.now()))
+                    if (_mine!.isActionableAt(DateTime.now()))
                       SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
@@ -1441,17 +1421,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         onRespond: (bool accepted) =>
                             _respondToVisit(_mine!, accepted),
                       ),
-                    if (_negotiates)
-                      NegotiationThread(
-                        application: _mine!,
-                        viewerIsCustomer: false,
-                      ),
+                    NegotiationThread(
+                      application: _mine!,
+                      viewerIsCustomer: false,
+                    ),
                     // The contractor's half of the exchange. Accepting is them
                     // re-filing their own offer at the customer's number — it
                     // does NOT approve anything, because approval is the
                     // customer's alone and the rules say so.
-                    if (_negotiates &&
-                        _mine!.awaitingRoundFrom == RoundBy.contractor &&
+                    if (_mine!.awaitingRoundFrom == RoundBy.contractor &&
                         _mine!.canCounter) ...<Widget>[
                       SizedBox(height: 8.h),
                       Row(
@@ -1702,18 +1680,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               ),
               // Hides itself on your own content, so a contractor viewing
               // their own offer elsewhere never sees it. Not drawn at all for a
-              // quote with nobody to file against (H5-1b-3): a Firebase build
-              // files against the phone, an API build against the contractor's
-              // account (O1, M2), and this gate — not only the widget's own
-              // guard — is what keeps that door shut (rev, H5-1c).
+              // quote with nobody to file against (H5-1b-3): the report goes
+              // against the contractor's account (O1, M2), and this gate — not
+              // only the widget's own guard — is what keeps that door shut
+              // (rev, H5-1c).
               if (_reportable(application))
                 ModerationMenu(
                   authorPhone: application.contractorPhone,
                   authorId: application.contractorId,
                   authorName: application.contractorName,
                   kind: ReportedContentKind.offer,
-                  // The quote itself where the API names it, else the phone the
-                  // Firestore build has always filed.
+                  // The quote itself where the API names it, else the phone,
+                  // which `ReportsApi` never sends to O1.
                   contentId: application.apiId.isNotEmpty ? application.apiId : application.contractorPhone,
                   contentSummary: application.message,
                   onBlocked: _load,
@@ -1758,11 +1736,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   .copyWith(color: Colors.black87, fontSize: 12.r)),
           // Only on offers still worth arranging a visit for. A withdrawn or
           // rejected offer is a record, and asking somebody to a site over one
-          // is a wasted morning for both of them. And only where the store
-          // negotiates (H5-1b-3): on an API build a visit or a counter would be
-          // written to Firestore, so the customer's side leaves them out as the
-          // contractor's does.
-          if (_negotiates && application.isActionableAt(DateTime.now()))
+          // is a wasted morning for both of them.
+          if (application.isActionableAt(DateTime.now()))
             SiteVisitCard(
               application: application,
               myPhone: userPhone ?? '',
@@ -1771,12 +1746,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               onRespond: (bool accepted) =>
                   _respondToVisit(application, accepted),
             ),
-          if (_negotiates)
-            NegotiationThread(
-              application: application,
-              viewerIsCustomer: _isOwner,
-            ),
-          if (_negotiates && _isOwner && application.canCounter) ...<Widget>[
+          NegotiationThread(
+            application: application,
+            viewerIsCustomer: _isOwner,
+          ),
+          if (_isOwner && application.canCounter) ...<Widget>[
             SizedBox(height: 8.h),
             Align(
               alignment: Alignment.centerRight,
@@ -1811,7 +1785,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // Asking a question must not require hiring first. Hidden once
               // the offer is accepted — from then on the accept button itself
               // says "فتح المحادثة" and two doors to one thread is clutter —
-              // and where this build's chat cannot address the contractor
+              // and where the chat cannot address the contractor
               // ([_opensChat]).
               if (!application.isApproved && _opensChat(application)) ...<Widget>[
                 Expanded(

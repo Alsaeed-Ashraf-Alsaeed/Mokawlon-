@@ -53,11 +53,10 @@
 /// front ends must know *which questions were asked* before they can render the
 /// stored answers — reading that out of the map would make the composition rule
 /// depend on data inside the thing it composes. Everything else lands in the
-/// document's `specs` map, bounded to [kMaxProjectSpecEntries] by
-/// `firestore.rules`, which can check that map's size but can never look
-/// inside it.
+/// document's `specs` map, bounded to [kMaxProjectSpecEntries] by the API
+/// (`maxProperties`, request-routes.ts).
 ///
-/// The map is **flat**. `size()` in the rules counts top-level entries only, so
+/// The map is **flat**. `maxProperties` counts top-level entries only, so
 /// a nested sub-map would be an unbounded payload hiding behind a passing size
 /// check.
 ///
@@ -80,8 +79,8 @@ export '../catalogue/spec_field.dart'
 
 // -------------------------------------------------------------- ceilings
 
-/// KEEP IN SYNC with `firestore.rules` — the rules can check this map's size
-/// but can never look inside it.
+/// KEEP IN SYNC with the API's cap on the map (`specs`' `maxProperties`,
+/// request-routes.ts).
 ///
 /// Fifty. The worst case here is an execution-scope build type, which composes
 /// the type's own questions with [kProjectCommonFields], [kSiteFields],
@@ -1181,10 +1180,11 @@ List<SpecField> fieldsFor(ProjectTypeSpec spec, ProjectScope scope) => <SpecFiel
 
 /// The one problem with these answers, or null when they are fine.
 ///
-/// The only deep validation the `specs` map ever gets. `firestore.rules` can
-/// check that it is a map and that it is not enormous, but it cannot iterate
-/// it — so this, and the contractor reading the request, are the whole of it.
-/// The same trade-off the other two catalogues make.
+/// The only check of the `specs` map that says what is wrong. The API filters
+/// the map on write against the same catalogue (`filterRequestSpecs`,
+/// backend/core) and drops a key it does not declare without a word — so
+/// this, and the contractor reading the request, are the whole of what a
+/// customer is told. The same split the other two catalogues make.
 String? validateProjectSpecs(
   ProjectTypeSpec spec,
   ProjectScope scope,

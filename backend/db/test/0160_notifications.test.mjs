@@ -187,8 +187,9 @@ describe('an inbox row is written by whatever caused it', () => {
   });
 
   test('the badge counts to twenty-one and says twenty-plus', async () => {
+    // The app's ceiling, in its API inbox since the Firestore one went (API-ONLY, 2 Nov 2026).
     const cap = Number(/unreadBadgeCap = (\d+)/.exec(
-      read('mobile-app/lib/data/web_services/users_firestore/notifications_firestore.dart'))[1]);
+      read('mobile-app/lib/data/api/notifications_inbox.dart'))[1]);
     assert.equal(cap, 20);
     for (let i = 0; i < cap + 3; i++) await notify({ account: b });
     await db.query('BEGIN');
@@ -327,10 +328,9 @@ describe('the two ceilings are two functions, because they fail opposite ways', 
 });
 
 describe('a device is a row, and its token is its name', () => {
-  test('which is what the “/” guard in the Dart existed for', () => {
-    assert.match(read('mobile-app/lib/data/web_services/users_firestore/push_tokens_firestore.dart'),
-      /Firestore document ids may not contain '\/'/);
-  });
+  // A token is a row's value, not a Firestore document id, so the '/' guard the app's
+  // push_tokens_firestore.dart carried has nothing to guard; that file left the app with its
+  // Firebase build (API-ONLY, 2 Nov 2026), and the test that pinned the guard with it.
 
   test('registering twice is one device', async () => {
     const sid = await sessionOf(a);

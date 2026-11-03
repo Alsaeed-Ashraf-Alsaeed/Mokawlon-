@@ -6,16 +6,12 @@ import 'dart:math';
 /// Where a saved-items list is mirrored beyond this device. The list itself is `SavedIdStore`'s,
 /// device-local first: a card decides whether to draw a filled heart or bookmark synchronously, and
 /// a save that fails to mirror is never lost on the phone that made it. The mirror is how the list
-/// follows its owner to a new device — Firestore's `users/{phone}/{collection}` on a Firebase build
-/// (`FavouritesFirestore`), the API's L1–L3 on an API build (`SavedApi`), chosen by the store.
+/// follows its owner to a new device: the API's L1–L3 (`SavedApi`). A seam, so a test hands the
+/// store a remote of its own. A plain request keeps no write that failed: the store keeps what is
+/// still to send.
 abstract class SavedRemote {
-  /// Whether a write that failed is kept and sent again by the remote itself: Firestore's SDK
-  /// does (its offline persistence, in order, across restarts); a plain request to the API does
-  /// not, so the store keeps what is still to send ([SavedIdStore]).
-  bool get keepsUnsentWrites;
-
-  /// Every id this owner has saved. [ownerPhone] addresses Firestore's copy; the API reads the
-  /// bearer's account and takes it only as the store's sign that somebody is signed in.
+  /// Every id this owner has saved. The API reads the bearer's account, and takes [ownerPhone] only
+  /// as the store's sign that somebody is signed in.
   Future<List<String>> fetchSaved(String ownerPhone);
 
   Future<void> save({required String ownerPhone, required String itemId});

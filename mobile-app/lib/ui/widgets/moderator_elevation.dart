@@ -20,11 +20,8 @@ import '../../styles/app_theme.dart';
 /// ID, the verification queue with contractors' commercial registrations, and
 /// the takedown controls over everyone's content.
 ///
-/// `elevateModerator` checks the code against a secret in `serverConfig` —
-/// which `firestore.rules` denies to every client in both directions — and
-/// writes a `modUntil` claim good for twelve hours. On the API build A7 checks
-/// it and elevates the sign-in itself ([ApiElevator]); the gate asks whichever
-/// the build has ([buildsElevator]).
+/// A7 checks the code and elevates the sign-in itself ([ApiElevator]); the
+/// gate asks the one [buildsElevator] makes, or a test's own.
 ///
 /// The gate follows [ModeratorSession.changes], so an elevation taken here, or
 /// cleared by a queue the server refused as no longer stepped up, redraws it.

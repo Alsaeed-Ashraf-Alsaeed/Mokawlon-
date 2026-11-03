@@ -6,8 +6,7 @@
 // the server did not take is kept, across a restart, and sent again at the next sync, before the
 // list is read, in the order made; an unsave not yet taken, or made while the list was read, is not
 // taken back in by the union; nothing is sent across a change of account; a guest's edit is kept
-// on the device and never sent, as before. Firestore's SDK did all of that for the Firebase build,
-// whose remote still does, and whose store keeps no marks.
+// on the device and never sent, as before.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -23,21 +22,16 @@ const String _other = '+966552160054';
 const String _a = '01a0c1d2-0000-7000-8000-0000000000b1';
 const String _b = '01a0c1d2-0000-7000-8000-0000000000b2';
 
-/// L1–L3 as the store sees them, or Firestore's mirror ([keeps]): [list] is the server's, every call is
-/// recorded, and a call can be held open ([hold]; L1 alone, [holdReads]) or failed ([down]; L2/L3
-/// alone, [writesDown], while L1 answers).
+/// L1–L3 as the store sees them: [list] is the server's, every call is recorded, and a call can be
+/// held open ([hold]; L1 alone, [holdReads]) or failed ([down]; L2/L3 alone, [writesDown], while L1
+/// answers).
 class _Server implements SavedRemote {
-  _Server({this.keeps = false});
-  final bool keeps;
   final List<String> list = <String>[];
   final List<String> calls = <String>[];
   bool down = false;
   bool writesDown = false;
   Completer<void>? hold;
   Completer<void>? holdReads;
-
-  @override
-  bool get keepsUnsentWrites => keeps;
 
   Future<void> _turn(String call) async {
     calls.add(call);
@@ -67,7 +61,7 @@ class _Server implements SavedRemote {
 }
 
 SavedIdStore _store(_Server server) =>
-    SavedIdStore(prefsKey: 'savedContractors', remoteCollection: 'saved', kind: 'contractor', remote: server);
+    SavedIdStore(prefsKey: 'savedContractors', kind: 'contractor', remote: server);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -214,37 +208,20 @@ void main() {
     });
   });
 
-  for (final bool keeps in <bool>[false, true]) {
-    test("A SYNC ANSWERING AFTER ANOTHER ACCOUNT'S LIST WAS LOADED leaves that list, and its preferences, alone (${keeps ? "Firestore's" : "the API's"} remote)", () async {
-      final _Server server = _Server(keeps: keeps)..list.add(_a);
-      final SavedIdStore store = _store(server);
-      await store.load(owner: _me);
-      server.holdReads = Completer<void>();
-      final Future<void> sync = store.syncFromServer(_me, force: true);
-      await pumpEventQueue();
-      await store.load(owner: _other);
-      server.holdReads!.complete();
-      server.holdReads = null;
-      await sync;
-      expect(server.calls, <String>['GET'], reason: 'the read answered, or this proves nothing');
-      expect(store.all, isEmpty, reason: "the first account's shortlist landed in the second's");
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('savedContractors|$_other') ?? const <String>[], isEmpty, reason: 'and was kept as its own');
-    });
-  }
-
-  test("WHERE THE REMOTE KEEPS ITS OWN (Firestore's SDK): no mark is kept, a failed save is not sent again, the union as before", () async {
-    final _Server firestore = _Server(keeps: true);
-    final SavedIdStore store = _store(firestore);
+  test("A SYNC ANSWERING AFTER ANOTHER ACCOUNT'S LIST WAS LOADED leaves that list, and its preferences, alone (the API's remote)", () async {
+    final _Server server = _Server()..list.add(_a);
+    final SavedIdStore store = _store(server);
     await store.load(owner: _me);
-    firestore.down = true;
-    await store.save(_a, ownerPhone: _me);
-    firestore
-      ..down = false
-      ..calls.clear()
-      ..list.add(_b);
-    await store.syncFromServer(_me, force: true);
-    expect(firestore.calls, <String>['GET']);
-    expect(store.all, unorderedEquals(<String>[_a, _b]));
+    server.holdReads = Completer<void>();
+    final Future<void> sync = store.syncFromServer(_me, force: true);
+    await pumpEventQueue();
+    await store.load(owner: _other);
+    server.holdReads!.complete();
+    server.holdReads = null;
+    await sync;
+    expect(server.calls, <String>['GET'], reason: 'the read answered, or this proves nothing');
+    expect(store.all, isEmpty, reason: "the first account's shortlist landed in the second's");
+    final SharedPreferences prefs = await SharedPreferences.getInstance();
+    expect(prefs.getStringList('savedContractors|$_other') ?? const <String>[], isEmpty, reason: 'and was kept as its own');
   });
 }

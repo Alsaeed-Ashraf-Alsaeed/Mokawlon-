@@ -32,10 +32,10 @@ import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
 
 /// The in-app notification inbox.
 ///
-/// Notifications are read out of Firestore when the user opens the app. Each
-/// row is also a push: the `onNotificationCreated` Cloud Function watches this
-/// same subcollection and delivers the title and body to the recipient's
-/// devices, so the inbox and the lock screen are two views of one document.
+/// Notifications are read from the API (K1) when the user opens the app. Each
+/// row is also a push: the API's worker turns every new notice into a push to
+/// the recipient's devices (`push_job`), so the inbox and the lock screen are
+/// two views of one notice.
 /// See [NotificationModel].
 ///
 /// Works in two shapes:
@@ -175,9 +175,9 @@ class _NotificationsPageState extends State<NotificationsPage> {
   /// off a dead context is what `use_build_context_synchronously` points at.
   /// Holding the instances is safe — they are app-wide and outlive this screen.
   ///
-  /// An API row's listing is read as the reader's own first (every notice about
-  /// one is to its seller — a decision, a buyer's interest), then as a public
-  /// one (P-31).
+  /// A listing named by the API's id is read as the reader's own first (every
+  /// notice about one is to its seller — a decision, a buyer's interest), then
+  /// as a public one (P-31).
   Future<Widget?> _openListing({String? byId, String? byLegacySlug}) async {
     final ListingsCubit listingsCubit = context.read<ListingsCubit>();
     final String id = byId ?? '';
@@ -193,25 +193,23 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
   }
 
-  /// One read, only on tap — two on an API row whose first read is not the one
+  /// One read, only on tap — two for an API id whose first read is not the one
   /// that holds it. `null` when the target was deleted, cannot be read by this
   /// account, or the stored `targetType` is not one this build understands.
   ///
-  /// An API row (K1, P-30) names its target by the API's id, where a Firestore
-  /// row names a contractor by phone and a project by `{phone}/{date}`; each
-  /// branch reads an API id from the new backend (P-31).
+  /// A row (K1, P-30) names its target by the API's id; each branch reads it
+  /// from the new backend (P-31). Anything else names nothing this app can
+  /// read, and opens nothing.
   Future<Widget?> resolveTarget(NotificationModel notification) async {
     final String id = notification.targetId ?? '';
     switch (notification.targetType) {
       case NotificationTarget.worker:
         // C2, by the account's id.
         final UsersCubit users = context.read<UsersCubit>();
-        final UserModel? worker = isApiId(id)
-            ? await _quietly(() => users.loadProfile(id))
-            : await notificationsCubit.loadTargetWorker(id);
+        final UserModel? worker = isApiId(id) ? await _quietly(() => users.loadProfile(id)) : null;
         return worker == null ? null : EachWorkerPage(worker: worker);
       case NotificationTarget.good:
-        // An API row's good is the listing it became, by the listing's id.
+        // A good named by the API's id is the listing it became, by that id.
         if (isApiId(id)) return _openListing(byId: id);
         // Every notification written before the marketplace rebuild carries
         // the composed `{ownerPhone}/{date}` id of a document under the
@@ -231,13 +229,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
         // the sponsored and property branches below.
         return _openListing(byId: notification.targetId ?? '');
       case NotificationTarget.request:
-        // An API row's project: D2 first — most notices about a project are to
+        // A project by the API's id: D2 first — most notices about a project are to
         // a contractor — then the customer's own read, for a project of theirs
         // the board does not serve.
         final UsersCubit users = context.read<UsersCubit>();
         final AskedService? request = isApiId(id)
             ? await _quietly(() => users.loadBoardProject(id)) ?? await users.mineDetailById(id)
-            : await notificationsCubit.loadTargetRequest(notification.targetId);
+            : null;
         return request == null
             ? null
             : FullAskedServcePoge(askedService: request);
@@ -269,7 +267,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         final PropertiesCubit propertiesCubit =
             context.read<PropertiesCubit>();
         final UsersCubit usersCubit = context.read<UsersCubit>();
-        // An API row's property: the reader's own first — every notice about
+        // A property by the API's id: the reader's own first — every notice about
         // one is to its owner — then the public read (P-31).
         final Property? property = isApiId(id)
             ? await propertiesCubit.mineDetail(id) ?? await propertiesCubit.loadById(id)
@@ -475,7 +473,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
   }
 }
 
-/// Maps a `FirebaseException` code (or raw exception text) to Arabic copy.
+/// Maps an error code — the API's refusal as `NotificationsCubit._describeError`
+/// words it — (or raw exception text) to Arabic copy.
 String arabicNotificationsError(String code) {
   switch (code) {
     case 'unavailable':

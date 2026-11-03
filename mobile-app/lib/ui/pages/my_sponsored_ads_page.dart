@@ -117,9 +117,7 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
   /// The only path back used to be تعديل → change nothing → resubmit, which
   /// nobody discovers: an expired ad read as a dead end, and the advertiser
   /// who liked their thirty days simply disappeared. [SponsoredCubit.renew]
-  /// sends it: the new backend's own renewal (I12), or on Firestore the same
-  /// [SponsoredCubit.resubmit] the edit flow calls with a fresh expiry and
-  /// nothing else touched. A refusal is said by its cause, and where the ad
+  /// sends it: the API's own renewal (I12). A refusal is said by its cause, and where the ad
   /// moved under the page the cubit has read the list again.
   Future<void> _renew(SponsoredAd ad) async {
     final bool confirmed = await showConfirmDialog(

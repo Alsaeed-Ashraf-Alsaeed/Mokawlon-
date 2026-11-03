@@ -6,8 +6,8 @@
 // signing itself is store_choices'), each card the model the strip draws — the city by name, the
 // trades by label, the price as text, the cover as its one photograph, live, no publisher, no
 // number; I2 the whole advert, 404 none. The cubit reads the strip and one advert through the seam,
-// counts no view where the store counts none, and reads the strip again when the server's block
-// list moves — held, loading, or still showing cards after a failed read. The strip opens a card
+// and reads the strip again when the server's block list moves — held, loading, or still showing
+// cards after a failed read. The strip opens a card
 // that is not the whole advert by reading it first; the page draws no contact buttons without a
 // number and no publisher card where the publisher is withheld.
 import 'dart:async';
@@ -26,8 +26,6 @@ import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -96,19 +94,12 @@ class _Api {
 /// The seam as the cubit sees it: strips and adverts answered from lists, each read recorded, a strip
 /// read held open ([hold]) or failed ([down]).
 class _Reads implements SponsoredAdsReads {
-  _Reads({this.whole = false});
-  final bool whole;
   final List<String> asked = <String>[];
   final Map<String, SponsoredAd> byId = <String, SponsoredAd>{};
   List<SponsoredAd> strip = <SponsoredAd>[];
   Completer<void>? hold;
   Completer<void>? holdAd;
   bool down = false;
-
-  @override
-  bool get cardsAreWhole => whole;
-  @override
-  bool get countsViews => false;
 
   @override
   Future<SponsoredAdsPage> fetchStrip() async {
@@ -126,42 +117,8 @@ class _Reads implements SponsoredAdsReads {
   }
 }
 
-/// Firestore, which no public read may reach on the API path — and whose view counter must not move.
-/// Each call is recorded before it is refused, so a call caught by the caller is still seen.
-class _NoFirestore implements SponsoredAdsFirestore {
-  final List<Symbol> asked = <Symbol>[];
-  @override
-  dynamic noSuchMethod(Invocation invocation) {
-    asked.add(invocation.memberName);
-    throw StateError('Firestore was asked: ${invocation.memberName}');
-  }
-}
-
-/// Firestore holding one document, in any state — what a Firestore row of the inbox names (a Firebase build's; an API
-/// row's names the API's id, read as P-31 reads it).
-class _OneDoc implements SponsoredAdsFirestore {
-  _OneDoc(this.doc);
-  final SponsoredAd doc;
-  final List<String> asked = <String>[];
-  @override
-  Future<SponsoredAd?> fetchById(String id) async {
-    asked.add(id);
-    return id == doc.id ? doc : null;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('Firestore was asked: ${invocation.memberName}');
-}
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// M1–M3 for the block list's signal: every change taken.
 class _Blocks implements BlockedRemote {
-  @override
-  bool get holdsTheList => true;
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override
@@ -176,7 +133,7 @@ SponsoredAd _ad(String id, {String contact = '', String publisher = '', String t
       expiresAt: '2099-01-01T00:00:00.000Z');
 
 SponsoredCubit _cubit(_Reads reads) =>
-    SponsoredCubit(adsFirestore: _NoFirestore(), notificationsFirestore: _Bell())..adsReads = reads;
+    SponsoredCubit()..adsReads = reads;
 
 Future<void> _pump(WidgetTester tester, Widget child) => tester.pumpWidget(
       ScreenUtilInit(
@@ -196,7 +153,7 @@ void main() {
       final _Api api = _Api();
       final SponsoredAdsPage page = await api.reads().fetchStrip();
       final http.Request get = api.requests.singleWhere((http.Request r) => r.url.path.endsWith('/ads/strip'));
-      expect(get.url.queryParameters['limit'], '${SponsoredAdsFirestore.stripSize}');
+      expect(get.url.queryParameters['limit'], '${SponsoredAdsReads.stripSize}');
       expect(page.ads.map((SponsoredAd a) => a.id), <String>[_id, _id2]);
       final SponsoredAd a = page.ads.first;
       expect(<Object?>[a.title, a.location, a.services, a.price, a.images, a.date],
@@ -214,7 +171,6 @@ void main() {
       expect(<Object?>[whole?.contactPhone, whole?.callablePhone, whole?.images.length], <Object?>[_typed, _typed, 2]);
       expect(api.requests.last.headers['authorization'], isNull, reason: 'one advert is the same for everybody');
       expect(await reads.fetchById('01a0c1d2-0000-7000-8000-00000000dead'), isNull);
-      expect(<bool>[reads.cardsAreWhole, reads.countsViews], <bool>[false, false]);
     });
   });
 
@@ -248,33 +204,6 @@ void main() {
       expect(cubit.visibleStrip.map((SponsoredAd a) => a.id), <String>[_id]);
       expect((await cubit.loadById(_id))?.contactPhone, _typed);
       expect(reads.asked, <String>['strip', 'ad $_id']);
-      expect(cubit.cardsAreWhole, isFalse);
-    });
-
-    test("A FIRESTORE ROW'S advert is read from Firestore, which named it, in any state — a pending one too, which I2 (live adverts only) would call gone", () async {
-      const String firestoreId = 'xYz123FirestoreDoc';
-      final SponsoredAd pending = SponsoredAd(
-          id: firestoreId, title: 'إعلان قيد المراجعة', details: '', publisherPhone: _me, publisherName: 'السعيد',
-          date: '2026-10-01 10:00:00.000', status: SponsoredAdStatus.pending);
-      final _OneDoc firestore = _OneDoc(pending);
-      final _Reads reads = _Reads();
-      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: firestore, notificationsFirestore: _Bell())..adsReads = reads;
-      addTearDown(cubit.close);
-      expect((await cubit.loadNotified(firestoreId))?.title, 'إعلان قيد المراجعة');
-      expect(firestore.asked, <String>[firestoreId]);
-      expect(reads.asked, isEmpty, reason: 'I2 was asked for a Firestore id');
-    });
-
-    test('A VIEW is neither sent nor marked where the store counts none — Firestore is never asked', () async {
-      final _NoFirestore firestore = _NoFirestore();
-      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: firestore, notificationsFirestore: _Bell())
-        ..adsReads = _Reads()
-        ..bind(_me);
-      addTearDown(cubit.close);
-      await cubit.registerAdView(_ad(_id));
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool('adViewed|$_id'), isNull);
-      expect(firestore.asked, isEmpty, reason: "Firestore's view counter was asked for an API advert");
     });
 
     group('THE STRIP, read again when the server\'s block list moves', () {
@@ -369,19 +298,6 @@ void main() {
       expect(find.text('اتصال'), findsOneWidget, reason: 'the whole advert carries the number typed');
     });
 
-    testWidgets("a store whose cards are whole (Firestore's) opens the card as it is, reading nothing more", (WidgetTester tester) async {
-      final _Reads reads = _Reads(whole: true)..strip = <SponsoredAd>[_ad(_id, contact: _typed)];
-      final SponsoredCubit sponsored = _cubit(reads);
-      addTearDown(sponsored.close);
-      await tester.runAsync(() => sponsored.loadStrip());
-      await pumpStrip(tester, sponsored);
-      await tester.tap(find.text('مؤسسة الإنشاءات').first);
-      await tester.runAsync(() => pumpEventQueue());
-      await tester.pumpAndSettle();
-      expect(reads.asked, <String>['strip']);
-      expect(find.byType(SponsoredAdPage), findsOneWidget);
-    });
-
     testWidgets('A SECOND TAP while the advert is being read is ignored: one read, one page', (WidgetTester tester) async {
       final _Reads reads = _Reads()..strip = <SponsoredAd>[_ad(_id)];
       reads.byId[_id] = _ad(_id, contact: _typed);
@@ -445,11 +361,10 @@ void main() {
       expect(find.text('مؤسسة الإنشاءات'), findsWidgets, reason: 'the page drew, or this proves nothing');
     });
 
-    testWidgets('the number typed draws both buttons; a Firestore advert keeps its publisher card', (WidgetTester tester) async {
+    testWidgets('the number typed draws both buttons; a Firestore advert keeps its publisher card (API)', (WidgetTester tester) async {
       await pumpPage(tester, _ad(_id, contact: _typed, publisher: _typed));
       expect(find.text('اتصال'), findsOneWidget);
       expect(find.text('واتساب'), findsOneWidget);
-      expect(find.text('أحد المستخدمين'), findsOneWidget, reason: "a Firestore advert names its publisher's account; this one has no name");
     });
   });
 }

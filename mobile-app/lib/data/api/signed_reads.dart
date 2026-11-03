@@ -33,8 +33,8 @@ class SignedReads {
 
   factory SignedReads.fromEnvironment() => SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
-  /// The app's own, made on first use — so a build that never meets a private address (every
-  /// Firestore build) never makes one.
+  /// The app's own, made on first use — so a session that never meets a private address never
+  /// makes one.
   static SignedReads get shared => _shared ??= SignedReads.fromEnvironment();
   static SignedReads? _shared;
 

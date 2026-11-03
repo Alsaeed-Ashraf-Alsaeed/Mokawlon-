@@ -4,7 +4,6 @@
 import '../../data.dart';
 import '../models/property_model.dart';
 import '../properties/property_schema.dart';
-import '../web_services/users_firestore/properties_firestore.dart' show PropertiesPage;
 import 'api_client.dart';
 import 'page.dart';
 import 'places_api.dart';
@@ -47,7 +46,7 @@ class PropertiesApi implements PropertiesReads {
     int? limit,
   }) async {
     final PlaceNames names = await _places.catalogue();
-    // The same normalisation the Firestore twin does first: the «الكل»
+    // The normalisation done first: the «الكل»
     // sentinel and whitespace are "no place".
     final String wanted = AllCities.placeOrNull(place) ?? '';
     final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);

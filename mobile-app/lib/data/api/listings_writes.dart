@@ -7,20 +7,17 @@ import 'photo_uploads.dart' show createUploadsToApi, editPhotosToApi;
 import 'places_api.dart';
 import 'secure_token_store.dart';
 
-/// Where a seller's listing is WRITTEN (H4d): Firestore until the write flip,
-/// the API's H4/H5 in an API build — and, since H4h-1, the seller's own
-/// actions on it (H6/H7), which went to Firestore on every build before.
-/// `ListingsReads` is the other half; the cubit holds one of each and a test
-/// hands in either.
+/// Where a seller's listing is WRITTEN (H4d): the API's H4/H5 — and, since
+/// H4h-1, the seller's own actions on it (H6/H7). `ListingsReads` is the other
+/// half; the cubit holds one of each and a test hands in either.
 abstract class ListingsWrites {
   /// A new listing, born pending. Answers its id.
   Future<String> publish(Listing listing);
 
   /// The seller's own edit. Answers the status the store left it in: [ListingStatus.pending] — back
-  /// into review — when anything reviewable changed, which on Firestore is every edit (the rules
-  /// let an author write content only at pending); on the API an edit that changed nothing keeps
-  /// the status it had, an approval or a refusal (0347, the row's own comparison and the
-  /// gallery's), and the route answers it (R22-W13-1).
+  /// into review — when anything reviewable changed; an edit that changed nothing keeps the status
+  /// it had, an approval or a refusal (0347, the row's own comparison and the gallery's), and the
+  /// route answers it (R22-W13-1).
   Future<ListingStatus> updateContent(Listing listing);
 
   /// The seller pausing, resuming, or marking reserved or sold (H6) — NOT an
@@ -30,11 +27,6 @@ abstract class ListingsWrites {
 
   /// Off the marketplace, for good (H7): the photographs go with it (0241).
   Future<void> remove(String id);
-
-  /// Whether this store tells the moderators itself. Firestore does not — the
-  /// app writes their inbox after the write (`_notifyAdmins`); the database
-  /// does (0298), and an app that rang the bell as well would ring it twice.
-  bool get moderatorsAreTold;
 }
 
 /// The API's create and edit (H4, H5): the draft translated to the body the
@@ -50,9 +42,6 @@ class ListingsWritesApi implements ListingsWrites {
 
   final ApiClient _client;
   final PlacesApi _places;
-
-  @override
-  bool get moderatorsAreTold => true;
 
   @override
   Future<String> publish(Listing listing) async {
@@ -71,7 +60,7 @@ class ListingsWritesApi implements ListingsWrites {
   }
 
   /// H6: `PATCH /listings/:id/availability`, only the fields that changed —
-  /// the route refuses an empty body, and Firestore's twin sends nothing too.
+  /// the route refuses an empty body, so none is sent.
   @override
   Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {
     final Map<String, dynamic> body = <String, dynamic>{

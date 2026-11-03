@@ -10,8 +10,8 @@ import '../../../styles/app_theme.dart';
 
 /// The verification mark shown to *other people*.
 ///
-/// Drawn only for [VerificationStatus.verified] — a status no client SDK can
-/// write, enforced in `firestore.rules`. That restriction is what the badge
+/// Drawn only for [VerificationStatus.verified] — a status no client can
+/// write: `PATCH /me` answers 400 to it (me-routes.ts). That restriction is what the badge
 /// means; without it this is decoration.
 ///
 /// It replaces a badge that was drawn for any contractor whose commercial

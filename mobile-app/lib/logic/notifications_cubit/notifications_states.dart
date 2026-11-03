@@ -27,8 +27,8 @@ class NotificationsLoadingState extends NotificationsStates {}
 /// [error] is what separates "there is genuinely nothing more to load" from
 /// "the fetch blew up": [completed] alone conflated the two in the older
 /// pagination states, so an offline page looked identical to the end of a list.
-/// It carries a `FirebaseException` code (`unavailable`, `permission-denied`,
-/// ...) when set.
+/// It carries a code (`unavailable`, `permission-denied`, ...) when set — the
+/// API's refusal as `NotificationsCubit._describeError` words it.
 class NotificationsLoadedState extends NotificationsStates {
   final List<NotificationModel> notifications;
 
@@ -54,7 +54,8 @@ class NotificationsLoadedState extends NotificationsStates {
 
 /// The first page failed and there is nothing cached to fall back on.
 class NotificationsErrorState extends NotificationsStates {
-  /// `FirebaseException.code` where available, otherwise the exception text.
+  /// The API's refusal as a code (`NotificationsCubit._describeError`) where
+  /// there is one, otherwise the exception text.
   final String error;
 
   NotificationsErrorState(this.error);
@@ -80,7 +81,8 @@ class NotificationsActionFailureState extends NotificationsStates {
   /// Which cubit method failed, for logging and for choosing the message.
   final String operation;
 
-  /// `FirebaseException.code` where available, otherwise the exception text.
+  /// The API's refusal as a code (`NotificationsCubit._describeError`) where
+  /// there is one, otherwise the exception text.
   final String error;
 
   NotificationsActionFailureState({

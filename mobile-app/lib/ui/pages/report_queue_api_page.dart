@@ -17,10 +17,10 @@ import '../../styles/app_theme.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'each_worker_page.dart';
 
-/// «البلاغات» on the API build: the reports by tab, newest filed first (O2),
-/// each closed as acted on or as needing nothing (O3). The Firebase build's
-/// page is `ReportsAdminPage`, and this one says what it says wherever the two
-/// can say the same; the sentences only this backend needs are the site's
+/// «البلاغات»: the reports by tab, newest filed first (O2), each closed as
+/// acted on or as needing nothing (O3). It says what the Firebase app's page
+/// (`ReportsAdminPage`, removed with that build) said wherever the two could
+/// say the same; the sentences only this backend needs are the site's
 /// (`REPORT_QUEUE_COPY`, webapp/src/lib/models/reportQueueApi.ts).
 ///
 /// What the API does not serve is not drawn: no «الكل» tab (O2 serves one
@@ -191,7 +191,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
       showDialog<String>(context: context, builder: (BuildContext ctx) => const _NoteDialog());
 
   /// Opens the reported account's public page (C2, by the account's id), as
-  /// the Firebase page opens it by phone. C2 answers a contractor who is
+  /// the Firebase page opened it by phone. C2 answers a contractor who is
   /// listed; anyone else has no page to open.
   Future<void> _openReportedAccount(QueuedReport report) async {
     if (report.reportedId.isEmpty) return;

@@ -14,12 +14,12 @@ import 'project.dart';
 ///
 /// The items are stored *inside* the book document rather than as a
 /// subcollection, so opening a book costs exactly one read no matter how full
-/// it is — the same trade the rest of this app makes everywhere (see
-/// `UsersFirestore._paginate` for why reads are the thing being defended).
+/// it is — the same trade the rest of this app made on Firestore, where reads
+/// were the thing being defended.
 ///
 /// The cap is what makes that safe. A full book at this size is roughly 30 KB
-/// of JSON against Firestore's 1 MB document ceiling, so it cannot grow into a
-/// document that fails to write.
+/// of JSON, sized against Firestore's 1 MB document ceiling, and N3 refuses a
+/// book over it (`maxItems: 60`, social-routes.ts).
 const int kMaxIdeabookItems = 60;
 
 /// How many books one account may keep.
@@ -105,18 +105,19 @@ class IdeaPhoto {
   final String date;
 
   /// The contractor's address on the API (C2), carried by a photograph the API
-  /// served — which carries no phone. '' on a Firestore projection, whose
-  /// address is [contractorPhone].
+  /// served — which carries no phone. '' on a photograph saved from a
+  /// Firestore projection, whose address is [contractorPhone].
   final String contractorSlug;
 
-  /// The photograph's own row on the API (C7's `id`); '' on a Firestore
-  /// projection, where a photograph has no document of its own. Not [id]:
-  /// that is what a saved copy is keyed by, on both builds.
+  /// The photograph's own row on the API (C7's `id`); '' on a photograph saved
+  /// from a Firestore projection, where a photograph had no document of its
+  /// own. Not [id]: that is what a saved copy is keyed by.
   final String portfolioId;
 
   /// The contractor's account on the API, which a book's copy carries (N2's
   /// `contractorId`) where C7's photograph carries the slug instead. '' on a
-  /// Firestore projection, and on a book's photograph whose contractor is gone.
+  /// photograph saved from a Firestore projection, and on a book's photograph
+  /// whose contractor is gone.
   final String contractorId;
 
   /// What the profile is opened by: the slug where C7 served this photograph,
@@ -133,13 +134,14 @@ class IdeaPhoto {
   /// Stable identity for one photo, across sessions and devices.
   ///
   /// Keyed on the stored object rather than on the contractor and a timestamp:
-  /// `Storage.uploadImage` mints a unique object id per upload, so the object
+  /// `Storage.uploadImage` minted a unique object id per upload, so the object
   /// name *is* the photo's identity, and two projects published in the same
   /// millisecond — which a double-tap can produce — do not collide.
   ///
-  /// Photos whose URL is not a Firebase download URL (there are none in
-  /// production, but a test or a hand-edited document can produce one) fall
-  /// back to a hash, which is stable for the same reason a URL is.
+  /// Photos whose URL is not a Firebase download URL — every photograph on the
+  /// API's own store (`/public/images/…`), and whatever a test or a hand-edited
+  /// document produces — fall back to a hash, which is stable for the same
+  /// reason a URL is.
   String get id => idFor(imageUrl);
 
   static String idFor(String imageUrl) {
@@ -162,8 +164,8 @@ class IdeaPhoto {
     final int separator = encoded.toLowerCase().lastIndexOf('%2f');
     final String tail =
         separator < 0 ? encoded : encoded.substring(separator + 3);
-    // A Firestore document id may not contain '/', and this one is used as a
-    // map key rather than a path, so anything left over is dropped.
+    // This was a Firestore document id, which may not contain '/', and it is
+    // used as a map key rather than a path, so anything left over is dropped.
     return tail.replaceAll('/', '');
   }
 
@@ -223,8 +225,8 @@ class IdeaPhoto {
         'contractorVerified': contractorVerified,
         'trades': trades,
         'date': date,
-        // Only where the API served the photograph, so a book the Firestore
-        // build saves is written exactly as it was before these existed.
+        // Only where the API served the photograph, so a photograph saved
+        // before these existed is written exactly as it was.
         if (contractorSlug.isNotEmpty) 'contractorSlug': contractorSlug,
         if (portfolioId.isNotEmpty) 'portfolioId': portfolioId,
         if (contractorId.isNotEmpty) 'contractorId': contractorId,
@@ -369,7 +371,7 @@ class Ideabook {
   /// An edit made here that the API's mirror has not taken yet — its N3 failed, or it has
   /// not been sent: a book minted an id at a sync, or one re-keyed while this copy was the
   /// newer. Sent at the next sync. Kept with this device's copy ([encode]) and never in
-  /// [toJson], which is also what Firestore's mirror writes.
+  /// [toJson].
   bool pending;
 
   /// Newest save first — the order the book is rendered in, and the order the

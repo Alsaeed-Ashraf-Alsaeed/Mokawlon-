@@ -2,17 +2,17 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The conversations over the API (P-37): J1's pages, signed, each thread keyed as Firestore's —
+// The conversations over the API (P-37): J1's pages, signed, each thread keyed as the room draws it —
 // the caller by phone, the other party by account, a deleted one «أحد المستخدمين» — the next page by
 // the cursor J1 minted; J3's newest messages as the room's window, newest first, the caller's own
 // by phone; J4's older page before a message id, minted with no read; J5's words, trimmed, joining
 // the room they were sent from, a photo refused before anything is sent; J6 signed. The cubit draws
-// them as it draws Firestore's, says the API's refusals in the API's sentences, reads the list
-// again when the server's block list moves, and sends no photo where the store takes none; the room
-// offers no photo button there, and names the other party to the menu by account. J2 opens a
+// them, says the API's refusals in the API's sentences, and reads the list again when the server's
+// block list moves; the room offers no photo button, and names the other party to the menu by
+// account. J2 opens a
 // conversation by account (P-38), its label cut to its cap, the project named when it is the API's,
 // or by a property's or a listing's id (J-2a), with no project, the other party's account then read
-// from J3; its refusals read in their sentences; Firestore's opening keys on the phone. A list once
+// from J3; its refusals read in their sentences. A list once
 // asked for answers a move of the block list whether it or a room is the cubit's state: the chats
 // tab is kept, and a room opened over it walks back through nothing (P-42) — but brings the tab up to
 // date as it is left, by J3 where the tab does not hold its conversation (P-44).
@@ -36,7 +36,6 @@ import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -48,6 +47,7 @@ import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -241,8 +241,6 @@ class _Blocks implements BlockedRemote {
   final List<String> calls = <String>[];
   Completer<void>? hold;
 
-  @override
-  bool get holdsTheList => true;
 
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
@@ -255,21 +253,6 @@ class _Blocks implements BlockedRemote {
 
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
-}
-
-/// Firestore's mirror of the block list: the app filters by its own copy, by phone.
-class _PhoneBlocks implements BlockedRemote {
-  @override
-  bool get holdsTheList => false;
-
-  @override
-  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
-
-  @override
-  Future<void> block({required String ownerPhone, required String blockedId}) async {}
-
-  @override
-  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
 /// The block list on [remote], empty and [_me]'s; put back after the test.
@@ -291,44 +274,6 @@ class _Filer implements ReportFiler {
   @override
   Future<void> file(ContentReport report, {String reportedId = ''}) async =>
       filed.add('${report.kind.name}|${report.reportedPhone}|$reportedId|${report.contentId}');
-}
-
-/// Firestore's side of the seam: a window of one message, photos taken; a list of one conversation, by phone.
-class _Firestoreish implements ChatStore {
-  static const String contractor = '+966552160054';
-  @override
-  bool get takesPhotos => true;
-  @override
-  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) => Stream<List<ChatMessageModel>>.value(
-      <ChatMessageModel>[ChatMessageModel(id: 'f1', senderPhone: contractor, text: 'مرحبا', sentAt: DateTime(2026, 10, 27, 9))]);
-  @override
-  Future<void> markRead({required String chatId, required String myPhone}) async {}
-  @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async =>
-      ChatPage<ChatThreadModel>(items: <ChatThreadModel>[
-        ChatThreadModel(
-          id: 'f-t1', participants: <String>[myPhone, contractor], participantNames: <String, String>{contractor: _name},
-          lastMessageText: 'مرحبا', lastMessageAt: DateTime(2026, 10, 27, 9), lastMessageSender: contractor,
-          unread: const <String, int>{},
-        ),
-      ], cursor: null, hasMore: false);
-  @override
-  Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
-      throw UnimplementedError();
-  @override
-  Future<PageCursor?> messageCursor(String chatId, String messageId) => throw UnimplementedError();
-  @override
-  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) => throw UnimplementedError();
-  @override
-  Future<void> sendMessage(
-          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
-      throw UnimplementedError();
-  @override
-  bool canOpen(ChatParty other) => other.phone.isNotEmpty;
-  @override
-  Future<ChatOpened> open(
-          {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) =>
-      throw UnimplementedError();
 }
 
 UsersCubit _signedIn() => UsersCubit()
@@ -360,7 +305,7 @@ void main() {
       api = server.api();
     });
 
-    test("J1: a page of my conversations, signed, each keyed as Firestore's — me by my phone, the other by account", () async {
+    test("J1: a page of my conversations, signed, each keyed as the rooms are — me by my phone, the other by account", () async {
       final ChatPage<ChatThreadModel> page = await api.fetchThreads(myPhone: _me);
       expect(server.said, <String>['GET /api/v1/chats?limit=20']);
       expect(server.requests.single.headers['authorization'], 'Bearer acc');
@@ -369,7 +314,7 @@ void main() {
       expect(<Object?>[t.otherParticipant(_me), t.otherName(_me), t.unreadFor(_me), t.lastMessageSender, t.projectSummary],
           <Object?>[_other, _name, 2, _other, 'ترميم مطبخ']);
       expect(<Object?>[t.lastMessageAt.isUtc, t.lastMessageAt.toUtc()], <Object?>[false, DateTime.utc(2026, 10, 27, 9)],
-          reason: "an instant read in the device's zone, as Firestore's are");
+          reason: "an instant read in the device's zone");
       final ChatThreadModel deleted = page.items[1];
       expect(<Object?>[deleted.otherParticipant(_me), deleted.otherName(_me), deleted.unreadFor(_me), deleted.lastMessageSender],
           <Object?>[_gone, 'أحد المستخدمين', 0, _me],
@@ -381,7 +326,7 @@ void main() {
       final ChatThreadModel quiet = next.items.single;
       expect(<Object?>[quiet.lastMessageSender, quiet.lastMessageAt.toUtc(), next.hasMore, next.cursor],
           <Object?>['', DateTime.utc(2026, 10, 26, 8), false, null],
-          reason: 'a thread nobody has written in dates from its opening, as Firestore wrote it');
+          reason: 'a thread nobody has written in dates from its opening');
     });
 
     test("J7: the room's window from the stream's snapshot, newest first, the caller's own by phone; asked on listen, signed, "
@@ -755,7 +700,6 @@ void main() {
       await expectLater(api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', imageUrl: 'https://x/y.jpg'),
           throwsUnsupportedError);
       expect(server.requests.length, asked);
-      expect(api.takesPhotos, isFalse);
       await sub.cancel();
     });
 
@@ -783,7 +727,7 @@ void main() {
       }
     });
 
-    test('THE WINDOW keeps the newest twenty-five, as Firestore\'s query does', () async {
+    test('THE WINDOW keeps the newest twenty-five', () async {
       server.room = <Map<String, dynamic>>[
         for (int i = 10; i < 35; i++) _message('01a0c1d2-0000-7000-8000-0000000000$i'),
       ];
@@ -836,7 +780,7 @@ void main() {
         api.canOpen(property),
         api.canOpen(listing),
         api.canOpen(const ChatParty(name: _name, phone: '+966552160050', propertyId: 'Xb3kq9TzPn2mWv7rLc4d')),
-      ], <bool>[true, true, false], reason: "an advert the API names opens; a Firestore document's id is none");
+      ], <bool>[true, true, false], reason: "an advert the API names opens; an id not of the API's shape is none");
       final ChatOpened chat =
           await api.open(myPhone: _me, myName: 'عميل', other: property, projectSummary: '  ${'ب' * 260}  ', requestId: _t3);
       expect(<String>[chat.chatId, chat.otherKey], <String>[_t1, _other], reason: "the room names the publisher by J2's otherId");
@@ -938,23 +882,13 @@ void main() {
       expect(ChatCubit.openFailure(StateError('x')), 'تعذر فتح المحادثة، حاول مرة أخرى');
     });
 
-    test("FIRESTORE'S OPENING keys on the phone: it opens with one, never with an account alone", () {
-      final ChatFirestore firestore = ChatFirestore();
-      expect(<bool>[
-        firestore.canOpen(const ChatParty(name: _name, phone: '+966552160050')),
-        firestore.canOpen(const ChatParty(name: _name, accountId: _other)),
-      ], <bool>[true, false]);
-    });
-
-    test('J3 BY ID — a chat push\'s conversation: its thread, signed, keyed as J1\'s; one the server will not open, its refusal; '
-        'Firestore reads nothing for one', () async {
+    test('J3 BY ID — a chat push\'s conversation: its thread, signed, keyed as J1\'s; one the server will not open, its refusal', () async {
       final ChatThreadModel? t = await api.thread(_t1, myPhone: _me);
       expect(<Object?>[server.said, server.requests.single.headers['authorization']],
           <Object?>[<String>['GET /api/v1/chats/$_t1'], 'Bearer acc']);
       expect(<Object?>[t!.id, t.otherParticipant(_me), t.otherName(_me), t.unreadFor(_me)], <Object?>[_t1, _other, _name, 2]);
       await expectLater(api.thread(_t2, myPhone: _me),
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
-      expect(await ChatFirestore().thread(_t1, myPhone: _me), isNull);
     });
 
     test('J6: read, signed', () async {
@@ -1001,7 +935,7 @@ void main() {
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
-    test('a send shows in the room it was sent from; a photo is not sent where the store takes none', () async {
+    test('a send shows in the room it was sent from', () async {
       held = cubit.watchRoom(_t1, myPhone: _me);
       await pumpEventQueue();
       expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'أرسل العرض'), isTrue);
@@ -1009,17 +943,6 @@ void main() {
       final ChatRoomState room = cubit.state as ChatRoomState;
       expect(<Object?>[room.messages.last.id, room.messages.last.text, room.messages.last.isMine(_me)],
           <Object?>[_sent, 'أرسل العرض', true]);
-      expect(cubit.takesPhotos, isFalse);
-      final int asked = server.requests.length;
-      final List<ChatStates> after = <ChatStates>[];
-      final StreamSubscription<ChatStates> watch = cubit.stream.listen(after.add);
-      expect(
-          await cubit.sendImage(chatId: _t1, senderPhone: _me, recipientPhone: _other, file: File('/nowhere/site.jpg')), isFalse,
-          reason: 'refused before the upload, which would put a photo where no message can point at it');
-      await pumpEventQueue();
-      expect(<Object?>[server.requests.length, after], <Object?>[asked, isEmpty],
-          reason: 'nothing is uploaded, nothing is sent, and the room shows no photo on its way');
-      await watch.cancel();
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
 
@@ -1050,21 +973,6 @@ void main() {
       await pumpEventQueue();
       expect(room(), <Object?>['العنصر غير موجود', true, null]);
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
-    });
-
-    test("A PHOTO that fails to go on a Firebase build's store is said as ever, «تعذر إرسال الصورة», the room's error",
-        () async {
-      final ChatCubit firestore = ChatCubit(store: _Firestoreish());
-      addTearDown(firestore.close);
-      firestore.watchRoom('f-t1', myPhone: _me);
-      await pumpEventQueue();
-      expect(
-          await firestore.sendImage(
-              chatId: 'f-t1', senderPhone: _me, recipientPhone: _Firestoreish.contractor, file: File('/nowhere/site.jpg')),
-          isFalse);
-      final ChatRoomState room = firestore.state as ChatRoomState;
-      expect(<Object?>[room.error, room.notice, room.ended, room.uploadingImage],
-          <Object?>['تعذر إرسال الصورة، حاول مرة أخرى', null, false, false]);
     });
 
     test('AN OUTAGE is the room\'s notice while it lasts, in the network\'s words, and gone when the stream is back — though '
@@ -1221,22 +1129,6 @@ void main() {
     expect(<Object?>[blocks.calls, server.said], <Object?>[<String>['PUT $_gone'], isEmpty]);
   });
 
-  test("ON A FIREBASE BUILD'S STORE a block made in a room over the kept list takes the conversation off it, by phone",
-      () async {
-    await _blockListOn(_PhoneBlocks());
-    final ChatCubit cubit = ChatCubit(store: _Firestoreish());
-    addTearDown(cubit.close);
-    await cubit.loadThreads(_me, reset: true);
-    expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>['f-t1']);
-    final int held = cubit.watchRoom('f-t1', myPhone: _me);
-    await pumpEventQueue();
-    expect(cubit.state, isA<ChatRoomState>(), reason: 'a room is the state, or this proves nothing');
-    await BlockedUsers.instance.block(_Firestoreish.contractor, ownerPhone: _me, name: _name);
-    await pumpEventQueue();
-    expect((cubit.state as ChatThreadsState).threads, isEmpty);
-    cubit.leaveRoom(held, chatId: 'f-t1', otherParty: _Firestoreish.contractor);
-  });
-
   group('THE ROOM', () {
     late _Blocks blocks;
     setUp(() async {
@@ -1306,15 +1198,6 @@ void main() {
       expect(dots.color, isNot(bar.backgroundColor), reason: 'a ⋮ the colour of its app bar is not there');
       expect(bar.foregroundColor, AppTheme.textPrimary, reason: 'the colour the back arrow and the name are drawn in');
       await tester.pump(const Duration(seconds: 5));
-    });
-
-    testWidgets("on a Firebase build's store offers the photo button, as ever", (WidgetTester tester) async {
-      final ChatCubit cubit = ChatCubit(store: _Firestoreish());
-      addTearDown(cubit.close);
-      await _room(tester, cubit);
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('مرحبا'), findsOneWidget);
-      expect(find.byIcon(Icons.add_a_photo_outlined), findsOneWidget);
     });
 
     // R22-CH-2: what the room's state records, the page draws — the reviewer's probe found none of it on screen.
@@ -1450,18 +1333,6 @@ void main() {
       expect(<int>[find.text(apiMessage(const ApiException(500, 'internal'))).evaluate().length, find.byType(TextField).evaluate().length],
           <int>[1, 1]);
       await gone(tester);
-    });
-
-    testWidgets("A SEND FAILED on a Firebase build's store says «تعذر إرسال الرسالة», as ever, and the composer stays",
-        (WidgetTester tester) async {
-      final ChatCubit firestore = ChatCubit(store: _Firestoreish());
-      addTearDown(firestore.close);
-      await _room(tester, firestore);
-      await tester.pump(const Duration(milliseconds: 300));
-      await send(tester, 'مرحبا');
-      expect(<int>[find.text('تعذر إرسال الرسالة، حاول مرة أخرى').evaluate().length, find.byType(TextField).evaluate().length],
-          <int>[1, 1]);
-      await tester.pump(const Duration(seconds: 5));
     });
 
     testWidgets('AN OUTAGE is said under the messages while it lasts, in the network\'s words, with the composer; gone when the '

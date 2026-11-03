@@ -20,10 +20,9 @@
 ///
 /// ## Cost
 ///
-/// Nothing here adds a Firestore read: the URLs ride on the request document
-/// every listing already fetches. The upload — [Storage.uploadImage] today,
-/// the API's U1/U2 in an API build, the same ladder either way — stores each
-/// photo at three sizes, so a card pulls a ~30 KB thumbnail and only
+/// Nothing here adds a read: the URLs ride on the request every listing
+/// already fetches. The upload — the API's U1/U2, down the ladder — stores
+/// each photo at three sizes, so a card pulls a ~30 KB thumbnail and only
 /// [SitePhotoViewer] pays for the full-size file.
 library;
 
@@ -47,8 +46,8 @@ import '../home/remote_image.dart';
 /// is what lets the same widget serve the create sheet (a list that has never
 /// been written) and the edit sheet (a list read back off the server).
 ///
-/// Each photo is a [PickedPhoto] — the address, and on an API build the upload
-/// id the write routes take (H4c-2). The picker does not know which store it is
+/// Each photo is a [PickedPhoto] — the address, and the upload id the write
+/// routes take (H4c-2). The picker does not know which store it is
 /// talking to: [upload] is the caller's, and each form hands in the one for
 /// what it is uploading, so a milestone's photograph and a listing's cannot go
 /// to the same place by accident.
@@ -78,13 +77,13 @@ class SitePhotoPicker extends StatefulWidget {
   final Future<List<XFile>> Function()? pickFiles;
 
   /// Cleared while the sheet is submitting, so a photo cannot be added to a
-  /// request that is already on its way to Firestore.
+  /// request that is already on its way to the server.
   final bool enabled;
 
   /// How many photos this particular caller may attach.
   ///
   /// Defaults to [kMaxRequestImages], which is what every call site here means
-  /// and what `firestore.rules` enforces on a request document. It is a
+  /// and what the API enforces on a request (request-routes.ts). It is a
   /// parameter only because الإعلانات الممولة reuse this whole picker — the
   /// pick, the compress, the three-rung upload, the failure copy — against
   /// their own, smaller ceiling ([kMaxAdImages]). Hard-coding the request's

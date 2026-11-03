@@ -231,9 +231,9 @@ void main() {
   });
 
   group('contact and search', () {
-    test('falls back to the publishing account when no number was given', () {
+    test('the typed contact only: with none given there is nothing to call — never the publisher\'s phone (owner, BC)', () {
       final SponsoredAd ad = SponsoredAd.fromJson(raw(), id: 'a');
-      expect(ad.callablePhone, '+966500000001');
+      expect(ad.callablePhone, '');
     });
 
     test('prefers an explicitly stated business number', () {

@@ -14,9 +14,9 @@ import 'trades_api.dart';
 /// every field D4 takes. The shape `ListingsOwnerReads` set, over [QueryPage]
 /// because the users cubit pages rows and builds the models itself.
 abstract class RequestsOwnerReads {
-  /// «طلباتي», newest first, narrowed to [filter]. [phone] names the customer
-  /// on Firestore; the API knows the customer from the bearer and stamps the
-  /// phone onto each row, which is how the cubit tells its own rows apart.
+  /// «طلباتي», newest first, narrowed to [filter]. [phone] is not sent: the
+  /// API knows the customer from the bearer, and the phone is stamped onto
+  /// each row, which is how the cubit tells its own rows apart.
   Future<QueryPage> fetchMine({
     required String phone,
     bool reset = false,
@@ -26,7 +26,7 @@ abstract class RequestsOwnerReads {
   /// One of mine, whole — on the API with the uploads behind both galleries
   /// (`AskedService.siteUploadIds`, `inspirationUploadIds`) and the fields the
   /// form does not show. Null when it is not mine. [id] is the row's address:
-  /// the API's uuid, the Firestore document's `date`.
+  /// the API's uuid.
   Future<AskedService?> fetchMineDetail({required String phone, required String id});
 }
 
@@ -70,7 +70,7 @@ class RequestsOwnerApi implements RequestsOwnerReads {
     // Full before the tab's post-filter: «مغلقة» narrowing fifty rows to ten still had fifty.
     final QueryPage page = QueryPage(rows, exhausted: true, truncated: raw.length >= pageLimit);
     if (filter == AskedServiceFilter.all) return page;
-    // The same post-filter the Firestore page applies for المغلقة: fifty rows
+    // The post-filter for المغلقة: fifty rows
     // at most, already in hand, and D9's `status` narrows to one word where
     // «مغلقة» means every word but `open`.
     return page.withRows(

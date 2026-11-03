@@ -152,9 +152,9 @@ class RateModel {
       'rate': rate,
     };
     // Written only when they carry something. An array element on the
-    // contractor's own user document is the most size-constrained place in this
-    // database, and six empty strings per review is a cost paid for nothing.
-    // `raterPhone` is what `firestore.rules.next` checks against
+    // contractor's own user document was the most size-constrained place in the
+    // Firestore database, and six empty strings per review was a cost paid for
+    // nothing. `raterPhone` was what `firestore.rules.next` checked against
     // `request.auth.uid`, and half of the document id. `rateAdderPhone` stays
     // the in-memory name because it is read in a dozen places; only the wire
     // format moves.
@@ -186,8 +186,8 @@ class RateModel {
           fallback: asString(e['rateAdderPhone'])),
       subjectPhone: asString(e['subjectPhone']),
       date: asString(e['date']),
-      // Firestore collapses `4.0` to an int, so `e['rate'] as double` throws on
-      // every whole-number rating that round-tripped through the server.
+      // A whole-number rating arrives as an int — Firestore collapsed `4.0`, and
+      // JSON writes it `4` — so `e['rate'] as double` throws on every one.
       rate: asDouble(e['rate']),
       raterName: asString(e['raterName']),
       raterImageUrl: asString(e['raterImageUrl']),
@@ -231,10 +231,8 @@ class RateModel {
 ///    gets to write another, because a second job is a second experience, and
 ///    [HireRecord.serviceDate] moves on when they do.
 ///
-/// Not a security boundary. This database has no Firebase Auth, so
-/// `firestore.rules` cannot tell who is writing and cannot enforce this; what
-/// the rules do enforce is that reviews can never be deleted or written in
-/// bulk. See `assessmentsNeverShrink` in `firestore.rules`.
+/// Not a security boundary: that is the API's review door (F1, 0070's
+/// `can_review`).
 bool canReviewContractor({
   required String customerPhone,
   required String? hiredForProject,
@@ -254,8 +252,8 @@ bool canReviewContractor({
   return true;
 }
 
-/// Limits on what one review may carry, enforced in the composer and again in
-/// `firestore.rules`. Reviews live in an array on the contractor's own user
-/// document, so an unbounded body is a denial of service against their profile.
+/// Limits on what one review may carry, enforced in the composer and again by
+/// the API (`body` `maxLength: 400`, `reply` `maxLength: 300`, review-routes.ts).
+/// An unbounded body would be a denial of service against the contractor's profile.
 const int kMaxReviewBodyChars = 400;
 const int kMaxReviewReplyChars = 300;

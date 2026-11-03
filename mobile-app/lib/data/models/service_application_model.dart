@@ -14,7 +14,7 @@ import 'json_parsing.dart';
 /// way to take it off the table. It is a status rather than a deletion, because
 /// deleting would make the offer vanish from under a customer who was midway
 /// through comparing it — and because `applicationsCount` may only ever step
-/// forward under `firestore.rules`, so nothing can decrement it honestly.
+/// forward under `firestore.rules`, so nothing could decrement it honestly.
 ///
 /// Note for an old client reading a new document: an unrecognised status
 /// degrades to [pending], so a build shipped before this existed will show a
@@ -169,8 +169,9 @@ const int kMaxProposedStages = 12;
 ///
 /// Stored as a list inside the offer document, not a subcollection: an offer is
 /// read on the customer's busiest screen and a subcollection would cost a read
-/// per milestone per offer. `firestore.rules` can bound the list's length and
-/// nothing else, so every field here is typed and clamped in [fromJson].
+/// per milestone per offer. The API bounds the list and each field
+/// (`PROPOSED_STAGES_IN`, quote-schema.ts); every field here is still typed and
+/// clamped in [fromJson].
 class ProposedStage {
   ProposedStage({
     required this.id,
@@ -246,7 +247,7 @@ enum RoundBy { customer, contractor }
 /// What the move was.
 ///
 /// Deliberately NOT a status: a round never touches
-/// [ServiceApplication.status]. That keeps the never-self-approve clause in
+/// [ServiceApplication.status]. That kept the never-self-approve clause in
 /// `firestore.rules` exactly as written — the clause that makes an approved
 /// application, and therefore the hire record, and therefore the right to write
 /// a review, mean something.
@@ -261,12 +262,12 @@ enum RoundKind { counter, accepted, declined }
 /// Stored as a list inside the offer document rather than as a subcollection,
 /// for the same reason `ProjectPlan.stages` is: a subcollection would cost one
 /// billed read per round, on every offer, on the customer's busiest screen.
-/// Eight short maps is nowhere near Firestore's 1 MB ceiling.
+/// Eight short maps was nowhere near Firestore's 1 MB ceiling.
 ///
-/// `firestore.rules` can bound the list's LENGTH and nothing else — it cannot
-/// look inside an element — so everything below is enforced here, on read and
-/// on write. That is the same division of labour `ProjectStage.note` already
-/// accepts, and its doc comment says so.
+/// `firestore.rules` could bound the list's LENGTH and nothing else — it could
+/// not look inside an element — so everything below is enforced here, on read
+/// and on write; the API's rounds door checks each round's price and duration
+/// too (request-routes.ts).
 class QuoteRound {
   QuoteRound({
     required this.by,
@@ -390,7 +391,7 @@ QuoteMaterials _materialsFrom(dynamic value) {
 const double kMokawlonCommissionRate = 0.01;
 
 /// Ceilings on what a contractor may quote. Enforced here, in the apply form,
-/// and again in `firestore.rules` — a price is the one field on this document
+/// and again by the API (D13, request-routes.ts) — a price is the one field on this document
 /// that other people make decisions with.
 const num kMaxQuotePrice = 100000000;
 const int kMaxQuoteDurationDays = 3650;
@@ -404,8 +405,7 @@ const int kMaxQuoteDurationDays = 3650;
 ///
 /// The contractor's name and photo are denormalised onto the application on
 /// purpose. Without them, rendering ten applications would cost ten extra user
-/// reads every time the customer opens the list, and Firestore reads are a live
-/// cost concern on this project.
+/// reads every time the customer opens the list.
 ///
 /// ## The quote
 ///
@@ -462,22 +462,21 @@ class ServiceApplication {
   final String contractorName;
   final String contractorImageUrl;
 
-  /// The quote's own address on the API (H5-1b-3) — what D16 decides it by. Empty on Firestore,
-  /// whose quotes are addressed by the contractor's phone. Read by `fromJson`, never written by
-  /// [toJson]: it is not a field of the Firestore document.
+  /// The quote's own address on the API (H5-1b-3) — what D16 decides it by. Read by `fromJson`,
+  /// never written by [toJson].
   final String apiId;
 
-  /// The contractor's account on the API, where a quote carries no phone. Empty on Firestore. Read
-  /// by `fromJson`, never written by [toJson].
+  /// The contractor's account on the API, where a quote carries no phone. Read by `fromJson`,
+  /// never written by [toJson].
   final String contractorId;
 
   /// This quote's key in a list — the API's address when it has one, else the contractor's phone,
-  /// Firestore's address. What a page marks "busy" by (H5-1d): every quote from the API carries
+  /// as Firestore addressed a quote. What a page marks "busy" by (H5-1d): every quote from the API carries
   /// the same empty phone, so a mark by phone would mark them all.
   String get quoteKey => apiId.isNotEmpty ? 'api:$apiId' : contractorPhone;
 
   /// Whether [other] is this same quote: by the API's address when either carries one, else by the
-  /// contractor's phone, Firestore's address. A quote from the API carries no phone, so comparing
+  /// contractor's phone, as Firestore addressed a quote. A quote from the API carries no phone, so comparing
   /// phones would call every API quote the same one.
   bool isSameQuoteAs(ServiceApplication other) => apiId.isNotEmpty || other.apiId.isNotEmpty
       ? apiId == other.apiId
@@ -504,10 +503,10 @@ class ServiceApplication {
 
   /// The quote, broken into the four lines a customer can actually argue with.
   ///
-  /// Four named numbers rather than a list, and the reason is the rules:
-  /// `firestore.rules` cannot iterate a list, so a list of lines would be
-  /// unvalidatable at the boundary, while four fields are bounded by the
-  /// `isNumberInRange` helper that already exists. The categories are a closed
+  /// Four named numbers rather than a list, and the reason was the rules:
+  /// `firestore.rules` could not iterate a list, so a list of lines would have
+  /// been unvalidatable at the boundary, while four fields were bounded by the
+  /// `isNumberInRange` helper that already existed. The categories are a closed
   /// set — anything else is `costOther`.
   ///
   /// **Advisory, not authoritative.** [price] remains the number the customer
@@ -613,13 +612,13 @@ class ServiceApplication {
   String visitProposedBy;
 
   /// Whether the VIEWER proposed the current visit, as the API answers it (`proposedByMe`,
-  /// H5-1d) — relative to whoever read it, so no account id is needed to ask. `null` on Firestore,
-  /// whose documents carry the proposer's phone in [visitProposedBy] instead. Mutable with the
+  /// H5-1d) — relative to whoever read it, so no account id is needed to ask. `null` when it was
+  /// not answered; a Firestore document carried the proposer's phone in [visitProposedBy] instead. Mutable with the
   /// other visit fields: the cubit mirrors a proposal it just made.
   bool? visitProposedByMe;
 
   /// Whether the visit on the table is [myPhone]'s own proposal: the server's answer where it gave
-  /// one, else the phone comparison Firestore allows. The one question both the card and
+  /// one, else the phone comparison a Firestore document allowed. The one question both the card and
   /// [awaitingReplyFrom] ask, so they cannot disagree.
   bool visitIsMine(String myPhone) =>
       visitProposedByMe ?? (visitProposedBy.isNotEmpty && visitProposedBy == myPhone);
@@ -838,9 +837,9 @@ class ServiceApplication {
   /// Tolerates missing and wrong-typed fields — one malformed application must
   /// never take down the whole list.
   ///
-  /// The quote fields are clamped rather than trusted. They arrive from an
-  /// unauthenticated client (this app has no Firebase Auth), and a negative or
-  /// absurd price would otherwise flow straight into the sort order, the
+  /// The quote fields are clamped rather than trusted. A Firestore document
+  /// came from an unauthenticated client (that build had no Firebase Auth), and
+  /// a negative or absurd price would otherwise flow straight into the sort order, the
   /// summary bar and the seeded payment plan.
   factory ServiceApplication.fromJson(Map<String, dynamic> json) {
     final num rawPrice = asNum(json['price']);
@@ -867,8 +866,8 @@ class ServiceApplication {
       visitAt: asString(json['visitAt']),
       visitStatus: _visitStatusFrom(json['visitStatus']),
       visitProposedBy: asString(json['visitProposedBy']),
-      // Clamped like every other money field here: these arrive from a client
-      // with no Firebase Auth, and a negative line would flow into a total the
+      // Clamped like every other money field here: a Firestore document came
+      // from a client with no Firebase Auth, and a negative line would flow into a total the
       // customer reads as a discount.
       costLabour: _money(json['costLabour']),
       costMaterials: _money(json['costMaterials']),

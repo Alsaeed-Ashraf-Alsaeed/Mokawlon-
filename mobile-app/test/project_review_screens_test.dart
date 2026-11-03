@@ -5,8 +5,7 @@
 // The customer's review from their own project, on a project the API answered (H6): from the hire,
 // finished or not (the owner's decision AI; rev, H6-2 F1), the review is offered where the review
 // STORE can address the hired contractor — by account on the API — and filed through it, the composer driven to its button; "already reviewed" reads as the store
-// answers it, and a refusal by name is said as its sentence. The control beside each: a store that
-// cannot address the quote (Firestore's, by phone) offers nothing, as H5-1c left it.
+// answers it, and a refusal by name is said as its sentence.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -20,14 +19,12 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552160053';
@@ -36,14 +33,6 @@ const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee52';
 class _Quotes implements ContractorQuotes, CustomerQuotes {
   _Quotes(this.rows);
   final List<ServiceApplication> rows;
-  @override
-  bool get negotiates => false;
-  @override
-  bool get tellsTheCustomer => true;
-  @override
-  bool get timesTheResponse => true;
-  @override
-  bool get tellsTheApplicants => true;
   @override
   Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async => rows;
   @override
@@ -95,13 +84,8 @@ class _Reviews implements ProjectReviews {
   }
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Owner extends UsersCubit {
-  _Owner(_Quotes quotes, _Reviews reviews) : super(notificationsFirestore: _Bell()) {
+  _Owner(_Quotes quotes, _Reviews reviews) : super() {
     contractorQuotes = quotes;
     customerQuotes = quotes;
     projectReviews = reviews;
@@ -142,7 +126,7 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit, {AskedService? project
         child: BlocProvider<UsersCubit>.value(
           value: cubit,
           child: BlocProvider<ChatCubit>(
-            // What the app provides above every page; its store is this build's (Firestore's here).
+            // What the app provides above every page; its store is the API's.
             create: (_) => ChatCubit(),
             child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: project ?? _completed()))),
           ),
@@ -207,13 +191,6 @@ void main() {
     expect(find.text('شكرًا على تقييمك'), findsOneWidget);
   });
 
-  testWidgets('THE CONTROL — a store that addresses by PHONE cannot review a quote with none: no question asked, no review offered', (WidgetTester tester) async {
-    final _Reviews reviews = _Reviews(byAccount: false);
-    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), reviews));
-    expect(reviews.asked, isEmpty);
-    expect(find.text('قيّم المقاول'), findsNothing);
-  });
-
   testWidgets('ALREADY REVIEWED, as the store answers it: the thanks line and no button', (WidgetTester tester) async {
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: true)));
     expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
@@ -257,7 +234,7 @@ void main() {
     expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
   });
 
-  testWidgets('WHILE THE WORK IS UNDER WAY the review is offered — from the hire (the owner\'s decision AI; rev, H6-2 F1): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control)', (WidgetTester tester) async {
+  testWidgets('WHILE THE WORK IS UNDER WAY the review is offered — from the hire (the owner\'s decision AI; rev, H6-2 F1): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control) (API)', (WidgetTester tester) async {
     final _Reviews byAccount = _Reviews(byAccount: true);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byAccount), project: _inProgress());
     expect(byAccount.asked, <String>['$_p1|c-1'], reason: 'one question, as for a finished project');
@@ -268,11 +245,6 @@ void main() {
     expect(byAccount.reviews, <String>['$_p1|c-1|1.0']);
     expect(find.textContaining('شكرًا، تم تسجيل تقييمك له.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);
-
-    final _Reviews byPhone = _Reviews(byAccount: false);
-    await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byPhone), project: _inProgress());
-    expect(byPhone.asked, isEmpty);
-    expect(<Finder>[find.text('قيّم المقاول'), find.textContaining('ويمكنك تقييمه')].map((Finder f) => f.evaluate().length), <int>[0, 0]);
   });
 
   testWidgets('UNDER WAY, the card says what the STORE says: written — the thanks and no offer; taken down — neither, only the completion step', (WidgetTester tester) async {
@@ -284,12 +256,5 @@ void main() {
     expect(<Finder>[find.textContaining('شكرًا، تم تسجيل تقييمك'), find.textContaining('ويمكنك تقييمه'), find.text('قيّم المقاول')]
         .map((Finder f) => f.evaluate().length), <int>[0, 0, 0]);
     expect(find.text('تم إنجاز المشروع'), findsOneWidget);
-  });
-
-  test('A FIRESTORE BUILD\'S CUBIT reviews through Firestore\'s own store — the real one, chosen by the build: a quote with the contractor\'s phone can be reviewed, an API quote with none cannot', () {
-    // No store handed in: the cubit chooses as a build without API_URL does.
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
-    final ServiceApplication phoned = ServiceApplication.fromJson(<String, dynamic>{'contractorPhone': '+966552160050'});
-    expect(<bool>[cubit.canReviewQuote(phoned), cubit.canReviewQuote(_hired())], <bool>[true, false]);
   });
 }

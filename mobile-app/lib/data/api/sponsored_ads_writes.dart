@@ -9,18 +9,16 @@ import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
 
-/// Where a publisher's sponsored announcement is WRITTEN (H4f-2): Firestore
-/// until the write flip, the API's I3/I4 in an API build — the shape
-/// `ListingsWrites` set.
+/// Where a publisher's sponsored announcement is WRITTEN (H4f-2): the API's
+/// I3/I4 — the shape `ListingsWrites` set.
 abstract class SponsoredAdsWrites {
   /// A new announcement, born pending. Answers its id.
   Future<String> publish(SponsoredAd ad);
 
   /// The publisher's own edit. Answers the status the store left it in: [SponsoredAdStatus.pending] — back
-  /// into review — when anything reviewable changed, which on Firestore is every edit (the rules
-  /// let an author write content only at pending); on the API an edit that changed nothing keeps
-  /// the status it had, an approval or a refusal (0347, the row's own comparison and the
-  /// gallery's), and the route answers it (R22-W13-1).
+  /// into review — when anything reviewable changed; an edit that changed nothing keeps the status
+  /// it had, an approval or a refusal (0347, the row's own comparison and the gallery's), and the
+  /// route answers it (R22-W13-1).
   Future<SponsoredAdStatus> updateContent(SponsoredAd ad);
 
   /// The publisher switching the announcement off or on (I5, H4h-1) — NOT an
@@ -32,23 +30,8 @@ abstract class SponsoredAdsWrites {
 
   /// An approved announcement whose run has ended, run again (I12, R22-W13-2):
   /// back to review with nothing else touched, its thirty days counted from
-  /// the approval (owner, 30 Oct 2026). Only where [renewsByDoor].
+  /// the approval (owner, 30 Oct 2026).
   Future<void> renew(String id);
-
-  /// Whether a renewal is its own request ([renew]) — the API's. Firestore
-  /// has none: there a renewal is an edit with a fresh expiry
-  /// ([SponsoredCubit.renew]).
-  bool get renewsByDoor;
-
-  /// Whether this store tells the moderators itself (0298 does, on the API).
-  bool get moderatorsAreTold;
-
-  /// Whether an advert published here with no contact number is called at the
-  /// publisher's own number instead: Firestore's page dials it
-  /// ([SponsoredAd.callablePhone]); the API's shows only the number typed (the
-  /// owner's answer BC; 0100). The form promises the publisher's number only
-  /// where this holds.
-  bool get showsAccountPhoneWithoutContact;
 }
 
 /// I3 and I4 over the wire, as the signed-in publisher.
@@ -63,12 +46,6 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
   final ApiClient _client;
   final PlacesApi _places;
   final TradesApi _trades;
-
-  @override
-  bool get moderatorsAreTold => true;
-
-  @override
-  bool get showsAccountPhoneWithoutContact => false;
 
   @override
   Future<String> publish(SponsoredAd ad) async {
@@ -94,9 +71,6 @@ class SponsoredAdsWritesApi implements SponsoredAdsWrites {
   /// I6: `DELETE /ads/:id`, answered 204.
   @override
   Future<void> delete(String id) => _client.delete('/ads/$id', auth: true);
-
-  @override
-  bool get renewsByDoor => true;
 
   /// I12: `POST /ads/:id/renew` with `{}` — the door names no field, and any
   /// is a 400. Answered {id, status: 'pending'}; refused 404 not_found, or 409

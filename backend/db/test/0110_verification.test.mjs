@@ -167,7 +167,9 @@ describe('VerificationRules is one function now, not three copies', () => {
 
 describe('a client may only ever ask', () => {
   test('the model says why', () => {
-    assert.match(read(DART), /every field a client can write is a field a client can/);
+    // In the past tense since the app went API-only (2 Nov 2026): it is the Firebase
+    // build's reason, kept where the model is.
+    assert.match(read(DART), /every field a client could write was a field a\s*\/\/\/ client could lie about/);
   });
 
   test('a submission is born pending, whatever it claims', async () => {

@@ -44,6 +44,8 @@ const Map<String, String> kApiMessages = <String, String>{
   'too_many_trades': 'يمكن اختيار ثلاث خدمات كحد أقصى',
   'duplicate_trade': 'اختيرت الخدمة نفسها مرتين',
   'too_many_photos': 'عدد الصور يتجاوز الحد المسموح',
+  // B4's cap (0237): two hundred projects in a portfolio.
+  'too_many_projects': 'بلغت الحد الأقصى لعدد المشاريع في أعمالك السابقة',
   // A project's own refusals (D3/D4, H4g-2). `duplicate_request` is the one no other board
   // has: the same customer, the same trades, the same words, within a day.
   'unknown_project_type': 'نوع المشروع غير معروف — اختره من القائمة من جديد',
@@ -151,6 +153,8 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
+  // B4's (0238): a picture already in the caller's portfolio.
+  'already_used': 'هذه الصورة مضافة مسبقاً إلى أعمالك',
   // U2's refusals (0233, 0295): the bytes are not there, or are not what was signed. P1 answers
   // `nothing_uploaded` too, for an upload it does not hold complete (V1, 0283).
   'nothing_uploaded': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
@@ -229,17 +233,6 @@ String apiMessage(ApiException e) {
 /// What a person is told when a write of theirs failed, from the token its cubit described the
 /// failure with: one sentence for each failure they can act on, and [otherwise] — the page's own
 /// words — for one nothing names. An API refusal is its reason or its code, and the sentence is
-/// the code's own in [kApiMessages], the one the site says. Firestore's codes arrive prefixed
-/// `firestore-` (each cubit's describer), so a word both backends use — `unavailable`, which the
-/// API answers with a 503 when it runs without its auth or database — reaches [kApiMessages] from
-/// the API alone, and Firestore's reads as no connection (the phone lane's P-45, R22-P45-3).
-String writeFailureText(String? error, {required String otherwise}) {
-  switch (error) {
-    case 'firestore-permission-denied':
-      return 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة';
-    case 'firestore-unavailable':
-      return 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
-    default:
-      return kApiMessages[error] ?? otherwise;
-  }
-}
+/// the code's own in [kApiMessages], the one the site says.
+String writeFailureText(String? error, {required String otherwise}) =>
+    kApiMessages[error] ?? otherwise;

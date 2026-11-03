@@ -6,14 +6,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Blocking is what App Store Guideline 1.2 actually checks: the blocking user
 /// must stop seeing the blocked user. It is local-first by design — the check
 /// is synchronous because feeds filter while scrolling, it has to work offline
-/// and for guests, and a failed server mirror must never cost the block on this
-/// device. These pin that contract down.
+/// and for guests, and a send the server did not take must never cost the
+/// block on this device. These pin that contract down, keyed by the API's
+/// account ids (blocked_users_api_test.dart pins the server's half, and that a
+/// phone is not taken); and the moderators' numbers the support sheet offers
+/// are well-formed phones.
 void main() {
-  const String me = '+966500000001';
-  const String them = '+966500000002';
+  const String them = '01a0c1d2-0000-7000-8000-0000000000b1';
+  const String another = '01a0c1d2-0000-7000-8000-0000000000b2';
 
-  // Guest: an empty owner phone short-circuits the Firestore mirror, so these
-  // exercise the local path without needing a live database.
+  // Guest: an empty owner phone sends nothing to the server, so these
+  // exercise the local path without needing one.
   const String guest = '';
 
   setUp(() async {
@@ -23,7 +26,7 @@ void main() {
   });
 
   group('contains', () {
-    test('is false for an unblocked number', () {
+    test('is false for an account not blocked', () {
       expect(BlockedUsers.instance.contains(them), isFalse);
     });
 
@@ -41,7 +44,7 @@ void main() {
         () async {
       await BlockedUsers.instance.block(them, ownerPhone: guest);
 
-      // No await: a feed maps documents inside build and cannot wait.
+      // No await: a feed maps rows inside build and cannot wait.
       expect(BlockedUsers.instance.contains(them), isTrue);
     });
   });
@@ -63,7 +66,7 @@ void main() {
       expect(BlockedUsers.instance.contains(them), isTrue);
     });
 
-    test('ignores an empty number', () async {
+    test('ignores an empty id', () async {
       await BlockedUsers.instance.block('', ownerPhone: guest);
 
       expect(BlockedUsers.instance.all, isEmpty);
@@ -73,7 +76,7 @@ void main() {
       await BlockedUsers.instance.block(them, ownerPhone: guest);
       await BlockedUsers.instance.block(them, ownerPhone: guest);
 
-      expect(BlockedUsers.instance.all.where((String p) => p == them).length, 1);
+      expect(BlockedUsers.instance.all.where((String id) => id == them).length, 1);
     });
 
     test('notifies listeners so an open feed rebuilds', () async {
@@ -99,7 +102,7 @@ void main() {
       expect(BlockedUsers.instance.contains(them), isFalse);
     });
 
-    test('is a no-op for a number that was never blocked', () async {
+    test('is a no-op for an account that was never blocked', () async {
       int notifications = 0;
       void listener() => notifications++;
       BlockedUsers.instance.addListener(listener);
@@ -126,11 +129,11 @@ void main() {
   });
 
   group('all', () {
-    test('lists the blocked numbers for the management screen', () async {
+    test('lists the blocked accounts for the management screen', () async {
       await BlockedUsers.instance.block(them, ownerPhone: guest);
-      await BlockedUsers.instance.block(me, ownerPhone: guest);
+      await BlockedUsers.instance.block(another, ownerPhone: guest);
 
-      expect(BlockedUsers.instance.all, containsAll(<String>[me, them]));
+      expect(BlockedUsers.instance.all, containsAll(<String>[another, them]));
     });
 
     test('is unmodifiable, so the screen cannot edit the set behind its back',
@@ -142,19 +145,9 @@ void main() {
   });
 
   group('Moderators', () {
-    test('recognises a listed moderator', () {
-      expect(Moderators.contains(Moderators.phones.first), isTrue);
-    });
-
-    test('rejects everyone else, including null', () {
-      expect(Moderators.contains('+966000000000'), isFalse);
-      expect(Moderators.contains(null), isFalse);
-      expect(Moderators.contains(''), isFalse);
-    });
-
     test('every listed moderator is a well-formed phone', () {
-      // firestore.rules matches '^\\+[0-9]{6,15}$'; a typo here would silently
-      // grant nothing rather than fail loudly.
+      // The support sheet offers these to call; a typo here would silently
+      // dial nobody rather than fail loudly.
       for (final String phone in Moderators.phones) {
         expect(RegExp(r'^\+[0-9]{6,15}$').hasMatch(phone), isTrue,
             reason: phone);

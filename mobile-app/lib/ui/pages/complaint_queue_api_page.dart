@@ -22,11 +22,11 @@ import '../../styles/app_theme.dart';
 import 'each_worker_page.dart';
 import 'report_queue_api_page.dart' show kReportQueueNoPage;
 
-/// «الشكاوى» on the API build: the complaints register, its open half and its
-/// closed half, newest registered first (Q7); a case's file read when the
-/// moderator opens it (Q8); and the four moves (Q9). The Firebase build's page
-/// is `ComplaintsAdminPage`, and this one says what it says wherever the two
-/// can say the same — its tabs, its card, its action and note, its three rules
+/// «الشكاوى»: the complaints register, its open half and its closed half,
+/// newest registered first (Q7); a case's file read when the moderator opens
+/// it (Q8); and the four moves (Q9). It says what the Firebase app's page
+/// (`ComplaintsAdminPage`, removed with that build) said wherever the two
+/// could say the same — its tabs, its card, its action and note, its three rules
 /// and its record of a closed case. The sentences only this backend needs are
 /// the site's (`COMPLAINT_QUEUE_COPY`, webapp/src/lib/models/complaintQueueApi.ts).
 ///
@@ -289,7 +289,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
   }
 
   /// Q8, the case's file. Its note becomes the box's text unless the moderator
-  /// has typed there, as the Firebase page's box starts from the note on record.
+  /// has typed there, as the Firebase page's box started from the note on record.
   Future<void> _openFile(QueuedComplaint c) async {
     final String n = c.caseNumber;
     if (_busy.contains(n)) return;

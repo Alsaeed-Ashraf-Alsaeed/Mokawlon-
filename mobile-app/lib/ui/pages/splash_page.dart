@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../../data/web_services/users_firestore/app_version_gate.dart';
+import 'package:real_state/data/api/app_version_gate.dart';
 import '../../logic/push/push_service.dart';
 import '../../main.dart';
 import '../../styles/motion.dart';

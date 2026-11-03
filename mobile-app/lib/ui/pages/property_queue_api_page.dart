@@ -15,12 +15,12 @@ import '../../styles/app_theme.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 
-/// «مراجعة العقارات» on the API build: the advertisements waiting, oldest
-/// first (G13), each approved for a run or refused with a reason the owner
-/// reads (G14), whose door tells the owner in the same transaction (0249).
-/// The Firebase build's page is `PropertiesAdminPage`, and this one says what
-/// it says wherever the two can say the same; the sentences only this backend
-/// needs are the site's (`PROPERTY_QUEUE_COPY`,
+/// «مراجعة العقارات»: the advertisements waiting, oldest first (G13), each
+/// approved for a run or refused with a reason the owner reads (G14), whose
+/// door tells the owner in the same transaction (0249). It says what the
+/// Firebase app's page (`PropertiesAdminPage`, removed with that build) said
+/// wherever the two could say the same; the sentences only this backend needs
+/// are the site's (`PROPERTY_QUEUE_COPY`,
 /// webapp/src/lib/models/propertyQueueApi.ts).
 ///
 /// What the API does not serve is not drawn: no filter (G13 serves the pending
@@ -119,7 +119,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     final String? note =
         await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
     // `null` is a cancelled dialog; an empty string is a deliberate refusal
-    // with no reason given, which the Firebase page and the site both send.
+    // with no reason given, which the Firebase page sent and the site sends.
     if (note == null || !mounted) return;
     await _decide(property, approve: false, note: note);
   }

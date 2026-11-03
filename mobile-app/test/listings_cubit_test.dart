@@ -7,11 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_states.dart';
+import 'package:real_state/data/api/listings_owner.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/listings_writes.dart';
+import 'package:real_state/data/api/page.dart';
 
 /// `ListingsCubit` without Firebase.
 ///
@@ -20,17 +21,6 @@ import 'package:real_state/logic/listings_cubit/listings_states.dart';
 /// the user has moved on, a cursor advanced past rows that were dropped. None
 /// of that is visible in the data layer, and all of it is visible to the user.
 void main() {
-
-  // A moderator now needs two factors: the phone number, and a live `modUntil`
-  // claim written by `elevateModerator` after a TOTP check. `Moderators
-  // .canModerate` — which every admin control reads — requires both, so a test
-  // exercising an admin control has to stand the second one up. See
-  // `ModeratorSession` in `lib/data.dart`.
-  setUp(() {
-    ModeratorSession.instance.elevatedUntilForTest =
-        DateTime.now().add(const Duration(hours: 1));
-  });
-  tearDown(() => ModeratorSession.instance.elevatedUntilForTest = null);
   Listing make({
     required String id,
     String title = 'حديد تسليح',
@@ -71,8 +61,9 @@ void main() {
           make(id: 'expired', expiresAt: '2020-01-01 00:00:00.000000'),
         ]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       return cubit.loadBoard().then((_) {
@@ -97,8 +88,9 @@ void main() {
           make(id: 'c', condition: ListingCondition.isNew),
         ]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard(condition: ListingCondition.used);
@@ -120,8 +112,9 @@ void main() {
         ..boardPages.add(<Listing>[make(id: 'cheap', price: 50), make(id: 'dear', price: 5000)])
         ..boardPages.add(<Listing>[make(id: 'cheap', price: 50)]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard(priceMin: 100);
@@ -144,8 +137,9 @@ void main() {
           make(id: 'priced', price: 500),
         ]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard(priceMin: 1, priceMax: 100000);
@@ -163,8 +157,9 @@ void main() {
         ..boardPages.add(<Listing>[make(id: 'rent')])
         ..hold = true;
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       final Future<void> first = cubit.loadBoard();
@@ -188,8 +183,9 @@ void main() {
         ..boardPages.add(<Listing>[make(id: 'a')])
         ..boardPages.add(<Listing>[make(id: 'a')]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard(since: const PostedSince(7, 'آخر أسبوع'));
@@ -205,8 +201,9 @@ void main() {
       final _FakeListings data = _FakeListings()
         ..boardPages.add(<Listing>[make(id: 'a')]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard(category: group.name);
@@ -220,8 +217,9 @@ void main() {
     test('a failure is never cached, so a retry actually retries', () async {
       final _FakeListings data = _FakeListings()..throwNext = true;
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadBoard();
@@ -238,8 +236,9 @@ void main() {
         () async {
       final _FakeListings data = _FakeListings();
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       await cubit.loadMine();
@@ -251,8 +250,9 @@ void main() {
       final _FakeListings data = _FakeListings()
         ..minePages.add(<Listing>[make(id: 'a')]);
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
 
       cubit.bind('+966500000001');
@@ -267,8 +267,9 @@ void main() {
     test('a publish shows immediately and is capped per seller', () async {
       final _FakeListings data = _FakeListings();
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
       cubit.bind('+966500000001');
 
@@ -288,8 +289,9 @@ void main() {
     test('a publish always goes in pending, whatever it was handed', () async {
       final _FakeListings data = _FakeListings();
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
       cubit.bind('+966500000001');
 
@@ -300,74 +302,12 @@ void main() {
   });
 
   group('the review queue', () {
-    test('a non-admin cannot decide, and does not even try', () async {
-      final _FakeListings data = _FakeListings();
-      final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
-      );
-      cubit.bind('+966500000009');
-
-      final bool ok = await cubit.decide(
-        listing: make(id: 'a'),
-        status: ListingStatus.approved,
-      );
-      expect(ok, isFalse);
-      expect(data.decisions, isEmpty);
-      expect((cubit.state as ListingsActionFailureState).error, 'not-admin');
-    });
-
-    test('an approval stamps a run counted from the decision, a refusal none',
-        () async {
-      final _FakeListings data = _FakeListings();
-      final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
-      );
-      cubit.bind('+966559020008'); // a real moderator
-
-      await cubit.decide(listing: make(id: 'a'), status: ListingStatus.approved);
-      expect(data.decisions.single['expiresAt'], isNotNull);
-      expect(data.decisions.single['reviewedBy'], '+966559020008',
-          reason: 'onListingDecided trusts this field to name the decider');
-
-      data.decisions.clear();
-      await cubit.decide(
-        listing: make(id: 'b'),
-        status: ListingStatus.rejected,
-        note: 'الصور غير واضحة',
-      );
-      expect(data.decisions.single['expiresAt'], isNull);
-    });
-
-    test('a decided listing leaves the queue it no longer belongs to',
-        () async {
-      final _FakeListings data = _FakeListings()
-        ..statusPages.add(<Listing>[
-          make(id: 'a', status: ListingStatus.pending),
-          make(id: 'b', status: ListingStatus.pending),
-        ]);
-      final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
-      );
-      cubit.bind('+966559020008');
-
-      await cubit.loadAdmin();
-      expect(cubit.adminListings.length, 2);
-
-      await cubit.decide(
-        listing: cubit.adminListings.first,
-        status: ListingStatus.approved,
-      );
-      expect(cubit.adminListings.map((Listing l) => l.id), <String>['b']);
-    });
-
     test('marking sold does not send the listing back for review', () async {
       final _FakeListings data = _FakeListings();
       final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: data,
-        notificationsFirestore: _SilentNotifications(),
+        listingsReads: data,
+        listingsWrites: data,
+        listingsOwner: data,
       );
       cubit.bind('+966500000001');
 
@@ -381,15 +321,12 @@ void main() {
   });
 }
 
-/// A `ListingsFirestore` that records what it was asked and answers from a
-/// queue of prepared pages.
-class _FakeListings implements ListingsFirestore {
-  @override
-  bool get moderatorsAreTold => false;
+/// The cubit's reads, writes and owner reads in one, recording what it was
+/// asked and answering from a queue of prepared pages.
+class _FakeListings implements ListingsReads, ListingsWrites, ListingsOwnerReads {
 
   final List<List<Listing>> boardPages = <List<Listing>>[];
   final List<List<Listing>> minePages = <List<Listing>>[];
-  final List<List<Listing>> statusPages = <List<Listing>>[];
 
   final List<ListingOfferGroup> offerGroupsAsked = <ListingOfferGroup>[];
   final List<List<String>> categoriesAsked = <List<String>>[];
@@ -397,7 +334,6 @@ class _FakeListings implements ListingsFirestore {
   final List<num?> priceMinAsked = <num?>[];
 
   final List<Map<String, dynamic>> published = <Map<String, dynamic>>[];
-  final List<Map<String, dynamic>> decisions = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> availability = <Map<String, dynamic>>[];
   final List<String> contentUpdates = <String>[];
 
@@ -418,7 +354,6 @@ class _FakeListings implements ListingsFirestore {
 
   int _boardIndex = 0;
   int _mineIndex = 0;
-  int _statusIndex = 0;
 
   ListingsPage _page(List<Listing> rows) => ListingsPage(
         listings: rows,
@@ -480,16 +415,6 @@ class _FakeListings implements ListingsFirestore {
   }
 
   @override
-  Future<ListingsPage> fetchByStatus(
-    ListingStatus status, {
-    PageCursor? startAfter,
-    int? limit,
-  }) async {
-    if (_statusIndex >= statusPages.length) return _page(<Listing>[]);
-    return _page(statusPages[_statusIndex++]);
-  }
-
-  @override
   Future<Listing?> fetchOne(String id) async => null;
 
   @override
@@ -523,41 +448,7 @@ class _FakeListings implements ListingsFirestore {
   }
 
   @override
-  Future<void> decide({
-    required String id,
-    required ListingStatus status,
-    required String reviewedBy,
-    required String reviewedAt,
-    String reviewNote = '',
-    String? expiresAt,
-  }) async {
-    decisions.add(<String, dynamic>{
-      'id': id,
-      'status': status.name,
-      'reviewedBy': reviewedBy,
-      'reviewedAt': reviewedAt,
-      'reviewNote': reviewNote,
-      'expiresAt': expiresAt,
-    });
-  }
-
-  @override
   Future<void> remove(String id) async {}
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Swallows the admin doorbell — its failure must never fail a publish, and
-/// that is tested by the publish tests passing without a Firebase app.
-class _SilentNotifications implements NotificationsFirestore {
-  @override
-  Future<int> createEventForMany({
-    required Iterable<String> recipients,
-    required dynamic event,
-    String? excludePhone,
-  }) async =>
-      0;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

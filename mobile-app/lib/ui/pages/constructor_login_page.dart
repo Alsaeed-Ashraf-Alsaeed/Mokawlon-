@@ -470,16 +470,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     cubit.channel = _channel;
     setState(() => wasSignig = true);
     try {
-      // The API build learns "already used" only after the code (see AuthCubit).
-      final bool exists = await cubit.numberTakenBeforeCode(userModel.phone);
-      if (!mounted) return;
-      if (exists) {
-        showToast('هذا الرقم مستخدم مسبقاً',
-            position: StyledToastPosition.top,
-            backgroundColor: Colors.red,
-            context: context);
-        return;
-      }
+      // "Already used" is learned only after the code (see AuthCubit).
       await cubit
           .verifyPhoneNumber2(
         wasExisted: false,
@@ -489,9 +480,10 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
       )
           // A backstop, not a deadline.
           //
-          // What this awaits has its own budget already: 30s for the
-          // `requestOtp` post, and on the SMS route up to 45s more for
-          // Firebase to call back — about 75s in the worst legitimate case.
+          // What this awaits has its own budget already: the API client's
+          // timeout on the A1 post (`ApiClient.timeout`). On the Firebase
+          // build the SMS route added up to 45s more for Firebase to call
+          // back — about 75s in the worst legitimate case.
           //
           // This was 7s, which is shorter than the send it was guarding, so it
           // fired on perfectly healthy sign-ins. `Future.timeout` does not

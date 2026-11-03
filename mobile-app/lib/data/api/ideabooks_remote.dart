@@ -5,18 +5,14 @@ import '../models/idea_model.dart';
 
 /// Where the دفاتر أفكار are mirrored beyond this device. The shelf itself is `IdeabooksStore`'s,
 /// device-local first, for the reasons set out there; the mirror is how a book follows its owner
-/// to a new device — Firestore's `users/{phone}/ideabooks` on a Firebase build
-/// (`IdeabooksFirestore`), the API's N1–N4 on an API build (`IdeabooksApi`), chosen by the store.
+/// to a new device: the API's N1–N4 (`IdeabooksApi`), keyed by the API's own ids (`isApiId`). A
+/// book this device still holds under a Firestore-era id is sent nothing until [pull] has said
+/// which of the server's books it is, and a new book is minted one (`mintApiId`).
 abstract class IdeabooksRemote {
-  /// Whether this mirror keys a book by the API's own ids (`isApiId`). Then a book this device
-  /// still holds under a Firestore-era id is sent nothing until [pull] has said which of the
-  /// server's books it is, and a new book is minted one (`mintApiId`).
-  bool get keysAreApiIds;
-
   /// The owner's books that are new to this device or newer than its copy — [mine] is this
   /// device's books' ids and `updatedAt`s — and, for a book held here under a Firestore-era id,
-  /// the id the server holds its migrated copy under. [ownerPhone] addresses Firestore's copy;
-  /// the API reads the bearer's account.
+  /// the id the server holds its migrated copy under. [ownerPhone] is not sent: the API reads
+  /// the bearer's account.
   Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine);
 
   /// Writes the whole book. Answers the `updatedAt` the server stamped, where it stamps one.

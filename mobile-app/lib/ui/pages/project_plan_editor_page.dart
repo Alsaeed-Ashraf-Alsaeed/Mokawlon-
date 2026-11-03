@@ -18,7 +18,7 @@ import '../widgets/project_plan/plan_widgets.dart';
 /// abandoned half-filled.
 ///
 /// Pops with the edited [ProjectStage] list, or `null` if the customer backed
-/// out. It writes nothing itself — the caller owns the Firestore write, so
+/// out. It writes nothing itself — the caller owns the write, so
 /// there is exactly one place that can report success.
 class ProjectPlanEditorPage extends StatefulWidget {
   const ProjectPlanEditorPage({Key? key, required this.initialStages, this.maxStageAmount})
@@ -29,8 +29,7 @@ class ProjectPlanEditorPage extends StatefulWidget {
   final List<ProjectStage> initialStages;
 
   /// The largest amount one milestone may carry on the schedule's store, or
-  /// `null` for none (`PlanStore.maxStageAmount`): the API's 100,000,000, and
-  /// nothing on Firestore, where neither the rules nor the website cap it.
+  /// `null` for none (`PlanStore.maxStageAmount`): the API's 100,000,000.
   final num? maxStageAmount;
 
   @override

@@ -9,7 +9,7 @@ import 'saved_remote.dart';
 import 'secure_token_store.dart';
 
 /// The دفاتر أفكار over the API (N1–N4): the caller's own shelf, read and written under the
-/// bearer, so the phone the Firestore mirror addresses by is not sent.
+/// bearer, so the owner's phone is not sent.
 ///
 /// A sync is N1, the shelf's heads (≤ 20), then N2 for each book that is new here or newer than
 /// this device's copy — on a launch with nothing changed, one request. N3 creates or replaces a
@@ -25,9 +25,6 @@ class IdeabooksApi implements IdeabooksRemote {
       IdeabooksApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
   final ApiClient _client;
-
-  @override
-  bool get keysAreApiIds => true;
 
   @override
   Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine) async {
@@ -68,7 +65,7 @@ class IdeabooksApi implements IdeabooksRemote {
     });
   }
 
-  /// N3. A book still under a Firestore-era id is not sent (`IdeabooksRemote.keysAreApiIds`), nor
+  /// N3. A book still under a Firestore-era id is not sent ([isApiId]), nor
   /// one holding a picture N3 would refuse, nor one over its 60 photographs (a book written before
   /// the cap): sent without them, the server's copy would lack them, and that copy is what a new
   /// phone restores, and what replaces this one once the book is edited on another device. What

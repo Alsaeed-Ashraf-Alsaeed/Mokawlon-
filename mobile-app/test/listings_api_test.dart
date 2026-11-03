@@ -12,7 +12,8 @@ import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],

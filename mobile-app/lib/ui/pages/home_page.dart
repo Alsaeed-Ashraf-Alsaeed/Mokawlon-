@@ -72,7 +72,6 @@ class _HomePageState extends State<HomePage>
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
     loadCurrentUserData();
-    usersCubit.paginateAllGoods();
     // `false`, not `true`: `true` is the pull-to-refresh form and forces a
     // reset, which meant every entry to the home tab re-read the top-rated
     // carousel and defeated the five-minute freshness window every other feed
@@ -170,17 +169,15 @@ class _HomePageState extends State<HomePage>
 
   /// Whether this account administers الإعلانات الممولة.
   ///
-  /// Decides only whether the tab is *drawn*, so it is the list alone — the
-  /// phone list on Firebase, the database's on the API build
-  /// ([Moderators.drawsTab]) — deliberately NOT `canModerate`. The second factor is checked inside the
+  /// Decides only whether the tab is *drawn*, so it is the database's list
+  /// alone ([Moderators.drawsTab]). The second factor is checked inside the
   /// hub by [ModeratorGate], because a tab that disappears until you step up
   /// reads as access withdrawn and leaves nowhere to step up FROM. `/admin` on
   /// the site does the same thing for the same reason.
   ///
-  /// What makes the panel's actions stick is `isModerator()` in
-  /// `firestore.rules`, which now requires the number AND a live `modUntil`
-  /// claim. See [Moderators] and [ModeratorSession].
-  bool get isAdmin => !isGuestUser && Moderators.drawsTab(widget.phone);
+  /// What makes the panel's actions stick is the API's guard, which requires a
+  /// listed moderator stepped up by A7. See [ModeratorSession].
+  bool get isAdmin => !isGuestUser && Moderators.drawsTab();
 
   /// The bar's destinations: the real tabs, with the publish action inserted in
   /// the middle.
@@ -350,7 +347,7 @@ class _HomePageState extends State<HomePage>
   /// The build-cost estimator, pushed over whatever tab is showing.
   ///
   /// No cubit and no `BlocProvider`, because [CostEstimatorPage] reads nothing
-  /// from Firestore — it is pure arithmetic on the device. That is the point of
+  /// from the server — it is pure arithmetic on the device. That is the point of
   /// putting it in a guest's hands: it works on a cold start, with no account
   /// and no signal, which no amount of browsing does.
   ///

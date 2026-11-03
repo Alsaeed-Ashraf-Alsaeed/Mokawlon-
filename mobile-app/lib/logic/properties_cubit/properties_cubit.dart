@@ -3,25 +3,19 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:real_state/data.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/own_advert.dart';
+import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/properties/property_schema.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../../data/posted_since.dart';
 
 /// Owns قسم العقارات: the home strip, the public board, the author's own
@@ -36,67 +30,33 @@ import '../../data/posted_since.dart';
 /// explicit refresh, the rule the whole home feed follows.
 class PropertiesCubit extends Cubit<PropertiesStates> {
   PropertiesCubit({
-    PropertiesFirestore? propertiesFirestore,
     PropertiesReads? propertiesReads,
     PropertiesWrites? propertiesWrites,
     PropertiesOwnerReads? propertiesOwner,
-    NotificationsFirestore? notificationsFirestore,
     OwnAdvertCheck? ownAdvert,
-  }) : this._(
-          propertiesFirestore ?? PropertiesFirestore(),
-          propertiesReads,
-          propertiesWrites,
-          propertiesOwner,
-          notificationsFirestore ?? NotificationsFirestore(),
-          ownAdvert,
-        );
-
-  // The public reads come from the API when the build names one
-  // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
-  // writes still use. A test hands in either. (`ListingsCubit._` is the twin.)
-  PropertiesCubit._(PropertiesFirestore properties, PropertiesReads? reads, PropertiesWrites? writes, PropertiesOwnerReads? owner,
-      NotificationsFirestore notifications, OwnAdvertCheck? ownAdvert)
-      : _properties = properties,
-        _reads = reads ?? (ApiConfig.enabled ? PropertiesApi.fromEnvironment() : properties),
-        _writes = writes ?? (ApiConfig.enabled ? PropertiesWritesApi.fromEnvironment() : properties),
-        _owner = owner ?? (ApiConfig.enabled ? PropertiesOwnerApi.fromEnvironment() : properties),
-        _notifications = notifications,
-        _ownAdvert = ownAdvert ?? (ApiConfig.enabled ? OwnAdvertCheck.fromEnvironment() : null),
+  })  : _reads = propertiesReads ?? PropertiesApi.fromEnvironment(),
+        _writes = propertiesWrites ?? PropertiesWritesApi.fromEnvironment(),
+        _owner = propertiesOwner ?? PropertiesOwnerApi.fromEnvironment(),
+        _ownAdvert = ownAdvert ?? OwnAdvertCheck.fromEnvironment(),
         super(PropertiesInitialState());
 
-  /// Writes, the author's list and the admin queue: Firestore until the write
-  /// flip.
-  final PropertiesFirestore _properties;
-
-  /// The board, the strip, one property, the similar rail and the map's pins:
-  /// whichever store this build reads.
+  /// The board, the strip, one property, the similar rail and the map's pins.
   final PropertiesReads _reads;
 
   /// An advertiser's publish and edit (H4e-2), and «عقاراتي» with one of mine whole
-  /// (H4e-3): the API when the build names one, else the same Firestore.
+  /// (H4e-3).
   final PropertiesWrites _writes;
   final PropertiesOwnerReads _owner;
 
-  /// Whether a property the board shows is the viewer's own ([ownsOnServer]): the API when the
-  /// build names one, else none — a Firestore property names its author, and the page reads that.
-  final OwnAdvertCheck? _ownAdvert;
+  /// Whether a property the board shows is the viewer's own ([ownsOnServer]).
+  final OwnAdvertCheck _ownAdvert;
 
-  /// The three stores above, by the parameter a test hands one in through — for
-  /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  /// The stores above, by the parameter a test hands one in through — for the
+  /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
-  Map<String, Object> get chosenStores =>
-      <String, Object>{
-        'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner,
-        // None on a Firestore build, whose property names its author.
-        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
+  Map<String, Object> get chosenStores => <String, Object>{
+        'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner, 'ownAdvert': _ownAdvert,
       };
-
-  /// The submit doorbell to the admins. The AUTHOR's decision notification
-  /// is deliberately NOT sent from here: `onPropertyDecided` writes it
-  /// server-side with a deterministic id — idempotent against redelivery,
-  /// and immune to a moderator's flaky connection — exactly as the
-  /// verification flow does. A client copy beside it would double-push.
-  final NotificationsFirestore _notifications;
 
   /// How long a loaded list is reused before it is re-read. Matches
   /// `SponsoredCubit.cacheTtl` and the feeds beneath it.
@@ -105,7 +65,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// The most pending listings one account may have in the queue at once.
   ///
   /// Client-side, not a rule: counting per-author in rules would cost a read
-  /// on the hot path, and the admin queue is the real control. This just
+  /// on the hot path, and the moderators' queue is the real control. This just
   /// keeps one enthusiastic publisher from papering the queue by accident.
   static const int maxPendingPerUser = 5;
 
@@ -119,7 +79,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   List<Property> board = <Property>[];
   List<Property> mine = <Property>[];
-  List<Property> adminProperties = <Property>[];
 
   // The board's server-side filters. Offer group is always present — it is
   // the primary tab — and defaults to sale, which is how every Saudi
@@ -158,8 +117,8 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   PinsResult? _pins;
   DateTime? _pinsLoadedAt;
 
-  /// Every live, pinned listing for the map, whichever store this build
-  /// reads. One bounded read; [PinsResult.truncated] says the cap bit.
+  /// Every live, pinned listing for the map. One bounded read;
+  /// [PinsResult.truncated] says the cap bit.
   Future<PinsResult> loadPins({bool reset = false}) async {
     final bool fresh = _pinsLoadedAt != null &&
         DateTime.now().difference(_pinsLoadedAt!) < cacheTtl;
@@ -170,15 +129,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     return pins;
   }
 
-  PropertyFilter adminFilter = PropertyFilter.pending;
-
   PageCursor? _boardCursor;
   PageCursor? _mineCursor;
-  PageCursor? _adminCursor;
 
   bool boardCompleted = false;
   bool mineCompleted = false;
-  bool adminCompleted = false;
 
   /// The owner's list came back full from a read that takes a limit and no cursor (the page's
   /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
@@ -188,12 +143,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// prepends locally, and serving that as "loaded" hides the older rows.
   /// Same trap, same fix, as `SponsoredCubit._mineFetched`.
   bool _mineFetched = false;
-
-  /// Whether the admin queue has been fetched for the current filter. The
-  /// serve-from-memory guard used to key on `adminProperties.isNotEmpty`, so
-  /// a legitimately empty queue — the normal steady state — re-queried on
-  /// every open of the tab.
-  bool _adminFetched = false;
 
   DateTime? _stripLoadedAt;
   DateTime? _boardLoadedAt;
@@ -210,19 +159,9 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// [_onServerListChanged].
   bool _stripAgain = false;
   bool _loadingMine = false;
-  bool _loadingAdmin = false;
-
-  /// A queue filter chosen while an admin fetch was in flight. See [loadBoard].
-  bool _adminRefilterPending = false;
   Completer<void>? _mineLoad;
 
   bool _watchingBlocks = false;
-
-  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
-
-  /// Whether an advertisement left without a contact number is called at the
-  /// advertiser's own: the store's to say ([PropertiesWrites]), for the form.
-  bool get showsAccountPhoneWithoutContact => _writes.showsAccountPhoneWithoutContact;
 
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;
@@ -272,34 +211,26 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   }
 
   /// What the home strip should draw right now: live by every gate at once
-  /// ([Property.isLive] is the single definition) and not published by
-  /// somebody this user blocked. Capped AFTER filtering, so expired rows
-  /// among the newest do not shrink the carousel.
+  /// ([Property.isLive] is the single definition). Capped AFTER filtering, so
+  /// expired rows among the newest do not shrink the carousel.
   List<Property> get visibleStrip {
-    final List<Property> live = _stripRaw
-        .where((Property p) =>
-            p.isLive && !BlockedUsers.instance.contains(p.ownerPhone))
-        .toList();
-    return live.length > PropertiesFirestore.stripSize
-        ? live.sublist(0, PropertiesFirestore.stripSize)
+    final List<Property> live = _stripRaw.where((Property p) => p.isLive).toList();
+    return live.length > PropertiesReads.stripSize
+        ? live.sublist(0, PropertiesReads.stripSize)
         : live;
   }
 
-  /// The board rows that are actually shown: the fetched page minus dead and
-  /// blocked rows. Price/area/text narrowing happens in the page widget over
-  /// this list — Firestore answered the equality filters, the client answers
-  /// the ranges, exactly as the plan and the indexes were designed.
-  List<Property> get visibleBoard => board
-      .where((Property p) =>
-          p.isLive && !BlockedUsers.instance.contains(p.ownerPhone))
-      .toList();
+  /// The board rows that are actually shown: the fetched page minus dead rows.
+  /// Price/area/text narrowing happens in the page widget over this list — the
+  /// server answers the equality filters, the client answers the ranges.
+  List<Property> get visibleBoard => board.where((Property p) => p.isLive).toList();
 
   // ---------------------------------------------------------------- the strip
 
   /// Loads the newest live listings for the home screen. One query, at most
   /// once per [cacheTtl] unless [reset] forces it. Over-fetches a full page
   /// for liveness headroom; `visibleStrip` still shows at most
-  /// [PropertiesFirestore.stripSize].
+  /// [PropertiesReads.stripSize].
   Future<void> loadStrip({bool reset = false}) async {
     if (_loadingStrip) return;
     if (!reset && _stripIsFresh) {
@@ -313,7 +244,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     }
     try {
       final PropertiesPage page = await _reads.fetchStrip(
-        limit: PropertiesFirestore.pageSize,
+        limit: PropertiesReads.pageSize,
       );
       _stripRaw = page.properties;
       _stripLoadedAt = DateTime.now();
@@ -567,120 +498,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     }
   }
 
-  // ------------------------------------------------------------ the admin queue
-
-  /// One page of the admin queue for [filter]. Changing the filter restarts
-  /// the walk; only [more] advances it.
-  Future<void> loadAdmin({
-    PropertyFilter? filter,
-    bool reset = false,
-    bool more = false,
-  }) async {
-    if (!isAdmin) {
-      if (!isClosed) {
-        emit(PropertiesAdminState(
-          properties: const <Property>[],
-          filter: adminFilter,
-          completed: true,
-        ));
-      }
-      return;
-    }
-
-    // Assigned before the in-flight guard, for the reason spelled out in
-    // [loadBoard]: a queue filter tapped while a page is loading must not be
-    // silently discarded.
-    final bool filterChanged = filter != null && filter != adminFilter;
-    if (filter != null) adminFilter = filter;
-
-    if (_loadingAdmin) {
-      if (filterChanged) _adminRefilterPending = true;
-      return;
-    }
-    if (reset || filterChanged) {
-      adminProperties = <Property>[];
-      _adminCursor = null;
-      adminCompleted = false;
-      _adminFetched = false;
-    }
-    if (!reset && !filterChanged && (adminCompleted || !more) && _adminFetched) {
-      if (!isClosed) {
-        emit(PropertiesAdminState(
-          properties: adminProperties,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-      }
-      return;
-    }
-    if (adminCompleted && _adminFetched) return;
-
-    _loadingAdmin = true;
-    if (!isClosed && adminProperties.isNotEmpty) {
-      emit(PropertiesAdminState(
-        properties: adminProperties,
-        filter: adminFilter,
-        completed: adminCompleted,
-        loadingMore: true,
-      ));
-    }
-    try {
-      final PropertiesPage page = await _properties.fetchByStatus(
-        status: _statusForFilter(adminFilter),
-        startAfter: _adminCursor,
-      );
-      adminProperties.addAll(page.properties);
-      _adminCursor = page.cursor ?? _adminCursor;
-      adminCompleted = page.exhausted;
-      _adminFetched = true;
-      if (!isClosed) {
-        emit(PropertiesAdminState(
-          properties: adminProperties,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-      }
-    } catch (e, s) {
-      _logError('loadAdmin', e, s);
-      if (!isClosed) {
-        emit(PropertiesAdminState(
-          properties: adminProperties,
-          filter: adminFilter,
-          completed: true,
-          error: _describeError(e),
-        ));
-      }
-    } finally {
-      _loadingAdmin = false;
-      if (_adminRefilterPending) {
-        _adminRefilterPending = false;
-        unawaited(loadAdmin(reset: true));
-      }
-    }
-  }
-
-  /// Total over the enum on purpose — see `SponsoredCubit._statusForFilter`
-  /// for why `all` must not be foldable into another case by accident.
-  static PropertyStatus? _statusForFilter(PropertyFilter filter) {
-    switch (filter) {
-      case PropertyFilter.all:
-        return null;
-      case PropertyFilter.pending:
-        return PropertyStatus.pending;
-      case PropertyFilter.approved:
-        return PropertyStatus.approved;
-      case PropertyFilter.rejected:
-        return PropertyStatus.rejected;
-    }
-  }
-
   // ------------------------------------------------------------------- writes
 
-  /// Publishes [property] and tells the admins it is waiting. Returns the new
-  /// document id, or `null` on failure — the form must know, because closing
-  /// on a failed publish leaves the user believing in a listing that does not
-  /// exist. The admin fan-out is not awaited into the result: a listing that
-  /// saved but failed to ring the doorbell is still in the queue.
+  /// Publishes [property]; the server tells the moderators it is waiting.
+  /// Returns the new id, or `null` on failure — the form must know, because
+  /// closing on a failed publish leaves the user believing in a listing that
+  /// does not exist.
   Future<String?> publish(Property property) async {
     try {
       final String id = await _writes.publish(property);
@@ -694,7 +517,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
       }
 
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, property));
 
       if (!isClosed) {
         emit(PropertiesActionSuccessState(
@@ -738,7 +560,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         _stripLoadedAt = null;
         _boardLoadedAt = null;
 
-        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(property.id, property));
       }
 
       if (!isClosed) {
@@ -759,96 +580,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       }
       return false;
     }
-  }
-
-  Future<void> _notifyAdmins(String id, Property property) async {
-    try {
-      await _notifications.createEventForMany(
-        recipients: Moderators.phones,
-        event: NotificationEvents.propertySubmitted(
-          propertyId: id,
-          title: property.title,
-          ownerName: property.ownerName,
-          ownerPhone: property.ownerPhone,
-        ),
-        excludePhone: property.ownerPhone,
-      );
-    } catch (e, s) {
-      _logError('_notifyAdmins', e, s);
-    }
-  }
-
-  /// Records an admin's decision and tells the author. The `!isAdmin` check
-  /// is a convenience — `firestore.rules` is the boundary — but it stops a
-  /// mis-wired screen from firing a doomed write plus a notification about a
-  /// decision that never landed.
-  Future<bool> decide({
-    required Property property,
-    required PropertyStatus status,
-    String note = '',
-    int? runDays,
-  }) async {
-    if (!isAdmin) {
-      if (!isClosed) {
-        emit(PropertiesActionFailureState(operation: 'decide', error: 'not-admin'));
-      }
-      return false;
-    }
-    try {
-      await _properties.decide(
-        id: property.id,
-        status: status,
-        adminPhone: phone,
-        note: note,
-        runDays: runDays,
-      );
-
-      property.status = status;
-      if (status == PropertyStatus.approved && runDays != null) {
-        property.expiresAt =
-            DateTime.now().add(Duration(days: runDays)).toString();
-      }
-      property.reviewNote =
-          status == PropertyStatus.rejected ? note.trim() : '';
-      property.reviewedAt = DateTime.now().toString();
-      property.reviewedBy = phone;
-      _applyFilterToAdminList();
-
-      _stripLoadedAt = null;
-      _boardLoadedAt = null;
-
-      if (!isClosed) {
-        emit(PropertiesAdminState(
-          properties: adminProperties,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-        emit(PropertiesActionSuccessState(
-          operation: 'decide',
-          message: status == PropertyStatus.approved
-              ? 'تم اعتماد الإعلان العقاري ونشره'
-              : 'تم رفض الإعلان العقاري',
-        ));
-      }
-      return true;
-    } catch (e, s) {
-      _logError('decide', e, s);
-      if (!isClosed) {
-        emit(PropertiesActionFailureState(
-          operation: 'decide',
-          error: _describeError(e),
-        ));
-      }
-      return false;
-    }
-  }
-
-  /// Approving from the pending tab must make the row leave — the only thing
-  /// a review queue is for.
-  void _applyFilterToAdminList() {
-    adminProperties = adminProperties
-        .where((Property p) => adminFilter.matches(p.status))
-        .toList();
   }
 
   /// The author's pause switch and deal marker. Touches neither status nor
@@ -902,31 +633,17 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// in which the card offers no switch at all.
   static const Set<String> staleSwitchCodes = <String>{'run_ended', 'licence_expired'};
 
-  /// Removes a listing — the author's delete and the admin's takedown.
-  ///
-  /// The advertiser's own goes through the writes — G10 on the API (H4h-1).
-  /// [asModerator] is the queue's takedown, and it stays on Firestore, where
-  /// the moderator's queue is read and decided on every build: G10 is the
-  /// advertiser's alone, and it takes the API's ids, which the queue's rows are not.
-  Future<bool> deleteProperty(Property property, {bool asModerator = false}) async {
+  /// Removes a listing: the advertiser's own delete, G10 (H4h-1). A
+  /// moderator's takedown is the queue's (G14).
+  Future<bool> deleteProperty(Property property) async {
     try {
-      if (asModerator) {
-        await _properties.delete(property.id);
-      } else {
-        await _writes.delete(property.id);
-      }
+      await _writes.delete(property.id);
       mine.removeWhere((Property other) => other.id == property.id);
-      adminProperties.removeWhere((Property other) => other.id == property.id);
       _stripRaw.removeWhere((Property other) => other.id == property.id);
       board.removeWhere((Property other) => other.id == property.id);
       if (!isClosed) {
         emit(PropertiesStripState(properties: visibleStrip));
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
-        emit(PropertiesAdminState(
-          properties: adminProperties,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
         emit(PropertiesActionSuccessState(
           operation: 'delete',
           message: 'تم حذف الإعلان العقاري',
@@ -942,27 +659,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         ));
       }
       return false;
-    }
-  }
-
-  /// Counts one opening of the detail page, once per device, ever — the
-  /// preferences flag lands only after the write, the author does not count,
-  /// guests do not count. Byte for byte `SponsoredCubit.registerAdView`.
-  Future<void> registerPropertyView(Property property) async {
-    if (phone.isEmpty || property.id.isEmpty) return;
-    if (property.ownerPhone == phone) return;
-
-    final String key = 'propertyViewed|${property.id}';
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(key) == true) return;
-
-      await _properties.incrementViews(property.id);
-
-      await prefs.setBool(key, true);
-      property.views++;
-    } catch (e, s) {
-      _logError('registerPropertyView', e, s);
     }
   }
 
@@ -987,9 +683,6 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   }
 
   static String _describeError(Object error) {
-    // Firestore's code in a namespace of its own: the API answers some of the same words
-    // (`unavailable`), and a page that words a failure has to know whose it is (R22-P45-3).
-    if (error is FirebaseException) return 'firestore-${error.code}';
     if (error is ApiException) {
       // The server's refusal by its reason or its code (H4e-2) — licence_required,
       // licence_expired, needs_photos, unknown_type… — which `kApiMessages` turns into
@@ -1001,23 +694,22 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   }
 
   /// Whether the server says this property is the signed-in viewer's (PRE-2, the owner's answer
-  /// of 2 Nov 2026), for the detail page's contact bar: an API row names no author, so the page's
-  /// own test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200
-  /// — a 404, a refusal, no network — is "no", and the bar stays.
+  /// of 2 Nov 2026), for the detail page's contact bar: the row names no author, so the page's
+  /// own test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
+  /// network — is "no", and the bar stays.
   Future<bool> ownsOnServer(String id) async {
-    final OwnAdvertCheck? check = _ownAdvert;
-    if (check == null || phone.isEmpty) return false;
+    if (phone.isEmpty) return false;
     try {
-      return await check.property(id);
+      return await _ownAdvert.property(id);
     } catch (e, s) {
       _logError('ownsOnServer', e, s);
       return false;
     }
   }
 
-  /// One of mine, whole, for the edit form (H4e-3): on the API every field and each
-  /// photograph's upload, which the card in «عقاراتي» does not carry; on Firestore the
-  /// document. Null when it could not be read — the caller opens what it has.
+  /// One of mine, whole, for the edit form (H4e-3): every field and each photograph's upload,
+  /// which the card in «عقاراتي» does not carry. Null when it could not be read — the caller
+  /// opens what it has.
   Future<Property?> mineDetail(String id) async {
     try {
       return await _owner.fetchMineDetail(id, phone: phone);

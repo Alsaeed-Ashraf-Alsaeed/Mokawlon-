@@ -8,16 +8,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:real_state/data.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/photo_uploads.dart' show PickedPhoto;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
-import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
-import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
@@ -32,13 +31,17 @@ import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 //  * every `setState` / `context` use after an `await` is `mounted`-guarded.
 
 const String _genericFailure = 'تعذر إتمام العملية, برجاء المحاولة مرة أخرى';
+
+/// A profile edit's failure: the server's refusal in the app's sentence for its
+/// code (B2 names the field it refused), anything else in [_genericFailure].
+String _failureText(Object e) => e is ApiException ? apiMessage(e) : _genericFailure;
 const String _imageFailure = 'تعذر رفع الصورة, برجاء المحاولة مرة أخرى';
 
 /// Length caps for everything these sheets write.
 ///
 /// None of these existed. Each field went to Firestore at whatever length was
-/// pasted into it, which is a problem in three separate ways: a document over
-/// 1 MiB is refused by Firestore with an error the sheet reports as a generic
+/// pasted into it, which was a problem in three separate ways: a document over
+/// 1 MiB was refused by Firestore with an error the sheet reported as a generic
 /// failure; a 40 000-character name is rendered by every card that lists the
 /// user; and the values are echoed to other people's screens, so an unbounded
 /// field is the app's cheapest way to disrupt every listing at once.
@@ -172,17 +175,6 @@ Future<bool> showAskServiceSheet(
   return published ?? false;
 }
 
-Future<bool> showAddGoodSheet(
-  BuildContext context, {
-  required UsersCubit cubit,
-  required UserModel user,
-}) {
-  return openProfileSheet(
-    context,
-    (_) => _AddGoodSheet(cubit: cubit, user: user),
-  );
-}
-
 Future<bool> showAddProjectSheet(
   BuildContext context, {
   required UsersCubit cubit,
@@ -248,7 +240,7 @@ class _EditNameSheetState extends State<_EditNameSheet> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = _genericFailure;
+        error = _failureText(e);
       });
       return;
     }
@@ -334,7 +326,7 @@ class _AboutMeSheetState extends State<_AboutMeSheet> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = _genericFailure;
+        error = _failureText(e);
       });
       return;
     }
@@ -419,7 +411,7 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = _genericFailure;
+        error = _failureText(e);
       });
       return;
     }
@@ -457,232 +449,6 @@ class _HourlyRateSheetState extends State<_HourlyRateSheet> {
   }
 }
 
-/// Makes sure the account has a real city before a document inherits it.
-///
-/// Neither the request sheet nor the goods sheet asks for a city: both copy
-/// `user.location`, on the reasoning that the write side and the filter side
-/// can then only agree. That holds right up until the account's own city is
-/// not a real place — the 'الكل' sentinel (451 accounts hold it), or nothing at
-/// all — at which point the copy is a value `firestore.rules` refuses, and the
-/// publish dies on a permission error with no field on screen to fix and no
-/// message saying what went wrong.
-///
-/// So ask, once, at the only moment it matters, and write the answer back to
-/// the account: the next publish inherits a real city and never sees this. It
-/// also repairs the account itself, which is the actual defect — the copy was
-/// only where it surfaced.
-///
-/// Returns the city to file the document under, or `null` if the person
-/// dismissed the picker, in which case the caller must abandon the publish
-/// rather than fall back to something unmatchable.
-Future<String?> _ensureCity(
-  BuildContext context, {
-  required UserModel user,
-  required UsersCubit cubit,
-}) async {
-  final String current = user.location.trim();
-  if (AllCities.isPlace(current)) return current;
-
-  // المنطقة ← المدينة. An account stores a city and nothing finer.
-  final PlaceSelection? picked =
-      await showPlacePicker(context, districts: false);
-  if (picked == null || picked.isEmpty || !context.mounted) return null;
-
-  await cubit.updateLocationFromCubit(
-    location: picked.city,
-    phone: user.phone,
-    context: context,
-  );
-  return picked.city;
-}
-
-// ---------------------------------------------------------------- add good
-
-class _AddGoodSheet extends StatefulWidget {
-  const _AddGoodSheet({required this.cubit, required this.user});
-
-  final UsersCubit cubit;
-  final UserModel user;
-
-  @override
-  State<_AddGoodSheet> createState() => _AddGoodSheetState();
-}
-
-class _AddGoodSheetState extends State<_AddGoodSheet> {
-  final TextEditingController nameController = TextEditingController();
-  final TextEditingController priceController = TextEditingController();
-
-  bool busy = false;
-  bool uploadingImage = false;
-  bool wasLargeEquipment = false;
-  String imageUrl = '';
-  String? error;
-
-  @override
-  void dispose() {
-    nameController.dispose();
-    priceController.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pickImage() async {
-    setState(() {
-      uploadingImage = true;
-      error = null;
-    });
-    try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? xFile = await picker.pickImage(source: ImageSource.gallery);
-      if (xFile != null) {
-        final String url = await widget.cubit.uploadImage(
-          File(xFile.path),
-          xFile.path.split('/').last,
-        );
-        if (!mounted) return;
-        imageUrl = url;
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        uploadingImage = false;
-        error = _imageFailure;
-      });
-      return;
-    }
-    if (!mounted) return;
-    setState(() => uploadingImage = false);
-  }
-
-  Future<void> _save() async {
-    if (imageUrl.isEmpty || nameController.text.trim().isEmpty) {
-      setState(
-        () => error = 'يجب إضافه صوره للسلعه وعدم ترك أي الحقول فارغه',
-      );
-      return;
-    }
-    final String? goodPriceError = _priceError(priceController.text);
-    if (goodPriceError != null) {
-      setState(() => error = 'سعر السلعة: $goodPriceError');
-      return;
-    }
-
-    final String? blocked =
-        ContentFilter.rejectionReason(nameController.text.trim());
-    if (blocked != null) {
-      setState(() => error = blocked);
-      return;
-    }
-
-    // See the request sheet: asked before the busy state, for the same reason.
-    final String? city =
-        await _ensureCity(context, user: widget.user, cubit: widget.cubit);
-    if (!mounted) return;
-    if (city == null) {
-      setState(() => error = 'اختر مدينتك قبل نشر السلعة');
-      return;
-    }
-
-    setState(() {
-      busy = true;
-      error = null;
-    });
-
-    final GoodModel goodModel = GoodModel(
-      wasLargeEquipment: wasLargeEquipment,
-      location: city,
-      name: nameController.text.trim(),
-      date: DateTime.now().toString(),
-      phone: widget.user.phone,
-      comment: 'comment',
-      user: widget.user.name,
-      price: priceController.text.trim(),
-      imagesUrl: imageUrl,
-    );
-
-    try {
-      await widget.cubit.addNewGoodFromCubit2(goodModel, context);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        busy = false;
-        error = _genericFailure;
-      });
-      return;
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ProfileSheet(
-      title: 'إضافه سلعة للبيع',
-      icon: Icons.sell,
-      children: [
-        if (error != null) ProfileErrorBanner(message: error!),
-        CustomField(
-          width: double.infinity,
-          height: 46.h,
-          controller: nameController,
-          maxLength: _Limits.goodName,
-          hint: 'إسم السلعة هنا بأختصار...',
-          onTap: () => adjustCursor(nameController, setState),
-        ),
-        SizedBox(height: 10.h),
-        CustomField(
-          width: double.infinity,
-          height: 46.h,
-          controller: priceController,
-          keyType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: _priceFormatters,
-          maxLength: _Limits.price,
-          hint: 'سعر السلعه',
-          onTap: () => adjustCursor(priceController, setState),
-        ),
-        SizedBox(height: 12.h),
-        ProfileImagePicker(
-          imageUrl: imageUrl,
-          busy: uploadingImage,
-          onPick: _pickImage,
-          label: 'أرفق صوره للسلعه',
-          fallbackIcon: Icons.sell_outlined,
-        ),
-        SizedBox(height: 8.h),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            Switch(
-              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              activeThumbColor: MyStyles.c2,
-              value: wasLargeEquipment,
-              onChanged: busy
-                  ? null
-                  : (val) => setState(() => wasLargeEquipment = val),
-            ),
-            SizedBox(width: 8.w),
-            Flexible(
-              child: Text(
-                'هل السلعة هي معدات ثقيلة للتأجير ؟',
-                textAlign: TextAlign.right,
-                textDirection: TextDirection.rtl,
-                style: MyStyles.textsmall
-                    .copyWith(color: Colors.black87, fontSize: 12.r),
-              ),
-            ),
-          ],
-        ),
-        SizedBox(height: 14.h),
-        ProfileActionButton(
-          text: 'إضافه ...',
-          icon: Icons.add_business_outlined,
-          busy: busy,
-          onTap: _save,
-        ),
-      ],
-    );
-  }
-}
-
 // ------------------------------------------------------------- add project
 
 class _AddProjectSheet extends StatefulWidget {
@@ -700,7 +466,8 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
 
   bool busy = false;
   bool uploadingImage = false;
-  String imageUrl = '';
+  /// The picture, uploaded as it is picked (U1/U2): B4 takes its upload id, never an address.
+  PickedPhoto? photo;
   String? error;
 
   @override
@@ -719,13 +486,9 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
       final ImagePicker picker = ImagePicker();
       final XFile? xFile = await picker.pickImage(source: ImageSource.gallery);
       if (xFile != null) {
-        final File file = File(xFile.path);
-        final String url = await widget.cubit.uploadImage(
-          file,
-          file.path.split('/').last,
-        );
+        final PickedPhoto uploaded = await widget.cubit.uploadPublicPhoto(File(xFile.path));
         if (!mounted) return;
-        imageUrl = url;
+        photo = uploaded;
       }
     } catch (e) {
       if (!mounted) return;
@@ -742,7 +505,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   Future<void> _save() async {
     if (nameController.text.trim().isEmpty ||
         commentController.text.trim().isEmpty ||
-        imageUrl.isEmpty) {
+        photo == null) {
       setState(
         () => error = 'يجب وضع أسم و وصف للمشروع مع إرفاق صوره له',
       );
@@ -764,17 +527,17 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
       error = null;
     });
     try {
-      await widget.cubit.addNewProject(
-        name: nameController.text.trim(),
-        comment: commentController.text.trim(),
-        date: DateTime.now().toString(),
-        imageUrl: imageUrl,
+      await widget.cubit.addProject(
+        photo: photo!,
+        title: nameController.text.trim(),
+        note: commentController.text.trim(),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() {
         busy = false;
-        error = _genericFailure;
+        // B4 refuses by name — the two hundredth project, a picture already in the portfolio.
+        error = _failureText(e);
       });
       return;
     }
@@ -811,7 +574,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
         ),
         SizedBox(height: 12.h),
         ProfileImagePicker(
-          imageUrl: imageUrl,
+          imageUrl: photo?.url ?? '',
           busy: uploadingImage,
           onPick: _pickImage,
           label: 'قم بأضافه صوره مشروعك',

@@ -63,8 +63,6 @@ IdeaPhoto photo(String objectId) => IdeaPhoto(
 /// A mirror the test drives: what a pull answers (or holds), which ids were sent, and which ids
 /// the server says are another account's.
 class _Mirror implements IdeabooksRemote {
-  _Mirror({this.apiIds = true});
-  final bool apiIds;
   IdeabooksPull next = const IdeabooksPull();
   Completer<IdeabooksPull>? held;
   final List<Completer<String?>> saves = <Completer<String?>>[];
@@ -75,8 +73,6 @@ class _Mirror implements IdeabooksRemote {
   final List<String> sent = <String>[];
   final List<Map<String, String>> asked = <Map<String, String>>[];
 
-  @override
-  bool get keysAreApiIds => apiIds;
 
   @override
   Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine) {
@@ -578,7 +574,7 @@ void main() {
 
   group('IdeabooksStore against its mirror', () {
     test('THE NEWER COPY WINS by its time, not its spelling, and keeps the creation time only this device knows', () async {
-      final _Mirror mirror = _Mirror(apiIds: false);
+      final _Mirror mirror = _Mirror();
       final IdeabooksStore store = await _shelf(mirror, <Ideabook>[
         _book('b', '2026-10-25 23:00:00.000', title: 'من هنا', createdAt: '2026-10-01 09:00:00.000'),
       ]);
@@ -649,7 +645,7 @@ void main() {
     });
 
     test('A SYNC THAT ANSWERS AFTER THE SHELF CHANGED HANDS is dropped — even when the same phone signed back in', () async {
-      final _Mirror mirror = _Mirror(apiIds: false);
+      final _Mirror mirror = _Mirror();
       final IdeabooksStore store = await _shelf(mirror, <Ideabook>[]);
       // Signed out, and the answer lands before anyone signs in: the shelf in memory is nobody's.
       mirror.held = Completer<IdeabooksPull>();
@@ -823,13 +819,6 @@ void main() {
       expect(restarted.books.single.pending, isFalse);
     });
 
-    test('THE FIREBASE BUILD keeps no mark: Firestore queues its own writes', () async {
-      final _Mirror mirror = _Mirror(apiIds: false)..offline = true;
-      final IdeabooksStore store = await _shelf(mirror, <Ideabook>[_book('lx3k9a1', '2026-10-20 09:00:00.000')]);
-      await store.renameBook('lx3k9a1', 'x', ownerPhone: _owner);
-      expect(store.books.single.pending, isFalse);
-    });
-
     test('«أنشئ واحفظ» IS ONE WRITE: a book made holding a photo is sent once, holding it', () async {
       final _Mirror mirror = _Mirror()..stamp = '2026-10-26T09:00:00.000Z';
       final IdeabooksStore store = await _shelf(mirror, <Ideabook>[]);
@@ -845,11 +834,9 @@ void main() {
       expect(mirror.sent, <String>[book.id, other.id, other.id]);
     });
 
-    test("A NEW BOOK's id is the API's where the mirror keys by it, and the device's own otherwise", () async {
+    test("A NEW BOOK's id is the API's: N3 creates the book under the id it is sent", () async {
       final IdeabooksStore api = await _shelf(_Mirror(), <Ideabook>[]);
       expect(isApiId((await api.createBook('أ', ownerPhone: ''))!.id), isTrue);
-      final IdeabooksStore firestore = await _shelf(_Mirror(apiIds: false), <Ideabook>[]);
-      expect(isApiId((await firestore.createBook('ب', ownerPhone: ''))!.id), isFalse);
     });
   });
 }

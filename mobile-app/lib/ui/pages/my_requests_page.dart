@@ -126,9 +126,8 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
 
   /// The live search box's contents.
   ///
-  /// Narrows what is already loaded rather than issuing a query — Firestore has
-  /// no substring search, and the alternatives are outside this project's read
-  /// budget. See [AskedService.matchesQuery].
+  /// Narrows what is already loaded rather than issuing a query — the API's
+  /// board takes no text query. See [AskedService.matchesQuery].
   String _query = '';
 
   /// The trades the currently loaded page was fetched with.
@@ -246,7 +245,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       _completed = false;
       _error = null;
     });
-    // The cubit clears the loaded list and the Firestore cursor together for a
+    // The cubit clears the loaded list and the cursor together for a
     // new filter; keeping the old cursor would page straight past the newest
     // matching requests.
     await _loadMore(reset: true);
@@ -372,18 +371,16 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
 
   /// الكل / المفتوحة / المغلقة.
   ///
-  /// On the work feed, each chip only over a board that answers it (`RequestsReads`, divergence 1):
-  /// «المغلقة» needs a closed tab (`holdsClosed` — Firestore, and the API since 0317) and «الكل» a
-  /// list of open and closed together (`holdsAll` — Firestore only; on the API it would repeat
-  /// «المفتوحة», rev, H5-0b-2c). The customer's «طلباتي» keeps all three — its rows are their own,
-  /// every state included. العاجلة stays either way: it narrows the open feed.
+  /// On the work feed, the board's two tabs (0317, `RequestsReads` 1): «المفتوحة» and «المغلقة»,
+  /// and no «الكل», which would repeat «المفتوحة» (rev, H5-0b-2c). The customer's «طلباتي» keeps all
+  /// three — its rows are their own, every state included. العاجلة stays either way: it narrows the
+  /// open feed.
   Widget _filterChips() {
     final Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
       AskedServiceFilter.open: 'المفتوحة',
       AskedServiceFilter.closed: 'المغلقة',
-      if (widget.onlyMine || _usersCubit.boardHoldsAll) AskedServiceFilter.all: 'الكل',
+      if (widget.onlyMine) AskedServiceFilter.all: 'الكل',
     };
-    final bool statusChips = widget.onlyMine || _usersCubit.boardHoldsClosed;
 
     const Color urgentRed = Color(0xFFC62828);
 
@@ -392,7 +389,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
-          if (statusChips) ...labels.entries.map((entry) {
+          ...labels.entries.map((entry) {
             final bool selected = entry.key == _filter;
             return Padding(
               padding: EdgeInsets.symmetric(horizontal: 5.w),
@@ -580,7 +577,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
       _error = null;
     });
     // Same contract as the open/closed filter: the cubit drops the list and the
-    // Firestore cursor together, so the narrowed feed starts from the newest
+    // cursor together, so the narrowed feed starts from the newest
     // matching request rather than from wherever the last page ended.
     await _loadMore(reset: true);
     if (!mounted) return;
@@ -779,8 +776,7 @@ class _RequestCard extends StatelessWidget {
     // The WHOLE project, before the form opens (H4g-2): on the API the list
     // row carries the addresses of its photographs but not the uploads behind
     // them, nor the fields the form does not show — and D4 replaces the row
-    // wholesale, so a form built from the row would save a wipe. A Firestore
-    // document is already whole; this is one read either way.
+    // wholesale, so a form built from the row would save a wipe.
     final AskedService? whole = await usersCubit.mineDetail(askedService);
     if (!context.mounted) return;
     if (whole == null) {

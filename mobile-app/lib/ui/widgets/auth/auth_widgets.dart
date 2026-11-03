@@ -113,7 +113,7 @@ class AuthField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
-  /// Bounds what reaches Firestore. The registration name field was unbounded,
+  /// Bounds what reaches the server. The registration name field was unbounded,
   /// so the name printed on every card this account appears in was whatever
   /// length the user pasted.
   final int? maxLength;

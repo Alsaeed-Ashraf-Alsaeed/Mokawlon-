@@ -3,12 +3,11 @@
 // المؤلف: السيد بدير
 import 'api_client.dart';
 
-/// Where a device's push token is filed and forgotten — a SEAM, because the
-/// two stores differ in who the token belongs to: Firestore files it under
-/// the PHONE; the API files it under the account the BEARER names (V1/V2,
-/// `signedIn`), and the phone is only this process's cache key for "which
-/// token did I last file". Both answer nothing; both are best effort at the
-/// caller, which never lets push stop a person reaching the app.
+/// Where a device's push token is filed and forgotten. The API files it under
+/// the account the BEARER names (V1/V2, `signedIn`), and the phone is only
+/// this process's cache key for "which token did I last file". It answers
+/// nothing, and is best effort at the caller, which never lets push stop a
+/// person reaching the app.
 abstract class PushTokenSink {
   Future<void> register({required String phone, required String token, required String platform});
   Future<void> unregister({required String phone, required String token});

@@ -41,7 +41,6 @@ class ChatRoomState extends ChatStates {
     this.loadingOlder = false,
     this.reachedStart = false,
     this.sending = false,
-    this.uploadingImage = false,
     this.error,
     this.notice,
     this.ended = false,
@@ -59,12 +58,7 @@ class ChatRoomState extends ChatStates {
   final bool reachedStart;
   final bool sending;
 
-  /// A picked photo is compressing/uploading. Kept apart from [sending]: an
-  /// upload over a mobile connection runs for seconds, and the room shows a
-  /// placeholder bubble for it — a text send is too quick to show anything.
-  final bool uploadingImage;
-
-  /// What one action failed with — a send, a photo, an older page — said once, where it happened.
+  /// What one action failed with — a send or an older page — said once, where it happened.
   final String? error;
 
   /// What the live window says: an outage, until messages come again, or why the conversation

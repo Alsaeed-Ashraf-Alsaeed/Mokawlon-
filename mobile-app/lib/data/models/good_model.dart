@@ -93,8 +93,7 @@ extension GoodPrice on GoodModel {
   /// everything, so clearing the box restores the feed rather than emptying it.
   ///
   /// Client-side over the pages already fetched, like every other search in
-  /// this app: Firestore has no substring search, and the alternatives are far
-  /// outside this project's read budget.
+  /// this app, as Firestore had no substring search.
   bool matchesQuery(String query) {
     final String needle = normalizeArabic(query.trim());
     if (needle.isEmpty) return true;

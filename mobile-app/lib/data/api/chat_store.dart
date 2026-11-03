@@ -7,16 +7,16 @@ import 'dart:math' show min;
 import '../models/chat_message_model.dart';
 import '../models/chat_thread_model.dart';
 import '../text_cut.dart';
-import '../web_services/users_firestore/chat_firestore.dart' show ChatFirestore, ChatPage, PageCursor;
+import 'page.dart' show PageCursor;
 import 'api_client.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 import 'sse.dart';
 
-/// Who a conversation is opened with: their name, their phone — which Firestore's opening keys on — and
-/// their account, which the API's J2 takes; or, from a property's or a listing's page, the advert, whose
-/// publisher J2 finds itself (owner, 27 Oct 2026): the new backend names no advertiser's account on a
-/// card or a detail page (D1). A screen gives what it holds and '' for the rest.
+/// Who a conversation is opened with: their name, their phone, and their account, which J2 takes; or,
+/// from a property's or a listing's page, the advert, whose publisher J2 finds itself (owner, 27 Oct
+/// 2026): the new backend names no advertiser's account on a card or a detail page (D1). A screen
+/// gives what it holds and '' for the rest.
 class ChatParty {
   const ChatParty({required this.name, this.phone = '', this.accountId = '', this.propertyId = '', this.listingId = ''});
 
@@ -27,8 +27,8 @@ class ChatParty {
   final String listingId;
 }
 
-/// A conversation opened: its id, and the key the room names the other party by — their phone on
-/// Firestore, their account on the API ([ChatStore]'s keys).
+/// A conversation opened: its id, and the key the room names the other party by — their account
+/// ([ChatStore]'s keys).
 class ChatOpened {
   const ChatOpened({required this.chatId, required this.otherKey});
 
@@ -37,20 +37,24 @@ class ChatOpened {
 }
 
 /// The signed-in user's conversations: the list, one room's newest messages and its older pages, and
-/// what the user sends and reads there, and opening one. Firestore by phone on a Firebase build, the
-/// API's J1–J7 on an API build — chosen by the cubit, as the other stores are.
+/// what the user sends and reads there, and opening one: the API's J1–J7 ([ChatApi]). A seam, so a
+/// test hands the cubit a store of its own.
 ///
-/// [myPhone] is the signed-in user's phone on both builds. Firestore keys a thread's parties, unread
-/// counts and senders by phone; the API names the other party by account and says which messages are
-/// the caller's (`mine`), so its rows are keyed back to [myPhone] for the caller and to the other
-/// party's account for them — the rows the room and the list draw keep one shape on both builds.
+/// [myPhone] is the signed-in user's phone. The API names the other party by account and says which
+/// messages are the caller's (`mine`), so its rows are keyed back to [myPhone] for the caller and to
+/// the other party's account for them — the shape the room and the list draw.
 abstract class ChatStore {
+  static const int threadsPageSize = 20;
+  static const int messagesPageSize = 25;
+
+  /// What the thread list shows for a photo message.
+  static const String imagePreviewText = '📷 صورة';
+
   /// One page of my conversations, newest activity first; [cursor] is the previous page's.
   Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor});
 
-  /// The newest messages of [chatId], newest first, at most [ChatFirestore.messagesPageSize] of them.
-  /// Both are live: Firestore's is a query that moves with every message either side sends; the
-  /// API's is J7, the conversation's stream, which also takes what this store sends at once.
+  /// The newest messages of [chatId], newest first, at most [ChatStore.messagesPageSize] of them.
+  /// Live: J7, the conversation's stream, which also takes what this store sends at once.
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone});
 
   /// The page before [before], newest first.
@@ -62,10 +66,6 @@ abstract class ChatStore {
 
   /// The cursor for "older than this message"; null for a message that no longer exists.
   Future<PageCursor?> messageCursor(String chatId, String messageId);
-
-  /// Whether a message can carry a photo. The API's cannot yet: pictures in a conversation (J-3) are
-  /// not built on the new backend, so its J5 takes words only.
-  bool get takesPhotos;
 
   Future<void> sendMessage({
     required String chatId,
@@ -80,13 +80,11 @@ abstract class ChatStore {
 
   /// The conversation [chatId], read by its id: for a screen that holds only that — a chat push on the
   /// new backend, which names the conversation and not the sender — and for the kept chats tab, when a
-  /// room it does not list is left ([ChatCubit.leaveRoom]). Null where nothing is read for it
-  /// (Firestore's): its pushes carry the sender's phone and name themselves, and the tab reads its first
-  /// page again instead.
+  /// room it does not list is left ([ChatCubit.leaveRoom]). Null when the answer names no thread.
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone});
 
-  /// Whether a conversation with [other] can be opened here: Firestore's keys it on their phone, the
-  /// API's on their account or the advert it is opened from.
+  /// Whether a conversation with [other] can be opened here: by their account, or the advert it is
+  /// opened from.
   bool canOpen(ChatParty other);
 
   /// Opens my conversation with [other], or finds the one we already have. [projectSummary] labels
@@ -125,11 +123,11 @@ class ChatApi implements ChatStore {
 
   final Duration _silence;
 
-  /// J1's page, as Firestore's: the server allows up to 50.
-  static const int threadsPageSize = ChatFirestore.threadsPageSize;
+  /// J1's page: the server allows up to 50.
+  static const int threadsPageSize = ChatStore.threadsPageSize;
 
-  /// J4's page and the room's window, as Firestore's. J3 answers its own newest twenty-five.
-  static const int messagesPageSize = ChatFirestore.messagesPageSize;
+  /// J4's page and the room's window. J3 answers its own newest twenty-five.
+  static const int messagesPageSize = ChatStore.messagesPageSize;
 
   /// The other party when the API names nobody: a deleted account's name is '' on J1 and J3. The
   /// boards' words for an owner with no name.
@@ -141,9 +139,6 @@ class ChatApi implements ChatStore {
 
   /// The rooms being watched, by id: what a send adds its message to.
   final Map<String, _Room> _rooms = <String, _Room>{};
-
-  @override
-  bool get takesPhotos => false;
 
   @override
   Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
@@ -213,15 +208,14 @@ class ChatApi implements ChatStore {
     final Object? next = json['nextCursor'];
     final bool more = next is String && next.isNotEmpty;
     return ChatPage<ChatMessageModel>(
-      // Oldest first on the wire, newest first here, as Firestore's page.
+      // Oldest first on the wire, newest first here.
       items: _messages(json['items'], myPhone).reversed.toList(),
       cursor: more ? PageCursor(next) : before,
       hasMore: more,
     );
   }
 
-  /// J4 pages before a message id, so the cursor is the id itself: no read, where Firestore's
-  /// costs one.
+  /// J4 pages before a message id, so the cursor is the id itself: no read.
   @override
   Future<PageCursor?> messageCursor(String chatId, String messageId) async => PageCursor(messageId);
 
@@ -239,7 +233,7 @@ class ChatApi implements ChatStore {
     final Map<String, dynamic> json = await _client
         .postJson('/chats/${Uri.encodeComponent(chatId)}/messages', <String, dynamic>{'text': body}, auth: true);
     final String id = _text(json['id']);
-    // The sender's own message joins the room it was sent from, as Firestore's listener shows it.
+    // The sender's own message joins the room it was sent from.
     if (id.isNotEmpty) {
       _rooms[chatId]?.add(ChatMessageModel(id: id, senderPhone: senderPhone, text: body, sentAt: _at(json['sentAt'])));
     }
@@ -317,7 +311,8 @@ class ChatApi implements ChatStore {
     return ChatOpened(chatId: id, otherKey: otherId);
   }
 
-  /// A J1 or J3 thread, keyed as Firestore's: the caller by [myPhone], the other party by account.
+  /// A J1 or J3 thread, keyed as the room and the list draw it: the caller by [myPhone], the other
+  /// party by account.
   static ChatThreadModel _thread(Map<dynamic, dynamic> row, String myPhone) {
     final String other = _text(row['otherId']);
     final String name = _text(row['otherName']).trim();
@@ -328,8 +323,7 @@ class ChatApi implements ChatStore {
       participants: <String>[myPhone, other],
       participantNames: <String, String>{other: name.isEmpty ? someone : name},
       lastMessageText: _text(row['lastMessageText']),
-      // A thread nobody has written in yet has no last message; it was opened at its creation, which
-      // is when Firestore's opening wrote its lastMessageAt.
+      // A thread nobody has written in yet has no last message; its time is its creation's.
       lastMessageAt: _at(spoken ? row['lastMessageAt'] : row['createdAt']),
       lastMessageSender: !spoken ? '' : (row['lastMessageMine'] == true ? myPhone : other),
       unread: <String, int>{myPhone: unread is num ? unread.toInt() : 0},
@@ -352,7 +346,7 @@ class ChatApi implements ChatStore {
   static String _text(Object? value) => value is String ? value : '';
 
   /// The API's instants are UTC; the room prints a message's hour and minute, so they are read in
-  /// the device's zone, as Firestore's timestamps are.
+  /// the device's zone.
   static DateTime _at(Object? value) =>
       (value is String ? DateTime.tryParse(value)?.toLocal() : null) ?? DateTime.now();
 }
@@ -543,7 +537,7 @@ class _Room {
 
   /// Newest first by id — the server's own order (uuidv7 is time-ordered; J4 pages by it) — so a
   /// message that arrives after a later one still lands in its place; then the newest
-  /// [ChatApi.messagesPageSize], as Firestore's window holds.
+  /// [ChatApi.messagesPageSize].
   ///
   /// A window handed on during an outage told carries the outage again: the room takes a window for
   /// the end of what went wrong, and a send answered moves it while nothing has been read. The outage
@@ -555,4 +549,21 @@ class _Room {
     if (!_out.isClosed) _out.add(List<ChatMessageModel>.unmodifiable(_window));
     if (_told) fail(const ApiException(0, 'network'), StackTrace.current);
   }
+}
+
+/// One page of results plus the cursor needed to fetch the next one.
+///
+/// The cursor is returned to the caller rather than held in a field here. A
+/// shared cursor is exactly what let two live list screens corrupt each other
+/// elsewhere in this app.
+class ChatPage<T> {
+  const ChatPage({
+    required this.items,
+    required this.cursor,
+    required this.hasMore,
+  });
+
+  final List<T> items;
+  final PageCursor? cursor;
+  final bool hasMore;
 }

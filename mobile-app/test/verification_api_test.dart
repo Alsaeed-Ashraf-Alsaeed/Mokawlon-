@@ -2,9 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A contractor's verification on an API build (V1): the photograph goes up first as a PRIVATE
-// upload — U1's `verification_doc`, one size — and P1 then files the ask naming it, so the API
-// build requires the photograph, as the site's form does. Each failure is said in its own words;
+// A contractor's verification (V1): the photograph goes up first as a PRIVATE upload — U1's
+// `verification_doc`, one size — and P1 then files the ask naming it, so the photograph is
+// required, as the site's form does. Each failure is said in its own words;
 // the answer, not a guess, is what the card shows; and a rejection's note, which B1 does not
 // carry, is read from P2 — only for a rejected contractor.
 import 'dart:convert';
@@ -26,8 +26,6 @@ import 'package:real_state/data/api/verification_api.dart';
 import 'package:real_state/data/images/photo_ladder.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/verification.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart' show isGuestUser;
@@ -112,18 +110,6 @@ class _Rig {
   );
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Records whether Firestore was asked to file the ask — on the API build it never may be.
-class _Users extends UsersFirestore {
-  final List<String> asked = <String>[];
-  @override
-  Future<void> submitVerification(VerificationRequest request) async => asked.add('submitVerification');
-}
-
 UserModel _contractor({String status = 'unverified', bool customer = false}) => UserModel.fromJson(<String, dynamic>{
       'phone': _phone, 'name': 'مقاول', 'wasCustomer': customer, 'verificationStatus': status,
     });
@@ -134,16 +120,14 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
   File picked() => File('${dir.path}/picked.jpg')..writeAsBytesSync(Uint8List(100));
 
-  ({UsersCubit cubit, _Users users, List<UserStates> states}) cubitOn(_Rig r, {UserModel? me}) {
-    final _Users users = _Users();
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
-      ..usersFirestore = users
+  ({UsersCubit cubit, List<UserStates> states}) cubitOn(_Rig r, {UserModel? me}) {
+    final UsersCubit cubit = UsersCubit()
       ..verificationApi = r.api
       ..currentUserModel = me ?? _contractor();
     final List<UserStates> states = <UserStates>[];
     cubit.stream.listen(states.add);
     addTearDown(cubit.close);
-    return (cubit: cubit, users: users, states: states);
+    return (cubit: cubit, states: states);
   }
 
   group('VerificationApi', () {
@@ -187,11 +171,11 @@ void main() {
       final c = cubitOn(r);
       expect(await c.cubit.submitVerificationFromCubit(document: VerificationDocument.commercialRegistration, documentNumber: '1010101010'),
           'برجاء إرفاق صورة الوثيقة');
-      expect(<Object>[r.heard, c.users.asked], <Object>[<String>[], <String>[]]);
+      expect(<Object>[r.heard], <Object>[<String>[]]);
       expect(c.cubit.currentUserModel!.verificationStatus, VerificationStatus.unverified);
     });
 
-    test('A NUMBER THE RULES REFUSE, or a customer, is refused before anything is sent — as on Firebase', () async {
+    test('A NUMBER THE RULES REFUSE, or a customer, is refused before anything is sent', () async {
       final _Rig r = _Rig(dir);
       final c = cubitOn(r);
       expect(await c.cubit.submitVerificationFromCubit(document: VerificationDocument.commercialRegistration, documentNumber: '123', documentPhoto: picked()),
@@ -202,7 +186,7 @@ void main() {
       expect(r.heard, isEmpty);
     });
 
-    test('ASKED: the photograph up first, then P1 naming it with the number in digits; the card shows the ANSWER — pending with the server\'s note — and Firestore is never asked', () async {
+    test('ASKED: the photograph up first, then P1 naming it with the number in digits; the card shows the ANSWER — pending with the server\'s note', () async {
       final _Rig r = _Rig(dir);
       r.ask = () => _view('pending', 'ملاحظة الخادم');
       final c = cubitOn(r);
@@ -214,7 +198,6 @@ void main() {
       expect(<Object>[me.verificationStatus, me.verificationNote], <Object>[VerificationStatus.pending, 'ملاحظة الخادم']);
       await Future<void>.delayed(Duration.zero);
       expect(c.states.whereType<UserDataStates>().map((UserDataStates s) => s.userModel.verificationStatus), <VerificationStatus>[VerificationStatus.pending]);
-      expect(c.users.asked, isEmpty);
     });
 
     test('REFUSED AT ONCE: an answer of rejected is the form\'s to say — its note — and the card shows it too', () async {
@@ -273,7 +256,7 @@ void main() {
           jsonEncode(<String, dynamic>{'id': 'a', 'phone': _phone, 'name': 'مقاول', 'role': role, 'verificationStatus': status}), 200,
           headers: _json);
       isGuestUser = false;
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      final UsersCubit cubit = UsersCubit()
         ..meApi = MeApi(r.client)
         ..verificationApi = r.api;
       addTearDown(cubit.close);
@@ -308,14 +291,14 @@ void main() {
   });
 
   group('the form', () {
-    Future<void> pump(WidgetTester tester, UsersCubit cubit, {required bool photoRequired}) async {
+    Future<void> pump(WidgetTester tester, UsersCubit cubit) async {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
         builder: (BuildContext context, Widget? _) => MaterialApp(
-          home: BlocProvider<UsersCubit>.value(value: cubit, child: VerificationPage(photoRequired: photoRequired)),
+          home: BlocProvider<UsersCubit>.value(value: cubit, child: const VerificationPage()),
         ),
       ));
       await tester.pumpAndSettle();
@@ -323,11 +306,11 @@ void main() {
 
     testWidgets('ON THE API BUILD the photograph is asked for plainly, and an ask without one says so under the number — nothing sent', (WidgetTester tester) async {
       final _Rig r = _Rig(dir);
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      final UsersCubit cubit = UsersCubit()
         ..verificationApi = r.api
         ..currentUserModel = _contractor();
       addTearDown(cubit.close);
-      await pump(tester, cubit, photoRequired: cubit.verificationNeedsPhoto);
+      await pump(tester, cubit);
       expect(find.text('إرفاق صورة الوثيقة'), findsOneWidget);
       expect(find.text('إرفاق صورة الوثيقة (مستحسن)'), findsNothing);
       await tester.enterText(find.byType(TextField), '1010101010');
@@ -336,14 +319,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('برجاء إرفاق صورة الوثيقة'), findsOneWidget);
       expect(r.heard, isEmpty);
-    });
-
-    testWidgets('ON FIREBASE the photograph stays encouraged, not required', (WidgetTester tester) async {
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())..currentUserModel = _contractor();
-      addTearDown(cubit.close);
-      await pump(tester, cubit, photoRequired: cubit.verificationNeedsPhoto);
-      expect(find.text('إرفاق صورة الوثيقة (مستحسن)'), findsOneWidget);
-      expect(find.text('إرفاق صورة الوثيقة'), findsNothing);
     });
   });
 }

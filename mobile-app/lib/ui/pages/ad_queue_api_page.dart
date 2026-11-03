@@ -18,11 +18,11 @@ import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
 import 'sponsored_ad_page.dart';
 
-/// «إدارة الإعلانات» on the API build: the adverts waiting, oldest first (I10),
-/// each approved or refused with a note the publisher reads (I11), whose door
-/// tells the publisher in the same transaction (0253). The Firebase build's
-/// page is `SponsoredAdminPage`, and this one says what it says wherever the
-/// two can say the same; the sentences only this backend needs are the site's
+/// «إدارة الإعلانات»: the adverts waiting, oldest first (I10), each approved
+/// or refused with a note the publisher reads (I11), whose door tells the
+/// publisher in the same transaction (0253). It says what the Firebase app's
+/// page (`SponsoredAdminPage`, removed with that build) said wherever the two
+/// could say the same; the sentences only this backend needs are the site's
 /// (`AD_QUEUE_COPY`, webapp/src/lib/models/adQueueApi.ts).
 ///
 /// What the API does not serve is not drawn: no filter (I10 serves the pending

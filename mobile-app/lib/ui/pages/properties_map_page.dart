@@ -9,7 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 // `hide`, not a bare import: the package exports its own `Settings` and
-// `Size`, which collide with Firestore's `Settings` and dart:ui's `Size`.
+// `Size`, which collided with Firestore's `Settings` and collide with dart:ui's `Size`.
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
@@ -52,7 +52,7 @@ import '../widgets/properties/property_strip.dart';
 ///
 /// One bounded read through `PropertiesCubit.loadPins()`, held for the cubit's
 /// cache window. Everything after that is on-device: no gesture touches
-/// Firestore.
+/// the server.
 class PropertiesMapPage extends StatefulWidget {
   const PropertiesMapPage({super.key, this.offerGroup, this.embedded = false});
 
@@ -155,8 +155,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   }
 
   /// A pin is a popup's worth of a property, not the property: the page
-  /// needs its photos, description and phone, so it is fetched by id (G5 over
-  /// the API; one document read on Firestore) before it opens. Gone since the
+  /// needs its photos, description and phone, so it is fetched by id (G5)
+  /// before it opens. Gone since the
   /// pins were read → a word, not an empty page.
   Future<void> _open(Property pin) async {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
@@ -527,8 +527,8 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     );
   }
 
-  /// The Kingdom, corner to corner. Every pin is inside it — `firestore.rules`
-  /// refuses one that is not — so it is both the opening view and the widest
+  /// The Kingdom, corner to corner. Every pin is inside it — the API refuses
+  /// one that is not (property-routes.ts) — so it is both the opening view and the widest
   /// the camera ever goes.
   Future<CameraOptions> _kingdomCamera(MapboxMap map) {
     return map.cameraForCoordinatesPadding(

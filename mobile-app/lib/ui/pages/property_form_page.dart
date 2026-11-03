@@ -32,9 +32,9 @@ import '../widgets/properties/spec_field_input.dart';
 import '../widgets/nafath/nafath_notice.dart';
 import '../widgets/request/site_photos.dart';
 
-/// Field ceilings, mirroring `firestore.rules` (`propertyFieldsOk`) and
+/// Field ceilings, mirroring the API's draft schema (property-routes.ts) and
 /// `PROPERTY_LIMITS` in `webapp/src/lib/models/property.ts`.
-/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the rules do
+/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
 /// produces a publish that fails at the last step with nothing useful to say.
 class _Limits {
   _Limits._();
@@ -154,7 +154,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       _typeKey == null ? null : kPropertyTypes[_typeKey];
   bool get _isWanted => _offer?.group == PropertyOfferGroup.wanted;
 
-  /// النفاذ الوطني الموحد, as `firestore.rules` will apply it to this write.
+  /// النفاذ الوطني الموحد, as the API will apply it to this write (`nafath_required`).
   ///
   /// Off until the document says otherwise, and read lazily HERE rather than at
   /// launch — the overwhelming majority of sessions never open this screen, and
@@ -492,9 +492,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       }
     }
 
-    // The session, not `widget.user.phone` — in the Firestore build the rules
-    // compare against its uid, and reading it directly makes the match true by
-    // construction; in the API build it is the account the tokens name.
+    // The session, not `widget.user.phone`: the account the tokens name. The
+    // bearer decides who publishes.
     final String uid = _sessionPhone;
     if (uid.isEmpty) {
       setState(() =>
@@ -590,7 +589,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
     if (!ok) {
       // THE SERVER'S OWN REASON when it has one (H4e-2): a licence refusal names its field, and a
       // person filling in the form has to be able to act on it — «الرخصة منتهية» is not «تعذر».
-      // Firestore's offline is no connection, not the API's 503 (R22-P45-3).
       final PropertiesStates state = cubit.state;
       final String? code = state is PropertiesActionFailureState ? state.error : null;
       setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
@@ -1089,8 +1087,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
   // ------------------------------------------------------------------ step 5
 
   Widget _stepLicenceAndReview() {
-    final bool accountStandsIn =
-        context.read<PropertiesCubit>().showsAccountPhoneWithoutContact;
     return _stepBody(<Widget>[
       _label('عنوان الإعلان', 'سطر واحد يظهر على البطاقة'),
       SizedBox(height: 8.h),
@@ -1189,16 +1185,13 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         ),
       ],
       SizedBox(height: 14.h),
-      // The account's number stands in for an empty one only where the store
-      // dials it; on the API build an advertisement without one has no call
-      // and no WhatsApp, and its page offers «مراسلة» alone — by the advert
-      // (J-2a) — and the form says so. The site's property page offers it by
-      // the advert too (the site lane's W-14c), and its form says these words.
+      // An advertisement without a number has no call and no WhatsApp, and its
+      // page offers «مراسلة» alone — by the advert (J-2a) — and the form says
+      // so. The site's property page offers it by the advert too (the site
+      // lane's W-14c), and its form says these words.
       _label(
         'رقم التواصل',
-        accountStandsIn
-            ? 'اختياري — اتركه فارغًا لاستخدام رقم حسابك'
-            : 'اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة',
+        'اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة',
       ),
       SizedBox(height: 8.h),
       CustomField(
@@ -1213,7 +1206,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         inputFormatters: <TextInputFormatter>[
           FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
         ],
-        hint: accountStandsIn ? widget.user.phone : '',
+        hint: '',
         onTap: () => adjustCursor(_contact, setState),
       ),
       SizedBox(height: 14.h),

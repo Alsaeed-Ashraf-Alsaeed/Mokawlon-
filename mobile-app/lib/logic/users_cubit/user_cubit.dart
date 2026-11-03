@@ -4,8 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:real_state/data/api/api_client.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/me_api.dart';
+import 'package:real_state/data/api/page.dart' show PageCursor, PageRow, QueryPage;
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
@@ -19,12 +19,14 @@ import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/api/reviews_api.dart';
-import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/portfolio_api.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/api/requests_writes.dart';
+import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/api/verification_api.dart';
 import 'package:real_state/data/arabic_text.dart';
@@ -33,26 +35,15 @@ import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 import 'package:image_picker/image_picker.dart';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
-import 'package:real_state/data/models/project.dart';
-import 'package:real_state/logic/users_cubit/goods_dedupe.dart';
 
-import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/session.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
-import 'package:path/path.dart';
 import 'package:real_state/shared.dart';
 
 import '../../data.dart';
@@ -66,9 +57,7 @@ import '../../main.dart';
 import '../../data/posted_since.dart';
 
 class UsersCubit extends Cubit<UserStates> {
-  UsersCubit({NotificationsFirestore? notificationsFirestore})
-      : _notifications = notificationsFirestore ?? NotificationsFirestore(),
-        super(UserInitialStates()) {
+  UsersCubit() : super(UserInitialStates()) {
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
   }
 
@@ -77,119 +66,79 @@ class UsersCubit extends Cubit<UserStates> {
     BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
     return super.close();
   }
-  UsersFirestore usersFirestore = UsersFirestore();
-
-  /// The directory feed: the API when the build names one, else the same
-  /// `usersFirestore` the writes use. A test sets [contractorsReads] (or
-  /// `usersFirestore`) BEFORE the first feed call — the choice is made once,
-  /// on first use, because tests inject after construction.
+  /// The directory feed: the API's C1. A test sets [contractorsReads] BEFORE the first feed call —
+  /// each store here is built once, on first use, because tests inject after construction.
   ContractorsReads? contractorsReads;
   ContractorsReads? _readsChosen;
-  ContractorsReads get _reads => _readsChosen ??=
-      contractorsReads ?? (ApiConfig.enabled ? ContractorsApi.fromEnvironment() : usersFirestore);
+  ContractorsReads get _reads => _readsChosen ??= contractorsReads ?? ContractorsApi.fromEnvironment();
 
-  /// The ideas gallery (C7 on the API build), chosen as the directory is.
+  /// The ideas gallery (C7), built as the directory is.
   IdeasReads? ideasReads;
   IdeasReads? _ideasChosen;
-  IdeasReads get _ideas => _ideasChosen ??=
-      ideasReads ?? (ApiConfig.enabled ? IdeasApi.fromEnvironment() : usersFirestore);
+  IdeasReads get _ideas => _ideasChosen ??= ideasReads ?? IdeasApi.fromEnvironment();
   UserModel? currentUserModel;
-  Storage storage = Storage();
 
-  /// Where a picked public photo goes (H4c-2): the API's U1/U2 when the build
-  /// names one, else the same `storage` the writes use — chosen once, on first
-  /// use, like [contractorsReads], because tests inject after construction.
+  /// Where a picked public photo goes (H4c-2): the API's U1/U2, built as the directory is.
   PhotoUploads? photoUploads;
   PhotoUploads? _uploadsChosen;
-  PhotoUploads get _uploads => _uploadsChosen ??= photoUploads ??
-      (ApiConfig.enabled
-          ? ApiPhotoUploads(UploadsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())))
-          : FirebasePhotoUploads(storage));
+  PhotoUploads get _uploads => _uploadsChosen ??=
+      photoUploads ?? ApiPhotoUploads(UploadsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())));
 
-  /// Where a customer's project is written, and their own projects read
-  /// (H4g-2): the API's D3/D4 and D9/D10 when the build names one, else the
-  /// same `usersFirestore` — chosen once, on first use, like [contractorsReads].
+  /// The contractor's own past work (owner, 3 Nov): GET /me/portfolio, B4 and B5.
+  PortfolioStore? portfolioStore;
+  PortfolioStore? _portfolioChosen;
+  PortfolioStore get _portfolio => _portfolioChosen ??= portfolioStore ?? PortfolioApi.fromEnvironment();
+
+  /// The signed-in contractor's projects as last read, or null before the first read — and for
+  /// any account but the one they were read for, so «حسابي» never counts another's.
+  List<PortfolioEntry>? get myPortfolio =>
+      _portfolioOf != null && _portfolioOf == currentUserModel?.apiId ? _myPortfolio : null;
+  List<PortfolioEntry> _myPortfolio = const <PortfolioEntry>[];
+  String? _portfolioOf;
+
+  /// Where a customer's project is written, and their own projects read (H4g-2): the API's
+  /// D3/D4 and D9/D10, built as the directory is.
   RequestsWrites? requestsWrites;
   RequestsOwnerReads? requestsOwner;
   RequestsWrites? _requestsWritesChosen;
   RequestsOwnerReads? _requestsOwnerChosen;
-  RequestsWrites get _requests => _requestsWritesChosen ??=
-      requestsWrites ?? (ApiConfig.enabled ? RequestsWritesApi.fromEnvironment() : usersFirestore);
-  RequestsOwnerReads get _mine => _requestsOwnerChosen ??=
-      requestsOwner ?? (ApiConfig.enabled ? RequestsOwnerApi.fromEnvironment() : usersFirestore);
+  RequestsWrites get _requests => _requestsWritesChosen ??= requestsWrites ?? RequestsWritesApi.fromEnvironment();
+  RequestsOwnerReads get _mine => _requestsOwnerChosen ??= requestsOwner ?? RequestsOwnerApi.fromEnvironment();
 
-  /// A contractor's own quote (H5-1b-3): the API's D12/D13 when the build names one, else the same
-  /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. What a filing sets off
-  /// besides the write is asked of the store (`ContractorQuotes`), never of the build.
+  /// A contractor's own quote (H5-1b-3): the API's D12/D13, built as the directory is. What a
+  /// filing sets off besides the write is asked of the store (`ContractorQuotes`).
   ContractorQuotes? contractorQuotes;
   ContractorQuotes? _quotesChosen;
-  ContractorQuotes get _quotes => _quotesChosen ??= contractorQuotes ?? _contractorQuoteStore();
+  ContractorQuotes get _quotes => _quotesChosen ??= contractorQuotes ?? _quotesApi;
 
-  /// Whether this build's quote store negotiates — rounds and site visits — so a page offers them
-  /// only where they reach a store (`ContractorQuotes.negotiates`). One store answers both sides of
-  /// the quotes on each build, so this is the customer's side's answer too.
-  bool get quotesNegotiate => _quotes.negotiates;
-
-  /// The customer's side of the quotes on their own project (H5-1b-3): the API's D11/D16 when the
-  /// build names one, else the same `usersFirestore` — chosen once, on first use, like
-  /// [contractorQuotes]. Whether a hire is told to the applicants besides is asked of the store
-  /// (`CustomerQuotes.tellsTheApplicants`), never of the build.
+  /// The customer's side of the quotes on their own project (H5-1b-3): the API's D11/D16, the same
+  /// one store as [contractorQuotes].
   CustomerQuotes? customerQuotes;
   CustomerQuotes? _customerQuotesChosen;
-  CustomerQuotes get _customerQuotes => _customerQuotesChosen ??= customerQuotes ?? _customerQuoteStore();
+  CustomerQuotes get _customerQuotes => _customerQuotesChosen ??= customerQuotes ?? _quotesApi;
 
-  /// One `QuotesApi` for both sides of the quotes on an API build, made on first use.
+  /// One `QuotesApi` for both sides of the quotes, made on first use.
   QuotesApi? _quotesApiMade;
   QuotesApi get _quotesApi => _quotesApiMade ??= QuotesApi.fromEnvironment();
 
-  // Written as `if`s, not conditionals: each store implements both quote seams, so a conditional
-  // between the two types as neither.
-  ContractorQuotes _contractorQuoteStore() {
-    if (ApiConfig.enabled) return _quotesApi;
-    return usersFirestore;
-  }
-
-  CustomerQuotes _customerQuoteStore() {
-    if (ApiConfig.enabled) return _quotesApi;
-    return usersFirestore;
-  }
-
-  /// A quote's negotiation (H5-1d): the API's D15/D17 when the build names one, else the same
-  /// `usersFirestore` — the same one store as both sides of the quote. Whether the other party is
-  /// told besides is asked of the store (`QuoteNegotiation.tellsTheOtherParty`).
+  /// A quote's negotiation (H5-1d): the API's D15/D17 — the same one store as both sides of the
+  /// quote.
   QuoteNegotiation? quoteNegotiation;
   QuoteNegotiation? _negotiationChosen;
-  QuoteNegotiation get _negotiation => _negotiationChosen ??= quoteNegotiation ?? _negotiationStore();
-
-  QuoteNegotiation _negotiationStore() {
-    if (ApiConfig.enabled) return _quotesApi;
-    return usersFirestore;
-  }
+  QuoteNegotiation get _negotiation => _negotiationChosen ??= quoteNegotiation ?? _quotesApi;
 
   /// Why the last round was refused, as its sentence — set by [fileQuoteRound] when it answers
   /// null for a refusal the store named (the API's: a full negotiation, nothing to accept, a quote
   /// no longer undecided). Null when the refusal named nothing.
   String? lastQuoteFailure;
 
-  /// The public projects board (H5-0b): the API's D1/D2 when the build names one, else the same
-  /// `usersFirestore` — chosen once, on first use, like [contractorsReads]. Where the two answer
-  /// differently, and why, is listed on `RequestsReads`.
+  /// The public projects board (H5-0b): the API's D1/D2, built as the directory is.
   RequestsReads? requestsReads;
   RequestsReads? _requestsReadsChosen;
-  RequestsReads get _board => _requestsReadsChosen ??=
-      requestsReads ?? (ApiConfig.enabled ? RequestsApi.fromEnvironment() : usersFirestore);
-
-  /// Whether the board has a closed tab — the one place a board page asks before offering
-  /// «المغلقة» (`RequestsReads.holdsClosed`, divergence 1); «الكل» is [boardHoldsAll]'s.
-  bool get boardHoldsClosed => _board.holdsClosed;
-
-  /// Whether the board answers «الكل» (`RequestsReads.holdsAll`): Firestore's does, the API's two
-  /// tabs do not (0317).
-  bool get boardHoldsAll => _board.holdsAll;
+  RequestsReads get _board => _requestsReadsChosen ??= requestsReads ?? RequestsApi.fromEnvironment();
 
   /// Why the last project write was refused, as the token `writeFailureText`
-  /// words — the server's `reason` or `code` on the API, the exception's code
-  /// prefixed `firestore-` on Firestore. Set by each project write that
+  /// words — the server's `reason` or `code`. Set by each project write that
   /// answers false — the edit, the details' edit, open or closed, the
   /// completion, the withdrawal — so the page can say why rather than only that.
   String? lastRequestFailure;
@@ -214,10 +163,9 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  /// One of my projects, whole, for the edit form (H4g-2): on the API with the
-  /// uploads behind both galleries and the fields the form does not show; on
-  /// Firestore the document, which is whole by construction. Null when it is
-  /// not mine, or could not be read — the page says so and does not open a
+  /// One of my projects, whole, for the edit form (H4g-2): with the uploads
+  /// behind both galleries and the fields the form does not show. Null when it
+  /// is not mine, or could not be read — the page says so and does not open a
   /// form that would save a wipe.
   Future<AskedService?> mineDetail(AskedService request) async {
     final UserModel? me = currentUserModel;
@@ -233,51 +181,23 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  /// Writes inbox documents, which is also what triggers push delivery — see
-  /// [NotificationEvents]. Held here rather than reached for through a
-  /// `BuildContext` because the flows below already own the facts a
-  /// notification needs (who acted, on whose request), and a cubit that had to
-  /// be handed a context to announce its own writes would leave every caller
-  /// free to forget.
-  final NotificationsFirestore _notifications;
-
-  /// Reviews live in their own subcollection with their own rules; see
-  /// [ReviewsFirestore] for why they are not part of [UsersFirestore].
-  final ReviewsFirestore reviewsFirestore = ReviewsFirestore();
-
-  /// The project page's review of the hired contractor (H6): the API's F1/F2 when the build names
-  /// one, else [reviewsFirestore] — chosen once, on first use, like the quote stores. Which quotes
-  /// it can address is the store's answer (`ProjectReviews.canAddress`).
+  /// The project page's review of the hired contractor (H6): the API's F1/F2. Which quotes it can
+  /// address is the store's answer (`ProjectReviews.canAddress`).
   ProjectReviews? projectReviews;
   ProjectReviews? _projectReviewsChosen;
-  ProjectReviews get _projectReviews => _projectReviewsChosen ??= projectReviews ?? _projectReviewStore();
+  ProjectReviews get _projectReviews => _projectReviewsChosen ??= projectReviews ?? _reviewsApi;
 
-  /// One `ReviewsApi` for both review seams on an API build, made on first use.
+  /// One `ReviewsApi` for both review seams, made on first use.
   ReviewsApi? _reviewsApiMade;
   ReviewsApi get _reviewsApi => _reviewsApiMade ??= ReviewsApi.fromEnvironment();
 
-  ProjectReviews _projectReviewStore() {
-    if (ApiConfig.enabled) return _reviewsApi;
-    return reviewsFirestore;
-  }
-
-  /// The profile page's review of a contractor (H6-2): B7 and F1 by the contractor's account when
-  /// the build names an API, else the hire index, the review and the project read from Firestore
-  /// by phone — the reads the page used to make itself. Chosen once, on first use, like the rest.
+  /// The profile page's review of a contractor (H6-2): B7 and F1 by the contractor's account.
   ContractorReviews? contractorReviews;
   ContractorReviews? _contractorReviewsChosen;
-  ContractorReviews get _contractorReviews =>
-      _contractorReviewsChosen ??= contractorReviews ?? _contractorReviewStore();
-
-  ContractorReviews _contractorReviewStore() {
-    if (ApiConfig.enabled) return _reviewsApi;
-    return FirestoreContractorReviews(users: usersFirestore, reviews: reviewsFirestore, customerPhone: () => phone);
-  }
+  ContractorReviews get _contractorReviews => _contractorReviewsChosen ??= contractorReviews ?? _reviewsApi;
 
   /// Every store above, chosen, by the field a test hands one in through — for the tests that pin
-  /// each choice in each build: `test/firestore_build_choices_test.dart` in the ordinary run, and
-  /// `test/api_build/store_choices.dart` in the API build's. Reading it makes every choice, as
-  /// first use would.
+  /// each choice. Reading it makes every choice, as first use would.
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{
         'contractorsReads': _reads,
@@ -291,12 +211,11 @@ class UsersCubit extends Cubit<UserStates> {
         'quoteNegotiation': _negotiation,
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
-        // Firebase files an ask through `usersFirestore` (and `storage` for the photograph).
-        'verification': _verification ?? usersFirestore,
+        'verification': _verificationStore,
       };
 
-  /// Whether this build's review store can ask about [contractor] yet — by phone on Firestore, by
-  /// account on the API. The profile page asks for the standing only once it can.
+  /// Whether the review store can ask about [contractor] yet — by account. The profile page asks
+  /// for the standing only once it can.
   bool canAskHire(UserModel contractor) => _contractorReviews.canAsk(contractor);
 
   /// Where the signed-in customer stands with [contractor] — hired for which project, reviewed it,
@@ -312,13 +231,13 @@ class UsersCubit extends Cubit<UserStates> {
   }
 
   /// Writes the customer's review of [contractor] for [standing]'s project and returns it as the
-  /// store serves it back. Throws `AlreadyReviewedException` as both stores name it; the API's
+  /// store serves it back. Throws `AlreadyReviewedException` for `already_reviewed`; the API's
   /// other refusals arrive as the `ApiException` itself, for the page to word (as [reviewQuote]).
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review) =>
       _contractorReviews.reviewContractor(contractor, standing, review);
 
-  /// Whether this build's review store can address [quote]'s contractor — by phone on Firestore,
-  /// by account on the API — so the page offers the review only where it can be written.
+  /// Whether the review store can address [quote]'s contractor — by account — so the page offers
+  /// the review only where it can be written.
   bool canReviewQuote(ServiceApplication quote) => _projectReviews.canAddress(quote);
 
   /// Where the signed-in customer stands on reviewing [quote]'s contractor for [project] — written,
@@ -326,10 +245,9 @@ class UsersCubit extends Cubit<UserStates> {
   Future<ReviewStanding> reviewStandingOn(AskedService project, ServiceApplication quote) =>
       _projectReviews.standingOn(project, quote);
 
-  /// Writes the customer's review of [quote]'s contractor for [project] (F1 on the API). Throws
-  /// `AlreadyReviewedException` as both stores name it. The API's other refusals — no hire on this
-  /// project — arrive as the `ApiException` itself, which the page words through `apiMessage`: a
-  /// StateError would be read as a sentence, and Firestore's own StateErrors here are English.
+  /// Writes the customer's review of [quote]'s contractor for [project] (F1). Throws
+  /// `AlreadyReviewedException` as the store names it. The API's other refusals — no hire on this
+  /// project — arrive as the `ApiException` itself, which the page words through `apiMessage`.
   Future<void> reviewQuote(AskedService project, ServiceApplication quote, RateModel review) =>
       _projectReviews.review(project, quote, review);
 
@@ -337,33 +255,15 @@ class UsersCubit extends Cubit<UserStates> {
   ///
   /// Not `late`: guests never pass through [getCurrentUserData], so a `late`
   /// field made every guest-triggered action throw `LateInitializationError`.
-  ///
-  /// **Reads the Firebase session first, and only falls back to the phone this
-  /// cubit was handed.** They are the same value in the ordinary case and
-  /// different in the one that matters: a session that expired or never minted
-  /// leaves `SharedPreferences` holding a phone the database will not accept.
-  /// Every write this build makes is checked against `request.auth.uid`, so the
-  /// wrong one is not an error the user can act on — it is a button that does
-  /// nothing. The fallback keeps guests and the pre-session paths working
-  /// exactly as before.
-  String get phone {
-    final String? uid = Session.phone;
-    if (uid != null && uid.isNotEmpty) return uid;
-    return _storedPhone;
-  }
-
-  set phone(String value) => _storedPhone = value;
-
-  String _storedPhone = '';
+  String phone = '';
 
   List<UserModel> workers = [];
   List<UserModel> workersByRating = [];
   List<AskedService> askedServices = [];
-  List<GoodModel> goods = [];
 
   /// How long a loaded first page is reused before it is re-read.
   ///
-  /// The home screen fires goods + asked services + top-rated workers on every
+  /// The home screen fires asked services + top-rated workers on every
   /// entry; without this, walking back to home re-read all of them (and their
   /// aggregations) from the server every single time.
   static const Duration cacheTtl = Duration(minutes: 5);
@@ -385,7 +285,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// querying; a refresh (`reset: true`) skips that guard and goes to the
   /// network, which is what was asked for.
   ///
-  /// Guarded per list *family* ('goods', 'workers', ...), not per cache key:
+  /// Guarded per list *family* ('workers', 'ideas', ...), not per cache key:
   /// every filter of a family appends into one shared list, so two filters
   /// loading concurrently is exactly the corruption this map exists to stop.
   /// Keyed by filter it could not see it — a filter flip while page 2 of the
@@ -395,11 +295,6 @@ class UsersCubit extends Cubit<UserStates> {
   /// exclusion is family-wide.
   final Map<String, Completer<void>> _inFlight = <String, Completer<void>>{};
 
-  String? _goodsKey;
-
-  /// Keeps reposts out of [goods] as it paginates. See [GoodsDedupe].
-  final GoodsDedupe _goodsSeen = GoodsDedupe();
-
   String? _workersKey;
 
   /// The directory's filter as [_workersKey] names it, to read it again by.
@@ -407,16 +302,6 @@ class UsersCubit extends Cubit<UserStates> {
   String? _workersCity;
   static const String _ratingsKey = 'workersByRating';
   static const String _askedServicesKey = 'askedServices';
-
-  /// The signed-in user's phone, or a clear failure for guests.
-  String get _currentPhone {
-    if (phone.isEmpty) {
-      throw StateError(
-        'No signed-in user: this action is not available to guests.',
-      );
-    }
-    return phone;
-  }
 
   /// Waits out every load already running for [key].
   ///
@@ -467,13 +352,10 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Turns an exception into a short, stable identifier for the UI.
   ///
-  /// Firebase failures surface their code (`permission-denied`, `unavailable`,
-  /// `unauthenticated`, ...) so the UI can map them to copy; anything else
-  /// falls back to the exception text.
+  /// The API's refusals surface their name — the `reason` a conflict carries,
+  /// else the code — so the UI can map them to copy (`kApiMessages`); anything
+  /// else falls back to the exception text.
   static String _describeError(Object error) {
-    if (error is FirebaseException) {
-      return error.code;
-    }
     // The server's refusal by its name (H4g-2): the `reason` a conflict
     // carries (`unknown_trade`, `duplicate_request`) or else the code — what
     // `kApiMessages` keys on, as the other cubits describe it.
@@ -481,50 +363,64 @@ class UsersCubit extends Cubit<UserStates> {
     return error.toString();
   }
 
-  /// [lastRequestFailure]'s token: [_describeError]'s, with Firestore's code in a namespace of its
-  /// own — the API answers some of the same words (`unavailable`), and the pages word it through
-  /// `writeFailureText`, which has to know whose it is (R22-P45-3).
-  static String _failureToken(Object error) =>
-      error is FirebaseException ? 'firestore-${error.code}' : _describeError(error);
+  /// [lastRequestFailure]'s token: [_describeError]'s, which the pages word through
+  /// `writeFailureText`.
+  static String _failureToken(Object error) => _describeError(error);
 
   static void _logError(String operation, Object error, StackTrace stackTrace) {
     debugPrint('UsersCubit.$operation failed: $error');
     debugPrintStack(stackTrace: stackTrace);
   }
 
-  /// The signed-in account's own profile on the API build (55b): B1, never a
-  /// `users/{phone}` document, which a new API-only account does not have.
+  /// The signed-in account's own profile (55b): B1 to read it, and B2, B3 and the photo's
+  /// route for the profile's edits. A test sets it before the first call.
   MeApi? meApi;
+  MeApi get _meApi => meApi ??= MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
-  /// A contractor's own verification on the API build (V1): the private upload
-  /// and P1 to ask, P2 for a rejection's note. Null on the Firebase build, which
-  /// files through `storage` and `usersFirestore` as it always has. Chosen once,
-  /// on first use, like [contractorsReads].
+  /// The catalogues an edit resolves the picker's words through — B2 takes a city by id, B3
+  /// trades by id. A test sets them before the first edit.
+  PlacesApi? placesApi;
+  TradesApi? tradesApi;
+  PlacesApi get _places => placesApi ??= PlacesApi.shared();
+  TradesApi get _trades => tradesApi ??= TradesApi.shared();
+
+  /// An edit's answer is the account as the server now holds it, so the fields an edit can
+  /// move are taken from it, never from what was sent. The rest of the held model stays:
+  /// the answer carries no verification note (P2's), and none of what the view leaves out.
+  void _adopt(UserModel answer) {
+    final UserModel? me = currentUserModel;
+    if (me == null) {
+      currentUserModel = answer;
+    } else {
+      me
+        ..name = answer.name
+        ..location = answer.location
+        ..imageUrl = answer.imageUrl
+        ..aboutMe = answer.aboutMe
+        ..services = answer.services
+        ..hourlyRate = answer.hourlyRate
+        ..isAvailable = answer.isAvailable;
+    }
+    _safeEmit(UserDataStates(userModel: currentUserModel!));
+  }
+
+  /// A contractor's own verification (V1): the private upload and P1 to ask, P2 for a rejection's
+  /// note. Built once, on first use, like [contractorsReads].
   VerificationApi? verificationApi;
   VerificationApi? _verificationChosen;
-  VerificationApi? get _verification =>
-      verificationApi ?? (ApiConfig.enabled ? _verificationChosen ??= VerificationApi.fromEnvironment() : null);
-
-  /// Whether this build's ask needs the document's photograph: P1 takes no ask
-  /// without an upload, so the API build's form requires what Firebase's only
-  /// encourages.
-  bool get verificationNeedsPhoto => _verification != null;
+  VerificationApi get _verificationStore =>
+      verificationApi ?? (_verificationChosen ??= VerificationApi.fromEnvironment());
 
   Future<UserModel?> getCurrentUserData(phone) async {
     if (!isGuestUser) {
       this.phone = phone;
-      if (ApiConfig.enabled || meApi != null) {
-        meApi ??= MeApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
-        final ({UserModel user, bool listed, bool elevated}) me = await meApi!.meAndStanding();
-        currentUserModel = me.user;
-        // B1 is the authority on the moderator's standing at every load, both
-        // ways; it says no time, so a yes is held for A7's twelve hours (see
-        // ModeratorSession).
-        ModeratorSession.instance.standing(listed: me.listed, elevated: me.elevated);
-        await _readRejectionNote(currentUserModel!);
-      } else {
-        currentUserModel = await usersFirestore.gettUserDataByPhone(phone);
-      }
+      final ({UserModel user, bool listed, bool elevated}) me = await _meApi.meAndStanding();
+      currentUserModel = me.user;
+      // B1 is the authority on the moderator's standing at every load, both
+      // ways; it says no time, so a yes is held for A7's twelve hours (see
+      // ModeratorSession).
+      ModeratorSession.instance.standing(listed: me.listed, elevated: me.elevated);
+      await _readRejectionNote(currentUserModel!);
 
       _safeEmit(UserDataStates(
         userModel: currentUserModel!,
@@ -535,99 +431,18 @@ class UsersCubit extends Cubit<UserStates> {
   }
 
   /// B1 says where a contractor's verification stands and not the note; on a
-  /// rejection the note is what tells them what to fix, so the API build reads it
-  /// from P2 then — and only then: one request, for a rejected contractor alone.
+  /// rejection the note is what tells them what to fix, so it is read from P2
+  /// then — and only then: one request, for a rejected contractor alone.
   /// A read that fails leaves the card without the note rather than failing the
   /// profile.
   Future<void> _readRejectionNote(UserModel me) async {
-    final VerificationApi? api = _verification;
-    if (api == null || me.wasCustomer || me.verificationStatus != VerificationStatus.rejected) return;
+    if (me.wasCustomer || me.verificationStatus != VerificationStatus.rejected) return;
     try {
-      final MyVerification? mine = await api.mine();
+      final MyVerification? mine = await _verificationStore.mine();
       if (mine != null && mine.status == VerificationStatus.rejected) me.verificationNote = mine.note;
     } catch (e, s) {
       _logError('getCurrentUserData P2', e, s);
     }
-  }
-
-  /// The "posted within" window the marketplace is narrowed to.
-  PostedSince goodsSince = kAnyTime;
-
-  Future paginateAllGoods(
-      {bool? wasLargeEquipment,
-      bool? reset,
-      String? location,
-      PostedSince? since}) async {
-// this as the swich can return a false while the conditions in the pagintae methode is
-// based on the if the variable is null or not ;
-    final bool? equipmentFilter =
-        wasLargeEquipment == false ? null : wasLargeEquipment;
-    // Normalised here rather than at the call site: the page's ternary was the
-    // only thing standing between the sentinel and a
-    // `where('location', isEqualTo: 'الكل')` that matches nothing, and this is
-    // a public method. Done before the key so 'الكل' and "no filter" are one
-    // cache entry, not two.
-    final String? wantedCity = AllCities.placeOrNull(location);
-    final PostedSince wantedSince = since ?? goodsSince;
-    goodsSince = wantedSince;
-    final String key =
-        'goods|$equipmentFilter|$wantedCity|${wantedSince.days}';
-
-    await _awaitInFlight('goods');
-
-    final bool filterChanged = _goodsKey != null && _goodsKey != key;
-    final bool wantsFirstPage =
-        reset == true || filterChanged || goods.isEmpty;
-
-    // Same filter, recently loaded, and not an explicit refresh: serve what is
-    // already in memory.
-    //
-    // `reset != true` is what makes pull-to-refresh work. Without it a refresh
-    // of an already-loaded list satisfied this guard and re-emitted the cached
-    // page, so the gesture spun and changed nothing until the TTL lapsed.
-    //
-    // Deliberately not conditioned on `goods.isNotEmpty`: a genuinely empty
-    // result is a result, and re-querying it on every visit to the page billed
-    // a read to re-learn that the collection is still empty.
-    if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
-      _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(key)));
-      return;
-    }
-
-    if (wantsFirstPage) {
-      goods = [];
-      _goodsSeen.clear();
-    }
-    _goodsKey = key;
-
-    await _runGuarded('goods', () async {
-      try {
-        final QueryPage page = await usersFirestore.paginateAllGoods(
-          wasLargeEquipment: equipmentFilter,
-          location: wantedCity,
-          postedAfter: wantedSince.cutoff,
-          reset: wantsFirstPage,
-        );
-
-        goods.addAll(page.wellFormed
-            .map((PageRow row) => GoodModel.fromJson(row.data))
-            .where((GoodModel good) =>
-                !BlockedUsers.instance.contains(good.phone) &&
-                _goodsSeen.admit(good)));
-        _markLoaded(key, completed: page.exhausted);
-        _safeEmit(UserGoodsStates(goods: goods, completed: page.exhausted));
-      } catch (e, s) {
-        _logError('paginateAllGoods', e, s);
-        // Do not cache a failure: the next attempt must hit the network again.
-        _loadedAt.remove(key);
-        _safeEmit(UserGoodsStates(
-            goods: goods, completed: true, error: _describeError(e)));
-      }
-    });
-  }
-
-  void emitWorkerGoodsStates() {
-    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
   }
 
   void emitWorkersByRatingStates() {
@@ -635,12 +450,12 @@ class UsersCubit extends Cubit<UserStates> {
         workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
   }
 
-  /// Re-emits the requests already in memory, without touching Firestore.
+  /// Re-emits the requests already in memory, without a request.
   ///
   /// The projects page needs a [CustomersAskedServices] on the wire before it
   /// can render anything, and the last state emitted is usually some other
   /// screen's. Calling `paginateAllAskedServices` just to get one would fetch
-  /// the *next* page — a billed read per visit — because the first-page guard
+  /// the *next* page — a request per visit — because the first-page guard
   /// only fires when the in-memory list is empty. This says "here is what we
   /// already have" for free; the page falls back to a real fetch when the list
   /// is genuinely empty.
@@ -659,39 +474,7 @@ class UsersCubit extends Cubit<UserStates> {
     _workersKey = null;
   }
 
-  /// Drops every blocked author's content out of the lists already in memory.
-  ///
-  /// The pagination methods filter as they map documents, which covers anything
-  /// fetched *after* a block. It does not cover the far more likely case: the
-  /// user blocks someone from a card they are looking at right now, goes back,
-  /// and finds that person still sitting in the feed they came from — because
-  /// that list was loaded before the block and is cached until the next reset.
-  ///
-  /// Re-emits all four feeds so whichever one is on screen rebuilds. Emitting
-  /// to pages that are not mounted costs nothing.
-  ///
-  /// Not where the server holds the block list: no row there carries a phone
-  /// to match, and the lists are read again instead ([_onServerListChanged]) —
-  /// a re-emit would draw a list being read again as an empty one.
-  void purgeBlockedFromLoadedLists() {
-    if (BlockedUsers.instance.serverHoldsTheList) return;
-    bool contains(String? phone) => BlockedUsers.instance.contains(phone);
-
-    workers.removeWhere((UserModel w) => contains(w.phone));
-    workersByRating.removeWhere((UserModel w) => contains(w.phone));
-    goods.removeWhere((GoodModel g) => contains(g.phone));
-    askedServices.removeWhere((AskedService s) => contains(s.customerPhone));
-    ideas.removeWhere((IdeaPhoto i) => contains(i.contractorPhone));
-
-    _safeEmit(WorkersStates(workers, _completedFor(_workersKey ?? '')));
-    _safeEmit(WorkersByRatingStates(
-        workersByRating: workersByRating, completed: _completedFor(_ratingsKey)));
-    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
-    emitAskedServicesStates();
-    emitIdeasStates();
-  }
-
-  /// Where the server holds the block list ([BlockedUsers.serverListChanged]),
+  /// When the server's block list moves ([BlockedUsers.serverListChanged]),
   /// the directory and the top-rated row (C1), the projects board (D1) and the
   /// gallery (C7) leave out the people the caller blocked, so a list held
   /// before the list moved is read again: its first page, with its filters as
@@ -700,8 +483,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// none, since a list whose every row was somebody blocked must come back
   /// when one is unblocked (the phone lane's reviewer, P22d-1); still showing
   /// rows though its last read failed, which drops the read mark (P22d-6); or
-  /// being read. A list not loaded is read when it is opened. Goods are not
-  /// among them: that build still reads them from Firestore.
+  /// being read. A list not loaded is read when it is opened.
   void _onServerListChanged() {
     if (isClosed) return;
     if (_held(_workersKey, workers, 'workers')) {
@@ -742,8 +524,10 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future paginateAllWorkersByServiceAndLocation(
       {String? location, String? service, bool? reset}) async {
-    // See [paginateAllGoods] for why the sentinel is normalised here and not at
-    // the call site.
+    // Normalised here rather than at the call site: the page's ternary was the
+    // only thing standing between the sentinel and a filter on 'الكل' that
+    // matches nothing, and this is a public method. Done before the key so
+    // 'الكل' and "no filter" are one cache entry, not two.
     final String? wantedCity = AllCities.placeOrNull(location);
     final String key = 'workers|$service|$wantedCity';
 
@@ -753,8 +537,16 @@ class UsersCubit extends Cubit<UserStates> {
     final bool wantsFirstPage =
         reset == true || filterChanged || workers.isEmpty;
 
-    // See [paginateAllGoods] for why `reset != true` and the absent
-    // `isNotEmpty` check both matter.
+    // Same filter, recently loaded, and not an explicit refresh: serve what is
+    // already in memory.
+    //
+    // `reset != true` is what makes pull-to-refresh work. Without it a refresh
+    // of an already-loaded list satisfied this guard and re-emitted the cached
+    // page, so the gesture spun and changed nothing until the TTL lapsed.
+    //
+    // Deliberately not conditioned on `workers.isNotEmpty`: a genuinely empty
+    // result is a result, and re-querying it on every visit to the page billed
+    // a read to re-learn that the list is still empty.
     if (wantsFirstPage && !filterChanged && reset != true && _isFresh(key)) {
       _safeEmit(WorkersStates(workers, _completedFor(key)));
       return;
@@ -775,10 +567,7 @@ class UsersCubit extends Cubit<UserStates> {
           service: service,
         );
 
-        workers.addAll(page.wellFormed
-            .map((PageRow row) => UserModel.fromJson(row.data))
-            .where((UserModel worker) =>
-                !BlockedUsers.instance.contains(worker.phone)));
+        workers.addAll(page.wellFormed.map((PageRow row) => UserModel.fromJson(row.data)));
         _markLoaded(key, completed: page.exhausted);
         _safeEmit(WorkersStates(workers, page.exhausted));
       } catch (e, s) {
@@ -796,7 +585,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     final bool wantsFirstPage = reset == true || workersByRating.isEmpty;
 
-    // See [paginateAllGoods]. This one is called as
+    // See [paginateAllWorkersByServiceAndLocation]. This one is called as
     // `paginateAllWorkersByRatings(true)` by the home pull-to-refresh, so
     // without `reset != true` the top-rated carousel never refreshed at all.
     if (wantsFirstPage && reset != true && _isFresh(key)) {
@@ -812,10 +601,7 @@ class UsersCubit extends Cubit<UserStates> {
         final QueryPage page = await _reads.paginateAllWorkers(
             byRating: true, reset: wantsFirstPage);
 
-        workersByRating.addAll(page.wellFormed
-            .map((PageRow row) => UserModel.fromJson(row.data))
-            .where((UserModel worker) =>
-                !BlockedUsers.instance.contains(worker.phone)));
+        workersByRating.addAll(page.wellFormed.map((PageRow row) => UserModel.fromJson(row.data)));
         _markLoaded(key, completed: page.exhausted);
         _safeEmit(WorkersByRatingStates(
             workersByRating: workersByRating, completed: page.exhausted));
@@ -839,11 +625,8 @@ class UsersCubit extends Cubit<UserStates> {
   // does not yet know which contractor they want — which is every customer at
   // the start — never saw a single one of them.
   //
-  // On the Firestore build this walks contractor documents and flattens their
-  // `projects` arrays into one photo feed. It is the cheapest list in the app
-  // per item shown: one billed document yields as many tiles as that
-  // contractor has published work. On the API build it pages C7, a photograph
-  // a row. Which, and where the two differ, is [IdeasReads]'s.
+  // It pages C7, a photograph a row; what C7 answers, and why, is
+  // [IdeasReads]'s.
   // ===========================================================================
 
   List<IdeaPhoto> ideas = <IdeaPhoto>[];
@@ -917,7 +700,7 @@ class UsersCubit extends Cubit<UserStates> {
     final bool wantsFirstPage = reset || filterChanged || ideas.isEmpty;
 
     // Same filter, recently loaded: serve what is already in memory. See
-    // [paginateAllGoods] for why `!reset` has to be part of this.
+    // [paginateAllWorkersByServiceAndLocation] for why `!reset` has to be part of this.
     if (wantsFirstPage && !filterChanged && !reset && _isFresh(key)) {
       _safeEmit(IdeasStates(ideas, _completedFor(key),
           trade: wantedTrade, city: wantedCity));
@@ -925,7 +708,7 @@ class UsersCubit extends Cubit<UserStates> {
     }
 
     // A new filter reuses the same underlying query, so the list and the
-    // Firestore cursor have to be dropped together.
+    // cursor have to be dropped together.
     if (wantsFirstPage) ideas = <IdeaPhoto>[];
     ideasTrade = wantedTrade;
     ideasCity = wantedCity;
@@ -968,7 +751,6 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           for (final IdeaPhoto photo in page.photos) {
-            if (BlockedUsers.instance.contains(photo.contractorPhone)) continue;
             if (!seen.add(photo.id)) continue;
             ideas.add(photo);
             added++;
@@ -1030,12 +812,12 @@ class UsersCubit extends Cubit<UserStates> {
   /// Upper bound on pages fetched in one [paginateAllAskedServices] call while
   /// looking for rows that match the filter.
   ///
-  /// The open/closed filter runs client-side (see
-  /// [UsersFirestore.paginateAskedServices]), so a page can come back full and
-  /// still contribute nothing to the list. Without this loop the list would be
-  /// empty *and* unscrollable, leaving no way to reach the next page; without
-  /// the bound, a long run of non-matching documents would burn reads
-  /// unattended.
+  /// The open/closed tab is the server's (`RequestsApi.fetchBoard`), but a page
+  /// is still narrowed here — blocked customers, and trades the catalogue
+  /// cannot name — so a page can come back full and still contribute nothing
+  /// to the list. Without this loop the list would be empty *and* unscrollable,
+  /// leaving no way to reach the next page; without the bound, a long run of
+  /// non-matching rows would spend requests unattended.
   static const int _askedServicesMaxRoundsPerCall = 4;
 
   /// Fewest rows one paginate call tries to add before it stops fetching.
@@ -1118,7 +900,7 @@ class UsersCubit extends Cubit<UserStates> {
     }
 
     // A new filter reuses the same underlying query, so the list and the
-    // Firestore cursor have to be dropped together — paging on with a stale
+    // cursor have to be dropped together — paging on with a stale
     // cursor would skip straight past the newest matching requests.
     if (wantsFirstPage) askedServices = [];
     askedServicesFilter = wanted;
@@ -1134,8 +916,8 @@ class UsersCubit extends Cubit<UserStates> {
         for (int round = 0;
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
-          // The trades go to the store: the API narrows on the server, Firestore
-          // ignores them and the filter below narrows by label (`RequestsReads`).
+          // The trades go to the store, which narrows on the server; a label the
+          // catalogue cannot name is narrowed by the filter below (`RequestsApi`).
           final QueryPage page = await _board.fetchBoard(
               reset: isFirstRound,
               filter: wanted,
@@ -1144,13 +926,12 @@ class UsersCubit extends Cubit<UserStates> {
           isFirstRound = false;
 
           // Counted after filtering, not before: the loop keeps fetching until
-          // [minRowsPerFetch] rows survive it, so a page that held nothing but
-          // blocked customers has to read as "found nothing" and pull the next
+          // [minRowsPerFetch] rows survive it, so a page that held nothing in
+          // the wanted trades has to read as "found nothing" and pull the next
           // one.
           final List<AskedService> visible = page.wellFormed
               .map((PageRow row) => AskedService.fromJson(row.data))
               .where((AskedService service) =>
-                  !BlockedUsers.instance.contains(service.customerPhone) &&
                   // Uncategorised requests match everyone — see
                   // [AskedService.matchesServices]. The round loop below keeps
                   // pulling while nothing survives this, so narrowing the feed
@@ -1191,7 +972,7 @@ class UsersCubit extends Cubit<UserStates> {
   // [askedServices] — the global browse feed — filtered by `customerPhone` on
   // the client, which billed a page of everybody's requests per page of the
   // caller's own and hid their requests entirely once the platform had
-  // [UsersFirestore.pageSize] newer ones from other people.
+  // [ContractorsReads.pageSize] newer ones from other people.
   // ===========================================================================
 
   List<AskedService> myAskedServices = [];
@@ -1290,7 +1071,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// Closes ("تم العثور على مقاول") or reopens one request, and reports whether
   /// the write landed.
   ///
-  /// The in-memory model is mutated **only after** Firestore acknowledges the
+  /// The in-memory model is mutated **only after** the server acknowledges the
   /// write, so a failed close never leaves the card claiming to be closed; on
   /// failure the reason is carried in
   /// [CustomersAskedServices.statusError] and `false` comes back so the caller
@@ -1310,7 +1091,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     lastRequestFailure = null;
     try {
-      // Through the seam (H4h-3): D5 on the API, the document on Firestore.
+      // Through the seam (H4h-3): D5.
       await _requests.setOpen(askedService, isOpen: isOpen);
 
       askedService.isOpen = isOpen;
@@ -1331,24 +1112,6 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      // Closing is the one that matters — a contractor whose offer is still
-      // outstanding is otherwise left waiting on a request that has already
-      // been filled — but reopening is announced too, because it is the moment
-      // an offer they wrote off becomes live again. On the API the door tells
-      // them (0264), in the flip's own transaction; the phone tells them only
-      // on Firestore — never both.
-      if (!_requests.applicantsAreTold) {
-        await _notifyApplicants(
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-          event: NotificationEvents.requestOpenChanged(
-            customerName: askedService.customerName,
-            isOpen: isOpen,
-            customerPhone: askedService.customerPhone,
-            serviceDate: askedService.date,
-          ),
-        );
-      }
       return true;
     } catch (e, s) {
       _logError('setAskedServiceOpenFromCubit', e, s);
@@ -1361,13 +1124,11 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// Asks one named contractor to quote on one of this customer's projects.
   ///
-  /// On an API build the store's invitation is the whole of it (W-8i2): the
-  /// server keeps it — once per customer, contractor and project, ever, from
-  /// any device — and writes the contractor's notice in its own copy. On
-  /// Firestore it is one notification written from the phone, with no new
-  /// collection, no rules and no deletion cascade.
+  /// The store's invitation is the whole of it (W-8i2): the server keeps it —
+  /// once per customer, contractor and project, ever, from any device — and
+  /// writes the contractor's notice in its own copy.
   ///
-  /// On both, a note on this device ([hasInvited]) is the first check, exactly
+  /// A note on this device ([hasInvited]) is the first check, exactly
   /// like [registerAskedServiceView]'s: without it the button is a "poke" — a
   /// customer who taps it three times sends three pushes, and the contractor
   /// learns to ignore the one notification that means somebody actually chose
@@ -1377,7 +1138,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// Returns `false` when this contractor has already been invited to this
   /// project, so the caller can say so rather than reporting a send that did
   /// not happen. A store's refusal is thrown, for the caller to word; a project
-  /// or a contractor the build's store cannot address is a [StateError].
+  /// or a contractor the store cannot address is a [StateError].
   Future<bool> inviteContractorToBid({
     required AskedService askedService,
     required UserModel contractor,
@@ -1389,27 +1150,10 @@ class UsersCubit extends Cubit<UserStates> {
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(key) == true) return false;
 
-    if (_requests.invitesThemselves) {
-      final bool invited = await _requests.invite(askedService, contractor);
-      // Invited now or before — from this device or another — the pair stands.
-      await prefs.setBool(key, true);
-      return invited;
-    }
-
-    await _notifications.createEvent(
-      recipientPhone: contractor.phone,
-      event: NotificationEvents.invitedToBid(
-        customerName: askedService.customerName,
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-        projectSummary: askedService.serviceDetails,
-        location: askedService.location,
-      ),
-    );
-
-    // Flagged only after the write landed, so a failed send can be retried.
+    final bool invited = await _requests.invite(askedService, contractor);
+    // Invited now or before — from this device or another — the pair stands.
     await prefs.setBool(key, true);
-    return true;
+    return invited;
   }
 
   /// Whether this device has already invited [contractor] to [project].
@@ -1424,14 +1168,11 @@ class UsersCubit extends Cubit<UserStates> {
   }
 
   /// This device's note that the signed-in customer invited [contractor] to
-  /// [project], by the addresses the build's store invites by: the project's
-  /// date and the contractor's phone on Firestore — the key every earlier
-  /// build wrote, so its notes still hold — and the two accounts' ids on the
-  /// API. Null when the store cannot address either.
+  /// [project], by the two ids the API invites by. Null when either is
+  /// missing.
   String? _invitedKey(AskedService project, UserModel contractor) {
-    final bool byAccount = _requests.invitesThemselves;
-    final String at = byAccount ? project.apiId : project.date;
-    final String to = byAccount ? contractor.apiId : contractor.phone;
+    final String at = project.apiId;
+    final String to = contractor.apiId;
     if (at.isEmpty || to.isEmpty) return null;
     return 'invited|$phone|$at|$to';
   }
@@ -1485,39 +1226,8 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
     }
 
-    // The check above only knows what this client cached — the feeds hold a
-    // card for up to five minutes, so "open" here can be a project whose
-    // customer hired somebody two minutes ago. One document read against the
-    // live truth is what keeps a losing offer (and its "عرض جديد" push to a
-    // customer who has already decided) from being filed at all. A read
-    // failure falls through: the write's own failure handling covers it, and
-    // refusing to bid because a pre-check timed out would be worse.
-    //
-    // A FIRESTORE ROW'S (H5-1b-3). A row the API answered has no document to read here — its
-    // customer's phone is not sent — and D13 asks the live question itself, in the save, refusing
-    // a project that is no longer open by name (409 `not_open`).
-    if (askedService.apiId.isEmpty) {
-      try {
-        final AskedService? live = await usersFirestore.fetchAskedService(
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-        );
-        if (live == null) {
-          throw StateError('لم يعد هذا المشروع متاحًا');
-        }
-        if (!live.isOpen) {
-          // Sync the stale card while we know the truth.
-          askedService.status = live.status;
-          throw StateError('لم يعد هذا الطلب يستقبل عروضًا');
-        }
-      } on StateError {
-        rethrow;
-      } catch (_) {
-        // Pre-check unavailable (offline blip): proceed on the cached state.
-      }
-    }
 
-    // Clamped here as well as in the form and in `firestore.rules`. This is the
+    // Clamped here as well as in the form and by the API (D13). This is the
     // last place the values are ordinary Dart before they become a document
     // other people price decisions against, and a negative or absurd figure
     // must never reach the customer's comparison bar.
@@ -1580,7 +1290,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (isNew) {
       askedService.applicationsCount++;
       // The same project elsewhere in the feed — by its address on the API, where no row carries
-      // a customer's phone, and by phone and date on Firestore.
+      // a customer's phone; by phone and date for a row with none, as Firestore addressed it.
       bool same(AskedService loaded) => askedService.apiId.isNotEmpty
           ? loaded.apiId == askedService.apiId
           : loaded.customerPhone == askedService.customerPhone && loaded.date == askedService.date;
@@ -1601,57 +1311,6 @@ class UsersCubit extends Cubit<UserStates> {
     // Each only where the store does not do it itself (`ContractorQuotes`): the API times the
     // response and tells the customer in the save's own transaction (0307, 0308), and doing it
     // here too would tell the customer twice.
-    if (isNew && !_quotes.timesTheResponse) {
-      unawaited(_recordResponseTime(askedService: askedService, me: me));
-    }
-    if (isNew && !_quotes.tellsTheCustomer) {
-      await _notify(
-        recipient: askedService.customerPhone,
-        event: NotificationEvents.applicationFiled(
-          contractorName: me.name,
-          contractorPhone: me.phone,
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-          price: safePrice,
-        ),
-      );
-    }
-  }
-
-  /// Folds the time this contractor took to answer [askedService] into their
-  /// public "يرد عادةً خلال ..." average.
-  ///
-  /// Only on a *first* offer, so editing a quote a week later cannot rewrite
-  /// how fast it was filed.
-  ///
-  /// Answers older than a fortnight are dropped rather than counted. A
-  /// contractor scrolling back through the archive and quoting a two-month-old
-  /// project is not being slow, and one such entry would drag an otherwise
-  /// honest average past the point where the badge means anything. Fire and
-  /// forget: a statistic must never be able to fail the offer it describes.
-  Future<void> _recordResponseTime({
-    required AskedService askedService,
-    required UserModel me,
-  }) async {
-    try {
-      final DateTime? published = DateTime.tryParse(askedService.date);
-      if (published == null) return;
-
-      final int minutes = DateTime.now().difference(published).inMinutes;
-      if (minutes < 0 || minutes > 14 * 24 * 60) return;
-
-      await usersFirestore.recordQuoteResponseTime(
-        contractorPhone: me.phone,
-        minutes: minutes,
-      );
-
-      // Mirrored onto the model in hand so the contractor's own profile shows
-      // the new average without a re-read.
-      me.quoteResponses++;
-      me.quoteResponseMinutes += minutes;
-    } catch (e, s) {
-      _logError('_recordResponseTime', e, s);
-    }
   }
 
   // ===========================================================================
@@ -1699,9 +1358,9 @@ class UsersCubit extends Cubit<UserStates> {
   static MyOffer? offerFrom(PageRow row) {
     if (row.data.isEmpty) return null;
 
-    // An offer the API answered (D19, H5-1b-3) has no path at all: it carries its project's
+    // An offer the API answers (D19, H5-1b-3) has no path at all: it carries its project's
     // address instead, which is what D2 opens it by and D14 withdraws by. Only such a row, with no
-    // ancestors — the depth rule below still decides every Firestore row.
+    // ancestors — the depth rule below decides only a row with ancestors, which the API never sends.
     final Object? apiId = row.data['projectApiId'];
     if (row.ancestors.isEmpty && apiId is String && apiId.isNotEmpty) {
       final Object? filed = row.data['date'];
@@ -1772,7 +1431,7 @@ class UsersCubit extends Cubit<UserStates> {
             round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
             round++) {
           // Through the seam (H5-1b-3): the API narrows to [wanted] itself and the filter below
-          // is then a no-op; Firestore answers every offer and the filter below narrows.
+          // is then a no-op.
           final QueryPage page = await _quotes.fetchMyOffers(
             contractorPhone: me,
             reset: isFirstRound,
@@ -1784,12 +1443,8 @@ class UsersCubit extends Cubit<UserStates> {
           for (final PageRow row in page.wellFormed) {
             final MyOffer? offer = offerFrom(row);
             if (offer == null) continue;
-            // An offer on a project posted by somebody this contractor has blocked stays hidden
-            // — ON FIRESTORE, where the offer carries the customer's phone. On the API it carries
-            // none (and `block` refuses '', so this never matches there), and D19 lists the
-            // caller's own offers whoever posted the project: `ContractorQuotes`' declared
-            // divergence — the contractor's own record, nothing disclosed (rev, H5-1b-3b).
-            if (BlockedUsers.instance.contains(offer.customerPhone)) continue;
+            // D19 lists the caller's own offers whoever posted the project: `ContractorQuotes`'
+            // declared divergence — the contractor's own record, nothing disclosed (rev, H5-1b-3b).
             if (!wanted.matches(offer.application)) continue;
             visible.add(offer);
           }
@@ -1819,22 +1474,17 @@ class UsersCubit extends Cubit<UserStates> {
   /// `null` when the customer has since deleted it, which the caller reports as
   /// "لم يعد هذا المشروع متاحا" rather than as a failure.
   Future<AskedService?> loadOfferProject(MyOffer offer) {
-    // An offer the API answered opens its project by the address, through the board's reads — D2,
-    // which shows a project on the board or off it (0317), and off it gives its free-text answers
-    // to its parties alone: this contractor, who quoted, is one (the owner, 4 October 2026). A
-    // Firestore offer by its path, as before.
-    if (offer.projectApiId.isNotEmpty) return _board.fetchOne(offer.projectApiId);
-    return usersFirestore.fetchAskedService(
-      customerPhone: offer.customerPhone,
-      serviceDate: offer.serviceDate,
-    );
+    // By the project's address, through the board's reads — D2, which shows a project on the board
+    // or off it (0317), and off it gives its free-text answers to its parties alone: this
+    // contractor, who quoted, is one (the owner, 4 October 2026).
+    return _board.fetchOne(offer.projectApiId);
   }
 
   /// Takes the signed-in contractor's offer off the table.
   ///
   /// A status change, never a delete: deleting would make the offer disappear
   /// from under a customer who was midway through comparing it, and
-  /// `applicationsCount` may only ever step forward under `firestore.rules`,
+  /// `applicationsCount` could only ever step forward under `firestore.rules`,
   /// so nothing could decrement it honestly anyway.
   ///
   /// Refuses once the offer has been accepted. Walking away from work you have
@@ -1862,20 +1512,6 @@ class UsersCubit extends Cubit<UserStates> {
     _safeEmit(MyOffers(myOffers, _completedFor('$_myOffersKey|${myOffersFilter.name}'),
         filter: myOffersFilter));
 
-    // The customer may have been about to accept this price. Best-effort, and
-    // never allowed to report the withdrawal itself as failed. Only where the store does not tell
-    // them itself — the API writes the notice inside the withdrawal (0307).
-    if (!_quotes.tellsTheCustomer) {
-      await _notify(
-        recipient: offer.customerPhone,
-        event: NotificationEvents.offerWithdrawn(
-          contractorName: application.contractorName,
-          contractorPhone: application.contractorPhone,
-          customerPhone: offer.customerPhone,
-          serviceDate: offer.serviceDate,
-        ),
-      );
-    }
   }
 
   /// Counts this user's first view of [askedService].
@@ -1894,7 +1530,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     // A row the API's board answered carries no customer phone (H5-0b): it is counted by its
     // address (D8), under a key of its own — the phone-and-date key would be '|<date>' for every
-    // such row, and the Firestore write would land on no document at all.
+    // such row.
     final bool api = askedService.apiId.isNotEmpty;
     final String key = api
         ? 'viewed|$phone|api:${askedService.apiId}'
@@ -1915,11 +1551,10 @@ class UsersCubit extends Cubit<UserStates> {
 
   /// One project whole from the public board (H5-0b): the API's D2 — its galleries, answers and
   /// district, which the board's card does not carry — as whoever is signed in. Null when it is not
-  /// on the board, and always on Firestore, whose rows arrive whole.
+  /// on the board.
   Future<AskedService?> loadBoardProject(String apiId) => _board.fetchOne(apiId);
 
-  /// Every quote on the customer's own [askedService], through the seam (H5-1b-3): D11 on the API,
-  /// the project's subcollection on Firestore.
+  /// Every quote on the customer's own [askedService], through the seam (H5-1b-3): D11.
   Future<List<ServiceApplication>> loadAskedServiceApplications(
           AskedService askedService) =>
       _customerQuotes.fetchQuotesOn(askedService);
@@ -1959,7 +1594,7 @@ class UsersCubit extends Cubit<UserStates> {
         : application.visitProposedBy;
 
     try {
-      // Through the seam (H5-1d): D17 on the API, the document on Firestore.
+      // Through the seam (H5-1d): D17.
       await _negotiation.setVisit(askedService, application,
           status: status, visitAt: visitAt, proposedBy: proposedBy);
     } on ApiException catch (e) {
@@ -1973,80 +1608,13 @@ class UsersCubit extends Cubit<UserStates> {
     application.visitStatus = status;
     application.visitProposedBy = proposedBy;
     // A quote the API answered says whose proposal it is relative to the reader: a proposal just
-    // made is the viewer's own. A Firestore quote leaves it null and keeps the phone above.
+    // made is the viewer's own. A quote that never said leaves it null and keeps the phone above.
     if (application.visitProposedByMe != null && status == SiteVisitStatus.proposed) {
       application.visitProposedByMe = true;
     }
 
-    // On the API the visit's door told the other party in its own transaction (0262).
-    if (_negotiation.tellsTheOtherParty) return;
-
-    // The other party to this offer, whichever side we are.
-    final String recipient = me == askedService.customerPhone
-        ? application.contractorPhone
-        : askedService.customerPhone;
-    if (recipient.isEmpty || recipient == me) return;
-
-    NotificationEvent? event;
-    switch (status) {
-      case SiteVisitStatus.proposed:
-        event = NotificationEvents.siteVisitProposed(
-          proposerName: actorName,
-          proposerPhone: me,
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-          whenLabel: whenLabel,
-        );
-        break;
-      case SiteVisitStatus.confirmed:
-        event = NotificationEvents.siteVisitConfirmed(
-          confirmerName: actorName,
-          confirmerPhone: me,
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-          whenLabel: whenLabel,
-        );
-        break;
-      case SiteVisitStatus.declined:
-        event = NotificationEvents.siteVisitDeclined(
-          declinerName: actorName,
-          declinerPhone: me,
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-        );
-        break;
-      case SiteVisitStatus.none:
-        // Clearing a visit is a correction, not news. Same rule as moving an
-        // application back to pending below.
-        break;
-    }
-    if (event == null) return;
-
-    // Fire and forget, and [_notify] swallows its own failures: the visit is
-    // already arranged on the server, and a push that does not go out must not
-    // report the arrangement itself as failed.
-    unawaited(_notify(recipient: recipient, event: event));
+    // The visit's door told the other party in its own transaction (0262).
   }
-
-  // The hire index is NOT written from here, and must not be.
-  //
-  // `users/{customer}/hires/{contractor}` is what the `reviews` rule reads to
-  // decide whether a review may exist at all, so `firestore.rules` makes it
-  // `allow write: if false` to every client — a customer owns that subtree, and
-  // a client-written hire is a customer forging unlimited entitlements to
-  // review anyone by inventing project dates.
-  //
-  // `onApplicationApproved` writes it instead, from the approval itself, which
-  // is a fact the customer cannot author; it also removes the project again
-  // when an acceptance is withdrawn. Approvals predating that trigger are
-  // repaired by phase 1 of `backend/tools/migrate_reviews.js`, which runs on the Admin
-  // SDK and is the only thing that can write this collection.
-  //
-  // A `_recordHire` and a `_backfillHires` used to live here and call
-  // `usersFirestore.recordHire`. Both were guaranteed `permission-denied` under
-  // the deployed rules and both swallowed the failure, so the backfill could
-  // never do the repair its own comment promised — it just cost one refused
-  // round-trip per approved offer every time a customer opened their project.
 
   /// Copies [askedService]'s status onto every loaded instance of the same
   /// document and repaints both request lists.
@@ -2084,9 +1652,9 @@ class UsersCubit extends Cubit<UserStates> {
   /// "عرضك قيد المراجعة" forever on a project somebody else is already
   /// building.
   ///
-  /// Through the seam (H5-1b-3): D16 on the API, whose door makes the whole decision in one
-  /// transaction and tells the winner and every loser itself (0259); the batch on Firestore, where
-  /// the phone tells them. The rivals are found by [ServiceApplication.isSameQuoteAs] — a quote from
+  /// Through the seam (H5-1b-3): D16, whose door makes the whole decision in one
+  /// transaction and tells the winner and every loser itself (0259). The rivals are found by
+  /// [ServiceApplication.isSameQuoteAs] — a quote from
   /// the API carries no phone, so a comparison of phones would call every quote the winner.
   ///
   /// Throws when the decision fails — the API's refusal by name as a StateError carrying its
@@ -2115,35 +1683,7 @@ class UsersCubit extends Cubit<UserStates> {
     askedService.status = AskedServiceStatus.inProgress;
     _mirrorAskedServiceStatus(askedService);
 
-    // On the API the door has told the winner and every loser already, in the decision's own
-    // transaction; telling them here as well would tell each of them twice.
-    if (_customerQuotes.tellsTheApplicants) return;
-
-    await _notify(
-      recipient: application.contractorPhone,
-      event: NotificationEvents.applicationApproved(
-        customerName: askedService.customerName,
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      ),
-    );
-    if (losers.isEmpty) return;
-    try {
-      await _notifications.createEventForMany(
-        recipients: losers
-            .map((ServiceApplication other) => other.contractorPhone),
-        event: NotificationEvents.applicationRejected(
-          customerName: askedService.customerName,
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-        ),
-        excludePhone: phone,
-      );
-    } catch (e, s) {
-      // The hire is already made; failing to break bad news must not report
-      // the acceptance itself as failed.
-      _logError('approveApplicationFromCubit', e, s);
-    }
+    // The door has told the winner and every loser already, in the decision's own transaction.
   }
 
   /// The customer's "تم إنجاز المشروع": the request moves to completed, the
@@ -2161,7 +1701,7 @@ class UsersCubit extends Cubit<UserStates> {
     final String completedAt = DateTime.now().toString();
     lastRequestFailure = null;
     try {
-      // Through the seam (H4h-3): D6 on the API, the document on Firestore.
+      // Through the seam (H4h-3): D6.
       // The API's refusals name themselves — a plan still unpaid, a schedule
       // the contractor has not accepted — and the page says which.
       await _requests.complete(askedService,
@@ -2176,31 +1716,8 @@ class UsersCubit extends Cubit<UserStates> {
     askedService.completedAt = completedAt;
     _mirrorAskedServiceStatus(askedService);
 
-    // On the API the completion's door credited the job (0256) and told the
-    // hire (0300) in its own transaction; the phone does both only on
-    // Firestore. Doing them here as well would credit twice and tell twice.
-    if (_requests.applicantsAreTold) return true;
-
-    try {
-      // The same stable id the payment plan's completion path writes, so a
-      // project finished through both doors still counts exactly once.
-      await usersFirestore.recordCompletedJob(
-        contractorPhone: approved.contractorPhone,
-        jobId: '${askedService.customerPhone}|${askedService.date}',
-        title: _excerpt(askedService.serviceDetails, max: 60),
-      );
-    } catch (e, s) {
-      _logError('completeAskedServiceFromCubit.recordCompletedJob', e, s);
-    }
-
-    await _notify(
-      recipient: approved.contractorPhone,
-      event: NotificationEvents.projectCompleted(
-        customerName: askedService.customerName,
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      ),
-    );
+    // The completion's door credited the job (0256) and told the hire (0300) in its own
+    // transaction.
     return true;
   }
 
@@ -2216,18 +1733,13 @@ class UsersCubit extends Cubit<UserStates> {
       {required String name,
       required String phone,
       required BuildContext context}) async {
-    await usersFirestore.updateName(
-        name: name, phone: phone, wasCustomer: currentUserModel!.wasCustomer);
-    currentUserModel!.name = name;
+    // B2. A refusal throws, and the sheet says it.
+    _adopt(await _meApi.patchMe(name: name));
     // `context.mounted`, not a `mounted` field: this is a cubit, so there is no
     // State lifecycle to check. The context belongs to whichever screen called
-    // in, and that screen can be popped while the Firestore write is in flight
-    // — showing a toast through a defunct element throws. The state emit below
-    // is the part that must always happen; the toast is courtesy.
+    // in, and that screen can be popped while the write is in flight — showing
+    // a toast through a defunct element throws. The toast is courtesy.
     if (context.mounted) showDoneToast('تم تعديل الأسم', context);
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
   }
 
   /// Moves the signed-in account to another city.
@@ -2239,48 +1751,64 @@ class UsersCubit extends Cubit<UserStates> {
   /// repair it from the app. Guarded by [AllCities.isPlace] because a value
   /// outside the list — the 'الكل' sentinel included — would move the account
   /// from one unmatchable state to another.
-  Future updateLocationFromCubit(
+  ///
+  /// B2 takes the city by the catalogue's id: a city the catalogue does not
+  /// know, or a catalogue that cannot be read, stops the save rather than
+  /// sending another id or none (the site's editor says the same sentence).
+  /// Says its own failure — its two callers have nothing to add — and answers
+  /// whether the city moved.
+  Future<bool> updateLocationFromCubit(
       {required String location,
       required String phone,
       required BuildContext context}) async {
-    if (!AllCities.isPlace(location)) return;
-    await usersFirestore.updateLocation(location: location, phone: phone);
-    currentUserModel!.location = location.trim();
+    if (!AllCities.isPlace(location)) return false;
+    try {
+      final int? cityId = await MeApi.cityIdFor(_places, location);
+      if (cityId == null) throw StateError('no catalogue id for the city');
+      _adopt(await _meApi.patchMe(cityId: cityId));
+    } catch (e, s) {
+      _logError('updateLocationFromCubit', e, s);
+      if (context.mounted) showAlertToast(e is ApiException ? apiMessage(e) : _unsaved, context);
+      return false;
+    }
     // See [updateNameFromCubit] for why this is `context.mounted`.
     if (context.mounted) showDoneToast('تم تعديل المدينة', context);
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
+    return true;
   }
 
-  Future updateProfileImageUrl() async {
-    String? url;
-    File? file;
-    ImagePicker picker = ImagePicker();
-    XFile? xFile = await picker.pickImage(source: ImageSource.gallery);
-    if (xFile != null) {
-      String imageName = basename(xFile.path);
-      file = File(xFile.path);
-      url = await storage.uploadImage(file, imageName);
-      await usersFirestore.updateImageUrl(
-          url: url,
-          phone: _currentPhone,
-          wasCustomer: currentUserModel!.wasCustomer);
-      currentUserModel!.imageUrl = url;
-    }
+  /// What an edit says when it could not resolve a word through a catalogue, or
+  /// the catalogue could not be read: the site's editor's sentence (UNRESOLVED).
+  static const String _unsaved = 'تعذر الحفظ، برجاء المحاولة مرة أخرى';
 
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
+  /// The account's photo: picked, put up through U1, the store and U2 as every
+  /// public photo is, then attached by its upload id on its own route (0235),
+  /// whose answer says the address the directory now shows. A refusal throws;
+  /// the page says it.
+  Future updateProfileImageUrl() async {
+    final XFile? xFile = await ImagePicker().pickImage(source: ImageSource.gallery);
+    if (xFile == null) return;
+    final PickedPhoto photo = await _uploads.uploadPublicImage(File(xFile.path));
+    final String? uploadId = photo.uploadId;
+    if (uploadId == null) throw StateError('the upload answered no id');
+    _adopt(await _meApi.putPhoto(uploadId));
+  }
+
+  /// B3 REPLACES the trades, so each change sends the whole list, by id, resolved
+  /// first: a label the catalogue does not know, or a catalogue that cannot be
+  /// read, stops the write — sending the rest would remove a trade under a toast
+  /// that says one was added (the site's W-2b review, F1 and F2).
+  Future<void> _putServices(List<String> labels) async {
+    final List<String> chosen = <String>{
+      for (final String label in labels)
+        if (label.trim().isNotEmpty) label.trim(),
+    }.toList();
+    final List<int> ids = await MeApi.tradeIdsFor(_trades, chosen);
+    if (ids.length != chosen.length) throw StateError('a trade the catalogue does not know');
+    _adopt(await _meApi.putServices(ids));
   }
 
   Future addNewService({required String service, required context}) async {
-    await usersFirestore.addNewService(service: service, phone: _currentPhone);
-    currentUserModel!.services.add(service);
-
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
+    await _putServices(<String>[for (final dynamic held in currentUserModel!.services) '$held', service]);
     showToast('تم إضافه خدمه جديده',
         position: StyledToastPosition.top,
         duration: const Duration(seconds: 2),
@@ -2289,72 +1817,40 @@ class UsersCubit extends Cubit<UserStates> {
         context: context);
   }
 
-  Future<UserModel> getEachWorkerDataFromCubit(String phone) async {
-    return await usersFirestore.getEachWorkerData(phone);
-  }
-
-  /// The profile page's own read (54c), by whichever address the model
-  /// carries; null for an account that is not there. Whichever store this
-  /// build reads.
+  /// The profile page's own read (54c, C2), by whichever address the model
+  /// carries; null for an account that is not there.
   Future<UserModel?> loadProfile(String address) => _reads.fetchProfile(address);
 
-  /// The profile page's reviews (54c), whichever store this build reads.
+  /// The profile page's reviews (54c).
   Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) =>
       _reads.fetchReviews(address, startAfter: startAfter);
 
-  Future addNewGoodFromCubit2(GoodModel goodModel, context) async {
-    await usersFirestore.addNewGood2(goodModel: goodModel, phone: _currentPhone);
-    goods.add(goodModel);
-    goods.sort(
-      (a, b) => b.date.compareTo(a.date),
-    );
-    if (context.mounted) showDoneToast('تم إضافة منتج جديد', context);
-    _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
-  }
-
   Future removeUserService(String service) async {
-    await usersFirestore.removeService(_currentPhone, service);
-  }
-
-  Future<String> uploadImage(File file, String name) async {
-    return await storage.uploadImage(file, name);
+    await _putServices(<String>[
+      for (final dynamic held in currentUserModel!.services)
+        if ('$held' != service) '$held',
+    ]);
   }
 
   /// A photo anyone may see — a listing's, a property's, an announcement's, a
-  /// request's — to whichever store this build writes (H4c-2): the address, and
-  /// on the API the upload id the write routes take.
+  /// request's (H4c-2): the address, and the upload id the write routes take.
   Future<PickedPhoto> uploadPublicPhoto(File file) => _uploads.uploadPublicImage(file);
 
-  /// A milestone's photograph goes where the plan goes (E-3b): on an API build a
-  /// PRIVATE upload (`stage_evidence`), served only to the schedule's two
-  /// parties through a signed read — an upload id and no address, the picker
-  /// drawing the local file; on a Firebase build what it has always been.
-  ///
-  /// ON FIREBASE THAT EVIDENCE IS STILL WORLD-READABLE, as it was before this
-  /// seam existed: `Storage.uploadImage` writes `images/{objectId}`, and
-  /// `storage.rules` allows every read of `images/`. "Only the two parties" is
-  /// the Postgres design, which the API build now uses; the live Firebase path
-  /// is left as it is (no live-app changes) — so the sentence that names its
-  /// exposure stays (mokawlon-c8, H4c-2, from code).
+  /// A milestone's photograph goes where the plan goes (E-3b): a PRIVATE upload
+  /// (`stage_evidence`), served only to the schedule's two parties through a
+  /// signed read — an upload id and no address, the picker drawing the local
+  /// file.
   Future<PickedPhoto> uploadStagePhoto(File file) => _uploads.uploadEvidence(file);
 
   Future updateHourRateFormCubit(
       {required String rate, required BuildContext context}) async {
-    await usersFirestore.updateUserHourRate(rate: rate, phone: _currentPhone);
-    currentUserModel!.hourlyRate = rate;
+    _adopt(await _meApi.patchMe(hourlyRateText: rate));
     if (context.mounted) showDoneToast('تم تعديل سعر ساعه العمل', context);
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
   }
 
   Future updateUserAboutMe(String aboutMe, context) async {
-    await usersFirestore.updateAboutMe(aboutMe);
-    currentUserModel!.aboutMe = aboutMe;
+    _adopt(await _meApi.patchMe(aboutMe: aboutMe));
     if (context.mounted) showDoneToast('تم إضافه نبذه', context);
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
   }
 
   // `addCommentToWorkerFromCubit` used to sit here — a comment written into an
@@ -2373,111 +1869,18 @@ class UsersCubit extends Cubit<UserStates> {
   }) =>
       _contractorReviews.replyTo(reviewId, reply);
 
-  /// Whether the store that took the reply told the reviewer itself (F3 does).
-  bool get replyTellsReviewer => _contractorReviews.replyTellsReviewer;
-
-  /// One page of a contractor's reviews, newest first.
-  Future<List<RateModel>> loadReviews(String subjectPhone) {
-    return reviewsFirestore.fetchReviews(subjectPhone: subjectPhone);
-  }
-
   // `rateContractorFromCubit` used to sit here: rate any contractor by phone,
   // no hire checked, no project named. Nothing called it — the payment plan
   // builds its own [RateModel] and injects it — so it was an unguarded way into
   // the ratings array kept alive by nothing but its doc comment. Deleted
   // alongside the gate it would have walked straight around.
 
-  // ===========================================================================
-  // "منتجاتي" — the seller's own listings.
-  //
-  // Sellers could add a listing and could delete one if they happened to scroll
-  // past it in the public feed, but had no list of their own — the same gap
-  // contractors had with their offers. Marking something sold was impossible
-  // for the same reason.
-  // ===========================================================================
-
-  List<GoodModel> myGoods = <GoodModel>[];
-
-  static const String _myGoodsKey = 'myGoods';
-
-  Future<void> paginateMyGoods({bool reset = false}) async {
-    final String me = phone;
-    if (me.isEmpty) {
-      _safeEmit(MyGoods(myGoods, true));
-      return;
-    }
-
-    const String key = _myGoodsKey;
-    await _awaitInFlight(key);
-
-    final bool wantsFirstPage = reset || myGoods.isEmpty;
-    if (wantsFirstPage && !reset && _isFresh(key)) {
-      _safeEmit(MyGoods(myGoods, _completedFor(key)));
-      return;
-    }
-    if (wantsFirstPage) myGoods = <GoodModel>[];
-
-    await _runGuarded(key, () async {
-      try {
-        final QueryPage page = await usersFirestore.paginateMyGoods(
-          ownerPhone: me,
-          reset: wantsFirstPage,
-        );
-        myGoods.addAll(page.wellFormed
-            .map((PageRow row) => GoodModel.fromJson(row.data))
-            .toList());
-
-        _markLoaded(key, completed: page.exhausted);
-        _safeEmit(MyGoods(myGoods, page.exhausted));
-      } catch (e, s) {
-        _logError('paginateMyGoods', e, s);
-        _loadedAt.remove(key);
-        _safeEmit(MyGoods(myGoods, true, error: _describeError(e)));
-      }
-    });
-  }
-
-  /// Marks one of the signed-in seller's listings sold, or relists it.
-  ///
-  /// Mutates the local copies only after the write lands, and mirrors onto the
-  /// public feed's copy too — otherwise the browse tab keeps showing an item as
-  /// available until it refetches.
-  Future<bool> setGoodAvailabilityFromCubit({
-    required GoodModel good,
-    required bool isAvailable,
-  }) async {
-    final String me = phone;
-    if (me.isEmpty || good.phone != me) return false;
-    if (good.isAvailable == isAvailable) return true;
-
-    try {
-      await usersFirestore.setGoodAvailability(
-        ownerPhone: me,
-        goodDate: good.date,
-        isAvailable: isAvailable,
-      );
-    } catch (e, s) {
-      _logError('setGoodAvailabilityFromCubit', e, s);
-      return false;
-    }
-
-    good.isAvailable = isAvailable;
-    for (final GoodModel loaded in <GoodModel>[...goods, ...myGoods]) {
-      if (loaded.phone == good.phone && loaded.date == good.date) {
-        loaded.isAvailable = isAvailable;
-      }
-    }
-    _safeEmit(MyGoods(myGoods, _completedFor(_myGoodsKey)));
-    emitWorkerGoodsStates();
-    return true;
-  }
-
   /// Submits the signed-in contractor's documents for verification.
   ///
   /// Returns the problem to show, or `null` on success. The number's shape is
-  /// checked here so an obvious typo never costs a round trip — and again in
-  /// the Cloud Function — or, on the API build, the database's own trigger
-  /// (0110) — because a client-side check is a convenience, never a guarantee.
+  /// checked here so an obvious typo never costs a round trip — and again by
+  /// the database's own trigger (0110) — because a client-side check is a
+  /// convenience, never a guarantee.
   Future<String?> submitVerificationFromCubit({
     required VerificationDocument document,
     required String documentNumber,
@@ -2490,49 +1893,10 @@ class UsersCubit extends Cubit<UserStates> {
         VerificationRules.describeProblem(documentNumber, document);
     if (problem != null) return problem;
 
-    final VerificationApi? api = _verification;
-    if (api != null) return _askToBeVerified(api, me, document, documentNumber, documentPhoto);
-
-    // Uploaded before the request is written, so the trigger never fires on a
-    // document that is still uploading. A failed upload is reported rather than
-    // silently filing a claim with no evidence behind it.
-    String documentPath = '';
-    if (documentPhoto != null) {
-      try {
-        documentPath = await storage.uploadVerificationDocument(
-          file: documentPhoto,
-          contractorPhone: me.phone,
-        );
-      } catch (e, s) {
-        _logError('submitVerificationFromCubit upload', e, s);
-        return 'تعذر رفع صورة الوثيقة، حاول مرة أخرى';
-      }
-    }
-
-    try {
-      await usersFirestore.submitVerification(VerificationRequest(
-        contractorPhone: me.phone,
-        contractorName: me.name,
-        document: document,
-        documentNumber: VerificationRules.normalise(documentNumber),
-        submittedAt: DateTime.now().toString(),
-        documentPath: documentPath,
-      ));
-    } catch (e, s) {
-      _logError('submitVerificationFromCubit', e, s);
-      return 'تعذر إرسال الطلب، حاول مرة أخرى';
-    }
-
-    // Mirrored locally so the card updates at once. The authoritative value is
-    // whatever the trigger writes; this is only the optimistic half, and it is
-    // never sent back to Firestore — `UserModel.toJson` omits it.
-    me.verificationStatus = VerificationStatus.pending;
-    me.verificationNote = 'تم استلام طلبك وهو قيد المراجعة';
-    _safeEmit(UserDataStates(userModel: me));
-    return null;
+    return _askToBeVerified(_verificationStore, me, document, documentNumber, documentPhoto);
   }
 
-  /// The API build's ask (V1): the photograph first, private, then P1 naming
+  /// The ask (V1): the photograph first, private, then P1 naming
   /// it. Each failure in its own words — the upload's by the API's table, P1's
   /// refusals by their reason — and the answer, not a guess, is what the card
   /// then shows: pending with the note the server set, or a malformed number
@@ -2575,39 +1939,58 @@ class UsersCubit extends Cubit<UserStates> {
     if (me == null || me.wasCustomer) return false;
     if (me.isAvailable == isAvailable) return true;
 
+    final UserModel answer;
     try {
-      await usersFirestore.setAvailability(
-        contractorPhone: me.phone,
-        isAvailable: isAvailable,
-      );
+      answer = await _meApi.patchMe(isAvailable: isAvailable);
     } catch (e, s) {
       _logError('setAvailabilityFromCubit', e, s);
       return false;
     }
 
-    me.isAvailable = isAvailable;
     // Mirror onto any copy of this contractor already sitting in a loaded list,
     // so the directory does not keep showing the old badge until it refetches.
+    // A directory card carries the account's id and no phone.
     for (final UserModel loaded in <UserModel>[...workers, ...workersByRating]) {
-      if (loaded.phone == me.phone) loaded.isAvailable = isAvailable;
+      if (me.apiId.isNotEmpty && loaded.apiId == me.apiId) loaded.isAvailable = answer.isAvailable;
     }
-    _safeEmit(UserDataStates(userModel: me));
+    _adopt(answer);
     return true;
   }
 
-  Future addNewProject({
-    required String name,
-    required String comment,
-    required String date,
-    required String imageUrl,
-  }) async {
-    ProjectModel projectModel = ProjectModel(
-        name: name, date: date, imageUrl: imageUrl, comment: comment);
-    await usersFirestore.addProject(projectModel);
-    currentUserModel!.projects.add(projectModel.toJson());
-    _safeEmit(UserDataStates(
-      userModel: currentUserModel!,
-    ));
+  /// «أعمالي السابقة»: the caller's own projects, hidden ones included, read afresh.
+  Future<List<PortfolioEntry>> loadMyPortfolio() async {
+    final String? who = currentUserModel?.apiId;
+    final List<PortfolioEntry> read = await _portfolio.fetch();
+    _myPortfolio = List<PortfolioEntry>.unmodifiable(read);
+    _portfolioOf = who;
+    return read;
+  }
+
+  /// B4: one project from one picture already uploaded ([uploadPublicPhoto]), then the list read
+  /// again — the server answers a count, and B5 needs the new row's id. A refusal is thrown, for
+  /// the sheet to say.
+  Future<void> addProject({required PickedPhoto photo, required String title, required String note}) async {
+    final String? uploadId = photo.uploadId;
+    if (uploadId == null || uploadId.isEmpty) throw StateError('a project takes an uploaded picture');
+    await _portfolio.add(uploadId: uploadId, title: title, note: note);
+    await _rereadPortfolio();
+  }
+
+  /// B5, then the list read again.
+  Future<void> removeProject(PortfolioEntry project) async {
+    await _portfolio.remove(project.id);
+    await _rereadPortfolio();
+  }
+
+  /// After a write that landed: a failed re-read must not report the write as failed, so the
+  /// list is left as it was and the page reads it on its next visit.
+  Future<void> _rereadPortfolio() async {
+    try {
+      await loadMyPortfolio();
+    } catch (_) {
+      _portfolioOf = null;
+    }
+    if (currentUserModel != null) _safeEmit(UserDataStates(userModel: currentUserModel!));
   }
 
   /// Whether this customer already has an open project with the same text.
@@ -2636,13 +2019,12 @@ class UsersCubit extends Cubit<UserStates> {
 
   Future uploadAskedService(
       AskedService askedService, BuildContext context) async {
-    // Through the seam (H4g-2): D3 on the API, which answers the project's
-    // address and keeps it on the model for the edit that follows; Firestore
-    // answers '' — its address is the phone and the date the model already has.
+    // Through the seam (H4g-2): D3, which answers the project's address and
+    // keeps it on the model for the edit that follows.
     askedService.apiId = await _requests.publish(askedService);
-    // Telling matching contractors is a Cloud Function's job, and it now fires
-    // on APPROVAL rather than on this write — see `onAskedServiceReviewed` in
-    // `backend/functions/index.js`. Notifying on create would have sent every matching
+    // Telling matching contractors is the server's job, and it fires on
+    // APPROVAL rather than on this write — D21's door tells the contractors it
+    // fits, the first time it is published (0264). Notifying on create would have sent every matching
     // contractor to a project no admin had passed and no board would show them.
     //
     // It used to happen on the device, and the customer paid for it: up to five
@@ -2674,7 +2056,7 @@ class UsersCubit extends Cubit<UserStates> {
     _emitMyAskedServices();
   }
 
-  /// Returns `true` only when Firestore accepted the edit.
+  /// Returns `true` only when the server accepted the edit.
   ///
   /// Callers used to fire this and pop the dialog immediately, so the card
   /// showed the new text whether or not the write landed. There was also no
@@ -2682,7 +2064,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// `StateError` whenever the edited request was not in the loaded page — an
   /// unhandled async error nobody ever saw.
   ///
-  /// [images] follows the same nullable contract as the Firestore call it wraps:
+  /// [images] follows the same nullable contract as the store call it wraps:
   /// `null` leaves the stored photos untouched, a list — including an empty one
   /// — replaces them.
   Future<bool> editAskedSeriveDetails(
@@ -2694,39 +2076,28 @@ class UsersCubit extends Cubit<UserStates> {
     if (me == null) return false;
     lastRequestFailure = null;
     try {
-      if (_requests.applicantsAreTold) {
-        // THE API HAS ONE EDIT DOOR, and this dialog is its second front (rev,
-        // H4g B1). D4 replaces the whole project, so the details cannot go
-        // alone: read the project whole — its uploads and the fields no form
-        // shows — change the details and nothing else, and save it through the
-        // same seam the edit form uses. The door tells the applicants (0299).
-        // A feed row this build read from Firestore has no API address and is
-        // refused, never written to Firestore behind the API's back.
-        //
-        // The photographs change through the form, which carries their uploads;
-        // an address list cannot become uploads here.
-        if (images != null) throw const ApiException(0, 'photo_not_uploaded');
-        AskedService? loaded;
-        for (final AskedService s in <AskedService>[...myAskedServices, ...askedServices]) {
-          if (s.date == askedServiceDate && s.customerPhone == me.phone) {
-            loaded = s;
-            break;
-          }
+      // THE API HAS ONE EDIT DOOR, and this dialog is its second front (rev,
+      // H4g B1). D4 replaces the whole project, so the details cannot go
+      // alone: read the project whole — its uploads and the fields no form
+      // shows — change the details and nothing else, and save it through the
+      // same seam the edit form uses. The door tells the applicants (0299).
+      //
+      // The photographs change through the form, which carries their uploads;
+      // an address list cannot become uploads here.
+      if (images != null) throw const ApiException(0, 'photo_not_uploaded');
+      AskedService? loaded;
+      for (final AskedService s in <AskedService>[...myAskedServices, ...askedServices]) {
+        if (s.date == askedServiceDate && s.customerPhone == me.phone) {
+          loaded = s;
+          break;
         }
-        final AskedService? whole = loaded == null || loaded.apiId.isEmpty
-            ? null
-            : await _mine.fetchMineDetail(phone: me.phone, id: loaded.apiId);
-        if (whole == null) throw const ApiException(0, 'not_found');
-        whole.serviceDetails = newDeatils;
-        await _requests.updateContent(whole);
-      } else {
-        await usersFirestore.editAskedServiceDetails(
-          me.phone,
-          askedServiceDate,
-          newDeatils,
-          images: images,
-        );
       }
+      final AskedService? whole = loaded == null || loaded.apiId.isEmpty
+          ? null
+          : await _mine.fetchMineDetail(phone: me.phone, id: loaded.apiId);
+      if (whole == null) throw const ApiException(0, 'not_found');
+      whole.serviceDetails = newDeatils;
+      await _requests.updateContent(whole);
       for (final AskedService s in <AskedService>[
         ...askedServices,
         ...myAskedServices,
@@ -2748,21 +2119,6 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      // Addressed from the edit itself, not from the loaded list: a request
-      // being edited from a screen that never paged it in is still a request
-      // its applicants priced an offer against. On the API the edit's door
-      // told them (0299); the phone tells them only on Firestore.
-      if (!_requests.applicantsAreTold) {
-        await _notifyApplicants(
-          customerPhone: me.phone,
-          serviceDate: askedServiceDate,
-          event: NotificationEvents.requestEdited(
-            customerName: me.name,
-            customerPhone: me.phone,
-            serviceDate: askedServiceDate,
-          ),
-        );
-      }
       return true;
     } catch (e, s) {
       _logError('editAskedSeriveDetails', e, s);
@@ -2774,8 +2130,8 @@ class UsersCubit extends Cubit<UserStates> {
   /// Files one round of a negotiation, from either side.
   ///
   /// The whole design rests on one rule: **a round never changes `status`.**
-  /// That leaves the never-self-approve clause in `firestore.rules` exactly as
-  /// written, leaves `onApplicationApproved` asleep, and keeps "the customer
+  /// That left the never-self-approve clause in `firestore.rules` exactly as
+  /// written and `onApplicationApproved` asleep, and keeps "the customer
   /// accepted" meaning the one thing it has always meant — the approval batch.
   /// A contractor "accepting" a counter is them re-filing their own offer at
   /// that number, still pending, with an `accepted` round attached.
@@ -2824,7 +2180,7 @@ class UsersCubit extends Cubit<UserStates> {
 
     lastQuoteFailure = null;
     try {
-      // Through the seam (H5-1d): D15 on the API, the document on Firestore.
+      // Through the seam (H5-1d): D15.
       await _negotiation.fileRound(askedService, application, round, next);
     } on ApiException catch (e, s) {
       _logError('fileQuoteRound', e, s);
@@ -2835,137 +2191,8 @@ class UsersCubit extends Cubit<UserStates> {
       return null;
     }
 
-    // On the API the round's door told the other party in its own transaction (0262).
-    if (_negotiation.tellsTheOtherParty) return round;
-
-    // Best-effort, like every other notification on this path: a failed inbox
-    // row is not a reason to report a filed round as failed.
-    try {
-      final String recipient =
-          amCustomer ? application.contractorPhone : askedService.customerPhone;
-      await _notifications.createEvent(
-        recipientPhone: recipient,
-        event: kind == RoundKind.counter
-            ? NotificationEvents.counterOfferProposed(
-                byName: me.name,
-                byPhone: me.phone,
-                customerPhone: askedService.customerPhone,
-                serviceDate: askedService.date,
-                price: round.price,
-              )
-            : NotificationEvents.counterOfferSettled(
-                accepted: kind == RoundKind.accepted,
-                byName: me.name,
-                byPhone: me.phone,
-                customerPhone: askedService.customerPhone,
-                serviceDate: askedService.date,
-              ),
-      );
-    } catch (e, s) {
-      _logError('fileQuoteRound.notify', e, s);
-    }
+    // The round's door told the other party in its own transaction (0262).
     return round;
-  }
-
-  // ------------------------------------------------------- project review
-
-  /// The admin queue's own list and cursor — see [ProjectsForReview].
-  List<AskedService> projectsForReview = <AskedService>[];
-  AskedServiceStatus projectReviewStatus = AskedServiceStatus.pending;
-  bool _projectReviewCompleted = false;
-  bool _loadingProjectReview = false;
-
-  /// One page of projects awaiting (or refused by) review.
-  ///
-  /// Guarded against re-entry the way every list here is: a second call while
-  /// one is in flight would walk the cursor twice and bill for a page nobody
-  /// sees. Switching bucket resets — a cursor is a position in one ordered
-  /// result set, and carrying it into another starts partway down a list it
-  /// never read.
-  Future<void> loadProjectsForReview({
-    AskedServiceStatus? status,
-    bool reset = false,
-    bool more = false,
-  }) async {
-    final bool switched = status != null && status != projectReviewStatus;
-    if (status != null) projectReviewStatus = status;
-    if (_loadingProjectReview) return;
-
-    final bool restart = reset || switched || !more;
-    if (restart) {
-      _projectReviewCompleted = false;
-      projectsForReview = <AskedService>[];
-    }
-    if (_projectReviewCompleted && more) return;
-
-    _loadingProjectReview = true;
-    _safeEmit(ProjectsForReview(
-      projectsForReview,
-      _projectReviewCompleted,
-      status: projectReviewStatus,
-      loading: restart,
-      loadingMore: more,
-    ));
-
-    String? error;
-    try {
-      final QueryPage page = await usersFirestore.paginateProjectsForReview(
-        status: projectReviewStatus,
-        reset: restart,
-      );
-      final List<AskedService> parsed = <AskedService>[];
-      for (final PageRow row in page.wellFormed) {
-        final AskedService? project = projectForReviewFrom(row);
-        if (project == null) continue;
-        parsed.add(project);
-      }
-      projectsForReview.addAll(parsed);
-      _projectReviewCompleted = page.exhausted;
-    } catch (e, st) {
-      _logError('loadProjectsForReview', e, st);
-      error = 'تعذر تحميل قائمة المراجعة';
-    } finally {
-      _loadingProjectReview = false;
-      _safeEmit(ProjectsForReview(
-        projectsForReview,
-        _projectReviewCompleted,
-        status: projectReviewStatus,
-        error: error,
-      ));
-    }
-  }
-
-  /// Approves or refuses one project, and drops it out of the queue on screen.
-  ///
-  /// Removed locally rather than re-fetched: the row has just left the bucket
-  /// being shown, and re-reading the page to learn that would bill for the
-  /// whole page to remove one row from it.
-  Future<bool> reviewProject({
-    required AskedService project,
-    required AskedServiceStatus status,
-    String reviewNote = '',
-  }) async {
-    try {
-      await usersFirestore.reviewAskedService(
-        customerPhone: project.customerPhone,
-        date: project.date,
-        status: status,
-        reviewNote: reviewNote,
-      );
-      project.status = status;
-      project.reviewNote = reviewNote;
-      projectsForReview.removeWhere((AskedService p) =>
-          p.date == project.date && p.customerPhone == project.customerPhone);
-      _safeEmit(ProjectsForReview(
-        projectsForReview,
-        _projectReviewCompleted,
-        status: projectReviewStatus,
-      ));
-      return true;
-    } catch (e, st) {
-      _logError('reviewProject', e, st);
-      return false;
-    }
   }
 
   /// Saves an edited request in full, brief and all.
@@ -2980,9 +2207,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// or not the write succeeded is a card that lies about what the server holds.
   ///
   /// Applicants are told, because they priced against what this just changed:
-  /// by the door on the API (0299), and by the phone on Firestore, where the
-  /// notice is best-effort — a failed inbox row is not a reason to report a saved
-  /// edit as failed.
+  /// by the door (0299).
   Future<bool> updateAskedServiceFromCubit(
     AskedService edited,
     BuildContext context,
@@ -2992,7 +2217,7 @@ class UsersCubit extends Cubit<UserStates> {
     if (edited.customerPhone != me.phone) return false;
     lastRequestFailure = null;
     try {
-      // Through the seam (H4g-2): D4 on the API, the document on Firestore.
+      // Through the seam (H4g-2): D4.
       await _requests.updateContent(edited);
 
       for (final List<AskedService> list in <List<AskedService>>[
@@ -3010,20 +2235,6 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      // The applicants with a stake are told by the door on the API (0299);
-      // on Firestore the phone tells them, as it always has. Never both, or
-      // every applicant hears of one edit twice.
-      if (!_requests.applicantsAreTold) {
-        await _notifyApplicants(
-          customerPhone: me.phone,
-          serviceDate: edited.date,
-          event: NotificationEvents.requestEdited(
-            customerName: me.name,
-            customerPhone: me.phone,
-            serviceDate: edited.date,
-          ),
-        );
-      }
       return true;
     } catch (e, s) {
       _logError('updateAskedServiceFromCubit', e, s);
@@ -3034,115 +2245,13 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  /// Returns `true` only when the delete landed. The local list is mutated
-  /// here, so callers must not follow this with a `paginate...` call — that
-  /// paged forward and bought 15 unnecessary reads per delete.
-  Future<bool> deleteGood(GoodModel goodModel) async {
-    try {
-      await usersFirestore.removeGood(goodModel);
-      goods.removeWhere(
-          (g) => g.phone == goodModel.phone && g.date == goodModel.date);
-      _safeEmit(UserGoodsStates(goods: goods, completed: _completedFor(_goodsKey ?? '')));
-      return true;
-    } catch (e, s) {
-      _logError('deleteGood', e, s);
-      return false;
-    }
-  }
-
-  // ===========================================================================
-  // Notifications
-  //
-  // Every helper here is best-effort and never throws: the action each one
-  // announces has already committed, so a failed inbox write must not be
-  // reported to the user as a failed action. Failures are logged, not
-  // swallowed silently.
-  // ===========================================================================
-
-  /// Announces [event] to one person.
-  ///
-  /// Skips the acting user: nobody needs to be told about their own action, and
-  /// it would be a billed write to do it.
-  Future<void> _notify({
-    required String recipient,
-    required NotificationEvent event,
-  }) async {
-    if (recipient.isEmpty || recipient == phone) return;
-    try {
-      await _notifications.createEvent(
-        recipientPhone: recipient,
-        event: event,
-      );
-    } catch (e, s) {
-      _logError('_notify', e, s);
-    }
-  }
-
-  /// Announces [event] to everyone who applied to [askedService].
-  ///
-  /// Costs one query (up to 50 documents) plus one write per applicant, which
-  /// is why it is reserved for the three things that genuinely invalidate an
-  /// offer somebody already made — the request being closed, re-scoped, or
-  /// withdrawn — and is never attached to a view or a counter bump.
-  ///
-  /// [applications] lets a caller pass a list it has already paid for. The
-  /// delete flow **must** use it: the applicants have to be read before the
-  /// request goes away.
-  Future<void> _notifyApplicants({
-    required String customerPhone,
-    required String serviceDate,
-    required NotificationEvent event,
-    List<ServiceApplication>? applications,
-  }) async {
-    try {
-      final List<ServiceApplication> recipients = applications ??
-          await usersFirestore.fetchAskedServiceApplications(
-            customerPhone: customerPhone,
-            serviceDate: serviceDate,
-          );
-      if (recipients.isEmpty) return;
-
-      await _notifications.createEventForMany(
-        recipients:
-            recipients.map((ServiceApplication a) => a.contractorPhone),
-        event: event,
-        excludePhone: phone,
-      );
-    } catch (e, s) {
-      _logError('_notifyApplicants', e, s);
-    }
-  }
-
-  /// Reads the applicants for [askedService] without letting a failure reach
-  /// the caller — used to capture them before a delete removes the request.
-  Future<List<ServiceApplication>> _applicantsOrEmpty(
-      AskedService askedService) async {
-    try {
-      return await usersFirestore.fetchAskedServiceApplications(
-        customerPhone: askedService.customerPhone,
-        serviceDate: askedService.date,
-      );
-    } catch (e, s) {
-      _logError('_applicantsOrEmpty', e, s);
-      return <ServiceApplication>[];
-    }
-  }
-
-  /// Returns `true` only when the delete landed. See [deleteGood].
+  /// Returns `true` only when the delete landed.
   Future<bool> deleteAskedService(AskedService askedService) async {
     lastRequestFailure = null;
-    // On the API the withdrawal's door tells the applicants itself, in its own
-    // transaction and BEFORE it withdraws (0300), so the phone reads nobody —
-    // a Firestore read of the applicants here would read Firestore with the
-    // API's address. On Firestore: read the applicants *before* the request is
-    // removed — afterwards there is nothing left to read them from, and these
-    // are precisely the people who need to hear that the job they bid on is gone.
-    final bool doorTells = _requests.applicantsAreTold;
-    final List<ServiceApplication> applicants =
-        doorTells ? const <ServiceApplication>[] : await _applicantsOrEmpty(askedService);
-
+    // The withdrawal's door tells the applicants itself, in its own transaction
+    // and BEFORE it withdraws (0300).
     try {
-      // Through the seam (H4h-3): D7 on the API, the document on Firestore.
+      // Through the seam (H4h-3): D7.
       await _requests.withdraw(askedService);
       askedServices.removeWhere((s) =>
           s.customerPhone == askedService.customerPhone &&
@@ -3154,17 +2263,6 @@ class UsersCubit extends Cubit<UserStates> {
           filter: askedServicesFilter));
       _emitMyAskedServices();
 
-      if (!doorTells) {
-        await _notifyApplicants(
-          customerPhone: askedService.customerPhone,
-          serviceDate: askedService.date,
-          applications: applicants,
-          event: NotificationEvents.requestWithdrawn(
-            customerName: askedService.customerName,
-            customerPhone: askedService.customerPhone,
-          ),
-        );
-      }
       return true;
     } catch (e, s) {
       _logError('deleteAskedService', e, s);
@@ -3174,8 +2272,8 @@ class UsersCubit extends Cubit<UserStates> {
   }
 }
 
-/// One money figure the cubit will hand to Firestore: finite, non-negative,
-/// capped at the same ceiling `firestore.rules` enforces.
+/// One money figure the cubit will hand to the API: finite, non-negative,
+/// capped at the same ceiling the API enforces (D13's `maximum`).
 num _safeMoney(num value) {
   if (!value.isFinite || value <= 0) return 0;
   return value > kMaxQuotePrice ? kMaxQuotePrice : value;

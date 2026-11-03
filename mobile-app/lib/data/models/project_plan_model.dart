@@ -57,7 +57,7 @@ enum StageStatus {
 const String kPlanTooManyStages = 'يمكن تقسيم الخطة إلى ${ProjectPlan.maxStages} مرحلة كحد أقصى';
 const String kPlanStageAmountTooLarge = 'لا يمكن أن يتجاوز مبلغ المرحلة الواحدة مئة مليون ريال';
 
-/// What the plan card says when every milestone is paid on an API schedule the
+/// What the plan card says when every milestone is paid on a schedule the
 /// server has not completed ([ProjectPlan.allPaid] without [ProjectPlan.isComplete]).
 const String kPlanPaidAwaitingAcceptance = 'كل الدفعات مسددة، ويكتمل المشروع حين يوافق المقاول على الخطة المعدّلة.';
 
@@ -77,11 +77,11 @@ StageStatus _statusFrom(dynamic value) {
 
 /// One agreed stage of the work, with the amount attached to it.
 ///
-/// Stages are stored as a list **inside a single document** rather than as a
-/// subcollection. A subcollection would cost one billed read per stage every
-/// time either party opened the plan; a project with eight stages would be
-/// eight reads instead of one. Firestore's 1MB document ceiling is nowhere near
-/// a concern for a handful of short strings.
+/// Stages were stored as a list **inside a single document** on Firestore
+/// rather than as a subcollection. A subcollection would have cost one billed
+/// read per stage every time either party opened the plan; a project with eight
+/// stages would have been eight reads instead of one. On the API the schedule
+/// arrives whole, in one E1.
 class ProjectStage {
   ProjectStage({
     required this.id,
@@ -101,8 +101,7 @@ class ProjectStage {
   final String id;
 
   /// The milestone's own id on the API, which a move and its photographs are
-  /// addressed by (E4, E5); `''` on Firestore, where [id] is the address. Never
-  /// written into a Firestore document: [toJson] leaves it out.
+  /// addressed by (E4, E5); `''` when none was read. [toJson] leaves it out.
   final String apiId;
 
   final String title;
@@ -156,13 +155,12 @@ class ProjectStage {
   /// rather than a gallery.
   static const int maxStagePhotos = 3;
 
-  /// Cap on [note]. Matched in `firestore.rules`.
+  /// Cap on [note]. Matched in the API's E4 (`maxLength: 280`, plan-routes.ts).
   static const int maxNoteLength = 280;
 
   /// Cap on [amount] on the API: E2's `maximum` (backend/api's plan routes). The
-  /// editor's nine digits reach 999,999,999, so the cap is checked, not typed —
-  /// and only where the store has it ([PlanStore.maxStageAmount]): nothing caps
-  /// an amount on Firestore, in the rules, the callable or the website's board.
+  /// editor's nine digits reach 999,999,999, so the cap is checked, not typed
+  /// ([PlanStore.maxStageAmount]).
   static const num maxAmount = 100000000;
 
   /// The due date as a date, or null when unset or unparseable.
@@ -190,7 +188,7 @@ class ProjectStage {
   /// Steps forward one at a time, and allows exactly one backwards move —
   /// [StageStatus.submitted] back to [StageStatus.inProgress] — which is the
   /// customer saying "not done yet". Any other jump is rejected before it
-  /// reaches Firestore.
+  /// reaches the server.
   bool canAdvance(StageStatus next) {
     if (next == status) return false;
     if (status == StageStatus.submitted &&
@@ -250,19 +248,14 @@ class ProjectStage {
 /// The shared payment schedule for one project, agreed between the customer who
 /// posted it and the contractor whose application they approved.
 ///
-/// On Firestore it is stored at
-/// `users/{customerPhone}/askedServices/{serviceDate}/plan/agreement` — a
-/// single, fixed document id, so opening the plan is exactly one read and two
-/// people opening it at once converge on the same document instead of creating
-/// two. On the API it is the project's own schedule, read and moved at the
-/// project's address (E1–E4, [apiRequestId]).
+/// It is the project's own schedule, read and moved at the project's address
+/// (E1–E4, [apiRequestId]).
 ///
-/// **This is a record, not an escrow.** No money moves through the app. On
-/// Firestore there is no Firebase Auth, so the server cannot tell the customer
-/// from the contractor; what it *can* do is make every step visible to both
-/// sides at once, so neither party can quietly change what was agreed without
-/// the other seeing it on their own screen. On the API every door checks which
-/// party is calling, and moves only what that party may move (0060, 0267).
+/// **This is a record, not an escrow.** No money moves through the app. Every
+/// door checks which party is calling, and moves only what that party may move
+/// (0060, 0267), and every step is visible to both sides, so neither party can
+/// quietly change what was agreed without the other seeing it on their own
+/// screen.
 class ProjectPlan {
   ProjectPlan({
     required this.contractorPhone,
@@ -281,9 +274,8 @@ class ProjectPlan {
     this.contractorId = '',
   });
 
-  /// The project's address on the API (E1–E6); `''` on Firestore. The four API
-  /// fields below are never written into a Firestore document: [toJson] leaves
-  /// them out.
+  /// The project's address on the API (E1–E6). [toJson] leaves it and the
+  /// three API fields below out.
   final String apiRequestId;
 
   /// The version of the milestones the contractor is shown, which E3 accepts
@@ -291,10 +283,10 @@ class ProjectPlan {
   final String structureVersion;
 
   /// The caller's side of this schedule as the API says it: `customer`,
-  /// `contractor`, or `''` when the store does not say (Firestore).
+  /// `contractor`, or `''` when it has not said.
   final String myRole;
 
-  /// The contractor's account on the API; `''` on Firestore.
+  /// The contractor's account on the API.
   final String contractorId;
 
   /// The approved contractor this plan belongs to. Kept on the document so a
@@ -307,9 +299,8 @@ class ProjectPlan {
   final List<ProjectStage> stages;
 
   /// The most milestones one schedule holds — matched where it is enforced:
-  /// `firestore.rules` (`stages.size() <= 30`), the `savePlanStages` callable,
-  /// and the API's E2 (`maxItems: 30`, `too_many_stages`). The editor stops at
-  /// it, so none of the three is ever the one to say so.
+  /// the API's E2 (`maxItems: 30`, `too_many_stages`). The editor stops at it,
+  /// so the server is never the one to say so.
   static const int maxStages = 30;
 
   /// Whether the contractor has confirmed they agree to these stages and
@@ -371,7 +362,7 @@ class ProjectPlan {
   /// concrete are bought up front, and a retention-shaped slice is held back
   /// for handover. They are a *starting point the customer edits*, never a
   /// recommendation — which is why they only ever pre-fill an editable form and
-  /// are never written to Firestore without the customer pressing save.
+  /// are never sent without the customer pressing save.
   static const List<int> _defaultWeights = <int>[5, 15, 40, 30, 10];
 
   /// Stage schedules by trade, for the work whose staging is not a villa's.
@@ -569,9 +560,9 @@ class ProjectPlan {
   /// project's own open/closed flag says only that the customer stopped taking
   /// offers, which usually happens the week they hire somebody.)
   ///
-  /// On Firestore it is [allPaid], the app's only completion signal there. On
-  /// the API it is the SERVER's word — [jobRecorded], read from E1's
-  /// `completedAt` — and never predicted here. The database completes a
+  /// It is the SERVER's word — [jobRecorded], read from E1's `completedAt` —
+  /// and never predicted here; [allPaid] answers only for a plan with no
+  /// [apiRequestId], as it did on Firestore. The database completes a
   /// schedule only when every milestone is paid AND it is agreed, or pays at
   /// least what the contractor last agreed to (0306's `plan_recount`): the
   /// clause that stops a customer finishing a job by dropping the milestones

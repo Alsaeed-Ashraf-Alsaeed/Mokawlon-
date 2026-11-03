@@ -20,6 +20,7 @@ import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/requests_owner.dart';
 import 'package:real_state/data/api/requests_reads.dart';
@@ -30,10 +31,6 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
@@ -44,6 +41,8 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -87,11 +86,6 @@ Future<void> _settle(WidgetTester tester) async {
 }
 
 int _n(String text) => find.text(text).evaluate().length;
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
 
 // ---------------------------------------------------------------------------------------------- «عقاراتي»
 
@@ -138,16 +132,11 @@ class _PropertyOwner implements PropertiesOwnerReads {
   Future<Property?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
-class _PropertiesFs implements PropertiesFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 Future<void> _myProperties(WidgetTester tester, _PropertyWrites writes, _PropertyOwner owner) async {
   userPhone = _seller;
   isGuestUser = false;
   final PropertiesCubit properties = PropertiesCubit(
-      propertiesFirestore: _PropertiesFs(), propertiesWrites: writes, propertiesOwner: owner, notificationsFirestore: _Bell());
+      propertiesWrites: writes, propertiesOwner: owner);
   final UsersCubit users = UsersCubit();
   properties.bind(_seller);
   addTearDown(properties.close);
@@ -191,8 +180,6 @@ class _AdWrites implements SponsoredAdsWrites {
   Object? refuse;
   final List<String> sent = <String>[];
   @override
-  bool get renewsByDoor => true;
-  @override
   Future<void> setActive({required String id, required bool isActive}) async {
     if (refuse != null) throw refuse!;
     sent.add('$id|$isActive');
@@ -224,16 +211,11 @@ class _AdOwner implements SponsoredAdsOwnerReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _AdsFs implements SponsoredAdsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 Future<void> _mySponsored(WidgetTester tester, _AdWrites writes, _AdOwner owner) async {
   userPhone = _seller;
   isGuestUser = false;
   final SponsoredCubit sponsored =
-      SponsoredCubit(adsFirestore: _AdsFs(), notificationsFirestore: _Bell(), adsWrites: writes, adsOwner: owner);
+      SponsoredCubit(adsWrites: writes, adsOwner: owner);
   final UsersCubit users = UsersCubit();
   sponsored.bind(_seller);
   addTearDown(sponsored.close);
@@ -290,16 +272,11 @@ class _ListingOwner implements ListingsOwnerReads {
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
-class _ListingsFs implements ListingsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 Future<void> _myListings(WidgetTester tester, _ListingWrites writes, _ListingOwner owner) async {
   userPhone = _seller;
   isGuestUser = false;
   final ListingsCubit cubit =
-      ListingsCubit(listingsFirestore: _ListingsFs(), listingsWrites: writes, listingsOwner: owner, notificationsFirestore: _Bell());
+      ListingsCubit(listingsWrites: writes, listingsOwner: owner);
   cubit.bind(_seller);
   addTearDown(cubit.close);
   await _pump(tester, BlocProvider<ListingsCubit>.value(value: cubit, child: MyListingsPage(user: _user())));
@@ -331,10 +308,6 @@ class _RequestOwner implements RequestsOwnerReads {
 
 /// The public board: one request, and its end.
 class _Board implements RequestsReads {
-  @override
-  bool get holdsClosed => true;
-  @override
-  bool get holdsAll => true;
   @override
   Future<QueryPage> fetchBoard({bool reset = false, AskedServiceFilter filter = AskedServiceFilter.open, String? postedAfter,
           List<String> trades = const <String>[]}) async =>
@@ -375,7 +348,7 @@ Future<void> _adPageDelete(WidgetTester tester, _AdWrites writes) async {
   userPhone = _seller;
   isGuestUser = false;
   final SponsoredCubit sponsored = SponsoredCubit(
-      adsFirestore: _AdsFs(), notificationsFirestore: _Bell(), adsWrites: writes, adsOwner: _AdOwner(<SponsoredAd>[]));
+      adsWrites: writes, adsOwner: _AdOwner(<SponsoredAd>[]));
   final UsersCubit users = UsersCubit();
   sponsored.bind(_seller);
   addTearDown(sponsored.close);

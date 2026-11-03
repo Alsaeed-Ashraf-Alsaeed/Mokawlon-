@@ -20,19 +20,17 @@ import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053';
 const String _contractor = '+966552160054';
 
 class _NoBlocks implements BlockedRemote {
-  @override
-  bool get holdsTheList => false;
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override
@@ -48,13 +46,11 @@ class _FirestorePages implements ChatStore {
   final List<ChatThreadModel> rows;
 
   @override
-  bool get takesPhotos => true;
-  @override
   Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
     final int from = (cursor?.token as int?) ?? 0;
-    final int to = min(from + ChatFirestore.threadsPageSize, rows.length);
+    final int to = min(from + ChatStore.threadsPageSize, rows.length);
     return ChatPage<ChatThreadModel>(
-        items: rows.sublist(from, to), cursor: PageCursor(to), hasMore: to - from >= ChatFirestore.threadsPageSize);
+        items: rows.sublist(from, to), cursor: PageCursor(to), hasMore: to - from >= ChatStore.threadsPageSize);
   }
 
   @override

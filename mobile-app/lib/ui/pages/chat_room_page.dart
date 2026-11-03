@@ -2,14 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:image_picker/image_picker.dart';
 
-import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -36,8 +33,8 @@ class ChatRoomPage extends StatefulWidget {
   final String chatId;
   final String myPhone;
 
-  /// The other party: their phone on a Firebase build, their account on an
-  /// API build, where a conversation names its parties by account (J1, J3).
+  /// The other party's account: a conversation names its parties by account
+  /// (J1, J3). The name is the Firebase era's, when it was their phone.
   final String otherPhone;
   final String otherName;
 
@@ -121,8 +118,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _composer
       ..removeListener(_onComposerChanged)
       ..dispose();
-    // Detach the live listener — leaving it attached keeps billing reads, or
-    // holds J7's connection open on an API build. Only if this room still
+    // Detach the live listener — leaving it attached holds J7's connection
+    // open. Only if this room still
     // holds it: the room beneath, uncovered, has already watched again. The
     // kept chats tab learns of this conversation either way, by its own id.
     _cubit.leaveRoom(_attachment, chatId: widget.chatId, otherParty: widget.otherPhone);
@@ -159,67 +156,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     }
   }
 
-  /// Camera or gallery, then upload-and-send. The construction site is the
-  /// whole reason photos are here — "شوف هذا الشرخ" is a camera sentence, so
-  /// the camera gets equal billing with the gallery.
-  Future<void> _sendPhoto() async {
-    final ImageSource? source = await showModalBottomSheet<ImageSource>(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(18.r)),
-      ),
-      builder: (BuildContext sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SizedBox(height: 8.h),
-            ListTile(
-              leading: Icon(Icons.photo_camera_outlined,
-                  color: AppTheme.accent, size: 22.r),
-              title: Text('التقط صورة', style: MyStyles.textsmall),
-              onTap: () => Navigator.of(sheet).pop(ImageSource.camera),
-            ),
-            ListTile(
-              leading: Icon(Icons.photo_library_outlined,
-                  color: AppTheme.accent, size: 22.r),
-              title: Text('اختر من المعرض', style: MyStyles.textsmall),
-              onTap: () => Navigator.of(sheet).pop(ImageSource.gallery),
-            ),
-            SizedBox(height: 8.h),
-          ],
-        ),
-      ),
-    );
-    if (source == null || !mounted) return;
-
-    XFile? picked;
-    try {
-      picked = await ImagePicker().pickImage(source: source);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(source == ImageSource.camera
-              ? 'تعذر فتح الكاميرا'
-              : 'تعذر فتح معرض الصور'),
-        ),
-      );
-      return;
-    }
-    if (picked == null || !mounted) return;
-
-    // Why it failed, if it does, is the cubit's to say ([_say]).
-    await _cubit.sendImage(
-      chatId: widget.chatId,
-      senderPhone: widget.myPhone,
-      recipientPhone: widget.otherPhone,
-      file: File(picked.path),
-    );
-  }
-
-  /// What one action in this room failed with — a send, a photo, an older
-  /// page, the content filter's reason — said once, as it happens. The cubit
+  /// What one action in this room failed with — a send, an older page, the content filter's reason — said once, as it happens. The cubit
   /// records it in the room's state ([ChatRoomState.error]); nothing else
   /// draws it.
   void _say(BuildContext context, ChatStates state) {
@@ -227,10 +164,6 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     if (error == null) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
   }
-
-  /// Whether [ChatRoomPage.otherPhone] names an account (an API build) rather
-  /// than a phone.
-  bool get _otherIsAccount => isApiId(widget.otherPhone);
 
   /// Whether [state] is this conversation's. A room under another room hears
   /// that room's states (ChatRoomState.chatId) and draws none of them.
@@ -273,10 +206,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         ),
         actions: <Widget>[
           ModerationMenu(
-            // An API build reports and blocks by account, which is what
-            // [otherPhone] holds there; a Firebase build, by the phone.
-            authorPhone: _otherIsAccount ? '' : widget.otherPhone,
-            authorId: _otherIsAccount ? widget.otherPhone : '',
+            // Reported and blocked by account, which is what [otherPhone]
+            // holds; the menu hides itself for anything that is not one.
+            authorPhone: '',
+            authorId: widget.otherPhone,
             authorName: widget.otherName,
             kind: ReportedContentKind.chatMessage,
             contentId: widget.chatId,
@@ -313,10 +246,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                       tone: EmptyStateTone.error,
                     );
                   }
-                  // Not when a photo is on its way up — the first message in a
-                  // thread can be an image, and "ابدأ المحادثة" over an upload
-                  // already in progress reads as the upload having been lost.
-                  if (state.messages.isEmpty && !state.uploadingImage) {
+                  if (state.messages.isEmpty) {
                     return _empty();
                   }
                   return _messageList(state);
@@ -351,7 +281,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
   /// Ended with no message to show: the body says why, and nothing else does.
   bool _closedEmpty(ChatRoomState state) =>
-      state.ended && state.notice != null && state.messages.isEmpty && !state.uploadingImage;
+      state.ended && state.notice != null && state.messages.isEmpty;
 
   Widget _empty() => const AppEmptyState(
         icon: Icons.forum_outlined,
@@ -363,18 +293,12 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     // Reversed so new messages appear at the bottom without manual scrolling.
     final List<ChatMessageModel> ordered = state.messages.reversed.toList();
 
-    // In a reversed list index 0 is the NEWEST end — where an in-flight photo
-    // belongs, exactly where its bubble will land when the upload finishes.
-    final int pending = state.uploadingImage ? 1 : 0;
-
     return ListView.builder(
       controller: _scroll,
       reverse: true,
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 12.h),
-      itemCount: ordered.length + pending + (state.loadingOlder ? 1 : 0),
+      itemCount: ordered.length + (state.loadingOlder ? 1 : 0),
       itemBuilder: (context, index) {
-        if (pending == 1 && index == 0) return const _UploadingImageBubble();
-        index -= pending;
         if (index >= ordered.length) {
           return Padding(
             padding: EdgeInsets.all(12.r),
@@ -497,26 +421,6 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         top: false,
         child: Row(
           children: [
-            // Dimmed, not spinning, while an upload runs — the progress lives
-            // in the placeholder bubble, where the photo will appear. None
-            // where the store takes words only ([ChatCubit.takesPhotos]).
-            if (_cubit.takesPhotos)
-              BlocBuilder<ChatCubit, ChatStates>(
-                buildWhen: (_, s) => _isMine(s),
-                builder: (BuildContext context, ChatStates state) {
-                  final bool busy =
-                      state is ChatRoomState && state.uploadingImage;
-                  return IconButton(
-                    onPressed: busy ? null : _sendPhoto,
-                    icon: Icon(
-                      Icons.add_a_photo_outlined,
-                      size: 22.r,
-                      color: busy ? Colors.black26 : AppTheme.accent,
-                    ),
-                    tooltip: 'إرسال صورة',
-                  );
-                },
-              ),
             Expanded(
               child: TextField(
                 controller: _composer,
@@ -609,55 +513,6 @@ class _RoomNotice extends StatelessWidget {
         child: Text(
           text,
           style: TextStyle(fontSize: 13.r, color: Colors.red.shade700),
-        ),
-      ),
-    );
-  }
-}
-
-/// The sender's own photo while it compresses and uploads.
-///
-/// Sits at the newest end of the list, sized and aligned like the bubble the
-/// finished message will render as, so the photo appears to develop in place
-/// rather than pop in from nowhere.
-class _UploadingImageBubble extends StatelessWidget {
-  const _UploadingImageBubble();
-
-  @override
-  Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.centerEnd,
-      child: Container(
-        width: 210.w + 10.r,
-        height: 210.w + 10.r,
-        margin: EdgeInsets.symmetric(vertical: 4.h),
-        decoration: BoxDecoration(
-          color: MyStyles.c2.withValues(alpha: 0.35),
-          borderRadius: BorderRadiusDirectional.only(
-            topStart: Radius.circular(14.r),
-            topEnd: Radius.circular(14.r),
-            bottomStart: Radius.circular(14.r),
-            bottomEnd: Radius.circular(2.r),
-          ),
-        ),
-        alignment: Alignment.center,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SizedBox(
-              width: 22.r,
-              height: 22.r,
-              child: const CircularProgressIndicator(
-                strokeWidth: 2,
-                color: Colors.white,
-              ),
-            ),
-            SizedBox(height: 10.h),
-            Text(
-              'جارٍ إرسال الصورة…',
-              style: TextStyle(fontSize: 11.r, color: Colors.white),
-            ),
-          ],
         ),
       ),
     );

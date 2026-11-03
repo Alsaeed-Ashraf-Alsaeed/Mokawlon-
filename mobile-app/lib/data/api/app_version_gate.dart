@@ -3,31 +3,28 @@
 // المؤلف: السيد بدير
 import 'dart:io' show Platform;
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
-import '../../api/api_client.dart';
-import '../../api/api_config.dart';
+import 'api_client.dart';
 
 /// Whether this build is still one the backend serves.
 ///
 /// ## Why this exists
 ///
-/// Firestore rules reach every client the instant they are deployed; an app
-/// update reaches people over days. So the release that starts requiring a
-/// signed-in session cannot be assumed to be on anyone's phone, and the users
-/// still on an older build would find every write denied — with no error and no
-/// explanation, because reads stay open. The app would look fine and quietly
-/// refuse to save anything.
+/// A backend change reaches every client the instant it is deployed; an app
+/// update reaches people over days. So a release the backend stops serving
+/// cannot be assumed to be off anyone's phone, and the users still on it would
+/// find their requests refused with no explanation. The app would look fine
+/// and quietly refuse to save anything.
 ///
 /// This is how such a build is told to update instead of silently breaking.
 ///
 /// ## Failing open is the point
 ///
 /// Every failure path here returns [AppVersionStatus.ok]. A gate that blocked
-/// on a Firestore hiccup, an offline start, a malformed document or a missing
+/// on a backend hiccup, an offline start, a malformed document or a missing
 /// one would be a self-inflicted outage far worse than the problem it exists to
 /// prevent — and unlike an outdated app, nobody could ship a fix to a phone
 /// that refuses to open. It blocks only on a clear, well-formed instruction to
@@ -106,13 +103,11 @@ class AppVersionGate {
     }
   }
 
-  /// Where the minimum is read. On a build that names an API, S1: that build
-  /// has no Firebase session, and S1 serves the four keys [decide] reads
-  /// (`backend/core/src/app-version.ts`). Firestore's document otherwise. A
-  /// test hands [client] to answer S1 through the source the launch builds.
-  static AppVersionSource chooseSource({http.Client? client}) => ApiConfig.enabled
-      ? ApiAppVersionSource(ApiClient.fromEnvironment(client: client))
-      : const FirestoreAppVersionSource();
+  /// Where the minimum is read: S1, which serves the four keys [decide] reads
+  /// (`backend/core/src/app-version.ts`). A test hands [client] to answer S1
+  /// through the source the launch builds.
+  static AppVersionSource chooseSource({http.Client? client}) =>
+      ApiAppVersionSource(ApiClient.fromEnvironment(client: client));
 
   /// The decision itself, separated from the IO so it can be tested directly.
   ///
@@ -130,8 +125,8 @@ class AppVersionGate {
     if (config == null) return AppVersionStatus.ok;
 
     final Object? raw = config[isIos ? _iosField : _androidField];
-    // Accepts a string too: a minimum typed into the Firebase console lands as
-    // one, and refusing it would silently disable the gate.
+    // Accepts a string too: a minimum typed in by hand can land as one, and
+    // refusing it would silently disable the gate.
     final int? minimum = raw is int ? raw : int.tryParse('$raw');
     if (minimum == null || minimum <= 0) return AppVersionStatus.ok;
     if (build >= minimum) return AppVersionStatus.ok;
@@ -186,21 +181,7 @@ abstract class AppVersionSource {
   Future<Map<String, dynamic>?> read();
 }
 
-/// Firestore's `config/appVersion`, the Firestore build's.
-class FirestoreAppVersionSource implements AppVersionSource {
-  const FirestoreAppVersionSource([this._firestore]);
-
-  final FirebaseFirestore? _firestore;
-
-  @override
-  Future<Map<String, dynamic>?> read() async {
-    final DocumentSnapshot<Map<String, dynamic>> snap =
-        await (_firestore ?? FirebaseFirestore.instance).collection('config').doc('appVersion').get();
-    return snap.exists ? snap.data() : null;
-  }
-}
-
-/// S1, `GET /config/app-version`, the API build's. Unsigned, even when a
+/// S1, `GET /config/app-version`. Unsigned, even when a
 /// session is stored: it names nobody, it is the one route an out-of-date build
 /// must still reach, and a signed read would refresh a stale token first, inside
 /// the launch's five seconds.

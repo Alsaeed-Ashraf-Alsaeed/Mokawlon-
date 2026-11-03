@@ -4,13 +4,11 @@
 import 'package:flutter/material.dart';
 import 'package:real_state/logic/session/sign_out_device.dart';
 import 'package:real_state/logic/session/session_teardown.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/web_services/users_firestore/session.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
@@ -22,7 +20,6 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
-import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/pages/cost_estimator_page.dart';
@@ -53,9 +50,7 @@ import 'package:real_state/data/models/profile_completeness.dart';
 import 'package:real_state/ui/widgets/profile/completeness_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_sheets.dart';
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart';
-import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 /// "حسابي" - the real profile screen.
 ///
@@ -277,9 +272,13 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
         ProfileTile(
           title: 'أعمالي و مشاريعي السابقة',
-          value: user.projects.isEmpty
-              ? 'لم تضف أي مشروع بعد'
-              : '${user.projects.length} مشروع',
+          // The count once «أعمالي السابقة» has read it; nothing before, rather than a wrong zero
+          // (the profile, B1, does not carry the portfolio).
+          value: switch (usersCubit.myPortfolio?.length) {
+            null => null,
+            0 => 'لم تضف أي مشروع بعد',
+            final int n => '$n مشروع',
+          },
           icon: Icons.construction,
           onTap: _openProjects,
         ),
@@ -806,7 +805,7 @@ class _ProfilePageState extends State<ProfilePage> {
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: VerificationPage(photoRequired: usersCubit.verificationNeedsPhoto),
+          child: const VerificationPage(),
         ),
       ),
     );
@@ -864,8 +863,8 @@ class _ProfilePageState extends State<ProfilePage> {
 
   /// Opens the estimator, and turns its answer into a request.
   ///
-  /// The estimator is free to run — pure arithmetic on the device, no Firestore
-  /// and no Storage — so it stays open to guests and contractors too. Only the
+  /// The estimator is free to run — pure arithmetic on the device, no request
+  /// and no upload — so it stays open to guests and contractors too. Only the
   /// hand-off into a request needs an account, and `_openAskService` is what
   /// asks for one.
   Future<void> _openCostEstimator() async {
@@ -974,65 +973,19 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _signOut() async {
     setState(() => isSigningOut = true);
 
-    if (ApiConfig.enabled) {
-      // The API build (55c): A5 revokes the session and forgets the Postgres
-      // copy of the push token in ONE transaction; the keystore is cleared
-      // whatever the server said. An install upgraded from the Firestore build
-      // also carries that build's state — its Firebase session and a copy of
-      // the token filed under the old phone, which the live sender reads — so
-      // the session is ended and the token killed at FCM as well (c8, 55c-1).
-      // The stored phone goes with the tokens. The order is `apiSignOut`'s
-      // contract, held by its test; the wiring is `signOutThisDevice`.
-      //
-      // One teardown at a time (58b): a session the API ends while this runs
-      // — A5 answered 401 for one already ended elsewhere — joins this one
-      // rather than starting a second restart with the wrong sentence.
-      await tearDownSession(() async {
-        await signOutThisDevice(askTheApi: true);
-        await resetToGuest();
-      });
-      return;
-    } else {
-      // Retire this device's push token before the identity behind it is gone.
-      // Without it the next person to sign in on this phone keeps receiving the
-      // previous user's notifications — a privacy leak, not a stale badge.
-      await PushService.instance.unbind();
-
-      // End the Firebase session too. Clearing the stored phone only hides the
-      // account from this app's own routing; the session outlives it, refreshes
-      // itself, and would leave the next person on this device holding a valid
-      // `request.auth.uid` for the account that just signed out.
-      await Session.signOut();
-
-      final SharedPreferences pref = await SharedPreferences.getInstance();
-      await pref.remove('phone');
-    }
-
-    // The Firestore build's local half. The API build's is `resetToGuest` in
-    // main.dart — the same four steps; keep the two in step until this build
-    // is retired (58b).
+    // A5 revokes the session and forgets the Postgres copy of the push token
+    // in ONE transaction; the keystore is cleared whatever the server said, the
+    // token is killed at FCM, and the stored phone goes with the tokens. The
+    // order is `apiSignOut`'s contract, held by its test; the wiring is
+    // `signOutThisDevice` (55c).
     //
-    // The النفاذ gate is cached for the run. The next account may be told
-    // something different, and a gate held across accounts is a fact about
-    // nobody. The «لا تظهر» dismissal is keyed by phone and deliberately
-    // survives — it is that person's choice, on this device.
-    NafathConfig.forget();
-
-    // Clearing the stored phone is not enough. The route table reads the
-    // in-memory `userPhone`, which is only ever assigned by `setUserPhone()`
-    // inside `main()` — and `Phoenix.rebirth` rebuilds the widget tree without
-    // re-running `main()`. Leaving these set meant the rebirth landed straight
-    // back on HomePage, so signing out looked like it did nothing at all.
-    userPhone = null;
-    isGuestUser = false;
-
-    // Back to this device's guest lists. The stores are keyed per account, so
-    // the next person to sign in here starts from their own — not from this
-    // account's blocks, shortlists and books.
-    await loadDeviceStores(owner: '');
-
-    if (!mounted) return;
-    restartApp(context);
+    // One teardown at a time (58b): a session the API ends while this runs —
+    // A5 answered 401 for one already ended elsewhere — joins this one rather
+    // than starting a second restart with the wrong sentence.
+    await tearDownSession(() async {
+      await signOutThisDevice(askTheApi: true);
+      await resetToGuest();
+    });
   }
 
   Future<void> _deleteAccount() async {
@@ -1047,60 +1000,14 @@ class _ProfilePageState extends State<ProfilePage> {
       confirmText: 'حذف الحساب',
     );
     if (!confirmed || !mounted) return;
-
-    final FunctionsAccountDeletion functions;
-    switch (AccountDeletion.choose()) {
-      case final ApiAccountDeletion api:
-        await _deleteWithCode(api);
-        return;
-      case final FunctionsAccountDeletion f:
-        functions = f;
-    }
-
-    setState(() => isDeletingAccount = true);
-
-    // Before the account goes: retiring the token first keeps this device from
-    // being left registered against an account that no longer exists.
-    await PushService.instance.unbind();
-
-    try {
-      // The server-side purge, not the old client walk. Only the Admin SDK can
-      // reach everything an account leaves behind — the reviews rules refuse
-      // every client delete, `hires` was never client-deletable, and the
-      // reviews this user wrote live on other people's profiles. It also
-      // retires the Auth record, so a live session cannot resurrect the
-      // account after it is gone.
-      await functions.delete();
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => isDeletingAccount = false);
-      showAlertToast('تعذر حذف الحساب, برجاء المحاولة مرة أخرى', context);
-      return;
-    }
-
-    // Same reasoning as sign-out: a session that outlives the account document
-    // it names is worse than no session at all.
-    await Session.signOut();
-
-    final SharedPreferences pref = await SharedPreferences.getInstance();
-    await pref.remove('phone');
-
-    // Same as sign-out: the in-memory globals outlive `Phoenix.rebirth`, so
-    // without this a user who just deleted their account was returned to a
-    // home page backed by a document that no longer exists.
-    userPhone = null;
-    isGuestUser = false;
-    await loadDeviceStores(owner: '');
-
-    if (!mounted) return;
-    restartApp(context);
+    await _deleteWithCode(AccountDeletion.fromEnvironment());
   }
 
-  /// The API build's deletion (BG, B6): a code to the account's own login
+  /// The deletion (BG, B6): a code to the account's own login
   /// number, the code page, and — the account deleted, and every sign-in of it
   /// ended inside the delete — this device's sign-out WITHOUT asking the API,
   /// which would only refuse a session that is already over.
-  Future<void> _deleteWithCode(ApiAccountDeletion deletion) async {
+  Future<void> _deleteWithCode(AccountDeletion deletion) async {
     setState(() => isDeletingAccount = true);
     try {
       await deletion.requestCode();

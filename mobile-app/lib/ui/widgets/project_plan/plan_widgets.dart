@@ -298,8 +298,8 @@ class StageTile extends StatelessWidget {
   final void Function(StageStatus next) onAdvance;
 
   /// How a private photograph's address becomes a picture (E-3a); the app's own when none is
-  /// handed in. Only ever asked about an API address, and only when that picture loads:
-  /// Firestore's photographs are ordinary https addresses and are drawn as they are.
+  /// handed in. Only ever asked about an API address, and only when that picture loads: a
+  /// photograph kept from Firebase is an ordinary https address and is drawn as it is.
   final SignedReads? reads;
 
   /// The photographs attached when the stage was submitted.
@@ -602,7 +602,6 @@ class PlanCompletionCard extends StatelessWidget {
     required this.isContractor,
     required this.busy,
     required this.onRate,
-    this.canRate = true,
   }) : super(key: key);
 
   final ProjectPlan plan;
@@ -610,27 +609,19 @@ class PlanCompletionCard extends StatelessWidget {
   final bool isContractor;
   final bool busy;
 
-  /// Whether this schedule's store can file the completion ratings
-  /// (`PlanStore.ratesAtCompletion`) — every store can today. Where one cannot,
-  /// the card says the project is complete and asks for nothing, as it does for
-  /// an onlooker.
-  final bool canRate;
-
   /// Called with 1..5. Wired for whichever participant still owes a rating; a
   /// guest or an onlooker gets the card with no stars.
   final ValueChanged<double> onRate;
 
   /// Whether this viewer still owes the other side a rating.
   bool get _owesRating =>
-      canRate &&
       (isCustomer || isContractor) &&
       plan.shouldRequestRatingFrom(asCustomer: isCustomer);
 
   @override
   Widget build(BuildContext context) {
     if (!plan.isComplete) {
-      // Every milestone paid and still not complete happens on the API alone —
-      // on Firestore all paid IS complete: the database completes a schedule
+      // Every milestone paid and still not complete: the database completes a schedule
       // redrafted below what the contractor agreed only once they accept it
       // (0306's `plan_recount`, which `plan_accept` runs). Said, so neither
       // side reads a paid-up schedule as a finished job (finder, E-1 M1).
@@ -721,8 +712,6 @@ class PlanCompletionCard extends StatelessWidget {
       );
 
   String _subtitle() {
-    // No stars to offer: state the fact, ask for nothing.
-    if (!canRate) return 'تم اعتماد كل المراحل وسدادها.';
     if (isCustomer) {
       return plan.ratedByCustomer
           ? 'شكرًا، تم تسجيل تقييمك لهذا المقاول.'
@@ -741,7 +730,7 @@ class PlanCompletionCard extends StatelessWidget {
 }
 
 /// The evidence strip. Every address goes to it as the record holds it: a private one (E5's
-/// photographs on an API schedule) is the API's own address, which the strip — and the
+/// photographs) is the API's own address, which the strip — and the
 /// full-screen viewer it opens — draw through `PrivateImage`, signed only when a picture loads
 /// and cached under the account and that address. So nothing here holds a signed address, and a
 /// page left open fetches nothing again (finder, E-3a LOW 2 and the fix's LOW A). One the API

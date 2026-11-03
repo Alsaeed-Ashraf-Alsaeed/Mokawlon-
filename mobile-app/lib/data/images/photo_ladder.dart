@@ -19,8 +19,9 @@ class CompressedImage {
 }
 
 /// One picked photo, taken down the ladder `image_variants.dart` defines — what
-/// either store uploads (H4c). Moved out of `Storage` whole, so the Firebase
-/// upload and the API upload compress the same bytes the same way.
+/// the API upload sends (H4c, `photo_uploads.dart`). Moved out of `Storage`
+/// whole, when the Firebase upload and the API upload had to compress the same
+/// bytes the same way.
 class LadderedPhoto {
   const LadderedPhoto({required this.full, required this.smaller, this.animated = false, this.reencoded = true});
 
@@ -32,9 +33,8 @@ class LadderedPhoto {
   /// Whether [full] was written by the ladder, or is the picked file untouched.
   /// The distinction is what the file CARRIES: re-encoding drops what the camera
   /// wrote into it (`keepExif: false` — the coordinates included), and the
-  /// original keeps all of it, under the type its extension claims. Firebase
-  /// stores the original rather than fail the upload; an API build refuses it,
-  /// because a public image is not the place for a person's home
+  /// original keeps all of it, under the type its extension claims. The upload
+  /// refuses it, because a public image is not the place for a person's home
   /// (mokawlon-c8, H4c-1 F1).
   final bool reencoded;
 

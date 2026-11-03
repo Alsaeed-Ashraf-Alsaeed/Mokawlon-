@@ -141,7 +141,7 @@ class ReportQueueApi {
   /// O3: closes the report as acted on ([resolved]) or as needing nothing,
   /// with the note the next moderator reads — trimmed, cut between
   /// characters, none when empty. No takedown is asked: the Firebase page
-  /// takes nothing down from here either, and the site sends none. Refused by
+  /// took nothing down from here either, and the site sends none. Refused by
   /// name: 404 `not_found` (no such report), 409 `conflict` with reason
   /// `routed` (this moderator is related to a party), 403 `forbidden` (no
   /// longer stepped up).

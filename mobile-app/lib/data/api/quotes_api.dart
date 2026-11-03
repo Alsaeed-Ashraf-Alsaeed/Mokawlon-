@@ -35,18 +35,6 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   /// mapped to null is spent (as `RequestsApi` keys its board).
   final Map<String, String?> _next = <String, String?>{};
 
-  /// The API tells the customer of a new quote in the save's own transaction (0307, 0308).
-  @override
-  bool get tellsTheCustomer => true;
-
-  /// The insert's trigger keeps the contractor's response time (0040).
-  @override
-  bool get timesTheResponse => true;
-
-  /// Rounds and site visits reach the API's doors (D15, D17 — H5-1d).
-  @override
-  bool get negotiates => true;
-
   String _path(AskedService project) => '/requests/${Uri.encodeComponent(project.apiId)}/applications/me';
 
   @override
@@ -108,10 +96,6 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   // ---- The negotiation (QuoteNegotiation): D15 and D17, by either party.
 
-  /// The round's and the visit's doors tell the other party in their own transaction (0262).
-  @override
-  bool get tellsTheOtherParty => true;
-
   String _quotePath(AskedService project, ServiceApplication quote) {
     // Only a quote the API answered has an address to negotiate by.
     if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
@@ -130,10 +114,6 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   }
 
   // ---- The customer's side (CustomerQuotes): D11 and D16.
-
-  /// The decision tells the winner and every other applicant, and opens the winner's thread (0259).
-  @override
-  bool get tellsTheApplicants => true;
 
   @override
   Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
@@ -168,7 +148,7 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 /// id → apiId · contractor.id → contractorId · contractor.name / .imageUrl as the contractor ·
 /// visit.at / visit.status → visitAt / visitStatus, and NOT visit.proposedBy (an account id where
 /// the app's field holds a phone) · contractorPhone: [contractorPhone], '' unless the caller is the
-/// contractor — the API sends no phone (`CustomerQuotes`, divergence 1).
+/// contractor — the API sends no phone (`CustomerQuotes`).
 Map<String, dynamic> quoteRowJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) {
   final Map<dynamic, dynamic>? contractor = q['contractor'] is Map ? q['contractor'] as Map : null;
   final Map<dynamic, dynamic>? visit = q['visit'] is Map ? q['visit'] as Map : null;

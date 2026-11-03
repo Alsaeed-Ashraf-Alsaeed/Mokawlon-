@@ -7,6 +7,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/listing_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
@@ -14,7 +15,6 @@ import '../../ui/pages/each_worker_page.dart';
 import '../../ui/pages/listing_page.dart';
 import '../../ui/pages/property_page.dart';
 import '../listings_cubit/listings_cubit.dart';
-import '../notifications_cubit/notifications_cubit.dart';
 import '../properties_cubit/properties_cubit.dart';
 import '../users_cubit/user_cubit.dart';
 import 'push_service.dart';
@@ -188,9 +188,16 @@ class DeepLinkService {
     );
   }
 
-  Future<void> _openWorker(BuildContext context, String phone) async {
-    final NotificationsCubit notifications = context.read<NotificationsCubit>();
-    final UserModel? worker = await notifications.loadTargetWorker(phone);
+  /// C2, by the account's id: a link that names anything else opens nothing.
+  Future<void> _openWorker(BuildContext context, String id) async {
+    if (!isApiId(id)) return;
+    final UsersCubit users = context.read<UsersCubit>();
+    UserModel? worker;
+    try {
+      worker = await users.loadProfile(id);
+    } catch (_) {
+      return;
+    }
     if (worker == null) return;
     _push(EachWorkerPage(worker: worker));
   }

@@ -11,10 +11,9 @@ import 'package:real_state/data/api/chat_store.dart' show ChatOpened, ChatParty;
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/models/comment_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
+import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedException;
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
@@ -39,10 +38,11 @@ import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
+import 'package:real_state/data/riyadh_time.dart';
 
 /// Whether a handed-in model must be fetched before it is the profile: true
 /// for a directory card from the API (a popup's worth, no phone), false for
-/// a Firestore document, which is already the whole profile. Pure, so the
+/// a model that carries the phone, which is already the whole profile. Pure, so the
 /// read count is held by a test and not by a reading.
 bool profileNeedsFetch(UserModel worker) => worker.phone.trim().isEmpty;
 
@@ -90,9 +90,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// Where this customer stands with this contractor, or `null` if they never
   /// hired them. The whole right to review turns on it — see [canReview].
   ///
-  /// Asked of the build's review store (H6-2): Firestore reads the hire index
-  /// by phone, then the review; the API asks B7 once, by the contractor's
-  /// account. Either way the page reads one answer.
+  /// Asked of the review store (H6-2): B7, once, by the contractor's account.
   HireStanding? standing;
 
   /// Whether the hire lookup has come back. The review action stays hidden
@@ -141,10 +139,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// decision AI (12 September 2026), so a contractor who never finishes cannot
   /// hold the review back.
   ///
-  /// The database holds the entitlement either way — Firestore's rules by the
-  /// hire (`hiredTogether`) and a document id built from the rater's uid and
-  /// the project, Postgres by 0070's foreign key and the review door — so what
-  /// the button does is avoid offering an action the database will refuse.
+  /// The database holds the entitlement — 0070's foreign key and the review
+  /// door — so what the button does is avoid offering an action the database
+  /// will refuse.
   bool get canReview => canAssess && (standing?.reviewDue ?? false);
 
   /// Whether this customer has already had their say on the project they hired
@@ -172,8 +169,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   /// The address the store answers to: the API's uuid when the model has one
   /// — C2 and C3 resolve an id or a slug, never a phone, and a profile the API
-  /// served carries a phone beside its id — else the phone (Firestore's key:
-  /// its models carry no uuid), else the slug.
+  /// served carries a phone beside its id — else the phone (a model with no
+  /// uuid, as Firestore's were), else the slug.
   String get _address {
     final UserModel w = eachWorker ?? widget.worker;
     if (w.apiId.isNotEmpty) return w.apiId;
@@ -206,11 +203,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     if (!couldAskHire && usersCubit.canAskHire(fetched)) loadHire();
   }
 
-  /// Where this customer stands with this contractor, from the build's review
-  /// store (H6-2). The store pays only what it must: Firestore follows its
-  /// hire index with the review read only for somebody who actually hired
-  /// them, so the common visitor pays for one document; the API answers all of
-  /// it in one B7.
+  /// Where this customer stands with this contractor, from the review store
+  /// (H6-2), which answers all of it in one B7.
   ///
   /// Runs for any signed-in viewer rather than only for customers: whether this
   /// account is a customer is decided by `currentUserModel`, which arrives
@@ -254,8 +248,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   bool _announcedContact = false;
 
   /// Tells the contractor somebody opened a contact channel to them — through
-  /// the inbox's store ([NotificationsCubit.tellContacted]): a notice written
-  /// into their Firestore inbox, or the API's C9, which writes the server's own.
+  /// the inbox's store ([NotificationsCubit.tellContacted]): the API's C9,
+  /// which writes the server's own notice.
   ///
   /// Fire-and-forget, like the rating and comment notices below: opening the
   /// dialler must not wait on the write, and must not fail if it fails.
@@ -288,7 +282,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   /// The page the review store served, once it has answered; null before.
   /// Kept, so a profile swapped in afterwards does not put the array back over
-  /// it: on the API build C3 often answers before C2, and the fetched model's
+  /// it: C3 often answers before C2, and the fetched model's
   /// array is empty there, so the reviews drew for a moment and vanished
   /// (rev22, O-1).
   List<RateModel>? _served;
@@ -307,12 +301,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // subcollection, so taking the longer list is what keeps both visible.
     //
     // A FULL served page also wins, whatever the raw lengths say: the fetch
-    // is capped at [ReviewsFirestore.pageSize], so on a profile with more
+    // is capped at [ContractorReviews.pageSize], so on a profile with more
     // legacy rows than one page the length comparison alone picked the
     // frozen array forever — every review filed through the completion
     // prompt, and every reply the contractor wrote (both live only in the
     // subcollection), stayed invisible.
-    final bool servedIsMigrated = served.length >= legacy.length || served.length >= ReviewsFirestore.pageSize;
+    final bool servedIsMigrated = served.length >= legacy.length || served.length >= ContractorReviews.pageSize;
     reviews = servedIsMigrated ? served : legacy;
   }
 
@@ -355,17 +349,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // The handed-in model draws the whole page on frame one, as before; the
     // page then fetches its own (54c) — a directory card from the API carries
     // a popup's worth and no phone. The reviews are asked by [_address] as
-    // soon as the model has one the store answers to — the account on the
-    // API, which a card already carries; the phone on Firestore — else after
-    // the fetch. The hire is asked by whatever the review store keys on
-    // (H6-2), the same two.
+    // soon as the model has one the store answers to — the account, which a
+    // card already carries, or the phone — else after the fetch. The hire is
+    // asked by whatever the review store keys on (H6-2).
     if (eachWorker!.apiId.isNotEmpty || eachWorker!.phone.trim().isNotEmpty) loadReviews();
     if (usersCubit.canAskHire(eachWorker!)) loadHire();
-    // Only a model that is NOT the document fetches (54c fix, c8): a Firestore
-    // model IS the document — every caller on that build already paid its
-    // read, five of them a moment before pushing this page — and a second
-    // read would buy nothing on the build that ships. An API card is a
-    // popup's worth and carries no phone, so it fetches.
+    // Only a model that is NOT the whole profile fetches (54c fix, c8): one
+    // that carries the phone is, and a second read would buy nothing. An API
+    // card is a popup's worth and carries no phone, so it fetches.
     if (profileNeedsFetch(eachWorker!)) _fetchProfile();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
     // sign-in, so it can legitimately still be null here.
@@ -457,7 +448,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
             authorName: eachWorker!.name,
             kind: ReportedContentKind.profile,
             // The profile's own key: its account where the API names one, the
-            // phone a Firestore profile is filed under otherwise.
+            // phone otherwise, as a Firestore profile was filed.
             contentId: eachWorker!.apiId.isNotEmpty ? eachWorker!.apiId : eachWorker!.phone,
             contentSummary: eachWorker!.aboutMe,
             iconColor: Colors.black87,
@@ -889,8 +880,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
         raterPhone: me.phone,
         raterName: me.name,
         raterImageUrl: me.imageUrl,
-        // The project as the store addresses it: on Firestore the review's
-        // document id is built from this date; the API files by the project.
+        // The project as the store addresses it: the API files by the project.
         projectDate: hired.project,
         projectSummary: hired.projectSummary,
       ),
@@ -899,8 +889,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     RateModel stored;
     try {
-      // Through the review store (H6-2): by phone on Firestore, by the
-      // contractor's account and the project on the API.
+      // Through the review store (H6-2): by the contractor's account and the
+      // project.
       stored = await usersCubit.reviewContractor(eachWorker!, hired, review);
     } on AlreadyReviewedException {
       if (!mounted) return;
@@ -923,8 +913,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
     if (!mounted) return;
     // Mirrored locally only once the write landed. The *average* is not touched
-    // here: the server recomputes it — `onReviewWritten` on Firestore, the
-    // review trigger on Postgres — and a client that computed its own would be
+    // here: the server recomputes it — the review trigger on Postgres — and a
+    // client that computed its own would be
     // guessing at a number it is no longer allowed to write.
     setState(() {
       reviews = <RateModel>[stored, ...reviews];
@@ -935,10 +925,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     });
     showDoneToast('شكرًا على تقييمك', context);
 
-    // No notification from here. The contractor is told by the server:
-    // `onReviewWritten` writes their inbox row on Firestore, at a deterministic
-    // id so a replayed event cannot double up, and the review door tells them
-    // on the API (0271). A client that also wrote one would defeat that — two
+    // No notification from here. The contractor is told by the server: the
+    // review door tells them (0271). A client that also wrote one would defeat that — two
     // rows, two pushes, one review.
   }
 
@@ -972,25 +960,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     review.reply = reply.trim();
     review.replyDate = DateTime.now().toString();
 
-    // Tell the person who wrote the review. Nothing did, so a customer who left
-    // a review and was answered days later could only find out by reopening
-    // this profile and scrolling to their own row — the one message in this
-    // exchange somebody is actually waiting on was the one with no delivery.
-    //
-    // Fire-and-forget, like every other notification here: the reply is already
-    // published, and a failed notice must not report the reply as failed. Not
-    // where the store told them itself — the API's F3 does, inside the reply.
-    final String reviewer = review.rateAdderPhone.trim();
-    if (!usersCubit.replyTellsReviewer && reviewer.isNotEmpty && reviewer != eachWorker!.phone) {
-      notificationsCubit.sendEvent(
-        recipientPhone: reviewer,
-        event: NotificationEvents.reviewReplied(
-          contractorName: eachWorker!.name,
-          contractorPhone: eachWorker!.phone,
-          reply: review.reply,
-        ),
-      );
-    }
+    // The reviewer is told by F3 itself, inside the reply.
 
     if (!mounted) return;
     setState(() {});
@@ -1022,9 +992,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ),
               const Spacer(),
               Text(
-                comment.date.length >= 10
-                    ? comment.date.substring(0, 10)
-                    : comment.date,
+                riyadhDay(comment.date),
                 style: TextStyle(fontSize: 10.r, color: AppTheme.textFaint),
               ),
             ],
@@ -1184,8 +1152,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   ///
   /// The same conversation `applications_section.dart` opens, so a question
   /// asked from the profile and a quote accepted later land in one
-  /// conversation rather than two: one per pair, on both builds — by the two
-  /// phones on Firestore, by the two accounts on the API (J2).
+  /// conversation rather than two: one per pair, by the two accounts (J2).
   Future<void> _message() async {
     if (isGuestUser) {
       showAlertToast('الرجاء تسجيل الدخول لمراسلة المقاول', context);

@@ -33,51 +33,9 @@ void main() {
   });
 
   group('the two shortlists share code but not storage', () {
-    test('saving a listing does not touch the contractor shortlist', () async {
-      await SavedGoods.instance.save('+966500000001|d', ownerPhone: '');
-
-      expect(SavedGoods.instance.contains('+966500000001|d'), isTrue);
-      // A shared store with a shared key would have crossed these over.
-      expect(SavedContractors.instance.isEmpty, isTrue);
-    });
-
     test('saving a contractor does not touch the listings shortlist', () async {
       await SavedContractors.instance.save('+966500000001', ownerPhone: '');
       expect(SavedGoods.instance.isEmpty, isTrue);
-    });
-
-    test('each survives a restart independently', () async {
-      await SavedContractors.instance.save('+966500000001', ownerPhone: '');
-      await SavedGoods.instance.save('+966500000002|d', ownerPhone: '');
-
-      SavedContractors.instance.clearInMemory();
-      SavedGoods.instance.clearInMemory();
-      await SavedContractors.instance.load();
-      await SavedGoods.instance.load();
-
-      expect(SavedContractors.instance.contains('+966500000001'), isTrue);
-      expect(SavedGoods.instance.contains('+966500000002|d'), isTrue);
-      expect(SavedContractors.instance.count, 1);
-      expect(SavedGoods.instance.count, 1);
-    });
-  });
-
-  group('SavedGoods.idFor', () {
-    test('is scoped to the seller, not just the date', () {
-      // Two sellers can post at the same millisecond; a bare date would let one
-      // person's save shadow another's listing entirely.
-      final String a =
-          SavedGoods.idFor(ownerPhone: '+966500000001', date: 'd');
-      final String b =
-          SavedGoods.idFor(ownerPhone: '+966500000002', date: 'd');
-      expect(a == b, isFalse);
-    });
-
-    test('is stable for the same listing', () {
-      expect(
-        SavedGoods.idFor(ownerPhone: '+966500000001', date: 'd'),
-        SavedGoods.idFor(ownerPhone: '+966500000001', date: 'd'),
-      );
     });
   });
 

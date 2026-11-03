@@ -10,14 +10,14 @@
 /// product. The two files have to move together; the windows and the Arabic
 /// labels below are the site's, verbatim.
 ///
-/// ## Why this filter is free
+/// ## Why this filter was free
 ///
 /// Firestore requires a range filter's field to be the first `orderBy`. Every
-/// board here already orders by `date` descending, so a range on `date` rides
-/// the composite indexes that exist rather than needing new ones —
-/// `status + offerGroup + date DESC` serves `date >= x` exactly as it serves
-/// the plain ordering. That is why this particular filter is the one worth
-/// adding: it costs nothing to serve and nothing to index.
+/// board here already ordered by `date` descending, so a range on `date` rode
+/// the composite indexes that existed rather than needing new ones —
+/// `status + offerGroup + date DESC` served `date >= x` exactly as it served
+/// the plain ordering. That is why this particular filter was the one worth
+/// adding: it cost nothing to serve and nothing to index.
 ///
 /// ## Why it compares strings
 ///

@@ -220,14 +220,9 @@ class _OtpPageState extends State<OtpPage> {
                 ),
                 SizedBox(height: 8.h),
                 Text(
-                  // Names the route the code actually took. The picker on the
-                  // sign-in screen offers both, and a screen that always said
-                  // "واتساب" would send a user who chose SMS to look in the
-                  // wrong app for a message that is not there.
-                  BlocProvider.of<AuthCubit>(context)
-                          .isSmsPendingFor(widget.phone)
-                      ? 'أرسلنا رمزاً برسالة نصية إلى'
-                      : 'أرسلنا رمزاً عبر واتساب إلى',
+                  // WhatsApp is the only route A1 sends by: SMS is refused by
+                  // name until a Saudi vendor exists (see AuthCubit).
+                  'أرسلنا رمزاً عبر واتساب إلى',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.r, color: Colors.black54),
                 ),
@@ -340,11 +335,9 @@ class _OtpPageState extends State<OtpPage> {
     // Every number verifies, store-review demo accounts included.
     //
     // This screen used to skip the check for one hard-coded number. Skipping it
-    // also skips `Session.signIn`, which is the only thing that turns a
-    // verified code into a Firebase session — so the bypass handed the reviewer
-    // an app in which nothing could be written. The demo accounts now live on
-    // the server and answer a fixed code with a real token; see the
-    // `DEFAULT_DEMO_ACCOUNTS` block in `backend/functions/index.js`.
+    // also skipped the only call that mints a session — so the bypass handed
+    // the reviewer an app in which nothing could be written. The demo accounts
+    // now live on the server and answer a fixed code with a real session.
     final String input = controller.text.trim();
     if (input.isEmpty) {
       showAlertToast('برجاء إدخال الكود', context);
@@ -361,8 +354,8 @@ class _OtpPageState extends State<OtpPage> {
       case OtpResult.success:
         break;
       case OtpResult.wrongCode:
-        // The API build's A2 says how many tries are left, and the sentence
-        // says it too, as the site's does; the Firestore build's has no count.
+        // A2 says how many tries are left, and the sentence says it too, as
+        // the site's does.
         showAlertToast(authCubit.lastWrongCode != null ? apiMessage(authCubit.lastWrongCode!) : 'الكود الذي أدخلته خاطئ', context);
         return;
       case OtpResult.networkError:
@@ -380,10 +373,7 @@ class _OtpPageState extends State<OtpPage> {
         showAlertToast(apiMessage(const ApiException(403, 'account_unavailable')), context);
         return;
       case OtpResult.expired:
-        // Names the button that fixes it. On the SMS route this is also what a
-        // single mistyped digit produces — Firebase spends the verification on
-        // a wrong code — so the person reading this often has the right code in
-        // front of them and no idea why it was refused.
+        // Names the button that fixes it.
         showAlertToast(
             'انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد',
             context);
@@ -403,8 +393,7 @@ class _OtpPageState extends State<OtpPage> {
         return;
       case OtpResult.noPendingCode:
         showAlertToast('لا يوجد رمز فعال، اضغط «إعادة إرسال الرمز»', context);
-        // Reached on the SMS route once a dead session has been forgotten, so
-        // the same resync applies: nothing is pending, and a new code is the
+        // The same resync applies: nothing is pending, and a new code is the
         // only way on.
         _startCooldown();
         return;
@@ -414,47 +403,35 @@ class _OtpPageState extends State<OtpPage> {
     // order pushed HomePage first and then awaited the write on a context whose
     // route had already been removed, so a new user could land on a home page
     // backed by no document at all.
-    String signedInPhone = widget.phone;
-    if (authCubit.apiSignIn) {
-      // The API build (55b): the code was right; A2 said whether the number is
-      // new. A new number from a signup page spends the ticket with the profile
-      // it collected; a new number from the sign-in page asks for a name and a
-      // role on the wall — the first moment the app may know there is no
-      // account. An existing number from a signup page is simply signed in and
-      // told so: the check that used to say it BEFORE the code is gone.
-      final bool isNew = authCubit.lastVerify?.isNew == true;
-      if (isNew) {
-        try {
-          if (widget.userModel != null) {
-            await authCubit.completeApiSignUp(model: widget.userModel);
-          } else {
-            final bool? registered = await navigator.push<bool>(MaterialPageRoute<bool>(
-              builder: (ctx) => BlocProvider<AuthCubit>.value(value: authCubit, child: SignupWallPage(phone: widget.phone)),
-            ));
-            if (registered != true) {
-              if (mounted) setState(() => wasConfirming = false);
-              return;
-            }
-          }
-        } catch (e) {
-          if (!mounted) return;
-          showAlertToast(authCubit.describeApiError(e), context);
-          return;
-        }
-      } else if (widget.wasExisted == false && widget.userModel != null) {
-        if (mounted) showAlertToast('هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك', context);
-      }
-      signedInPhone = authCubit.signedInPhone ?? widget.phone;
-    } else if (widget.wasExisted == false && widget.userModel != null) {
+    // The code was right; A2 said whether the number is new (55b). A new number
+    // from a signup page spends the ticket with the profile it collected; a new
+    // number from the sign-in page asks for a name and a role on the wall — the
+    // first moment the app may know there is no account. An existing number
+    // from a signup page is simply signed in and told so: no check says it
+    // BEFORE the code.
+    final bool isNew = authCubit.lastVerify?.isNew == true;
+    if (isNew) {
       try {
-        await authCubit.storeUserDataFromCubit(widget.userModel!);
-      } catch (_) {
+        if (widget.userModel != null) {
+          await authCubit.completeApiSignUp(model: widget.userModel);
+        } else {
+          final bool? registered = await navigator.push<bool>(MaterialPageRoute<bool>(
+            builder: (ctx) => BlocProvider<AuthCubit>.value(value: authCubit, child: SignupWallPage(phone: widget.phone)),
+          ));
+          if (registered != true) {
+            if (mounted) setState(() => wasConfirming = false);
+            return;
+          }
+        }
+      } catch (e) {
         if (!mounted) return;
-        showAlertToast(
-            'تعذر إنشاء الحساب, برجاء المحاولة مرة أخرى', context);
+        showAlertToast(authCubit.describeApiError(e), context);
         return;
       }
+    } else if (widget.wasExisted == false && widget.userModel != null) {
+      if (mounted) showAlertToast('هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك', context);
     }
+    final String signedInPhone = authCubit.signedInPhone ?? widget.phone;
 
     // Stored AND in memory: see `rememberSignedIn` for what reading the stored
     // phone alone left wrong until the next cold start.
@@ -476,8 +453,7 @@ class _OtpPageState extends State<OtpPage> {
     // browsing cannot undo them; it is forced past the sync interval — this is
     // a new sign-in on this device.
     //
-    // On an API build the block list's switch also has the lists read as a
-    // guest read again ([BlockedUsers.serverListChanged]): the boards answer
+    // The block list's switch also has the lists read as a guest read again ([BlockedUsers.serverListChanged]): the boards answer
     // this account by its blocks, and a sign-in restarts nothing.
     await loadDeviceStores(owner: signedInPhone);
     unawaited(syncDeviceStores(signedInPhone, force: true));

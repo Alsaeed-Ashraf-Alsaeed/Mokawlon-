@@ -188,8 +188,9 @@ describe('the list is one query, and the client no longer writes it', () => {
     assert.equal(await one(`SELECT message_preview('', 'https://x/a.webp') AS v`), '📷 صورة');
     assert.equal(await one(`SELECT message_preview('انظر الصورة', 'https://x/a.webp') AS v`),
                  'انظر الصورة');
-    // The Dart asks for these two to be kept in sync; here there is one of them.
-    assert.match(read('mobile-app/lib/data/web_services/users_firestore/chat_firestore.dart'),
+    // The Dart asks for these two to be kept in sync; here there is one of them. The app's
+    // copy moved to its API store when the Firestore one went (API-ONLY, 2 Nov 2026).
+    assert.match(read('mobile-app/lib/data/api/chat_store.dart'),
                  /imagePreviewText = '📷 صورة'/);
   });
 

@@ -15,11 +15,11 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 
-/// «طلبات التوثيق» on the API build (V3): the requests waiting, oldest first
-/// (P4), each decided on the submission the moderator read (P5), its document
-/// opened through the moderator's own session (P6). The Firebase build's page
-/// is `VerificationAdminPage`, and this one says what it says wherever the two
-/// can say the same; the sentences only this backend needs are the site's
+/// «طلبات التوثيق» (V3): the requests waiting, oldest first (P4), each decided
+/// on the submission the moderator read (P5), its document opened through the
+/// moderator's own session (P6). It says what the Firebase app's page
+/// (`VerificationAdminPage`, removed with that build) said wherever the two
+/// could say the same; the sentences only this backend needs are the site's
 /// (`VERIFICATION_QUEUE_COPY`, webapp/src/lib/models/verificationQueueApi.ts).
 ///
 /// The document opens on a tap, never with the row: P6 records every look, so
@@ -221,7 +221,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       _rows = _without(row);
     });
     // The verdict's door tells the contractor in the same transaction (0351),
-    // so this says what the Firebase page says.
+    // so this says what the Firebase page said.
     showDoneToast(approve ? 'تم توثيق الحساب وإبلاغ صاحبه' : 'تم رفض الطلب وإبلاغ صاحبه', context);
   }
 

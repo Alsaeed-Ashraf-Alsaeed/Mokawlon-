@@ -91,22 +91,23 @@ VerificationDocument verificationDocumentFrom(dynamic value) {
 
 /// A contractor's submission for identity checking.
 ///
-/// Stored at `verificationRequests/{contractorPhone}` — one live request per
-/// contractor, so re-submitting replaces rather than queues.
+/// Stored on Firestore at `verificationRequests/{contractorPhone}` — one live
+/// request per contractor, so re-submitting replaced rather than queued.
 ///
 /// ## The security model, stated plainly
 ///
-/// This app has no Firebase Auth, so `firestore.rules` cannot tell one caller
-/// from another and **every field a client can write is a field a client can
-/// lie about**. That is fatal for a trust badge: a "verified" flag the client
-/// sets is worth less than no flag at all, because customers act on it.
+/// That build had no Firebase Auth, so `firestore.rules` could not tell one
+/// caller from another and **every field a client could write was a field a
+/// client could lie about**. That is fatal for a trust badge: a "verified" flag
+/// the client sets is worth less than no flag at all, because customers act on it.
 ///
-/// So the status does **not** live where the client can reach it. Rules refuse
-/// any client write that changes `verificationStatus` on a user document — it
-/// must be absent or `unverified` at creation, and must equal its previous
-/// value on every update, forever. The only writer that can change it is the
-/// Admin SDK, which bypasses rules: the `onVerificationRequestCreated` Cloud
-/// Function, or a human in the Firebase console.
+/// So the status did **not** live where the client could reach it. Rules
+/// refused any client write that changed `verificationStatus` on a user
+/// document — it had to be absent or `unverified` at creation, and equal its
+/// previous value on every update, forever. The only writer that could change
+/// it was the Admin SDK, which bypasses rules: the `onVerificationRequestCreated`
+/// Cloud Function, or a human in the Firebase console. On the API no write a
+/// contractor makes takes it (`PATCH /me` answers 400, me-routes.ts).
 ///
 /// A contractor can therefore submit a claim, and nothing more. That asymmetry
 /// is the entire feature — and it is the thing the old badge lacked, which was
@@ -143,8 +144,8 @@ class VerificationRequest {
   ///
   /// A path, deliberately, not a download URL: a Firebase download URL carries
   /// a token that grants access regardless of what `storage.rules` says, so
-  /// persisting one would hand out exactly the access those rules deny. The
-  /// Cloud Function reads the object by path through the Admin SDK.
+  /// persisting one would have handed out exactly the access those rules deny.
+  /// The Cloud Function read the object by path through the Admin SDK.
   ///
   /// Optional. A photo lets the scan corroborate the number, but submitting
   /// without one is allowed — the number's format is checked either way, and

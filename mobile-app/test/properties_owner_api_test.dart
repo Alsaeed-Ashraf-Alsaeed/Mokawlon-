@@ -11,10 +11,10 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};

@@ -4,7 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 import 'package:real_state/styles/my_style.dart';
@@ -89,7 +89,7 @@ class NotificationsBell extends StatelessWidget {
                           ),
                           child: Text(
                             capped
-                                ? '${NotificationsFirestore.unreadBadgeCap}+'
+                                ? '${NotificationsInbox.unreadBadgeCap}+'
                                 : '$count',
                             // The badge is a numeral: keep it LTR so bidi
                             // reordering cannot turn "20+" into "+20".

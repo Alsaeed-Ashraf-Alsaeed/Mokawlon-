@@ -3,23 +3,19 @@
 // المؤلف: السيد بدير
 import '../../data.dart';
 import '../../data/api/api_client.dart';
-import '../../data/api/api_config.dart';
 import '../../data/api/secure_token_store.dart';
-import '../../data/web_services/functions_api.dart';
 
-/// Where the moderator's six digits go: Firebase's `elevateModerator` callable,
-/// or the API's A7 (POST /auth/elevate). Each answers null once
-/// [ModeratorSession] holds the elevation, or the sentence the gate shows.
+/// Where the moderator's six digits go: the API's A7 (POST /auth/elevate). It
+/// answers null once [ModeratorSession] holds the elevation, or the sentence
+/// the gate shows.
 abstract class ModeratorElevator {
   Future<String?> elevate(String code);
 }
 
-/// The build's own, chosen when the gate is first drawn.
-ModeratorElevator buildsElevator() => ApiConfig.enabled
-    ? ApiElevator(ApiClient.fromEnvironment(tokens: SecureTokenStore()))
-    : FirebaseElevator();
+/// The app's, built when the gate is first drawn.
+ModeratorElevator buildsElevator() => ApiElevator(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
-/// The gate's sentences on the API build: the site's (`ELEVATE_COPY`,
+/// The gate's sentences: the site's (`ELEVATE_COPY`,
 /// webapp/src/lib/models/elevate.ts), word for word, so a moderator reads one
 /// form on either.
 const String kElevateWrongCode = 'الرمز غير صحيح، تأكد من التطبيق وحاول مرة أخرى';
@@ -27,24 +23,6 @@ const String kElevateNotEnrolled = 'لم يتم تفعيل التحقق بخطو
 const String kElevateSessionOver = 'انتهت الجلسة، سجّل الدخول مرة أخرى';
 const String kElevateTooMany = 'محاولات كثيرة. انتظر ربع ساعة ثم حاول مرة أخرى';
 const String kElevateFailed = 'تعذر التحقق، حاول مرة أخرى';
-
-/// The Firebase build's, as the gate has always said it.
-class FirebaseElevator implements ModeratorElevator {
-  @override
-  Future<String?> elevate(String code) async {
-    final ModeratorElevation result = await FunctionsApi().elevateModerator(code);
-    if (result == ModeratorElevation.ok) {
-      // `elevateModerator` already forced the token refresh; this reads the
-      // claim off it so `Moderators.canModerate` answers true on the rebuild.
-      await ModeratorSession.instance.refresh();
-      return null;
-    }
-    if (result == ModeratorElevation.wrongCode) return kElevateWrongCode;
-    if (result == ModeratorElevation.notEnrolled) return 'لم يتم تفعيل التحقق بخطوتين لهذا الحساب بعد';
-    if (result == ModeratorElevation.tooManyAttempts) return kElevateTooMany;
-    return kElevateFailed;
-  }
-}
 
 /// A7: the code elevates THIS sign-in for twelve hours, and nothing goes in a
 /// token — `app_is_moderator()` reads the elevation live on every request. A

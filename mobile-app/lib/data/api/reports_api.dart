@@ -7,11 +7,11 @@ import 'api_client.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 
-/// Where a report is filed: Firestore's `reports` on a Firebase build (`ModerationFirestore`), the
-/// API's O1 on an API build ([ReportsApi]), chosen by the report sheet.
+/// Where a report is filed: the API's O1 ([ReportsApi]). A seam, so a test hands the report sheet a
+/// filer of its own.
 abstract class ReportFiler {
-  /// Files [report]. [reportedId] is the reported account as the API names it; Firestore's report
-  /// names the phone ([ContentReport.reportedPhone]) instead. Throws when the report was not filed.
+  /// Files [report]. [reportedId] is the reported account as the API names it. Throws when the
+  /// report was not filed.
   Future<void> file(ContentReport report, {String reportedId = ''});
 }
 
@@ -36,7 +36,7 @@ class ReportsApi implements ReportFiler {
   /// nothing is sent. [ContentReport.contentId] goes as O1's contentId where it is an id of the API's
   /// (a quote, a portfolio row, an account) and nowhere otherwise: O1's contentKey is never sent. A
   /// key of any other shape is Firestore's — a date, a document id, a chat between two phones, a
-  /// phone (a Firestore profile is filed under one) — and the report keeps what it is sent, so a key
+  /// phone (a Firestore profile was filed under one) — and the report keeps what it is sent, so a key
   /// let through by its shape would let a phone through by its spelling.
   @override
   Future<void> file(ContentReport report, {String reportedId = ''}) async {

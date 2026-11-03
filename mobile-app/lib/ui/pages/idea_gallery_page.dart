@@ -171,9 +171,8 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
 
   /// The search box narrows what has already been paged in, and says so.
   ///
-  /// Firestore has no substring search, and the alternatives — a third-party
-  /// index, or reading every contractor to filter — are both far outside this
-  /// project's read budget. Same trade, and the same honesty about it, as
+  /// C7 takes no text query, as Firestore had no substring search. Same trade,
+  /// and the same honesty about it, as
   /// [AskedService.matchesQuery].
   List<IdeaPhoto> _visible(List<IdeaPhoto> all) {
     if (_query.trim().isEmpty) return all;

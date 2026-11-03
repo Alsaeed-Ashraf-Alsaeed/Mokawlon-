@@ -33,17 +33,9 @@ class RequestsApi implements RequestsReads {
 
   static const int pageSize = 15;
 
-  /// The API's board has a closed tab since 0317 (`RequestsReads`, divergence 1): `status=closed`.
-  @override
-  bool get holdsClosed => true;
-
-  /// And no «الكل»: the open board and the closed tab are two questions (divergence 1).
-  @override
-  bool get holdsAll => false;
-
   /// Where each question's board continues from — keyed by the question, because a board read for
   /// one set of trades, or one TAB, must not continue a walk begun for another (the server refuses a
-  /// cursor from the other tab with a 400; the Firestore twin keys its cursor the same way). A key
+  /// cursor from the other tab with a 400). A key
   /// with no entry is "from the top"; a key mapped to null is spent.
   final Map<String, String?> _next = <String, String?>{};
 
@@ -56,14 +48,14 @@ class RequestsApi implements RequestsReads {
   }) async {
     // TWO TABS (0317): «المغلقة» is `status=closed` — every published project no longer open, each
     // row carrying its state — and everything else is the open board, «الكل» included, which the
-    // API does not answer as a list of its own (`holdsAll`).
+    // API does not answer as a list of its own.
     final bool closedTab = filter == AskedServiceFilter.closed;
     final PlaceNames names = await _places.catalogue();
     final TradeNames catalogue = await _trades.catalogue();
     // The labels the catalogue holds, as ids, in the contractor's order. A label it does not hold
     // cannot be asked for; when NONE can, no `trades` is sent and the cubit narrows the page by
-    // label as on Firestore — never the board narrowed to nothing, and never a label dropped
-    // silently into a WIDER question while others were sent.
+    // label — never the board narrowed to nothing, and never a label dropped silently into a WIDER
+    // question while others were sent.
     final List<String> ids = <String>[];
     for (final String label in trades) {
       final int? id = catalogue.idOf(label.trim());
@@ -111,7 +103,7 @@ class RequestsApi implements RequestsReads {
 
   /// D8, by the project's address, signed: the app counts only a signed-in viewer's views
   /// (`UsersCubit.registerAskedServiceView`), so the account is the dedup key and no guest key is
-  /// sent. A row with no address — a Firestore row reaching an API build — is not counted.
+  /// sent. A row with no address is not counted.
   @override
   Future<bool> recordView(AskedService project) async {
     if (project.apiId.isEmpty) return false;

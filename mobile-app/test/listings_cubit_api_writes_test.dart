@@ -7,10 +7,10 @@ import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_states.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -28,8 +28,6 @@ class _ApiWrites implements ListingsWrites {
   final ApiException? refuse;
   final List<Listing> published = <Listing>[];
   final List<Listing> updated = <Listing>[];
-  @override
-  bool get moderatorsAreTold => true;
   @override
   Future<String> publish(Listing listing) async {
     if (refuse != null) throw refuse!;
@@ -59,7 +57,7 @@ class _ApiWrites implements ListingsWrites {
 }
 
 /// «عروضي» after an action: the API's owner reads, so the reload after a pause
-/// or a sale has somewhere to go that is not Firestore.
+/// or a sale has somewhere to go.
 class _Owner implements ListingsOwnerReads {
   @override
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
@@ -68,43 +66,13 @@ class _Owner implements ListingsOwnerReads {
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
-/// Firestore's writes, as today: the cubit rings the bell after them.
-class _FirestoreWrites implements ListingsFirestore {
-  final List<Listing> published = <Listing>[];
-  /// The moderator's takedown, which stays here on every build (H4h-1).
-  final List<String> removed = <String>[];
-  @override
-  bool get moderatorsAreTold => false;
-  @override
-  Future<String> publish(Listing listing) async { published.add(listing); return 'F${published.length}'; }
-  @override
-  Future<ListingStatus> updateContent(Listing listing) async => ListingStatus.pending;
-  @override
-  Future<void> remove(String id) async { removed.add(id); }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
-  int rang = 0;
-  @override
-  Future<int> createEventForMany({required Iterable<String> recipients, required dynamic event, String? excludePhone}) async {
-    rang++;
-    return recipients.length;
-  }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// `_notifyAdmins` is unawaited by design; let it run before reading the bell.
+/// Let anything the cubit left unawaited run before reading the result.
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
-  test('through the API the database tells the moderators (0298), so the cubit does not — and through Firestore it still does', () async {
+  test('through the API the database tells the moderators (0298), so the cubit does not — and through Firestore it still does (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Bell apiBell = _Bell();
-    final ListingsCubit viaApi = ListingsCubit(
-        listingsFirestore: _FirestoreWrites(), listingsWrites: api, notificationsFirestore: apiBell);
+    final ListingsCubit viaApi = ListingsCubit(listingsWrites: api);
     viaApi.bind(_seller);
     expect(await viaApi.publish(_draft()), 'L1');
     await _settle();
@@ -113,22 +81,12 @@ void main() {
         reason: 'the uploads ride the listing to the writes');
     expect(await viaApi.resubmit(_draft(id: 'L1')), isTrue);
     await _settle();
-    expect(<int>[api.updated.length, apiBell.rang], <int>[1, 0], reason: 'the API build rang the bell the database already rings');
-
-    // CONTROL: the Firestore path, same cubit code, rings it.
-    final _FirestoreWrites fs = _FirestoreWrites();
-    final _Bell fsBell = _Bell();
-    final ListingsCubit viaFirestore = ListingsCubit(listingsFirestore: fs, notificationsFirestore: fsBell);
-    viaFirestore.bind(_seller);
-    expect(await viaFirestore.publish(_draft()), 'F1');
-    await _settle();
-    expect(fsBell.rang, 1);
+    expect(api.updated.length, 1);
   });
 
   test('the server\'s refusals land as the page\'s tokens: the eleventh waiting on the sentence the page already has, the rest by their reason', () async {
     Future<String> refusedWith(ApiException e) async {
-      final ListingsCubit cubit = ListingsCubit(
-          listingsFirestore: _FirestoreWrites(), listingsWrites: _ApiWrites(refuse: e), notificationsFirestore: _Bell());
+      final ListingsCubit cubit = ListingsCubit(listingsWrites: _ApiWrites(refuse: e));
       cubit.bind(_seller);
       expect(await cubit.publish(_draft()), isNull);
       return (cubit.state as ListingsActionFailureState).error;
@@ -139,33 +97,26 @@ void main() {
     expect(await refusedWith(const ApiException(0, 'photo_not_uploaded')), 'photo_not_uploaded');
   });
 
-  test('H4h-1: the seller\'s own actions go through the writes — mark sold, pause, delete — and Firestore is not asked; a refusal lands by its code', () async {
+  test('H4h-1: the seller\'s own actions go through the writes — mark sold, pause, delete — and Firestore is not asked; a refusal lands by its code (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _FirestoreWrites fs = _FirestoreWrites();
-    final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: fs, listingsWrites: api, listingsOwner: _Owner(), notificationsFirestore: _Bell());
+    final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Owner());
     cubit.bind(_seller);
     expect(await cubit.setAvailability(_draft(id: 'L1'), dealStatus: ListingDealStatus.sold), isTrue);
     expect(await cubit.setAvailability(_draft(id: 'L1'), isActive: false), isTrue);
     expect(api.availability, <String>['L1|null|sold', 'L1|false|null']);
     expect(await cubit.deleteListing(_draft(id: 'L1')), isTrue);
-    expect(<List<String>>[api.removed, fs.removed], <List<String>>[<String>['L1'], <String>[]]);
-    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore, on every build — and
-    // never reaches H7, which is the seller's alone and takes only the API's ids.
-    expect(await cubit.deleteListing(_draft(id: 'fsQueueId20charsxxxx'), asModerator: true), isTrue);
-    expect(<List<String>>[api.removed, fs.removed], <List<String>>[<String>['L1'], <String>['fsQueueId20charsxxxx']]);
+    expect(api.removed, <String>['L1']);
     final ListingsCubit refused = ListingsCubit(
-        listingsFirestore: _FirestoreWrites(), listingsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')),
-        listingsOwner: _Owner(), notificationsFirestore: _Bell());
+        listingsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')),
+        listingsOwner: _Owner());
     refused.bind(_seller);
     expect(await refused.deleteListing(_draft(id: 'L1')), isFalse);
     expect((refused.state as ListingsActionFailureState).error, 'not_found');
   });
 
   test('H4i: an edit refused because the gallery changed since the form opened lands as photo_gone, which the form words as «open it again»', () async {
-    final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(),
-        listingsWrites: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'photo_gone'})),
-        notificationsFirestore: _Bell());
+    final ListingsCubit cubit = ListingsCubit(
+        listingsWrites: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'photo_gone'})));
     cubit.bind(_seller);
     expect(await cubit.resubmit(_draft(id: 'L1')), isFalse);
     final String token = (cubit.state as ListingsActionFailureState).error;
@@ -179,7 +130,7 @@ void main() {
   test('AN EDIT THAT CHANGED NOTHING: the listing keeps its status, «عروضي» keeps its row, and the success says so', () async {
     for (final ListingStatus kept in <ListingStatus>[ListingStatus.approved, ListingStatus.rejected]) {
       final _ApiWrites api = _ApiWrites()..answer = kept;
-      final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(), listingsWrites: api, notificationsFirestore: _Bell());
+      final ListingsCubit cubit = ListingsCubit(listingsWrites: api);
       cubit.bind(_seller);
       final Listing was = Listing.fromJson(<String, dynamic>{..._draft().toJson(), 'status': kept.name}, id: 'L1');
       cubit.mine.add(was);
@@ -190,7 +141,7 @@ void main() {
     }
 
     final _ApiWrites api = _ApiWrites();
-    final ListingsCubit cubit = ListingsCubit(listingsFirestore: _FirestoreWrites(), listingsWrites: api, notificationsFirestore: _Bell());
+    final ListingsCubit cubit = ListingsCubit(listingsWrites: api);
     cubit.bind(_seller);
     cubit.mine.add(Listing.fromJson(<String, dynamic>{..._draft().toJson(), 'status': 'approved'}, id: 'L1'));
     final Listing edited = _draft(id: 'L1');

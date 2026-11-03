@@ -26,13 +26,12 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/complaint.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart' show kReportQueueNoPage;
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _c1 = 'MK-2026-000101';
@@ -141,11 +140,6 @@ Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(sec
 const String _open = 'GET /admin/complaints?open=true&limit=20';
 const String _closed = 'GET /admin/complaints?open=false&limit=20';
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// A review store that addresses nobody: these tests are about the register.
 class _NoHire implements ContractorReviews {
   @override
@@ -156,7 +150,7 @@ class _NoHire implements ContractorReviews {
 
 /// The moderator, whose profile reads (C2) answer [profile] and are recorded by address.
 class _Moderator extends UsersCubit {
-  _Moderator() : super(notificationsFirestore: _Bell()) {
+  _Moderator() : super() {
     contractorReviews = _NoHire();
   }
   Future<UserModel?> Function(String address) profile = (String _) async => null;
@@ -299,7 +293,7 @@ void main() {
             child: const Text('افتح القائمة'),
           );
       await tester.pumpWidget(BlocProvider<NotificationsCubit>(
-        create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore()),
+        create: (_) => NotificationsCubit(),
         child: ScreenUtilInit(
           designSize: const Size(400, 800),
           builder: (BuildContext context, Widget? _) => MaterialApp(
@@ -469,7 +463,7 @@ void main() {
       expect(s.said, <String>[_open], reason: 'a refused move sends nothing');
     });
 
-    testWidgets('A MOVE that keeps the case open: Q9 with the picked action and the note, the row as the door answers it, its file with it, and the Firebase page\'s toast', (WidgetTester tester) async {
+    testWidgets('A MOVE that keeps the case open: Q9 with the picked action and the note, the row as the door answers it, its file with it, and its toast', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
       await tester.tap(find.text('لا يوجد إجراء'));
@@ -573,7 +567,7 @@ void main() {
       expect(<Object>[s.said.length, find.text(_c1).evaluate().length], <Object>[2, 1]);
     });
 
-    testWidgets('THE CLOSED HALF: read by Q7\'s open=false; a closed case is its record — closed when, how long, the action — with the note once its file is read, and no moves; the empties in the Firebase page\'s words', (WidgetTester tester) async {
+    testWidgets('THE CLOSED HALF: read by Q7\'s open=false; a closed case is its record — closed when, how long, the action — with the note once its file is read, and no moves; and the empties\' words', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       s.rows = (http.Request req) => http.Response(jsonEncode(<String, dynamic>{'items': <Object>[
             if (req.url.queryParameters['open'] == 'false') _row(_c1, status: 'resolved', open: false, action: 'adRemoved', clock: '3 أيام'),

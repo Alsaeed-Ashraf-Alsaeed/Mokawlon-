@@ -21,18 +21,10 @@ import '../widgets/project_plan/plan_widgets.dart';
 import '../widgets/request/site_photos.dart';
 import 'project_plan_editor_page.dart';
 
-/// The store behind a project's schedule: the API's for a project it answered
-/// (E1–E4, by [requestId]); `null` for one Firestore holds, and the cubit then
-/// makes Firestore's store at the project's path. Pure, so which store a page
-/// opens is held by a test and not by a reading.
-///
-/// Chosen per PROJECT, by its address — not per build, and so not on NOTE5-1's
-/// list of build questions. It agrees with the build only because the card that
-/// opens this page needs an accepted quote, and the API's quote store yields
-/// none without a project address (rev, E-2 note e). An entry to this page that
-/// skipped the card would have to answer the question itself.
-PlanStore? planStoreFor(String requestId) =>
-    requestId.isEmpty ? null : ApiPlanStore.fromEnvironment(requestId: requestId);
+/// The store behind a project's schedule: the API's E1–E5, by [requestId]. The
+/// card that opens this page needs an accepted quote, and the API's quote store
+/// yields none without a project address (rev, E-2 note e).
+PlanStore planStoreFor(String requestId) => ApiPlanStore.fromEnvironment(requestId: requestId);
 
 /// The shared payment schedule for one project.
 ///
@@ -66,17 +58,16 @@ class ProjectPlanPage extends StatelessWidget {
   /// `finished`), schedule or none (rev, E-2 fix's LOW).
   final bool projectInProgress;
 
-  /// The project's address on the API (E-2), or `''` for a project Firestore
-  /// holds. With one, the schedule is the API's (E1–E4, `ApiPlanStore`).
+  /// The project's address on the API (E-2), which the schedule's store
+  /// addresses (E1–E4, `ApiPlanStore`).
   final String requestId;
 
   /// `customer` or `contractor`: which side the project page opened this as.
-  /// Used only on a project the API answered, where no phone on the quote says
-  /// who is who; on Firestore the phones decide, as they always have.
+  /// Used only with a [requestId], where no phone on the quote says who is
+  /// who; without one, the phones decide.
   final String viewerSide;
 
-  /// A store a test hands in; else the API's for a project with an address, and
-  /// Firestore's at the project's path otherwise.
+  /// A store a test hands in; else the API's ([planStoreFor]).
   final PlanStore? store;
 
   final String customerPhone;
@@ -313,9 +304,8 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     // arrangement this plan exists to replace. Optional, because plenty of
     // stages are a delivery note rather than a photograph, and because a
     // contractor with no signal on site still has to be able to submit.
-    // Only where the store can attach them (`PlanStore.takesPhotos`).
     List<PickedPhoto> photos = const <PickedPhoto>[];
-    if (next == StageStatus.submitted && cubit.takesPhotos) {
+    if (next == StageStatus.submitted) {
       final List<PickedPhoto>? picked = await _askForEvidence();
       // Backing out cancels the submission, as backing out of the note does.
       // It read `picked ?? const []`, which filed the stage as submitted —
@@ -374,11 +364,11 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                 if (state is! ProjectPlanReady || state.plan == null) {
                   return const SizedBox.shrink();
                 }
-                // A finished schedule, or a project no longer in progress, on
-                // a store that drafts only while the work goes on (the API's
-                // `finished` and `no_hire`) offers no edit: every save would be
-                // refused (rev, E-2 LOW 2). Firestore still takes one.
-                if ((state.plan!.isComplete || !widget.projectInProgress) && !cubit.editsFinished) {
+                // A finished schedule, or a project no longer in progress,
+                // offers no edit: E2 drafts only while the work goes on
+                // (`finished`, `no_hire`), so every save would be refused
+                // (rev, E-2 LOW 2).
+                if (state.plan!.isComplete || !widget.projectInProgress) {
                   return const SizedBox.shrink();
                 }
                 return IconButton(
@@ -503,9 +493,9 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               textAlign: TextAlign.center,
               style: AppTheme.caption.copyWith(height: 1.7),
             ),
-            // Not on a project whose work has ended, on a store that drafts
-            // only while it goes on: E2 answers `no_hire` (rev, E-2 fix's LOW).
-            if (cubit.isCustomer && (widget.projectInProgress || cubit.editsFinished)) ...<Widget>[
+            // Not on a project whose work has ended: E2 drafts only while it
+            // goes on, and answers `no_hire` (rev, E-2 fix's LOW).
+            if (cubit.isCustomer && widget.projectInProgress) ...<Widget>[
               SizedBox(height: 20.h),
               SizedBox(
                 height: 46.h,
@@ -556,7 +546,6 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             plan: plan,
             isCustomer: cubit.isCustomer,
             isContractor: cubit.isContractor,
-            canRate: cubit.ratesAtCompletion,
             busy: state.saving,
             onRate: (double rate) => _rate(cubit, rate),
           ),
@@ -734,8 +723,7 @@ class _StageEvidencePromptState extends State<_StageEvidencePrompt> {
           ),
           TextButton(
             // An empty list is a real answer, not a cancellation.
-            // The photos themselves — each store takes what it needs of them:
-            // Firestore their addresses, the API their upload ids.
+            // The photos themselves — the API's store takes their upload ids.
             onPressed: () => Navigator.of(context).pop(_photos),
             child: Text('تأكيد الإنجاز',
                 style: TextStyle(color: AppTheme.accent)),

@@ -29,7 +29,8 @@ class PropertiesStripState extends PropertiesStates {
   /// the strip holds its place instead of appearing after a beat.
   final bool loading;
 
-  /// `FirebaseException.code` where available. The strip hides rather than
+  /// The API's refusal by its reason or code where there is one
+  /// (`PropertiesCubit._describeError`). The strip hides rather than
   /// showing a broken row.
   final String? error;
 

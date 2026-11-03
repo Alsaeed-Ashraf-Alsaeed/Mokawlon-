@@ -4,18 +4,19 @@
 import '../models/company_model.dart';
 import '../models/rate__model.dart';
 
-/// A customer's review of a contractor from the contractor's own profile (H6-2), whichever store
-/// keeps it: where the signed-in customer stands with them, and writing the review that is due.
-/// `FirestoreContractorReviews` asks the hire index by the contractor's phone, then the review and
-/// the project by the project's date — the three reads the page used to make itself; `ReviewsApi`
-/// asks B7 once, by the contractor's ACCOUNT, and writes through F1. A build chooses by
-/// `ApiConfig.enabled`, once, in the cubit.
+/// A customer's review of a contractor from the contractor's own profile (H6-2): where the
+/// signed-in customer stands with them, and writing the review that is due. `ReviewsApi` implements
+/// it against the API: it asks B7 once, by the contractor's ACCOUNT, and writes through F1. A seam,
+/// so a test hands the cubit a store of its own.
 ///
 /// The names differ from `ProjectReviews`' on purpose: `ReviewsApi` answers both seams, and Dart
 /// has one member per name.
 abstract class ContractorReviews {
-  /// Whether [contractor] carries the address this store asks by — the phone on Firestore, the
-  /// account on the API. The profile page asks nothing until it does.
+  /// Reviews fetched per page of a profile.
+  static const int pageSize = 15;
+
+  /// Whether [contractor] carries the address this store asks by — the API's account. The profile
+  /// page asks nothing until it does.
   bool canAsk(UserModel contractor);
 
   /// The signed-in customer's standing with [contractor], or `null` when they never hired them.
@@ -26,19 +27,14 @@ abstract class ContractorReviews {
   /// any other refusal is the store's to raise.
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review);
 
-  /// The reviewed contractor's one public answer to the review read as [reviewId]: the review's
-  /// own document on Firestore, F3 on the API. Any refusal is the store's to raise.
+  /// The reviewed contractor's one public answer to the review read as [reviewId], through F3. Any
+  /// refusal is the API's to raise.
   Future<void> replyTo(String reviewId, String reply);
-
-  /// Whether [replyTo] tells the reviewer itself. F3 does, inside the reply (0271's
-  /// `review_reply`); Firestore leaves it to the page, which sends the notice only when this is
-  /// false — two notices for one reply otherwise.
-  bool get replyTellsReviewer;
 }
 
 /// Where a customer stands with a contractor they hired: the project a review is (or was) filed
 /// against, and which of the page's states applies to it. One value, because B7 answers all of it
-/// at once, and a store that needs three reads to know it (Firestore) is the store's business.
+/// at once.
 class HireStanding {
   const HireStanding({
     required this.project,
@@ -47,8 +43,7 @@ class HireStanding {
     this.reviewed = false,
   });
 
-  /// The project, as this store addresses it: the project's date on Firestore — which a review's
-  /// document id is built from, so the composer stamps it — or the request's id on the API.
+  /// The project, as the API addresses it: the request's id.
   final String project;
 
   /// A short excerpt of the project for the composer to name it by; '' when the store has none.

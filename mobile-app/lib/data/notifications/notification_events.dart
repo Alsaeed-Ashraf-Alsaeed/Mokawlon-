@@ -7,9 +7,10 @@ import '../text_cut.dart';
 /// One notification, fully composed and ready to write.
 ///
 /// Deliberately inert: it holds copy and a deep link and knows nothing about
-/// Firestore, so a caller cannot accidentally spend a write by constructing
-/// one. `NotificationsFirestore.createEvent` / `NotificationsCubit.sendEvent`
-/// are what turn it into a document.
+/// any store, so a caller cannot accidentally spend a write by constructing
+/// one. Nothing in the app turns one into a row any more: the API's server
+/// writes every notice (`NotificationsInbox`). On Firestore,
+/// `NotificationsFirestore.createEvent` / `NotificationsCubit.sendEvent` did.
 class NotificationEvent {
   final NotificationType type;
   final String title;
@@ -40,15 +41,15 @@ class NotificationEvent {
 /// was never wired up is invisible because there is no list to check it
 /// against.
 ///
-/// Every entry here reaches the recipient **twice over one write** — as an
-/// inbox row, and as a push notification fanned out by the
+/// On Firestore every entry here reached the recipient **twice over one
+/// write** — as an inbox row, and as a push notification fanned out by the
 /// `onNotificationCreated` Cloud Function watching that same document. Adding
-/// an event is therefore only ever: add a factory here, call it from the flow.
+/// an event was therefore only ever: add a factory here, call it from the flow.
 ///
 /// Copy is Arabic, second person, and says who did what — a push that reads
 /// "لديك إشعار جديد" is worth nothing on a lock screen.
 ///
-/// The one event that is not here is a chat message, which pushes from
+/// The one event that is not here is a chat message, which pushed from
 /// `onChatMessageCreated` without an inbox document. See [NotificationModel].
 class NotificationEvents {
   const NotificationEvents._();
@@ -217,9 +218,9 @@ class NotificationEvents {
   /// Leads with the trade and the city, because those are what decide whether
   /// it is worth opening — a lock screen has room for one useful sentence.
   ///
-  /// **This is the one entry in the catalogue the client does not send.** It is
-  /// emitted by the `onAskedServiceCreated` Cloud Function, which fans out on
-  /// the project write itself — the client used to do it, and it cost the
+  /// **This was the one entry in the catalogue the client did not send.** It
+  /// was emitted by the `onAskedServiceCreated` Cloud Function, which fanned out
+  /// on the project write itself — the client used to do it, and it cost the
   /// publishing customer up to five queries and twenty-five writes on their own
   /// device.
   ///
@@ -365,8 +366,8 @@ class NotificationEvents {
   /// One side put a number back to the other. → the side that now owes a reply.
   ///
   /// Reuses [NotificationType.applicationUpdate] rather than introducing a
-  /// type of its own. That is not laziness: a new type has to be registered in
-  /// five places — the enum and its wire string, the `type in [...]` allowlist
+  /// type of its own. That is not laziness: on Firestore a new type had to be
+  /// registered in five places — the enum and its wire string, the `type in [...]` allowlist
   /// in `firestore.rules`, the `targetType` allowlist, a factory here, and
   /// `channelFor` plus the settings screen — and `listingUpdate` sat in the
   /// enum and missing from the rules for weeks, which meant the marketplace's

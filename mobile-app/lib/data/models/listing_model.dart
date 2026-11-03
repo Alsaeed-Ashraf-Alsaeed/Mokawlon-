@@ -271,15 +271,16 @@ bool deliveryAvailableFor(ListingDeliveryScope scope) =>
 /// Every place value a filter should match for a listing in [city]: the city
 /// itself, and the region containing it.
 ///
-/// Denormalised onto the document so one `array-contains` answers both a city
-/// filter and a region filter. The alternative — expanding a region into a
-/// `whereIn` over its cities — cannot be used here, because the board ALSO
-/// sends `category whereIn` for a whole group and Firestore caps a query's
-/// disjunction combinations at 30: الرياض (21 values) times a twelve-type
-/// group is 252 and would be refused outright.
+/// Denormalised onto the Firestore document so one `array-contains` answered
+/// both a city filter and a region filter. The alternative — expanding a
+/// region into a `whereIn` over its cities — could not be used there, because
+/// the board ALSO sent `category whereIn` for a whole group and Firestore caps
+/// a query's disjunction combinations at 30: الرياض (21 values) times a
+/// twelve-type group is 252 and would be refused outright.
 ///
-/// `firestore.rules` additionally pins `city in placeTags`, so a listing
-/// cannot claim to be somewhere it is not.
+/// `firestore.rules` additionally pinned `city in placeTags`, so a listing
+/// could not claim to be somewhere it was not. The API filters by its own
+/// city and region ids and is sent none of this (`listingDraftToApi`).
 List<String> listingPlaceTags(String city, [String district = '']) {
   final String place = city.trim();
   if (place.isEmpty) return const <String>[];
@@ -351,7 +352,7 @@ class Listing {
   final String ownerImageUrl;
   final String contactPhone;
 
-  /// A board's card on the API build (H1 and its strips): the fields a card needs and
+  /// A board's card (H1 and its strips): the fields a card needs and
   /// not the advert — no contact number (H1 withholds it), one photograph. The page it opens reads the advert whole by its id (rev22,
   /// O-2). Set only by the API's board reader, never read from a document (the
   /// reader's argument to [Listing.fromJson]), never written.
@@ -413,10 +414,10 @@ class Listing {
   /// `/marketplace/{phone}__{date}` links resolve through.
   final String legacySlug;
 
-  /// The uploads behind [images], in the same order, on an API build (H4d): what
-  /// the write routes take, never an address. TRANSIENT — a Firestore document
-  /// carries addresses, so `toJson` leaves this out and `fromJson` reads none;
-  /// a form fills it from its `PickedPhoto`s. Null for a photograph the
+  /// The uploads behind [images], in the same order (H4d): what the write
+  /// routes take, never an address. TRANSIENT — the document shape carries
+  /// addresses, so `toJson` leaves this out and `fromJson` reads none from the
+  /// map; a form fills it from its `PickedPhoto`s. Null for a photograph the
   /// migration carried over as an address, which an API edit keeps by that
   /// address (H4i).
   final List<String?> uploadIds;

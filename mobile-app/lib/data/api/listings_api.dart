@@ -4,7 +4,6 @@
 import '../marketplace/listing_schema.dart';
 import '../models/listing_model.dart';
 import '../../data.dart';
-import '../web_services/users_firestore/listings_firestore.dart' show ListingsPage;
 import 'api_client.dart';
 import 'listings_reads.dart';
 import 'page.dart';
@@ -12,8 +11,7 @@ import 'places_api.dart';
 
 /// The marketplace's public reads against the API (H1 board, H2 strip, H3
 /// detail), answering the SAME `ListingsPage` and `Listing` the cubit and the
-/// widgets already take — so nothing above this file changes when a build
-/// switches stores.
+/// widgets already take.
 ///
 /// The API and the model disagree on names and shapes (the model grew up on
 /// Firestore documents), so every row passes through [listingJsonFromApi]
@@ -48,9 +46,8 @@ class ListingsApi implements ListingsReads {
     int? limit,
   }) async {
     final PlaceNames names = await _places.catalogue();
-    // The same normalisation the Firestore twin does FIRST (53b fix, c8): the
-    // «الكل» sentinel and whitespace are "no place", never a name to look up —
-    // the interface promises the caller cannot tell which store answered.
+    // The normalisation done FIRST (53b fix, c8): the
+    // «الكل» sentinel and whitespace are "no place", never a name to look up.
     final String wanted = AllCities.placeOrNull(place) ?? '';
     // The picker speaks names; the API takes ids. A region's own row filters
     // with `region=` (every city in it); a city with `city=`; a district only
@@ -77,7 +74,7 @@ class ListingsApi implements ListingsReads {
       'sort': _sortWord(sort),
       // Under a price sort «السعر عند الطلب» (no price) would lead; a floor of
       // 1 keeps it out unless a window from zero was asked for — the same rule
-      // the Firestore board applies.
+      // the Firestore board applied.
       if (priced) 'priceMin': '${priceMin ?? 1}',
       if (priced && priceMax != null) 'priceMax': '$priceMax',
       if (startAfter != null) 'cursor': '${startAfter.token}',
@@ -146,7 +143,7 @@ class ListingsApi implements ListingsReads {
 
 /// The API's condition words → the model's wire words. `isNew` is the one
 /// the two spell differently (Dart cannot name an enum member `new`; the
-/// Firestore documents carry `new`). `unstated` and null are the model's ''.
+/// model's wire word, from the Firestore documents, is `new`). `unstated` and null are the model's ''.
 const Map<String, String> _conditionWord = <String, String>{
   'isNew': 'new', 'likeNew': 'likeNew', 'used': 'used', 'refurbished': 'refurbished', 'scrap': 'scrap',
 };

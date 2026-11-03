@@ -19,9 +19,11 @@ import 'properties_map_page.dart';
 import '../../data/posted_since.dart';
 
 /// Client-side narrowing over the fetched pages: price, area and rooms
-/// ranges, plus free text. These are NOT part of the Firestore query — a
-/// range filter per facet is what would multiply the composite indexes past
-/// reason, and the plan keeps them on the client deliberately.
+/// ranges, plus free text. These are not sent with the board query, beyond the
+/// price window under a price sort (`PropertiesApi`). On Firestore a range
+/// filter per facet was what would have multiplied the composite indexes past
+/// reason, and the plan kept them on the client deliberately; G1 takes
+/// `areaMin`, `areaMax`, `rooms` and `baths` now.
 class _LocalFilters {
   num? priceMin, priceMax, areaMin, areaMax;
   int? roomsMin, bathsMin;
@@ -416,7 +418,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// The order. The two price orders are served by the `…+price` composites;
   /// under them the sheet's price window becomes a server range (see the
   /// apply block in `_openLocalFilters`) and the "posted since" chips stand
-  /// down, because Firestore allows one range field and the order owns it.
+  /// down — the shape Firestore forced, with one range field that the order
+  /// owned; G1 takes both together.
   Widget _sortChips(PropertiesCubit cubit) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,

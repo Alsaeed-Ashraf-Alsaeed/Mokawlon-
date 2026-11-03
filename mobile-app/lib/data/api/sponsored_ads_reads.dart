@@ -2,32 +2,32 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/sponsored_ad_model.dart';
-import '../web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsFirestore, SponsoredAdsPage;
 import 'api_client.dart';
+import 'page.dart' show PageCursor;
 import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'sponsored_ads_owner.dart' show adEndFromWire;
 import 'trades_api.dart';
 
-/// Where the public sponsored strip and one advert are READ: Firestore until the read flip, the
-/// API's I1 and I2 on an API build — chosen by the cubit, as its writes are. The admin queue is not
-/// here: it still reads Firestore on both builds, until the admin port.
+/// Where the public sponsored strip and one advert are READ: the API's I1 and I2. A seam, so a
+/// test hands the cubit a store of its own. The admin queue is not here: it is `AdQueueApi`'s.
 abstract class SponsoredAdsReads {
-  /// The home strip's candidates. Firestore answers a page of approved documents, which
-  /// [SponsoredCubit.visibleStrip] narrows to what is live; the API answers what is live.
+  /// Rows fetched per page, so a list of ads scrolls at the same rate as every
+  /// other list in the app.
+  static const int pageSize = 15;
+
+  /// Smaller than [pageSize] on purpose. The strip is a horizontal carousel
+  /// nobody swipes to the end of, and it is fetched on *every* cold start of
+  /// the home screen. Six is more than fits on screen and less than a page.
+  static const int stripSize = 6;
+
+  /// The home strip's candidates: the API answers what is live, and [SponsoredCubit.visibleStrip]
+  /// narrows it again.
   Future<SponsoredAdsPage> fetchStrip();
 
-  /// One advert, by its id — or, on the API, its slug or the address the old site gave it — or
-  /// null when there is none.
+  /// One advert, by its id — or its slug, or the address the old site gave it — or null when there
+  /// is none.
   Future<SponsoredAd?> fetchById(String id);
-
-  /// Whether a strip card is the whole advert. A Firestore document is; an I1 card carries no
-  /// contact number and one photograph, so the strip asks I2 before it opens the page.
-  bool get cardsAreWhole;
-
-  /// Whether this store counts an advert's views. Firestore does (a field on the document); the
-  /// new backend has no route for it yet, so nothing is sent and nothing is marked as counted.
-  bool get countsViews;
 }
 
 /// I1 and I2 over the wire. The strip is asked as whoever is signed in, and as a guest when nobody
@@ -47,15 +47,9 @@ class SponsoredAdsApi implements SponsoredAdsReads {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  /// As many as the carousel shows. I1 answers only what is live, so it needs none of the headroom
-  /// Firestore's page buys for the liveness filter.
-  static const int stripLimit = SponsoredAdsFirestore.stripSize;
-
-  @override
-  bool get cardsAreWhole => false;
-
-  @override
-  bool get countsViews => false;
+  /// As many as the carousel shows. I1 answers only what is live, so it needs no headroom for a
+  /// liveness filter.
+  static const int stripLimit = SponsoredAdsReads.stripSize;
 
   @override
   Future<SponsoredAdsPage> fetchStrip() async {
@@ -125,4 +119,53 @@ Map<String, dynamic> adJsonFromPublic(Map<String, dynamic> a, PlaceNames names, 
     'publisherImageUrl': '',
     'views': 0,
   };
+}
+
+/// One page of announcements plus the cursor needed to ask for the next one.
+///
+/// The cursor is handed back to the caller rather than cached in a field on the
+/// service: two screens sharing one cursor trample each other and produce
+/// skipped or duplicated pages. The home strip and the admin panel are alive at the same
+/// time and walk this same collection at different speeds, so they must each
+/// hold their own position.
+class SponsoredAdsPage {
+  const SponsoredAdsPage({
+    required this.ads,
+    required this.cursor,
+    required this.exhausted,
+    this.truncated = false,
+  });
+
+  /// Nothing left to read — and no query was issued to find that out.
+  static const SponsoredAdsPage end = SponsoredAdsPage(
+    ads: <SponsoredAd>[],
+    cursor: null,
+    exhausted: true,
+  );
+
+  final List<SponsoredAd> ads;
+
+  /// Pass back as `startAfter` to advance. `null` once the end is reached.
+  final PageCursor? cursor;
+
+  /// No further page exists behind this one.
+  final bool exhausted;
+
+  /// The read took a limit and no cursor, and came back FULL: rows may exist past it that no read
+  /// reaches yet (G12, H9, I8 and D9 take a limit of fifty and no cursor), so the list is not
+  /// known to be whole. [exhausted] says no further page can be read; this says the end is not the
+  /// end of the owner's rows (rev22, N-c on RUN-ENDED).
+  final bool truncated;
+
+  /// The same page with [ads] narrowed, for callers that post-filter.
+  ///
+  /// Keeps the cursor and the verdict intact: filtering every row out of a page
+  /// says nothing about whether more pages exist, and losing the cursor here
+  /// would restart the walk from the top.
+  SponsoredAdsPage withAds(List<SponsoredAd> filtered) => SponsoredAdsPage(
+        ads: filtered,
+        cursor: cursor,
+        exhausted: exhausted,
+        truncated: truncated,
+      );
 }

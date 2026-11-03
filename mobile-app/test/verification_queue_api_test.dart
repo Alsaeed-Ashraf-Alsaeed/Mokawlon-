@@ -5,8 +5,8 @@
 // The moderators' verification queue on an API build (V3): P4's requests, oldest first, a page at a
 // time; P5's verdict naming the submission read, each refusal in its words (gone, replaced — read
 // again —, routed — the row stays —, the step-up lapsed — the gate again); the document opened by
-// a tap through P6, never with the row, since every look is recorded. And the hub draws, on this
-// build, only the queue that reaches the API.
+// a tap through P6, never with the row, since every look is recorded. And the hub draws every queue,
+// each a door.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -344,7 +344,7 @@ void main() {
       expect(s.said.last, 'POST /admin/verification/$_a1/decision');
       expect(find.text('مقاول التجربة'), findsNothing);
       expect(find.text('مقاول ثان'), findsOneWidget);
-      expect(find.text('تم توثيق الحساب وإبلاغ صاحبه'), findsOneWidget, reason: 'the Firebase page\'s words: the contractor is told (0351)');
+      expect(find.text('تم توثيق الحساب وإبلاغ صاحبه'), findsOneWidget, reason: 'the contractor is told (0351)');
       await _drainToasts(tester);
       await tester.tap(find.text('رفض').first);
       await _settle(tester);
@@ -504,14 +504,14 @@ void main() {
   });
 
   group('the hub', () {
-    Future<void> pump(WidgetTester tester, {required bool onApi}) async {
+    Future<void> pump(WidgetTester tester) async {
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
-        builder: (BuildContext context, Widget? _) => MaterialApp(home: AdminHubPage(onApi: onApi)),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(home: AdminHubPage()),
       ));
       await tester.pumpAndSettle();
     }
@@ -519,12 +519,7 @@ void main() {
     const List<String> doors = <String>['الإعلانات الممولة', 'العقارات', 'المشاريع', 'سوق المواد والمعدات', 'الشكاوى', 'البلاغات', 'طلبات التوثيق'];
 
     testWidgets('ON THE API BUILD every queue reaches the API, and each is a door: the sponsored adverts (I10), the properties (G13), the projects (D20), the marketplace (H10), the complaints (Q7), the reports (O2) and verification', (WidgetTester tester) async {
-      await pump(tester, onApi: true);
-      expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], doors);
-    });
-
-    testWidgets('ON FIREBASE all seven, as before', (WidgetTester tester) async {
-      await pump(tester, onApi: false);
+      await pump(tester);
       expect(<String>[for (final String d in doors) if (find.text(d).evaluate().isNotEmpty) d], doors);
     });
   });

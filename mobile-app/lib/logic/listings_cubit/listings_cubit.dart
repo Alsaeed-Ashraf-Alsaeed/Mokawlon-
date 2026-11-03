@@ -3,17 +3,13 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:real_state/data.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/data/posted_since.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/listings_api.dart';
@@ -21,8 +17,7 @@ import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/own_advert.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
+import 'package:real_state/data/api/page.dart' show PageCursor;
 
 import 'listings_states.dart';
 
@@ -47,72 +42,35 @@ import 'listings_states.dart';
 /// a second time.
 class ListingsCubit extends Cubit<ListingsStates> {
   ListingsCubit({
-    ListingsFirestore? listingsFirestore,
     ListingsReads? listingsReads,
     ListingsWrites? listingsWrites,
     ListingsOwnerReads? listingsOwner,
-    NotificationsFirestore? notificationsFirestore,
     OwnAdvertCheck? ownAdvert,
-  }) : this._(
-          listingsFirestore ?? ListingsFirestore(),
-          listingsReads,
-          listingsWrites,
-          listingsOwner,
-          notificationsFirestore ?? NotificationsFirestore(),
-          ownAdvert,
-        );
-
-  // The public reads come from the API when the build names one
-  // (`--dart-define=API_URL=…`), else from Firestore — the same instance the
-  // writes still use. A test hands in either.
-  ListingsCubit._(ListingsFirestore listings, ListingsReads? reads, ListingsWrites? writes, ListingsOwnerReads? owner,
-      NotificationsFirestore notifications, OwnAdvertCheck? ownAdvert)
-      : _listings = listings,
-        _reads = reads ?? (ApiConfig.enabled ? ListingsApi.fromEnvironment() : listings),
-        _writes = writes ?? (ApiConfig.enabled ? ListingsWritesApi.fromEnvironment() : listings),
-        _owner = owner ?? (ApiConfig.enabled ? ListingsOwnerApi.fromEnvironment() : listings),
-        _notifications = notifications,
-        _ownAdvert = ownAdvert ?? (ApiConfig.enabled ? OwnAdvertCheck.fromEnvironment() : null),
+  })  : _reads = listingsReads ?? ListingsApi.fromEnvironment(),
+        _writes = listingsWrites ?? ListingsWritesApi.fromEnvironment(),
+        _owner = listingsOwner ?? ListingsOwnerApi.fromEnvironment(),
+        _ownAdvert = ownAdvert ?? OwnAdvertCheck.fromEnvironment(),
         super(ListingsInitialState());
 
-  /// Writes and the owner/admin reads: Firestore until the write flip.
-  final ListingsFirestore _listings;
-
-  /// The board, the strip, and one listing: whichever store this build reads.
+  /// The board, the strip, and one listing.
   final ListingsReads _reads;
 
-  /// A seller's publish and edit: the API when the build names one (H4d), else
-  /// the same Firestore the owner reads still use. The one that tells the
-  /// moderators itself is the one that says so.
+  /// A seller's publish and edit (H4d).
   final ListingsWrites _writes;
 
-  /// «عروضي» and one of mine whole (H4d-2): the API when the build names one, else
-  /// the same Firestore. The owner's reads are neither the public reads nor the
-  /// writes — every state, and on the API the uploads an edit sends back.
+  /// «عروضي» and one of mine whole (H4d-2). The owner's reads are neither the public
+  /// reads nor the writes — every state, and the uploads an edit sends back.
   final ListingsOwnerReads _owner;
 
-  /// Whether a listing the board shows is the viewer's own ([ownsOnServer]): the API when the
-  /// build names one, else none — a Firestore listing names its seller, and the page reads that.
-  final OwnAdvertCheck? _ownAdvert;
+  /// Whether a listing the board shows is the viewer's own ([ownsOnServer]).
+  final OwnAdvertCheck _ownAdvert;
 
-  /// The three stores above, by the parameter a test hands one in through — for
-  /// the tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  /// The stores above, by the parameter a test hands one in through — for the
+  /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
-  Map<String, Object> get chosenStores =>
-      <String, Object>{
-        'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner,
-        // None on a Firestore build, whose listing names its seller.
-        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
+  Map<String, Object> get chosenStores => <String, Object>{
+        'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner, 'ownAdvert': _ownAdvert,
       };
-
-  /// The submit doorbell to the admins, and nothing else.
-  ///
-  /// The SELLER's decision notification is deliberately not written here:
-  /// `onListingDecided` writes it server-side with a deterministic id —
-  /// idempotent against redelivery, and immune to a moderator whose connection
-  /// drops between the decision and the notification. A client copy beside it
-  /// would double-push.
-  final NotificationsFirestore _notifications;
 
   /// How long a loaded list is reused before it is re-read. A board this size
   /// does not change minute to minute, and every re-read is billed.
@@ -120,9 +78,8 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   /// The most pending listings one account may have in the queue at once.
   ///
-  /// Client-side, not a rule: counting a seller's pending documents inside
-  /// `firestore.rules` would cost a billed read on every create, and the queue
-  /// is the real control. This only stops one enthusiastic supplier papering
+  /// The server counts it too (H4a's `too_many_pending`); this is the form's own
+  /// count before it sends, and the queue is the real control. This only stops one enthusiastic supplier papering
   /// it by accident — the old marketplace has an account that posted the same
   /// advert 43 times.
   static const int maxPendingPerUser = 10;
@@ -135,8 +92,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   /// What a seller is told when a write of theirs failed, the same on the form and in «عروضي»: the
   /// cap's sentence for the cubit's own token, else [writeFailureText] — every other page's table,
-  /// where an API refusal names its reason (H4d) and Firestore's codes arrive prefixed (see
-  /// [_describeError]) — and [otherwise], the page's own words, for one nothing names.
+  /// where an API refusal names its reason (H4d) — and [otherwise], the page's own words, for one nothing names.
   static String failureText(String? error, {required String otherwise}) =>
       error == 'too-many-pending' ? tooManyPendingText : writeFailureText(error, otherwise: otherwise);
 
@@ -147,7 +103,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// crash rather than an empty «عروضي».
   String phone = '';
 
-  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
 
   /// The strip page exactly as the server returned it, unfiltered — so an
   /// expiry or a pause re-derives the visible list without another read.
@@ -155,7 +110,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   List<Listing> board = <Listing>[];
   List<Listing> mine = <Listing>[];
-  List<Listing> adminListings = <Listing>[];
 
   // ---------------------------------------------------------------- filters
 
@@ -183,16 +137,14 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   /// The price window. Server-side under a price sort — where `price` is
   /// already the ordering, so the range is free — and post-filtered under the
-  /// date sort, because Firestore allows one range field and `date` owns it
-  /// there. The site does exactly this in `listings.ts`.
+  /// date sort, the shape Firestore forced (one range field, and `date` owned
+  /// it there); H1 takes the window under any sort, and is sent it only under a
+  /// price sort (`ListingsApi`). The site does exactly this in `listings.ts`.
   num? boardPriceMin;
   num? boardPriceMax;
 
-  ListingStatus adminFilter = ListingStatus.pending;
-
   bool boardCompleted = false;
   bool mineCompleted = false;
-  bool adminCompleted = false;
 
   /// The owner's list came back full from a read that takes a limit and no cursor (the page's
   /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
@@ -200,7 +152,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
 
   PageCursor? _boardCursor;
   PageCursor? _mineCursor;
-  PageCursor? _adminCursor;
 
   DateTime? _stripLoadedAt;
   DateTime? _boardLoadedAt;
@@ -209,11 +160,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool _loadingStrip = false;
   bool _loadingBoard = false;
   bool _loadingMine = false;
-  bool _loadingAdmin = false;
 
   /// A filter was tapped while a page was in flight. The finishing fetch
-  /// restarts rather than being cancelled — Firestore has already been asked,
-  /// and the read is billed whether or not the answer is used.
+  /// restarts rather than being cancelled — the server has already been asked,
+  /// and the answer comes whether or not it is used.
   bool _boardRefilterPending = false;
 
   /// Binds the signed-in account. Clears «عروضي» on a change of user, because
@@ -529,71 +479,13 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  // ------------------------------------------------------------ admin queue
-
-  /// The review queue. Deliberately not cached: a moderator working it needs
-  /// to see what another moderator has already taken, and staleness here means
-  /// two people deciding the same listing.
-  Future<void> loadAdmin({
-    ListingStatus? filter,
-    bool reset = false,
-    bool more = false,
-  }) async {
-    if (!isAdmin) return;
-
-    final bool changed = filter != null && filter != adminFilter;
-    if (filter != null) adminFilter = filter;
-    if (_loadingAdmin) return;
-
-    if (reset || changed) {
-      adminListings = <Listing>[];
-      _adminCursor = null;
-      adminCompleted = false;
-    }
-    if (more && (adminCompleted || _adminCursor == null)) return;
-
-    _loadingAdmin = true;
-    _push(ListingsAdminState(
-      listings: adminListings,
-      filter: adminFilter,
-      completed: adminCompleted,
-      loading: adminListings.isEmpty,
-      loadingMore: adminListings.isNotEmpty && more,
-    ));
-    try {
-      final ListingsPage page = await _listings.fetchByStatus(
-        adminFilter,
-        startAfter: more ? _adminCursor : null,
-      );
-      if (!more) adminListings = <Listing>[];
-      final Set<String> known = adminListings.map((Listing l) => l.id).toSet();
-      adminListings.addAll(page.listings.where((Listing l) => known.add(l.id)));
-      _adminCursor = page.cursor ?? _adminCursor;
-      adminCompleted = page.exhausted;
-      _push(ListingsAdminState(
-        listings: adminListings,
-        filter: adminFilter,
-        completed: adminCompleted,
-      ));
-    } catch (e, s) {
-      _logError('loadAdmin', e, s);
-      _push(ListingsAdminState(
-        listings: adminListings,
-        filter: adminFilter,
-        completed: adminCompleted,
-        error: _describeError(e),
-      ));
-    } finally {
-      _loadingAdmin = false;
-    }
-  }
-
   // ----------------------------------------------------------------- writes
 
   /// Publishes a new listing. Returns its id, or `null` when the write failed.
   ///
-  /// It goes in at `pending` whatever the caller passed — the data layer
-  /// overwrites the field, and `firestore.rules` refuses the create otherwise.
+  /// It goes in at `pending` whatever the caller passed — the database forces
+  /// it on every insert (`trg_listings_publish`), and H4 answers 400 to a body
+  /// that names a status (listing-routes.ts).
   Future<String?> publish(Listing listing) async {
     if (myPendingCount >= maxPendingPerUser) {
       _push(ListingsActionFailureState(
@@ -612,7 +504,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _mineLoadedAt = null;
       _push(MyListingsState(listings: mine, completed: mineCompleted));
 
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, listing));
 
       _push(ListingsActionSuccessState(
         operation: 'publish',
@@ -651,7 +542,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
         _boardLoadedAt = null;
         _mineLoadedAt = null;
 
-        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(listing.id, listing));
 
         _push(MyListingsState(listings: mine, completed: mineCompleted));
       }
@@ -671,23 +561,22 @@ class ListingsCubit extends Cubit<ListingsStates> {
   }
 
   /// Whether the server says this listing is the signed-in viewer's (PRE-2, the owner's answer of
-  /// 2 Nov 2026), for the detail page's contact bar: an API row names no seller, so the page's
-  /// own test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200
-  /// — a 404, a refusal, no network — is "no", and the bar stays.
+  /// 2 Nov 2026), for the detail page's contact bar: the row names no seller, so the page's
+  /// own test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
+  /// network — is "no", and the bar stays.
   Future<bool> ownsOnServer(String id) async {
-    final OwnAdvertCheck? check = _ownAdvert;
-    if (check == null || phone.isEmpty) return false;
+    if (phone.isEmpty) return false;
     try {
-      return await check.listing(id);
+      return await _ownAdvert.listing(id);
     } catch (e, s) {
       _logError('ownsOnServer', e, s);
       return false;
     }
   }
 
-  /// One of mine, whole, for the edit form (H4d-2): on the API every field and each
-  /// photograph's upload, which the card in «عروضي» does not carry; on Firestore the
-  /// document. Null when it could not be read — the caller opens what it has.
+  /// One of mine, whole, for the edit form (H4d-2): every field and each photograph's upload,
+  /// which the card in «عروضي» does not carry. Null when it could not be read — the caller
+  /// opens what it has.
   Future<Listing?> mineDetail(String id) async {
     try {
       return await _owner.fetchMineDetail(id, phone: phone);
@@ -697,89 +586,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  Future<void> _notifyAdmins(String id, Listing listing) async {
-    try {
-      await _notifications.createEventForMany(
-        recipients: Moderators.phones,
-        event: NotificationEvents.listingSubmitted(
-          listingId: id,
-          title: listing.title,
-          ownerName: listing.ownerName,
-          ownerPhone: listing.ownerPhone,
-        ),
-        excludePhone: listing.ownerPhone,
-      );
-    } catch (e, s) {
-      // A doorbell that did not ring is not a reason to fail the publish: the
-      // listing is already in the queue, and the queue is the source of truth.
-      _logError('_notifyAdmins', e, s);
-    }
-  }
-
-  /// Records a moderator's decision.
-  ///
-  /// The seller is told by `onListingDecided`, not from here. The `!isAdmin`
-  /// check is a convenience — `firestore.rules` is the boundary — but it stops
-  /// a mis-wired screen firing a write that can only be refused.
-  Future<bool> decide({
-    required Listing listing,
-    required ListingStatus status,
-    String note = '',
-    int runDays = kListingDurationDays,
-  }) async {
-    if (!isAdmin || phone.isEmpty) {
-      _push(ListingsActionFailureState(operation: 'decide', error: 'not-admin'));
-      return false;
-    }
-    try {
-      final DateTime now = DateTime.now();
-      await _listings.decide(
-        id: listing.id,
-        status: status,
-        reviewedBy: phone,
-        reviewedAt: now.toString(),
-        reviewNote: note,
-        // The run is counted from the DECISION rather than the submission, so
-        // a listing that waited a week in the queue is not a week shorter.
-        expiresAt: status == ListingStatus.approved
-            ? now.add(Duration(days: runDays)).toString()
-            : null,
-      );
-
-      // Off the queue it goes — the filter it was listed under no longer
-      // matches it, and a moderator watching it linger reads the tap as
-      // having failed.
-      adminListings.removeWhere((Listing l) => l.id == listing.id);
-      _stripLoadedAt = null;
-      _boardLoadedAt = null;
-
-      _push(ListingsAdminState(
-        listings: adminListings,
-        filter: adminFilter,
-        completed: adminCompleted,
-      ));
-      _push(ListingsActionSuccessState(
-        operation: 'decide',
-        message: status == ListingStatus.approved
-            ? 'تم اعتماد العرض ونشره'
-            : 'تم رفض العرض وإبلاغ صاحبه',
-      ));
-      return true;
-    } catch (e, s) {
-      _logError('decide', e, s);
-      _push(ListingsActionFailureState(
-        operation: 'decide',
-        error: _describeError(e),
-      ));
-      return false;
-    }
-  }
-
   /// The seller pausing, resuming, or marking sold.
   ///
   /// Deliberately does NOT re-enter review: marking a load of cement sold must
-  /// not need an admin, and the rules allow this narrow pair of fields on
-  /// their own for exactly that reason.
+  /// not need an admin.
   Future<bool> setAvailability(
     Listing listing, {
     bool? isActive,
@@ -816,21 +626,14 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  /// The seller's own delete goes through the writes — H7 on the API (H4h-1).
-  /// [asModerator] is the queue's takedown, and it stays on Firestore, where
-  /// the moderator's queue is read and decided on every build: H7 is the
-  /// seller's alone, and it takes the API's ids, which the queue's rows are not.
-  Future<bool> deleteListing(Listing listing, {bool asModerator = false}) async {
+  /// The seller's own delete, H7 (H4h-1). A moderator's takedown is the
+  /// queue's (H11).
+  Future<bool> deleteListing(Listing listing) async {
     if (listing.id.isEmpty) return false;
     try {
-      if (asModerator) {
-        await _listings.remove(listing.id);
-      } else {
-        await _writes.remove(listing.id);
-      }
+      await _writes.remove(listing.id);
       mine.removeWhere((Listing l) => l.id == listing.id);
       board.removeWhere((Listing l) => l.id == listing.id);
-      adminListings.removeWhere((Listing l) => l.id == listing.id);
       _stripRaw.removeWhere((Listing l) => l.id == listing.id);
       _push(MyListingsState(listings: mine, completed: mineCompleted));
       _push(ListingsActionSuccessState(
@@ -845,28 +648,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
         error: _describeError(e),
       ));
       return false;
-    }
-  }
-
-  /// Counts one opening of a listing, once per device per listing.
-  ///
-  /// Deduplicated in `SharedPreferences` rather than server-side: a per-user
-  /// "have they seen this" document would be a read and a write on every
-  /// detail page open, for a number nobody bills on. The seller's own opens
-  /// are not counted at all — a view count a seller can inflate by refreshing
-  /// tells them nothing.
-  Future<void> registerListingView(Listing listing) async {
-    if (phone.isEmpty || listing.id.isEmpty) return;
-    if (listing.ownerPhone == phone) return;
-
-    final String key = 'listingViewed|${listing.id}';
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(key) == true) return;
-      await _listings.incrementViews(listing.id);
-      await prefs.setBool(key, true);
-    } catch (e, s) {
-      _logError('registerListingView', e, s);
     }
   }
 
@@ -901,9 +682,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
   }
 
   static String _describeError(Object error) {
-    // Firestore's code in a namespace of its own: the API answers some of the same words
-    // (`unavailable`), and a page that words a failure has to know whose it is.
-    if (error is FirebaseException) return 'firestore-${error.code}';
     if (error is ApiException) {
       // The server's refusal in the app's own token where the page already has a
       // sentence for it: the cap the app counted on its side is the server's now

@@ -33,8 +33,8 @@ class InviteToBidSheet extends StatefulWidget {
 
   final UsersCubit cubit;
 
-  /// The contractor invited — by the phone on Firestore, by the account on the
-  /// API ([UsersCubit.inviteContractorToBid]).
+  /// The contractor invited — by the account on the API
+  /// ([UsersCubit.inviteContractorToBid]).
   final UserModel contractor;
 
   /// The name the title says. The website's sheet reads its title's words

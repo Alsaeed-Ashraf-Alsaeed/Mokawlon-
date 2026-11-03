@@ -7,9 +7,8 @@
 // a page showing the board offers «المفتوحة» and «المغلقة» there, and never a «الكل» that would
 // answer only the open board. The board is shown on TWO pages: the home feed's «see more»
 // (`AskedServicesPage`) and the contractor's own «الطلبات» tab (`MyRequestsPage`, not `onlyMine`).
-// Both ask the store (`holdsClosed`, `holdsAll`), so each is built here over the real `RequestsApi`
-// and over the real Firestore class; the customer's «طلباتي», whose rows are their own, keeps all
-// three.
+// Each is built here over the real `RequestsApi`; the customer's «طلباتي», whose rows are their own,
+// keeps all three.
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -23,9 +22,6 @@ import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
-import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/asked_services_page.dart';
@@ -54,33 +50,15 @@ RequestsApi _api(List<String> asked) {
   return RequestsApi(client, PlacesApi(client), TradesApi(client));
 }
 
-/// The real Firestore class — `holdsClosed` included — with only its board query answered empty.
-class _Firestore extends UsersFirestore {
-  final List<AskedServiceFilter> asked = <AskedServiceFilter>[];
-  @override
-  Future<QueryPage> paginateAskedServices({bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all, String? postedAfter}) async {
-    asked.add(filter);
-    return QueryPage.end;
-  }
-}
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// `phone` reads Firebase Auth's session in the app, which a widget test has none of: nobody is
-/// signed in, so «طلباتي» settles empty without reaching a store.
+/// Nobody is signed in, so «طلباتي» settles empty without reaching a store.
 class _Cubit extends UsersCubit {
-  _Cubit() : super(notificationsFirestore: _Bell());
+  _Cubit() : super();
   @override
   String get phone => '';
 }
 
 UsersCubit _overApi(List<String> asked) => _Cubit()
-  ..usersFirestore = _Firestore()
   ..requestsReads = _api(asked);
-UsersCubit _overFirestore(_Firestore store) => _Cubit()..usersFirestore = store;
 
 Future<void> _pump(WidgetTester tester, Widget page, UsersCubit cubit) async {
   await tester.pumpWidget(ScreenUtilInit(
@@ -129,14 +107,6 @@ void main() {
       await _settle(tester);
       expect(_tabs(asked).last, 'closed', reason: '«المغلقة» did not ask the API\'s closed tab');
     });
-
-    testWidgets('OVER FIRESTORE — the control: the instrument sees all three and العاجلة, and Firestore is the store that answered', (WidgetTester tester) async {
-      isGuestUser = true;
-      final _Firestore store = _Firestore();
-      await _pump(tester, const MyRequestsPage(onlyMine: false), _overFirestore(store));
-      expect(_chips(_withUrgent), <String, int>{'المفتوحة': 1, 'المغلقة': 1, 'الكل': 1, 'العاجلة': 1});
-      expect(store.asked, isNotEmpty);
-    });
   });
 
   testWidgets('THE CUSTOMER\'S «طلباتي» (onlyMine) keeps all three over the API — its rows are their own, closed ones included — and has no العاجلة', (WidgetTester tester) async {
@@ -156,14 +126,6 @@ void main() {
       await tester.tap(find.text('المغلقة'));
       await _settle(tester);
       expect(_tabs(asked).last, 'closed', reason: '«المغلقة» did not ask the API\'s closed tab');
-    });
-
-    testWidgets('OVER FIRESTORE — the control: all three', (WidgetTester tester) async {
-      isGuestUser = true;
-      final _Firestore store = _Firestore();
-      await _pump(tester, const AskedServicesPage(), _overFirestore(store));
-      expect(_chips(_status), <String, int>{'المفتوحة': 1, 'المغلقة': 1, 'الكل': 1});
-      expect(store.asked, isNotEmpty);
     });
   });
 }

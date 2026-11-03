@@ -23,13 +23,13 @@ import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053', _a = '+966552160050', _b = '+966552160054', _c = '+966552160051';
@@ -87,15 +87,11 @@ class _Store implements ChatStore {
   @override
   Future<void> markRead({required String chatId, required String myPhone}) async => said.add('markRead $chatId');
   @override
-  bool get takesPhotos => false;
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Firestore's mirror of the block list: the app filters by its own copy, and reads nothing for a move.
 class _PhoneBlocks implements BlockedRemote {
-  @override
-  bool get holdsTheList => false;
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override
@@ -347,15 +343,21 @@ void main() {
 
   testWidgets("A BLOCKED PARTY's conversation is not read when its room is left — the list leaves it out",
       (WidgetTester tester) async {
+    // The other party by account, as J1 and J3 name them: the block list keeps nothing else.
+    const String account = '01a0c1d2-0000-7000-8000-0000000000f1';
+    // Two list reads, both without it: the first before the room, the second for the block, which
+    // the server answers leaving the blocked party out (D1).
     final _Store store = _Store()
       ..pages.add(_page(<ChatThreadModel>[]))
-      ..one[_chatA] = _row(_chatA, _a, _nameA, minute: 5);
+      ..pages.add(_page(<ChatThreadModel>[]))
+      ..one[_chatA] = _row(_chatA, account, _nameA, minute: 5);
     final NavigatorState nav = await _app(tester, _cubit(store));
-    await _openFromOutside(tester, nav, _chatA, _a, _nameA);
-    await BlockedUsers.instance.block(_a, ownerPhone: _me, name: _nameA);
+    await _openFromOutside(tester, nav, _chatA, account, _nameA);
+    await BlockedUsers.instance.block(account, ownerPhone: _me, name: _nameA);
     nav.pop();
     await _settle(tester);
-    expect(store.reads, <String>['J1 first']);
+    expect(store.reads, <String>['J1 first', 'J1 first'],
+        reason: 'the list is read again for the block itself; the room left is not read (no J3)');
     expect(_drawn('لا توجد محادثات'), 1);
   });
 

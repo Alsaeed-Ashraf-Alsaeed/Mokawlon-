@@ -10,10 +10,8 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
-import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
-import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
@@ -54,14 +52,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   late UsersCubit usersCubit;
   TextEditingController editServiveController = TextEditingController();
 
-  /// The customer who posted this project, once loaded.
-  ///
-  /// One document read, made only here. This is the screen where a contractor
-  /// decides whether to spend an evening pricing a villa, so knowing who they
-  /// would be working for is worth exactly one read — and it is not worth one
-  /// per card on the feed, which is why the badge appears here and not there.
-  UserModel? _poster;
-
   @override
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
@@ -70,16 +60,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     usersCubit.registerAskedServiceView(widget.askedService).then((_) {
       if (mounted) setState(() {});
     });
-    _loadPoster();
     if (_isPublicApiRow) _loadWhole();
   }
 
   /// A row the API's public board answered (H5-0b): an address and no customer. The owner's own
   /// rows from «طلباتي» carry the phone the API stamps on them (`requestJsonFromMine`), so they are
-  /// not this. On such a row the page shows no person, and hides what has no API door yet — the
-  /// report menu — rather than aim it at Firestore by a phone the row does not have. The bookmark has
-  /// one: it saves under the API's own id through L1–L3 (`SavedRequests.idOf`). The quotes draw there
-  /// through the seam (H5-1b-3), the negotiation behind the store's `negotiates` and the plan behind
+  /// not this. On such a row the page shows no person, and hides the report menu, which has no
+  /// account here to file against. The bookmark saves under the API's own id through L1–L3
+  /// (`SavedRequests.idOf`). The quotes draw there through the seam (H5-1b-3), and the plan behind
   /// the row's shape (`ApplicationsSection`).
   bool get _isPublicApiRow =>
       widget.askedService.apiId.isNotEmpty && widget.askedService.customerPhone.isEmpty;
@@ -109,23 +97,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       });
     } catch (_) {
       // Left as the card had it.
-    }
-  }
-
-  /// Never blocks the page: the project is readable without it, and a failure
-  /// simply leaves the badge off rather than replacing the screen with an
-  /// error.
-  Future<void> _loadPoster() async {
-    // No customer on an API row (H5-0b): there is nobody to read, and a read by '' would ask
-    // Firestore for a user document at the collection's root.
-    if (_isOwner || widget.askedService.customerPhone.isEmpty) return;
-    try {
-      final UserModel poster = await usersCubit
-          .getEachWorkerDataFromCubit(widget.askedService.customerPhone);
-      if (!mounted) return;
-      setState(() => _poster = poster);
-    } catch (_) {
-      // Left null.
     }
   }
 
@@ -188,8 +159,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   size: 22.r, color: AppTheme.textPrimary),
             ),
           // Hides itself on your own request, so it never sits beside the
-          // owner's edit/delete pair. Not on an API row until reports have an
-          // API door: it would file one against a phone the row does not have.
+          // owner's edit/delete pair. Not on a public row: it names no account
+          // to file against.
           if (!_isPublicApiRow)
             ModerationMenu(
               authorPhone: widget.askedService.customerPhone,
@@ -249,11 +220,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               _scopeCard(),
               _briefCard(),
               _readinessCard(),
-              // On an API row the section is a contractor's own quote, through the seam
-              // (H5-1b-3: D12 read, D13 filed), with the negotiation left out where the store
-              // does not negotiate. The customer's side never draws on a public row: no row the
-              // board answered is the viewer's own project, and a guest or a browsing customer
-              // gets nothing from the section at all.
+              // On a public row the section is a contractor's own quote, through the seam
+              // (H5-1b-3: D12 read, D13 filed). The customer's side never draws on a public
+              // row: no row the board answered is the viewer's own project, and a guest or a
+              // browsing customer gets nothing from the section at all.
               ApplicationsSection(
                   askedService: widget.askedService,
                   // An approval or a completion down in the section moves the
@@ -310,7 +280,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
                     Text(
-                      // A Firestore row's customer, an API row's first name (0318), else the job.
+                      // The customer's name where the row has one, else the poster's first name
+                      // (0318), else the job.
                       widget.askedService.heading,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -400,18 +371,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                   ),
                 ),
               ),
-            ),
-          ],
-          // The one document read this page makes on the poster pays for this
-          // line, so it gets its own row rather than being squeezed in beside
-          // the status pill where it had to be truncated.
-          if (_poster != null) ...<Widget>[
-            SizedBox(height: 12.h),
-            Divider(height: 1.h, color: AppTheme.divider),
-            SizedBox(height: 10.h),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: ReputationBadge(user: _poster!),
             ),
           ],
         ],

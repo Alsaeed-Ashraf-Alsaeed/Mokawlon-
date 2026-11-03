@@ -1,13 +1,13 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/api_client.dart';
-import '../api/api_config.dart';
+
 
 // النفاذ الوطني الموحد, on the phone.
 //
@@ -17,8 +17,9 @@ import '../api/api_config.dart';
 // differently depending on which one somebody opened is exactly the failure
 // that rule exists to prevent.
 //
-// Nothing here decides anything. The badge is server-owned, the gate is a
-// server document, and `firestore.rules` enforces both. This file only decides
+// Nothing here decides anything. The badge is server-owned, the gate is the
+// server's (`GET /config/nafath`), and the API enforces both
+// (`nafath_required`). This file only decides
 // what to *say* and whether to show the introduction.
 
 /// Whether publishing a property currently requires the badge.
@@ -66,14 +67,11 @@ class NafathConfig {
     }
   }
 
-  /// Where the gate is read. On a build that names an API, `GET
-  /// /config/nafath`: that build has no Firebase session, and the route serves
-  /// the one field [decide] reads (core's `nafathGate`). Firestore's document
-  /// otherwise. A test hands [client] to answer the route through the source
-  /// the screens build.
-  static NafathGateSource chooseSource({http.Client? client}) => ApiConfig.enabled
-      ? ApiNafathGateSource(ApiClient.fromEnvironment(client: client))
-      : const FirestoreNafathGateSource();
+  /// Where the gate is read: `GET /config/nafath`, which serves the one field
+  /// [decide] reads (core's `nafathGate`). A test hands [client] to answer the
+  /// route through the source the screens build.
+  static NafathGateSource chooseSource({http.Client? client}) =>
+      ApiNafathGateSource(ApiClient.fromEnvironment(client: client));
 
   /// The one read this app makes, reused for the rest of the run.
   ///
@@ -84,9 +82,8 @@ class NafathConfig {
   /// Caching a *gate* is normally the mistake `wathq.js` records — a five
   /// minute cache made an emergency switch take five minutes to bite. It is
   /// safe here for one specific reason: this gate decides only what the screens
-  /// SAY. What they are allowed to do is decided on every write by
-  /// `firestore.rules` on the Firestore build and by the API's
-  /// `trg_property_nafath` on the other, each reading the gate itself. A stale
+  /// SAY. What they are allowed to do is decided on every write by the API's
+  /// `trg_property_nafath`, reading the gate itself. A stale
   /// value can word a screen a session late; it can never let a publish through.
   static Future<NafathGate>? _inFlight;
 
@@ -103,7 +100,7 @@ class NafathConfig {
   @visibleForTesting
   static NafathGate decide(Map<String, dynamic>? config) {
     if (config == null) return NafathGate.off;
-    // Exactly `true`. A string "true" typed into the Firebase console is not an
+    // Exactly `true`. A string "true" in the stored config is not an
     // instruction to block every publisher — unlike `AppVersionGate`, which
     // tolerates a string because failing to parse there *disables* its gate.
     // Here a lenient parse would enable one.
@@ -117,21 +114,7 @@ abstract class NafathGateSource {
   Future<Map<String, dynamic>?> read();
 }
 
-/// Firestore's `config/nafath`, the Firestore build's.
-class FirestoreNafathGateSource implements NafathGateSource {
-  const FirestoreNafathGateSource([this._firestore]);
-
-  final FirebaseFirestore? _firestore;
-
-  @override
-  Future<Map<String, dynamic>?> read() async {
-    final DocumentSnapshot<Map<String, dynamic>> snap =
-        await (_firestore ?? FirebaseFirestore.instance).collection('config').doc('nafath').get();
-    return snap.exists ? snap.data() : null;
-  }
-}
-
-/// `GET /config/nafath`, the API build's: core's `nafathGate`, the reading of
+/// `GET /config/nafath`: core's `nafathGate`, the reading of
 /// the stored value the API holds to. Unsigned: it names nobody.
 class ApiNafathGateSource implements NafathGateSource {
   const ApiNafathGateSource(this._client);
@@ -185,12 +168,10 @@ class NafathCopy {
 
 /// The server's refusal vocabulary, in Arabic.
 ///
-/// The keys are what `nafathStart` puts in its `HttpsError` message and what
-/// `nafathCallback` puts in `?nafath=` — or, on the API build, what
-/// [NafathStart] makes of T1's answer. Transcribed rather than imported
-/// because Dart and the function share no module — the same arrangement
-/// `OtpErrorCode` already has, and `NAFATH_MESSAGE` in `webapp/src/lib/nafath.ts`
-/// is the other copy. Change one, change all three.
+/// The keys are what [NafathStart] makes of T1's answer and what the callback
+/// puts in `?nafath=`. Transcribed rather than imported because Dart and the
+/// server share no module; `NAFATH_MESSAGE` in `webapp/src/lib/nafath.ts` is
+/// the other copy. Change one, change both.
 const Map<String, String> kNafathMessages = <String, String>{
   'ok': 'تم توثيق هويتك عبر النفاذ الوطني بنجاح.',
 
@@ -200,8 +181,7 @@ const Map<String, String> kNafathMessages = <String, String>{
       'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.',
   'too_many_attempts': 'حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.',
 
-  // `nafathStart` could not open a transaction — Firestore blinked — or, on the
-  // API build, T1 failed or could not be reached ([NafathStart]). The one
+  // T1 failed or could not be reached ([NafathStart]). The one
   // refusal on this list where trying again IS the right advice, so it says so
   // rather than borrowing the "we have not finished the integration" wording.
   'start_failed': 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.',

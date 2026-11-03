@@ -2,13 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A contact's notice to the contractor (P-34). On an API build a call or a WhatsApp opened from a
-// contractor's profile says so to C9 (W-8j) by the contractor's ACCOUNT, signed, and sends nothing
-// of the caller — the server writes the notice in its own copy — where the page wrote a notice into
-// the contractor's Firestore inbox, which the rules refuse to a build with no Firebase session. On
-// a Firebase build the notice is the one the page wrote before. The page tells once per visit, not
-// for a guest, not on one's own profile, and nothing to a contractor the build's store cannot
-// address; a refusal is reported, never thrown, and the dialler opens regardless.
+// A contact's notice to the contractor (P-34). A call or a WhatsApp opened from a contractor's
+// profile says so to C9 (W-8j) by the contractor's ACCOUNT, signed, and sends nothing of the
+// caller — the server writes the notice in its own copy. The page tells once per visit, not for a
+// guest, not on one's own profile, and nothing to a contractor the store cannot address; a
+// refusal is reported, never thrown, and the dialler opens regardless.
 import 'dart:convert';
 import 'dart:io';
 
@@ -25,15 +23,12 @@ import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/notification_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053', _contractorSignIn = '+966552160051';
@@ -44,63 +39,33 @@ Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: Da
 /// The profile C2 answers: the account, and the phone the owner decided to publish.
 UserModel _apiProfile() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
 
-/// A Firestore document: the phone is the address, and it carries no account.
-UserModel _firestoreDoc() => UserModel.fromJson(<String, dynamic>{'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+/// A profile with no account: the phone alone, which the API cannot address.
+UserModel _noAccount() => UserModel.fromJson(<String, dynamic>{'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
 
 UserModel _me() => UserModel.fromJson(<String, dynamic>{'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true});
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A Firestore inbox that records what was written into whose.
-class _Inbox implements NotificationsFirestore {
-  final List<String> made = <String>[];
-  final List<NotificationEvent> events = <NotificationEvent>[];
-
-  @override
-  Future<NotificationModel> createEvent({required String recipientPhone, required NotificationEvent event}) async {
-    made.add(recipientPhone);
-    events.add(event);
-    return NotificationModel(
-        id: 'n', type: event.type, title: event.title, body: event.body, read: false, createdAt: DateTime.utc(2026, 10, 28));
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// A lead store whose address rule the test picks — by account (the API's) or by phone
-/// (Firestore's) — and which records who it was asked to tell, or refuses.
+/// A lead store that addresses a contractor by account, as the API's, and records who it was
+/// asked to tell, or refuses.
 class _Leads implements LeadNotices {
-  _Leads({this.byAccount = true, this.refusal});
-  final bool byAccount;
+  _Leads({this.refusal});
   final Object? refusal;
   final List<String> told = <String>[];
   int asked = 0;
 
   @override
-  bool canTell(UserModel contractor) => byAccount ? contractor.apiId.isNotEmpty : contractor.phone.isNotEmpty;
+  bool canTell(UserModel contractor) => contractor.apiId.isNotEmpty;
 
   @override
   Future<void> contacted(UserModel contractor, UserModel caller) async {
     asked++;
     if (refusal != null) throw refusal!;
-    told.add('${byAccount ? contractor.apiId : contractor.phone} by ${caller.phone}');
+    told.add('${contractor.apiId} by ${caller.phone}');
   }
 }
 
-/// The inbox cubit with [leads] as its store, recording any notice the page sends the old way.
+/// The inbox cubit with [leads] as its store.
 class _Told extends NotificationsCubit {
-  _Told(LeadNotices leads) : super(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore(), leads: leads);
-  final List<String> sent = <String>[];
-
-  @override
-  Future<bool> sendEvent({required String recipientPhone, required NotificationEvent event}) async {
-    sent.add(recipientPhone);
-    return true;
-  }
+  _Told(LeadNotices leads) : super(leads: leads);
 }
 
 /// A review store that addresses nobody: this test is about the contact bar, not the review card.
@@ -114,7 +79,7 @@ class _NoHire implements ContractorReviews {
 
 /// A signed-in viewer whose profile read answers nothing (the page keeps the card it was given).
 class _Viewer extends UsersCubit {
-  _Viewer(UserModel me) : super(notificationsFirestore: _Bell()) {
+  _Viewer(UserModel me) : super() {
     contractorReviews = _NoHire();
     currentUserModel = me;
   }
@@ -199,37 +164,24 @@ void main() {
     expect(routes, contains("app.post('/api/v1/contractors/:id/contacted'"));
   });
 
-  test('ADDRESSING: the API tells a contractor by the account, Firestore by the phone; neither by what it lacks', () {
+  test('ADDRESSING: the API tells a contractor by the account, never one without', () {
     final LeadNoticesApi api = LeadNoticesApi(ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
         client: MockClient((http.Request req) async => http.Response('', 204))));
-    final LeadNoticesFirestore firestore = LeadNoticesFirestore(_Bell());
-    expect(<bool>[api.canTell(_apiProfile()), api.canTell(_firestoreDoc())], <bool>[true, false]);
-    expect(<bool>[firestore.canTell(_apiProfile()), firestore.canTell(_firestoreDoc())], <bool>[true, true]);
-    expect(firestore.canTell(UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'x', 'phone': ''})), isFalse);
-  });
-
-  test('FIRESTORE: the notice the page wrote before, into the contractor\'s inbox by phone, the caller as its actor', () async {
-    final _Inbox inbox = _Inbox();
-    await LeadNoticesFirestore(inbox).contacted(_firestoreDoc(), _me());
-    expect(inbox.made, <String>[_contractor]);
-    final NotificationEvent e = inbox.events.single;
-    final NotificationEvent expected = NotificationEvents.contractorContacted(customerName: 'عميل', customerPhone: _customer, workerPhone: _contractor);
-    expect(<Object?>[e.type, e.title, e.body, e.targetType, e.targetId, e.actorPhone],
-        <Object?>[expected.type, expected.title, expected.body, expected.targetType, expected.targetId, expected.actorPhone]);
+    expect(<bool>[api.canTell(_apiProfile()), api.canTell(_noAccount())], <bool>[true, false]);
   });
 
   test('THE CUBIT hands the contractor and the caller to its store; a refusal is reported, never thrown', () async {
     final _Leads leads = _Leads();
-    final NotificationsCubit cubit = NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore(), leads: leads);
+    final NotificationsCubit cubit = NotificationsCubit(leads: leads);
     expect(cubit.canTellContacted(_apiProfile()), isTrue);
-    expect(cubit.canTellContacted(_firestoreDoc()), isFalse);
+    expect(cubit.canTellContacted(_noAccount()), isFalse);
     expect(await cubit.tellContacted(_apiProfile(), _me()), isTrue);
     expect(leads.told, <String>['$_c1 by $_customer']);
     await cubit.close();
 
     final NotificationsCubit refused = NotificationsCubit(
-        notificationsFirestore: _Bell(), usersFirestore: UsersFirestore(), leads: _Leads(refusal: const ApiException(429, 'rate_limited')));
+        leads: _Leads(refusal: const ApiException(429, 'rate_limited')));
     final List<NotificationsStates> seen = <NotificationsStates>[];
     final sub = refused.stream.listen(seen.add);
     expect(await refused.tellContacted(_apiProfile(), _me()), isFalse);
@@ -240,36 +192,18 @@ void main() {
     await refused.close();
   });
 
-  test('ON A FIREBASE BUILD the cubit\'s own store writes the notice into the inbox the cubit was given', () async {
-    final _Inbox inbox = _Inbox();
-    final NotificationsCubit cubit = NotificationsCubit(notificationsFirestore: inbox, usersFirestore: UsersFirestore());
-    expect(await cubit.tellContacted(_firestoreDoc(), _me()), isTrue);
-    expect(inbox.made, <String>[_contractor]);
-    await cubit.close();
-  });
-
-  testWidgets('THE PAGE: call then WhatsApp is ONE contact, told through the build\'s store by the account, and nothing is written the old way', (WidgetTester tester) async {
+  testWidgets('THE PAGE: call then WhatsApp is ONE contact, told through C9 by the account', (WidgetTester tester) async {
     final _Leads leads = _Leads();
     final _Told bell = _Told(leads);
     await _pump(tester, bell, _Viewer(_me()), _apiProfile());
     await _callThenWhatsApp(tester);
     expect(leads.told, <String>['$_c1 by $_customer']);
-    expect(bell.sent, isEmpty, reason: 'a Firestore notice beside C9\'s is two notices — and refused on a build with no Firebase session');
-  });
-
-  testWidgets('THE PAGE on a Firebase build tells by the phone, through the same store', (WidgetTester tester) async {
-    final _Leads leads = _Leads(byAccount: false);
-    final _Told bell = _Told(leads);
-    await _pump(tester, bell, _Viewer(_me()), _firestoreDoc());
-    await _callThenWhatsApp(tester);
-    expect(leads.told, <String>['$_contractor by $_customer']);
-    expect(bell.sent, isEmpty);
   });
 
   testWidgets('THE PAGE tells nobody it cannot address, nobody on their own profile, and nothing for a guest', (WidgetTester tester) async {
-    // The API's store, a contractor it cannot address (a Firestore document: no account).
+    // A contractor the store cannot address: no account.
     final _Leads unaddressable = _Leads();
-    await _pump(tester, _Told(unaddressable), _Viewer(_me()), _firestoreDoc());
+    await _pump(tester, _Told(unaddressable), _Viewer(_me()), _noAccount());
     await _callThenWhatsApp(tester);
     expect(unaddressable.told, isEmpty);
 
@@ -316,6 +250,5 @@ void main() {
     await _callThenWhatsApp(tester);
     expect(launched, <String>['tel', 'whatsapp'], reason: 'both apps were asked for, the refusal notwithstanding');
     expect(leads.asked, 1);
-    expect(bell.sent, isEmpty, reason: 'no fallback to a Firestore notice');
   });
 }

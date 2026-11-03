@@ -28,9 +28,10 @@ import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
 
-/// Field ceilings, mirroring `firestore.rules` and the site's form.
+/// Field ceilings, mirroring the API's draft schema (request-routes.ts) and the
+/// site's form.
 ///
-/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the rules do
+/// ALL THREE MUST STAY IN SYNC — a form that accepts more than the API does
 /// produces a publish that fails at the last step with nothing useful to say.
 class _Limits {
   const _Limits._();
@@ -552,8 +553,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   /// The line under the form when a save is refused: the server's reason in
   /// the message table's words when it has them (H4g-2 — `unknown_trade`,
-  /// `duplicate_request`, `photo_not_uploaded`…), Firestore's offline as no
-  /// connection (R22-P45-3), else the one sentence the form always had.
+  /// `duplicate_request`, `photo_not_uploaded`…), else the one sentence the
+  /// form always had.
   static String _failureText(String? code) =>
       writeFailureText(code, otherwise: 'تعذّر حفظ الطلب، حاول مرة أخرى');
 

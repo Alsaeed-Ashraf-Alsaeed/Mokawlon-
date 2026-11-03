@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_styled_toast/flutter_styled_toast.dart';
 
 import '../../data/countries.dart';
 import '../../logic/auth_cubit/auth_cubit.dart';
@@ -443,28 +442,16 @@ class _WelcomePageState extends State<WelcomePage> {
     FocusScope.of(context).unfocus();
     setState(() => wasLoggingIn = true);
     try {
-      // The API build learns "new number" only after the code (see AuthCubit).
-      final bool exists = await cubit.accountAssumedBeforeCode(phone);
+      // An account is assumed: A1 answers the same for every number, so a new
+      // one is learned only after the code (see AuthCubit).
+      await cubit.verifyPhoneNumber2(
+        wasExisted: true,
+        phone: phone,
+        context: context,
+        userModel: null,
+      );
       if (!mounted) return;
-      if (exists) {
-        await cubit.verifyPhoneNumber2(
-          wasExisted: true,
-          phone: phone,
-          context: context,
-          userModel: null,
-        );
-        if (!mounted) return;
-        await Future<void>.delayed(const Duration(seconds: 3));
-      } else {
-        showToast(
-          'لا يوجد حساب على هذا الرقم، برجاء إنشاء حساب جديد',
-          position: StyledToastPosition.top,
-          backgroundColor: Colors.red,
-          duration: const Duration(seconds: 5),
-          toastHorizontalMargin: 20,
-          context: context,
-        );
-      }
+      await Future<void>.delayed(const Duration(seconds: 3));
     } finally {
       if (mounted) setState(() => wasLoggingIn = false);
     }

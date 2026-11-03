@@ -4,7 +4,7 @@
 //
 // A contractor's own quote over the API (H5-1b-3): D12 read into the app's own quote, D13 sent as
 // the draft's TERMS key for key and nothing about their standing, both signed and by the project's
-// address; a refusal left as the server named it; and what the store does besides the write.
+// address; a refusal left as the server named it.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -17,7 +17,7 @@ import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const Map<String, dynamic> _places = <String, dynamic>{
@@ -183,11 +183,6 @@ void main() {
     expect(none.requests, isEmpty);
   });
 
-  test('WHAT THE API DOES BESIDES THE WRITE: it tells the customer and times the response itself, and it negotiates — rounds and visits reach D15 and D17 (H5-1d)', () {
-    final QuotesApi api = _Server().api();
-    expect(<bool>[api.tellsTheCustomer, api.timesTheResponse, api.negotiates], <bool>[true, true, true]);
-  });
-
   // ---- The customer's side (CustomerQuotes): D11 and D16.
   Map<String, dynamic> row(String id, {String status = 'pending', Map<String, dynamic>? visit, List<num> costs = const <num>[0, 0, 0, 0]}) => <String, dynamic>{
         'id': id, 'requestId': _p1,
@@ -258,10 +253,6 @@ void main() {
     await expectLater(s.api().approve(_project(), quote('', phone: _me), losers: const <ServiceApplication>[]), throwsA(isA<StateError>()));
     await expectLater(s.api().approve(_project(apiId: ''), quote(q1), losers: const <ServiceApplication>[]), throwsA(isA<StateError>()));
     expect(s.requests.length, 1);
-  });
-
-  test('THE DECISION\'S DOOR TELLS THE APPLICANTS on the API; the phone tells them on Firestore', () {
-    expect(<bool>[_Server().api().tellsTheApplicants, UsersFirestore().tellsTheApplicants], <bool>[true, false]);
   });
 
   // ---- The negotiation (QuoteNegotiation, H5-1d): D11's and D12's thread and visit, D15, D17.
@@ -344,10 +335,5 @@ void main() {
     await expectLater(s.api().setVisit(_project(apiId: ''), quote(q1), status: SiteVisitStatus.confirmed, visitAt: '', proposedBy: ''),
         throwsA(isA<StateError>()));
     expect(s.requests.length, 1);
-  });
-
-  test('THE DOORS TELL THE OTHER PARTY on the API; the phone tells them on Firestore — and both stores negotiate', () {
-    final UsersFirestore fs = UsersFirestore();
-    expect(<bool>[_Server().api().tellsTheOtherParty, fs.tellsTheOtherParty, fs.negotiates], <bool>[true, false, true]);
   });
 }

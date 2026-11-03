@@ -32,14 +32,31 @@ class MeApi {
     return (user: userModelFromMe(m), listed: m['isListedModerator'] == true, elevated: m['isModerator'] == true);
   }
 
-  /// B2. The name and the city; either may be left out. `cityId` is the
+  /// B2. The name, the city, the about, and a contractor's availability and
+  /// hourly rate; whatever is left out stays as it is. `cityId` is the
   /// catalogue's id — an unknown one is refused by name (`invalid`, field
   /// `cityId`), so a caller resolves the picker's word through the catalogue
-  /// first and sends nothing for a word it does not know.
-  Future<UserModel> patchMe({String? name, int? cityId}) async => userModelFromMe(await _client.sendJson('PATCH', '/me', <String, dynamic>{
+  /// first and sends nothing for a word it does not know. An empty rate is
+  /// sent as null, which clears it (the site's editor sends the same). A
+  /// customer's contractor part is refused (`conflict`, `not_a_contractor`).
+  Future<UserModel> patchMe({String? name, int? cityId, String? aboutMe, bool? isAvailable, String? hourlyRateText}) async =>
+      userModelFromMe(await _client.sendJson('PATCH', '/me', <String, dynamic>{
         if (name != null && name.trim().isNotEmpty) 'name': name.trim(),
         if (cityId != null) 'cityId': cityId,
+        if (aboutMe != null) 'aboutMe': aboutMe.trim(),
+        if (isAvailable != null || hourlyRateText != null)
+          'contractor': <String, dynamic>{
+            if (isAvailable != null) 'isAvailable': isAvailable,
+            if (hourlyRateText != null) 'hourlyRateText': hourlyRateText.trim().isEmpty ? null : hourlyRateText.trim(),
+          },
       }, auth: true));
+
+  /// B2's photo (0235), a route of its own: the upload behind it, by U2's id,
+  /// never an address. Refused `not_found` for an upload that is not the
+  /// caller's, and `conflict` `upload_not_complete` for one U2 has not
+  /// confirmed.
+  Future<UserModel> putPhoto(String uploadId) async =>
+      userModelFromMe(await _client.sendJson('PUT', '/me/photo', <String, dynamic>{'uploadId': uploadId}, auth: true));
 
   /// BG. A code to the account's OWN login number, by WhatsApp, before B6
   /// deletes anything. Refused with `cooldown` (and `retryAfterSeconds`),

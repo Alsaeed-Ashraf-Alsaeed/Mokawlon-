@@ -2,41 +2,29 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../api/api_client.dart';
-import '../api/api_config.dart';
+
 import '../api/api_messages.dart';
 import '../api/secure_token_store.dart';
-import '../web_services/functions_api.dart';
+import 'nafath_gate.dart' show nafathMessage;
 
-/// «وثّق هويتك عبر النفاذ», by build: the address the browser is sent to. The
-/// Firestore build asks the `nafathStart` function, as it always has. The API
-/// build asks T1 (`POST /nafath/start`, signed): it holds no Firebase session
-/// for the function to start one for. Either way the client decides nothing
-/// about the start — every refusal of it is the server's, thrown as
-/// [NafathStartFailure] with the code `nafathMessage` words. A sign-in that has
-/// ended is not the start's refusal: the API build says it in the sign-in's own
-/// words, and where it holds no session it refuses itself, before anything is
-/// sent ([ApiNafathStart]).
+
+/// «وثّق هويتك عبر النفاذ»: the address the browser is sent to, from T1
+/// (`POST /nafath/start`, signed). The client decides nothing about the start
+/// — every refusal of it is the server's, thrown as [NafathStartFailure] with
+/// the code `nafathMessage` words. A sign-in that has ended is not the start's
+/// refusal: it is said in the sign-in's own words, and where the app holds no
+/// session it refuses itself, before anything is sent ([ApiNafathStart]).
 sealed class NafathStart {
   const NafathStart();
 
-  /// The one place `lib/` asks which build starts a verification.
-  static NafathStart choose() => ApiConfig.enabled
-      ? ApiNafathStart(ApiClient.fromEnvironment(tokens: SecureTokenStore()))
-      : const FunctionsNafathStart();
+  /// The one place `lib/` builds the starter.
+  static NafathStart choose() => ApiNafathStart(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
   /// The provider's address for this account's new transaction.
   Future<String> start();
 }
 
-/// The Firestore build's: the `nafathStart` callable.
-class FunctionsNafathStart extends NafathStart {
-  const FunctionsNafathStart();
-
-  @override
-  Future<String> start() => FunctionsApi().startNafath();
-}
-
-/// The API build's: T1. Its two refusals keep their codes — `not_configured`
+/// T1. Its two refusals keep their codes — `not_configured`
 /// (no provider yet: not the person's fault, and worded so) and
 /// `too_many_attempts` (the hourly window). A sign-in that has ended — a 401
 /// with one of the sign-in's own codes, [_signInEnded] — is said in the
@@ -89,4 +77,20 @@ class ApiNafathStart extends NafathStart {
     if (url is! String || url.isEmpty) throw const NafathStartFailure('start_failed');
     return url;
   }
+}
+
+/// A start refused, carrying its code — T1's, or, where the app holds no
+/// session to sign with, ApiClient's own `unauthenticated` — so the screen can render the one Arabic
+/// sentence that matches it; or, where the refusal is the sign-in's and not the
+/// start's, the sign-in's own sentence, [message] given by whoever read it.
+class NafathStartFailure implements Exception {
+  const NafathStartFailure(this.code, {String? message}) : _message = message;
+
+  final String code;
+  final String? _message;
+
+  String get message => _message ?? nafathMessage(code);
+
+  @override
+  String toString() => 'NafathStartFailure($code)';
 }

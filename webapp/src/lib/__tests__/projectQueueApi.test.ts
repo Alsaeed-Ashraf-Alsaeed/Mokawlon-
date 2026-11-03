@@ -106,8 +106,9 @@ describe("a decision: D21, in the Firebase half's words", () => {
     expect(fb).toContain("<p>سبب الرفض السابق: {r.reviewNote}</p>");
     expect(fb).toContain(`setError("${DECISION_FAILED}");`);
     expect(fb).toContain("maxLength={500}");
-    // The presets: the app's list, in its order, read from its declaration; the Firebase half reads them here.
-    const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/projects_admin_page.dart"), "utf8");
+    // The presets: the app's list, in its order, read from its declaration; the Firebase half reads them here. The
+    // app's declaration is on its API queue since its Firebase page went (API-ONLY, 2 Nov 2026).
+    const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/request_queue_api_page.dart"), "utf8");
     const decl = dart.slice(dart.indexOf("const List<String> kProjectRejectReasons = <String>["), dart.indexOf("];", dart.indexOf("kProjectRejectReasons")));
     expect([...decl.matchAll(/'([^']+)'/g)].map((m) => m[1])).toEqual([...PROJECT_REJECT_REASONS]);
     expect(fb).toContain('import { PROJECT_REJECT_REASONS } from "@/lib/models/projectQueueApi";');

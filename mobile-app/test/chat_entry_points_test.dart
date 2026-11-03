@@ -2,8 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Where a conversation is opened (P-38): every page opens it through the chat's store, which the
-// cubit chose — by the other party's phone on Firestore, by their account on the API (J2). A
+// Where a conversation is opened (P-38): every page opens it through the chat's store, by the other
+// party's account (J2). A
 // contractor's profile opens it by the account C2 named, and the room names them by it; a refusal
 // is said in the API's sentence. A property's or a listing's page holds its publisher's phone and
 // the advert, and the new backend names no publisher's account (D1): there «مراسلة» opens the
@@ -12,7 +12,7 @@
 // the server's meter on openings by advert among them, the user's own advert, a conversation a block
 // has closed — is said in its own sentence. The call and WhatsApp are drawn where there is
 // a number to dial: an advert with none offers «مراسلة» alone on the API's store, its one door
-// (R22-J2a-1), and draws no bar on a store keyed by phone, which has nobody to open it with.
+// (R22-J2a-1).
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -32,9 +32,6 @@ import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart' show ChatPage, PageCursor;
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -46,6 +43,7 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _publisher = '+966552160051', _customer = '+966552160053';
@@ -100,25 +98,21 @@ class _Wire {
       ));
 }
 
-/// A chat store keyed as the test picks — by account (the API's) or by phone (Firestore's) — that
-/// records each opening, or refuses it with [refusal]; its room is empty.
+/// A chat store keyed by account, as the API's, that records each opening, or refuses it with
+/// [refusal]; its room is empty.
 class _Chat implements ChatStore {
-  _Chat({required this.byAccount});
-  final bool byAccount;
   final List<String> opened = <String>[];
   ApiException? refusal;
 
   @override
-  bool canOpen(ChatParty other) => byAccount ? isApiId(other.accountId) : other.phone.isNotEmpty;
+  bool canOpen(ChatParty other) => isApiId(other.accountId);
   @override
   Future<ChatOpened> open(
       {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) async {
     opened.add('${other.accountId}|${other.phone}|$projectSummary');
     if (refusal != null) throw refusal!;
-    return ChatOpened(chatId: _thread, otherKey: byAccount ? other.accountId : other.phone);
+    return ChatOpened(chatId: _thread, otherKey: other.accountId);
   }
-  @override
-  bool get takesPhotos => !byAccount;
   @override
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) =>
       Stream<List<ChatMessageModel>>.value(const <ChatMessageModel>[]);
@@ -139,11 +133,6 @@ class _Chat implements ChatStore {
       throw UnimplementedError();
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// A review store that addresses nobody: these tests are about the contact bar.
 class _NoHire implements ContractorReviews {
   @override
@@ -154,7 +143,7 @@ class _NoHire implements ContractorReviews {
 
 /// A signed-in customer whose profile read answers nothing (the page keeps the card it was given).
 class _Viewer extends UsersCubit {
-  _Viewer() : super(notificationsFirestore: _Bell()) {
+  _Viewer() : super() {
     contractorReviews = _NoHire();
     currentUserModel = UserModel.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true,
@@ -169,13 +158,11 @@ class _Viewer extends UsersCubit {
 }
 
 class _Properties extends PropertiesCubit {
-  _Properties({this.whole}) : super(notificationsFirestore: _Bell());
+  _Properties({this.whole}) : super();
 
   /// What G3 answers for any id, each read recorded (rev22, O-2).
   final Property? whole;
   final List<String> read = <String>[];
-  @override
-  Future<void> registerPropertyView(Property property) async {}
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
@@ -186,13 +173,11 @@ class _Properties extends PropertiesCubit {
 }
 
 class _Listings extends ListingsCubit {
-  _Listings({this.whole}) : super(notificationsFirestore: _Bell());
+  _Listings({this.whole}) : super();
 
   /// What H2 answers for any id, each read recorded (rev22, O-2).
   final Listing? whole;
   final List<String> read = <String>[];
-  @override
-  Future<void> registerListingView(Listing listing) async {}
   @override
   Future<Listing?> loadById(String id) async {
     read.add(id);
@@ -230,7 +215,7 @@ Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Propertie
       home: MultiBlocProvider(
         providers: <BlocProvider<dynamic>>[
           BlocProvider<NotificationsCubit>(
-              create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore())),
+              create: (_) => NotificationsCubit()),
           BlocProvider<UsersCubit>(create: (_) => _Viewer()),
           BlocProvider<PropertiesCubit>(create: (_) => properties ?? _Properties()),
           BlocProvider<ListingsCubit>(create: (_) => listings ?? _Listings()),
@@ -260,7 +245,7 @@ void main() {
 
   testWidgets("A CONTRACTOR'S PROFILE on the API's store opens the conversation by the account C2 named, and the room names them by it",
       (WidgetTester tester) async {
-    final _Chat store = _Chat(byAccount: true);
+    final _Chat store = _Chat();
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
     final UserModel worker = UserModel.fromJson(<String, dynamic>{
@@ -275,7 +260,7 @@ void main() {
   });
 
   testWidgets("A CONTRACTOR'S PROFILE: a refused conversation is said in the API's sentence, and no room opens", (WidgetTester tester) async {
-    final _Chat store = _Chat(byAccount: true)..refusal = const ApiException(403, 'blocked');
+    final _Chat store = _Chat()..refusal = const ApiException(403, 'blocked');
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
     await _pump(tester, chat,
@@ -342,19 +327,6 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    testWidgets('$what on a store keyed by phone offers «مراسلة», which opens the conversation with the contact number',
-        (WidgetTester tester) async {
-      final _Chat store = _Chat(byAccount: false);
-      final ChatCubit chat = ChatCubit(store: store);
-      addTearDown(chat.close);
-      await _pump(tester, chat, page(_publisher));
-      await tester.tap(find.text('مراسلة'));
-      await _settle(tester);
-      expect(store.opened, <String>['|$_publisher|$title'], reason: 'by the phone, labelled with the advert\'s title');
-      final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
-      expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _publisher]);
-    });
-
     testWidgets("$what with no contact number, on the API's store, offers «مراسلة» alone — no call, no WhatsApp — "
         'and it opens the conversation by the advert', (WidgetTester tester) async {
       final _Wire wire = _Wire();
@@ -370,17 +342,6 @@ void main() {
       expect(jsonDecode(wire.requests.first.body), <String, dynamic>{advertKey: _id, 'projectSummary': title});
       final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
       expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _owner]);
-    });
-
-    testWidgets('$what with no contact number, on a store keyed by phone, draws no contact bar at all', (WidgetTester tester) async {
-      final _Chat store = _Chat(byAccount: false);
-      final ChatCubit chat = ChatCubit(store: store);
-      addTearDown(chat.close);
-      await _pump(tester, chat, page(''));
-      final Scaffold scaffold = tester.widget(find.byType(Scaffold).first);
-      expect(scaffold.bottomNavigationBar, isA<SizedBox>().having((SizedBox b) => b.height, 'height', 0.0),
-          reason: 'nobody to open a conversation with, nothing to dial: an empty bar would be a bordered strip');
-      expect(find.text('مراسلة'), findsNothing);
     });
   }
 

@@ -48,8 +48,8 @@ PropertyStatus _statusFrom(dynamic value) {
 /// of the [Property.isActive] pause switch.
 ///
 /// Marking a villa sold must not need an admin, and must not re-open review —
-/// nothing about the content changed. `firestore.rules` lets the owner move
-/// this field (and `isActive`) without touching anything else.
+/// nothing about the content changed. G9 (`PATCH /properties/:id/flags`) lets
+/// the owner move this field (and `isActive`) without touching anything else.
 enum PropertyDealStatus {
   available,
   reserved,
@@ -173,7 +173,7 @@ class Property {
         uploadIds = <String?>[...(uploadIds ?? const <String?>[])],
         specs = Map<String, dynamic>.from(specs ?? const <String, dynamic>{});
 
-  /// The Firestore document id — from the snapshot, never stored in the data.
+  /// The advertisement's id, the API's — passed beside the data, never stored in it.
   final String id;
 
   /// The one line that earns the tap. "شقة 3 غرف حي النرجس" beats a paragraph.
@@ -214,8 +214,8 @@ class Property {
   String district;
 
   /// The pin. Null on listings published without one — `wanted` posts, or a
-  /// publisher who skipped the map. `firestore.rules` bounds present values
-  /// to the Saudi bounding box.
+  /// publisher who skipped the map. The API bounds present values to the
+  /// Saudi bounding box (property-routes.ts).
   double? lat;
   double? lng;
 
@@ -226,8 +226,7 @@ class Property {
   /// window it covers is the cubit's five-minute cache, where a board already
   /// fetched is re-emitted without a re-read, so a card fetched at 23:58 that
   /// lapsed at midnight leaves the screen before 00:03 (c8, 53c). This flag
-  /// only stands in where the fields are absent. Never written to Firestore;
-  /// `toJson` omits it.
+  /// only stands in where the fields are absent. `toJson` omits it.
   ///
   /// WHY IT IS SAFE — not "only the adapters set it", which `fromJson` cannot
   /// enforce (it reads the key from any map, and property documents are
@@ -243,7 +242,7 @@ class Property {
   /// closed (mokawlon-c8, 53d).
   final bool servedLive;
 
-  /// A board's card on the API build (G1, G2, G6): the fields a card needs and
+  /// A board's card (G1, G2, G6): the fields a card needs and
   /// not the advert — no contact number, one photograph, no advertiser, no
   /// disputes. The page it opens reads the advert whole by its id (rev22,
   /// O-2). Set only by the API's board reader, never read from a document (the
@@ -272,9 +271,9 @@ class Property {
   /// posts; the rules enforce the same floor.
   List<String> images;
 
-  /// The uploads behind [images], in the same order, on an API build (H4e-2): what
-  /// G7/G8 take, never an address. TRANSIENT — a Firestore document carries
-  /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
+  /// The uploads behind [images], in the same order (H4e-2): what G7/G8 take,
+  /// never an address. TRANSIENT — the document shape carries addresses, so
+  /// `toJson` leaves this out and `fromJson` reads none from the map; the form
   /// fills it from its `PickedPhoto`s. Null for a photograph the migration
   /// carried over as an address, which an API edit keeps by that address (H4i).
   List<String?> uploadIds;
@@ -337,20 +336,21 @@ class Property {
   /// Every place value a filter on this listing should match: its city, and
   /// the region that city sits in.
   ///
-  /// Written to the document and queried with `array-contains`, which is what
-  /// lets ONE indexed field answer both "in الدرعية" and "in الرياض" — a
-  /// listing in Diriyah is in the Riyadh region, and two users who agree about
-  /// that must not be kept apart by the data model. Commit `ec2c607` solved
-  /// the same problem for contractors, requests and goods by expanding a
-  /// region into a `whereIn` over its cities; that shape cannot be reused
-  /// here, because the board ALSO sends `propertyType whereIn` for a whole
-  /// group and Firestore caps a query's disjunction combinations at 30 —
+  /// Written to the Firestore document and queried with `array-contains`,
+  /// which is what let ONE indexed field answer both "in الدرعية" and
+  /// "in الرياض" — a listing in Diriyah is in the Riyadh region, and two users
+  /// who agree about that must not be kept apart by the data model. Commit
+  /// `ec2c607` solved the same problem for contractors, requests and goods by
+  /// expanding a region into a `whereIn` over its cities; that shape could not
+  /// be reused here, because the board ALSO sent `propertyType whereIn` for a
+  /// whole group and Firestore caps a query's disjunction combinations at 30 —
   /// الرياض (21 values) × سكني (13 types) is 273 and would be refused.
   ///
-  /// Denormalising instead costs nothing this collection has to pay: it is
-  /// new, so there is no back catalogue to migrate, and the array replaces
+  /// Denormalising instead cost nothing that collection had to pay: it was
+  /// new, so there was no back catalogue to migrate, and the array replaced
   /// the plain `city` index rather than adding one. Derived here rather than
-  /// carried as state so it cannot drift from [city].
+  /// carried as state so it cannot drift from [city]. The API filters by its
+  /// own city and region ids and is sent none of this (`propertyDraftToApi`).
   List<String> get placeTags {
     final String place = city.trim();
     if (place.isEmpty) return const <String>[];
@@ -370,8 +370,9 @@ class Property {
     ];
   }
 
-  String get callablePhone =>
-      contactPhone.trim().isEmpty ? ownerPhone : contactPhone.trim();
+  /// The number to dial: the one typed for the listing, and no other (the owner's answer BC).
+  /// Empty means none, and the page draws no contact buttons.
+  String get callablePhone => contactPhone.trim();
 
   bool get hasImages => images.isNotEmpty;
   String? get coverImage => images.isEmpty ? null : images.first;
@@ -456,13 +457,13 @@ class Property {
 
   /// The document as written at publish time.
   ///
-  /// [status] appears only because creation must state it (the rules pin it
-  /// to `pending`); [reviewNote]/[reviewedAt]/[reviewedBy]/[views] are owned
+  /// [status] appears only because creation had to state it (the rules pinned
+  /// it to `pending`); [reviewNote]/[reviewedAt]/[reviewedBy]/[views] are owned
   /// by the admin or by `FieldValue.increment` and are **not** round-tripped
-  /// — writing them back is exactly the write `firestore.rules` refuses.
-  /// The offer *group* is stored despite being derivable because it is the
-  /// board's always-on equality filter; the rules pin the pair together so
-  /// they cannot drift.
+  /// — writing them back was exactly the write `firestore.rules` refused.
+  /// The offer *group* is stored despite being derivable because it was the
+  /// Firestore board's always-on equality filter; the rules pinned the pair
+  /// together so they could not drift.
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'title': title,
@@ -476,7 +477,7 @@ class Property {
       'offerType': offerType.name,
       'offerGroup': offerType.group.name,
       // Both derived from `city`, so a listing cannot claim a region its city
-      // is not in. `firestore.rules` additionally pins `city in placeTags`.
+      // is not in. `firestore.rules` additionally pinned `city in placeTags`.
       'region': AllCities.regionOf(city),
       'city': city,
       'placeTags': placeTags,

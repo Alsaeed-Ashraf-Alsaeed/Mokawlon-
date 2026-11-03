@@ -26,12 +26,12 @@ import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
 import '../widgets/sponsored/sponsored_card.dart';
 
-/// Field ceilings, mirroring `firestore.rules`.
+/// Field ceilings, mirroring the API's (ad-routes.ts).
 ///
 /// Every one of these is enforced twice — here, where it stops somebody typing
-/// past it, and in the rules, where it stops anybody who is not using this
+/// past it, and by the API, where it stops anybody who is not using this
 /// screen. The two numbers must not drift: a form that accepts more than the
-/// rules do produces a publish that fails at the last step with nothing useful
+/// API does produces a publish that fails at the last step with nothing useful
 /// to say.
 class _Limits {
   _Limits._();
@@ -82,8 +82,7 @@ class _Limits {
 /// Passing [existing] re-opens the form on an ad that already exists, which is
 /// what the reject flow needs — a refusal carries a reason, and a reason is only
 /// worth writing if there is a way to act on it. Saving an edit sends the ad
-/// back to review; see [SponsoredAdsFirestore.updateContent] for why that is not
-/// optional.
+/// back to review — or, where nothing changed, keeps it as it was (R22-W13-1).
 class SponsoredAdFormPage extends StatefulWidget {
   const SponsoredAdFormPage({
     super.key,
@@ -205,23 +204,9 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       return;
     }
 
-    // In the Firestore build, the Firebase session's uid, which is the phone
-    // number `verifyOtp` minted.
-    //
-    // This — not `widget.user.phone` — is what has to go into `publisherPhone`,
-    // because `firestore.rules` accepts a create only when
-    // `request.auth.uid == publisherPhone`. The two are *meant* to be the same
-    // string, and in a healthy login they are: the account document is keyed by
-    // the same number. But "meant to be" is not a guarantee the rules check
-    // against, and if they ever diverge — a stale profile, a re-login as
-    // somebody else, a document whose `phone` field disagrees with its own id —
-    // every publish is denied with nothing on screen to explain it. Reading the
-    // uid directly makes the match true by construction rather than by
-    // assumption.
-    //
-    // In the API build there is no Firebase session: the bearer decides who
-    // publishes, the write sends no `publisherPhone`, and this is the account
-    // the tokens name ([SignedIn.phone]).
+    // The session, not `widget.user.phone`: the bearer decides who publishes,
+    // the write sends no `publisherPhone`, and this is the account the tokens
+    // name ([SignedIn.phone]).
     final String uid = SignedIn.phone;
     if (uid.isEmpty) {
       // Publishing without a session cannot succeed, so say so here rather than
@@ -273,8 +258,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
     if (!ok) {
       // THE SERVER'S OWN REASON when it has one (H4f-2): an unpaired trade, a photograph with no
-      // upload, a contact that is no phone — a publisher has to be able to act on it. Firestore's
-      // offline is no connection, not the API's 503 (R22-P45-3).
+      // upload, a contact that is no phone — a publisher has to be able to act on it.
       final SponsoredStates state = cubit.state;
       final String? code = state is SponsoredActionFailureState ? state.error : null;
       setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
@@ -293,8 +277,6 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
 
   @override
   Widget build(BuildContext context) {
-    final bool accountStandsIn =
-        context.read<SponsoredCubit>().showsAccountPhoneWithoutContact;
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(
@@ -377,15 +359,12 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 onTap: () => adjustCursor(_price, setState),
               ),
               SizedBox(height: 18.h),
-              // The publisher's number stands in for an empty one only where
-              // the store dials it; on the API build an advert shows only the
-              // number typed (BC) — none, no contact buttons — and the form
-              // says so, in the sentence agreed with the site (P23-1).
+              // An advert shows only the number typed (BC) — none, no contact
+              // buttons — and the form says so, in the sentence agreed with the
+              // site (P23-1).
               _label(
                 'رقم التواصل',
-                accountStandsIn
-                    ? 'اختياري — اتركه فارغًا لاستخدام ${widget.user.phone}'
-                    : 'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
+                'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
               ),
               SizedBox(height: 8.h),
               CustomField(
@@ -400,7 +379,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 inputFormatters: <TextInputFormatter>[
                   FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
                 ],
-                hint: accountStandsIn ? widget.user.phone : '',
+                hint: '',
                 onTap: () => adjustCursor(_contact, setState),
               ),
               SizedBox(height: 18.h),

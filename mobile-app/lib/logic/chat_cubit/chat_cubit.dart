@@ -2,20 +2,16 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
-import 'dart:io';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/api/api_client.dart';
-import '../../data/api/api_config.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/chat_store.dart';
+import '../../data/api/page.dart' show PageCursor;
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
-import '../../data/web_services/users_firestore/chat_firestore.dart';
-import '../../data/web_services/users_firestore/firebase_storage.dart';
 import '../moderation/blocked_users.dart';
 import '../moderation/content_filter.dart';
 import 'chat_states.dart';
@@ -30,25 +26,19 @@ class ChatCubit extends Cubit<ChatStates> {
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
   }
 
-  /// The conversations: the API's J1–J7 when the build names one, else
-  /// Firestore — chosen once, on first use, as the other cubits' stores are.
-  /// Null here means "not injected".
+  /// The conversations: the API's J1–J7, built once, on first use, as the
+  /// other cubits' stores are. Null here means "not injected".
   final ChatStore? store;
   ChatStore? _storeChosen;
-  ChatStore get _store => _storeChosen ??= store ?? (ApiConfig.enabled ? ChatApi.fromEnvironment() : ChatFirestore());
+  ChatStore get _store => _storeChosen ??= store ?? ChatApi.fromEnvironment();
 
-  /// The store above, chosen — for the tests that pin each choice in each build
-  /// (as `NotificationsCubit.chosenStores`).
+  /// The store above, chosen — for the tests that pin each choice (as
+  /// `NotificationsCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'chat': _store};
 
-  /// Whether a message here can carry a photo: not on the new backend yet,
-  /// which takes words only (J-3), so the room offers no photo button there.
-  bool get takesPhotos => _store.takesPhotos;
-
-  /// Whether a conversation with [other] can be opened on this build: by
-  /// their phone on Firestore, by their account or the advert it is opened
-  /// from on the API (J2). A screen offers «مراسلة» only where it can.
+  /// Whether a conversation with [other] can be opened: by their account or
+  /// the advert it is opened from (J2). A screen offers «مراسلة» only where it can.
   bool canOpen(ChatParty other) => _store.canOpen(other);
 
   /// Opens my conversation with [other], or finds the one we have
@@ -79,11 +69,6 @@ class ChatCubit extends Cubit<ChatStates> {
   /// too many openings by advert — and anything else in the general one.
   static String openFailure(Object error) =>
       error is ApiException ? apiMessage(error) : 'تعذر فتح المحادثة، حاول مرة أخرى';
-
-  /// Chat photos ride the same compress-and-ladder pipeline as every other
-  /// photo in the app, into the same public `images/` prefix — see the note on
-  /// [ChatMessageModel.imageUrl].
-  final Storage _storage = Storage();
 
   // ---- conversation list ----
   final List<ChatThreadModel> _threads = <ChatThreadModel>[];
@@ -129,16 +114,11 @@ class ChatCubit extends Cubit<ChatStates> {
   bool _reachedStart = false;
   bool _loadingOlder = false;
 
-  /// A field, not an `_emitRoom` parameter: the live message stream re-emits
-  /// the room whenever the OTHER party sends something, and an upload that ran
-  /// through that would have its placeholder bubble wiped mid-flight.
-  bool _uploadingImage = false;
-
   /// What the live window last said went wrong, kept until it brings messages with nothing said
   /// after them: an outage told once, or why the conversation ended. The API's store says an outage
   /// again with every window it hands on during it, so the sentence stays until a stream opens.
-  /// Fields, not `_emitRoom` parameters, for the same reason as [_uploadingImage]: a send or an older
-  /// page must not wipe it.
+  /// Fields, not `_emitRoom` parameters: the live message stream re-emits the room whenever the
+  /// OTHER party sends something, and a send or an older page must not wipe it.
   String? _notice;
 
   /// The live window ended with a reason: the conversation is closed to the user — a block closed it,
@@ -308,7 +288,6 @@ class ChatCubit extends Cubit<ChatStates> {
     _recent = <ChatMessageModel>[];
     _reachedStart = false;
     _loadingOlder = false;
-    _uploadingImage = false;
     _notice = null;
     _ended = false;
 
@@ -317,7 +296,7 @@ class ChatCubit extends Cubit<ChatStates> {
 
     _messageSub = _store.watchRecentMessages(chatId, myPhone: myPhone).listen(
       (messages) {
-        // Firestore hands them newest-first; the UI wants oldest-first.
+        // The store hands them newest-first; the UI wants oldest-first.
         final List<ChatMessageModel> incoming =
             messages.reversed.toList(growable: false);
 
@@ -449,48 +428,6 @@ class ChatCubit extends Cubit<ChatStates> {
     }
   }
 
-  /// Uploads [file] and sends it as a photo message.
-  ///
-  /// Upload first, write second: a message is only written once its photo is
-  /// actually reachable, so a dropped connection mid-upload costs nothing but
-  /// the retry — it never leaves a bubble pointing at a file that isn't there.
-  ///
-  /// No [ContentFilter] here — it reads text, and there is none. Abuse via
-  /// images is covered by the same report/block flow as every other photo
-  /// surface in the app.
-  Future<bool> sendImage({
-    required String chatId,
-    required String senderPhone,
-    required String recipientPhone,
-    required File file,
-  }) async {
-    if (_uploadingImage) return false; // one photo at a time
-    // The room offers no photo button where the store takes none.
-    if (!_store.takesPhotos) return false;
-    _uploadingImage = true;
-    _emitRoom();
-    try {
-      final String url = await _storage.uploadImage(
-        file,
-        file.path.split('/').last,
-      );
-      await _store.sendMessage(
-        chatId: chatId,
-        senderPhone: senderPhone,
-        recipientPhone: recipientPhone,
-        text: '',
-        imageUrl: url,
-      );
-      _uploadingImage = false;
-      _emitRoom();
-      return true;
-    } catch (error) {
-      _uploadingImage = false;
-      _emitRoom(error: _describe(error, otherwise: 'تعذر إرسال الصورة، حاول مرة أخرى'));
-      return false;
-    }
-  }
-
   Future<void> markRead({required String chatId, required String myPhone}) async {
     // One write, and only when it would change: the thread list already
     // holds my unread count for this room, and re-opening a conversation with
@@ -559,7 +496,7 @@ class ChatCubit extends Cubit<ChatStates> {
             ? thread.lastMessageText
             : (newest.text.isNotEmpty
                 ? newest.text
-                : ChatFirestore.imagePreviewText),
+                : ChatStore.imagePreviewText),
         lastMessageAt: newest?.sentAt ?? thread.lastMessageAt,
         lastMessageSender: newest?.senderPhone ?? thread.lastMessageSender,
         unread: unread,
@@ -567,15 +504,14 @@ class ChatCubit extends Cubit<ChatStates> {
       );
 
   /// Newest conversation first, as the server orders the page — a conversation
-  /// nobody wrote in by its opening, which is what its lastMessageAt holds on
-  /// both builds — and two level on time by id, newest id first, as both
-  /// servers break that tie: J1 orders by the last message or else the opening,
-  /// then `t.id DESC`, and Firestore orders a tie by the document's name in the
-  /// direction of the last order. List.sort keeps level rows in place only in
+  /// nobody wrote in by its opening, which is what its lastMessageAt holds —
+  /// and two level on time by id, newest id first, as the server breaks that
+  /// tie: J1 orders by the last message or else the opening, then `t.id DESC`.
+  /// List.sort keeps level rows in place only in
   /// a list of up to 33; from 34 any tie can move, a tie of two included, so
   /// without the id a patch that changed nothing could reorder such a list into
-  /// an order neither server gave — and the conversations migrated undated were
-  /// all opened at one stand-in instant, so on the API's build that tie is long.
+  /// an order the server never gave — and the conversations migrated undated
+  /// were all opened at one stand-in instant, so that tie is long.
   void _sortThreads() => _threads.sort((ChatThreadModel a, ChatThreadModel b) {
         final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
@@ -588,8 +524,8 @@ class ChatCubit extends Cubit<ChatStates> {
   /// room, reading nothing — now, while the window may still be this room's.
   /// Not listed — the room was opened from outside the tab, the conversation
   /// is new to it, or it was on a page not loaded — it is read: nothing where
-  /// its other party is blocked (the list leaves them out, and an API build
-  /// reads it again for the block itself).
+  /// its other party is blocked (the list leaves them out, and is read again
+  /// for the block itself).
   void _listRoomLeft(String chatId, String otherParty) {
     if (_listed(chatId)) {
       patchThreadAfterRoom(chatId: chatId, myPhone: _myPhone);
@@ -599,10 +535,10 @@ class ChatCubit extends Cubit<ChatStates> {
     unawaited(_readRoomLeft(chatId));
   }
 
-  /// One read for one conversation where the store has one (J3: the thread
-  /// and its newest messages), drawn only where it sorts among the rows
-  /// loaded — below the last, a later page brings it. Where the store reads
-  /// nothing for one (Firestore's), the list's first page again.
+  /// One read for one conversation (J3: the thread and its newest messages),
+  /// drawn only where it sorts among the rows loaded — below the last, a
+  /// later page brings it. Where it names no thread, the list's first page
+  /// again.
   Future<void> _readRoomLeft(String chatId) async {
     // A page on its way may bring it.
     while (_threadsLoad != null) {
@@ -653,32 +589,18 @@ class ChatCubit extends Cubit<ChatStates> {
       loadingOlder: loadingOlder,
       reachedStart: _reachedStart,
       sending: sending,
-      uploadingImage: _uploadingImage,
       error: error,
       notice: _notice,
       ended: _ended,
     ));
   }
 
-  /// [error] in the user's words: the API's own sentence, Firestore's by its code, and [otherwise]
-  /// for a failure that names no cause.
-  String _describe(Object error, {String otherwise = 'حدث خطأ، حاول مرة أخرى'}) {
-    if (error is ApiException) return apiMessage(error);
-    if (error is FirebaseException) {
-      switch (error.code) {
-        case 'permission-denied':
-          return 'لا تملك صلاحية للوصول إلى هذه المحادثة';
-        case 'unavailable':
-          return 'تعذر الاتصال، تحقق من الإنترنت';
-        default:
-          return otherwise;
-      }
-    }
-    return otherwise;
-  }
+  /// [error] in the user's words: the API's own sentence, and [otherwise] for a failure that names
+  /// no cause.
+  String _describe(Object error, {String otherwise = 'حدث خطأ، حاول مرة أخرى'}) =>
+      error is ApiException ? apiMessage(error) : otherwise;
 
-  /// Detaching matters: a live Firestore listener keeps billing reads forever,
-  /// and on an API build J7 keeps a connection open. Only the attachment that
+  /// Detaching matters: J7 keeps a connection open. Only the attachment that
   /// still holds the window detaches it ([attached]); a room left after another
   /// took the window from it leaves that one live.
   ///

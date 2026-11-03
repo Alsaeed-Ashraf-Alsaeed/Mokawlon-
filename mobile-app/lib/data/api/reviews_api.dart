@@ -6,7 +6,6 @@ import '../models/company_model.dart';
 import '../models/json_parsing.dart';
 import '../models/rate__model.dart';
 import '../models/service_application_model.dart';
-import '../web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
 import 'api_client.dart';
 import 'contractor_reviews.dart';
 import 'project_reviews.dart';
@@ -59,7 +58,7 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
     if (!canAsk(contractor)) return null;
     // Their own profile (rev, H6-2 N2): nobody hires themselves, so B7 could only answer "never" —
     // a request spent on an answer known here. The account comes from the stored tokens, a local
-    // read that every signed request makes anyway; Firestore's store skips by phone the same way.
+    // read that every signed request makes anyway.
     final Tokens? me = await _client.tokens?.read();
     if (me != null && me.accountId == contractor.apiId) return null;
     final Map<String, dynamic> json =
@@ -92,14 +91,11 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
     await _client.postJson('/reviews/${Uri.encodeComponent(reviewId)}/reply', <String, dynamic>{'reply': reply.trim()}, auth: true);
   }
 
-  @override
-  bool get replyTellsReviewer => true;
-
   Future<Map<String, dynamic>> _file(String account, String projectId, RateModel review) async {
     try {
       return await _client.postJson(_reviewsOf(account), reviewToApi(projectId, review), auth: true);
     } on ApiException catch (e) {
-      // The page already knows this refusal by name, from Firestore's own.
+      // The page already knows this refusal by name.
       if (e.code == 'already_reviewed') throw const AlreadyReviewedException();
       rethrow;
     }
@@ -131,7 +127,7 @@ Map<String, dynamic> reviewToApi(String projectId, RateModel review) => <String,
 /// not — rev, H6-2 F1.)
 ///
 /// With nothing due, the NEWEST hire decides what the page says, as Firestore's latest-project
-/// rule does: reviewed, or nothing — a cancelled hire, or a review a moderator took down, is not
+/// rule did: reviewed, or nothing — a cancelled hire, or a review a moderator took down, is not
 /// an entitlement. Unlike Firestore's index, B7 names every hire, so an older job is still offered
 /// while a newer one has been reviewed.
 ///

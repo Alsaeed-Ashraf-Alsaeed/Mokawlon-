@@ -103,13 +103,16 @@ describe("the new backend's engine, as the app's SavedApi", () => {
     });
   }
 
-  it("the site's four shortlists by the API's names for them, exactly as the app pairs its stores (saved_contractors.dart)", async () => {
+  it("the site's four shortlists by the API's names for them, the four kinds the app's stores name (saved_contractors.dart)", async () => {
     const { API_SAVED_KIND } = await engine();
-    // Each of the app's stores names its Firestore collection — the site's SavedKind — and its API kind.
+    // Each of the app's stores names its API kind. Until the app went API-only (2 Nov 2026) each also named its
+    // Firestore collection — the site's SavedKind — and the pairing was read from there; it is pinned here as the app
+    // paired them then (e9b8bbb5), and the kinds are still read from the app.
     const dart = repo("mobile-app/lib/logic/favourites/saved_contractors.dart");
-    const pairs = Object.fromEntries([...dart.matchAll(/remoteCollection: '(\w+)',\s*kind: '(\w+)'/g)].map((m) => [m[1], m[2]]));
-    expect(Object.keys(pairs).length).toBe(4);
-    expect(API_SAVED_KIND).toEqual(pairs);
+    const kinds = [...dart.matchAll(/SavedIdStore\(\s*prefsKey: '\w+',\s*kind: '(\w+)',/g)].map((m) => m[1]);
+    expect(kinds.length).toBe(4);
+    expect(Object.values(API_SAVED_KIND).sort()).toEqual([...kinds].sort());
+    expect(API_SAVED_KIND).toEqual({ saved: "contractor", savedGoods: "listing", savedRequests: "request", savedProperties: "property" });
     // And the API's own set (core's SAVED_KINDS) is exactly what is named.
     const { SAVED_KINDS } = await import("../../../../backend/core/src/social.ts");
     expect(Object.values(API_SAVED_KIND).sort()).toEqual([...SAVED_KINDS].sort());

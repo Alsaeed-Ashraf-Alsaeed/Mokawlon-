@@ -44,6 +44,8 @@ const List<String> _wireCodes = <String>[
   'withdraw_limit',
   // SWITCH-RUN (37bd12f3, 35054dcd): a switch over an ended run, the boards' 422 and the sponsored adverts' own.
   'run_ended', 'ad_run_ended',
+  // B4 (the portfolio on the API, owner 3 Nov): two hundred projects at most.
+  'too_many_projects',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];

@@ -5,9 +5,9 @@
 // A tap on an inbox row from the new backend (K1, P-30) opens what it names, by the API's id
 // (P-31): a contractor by C2; a project by D2, then as the customer's own; a property, a listing
 // (or the listing an old good became) and an advert as the reader's own first — every notice about
-// one is to its owner — then as a public one, an advert's by I2. A Firestore row opens as it did:
-// a contractor by phone, a project by `{phone}/{date}`, a good by its old slug, the rest by the
-// document's id. The page is driven through its own resolver; the cubits behind it are recorded.
+// one is to its owner — then as a public one, an advert's by I2. A row from before the new backend
+// opens only a good, through the API's old address; anything else it names, nothing reads. The page
+// is driven through its own resolver; the cubits behind it are recorded.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -20,7 +20,6 @@ import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
@@ -35,7 +34,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _phone = '+966552160052';
 
 const String _id = '01a0c1d2-0000-7000-8000-0000000000c1';
-const String _firestoreId = 'Qm3xYb7TzK1pLr9WvA2c';
 
 NotificationModel _row(String targetType, String targetId) => NotificationModel(
     id: '01a0c1d2-0000-7000-8000-0000000000e9', type: NotificationType.system, title: 'تنبيه', body: 'نص',
@@ -63,20 +61,6 @@ final SponsoredAd _ad = SponsoredAd(
 
 /// Every loader the resolver may reach, recorded in the order asked; each answers from what is set.
 final List<String> _asked = <String>[];
-
-class _Notifications extends NotificationsCubit {
-  @override
-  Future<UserModel?> loadTargetWorker(String workerPhone) async {
-    _asked.add('firestore worker $workerPhone');
-    return _worker;
-  }
-
-  @override
-  Future<AskedService?> loadTargetRequest(String? targetId) async {
-    _asked.add('firestore request $targetId');
-    return _project;
-  }
-}
 
 class _Users extends UsersCubit {
   UserModel? profile;
@@ -154,7 +138,7 @@ class _Sponsored extends SponsoredCubit {
   }
 }
 
-/// The advert's three stores, for loadNotified itself: the author's read, I2, and Firestore.
+/// The advert's two stores, for loadNotified itself: the author's read, and I2.
 class _Owner implements SponsoredAdsOwnerReads {
   SponsoredAd? mine;
   @override
@@ -179,17 +163,6 @@ class _Reads implements SponsoredAdsReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Firestore implements SponsoredAdsFirestore {
-  @override
-  Future<SponsoredAd?> fetchById(String id) async {
-    _asked.add('firestore advert $id');
-    return _ad;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Page {
   final _Users users = _Users();
   final _Listings listings = _Listings();
@@ -201,7 +174,7 @@ class _Page {
       builder: (BuildContext context, Widget? _) => MaterialApp(
         home: MultiBlocProvider(
           providers: <BlocProvider<dynamic>>[
-            BlocProvider<NotificationsCubit>(create: (_) => _Notifications()),
+            BlocProvider<NotificationsCubit>(create: (_) => NotificationsCubit()),
             BlocProvider<UsersCubit>.value(value: users),
             BlocProvider<ListingsCubit>.value(value: listings),
             BlocProvider<PropertiesCubit>.value(value: properties),
@@ -297,32 +270,30 @@ void main() {
     });
   });
 
-  group('A FIRESTORE ROW opens as it did', () {
-    testWidgets('a contractor by phone, a project by phone/date, a good by its old slug, a property and a listing by the document', (WidgetTester tester) async {
-      final _Page page = _Page();
-      page.listings.asPublic = _listing;
-      page.properties.asPublic = _property;
+  group('A ROW FROM BEFORE THE NEW BACKEND', () {
+    testWidgets("a good by its old `{phone}/{date}` opens through the API's old address, `{phone}__{date}`, and one gone since opens nothing; a contractor by phone and a project by phone/date name nothing this app reads, and nothing is asked", (WidgetTester tester) async {
+      final _Page page = _Page()..listings.asPublic = _listing;
       final dynamic state = await page.pump(tester);
-      expect(await state.resolveTarget(_row('worker', _phone)), isA<EachWorkerPage>());
-      expect(await state.resolveTarget(_row('request', '$_phone/2026-09-24 10:00:00.000')), isA<FullAskedServcePoge>());
-      expect(await state.resolveTarget(_row('good', '$_phone/2026-09-01 10:00:00.000')), isNotNull);
-      expect(await state.resolveTarget(_row('property', _firestoreId)), isNotNull);
-      expect(await state.resolveTarget(_row('listing', _firestoreId)), isNotNull);
-      expect(_asked, <String>[
-        'firestore worker $_phone',
-        'firestore request $_phone/2026-09-24 10:00:00.000',
-        'listing slug ${_phone}__2026-09-01 10:00:00.000',
-        'property $_firestoreId',
-        'listing $_firestoreId',
-      ]);
+      expect(await state.resolveTarget(_row('good', '$_phone/2026-09-01 10:00:00.000')), isA<BlocProvider<ListingsCubit>>());
+      expect(_asked, <String>['listing slug ${_phone}__2026-09-01 10:00:00.000']);
+
+      _asked.clear();
+      page.listings.asPublic = null;
+      expect(await state.resolveTarget(_row('good', '$_phone/2026-09-01 10:00:00.000')), isNull);
+      expect(_asked, <String>['listing slug ${_phone}__2026-09-01 10:00:00.000']);
+
+      _asked.clear();
+      expect(await state.resolveTarget(_row('worker', _phone)), isNull);
+      expect(await state.resolveTarget(_row('request', '$_phone/2026-09-24 10:00:00.000')), isNull);
+      expect(_asked, isEmpty);
     });
   });
 
   group("THE ADVERT'S OWN READ (loadNotified)", () {
-    test("an API id: the author's read first — a refused advert, which I2 does not serve — then I2; a Firestore id: Firestore", () async {
+    test("the author's read first — a refused advert, which I2 does not serve — then I2", () async {
       final _Owner owner = _Owner()..mine = _ad;
       final _Reads reads = _Reads();
-      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore())
+      final SponsoredCubit cubit = SponsoredCubit()
         ..adsOwner = owner
         ..adsReads = reads;
       addTearDown(cubit.close);
@@ -338,10 +309,6 @@ void main() {
       _asked.clear();
       reads.live = null;
       expect(await cubit.loadNotified(_id), isNull, reason: 'neither the author nor a live advert: nothing opens');
-
-      _asked.clear();
-      expect(await cubit.loadNotified(_firestoreId), same(_ad));
-      expect(_asked, <String>['firestore advert $_firestoreId']);
     });
   });
 }

@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/sponsored_ad_model.dart';
-import '../web_services/users_firestore/sponsored_ads_firestore.dart' show SponsoredAdsPage;
+import 'sponsored_ads_reads.dart' show SponsoredAdsPage;
 import 'api_client.dart';
 import 'page.dart';
 import 'photo_uploads.dart' show dropRepeatedAddresses;
@@ -14,8 +14,8 @@ import 'trades_api.dart';
 /// them whole, for the edit form — every state, and on the API each
 /// photograph's upload. The shape `ListingsOwnerReads` set.
 abstract class SponsoredAdsOwnerReads {
-  /// «إعلاناتي», newest first. [phone] names the publisher on Firestore; the
-  /// API knows the publisher from the bearer and ignores it.
+  /// «إعلاناتي», newest first. [phone] is not sent: the API knows the
+  /// publisher from the bearer.
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit});
 
   /// One of mine, whole, with each photograph's upload

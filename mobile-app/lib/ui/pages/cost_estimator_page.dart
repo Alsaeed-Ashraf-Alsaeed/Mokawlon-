@@ -14,9 +14,9 @@ import '../widgets/home/home_style.dart';
 
 /// حاسبة تكلفة البناء — an indicative build-cost estimate.
 ///
-/// Everything here is computed on the device: no Firestore reads, no writes, no
-/// Storage. It is the one screen in the app that works perfectly while the
-/// project's Firebase billing account is closed.
+/// Everything here is computed on the device: no reads, no writes, no uploads.
+/// It is the one screen in the app that worked perfectly while the project's
+/// Firebase billing account was closed.
 class CostEstimatorPage extends StatefulWidget {
   const CostEstimatorPage({Key? key, this.onRequestQuote}) : super(key: key);
 

@@ -38,8 +38,6 @@ const Map<String, List<String?>> _hosts = <String, List<String?>>{
   'lib/ui/pages/sponsored_ad_page.dart': <String?>['AppTheme.textPrimary'],
   // dark: over the photograph, beside a white back arrow
   'lib/ui/pages/idea_photo_page.dart': <String?>['Colors.white'],
-  // dark: a black disc at 45%, as the share button's
-  'lib/ui/pages/full_good_page.dart': <String?>['Colors.white'],
 };
 
 /// Each `ModerationMenu(` call in [source], to its closing parenthesis.
@@ -65,7 +63,9 @@ Future<void> _menu(WidgetTester tester, {Color? iconColor}) => tester.pumpWidget
       builder: (BuildContext context, Widget? _) => MaterialApp(
         home: Scaffold(
           body: ModerationMenu(
-            authorPhone: '+966552160050',
+            // The menu names an author by the API's account; with none it draws nothing.
+            authorPhone: '',
+            authorId: '01a0c1d2-0000-7000-8000-0000000000e1',
             authorName: 'مقاول',
             kind: ReportedContentKind.chatMessage,
             iconColor: iconColor,

@@ -3,9 +3,9 @@
 // المؤلف: السيد بدير
 /// Tolerant coercion helpers shared by every `fromJson` in the data layer.
 ///
-/// Firestore documents in production are not schema-checked: fields go missing,
-/// and numeric-looking values are sometimes stored as `String`, sometimes as
-/// `int`, sometimes as `double`. Assigning those straight into non-nullable
+/// Written for Firestore documents, which were not schema-checked: fields went
+/// missing, and numeric-looking values were sometimes stored as `String`,
+/// sometimes as `int`, sometimes as `double`. Assigning those straight into non-nullable
 /// model fields throws inside `.map()` and takes down a whole page, so every
 /// model funnels its reads through these helpers instead.
 library;

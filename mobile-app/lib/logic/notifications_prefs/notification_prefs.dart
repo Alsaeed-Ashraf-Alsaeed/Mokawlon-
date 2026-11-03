@@ -131,10 +131,10 @@ NotificationChannel channelFor(NotificationType type) {
 
 /// Which kinds of notification this device wants.
 ///
-/// Local-only, and deliberately so. Push is fanned out by a Cloud Function that
-/// reads `fcmTokens`, and honouring a server-side preference there would mean
-/// another read per recipient per notification — on the single most expensive
-/// path in the app. Filtering on arrival costs nothing and is the honest scope
+/// Local-only. The API's worker pushes every notice to the recipient's devices
+/// (`push_job`) and is never told this preference; it leaves the device only
+/// to have the badge counted without the muted types (K2's `muted=`).
+/// Filtering on arrival costs nothing and is the honest scope
 /// of what this can promise: **the inbox row is suppressed and the banner is
 /// suppressed, but the message was still delivered to the device.**
 ///

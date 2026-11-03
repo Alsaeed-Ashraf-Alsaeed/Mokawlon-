@@ -83,7 +83,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
     final NavigatorState navigator = Navigator.of(context);
     setState(() => _openingProfile = true);
     try {
-      // By the address this build's store answers to — the slug the API
+      // By the address the store answers to — the slug the API
       // served the photograph with, else the phone (`IdeaPhoto.contractorAddress`).
       // Asked by phone, the API answers 404 to every photograph it serves.
       final UserModel? worker = await _cubit.loadProfile(_photo.contractorAddress);
@@ -198,11 +198,9 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
           // was to open the contractor's profile and report the *account* —
           // which is a different report, and one a person looking at a single
           // objectionable photo would not think to file. Blocking from here
-          // also drops the photo out of the feed behind this page, because
-          // `paginateIdeas` filters blocked authors and
-          // `purgeBlockedFromLoadedLists` re-emits the list already loaded —
-          // or, on an API build, the gallery is read again once the server
-          // has taken the block (`BlockedUsers.serverListChanged`).
+          // also drops the photo out of the feed behind this page: the
+          // gallery is read again once the server has taken the block
+          // (`BlockedUsers.serverListChanged`).
           ModerationMenu(
             authorPhone: _photo.contractorPhone,
             // A copy kept in a دفتر أفكار names the account; a gallery

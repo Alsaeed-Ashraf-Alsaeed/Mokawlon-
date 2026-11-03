@@ -33,7 +33,8 @@ class TradePicker extends StatefulWidget {
 
   /// A request needing more than a handful of trades is a request for a
   /// مقاول عام, which is itself one of the entries. The cap also bounds what
-  /// reaches Firestore, matching the ceiling in `firestore.rules`.
+  /// reaches the server, matching the API's ceiling (`tradeIds`' `maxItems: 5`,
+  /// request-routes.ts).
   final int maxSelection;
 
   @override

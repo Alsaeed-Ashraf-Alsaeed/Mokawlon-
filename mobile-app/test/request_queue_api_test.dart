@@ -20,7 +20,6 @@ import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/ui/pages/projects_admin_page.dart' show kProjectRejectReasons;
 import 'package:real_state/styles/app_theme.dart' show AppChip;
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
 

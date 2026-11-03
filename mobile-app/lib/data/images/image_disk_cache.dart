@@ -9,9 +9,9 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 /// Flutter's in-memory `ImageCache`. That is emptied on every cold start and
 /// trimmed under memory pressure, so scrolling the marketplace twice in one
 /// session — or opening the app the next morning — re-downloaded every photo
-/// from Firebase Storage. On a project whose billing is closed and whose
-/// bucket already answers 402, repeat egress is the single most expensive thing
-/// the client can do.
+/// from Firebase Storage. On a project whose billing was closed and whose
+/// bucket already answered 402, repeat egress was the single most expensive
+/// thing the client could do.
 class ImageDiskCache {
   const ImageDiskCache._();
 

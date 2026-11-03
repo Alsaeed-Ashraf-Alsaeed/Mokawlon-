@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
+import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 

@@ -5,12 +5,12 @@
 ///
 /// Exists to satisfy App Store Review Guideline 1.2, which requires a
 /// marketplace carrying user-generated content to give users a way to flag
-/// objectionable material. Reports are written to the top-level `reports`
-/// collection and read by the moderators listed in `Moderators`.
+/// objectionable material. Reports are filed with the API's O1
+/// (`ReportsApi`), signed when there is a session, and read by moderators on
+/// the reports queue (O2).
 ///
-/// The app has no Firebase Auth, so [reporterPhone] is the phone this device
-/// has in SharedPreferences and is self-asserted like every other identity in
-/// this codebase. It is recorded so a moderator can follow up, not trusted.
+/// [reporterPhone] is not sent: the API knows a signed-in reporter from the
+/// bearer.
 library;
 
 /// What the reporter says is wrong with the content.
@@ -75,14 +75,12 @@ enum ReportedContentKind {
 
   /// A customer's written review of a contractor.
   ///
-  /// The newest free-text surface in the app and, once reviews move to their
-  /// own subcollection, the only one that is **permanent**:
-  /// `firestore.rules.next` denies every client delete, which is what makes a
-  /// review something a contractor cannot quietly remove. That is the right
-  /// trade for a reputation system, and it makes reporting mandatory rather
-  /// than optional — a defamatory review would otherwise have no route out of
-  /// the app at all. `deleteReview` (Admin SDK, moderators only) is where this
-  /// report ends up.
+  /// The newest free-text surface in the app, and a **permanent** one: the API
+  /// has no door by which anybody deletes a review (review-routes.ts), which is
+  /// what makes a review something a contractor cannot quietly remove. That is
+  /// the right trade for a reputation system, and it makes reporting mandatory
+  /// rather than optional — a defamatory review would otherwise have no route
+  /// out of the app at all. A moderator's takedown is where this report ends up.
   review,
 
   /// A sponsored announcement from the strip at the top of the home screen.
@@ -188,9 +186,8 @@ class ContentReport {
   /// Who filed it. Empty for a guest — guests can browse, so they can report.
   final String reporterPhone;
 
-  /// Whose content it is, by phone. A Firebase build blocks on this
-  /// ([BlockedUsers]); an API build blocks and reports the account instead
-  /// (ModerationMenu), and O1 is never sent the phone.
+  /// Whose content it is, by phone. The block and the report go by the
+  /// account instead (ModerationMenu), and O1 is never sent the phone.
   final String reportedPhone;
 
   final ReportedContentKind kind;
@@ -217,7 +214,7 @@ class ContentReport {
   final String status;
 
   /// Document id, when this was read back from the collection. Empty on a
-  /// report being filed — Firestore assigns the id at `add()`.
+  /// report being filed — the server assigns the id.
   final String id;
 
   /// Triage record: which moderator closed it, when, and what they did.

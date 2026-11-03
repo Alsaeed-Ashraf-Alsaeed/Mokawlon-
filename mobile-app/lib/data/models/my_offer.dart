@@ -1,19 +1,14 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../riyadh_time.dart';
 import 'service_application_model.dart';
 
 /// One of the signed-in contractor's offers, with the project it was made on.
 ///
-/// Applications live at
-/// `users/{customerPhone}/askedServices/{serviceDate}/applications/{contractorPhone}`,
-/// so a `collectionGroup('applications')` query hands back the offer but not
-/// the request above it. [customerPhone] and [serviceDate] are recovered from
-/// the document's own path — free, and available even for offers filed before
-/// the project context was denormalised onto them.
-///
-/// Together they are enough to open the real project on tap (one read), which
-/// is why this screen never needs to read a parent request just to draw a row.
+/// D19 hands back the offer with its project's address ([projectApiId]),
+/// which is enough to open the real project on tap (D2, one read) — why this
+/// screen never needs to read a parent request just to draw a row.
 class MyOffer {
   const MyOffer({
     required this.application,
@@ -24,20 +19,18 @@ class MyOffer {
 
   final ServiceApplication application;
 
-  /// Owner of the project this offer was made on. Empty on an offer the API answered (D19): the
-  /// API sends no customer, and the project is reached by [projectApiId] instead.
+  /// Owner of the project this offer was made on: empty, because the API sends no customer (D19);
+  /// the project is reached by [projectApiId] instead.
   final String customerPhone;
 
-  /// The project's document id, which is also its timestamp. On an API offer, the quote's own
-  /// filing date — for the fallback title only.
+  /// The quote's own filing date — for the fallback title only.
   final String serviceDate;
 
-  /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by. Empty
-  /// on Firestore, whose offers carry the project's path instead.
+  /// The project's address on the API (H5-1b-3): what D2 opens it by and D14 withdraws by.
   final String projectApiId;
 
-  /// One offer's identity on a screen — its project's address on the API, where every offer
-  /// carries the same empty phone and date, else the Firestore path.
+  /// One offer's identity on a screen — its project's address, because every offer carries the
+  /// same empty phone; the phone and date only for a row with no address.
   String get key => projectApiId.isNotEmpty ? 'api:$projectApiId' : '$customerPhone|$serviceDate';
 
   /// What to title the row.
@@ -48,7 +41,7 @@ class MyOffer {
   String get title {
     final String summary = application.projectSummary.trim();
     if (summary.isNotEmpty) return summary;
-    return 'مشروع بتاريخ ${serviceDate.length >= 10 ? serviceDate.substring(0, 10) : serviceDate}';
+    return 'مشروع بتاريخ ${riyadhDay(serviceDate)}';
   }
 
   /// Whether the row can show anything beyond the fallback title.

@@ -21,8 +21,8 @@ import '../widgets/home/animations.dart';
 /// Listens to [BlockedUsers] directly rather than going through a cubit: the
 /// list is a local set, and an unblock has to remove the row immediately.
 ///
-/// Where the server holds the list (an API build) it is read again each time
-/// the page opens — one M1 — so a block made or lifted on another device or on
+/// The server holds the list, so it is read again each time the page opens —
+/// one M1 — so a block made or lifted on another device or on
 /// the site is here, and each row is the account's name as the API gives it
 /// («حساب» where it gives none), not a number the API never publishes.
 class BlockedAccountsPage extends StatefulWidget {
@@ -36,15 +36,11 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
   @override
   void initState() {
     super.initState();
-    if (BlockedUsers.instance.serverHoldsTheList) {
-      BlockedUsers.instance.syncFromServer(userPhone ?? '', force: true);
-    }
+    BlockedUsers.instance.syncFromServer(userPhone ?? '', force: true);
   }
 
-  /// What a row says for [id]: the number on a Firebase build, the name on an
-  /// API build.
+  /// What a row says for [id]: the name the server gave, or «حساب».
   static String _labelOf(String id) {
-    if (!BlockedUsers.instance.serverHoldsTheList) return id;
     final String name = BlockedUsers.instance.nameOf(id);
     return name.isEmpty ? 'حساب' : name;
   }
@@ -136,7 +132,6 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
                           horizontal: false,
                           child: _BlockedRow(
                             label: _labelOf(id),
-                            isNumber: !BlockedUsers.instance.serverHoldsTheList,
                             onUnblock: () => _unblock(context, id),
                           ),
                         );
@@ -184,12 +179,9 @@ class _CountBar extends StatelessWidget {
 
 /// One blocked account, as a card rather than a bare list row.
 class _BlockedRow extends StatelessWidget {
-  const _BlockedRow({required this.label, required this.isNumber, required this.onUnblock});
+  const _BlockedRow({required this.label, required this.onUnblock});
 
   final String label;
-
-  /// A phone number reads left-to-right; a name reads as the page does.
-  final bool isNumber;
   final VoidCallback onUnblock;
 
   @override
@@ -214,9 +206,7 @@ class _BlockedRow extends StatelessWidget {
           Expanded(
             child: Text(
               label,
-              // A number is Latin digits and reads left-to-right even inside
-              // this RTL page.
-              textDirection: isNumber ? TextDirection.ltr : TextDirection.rtl,
+              textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: 15.r,

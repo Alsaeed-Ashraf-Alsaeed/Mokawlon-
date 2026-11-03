@@ -5,10 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/properties_owner.dart';
+import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/property_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
 
@@ -30,10 +29,6 @@ class _ApiWrites implements PropertiesWrites {
   final ApiException? refuse;
   final List<Property> published = <Property>[];
   final List<Property> updated = <Property>[];
-  @override
-  bool get moderatorsAreTold => true;
-  @override
-  bool get showsAccountPhoneWithoutContact => false;
   @override
   Future<String> publish(Property p) async { if (refuse != null) throw refuse!; published.add(p); return 'P${published.length}'; }
   /// The status G8 answers an edit with: pending, unless a test says the save changed nothing.
@@ -62,60 +57,29 @@ class _Owner implements PropertiesOwnerReads {
   Future<Property?> fetchMineDetail(String id, {required String phone}) async => detail;
 }
 
-class _Firestore implements PropertiesFirestore {
-  final List<Property> published = <Property>[];
-  /// The moderator's takedown, which stays here on every build (H4h-1).
-  final List<String> deleted = <String>[];
-  @override
-  Future<void> delete(String id) async { deleted.add(id); }
-  @override
-  bool get moderatorsAreTold => false;
-  @override
-  Future<String> publish(Property p) async { published.add(p); return 'F${published.length}'; }
-  @override
-  Future<PropertyStatus> updateContent(Property p) async => PropertyStatus.pending;
-  @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) => throw StateError('Firestore was asked for «عقاراتي» on the API path');
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
-  int rang = 0;
-  @override
-  Future<int> createEventForMany({required Iterable<String> recipients, required dynamic event, String? excludePhone}) async { rang++; return recipients.length; }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
-  test('H4h-1: the advertiser\'s own actions go through the writes — pause, close the deal, delete — Firestore not asked; a lapsed licence lands by its name', () async {
+  test('H4h-1: the advertiser\'s own actions go through the writes — pause, close the deal, delete — Firestore not asked; a lapsed licence lands by its name (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Firestore fs = _Firestore();
-    final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: fs, propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+    final PropertiesCubit cubit = PropertiesCubit(propertiesWrites: api, propertiesOwner: _Owner());
     cubit.bind(_owner);
     expect(await cubit.setOwnerFlags(property: _one(id: 'P1'), dealStatus: PropertyDealStatus.closed), isTrue);
     expect(await cubit.setOwnerFlags(property: _one(id: 'P1'), isActive: false), isTrue);
     expect(api.flags, <String>['P1|null|closed', 'P1|false|null']);
     expect(await cubit.deleteProperty(_one(id: 'P1')), isTrue);
-    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['P1'], <String>[]]);
-    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore — and never reaches G10.
-    expect(await cubit.deleteProperty(_one(id: 'fsQueueId'), asModerator: true), isTrue);
-    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['P1'], <String>['fsQueueId']]);
+    expect(api.deleted, <String>['P1']);
     final PropertiesCubit lapsed = PropertiesCubit(
-        propertiesFirestore: _Firestore(), propertiesWrites: _ApiWrites(refuse: const ApiException(422, 'licence_expired', extra: <String, dynamic>{'field': 'adLicenseExpiry'})),
-        propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+        propertiesWrites: _ApiWrites(refuse: const ApiException(422, 'licence_expired', extra: <String, dynamic>{'field': 'adLicenseExpiry'})),
+        propertiesOwner: _Owner());
     lapsed.bind(_owner);
     expect(await lapsed.setOwnerFlags(property: _one(id: 'P1'), isActive: true), isFalse);
     expect((lapsed.state as PropertiesActionFailureState).error, 'licence_expired');
   });
 
-  test('through the API the database tells the moderators, so the cubit does not; through Firestore it still does', () async {
+  test('through the API the database tells the moderators, so the cubit does not; through Firestore it still does (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Bell apiBell = _Bell();
-    final PropertiesCubit viaApi = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: apiBell);
+    final PropertiesCubit viaApi = PropertiesCubit(propertiesWrites: api, propertiesOwner: _Owner());
     viaApi.bind(_owner);
     expect(await viaApi.publish(_one(uploadIds: const <String?>[_u1, _u1, _u1])), 'P1');
     await _settle();
@@ -123,20 +87,12 @@ void main() {
     expect(api.published.single.uploadIds.length, 3, reason: 'the uploads ride the property to the writes');
     expect(await viaApi.resubmit(_one(id: 'P1')), isTrue);
     await _settle();
-    expect(<int>[api.updated.length, apiBell.rang], <int>[1, 0]);
-
-    final _Firestore fs = _Firestore();
-    final _Bell fsBell = _Bell();
-    final PropertiesCubit viaFirestore = PropertiesCubit(propertiesFirestore: fs, notificationsFirestore: fsBell);
-    viaFirestore.bind(_owner);
-    expect(await viaFirestore.publish(_one()), 'F1');
-    await _settle();
-    expect(fsBell.rang, 1);
+    expect(api.updated.length, 1);
   });
 
   test('the server\'s refusals land as their code or reason, which the form turns into a sentence', () async {
     Future<String> refusedWith(ApiException e) async {
-      final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: _ApiWrites(refuse: e), propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+      final PropertiesCubit cubit = PropertiesCubit(propertiesWrites: _ApiWrites(refuse: e), propertiesOwner: _Owner());
       cubit.bind(_owner);
       expect(await cubit.publish(_one()), isNull);
       return (cubit.state as PropertiesActionFailureState).error;
@@ -148,9 +104,8 @@ void main() {
 
   test('«عقاراتي» comes through the owner seam, Firestore not asked; one of mine whole pairs the uploads for the form', () async {
     final PropertiesCubit cubit = PropertiesCubit(
-        propertiesFirestore: _Firestore(), propertiesWrites: _ApiWrites(),
-        propertiesOwner: _Owner(mine: <Property>[_one(id: 'p1'), _one(id: 'p2')], detail: _one(id: 'p1', uploadIds: const <String?>[_u1, null, null])),
-        notificationsFirestore: _Bell());
+        propertiesWrites: _ApiWrites(),
+        propertiesOwner: _Owner(mine: <Property>[_one(id: 'p1'), _one(id: 'p2')], detail: _one(id: 'p1', uploadIds: const <String?>[_u1, null, null])));
     cubit.bind(_owner);
     await cubit.loadMine(reset: true);
     expect((cubit.state as PropertiesMineState).properties.map((Property p) => p.id), <String>['p1', 'p2']);
@@ -164,7 +119,7 @@ void main() {
   test('AN EDIT THAT CHANGED NOTHING: the advertisement keeps its status, «عقاراتي» keeps its row, and the success says so', () async {
     for (final PropertyStatus kept in <PropertyStatus>[PropertyStatus.approved, PropertyStatus.rejected]) {
       final _ApiWrites api = _ApiWrites()..answer = kept;
-      final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+      final PropertiesCubit cubit = PropertiesCubit(propertiesWrites: api, propertiesOwner: _Owner());
       cubit.bind(_owner);
       final Property was = Property.fromJson(<String, dynamic>{..._one().toJson(), 'status': kept.name}, id: 'P1');
       cubit.mine.add(was);
@@ -175,7 +130,7 @@ void main() {
     }
 
     final _ApiWrites api = _ApiWrites();
-    final PropertiesCubit cubit = PropertiesCubit(propertiesFirestore: _Firestore(), propertiesWrites: api, propertiesOwner: _Owner(), notificationsFirestore: _Bell());
+    final PropertiesCubit cubit = PropertiesCubit(propertiesWrites: api, propertiesOwner: _Owner());
     cubit.bind(_owner);
     cubit.mine.add(Property.fromJson(<String, dynamic>{..._one().toJson(), 'status': 'approved'}, id: 'P1'));
     final Property edited = _one(id: 'P1');

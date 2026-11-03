@@ -18,7 +18,6 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee51', _c1 = '01a0c1d2-0000-7000-8000-00000000cc51';
@@ -95,15 +94,8 @@ void main() {
     expect(nowhere.requests, isEmpty);
   });
 
-  test('FIRESTORE\'S RULE, one document per project and rater: written means shown and none more; none written means one may be — a moderator\'s delete frees it there', () {
-    expect(<String>[_facts(ReviewStanding.oneDocument(written: true)), _facts(ReviewStanding.oneDocument(written: false))],
-        <String>['written=true mayWrite=false', 'written=false mayWrite=true']);
-  });
-
-  test('WHICH QUOTES EACH STORE CAN ADDRESS: the API by the contractor\'s account, Firestore by their phone', () {
+  test('WHICH QUOTES EACH STORE CAN ADDRESS: the API by the contractor\'s account, Firestore by their phone (API)', () {
     final ReviewsApi api = _Server().api();
-    final ReviewsFirestore fs = ReviewsFirestore();
     expect(<bool>[api.canAddress(_quote()), api.canAddress(_quote(contractorId: '', phone: _phone))], <bool>[true, false]);
-    expect(<bool>[fs.canAddress(_quote()), fs.canAddress(_quote(contractorId: '', phone: _phone))], <bool>[false, true]);
   });
 }

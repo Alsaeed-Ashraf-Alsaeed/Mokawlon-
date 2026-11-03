@@ -16,15 +16,29 @@ import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/project_card.dart';
 import 'full_asked_service_page.dart';
-import 'projects_admin_page.dart' show kProjectRejectReasons;
 
-/// «مراجعة المشاريع» on the API build: the projects waiting, oldest first
-/// (D20), each published or refused with a reason the customer reads (D21),
-/// whose door tells the customer — and, the first time, the contractors it
-/// fits — in the same transaction (0264). The Firebase build's page is
-/// `ProjectsAdminPage`, and this one says what it says wherever the two can
-/// say the same; the sentences only this backend needs are the site's
-/// (`PROJECT_QUEUE_COPY`, webapp/src/lib/models/projectQueueApi.ts).
+/// Preset refusal reasons for a project.
+///
+/// The property queue has `kPropertyRejectReasons` drawn from the REGA
+/// advertising regulation; a project is not an advertisement and has no
+/// equivalent law behind it, so these are the things that actually get a
+/// project turned down. Presets rather than free text alone because the reason
+/// is shown verbatim to the customer, and a moderator writing the same sentence
+/// forty times writes it differently the fortieth.
+const List<String> kProjectRejectReasons = <String>[
+  'الوصف غير كافٍ — اشرح العمل المطلوب بتفصيل أوضح',
+  'الصور لا تخص المشروع أو غير واضحة',
+  'يحتوي على أرقام تواصل أو روابط داخل النص',
+  'الطلب مكرر — لديك مشروع منشور بنفس التفاصيل',
+  'محتوى مخالف أو غير مرتبط بأعمال المقاولات',
+];
+
+/// «مراجعة المشاريع»: the projects waiting, oldest first (D20), each published
+/// or refused with a reason the customer reads (D21), whose door tells the
+/// customer — and, the first time, the contractors it fits — in the same
+/// transaction (0264). It says what the Firebase app's page said wherever the
+/// two could say the same; the sentences only this backend needs are the
+/// site's (`PROJECT_QUEUE_COPY`, webapp/src/lib/models/projectQueueApi.ts).
 ///
 /// What the API does not serve is not drawn: no «المرفوضة» bucket (D20 serves
 /// the pending only), no paging (D20 is unpaged at fifty, and says so when
@@ -304,10 +318,9 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
   }
 }
 
-/// The refusal dialog, the Firebase page's: [kProjectRejectReasons] as one-tap
-/// chips that fill the field, plus free text, up to D21's cap. It gives no
-/// refusal without a reason: where the Firebase page closed and sent nothing,
-/// it stays open and says so, in the site's words.
+/// The refusal dialog: [kProjectRejectReasons] as one-tap chips that fill the
+/// field, plus free text, up to D21's cap. It gives no refusal without a
+/// reason: it stays open and says so, in the site's words.
 class _ReasonDialog extends StatefulWidget {
   const _ReasonDialog();
 

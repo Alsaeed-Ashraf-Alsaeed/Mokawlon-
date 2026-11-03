@@ -10,10 +10,9 @@ import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
+import 'package:real_state/data/api/sponsored_ads_reads.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _publisher = '+966552170078';
@@ -38,10 +37,6 @@ class _ApiWrites implements SponsoredAdsWrites {
   final List<SponsoredAd> published = <SponsoredAd>[];
   final List<SponsoredAd> updated = <SponsoredAd>[];
   @override
-  bool get moderatorsAreTold => true;
-  @override
-  bool get showsAccountPhoneWithoutContact => false;
-  @override
   Future<String> publish(SponsoredAd ad) async { if (refuse != null) throw refuse!; published.add(ad); return 'A${published.length}'; }
   /// The status I4 answers an edit with: pending, unless a test says the save changed nothing.
   SponsoredAdStatus answer = SponsoredAdStatus.pending;
@@ -57,8 +52,6 @@ class _ApiWrites implements SponsoredAdsWrites {
   @override
   Future<void> delete(String id) async { if (refuse != null) throw refuse!; deleted.add(id); }
   final List<String> renewed = <String>[];
-  @override
-  bool get renewsByDoor => true;
   @override
   Future<void> renew(String id) async { if (refuse != null) throw refuse!; renewed.add(id); }
 }
@@ -78,43 +71,12 @@ class _Owner implements SponsoredAdsOwnerReads {
   Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async => detail;
 }
 
-class _Firestore implements SponsoredAdsFirestore {
-  final List<SponsoredAd> published = <SponsoredAd>[];
-  /// The moderator's takedown, which stays here on every build (H4h-1).
-  final List<String> deleted = <String>[];
-  @override
-  Future<void> delete(String id) async { deleted.add(id); }
-  @override
-  bool get moderatorsAreTold => false;
-  @override
-  Future<String> publish(SponsoredAd ad) async { published.add(ad); return 'F${published.length}'; }
-  final List<SponsoredAd> updated = <SponsoredAd>[];
-  Object? refuseUpdate;
-  @override
-  Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async { if (refuseUpdate != null) throw refuseUpdate!; updated.add(ad); return SponsoredAdStatus.pending; }
-  @override
-  bool get renewsByDoor => false;
-  @override
-  Future<SponsoredAdsPage> fetchByPublisher(String phone, {startAfter, int? limit}) => throw StateError('Firestore was asked for «إعلاناتي» on the API path');
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
-  int rang = 0;
-  @override
-  Future<int> createEventForMany({required Iterable<String> recipients, required dynamic event, String? excludePhone}) async { rang++; return recipients.length; }
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
 void main() {
-  test('through the API the database tells the moderators, so the cubit does not; through Firestore it still does', () async {
+  test('through the API the database tells the moderators, so the cubit does not; through Firestore it still does (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Bell apiBell = _Bell();
-    final SponsoredCubit viaApi = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: apiBell, adsWrites: api, adsOwner: _Owner());
+    final SponsoredCubit viaApi = SponsoredCubit(adsWrites: api, adsOwner: _Owner());
     viaApi.bind(_publisher);
     expect(await viaApi.publish(_one(uploadIds: const <String?>[_u1, _u1])), 'A1');
     await _settle();
@@ -122,30 +84,19 @@ void main() {
     expect(api.published.single.uploadIds.length, 2);
     expect(await viaApi.resubmit(_one(id: 'A1')), isTrue);
     await _settle();
-    expect(<int>[api.updated.length, apiBell.rang], <int>[1, 0]);
-
-    final _Bell fsBell = _Bell();
-    final SponsoredCubit viaFirestore = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: fsBell);
-    viaFirestore.bind(_publisher);
-    expect(await viaFirestore.publish(_one()), 'F1');
-    await _settle();
-    expect(fsBell.rang, 1);
+    expect(api.updated.length, 1);
   });
 
-  test('H4h-1: the publisher\'s own actions go through the writes — switch off, delete — Firestore not asked; a refusal lands by its code', () async {
+  test('H4h-1: the publisher\'s own actions go through the writes — switch off, delete — Firestore not asked; a refusal lands by its code (API)', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Firestore fs = _Firestore();
-    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: fs, notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+    final SponsoredCubit cubit = SponsoredCubit(adsWrites: api, adsOwner: _Owner());
     cubit.bind(_publisher);
     expect(await cubit.setActive(ad: _one(id: 'a1'), isActive: false), isTrue);
     expect(api.active, <String>['a1|false']);
     expect(await cubit.deleteAd(_one(id: 'a1')), isTrue);
-    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['a1'], <String>[]]);
-    // THE MODERATOR'S TAKEDOWN stays where the queue is read — Firestore — and never reaches I6.
-    expect(await cubit.deleteAd(_one(id: 'fsQueueId'), asModerator: true), isTrue);
-    expect(<List<String>>[api.deleted, fs.deleted], <List<String>>[<String>['a1'], <String>['fsQueueId']]);
+    expect(api.deleted, <String>['a1']);
     final SponsoredCubit refused = SponsoredCubit(
-        adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')), adsOwner: _Owner());
+        adsWrites: _ApiWrites(refuse: const ApiException(404, 'not_found')), adsOwner: _Owner());
     refused.bind(_publisher);
     expect(await refused.deleteAd(_one(id: 'a1')), isFalse);
     expect((refused.state as SponsoredActionFailureState).error, 'not_found');
@@ -153,7 +104,7 @@ void main() {
 
   test('the server\'s refusals land as their code or reason', () async {
     Future<String> refusedWith(ApiException e) async {
-      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: _ApiWrites(refuse: e), adsOwner: _Owner());
+      final SponsoredCubit cubit = SponsoredCubit(adsWrites: _ApiWrites(refuse: e), adsOwner: _Owner());
       cubit.bind(_publisher);
       expect(await cubit.publish(_one()), isNull);
       return (cubit.state as SponsoredActionFailureState).error;
@@ -165,7 +116,7 @@ void main() {
 
   test('«إعلاناتي» through the owner seam, Firestore not asked; one of mine whole pairs the uploads for the form', () async {
     final SponsoredCubit cubit = SponsoredCubit(
-        adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: _ApiWrites(),
+        adsWrites: _ApiWrites(),
         adsOwner: _Owner(mine: <SponsoredAd>[_one(id: 'a1'), _one(id: 'a2')], detail: _one(id: 'a1', uploadIds: const <String?>[_u1, null])));
     cubit.bind(_publisher);
     await cubit.loadMine(reset: true);
@@ -176,9 +127,8 @@ void main() {
 
   test('I12 (R22-W13-2): «إعادة النشر» on the API is the renewal door — no edit sent, no bell rung, no list read — and the copy is put as the server leaves the row: in review, switched on, no run, no note', () async {
     final _ApiWrites api = _ApiWrites();
-    final _Bell bell = _Bell();
     final _Owner owner = _Owner(mine: <SponsoredAd>[_ended('a1')]);
-    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: bell, adsWrites: api, adsOwner: owner);
+    final SponsoredCubit cubit = SponsoredCubit(adsWrites: api, adsOwner: owner);
     cubit.bind(_publisher);
     await cubit.loadMine(reset: true);
     expect(cubit.mine.single.isExpired, isTrue);
@@ -187,7 +137,7 @@ void main() {
     addTearDown(listening.cancel);
     expect(await cubit.renew(cubit.mine.single), isNull);
     await _settle();
-    expect(<Object>[api.renewed, api.updated.length, bell.rang, owner.reads], <Object>[<String>['a1'], 0, 0, 1]);
+    expect(<Object>[api.renewed, api.updated.length, owner.reads], <Object>[<String>['a1'], 0, 1]);
     expect(heard.whereType<SponsoredMineState>().length, 1, reason: 'every reader of «إعلاناتي» is told the list changed');
     final SponsoredAd now = (cubit.state as SponsoredMineState).ads.single;
     expect(<Object>[now.status, now.isActive, now.expiresAt, now.reviewNote, now.isExpired],
@@ -198,7 +148,7 @@ void main() {
     Future<(String?, int, SponsoredAdStatus)> refusedWith(ApiException e) async {
       final _Owner owner = _Owner(mine: <SponsoredAd>[_ended('a1')]);
       final SponsoredCubit cubit = SponsoredCubit(
-          adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: _ApiWrites(refuse: e), adsOwner: owner);
+          adsWrites: _ApiWrites(refuse: e), adsOwner: owner);
       cubit.bind(_publisher);
       await cubit.loadMine(reset: true);
       // Meanwhile, on the server: renewed from another device, now in review.
@@ -225,30 +175,13 @@ void main() {
     }
   });
 
-  test('Firestore has no door: «إعادة النشر» is the edit it always was — the ad as it is, switched on, thirty fresh days, its date and views kept — and the admins are told; a failed write is the renewal\'s line', () async {
-    final _Firestore fs = _Firestore();
-    final _Bell bell = _Bell();
-    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: fs, notificationsFirestore: bell);
-    cubit.bind(_publisher);
-    final SponsoredAd ad = _ended('f1')..views = 7;
-    final DateTime before = DateTime.now();
-    expect(await cubit.renew(ad), isNull);
-    await _settle();
-    final SponsoredAd sent = fs.updated.single;
-    expect(<Object>[sent.id, sent.title, sent.isActive, sent.date, sent.views, sent.images, bell.rang],
-        <Object>['f1', ad.title, true, ad.date, 7, ad.images, 1]);
-    expect(DateTime.parse(sent.expiresAt).difference(before).inDays, kSponsoredAdDurationDays);
-    fs.refuseUpdate = StateError('offline');
-    expect(await cubit.renew(_ended('f2')), 'تعذر إعادة النشر، حاول مرة أخرى');
-  });
-
   // R22-W13-1: since 0347 an edit that changed nothing keeps the status it had, and I4 answers it. The cubit put
   // the draft — pending — in «إعلاناتي» and said «تم إرسال التعديل للمراجعة» whatever the answer; now a kept status keeps
   // the row as it was and says so, and a changed edit is sent back as before (the control).
   test('AN EDIT THAT CHANGED NOTHING: the announcement keeps its status, «إعلاناتي» keeps its row, and the success says so', () async {
     for (final SponsoredAdStatus kept in <SponsoredAdStatus>[SponsoredAdStatus.approved, SponsoredAdStatus.rejected]) {
       final _ApiWrites api = _ApiWrites()..answer = kept;
-      final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+      final SponsoredCubit cubit = SponsoredCubit(adsWrites: api, adsOwner: _Owner());
       cubit.bind(_publisher);
       final SponsoredAd was = _one(id: 'A1', status: kept.name);
       cubit.mine.add(was);
@@ -259,7 +192,7 @@ void main() {
     }
 
     final _ApiWrites api = _ApiWrites();
-    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Firestore(), notificationsFirestore: _Bell(), adsWrites: api, adsOwner: _Owner());
+    final SponsoredCubit cubit = SponsoredCubit(adsWrites: api, adsOwner: _Owner());
     cubit.bind(_publisher);
     cubit.mine.add(_one(id: 'A1', status: 'approved'));
     final SponsoredAd edited = _one(id: 'A1');

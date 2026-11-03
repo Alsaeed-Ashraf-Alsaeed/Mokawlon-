@@ -10,7 +10,8 @@ import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _u1 = '01a0c1d2-0000-7000-8000-000000000001';

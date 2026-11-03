@@ -15,11 +15,11 @@ import '../../styles/app_theme.dart';
 import '../widgets/marketplace/listing_card.dart';
 import 'listing_page.dart';
 
-/// «مراجعة عروض السوق» on the API build: the listings waiting, oldest first
-/// (H10), each approved for a run or refused with a reason the seller reads
-/// (H11), whose door tells the seller in the same transaction (0243). The
-/// Firebase build's page is `ListingsAdminPage`, and this one says what it
-/// says wherever the two can say the same; the sentences only this backend
+/// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
+/// approved for a run or refused with a reason the seller reads (H11), whose
+/// door tells the seller in the same transaction (0243). It says what the
+/// Firebase app's page (`ListingsAdminPage`, removed with that build) said
+/// wherever the two could say the same; the sentences only this backend
 /// needs are the site's (`LISTING_QUEUE_COPY`,
 /// webapp/src/lib/models/listingQueueApi.ts).
 ///
@@ -64,7 +64,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
   bool _left = false;
 
   /// The runs a moderator can choose from — the site's (`RUN_OPTIONS`), the
-  /// catalogue's default in the middle. The app's Firebase page also offers 7
+  /// catalogue's default in the middle. The app's Firebase page also offered 7
   /// and 120; the site's two halves never did.
   static const List<int> _runOptions = <int>[14, 30, kListingDurationDays, 180];
 

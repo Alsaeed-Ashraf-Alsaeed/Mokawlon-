@@ -1,4 +1,4 @@
-// A picked public image in an API build (H4c): the ladder's bytes through U1 → the PUTs → U2,
+// A picked public image (H4c): the ladder's bytes through U1 → the PUTs → U2,
 // the upload id back beside the address — and what U1 would refuse, refused before a byte goes.
 import 'dart:convert';
 import 'dart:io';
@@ -13,7 +13,6 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/images/image_variants.dart';
 import 'package:real_state/data/images/photo_ladder.dart';
-import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-000000000009';
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -148,15 +147,4 @@ void main() {
   test('the types the uploader lets through are the ones U1 signs for a public image', () {
     expect(kApiPhotoTypes, <String>{'image/webp', 'image/jpeg', 'image/png'});
   });
-
-  test('a Firebase build answers the address alone — no upload id to send', () async {
-    final PickedPhoto p = await FirebasePhotoUploads(_Storage()).uploadPublicImage(picked());
-    expect(p.url, 'https://firebasestorage.test/o/images%2Fx.webp');
-    expect(p.uploadId, isNull);
-  });
-}
-
-class _Storage extends Storage {
-  @override
-  Future<String> uploadImage(File file, String name) async => 'https://firebasestorage.test/o/images%2Fx.webp';
 }

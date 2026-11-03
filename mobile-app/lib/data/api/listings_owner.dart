@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/listing_model.dart';
-import '../web_services/users_firestore/listings_firestore.dart' show ListingsPage;
+import 'listings_reads.dart' show ListingsPage;
 import 'api_client.dart';
 import 'listings_api.dart' show listingJsonFromApi;
 import 'page.dart';
@@ -15,8 +15,8 @@ import 'secure_token_store.dart';
 /// this is the third seam, because the owner's reads are neither — they show
 /// every state, and on the API they carry the uploads an edit has to send back.
 abstract class ListingsOwnerReads {
-  /// «عروضي», newest first. [phone] names the seller on Firestore; the API
-  /// knows the seller from the bearer and ignores it.
+  /// «عروضي», newest first. [phone] is not sent: the API knows the seller
+  /// from the bearer.
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit});
 
   /// One of mine, whole — every field the draft takes, and on the API each

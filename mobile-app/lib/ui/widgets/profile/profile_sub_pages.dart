@@ -3,8 +3,11 @@
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/portfolio_api.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/project.dart';
+import 'package:real_state/shared.dart' show showAlertToast, showDoneToast;
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
@@ -294,46 +297,113 @@ class ProfileProjectsPage extends StatefulWidget {
 }
 
 class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
-  UserModel? get user => widget.cubit.currentUserModel;
+  /// Null while the first read is out.
+  List<PortfolioEntry>? projects;
+  String? loadError;
+
+  /// The project whose removal is under way.
+  String? removing;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  /// GET /me/portfolio, every visit: the list is the server's, hidden rows included.
+  Future<void> _load() async {
+    setState(() => loadError = null);
+    try {
+      final List<PortfolioEntry> read = await widget.cubit.loadMyPortfolio();
+      if (!mounted) return;
+      setState(() => projects = read);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loadError = e is ApiException ? apiMessage(e) : 'تعذر تحميل المشاريع, برجاء المحاولة مرة أخرى');
+    }
+  }
 
   Future<void> _add() async {
+    // Not before the list is read: a cap or a duplicate is the server's to refuse, but a page
+    // still loading, or failed, has no list to draw the answer into.
+    if (projects == null) return;
     final bool added = await showAddProjectSheet(context, cubit: widget.cubit);
     if (!mounted || !added) return;
-    setState(() {});
+    setState(() => projects = widget.cubit.myPortfolio ?? projects);
+  }
+
+  Future<void> _remove(PortfolioEntry project) async {
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: 'حذف المشروع',
+      message: 'هل تريد حذف "${project.title}" من أعمالك السابقة ؟',
+      confirmText: 'حذف',
+    );
+    if (!confirmed || !mounted) return;
+    setState(() => removing = project.id);
+    try {
+      await widget.cubit.removeProject(project);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => removing = null);
+      showAlertToast(e is ApiException ? apiMessage(e) : 'تعذر حذف المشروع, برجاء المحاولة مرة أخرى', context);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      removing = null;
+      // The list as read again; where that read failed, the row the server removed is dropped here.
+      projects = widget.cubit.myPortfolio ??
+          <PortfolioEntry>[for (final PortfolioEntry p in projects ?? const <PortfolioEntry>[]) if (p.id != project.id) p];
+    });
+    showDoneToast('تم حذف المشروع', context);
+  }
+
+  Widget _body() {
+    final List<PortfolioEntry>? shown = projects;
+    if (shown == null && loadError == null) return const Center(child: CircularProgressIndicator());
+    if (shown == null) {
+      return AppEmptyState(
+        icon: Icons.cloud_off,
+        title: loadError!,
+        actionLabel: 'إعادة المحاولة',
+        onAction: () {
+          setState(() => loadError = null);
+          _load();
+        },
+        tone: EmptyStateTone.error,
+      );
+    }
+    if (shown.isEmpty) {
+      return const AppEmptyState(
+        icon: Icons.construction,
+        title: 'لم تضف أي مشروع بعد',
+        message: 'صور أعمالك السابقة تعطي العميل سبباً لاختيارك.',
+      );
+    }
+    return ListView.builder(
+      padding: EdgeInsetsDirectional.fromSTEB(
+        HomeStyle.pagePaddingH,
+        16.h,
+        HomeStyle.pagePaddingH,
+        16.h,
+      ),
+      itemCount: shown.length,
+      itemBuilder: (context, index) => _ProjectCard(
+        project: shown[index],
+        busy: removing == shown[index].id,
+        onDelete: () => _remove(shown[index]),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final List raw = user?.projects ?? [];
-    final List<ProjectModel> projects = raw
-        .whereType<Map>()
-        .map((e) => ProjectModel.fromJson(e))
-        .toList()
-      ..sort((a, b) => b.date.compareTo(a.date));
-
     return _ProfileSubScaffold(
       title: 'أعمالي السابقة',
       child: Column(
         children: [
-          Expanded(
-            child: projects.isEmpty
-                ? const AppEmptyState(
-                    icon: Icons.construction,
-                    title: 'لم تضف أي مشروع بعد',
-                    message: 'صور أعمالك السابقة تعطي العميل سبباً لاختيارك.',
-                  )
-                : ListView.builder(
-                    padding: EdgeInsetsDirectional.fromSTEB(
-                      HomeStyle.pagePaddingH,
-                      16.h,
-                      HomeStyle.pagePaddingH,
-                      16.h,
-                    ),
-                    itemCount: projects.length,
-                    itemBuilder: (context, index) =>
-                        _ProjectCard(project: projects[index]),
-                  ),
-          ),
+          Expanded(child: _body()),
           Padding(
             padding: EdgeInsetsDirectional.fromSTEB(
               HomeStyle.pagePaddingH,
@@ -354,9 +424,13 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
 }
 
 class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project});
+  const _ProjectCard({required this.project, required this.busy, required this.onDelete});
 
-  final ProjectModel project;
+  final PortfolioEntry project;
+
+  /// This project's removal is under way: its button turns into a spinner.
+  final bool busy;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -382,7 +456,7 @@ class _ProjectCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    project.name,
+                    project.title,
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: MyStyles.textsmall.copyWith(
@@ -391,9 +465,18 @@ class _ProjectCard extends StatelessWidget {
                       fontWeight: FontWeight.bold,
                     ),
                   ),
+                  if (project.isHidden) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    // A moderator took it off the public pages; it is still the owner's to remove.
+                    Text(
+                      'مخفي عن الزوار',
+                      textDirection: TextDirection.rtl,
+                      style: MyStyles.textsmall.copyWith(color: Colors.redAccent, fontSize: 11.r),
+                    ),
+                  ],
                   SizedBox(height: 4.h),
                   Text(
-                    project.comment,
+                    project.note,
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     maxLines: 3,
@@ -409,13 +492,26 @@ class _ProjectCard extends StatelessWidget {
           ),
           ClipRRect(
             borderRadius: BorderRadius.circular(10.r),
-            // Storage answers 402 today: RemoteImage falls back to an icon
+            // A picture that does not load: RemoteImage falls back to an icon
             // rather than a broken-image glyph.
             child: RemoteImage(
               url: project.imageUrl,
               width: 68.r,
               height: 68.r,
               fallbackIcon: Icons.construction,
+            ),
+          ),
+          SizedBox(
+            width: 40.r,
+            height: 68.r,
+            child: Center(
+              child: busy
+                  ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
+                  : IconButton(
+                      tooltip: 'حذف المشروع',
+                      icon: Icon(Icons.delete_outline, color: Colors.redAccent, size: 22.r),
+                      onPressed: onDelete,
+                    ),
             ),
           ),
         ],

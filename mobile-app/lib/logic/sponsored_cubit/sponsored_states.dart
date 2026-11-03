@@ -46,7 +46,8 @@ class SponsoredStripState extends SponsoredStates {
   /// strip can hold its place instead of appearing after a beat.
   final bool loading;
 
-  /// `FirebaseException.code` where available. Set means the fetch failed; the
+  /// The API's refusal by its reason or code where there is one
+  /// (`SponsoredCubit._describeError`). Set means the fetch failed; the
   /// strip stays hidden rather than showing a broken row, because it is
   /// decoration on somebody else's screen and must never become the thing that
   /// looks wrong on the home page.
@@ -131,6 +132,7 @@ class SponsoredActionFailureState extends SponsoredStates {
 
   final String operation;
 
-  /// `FirebaseException.code` where available, otherwise the exception text.
+  /// The API's refusal by its reason or code where there is one
+  /// (`SponsoredCubit._describeError`), otherwise the exception text.
   final String error;
 }

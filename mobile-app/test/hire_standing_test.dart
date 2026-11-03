@@ -2,13 +2,11 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Where a customer stands with a contractor, from the contractor's profile (H6-2), as each store
+// Where a customer stands with a contractor, from the contractor's profile (H6-2), as the API
 // answers it. A review is due FROM THE HIRE, finished or not — the owner's decision AI, which the
 // database has held since 0070 (rev, H6-2 F1). The API asks B7 once by the contractor's ACCOUNT and
 // reads every hire it names: due on the newest one B7 says may be reviewed, and with nothing due
-// the newest hire decides. Firestore reads the hire index by phone and the review — and no longer
-// the project, which had only decided "still under way". Both write the review through their own
-// address and hand back the row as they will serve it.
+// the newest hire decides. F1 writes the review and hands back the row as C3 will serve it.
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -18,15 +16,10 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/reviews_api.dart';
 import 'package:real_state/data/api/tokens.dart';
-import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/hire_record.dart';
 import 'package:real_state/data/models/rate__model.dart';
-import 'package:real_state/data/web_services/users_firestore/contractor_reviews_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/reviews_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/data/api/project_reviews.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc61';
@@ -72,50 +65,6 @@ RateModel _review({String projectDate = ''}) => RateModel(
       criteria: <ReviewCriterion, double>{ReviewCriterion.cleanliness: 5},
     );
 
-class _Users implements UsersFirestore {
-  _Users({this.hire, this.project, this.projectThrows = false});
-  final HireRecord? hire;
-  final AskedService? project;
-  final bool projectThrows;
-  final List<String> reads = <String>[];
-  @override
-  Future<HireRecord?> fetchHire({required String customerPhone, required String contractorPhone}) async {
-    reads.add('hire $customerPhone>$contractorPhone');
-    return hire;
-  }
-
-  @override
-  Future<AskedService?> fetchAskedService({required String customerPhone, required String serviceDate}) async {
-    reads.add('project $customerPhone/$serviceDate');
-    if (projectThrows) throw StateError('offline');
-    return project;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Reviews implements ReviewsFirestore {
-  _Reviews({this.written = false});
-  final bool written;
-  final List<String> reads = <String>[];
-  final List<String> created = <String>[];
-  @override
-  Future<bool> hasReviewed({required String subjectPhone, required String projectDate}) async {
-    reads.add('reviewed $subjectPhone|$projectDate');
-    return written;
-  }
-
-  @override
-  Future<RateModel> createReview({required String subjectPhone, required RateModel review}) async {
-    created.add('$subjectPhone|${review.projectDate}');
-    return review;
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// A store whose standing read fails, as a refused or offline read does.
 class _Failing implements ContractorReviews {
   @override
@@ -126,18 +75,7 @@ class _Failing implements ContractorReviews {
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review) async => review;
   @override
   Future<void> replyTo(String reviewId, String reply) async {}
-  @override
-  bool get replyTellsReviewer => false;
 }
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-const String _date = '2026-09-01 10:00:00.000';
-AskedService _project(String status) =>
-    AskedService.fromJson(<String, dynamic>{'customerPhone': _customer, 'date': _date, 'status': status});
 
 void main() {
   group('B7, as the profile page reads it', () {
@@ -230,57 +168,14 @@ void main() {
     });
   });
 
-  group('Firestore\'s standing — the page\'s two reads, in their order', () {
-    FirestoreContractorReviews store(_Users users, _Reviews reviews) =>
-        FirestoreContractorReviews(users: users, reviews: reviews, customerPhone: () => _customer);
+  test('WHICH CONTRACTORS EACH STORE CAN ASK ABOUT: Firestore by phone, the API by account (API)', () {
     final UserModel phoned = UserModel.fromJson(<String, dynamic>{'phone': _contractor, 'name': 'مقاول'});
-    const HireRecord hire = HireRecord(contractorPhone: _contractor, serviceDate: _date, projectSummary: 'ترميم مطبخ');
-
-    test('WHICH CONTRACTORS EACH STORE CAN ASK ABOUT: Firestore by phone, the API by account', () {
-      final ContractorReviews fs = store(_Users(), _Reviews());
-      final ContractorReviews api = _Server().api();
-      expect(<bool>[fs.canAsk(phoned), fs.canAsk(_apiContractor())], <bool>[true, false]);
-      expect(<bool>[api.canAsk(phoned), api.canAsk(_apiContractor())], <bool>[false, true]);
-    });
-
-    test('NOTHING is read for their own profile or a contractor with no phone; no hire, or a hire naming no project, is no standing', () async {
-      final _Users users = _Users(hire: hire);
-      expect(await FirestoreContractorReviews(users: users, reviews: _Reviews(), customerPhone: () => _contractor).standingWith(phoned), isNull);
-      expect(await store(users, _Reviews()).standingWith(_apiContractor()), isNull);
-      expect(users.reads, isEmpty);
-      expect(await store(_Users(), _Reviews()).standingWith(phoned), isNull);
-      expect(await store(_Users(hire: const HireRecord(contractorPhone: _contractor, serviceDate: '')), _Reviews()).standingWith(phoned), isNull);
-    });
-
-    test('REVIEWED: said, and the project is not read — the answer would change nothing on screen', () async {
-      final _Users users = _Users(hire: hire, project: _project('completed'));
-      final _Reviews reviews = _Reviews(written: true);
-      expect(_facts(await store(users, reviews).standingWith(phoned)), '$_date due=false reviewed=true');
-      expect(<List<String>>[users.reads, reviews.reads], <List<String>>[
-        <String>['hire $_customer>$_contractor'], <String>['reviewed $_contractor|$_date'],
-      ]);
-    });
-
-    test('DUE FROM THE HIRE, whatever the project\'s state — and the project is not read at all: one billed read fewer (rev, H6-2 F1)', () async {
-      for (final _Users users in <_Users>[_Users(hire: hire, project: _project('inProgress')), _Users(hire: hire, project: _project('completed')),
-                                         _Users(hire: hire), _Users(hire: hire, projectThrows: true)]) {
-        expect(_facts(await store(users, _Reviews()).standingWith(phoned)), '$_date due=true reviewed=false');
-        expect(users.reads, <String>['hire $_customer>$_contractor'], reason: 'the project was read, and nothing turns on it any more');
-      }
-      expect((await store(_Users(hire: hire), _Reviews()).standingWith(phoned))!.projectSummary, 'ترميم مطبخ');
-    });
-
-    test('THE REVIEW is filed by the contractor\'s phone, under the project date the composer stamped, and handed back as written', () async {
-      final _Reviews reviews = _Reviews();
-      final RateModel review = _review(projectDate: _date);
-      final RateModel stored = await store(_Users(), reviews).reviewContractor(phoned, const HireStanding(project: _date, reviewDue: true), review);
-      expect(reviews.created, <String>['$_contractor|$_date']);
-      expect(identical(stored, review), isTrue);
-    });
+    final ContractorReviews api = _Server().api();
+    expect(<bool>[api.canAsk(phoned), api.canAsk(_apiContractor())], <bool>[false, true]);
   });
 
   test('A STORE THAT FAILS is no standing, never an error on the page: the cubit answers null — the hire read and the review read are thrown by the store for exactly this', () async {
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())..contractorReviews = _Failing();
+    final UsersCubit cubit = UsersCubit()..contractorReviews = _Failing();
     expect(await cubit.loadHireStanding(_apiContractor()), isNull);
     expect(cubit.canAskHire(_apiContractor()), isTrue, reason: 'CONTROL: the injected store is the one asked');
   });

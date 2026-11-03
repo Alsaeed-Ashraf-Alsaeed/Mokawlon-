@@ -6,9 +6,8 @@ import 'saved_remote.dart';
 import 'secure_token_store.dart';
 
 /// One saved-items list over the API (L1–L3, batch 48): the caller's own, of one [kind], as the
-/// API's ids — read and written under the bearer, so the phone the Firestore mirror addresses by is
-/// not sent. The ETL carries every Firestore shortlist over onto these ids, so the first sign-in on
-/// an API build brings a list back.
+/// API's ids — read and written under the bearer, so the owner's phone is not sent. The ETL
+/// carries every Firestore shortlist over onto these ids, so the first sign-in brings a list back.
 class SavedApi implements SavedRemote {
   SavedApi(this._client, this.kind);
 
@@ -22,10 +21,6 @@ class SavedApi implements SavedRemote {
 
   // An id of another shape than the API's (`isApiId`) — a phone or a `phone|date` saved before the
   // switch — names nothing there, so nothing is sent for it.
-
-  /// A request that failed is gone: the store keeps it to send again.
-  @override
-  bool get keepsUnsentWrites => false;
 
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async {

@@ -3,35 +3,25 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_messages.dart' show apiMessage;
 import 'package:real_state/data/api/own_advert.dart';
-import 'package:real_state/data/api/saved_remote.dart' show isApiId;
+import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
-/// Owns الإعلانات الممولة: the home strip, the author's own list, and the
-/// admin review queue.
+/// Owns الإعلانات الممولة: the home strip and the author's own list. The
+/// moderators' queue is its own page (I10, I11).
 ///
-/// Three lists, three cursors, one collection. They are kept apart for the
-/// reason `UsersFirestore` grew per-query-shape cursors in the first place: the
-/// strip and the panel are alive at the same time and walk the same documents
-/// at different speeds, and a shared position has each of them skipping the
-/// other's pages — every skip a billed read, every duplicate a row rendered
-/// twice.
+/// Two lists, two cursors. They are kept apart because the strip and the
+/// author's list are alive at the same time and walk at different speeds, and
+/// a shared position has each of them skipping the other's pages.
 ///
 /// Nothing here polls. The strip is fetched once per [cacheTtl] and on an
 /// explicit pull-to-refresh, which is the rule the home feed already follows
@@ -39,60 +29,39 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// hour per install.
 class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredCubit({
-    SponsoredAdsFirestore? adsFirestore,
-    NotificationsFirestore? notificationsFirestore,
     this.adsWrites,
     this.adsOwner,
-  })  : _ads = adsFirestore ?? SponsoredAdsFirestore(),
-        _notifications = notificationsFirestore ?? NotificationsFirestore(),
-        super(SponsoredInitialState());
+  }) : super(SponsoredInitialState());
 
-  final SponsoredAdsFirestore _ads;
-
-  /// Used for the two fan-outs this feature owns: telling the admins an ad is
-  /// waiting, and telling an author what was decided. Held directly rather than
-  /// reached through `NotificationsCubit`, which is how `UsersCubit`,
-  /// `ProjectPlanCubit` and `AuthCubit` all send their events.
-  final NotificationsFirestore _notifications;
-
-  /// A publisher's publish and edit (H4f-2), and «إعلاناتي» with one of mine whole: the
-  /// API when the build names one, else the same Firestore — chosen once, on first use,
-  /// because tests inject after construction. Null here means "not injected".
+  /// A publisher's publish and edit (H4f-2), and «إعلاناتي» with one of mine whole —
+  /// built once, on first use, because tests inject after construction. Null here means
+  /// "not injected".
   SponsoredAdsWrites? adsWrites;
   SponsoredAdsOwnerReads? adsOwner;
   SponsoredAdsWrites? _writesChosen;
   SponsoredAdsOwnerReads? _ownerChosen;
   SponsoredAdsWrites get _writes =>
-      _writesChosen ??= adsWrites ?? (ApiConfig.enabled ? SponsoredAdsWritesApi.fromEnvironment() : _ads);
+      _writesChosen ??= adsWrites ?? SponsoredAdsWritesApi.fromEnvironment();
   SponsoredAdsOwnerReads get _owner =>
-      _ownerChosen ??= adsOwner ?? (ApiConfig.enabled ? SponsoredAdsOwnerApi.fromEnvironment() : _ads);
+      _ownerChosen ??= adsOwner ?? SponsoredAdsOwnerApi.fromEnvironment();
 
-  /// The public strip and one advert (P-27): the API's I1 and I2 when the build names one, else
-  /// the same Firestore — chosen as the two above are. The admin queue still reads [_ads].
+  /// The public strip and one advert (P-27): the API's I1 and I2, built as the two above are.
   SponsoredAdsReads? adsReads;
   SponsoredAdsReads? _readsChosen;
   SponsoredAdsReads get _reads =>
-      _readsChosen ??= adsReads ?? (ApiConfig.enabled ? SponsoredAdsApi.fromEnvironment() : _ads);
+      _readsChosen ??= adsReads ?? SponsoredAdsApi.fromEnvironment();
 
-  /// Whether an advert is the viewer's own ([ownsOnServer]): the API when the build names one, else
-  /// none — a Firestore advert names its publisher, and the page reads that. Chosen as the three
-  /// above are; null here means "not injected".
+  /// Whether an advert is the viewer's own ([ownsOnServer]), built as the three above are; null
+  /// here means "not injected".
   OwnAdvertCheck? ownAdvert;
-  OwnAdvertCheck? get _ownAdvert => ownAdvert ?? (ApiConfig.enabled ? (_ownAdvertBuilt ??= OwnAdvertCheck.fromEnvironment()) : null);
+  OwnAdvertCheck get _ownAdvert => ownAdvert ?? (_ownAdvertBuilt ??= OwnAdvertCheck.fromEnvironment());
   OwnAdvertCheck? _ownAdvertBuilt;
 
-  /// Whether a strip card is the whole advert, or the page must be read first ([SponsoredAdsReads]).
-  bool get cardsAreWhole => _reads.cardsAreWhole;
-
   /// The stores above, chosen, by the field a test hands one in through — for the
-  /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores =>
-      <String, Object>{
-        'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads,
-        // None on a Firestore build, whose advert names its publisher.
-        if (_ownAdvert case final OwnAdvertCheck check) 'ownAdvert': check,
-      };
+      <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads, 'ownAdvert': _ownAdvert};
 
   /// How long a loaded strip is reused before it is re-read.
   ///
@@ -105,8 +74,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// Phone of the signed-in user, or `''` for a guest.
   ///
   /// Deliberately not `late`: guests never sign in, and a `late` field would
-  /// turn every guest-triggered call into a `LateInitializationError` — the
-  /// same trap `UsersFirestore.phone` documents.
+  /// turn every guest-triggered call into a `LateInitializationError`.
   String phone = '';
 
   /// The strip exactly as the server returned it, **unfiltered**.
@@ -119,20 +87,10 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   List<SponsoredAd> _stripRaw = <SponsoredAd>[];
 
   List<SponsoredAd> mine = <SponsoredAd>[];
-  List<SponsoredAd> adminAds = <SponsoredAd>[];
-
-  /// Whether the admin queue has been fetched for the current filter. See
-  /// `PropertiesCubit._adminFetched`: keyed on `adminAds.isNotEmpty`, an
-  /// empty queue re-queried on every open of the panel.
-  bool _adminFetched = false;
-
-  SponsoredAdFilter adminFilter = SponsoredAdFilter.pending;
 
   PageCursor? _mineCursor;
-  PageCursor? _adminCursor;
 
   bool mineCompleted = false;
-  bool adminCompleted = false;
 
   /// The owner's list came back full from a read that takes a limit and no cursor (the page's
   /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
@@ -157,22 +115,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// before it; read again when it lands ([_onServerListChanged]).
   bool _stripAgain = false;
   bool _loadingMine = false;
-  bool _loadingAdmin = false;
   Completer<void>? _mineLoad;
 
   bool _watchingBlocks = false;
-
-  /// Whether the signed-in user administers announcements.
-  ///
-  /// Reads `Moderators` rather than a list of its own, so revoking an admin is
-  /// one edit. See that class for how much this is worth under each ruleset —
-  /// under the deployed `firestore.rules` it only decides whether the app draws
-  /// the panel; under `firestore.rules.next` the write itself is refused.
-  bool get isAdmin => Moderators.canModerate(phone.isEmpty ? null : phone);
-
-  /// Whether an advert left without a contact number is called at the
-  /// publisher's own: the store's to say ([SponsoredAdsWrites]), for the form.
-  bool get showsAccountPhoneWithoutContact => _writes.showsAccountPhoneWithoutContact;
 
   bool get _stripIsFresh {
     final DateTime? loadedAt = _stripLoadedAt;
@@ -185,22 +130,13 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   void bind(String phone) {
     this.phone = phone;
     if (!_watchingBlocks) {
-      BlockedUsers.instance.addListener(_onBlocksChanged);
       BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
       _watchingBlocks = true;
     }
   }
 
-  /// Re-derives the strip from the page already in hand. Costs nothing. On an API build the cards
-  /// carry no publisher's phone, so this hides nothing there ([_onServerListChanged] does instead).
-  void _onBlocksChanged() {
-    if (isClosed) return;
-    if (_stripLoadedAt == null) return;
-    emit(SponsoredStripState(ads: visibleStrip));
-  }
-
-  /// The strip read again when the server's block list moves (BlockedUsers.serverListChanged, on
-  /// an API build only): I1 leaves out a blocked publisher's adverts for a caller who signs the
+  /// The strip read again when the server's block list moves (BlockedUsers.serverListChanged):
+  /// I1 leaves out a blocked publisher's adverts for a caller who signs the
   /// request (W-8f), and the card carries no phone to match here. Held is any of: read, still
   /// showing cards though its last read failed, or being read — a read out is followed by another
   /// when it lands (the phone lane's reviewer, P22d-1 and P22d-6, as the users cubit's lists).
@@ -216,20 +152,20 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// What the home strip should draw right now.
   ///
   /// The single definition of what belongs on the home screen: approved by an
-  /// admin, running as far as its author is concerned, inside its window, and
-  /// not published by somebody this user has blocked. Derived rather than
-  /// stored so a block or an expiry takes effect without another read.
+  /// admin, running as far as its author is concerned, and inside its window.
+  /// Derived rather than stored so an expiry takes effect without another
+  /// read; a blocked publisher's adverts are I1's to leave out
+  /// ([_onServerListChanged]).
   ///
-  /// Capped at [SponsoredAdsFirestore.stripSize] *after* the liveness filter:
+  /// Capped at [SponsoredAdsReads.stripSize] *after* the liveness filter:
   /// the fetch reads a few extra rows precisely so that expired or paused ads
   /// among the newest do not shrink what the carousel shows.
   List<SponsoredAd> get visibleStrip {
     final List<SponsoredAd> live = _stripRaw
-        .where((SponsoredAd ad) =>
-            ad.isLive && !BlockedUsers.instance.contains(ad.publisherPhone))
+        .where((SponsoredAd ad) => ad.isLive)
         .toList();
-    return live.length > SponsoredAdsFirestore.stripSize
-        ? live.sublist(0, SponsoredAdsFirestore.stripSize)
+    return live.length > SponsoredAdsReads.stripSize
+        ? live.sublist(0, SponsoredAdsReads.stripSize)
         : live;
   }
 
@@ -237,8 +173,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   /// Loads the ads that sit above the home feed.
   ///
-  /// Cheap by construction: one read ([SponsoredAdsReads.fetchStrip] — a
-  /// Firestore page, or I1), at most once per [cacheTtl] unless [reset] forces
+  /// Cheap by construction: one read ([SponsoredAdsReads.fetchStrip], I1), at
+  /// most once per [cacheTtl] unless [reset] forces
   /// it. There is no "load more" — the strip is a carousel of the newest
   /// handful, and somebody who wants the rest opens the full list.
   Future<void> loadStrip({bool reset = false}) async {
@@ -253,15 +189,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       emit(SponsoredStripState(ads: const <SponsoredAd>[], loading: true));
     }
     try {
-      // On Firestore, expiry and the pause switch cannot be part of the query
-      // (the range slot is taken by the `date` ordering — see
-      // [SponsoredAdsFirestore.fetchPage]), so they are filtered client-side
-      // in [visibleStrip]. Reading exactly [stripSize] documents therefore
-      // starved the strip: the six NEWEST approved ads can all be expired or
-      // paused while older, live ones — a renewed ad keeps its original
-      // `date` by design — sit just past the limit, and the strip rendered
-      // nothing. Its fetchStrip reads a page for the headroom; `visibleStrip`
-      // still shows at most [stripSize]. I1 answers only what is live.
+      // I1 answers only what is live; `visibleStrip` still shows at most
+      // [SponsoredAdsReads.stripSize], after the device's own blocks.
       final SponsoredAdsPage page = await _reads.fetchStrip();
       _stripRaw = page.ads;
       _stripLoadedAt = DateTime.now();
@@ -376,127 +305,13 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
   }
 
-  // ----------------------------------------------------------- the admin queue
-
-  /// One page of the admin panel, for [filter].
-  ///
-  /// Changing the filter restarts the walk, because the two queries return
-  /// different documents and carrying a cursor between them would start the new
-  /// list partway down a collection it has never read.
-  /// [more] advances the cursor; without it this serves the page already in
-  /// hand. Same reasoning as [loadMine] — re-opening the panel must not walk
-  /// the collection.
-  Future<void> loadAdmin({
-    SponsoredAdFilter? filter,
-    bool reset = false,
-    bool more = false,
-  }) async {
-    if (_loadingAdmin) return;
-    if (!isAdmin) {
-      if (!isClosed) {
-        emit(SponsoredAdminState(
-          ads: const <SponsoredAd>[],
-          filter: adminFilter,
-          completed: true,
-        ));
-      }
-      return;
-    }
-
-    final bool filterChanged = filter != null && filter != adminFilter;
-    if (filter != null) adminFilter = filter;
-    if (reset || filterChanged) {
-      adminAds = <SponsoredAd>[];
-      _adminCursor = null;
-      adminCompleted = false;
-      _adminFetched = false;
-    }
-    if (!reset && !filterChanged && (adminCompleted || !more) && _adminFetched) {
-      if (!isClosed) {
-        emit(SponsoredAdminState(
-          ads: adminAds,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-      }
-      return;
-    }
-    if (adminCompleted && _adminFetched) return;
-
-    _loadingAdmin = true;
-    if (!isClosed && adminAds.isNotEmpty) {
-      emit(SponsoredAdminState(
-        ads: adminAds,
-        filter: adminFilter,
-        completed: adminCompleted,
-        loadingMore: true,
-      ));
-    }
-    try {
-      final SponsoredAdsPage page = await _ads.fetchPage(
-        status: _statusForFilter(adminFilter),
-        startAfter: _adminCursor,
-      );
-      adminAds.addAll(page.ads);
-      _adminCursor = page.cursor ?? _adminCursor;
-      adminCompleted = page.exhausted;
-      if (!isClosed) {
-        emit(SponsoredAdminState(
-          ads: adminAds,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-      }
-    } catch (e, s) {
-      _logError('loadAdmin', e, s);
-      if (!isClosed) {
-        emit(SponsoredAdminState(
-          ads: adminAds,
-          filter: adminFilter,
-          completed: true,
-          error: _describeError(e),
-        ));
-      }
-    } finally {
-      _loadingAdmin = false;
-    }
-  }
-
-  /// The status a filter is asking the query for, or `null` for "every status"
-  /// — which is what [SponsoredAdFilter.all] means and what
-  /// [SponsoredAdsFirestore.fetchPage] takes as "do not narrow".
-  ///
-  /// Nullable rather than defaulting, deliberately. Folding `all` in beside
-  /// `pending` on one `case` compiles and reads fine, and silently narrows the
-  /// admin's audit view to exactly the queue they opened `all` to look past —
-  /// a wrong answer with no error behind it. A total function over the enum
-  /// keeps a filter added later from picking one up by accident: the switch
-  /// fails to compile until it is placed.
-  static SponsoredAdStatus? _statusForFilter(SponsoredAdFilter filter) {
-    switch (filter) {
-      case SponsoredAdFilter.all:
-        return null;
-      case SponsoredAdFilter.pending:
-        return SponsoredAdStatus.pending;
-      case SponsoredAdFilter.approved:
-        return SponsoredAdStatus.approved;
-      case SponsoredAdFilter.rejected:
-        return SponsoredAdStatus.rejected;
-    }
-  }
-
   // -------------------------------------------------------------------- writes
 
-  /// Publishes [ad] and tells the admins it is waiting.
+  /// Publishes [ad]; the server tells the moderators it is waiting.
   ///
   /// Returns the new document id, or `null` when the write failed — the form
   /// needs to know, because closing the sheet on a failed publish is how a user
   /// ends up believing they have an ad they do not have.
-  ///
-  /// The admin fan-out is deliberately **not** awaited into the result: an ad
-  /// that saved but failed to notify anybody is still an ad, and it will be
-  /// found in the queue the next time an admin opens the panel. Failing the
-  /// publish over it would be worse in every case.
   Future<String?> publish(SponsoredAd ad) async {
     try {
       final String id = await _writes.publish(ad);
@@ -512,8 +327,6 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
       }
-
-      if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(id, ad));
 
       if (!isClosed) {
         emit(SponsoredActionSuccessState(
@@ -561,8 +374,6 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
         // It was approved a moment ago and is not any more, so whatever the strip
         // is holding is now wrong.
         _stripLoadedAt = null;
-
-        if (!_writes.moderatorsAreTold) unawaited(_notifyAdmins(ad.id, ad));
       }
 
       if (!isClosed) {
@@ -603,8 +414,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// Runs [ad] — approved, its run ended — again, for another review. `null`
   /// when it was sent, else the sentence that says why not.
   ///
-  /// Where the store has the door ([SponsoredAdsWrites.renewsByDoor], the
-  /// API's I12): the server sends it back to review switched on, with no run
+  /// I12: the server sends it back to review switched on, with no run
   /// held — the new thirty days start at the approval (owner, 30 Oct 2026) —
   /// and the copy here is left as the server left the row. Nothing else is
   /// sent, so nothing else moves. Its refusals, by cause:
@@ -615,13 +425,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   ///   again;
   /// - the session's four and the 503 in the API's words; anything else,
   ///   [renewFailed].
-  ///
-  /// On Firestore, which has no door, the edit the page always sent: the ad
-  /// unchanged but switched on, with a fresh expiry, through [resubmit] — the
-  /// same return to pending and the same note to the admins.
   Future<String?> renew(SponsoredAd ad) async {
     if (ad.id.isEmpty) return renewFailed;
-    if (!_writes.renewsByDoor) return await resubmit(_renewedByEdit(ad)) ? null : renewFailed;
     try {
       await _writes.renew(ad.id);
     } on ApiException catch (e, s) {
@@ -649,158 +454,6 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
     if (!isClosed) emit(SponsoredMineState(ads: mine, completed: mineCompleted));
     return null;
-  }
-
-  /// Firestore's renewal: [ad] as it is, for the edit [resubmit] sends.
-  static SponsoredAd _renewedByEdit(SponsoredAd ad) => SponsoredAd(
-        id: ad.id,
-        title: ad.title,
-        details: ad.details,
-        publisherPhone: ad.publisherPhone,
-        publisherName: ad.publisherName,
-        // The original publication date is kept, exactly as an edit keeps it:
-        // renewing must not jump the queue the strip orders by.
-        date: ad.date,
-        kind: ad.kind,
-        publisherImageUrl: ad.publisherImageUrl,
-        contactPhone: ad.contactPhone,
-        location: ad.location,
-        price: ad.price,
-        services: ad.services,
-        images: ad.images,
-        // A renewal is a request to run again, so a pause left over from the
-        // previous run must not carry into the new one.
-        isActive: true,
-        views: ad.views,
-        expiresAt: DateTime.now()
-            .add(const Duration(days: kSponsoredAdDurationDays))
-            .toString(),
-      );
-
-  /// Never throws, and never fails a publish. See [publish].
-  Future<void> _notifyAdmins(String id, SponsoredAd ad) async {
-    try {
-      await _notifications.createEventForMany(
-        recipients: Moderators.phones,
-        event: NotificationEvents.sponsoredAdSubmitted(
-          adId: id,
-          title: ad.title,
-          publisherName: ad.publisherName,
-          publisherPhone: ad.publisherPhone,
-        ),
-        // An admin publishing their own ad does not need telling about it.
-        excludePhone: ad.publisherPhone,
-      );
-    } catch (e, s) {
-      _logError('_notifyAdmins', e, s);
-    }
-  }
-
-  /// Records an admin's decision on [ad] and tells its author.
-  ///
-  /// Refuses outright when the caller is not an admin. That check is a
-  /// convenience, not the boundary — `firestore.rules.next` is what actually
-  /// refuses the write — but it keeps a mis-wired screen from firing a request
-  /// that will be denied, and from writing a notification about a decision that
-  /// never landed.
-  Future<bool> decide({
-    required SponsoredAd ad,
-    required SponsoredAdStatus status,
-    String note = '',
-  }) async {
-    if (!isAdmin) {
-      if (!isClosed) {
-        emit(SponsoredActionFailureState(
-          operation: 'decide',
-          error: 'not-admin',
-        ));
-      }
-      return false;
-    }
-    try {
-      await _ads.decide(
-        id: ad.id,
-        status: status,
-        adminPhone: phone,
-        note: note,
-      );
-
-      // Mirror the decision onto every copy in memory, so the panel, the strip
-      // and the author's list agree without another read.
-      ad.status = status;
-      ad.reviewNote = status == SponsoredAdStatus.rejected ? note.trim() : '';
-      ad.reviewedAt = DateTime.now().toString();
-      ad.reviewedBy = phone;
-      _applyFilterToAdminList();
-
-      // An approval puts a new ad on the home screen; a rejection takes one
-      // off. Either way the cached strip is now wrong, and the cheapest honest
-      // answer is to let the next visit re-read it.
-      _stripLoadedAt = null;
-
-      unawaited(_notifyAuthor(ad, status, note));
-
-      if (!isClosed) {
-        emit(SponsoredAdminState(
-          ads: adminAds,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
-        emit(SponsoredActionSuccessState(
-          operation: 'decide',
-          message: status == SponsoredAdStatus.approved
-              ? 'تم اعتماد الإعلان ونشره'
-              : 'تم رفض الإعلان',
-        ));
-      }
-      return true;
-    } catch (e, s) {
-      _logError('decide', e, s);
-      if (!isClosed) {
-        emit(SponsoredActionFailureState(
-          operation: 'decide',
-          error: _describeError(e),
-        ));
-      }
-      return false;
-    }
-  }
-
-  Future<void> _notifyAuthor(
-    SponsoredAd ad,
-    SponsoredAdStatus status,
-    String note,
-  ) async {
-    // An admin deciding on their own ad already knows.
-    if (ad.publisherPhone.isEmpty || ad.publisherPhone == phone) return;
-    try {
-      await _notifications.createEvent(
-        recipientPhone: ad.publisherPhone,
-        event: status == SponsoredAdStatus.approved
-            ? NotificationEvents.sponsoredAdApproved(
-                adId: ad.id,
-                title: ad.title,
-              )
-            : NotificationEvents.sponsoredAdRejected(
-                adId: ad.id,
-                title: ad.title,
-                reason: note,
-              ),
-      );
-    } catch (e, s) {
-      _logError('_notifyAuthor', e, s);
-    }
-  }
-
-  /// Drops rows that no longer match the admin's current filter.
-  ///
-  /// Approving from the "قيد المراجعة" tab has to make the row leave, or the
-  /// admin cannot tell what they have already dealt with — which is the only
-  /// thing a review queue is for.
-  void _applyFilterToAdminList() {
-    adminAds = adminAds
-        .where((SponsoredAd ad) => adminFilter.matches(ad.status))
-        .toList();
   }
 
   /// The author's pause switch. Does not touch [SponsoredAd.status]: pausing is
@@ -837,29 +490,16 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
   }
 
-  /// Removes an announcement. The author's own delete and an admin's takedown
-  /// both land here, and since H4h-1 they part: the publisher's goes through
-  /// the writes — I6 on the API — and [asModerator] stays on Firestore, where
-  /// the moderator's queue is read and decided on every build. I6 is the
-  /// publisher's alone, and it takes the API's ids, which the queue's rows are not.
-  Future<bool> deleteAd(SponsoredAd ad, {bool asModerator = false}) async {
+  /// Removes an announcement: the publisher's own delete, I6. A moderator's
+  /// takedown is the queue's (I11).
+  Future<bool> deleteAd(SponsoredAd ad) async {
     try {
-      if (asModerator) {
-        await _ads.delete(ad.id);
-      } else {
-        await _writes.delete(ad.id);
-      }
+      await _writes.delete(ad.id);
       mine.removeWhere((SponsoredAd other) => other.id == ad.id);
-      adminAds.removeWhere((SponsoredAd other) => other.id == ad.id);
       _stripRaw.removeWhere((SponsoredAd other) => other.id == ad.id);
       if (!isClosed) {
         emit(SponsoredStripState(ads: visibleStrip));
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
-        emit(SponsoredAdminState(
-          ads: adminAds,
-          filter: adminFilter,
-          completed: adminCompleted,
-        ));
         emit(SponsoredActionSuccessState(
           operation: 'delete',
           message: 'تم حذف الإعلان',
@@ -878,38 +518,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     }
   }
 
-  /// Counts one opening of [ad]'s detail page, once per device, ever.
-  ///
-  /// Byte for byte the shape of `UsersCubit.registerAskedServiceView`: the
-  /// preferences flag is set only *after* the write lands, so a failure is
-  /// retried on the next visit rather than silently swallowing the view; the
-  /// author's own opening does not count; and guests do not count, because
-  /// there is no per-account key to deduplicate them by and one guest refreshing
-  /// would otherwise be able to inflate the number without limit.
-  Future<void> registerAdView(SponsoredAd ad) async {
-    if (phone.isEmpty || ad.id.isEmpty) return;
-    if (ad.publisherPhone == phone) return;
-
-    final String key = 'adViewed|${ad.id}';
-    try {
-      // The new backend has no view counter for an advert yet: nothing is sent, and the device
-      // marks nothing counted, so a later build that counts starts clean. Inside the try: this
-      // runs unawaited from the page's first frame and must never throw.
-      if (!_reads.countsViews) return;
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(key) == true) return;
-
-      await _ads.incrementViews(ad.id);
-
-      await prefs.setBool(key, true);
-      ad.views++;
-    } catch (e, s) {
-      _logError('registerAdView', e, s);
-    }
-  }
-
-  /// One advert read whole — on tap of a strip card that is not the whole advert
-  /// ([cardsAreWhole]). `null` when the ad has gone since, or the read failed.
+  /// One advert read whole — on tap of a strip card, which is not the whole
+  /// advert (I1 carries no contact number and one photograph). `null` when the
+  /// ad has gone since, or the read failed.
   Future<SponsoredAd?> loadById(String id) async {
     try {
       return await _reads.fetchById(id);
@@ -922,25 +533,13 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// The advert a notification names, in whatever state it is in — a pending one an
   /// admin was told of, a rejected or paused one its author was. I2 serves live adverts
   /// only, and would answer "gone" for each of those (the phone lane's reviewer, P27-1).
-  /// A Firestore row's id is a Firestore document's, read as it is. An API row's (K1,
-  /// P-30) is the API's: the author's own read first — every notice about an advert is
-  /// to its author, or to an admin — then I2, for a live one (P-31). An admin's notice of
-  /// one waiting still opens nothing on an API build, until the admin port. `null` when
-  /// it has gone, is not readable by this account, or the read failed.
-  Future<SponsoredAd?> loadNotified(String id) async {
-    if (isApiId(id)) return await mineDetail(id) ?? await loadById(id);
-    try {
-      return await _ads.fetchById(id);
-    } catch (e, s) {
-      _logError('loadNotified', e, s);
-      return null;
-    }
-  }
+  /// So the author's own read first — every notice about an advert is to its author, or
+  /// to an admin — then I2, for a live one (P-31). An admin's notice of one waiting opens
+  /// nothing here; the queue is where it is decided. `null` when it has gone, is not
+  /// readable by this account, or the read failed.
+  Future<SponsoredAd?> loadNotified(String id) async => await mineDetail(id) ?? await loadById(id);
 
   static String _describeError(Object error) {
-    // Firestore's code in a namespace of its own: the API answers some of the same words
-    // (`unavailable`), and a page that words a failure has to know whose it is (R22-P45-3).
-    if (error is FirebaseException) return 'firestore-${error.code}';
     if (error is ApiException) {
       // The server's refusal by its reason or its code (H4f-2), which `kApiMessages`
       // turns into the sentence the form shows.
@@ -952,22 +551,21 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   /// Whether the server says this advert is the signed-in viewer's (PRE-2, the owner's answer of
   /// 2 Nov 2026), for the page's contact bar: an API advert names no publisher, so the page's own
-  /// test cannot tell. A guest, or a build with no check, asks nothing; any answer but a 200 — a
-  /// 404, a refusal, no network — is "no", and the bar stays.
+  /// test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
+  /// network — is "no", and the bar stays.
   Future<bool> ownsOnServer(String id) async {
-    final OwnAdvertCheck? check = _ownAdvert;
-    if (check == null || phone.isEmpty) return false;
+    if (phone.isEmpty) return false;
     try {
-      return await check.ad(id);
+      return await _ownAdvert.ad(id);
     } catch (e, s) {
       _logError('ownsOnServer', e, s);
       return false;
     }
   }
 
-  /// One of mine, whole, for the edit form (H4f-2): on the API each photograph's upload,
-  /// which the card in «إعلاناتي» does not carry; on Firestore the document. Null when it
-  /// could not be read — the caller opens what it has.
+  /// One of mine, whole, for the edit form (H4f-2): each photograph's upload, which the card
+  /// in «إعلاناتي» does not carry. Null when it could not be read — the caller opens what it
+  /// has.
   Future<SponsoredAd?> mineDetail(String id) async {
     try {
       return await _owner.fetchMineDetail(id, phone: phone);
@@ -987,7 +585,6 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     // `BlockedUsers` is an app-lifetime singleton: a listener left attached
     // here would keep this cubit alive and fire into it after close.
     if (_watchingBlocks) {
-      BlockedUsers.instance.removeListener(_onBlocksChanged);
       BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
       _watchingBlocks = false;
     }

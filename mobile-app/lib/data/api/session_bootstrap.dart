@@ -3,10 +3,9 @@
 // المؤلف: السيد بدير
 import 'tokens.dart';
 
-/// What the API build starts as (55b, 55b fix): on this build the TOKENS are
-/// the identity and the stored phone is a cache of `/me`'s answer. The phone
-/// and the tokens can disagree THREE ways; two are decided here, and nowhere
-/// else:
+/// What the app starts as (55b, 55b fix): the TOKENS are the identity and the
+/// stored phone is a cache of `/me`'s answer. The phone and the tokens can
+/// disagree THREE ways; two are decided here, and nowhere else:
 ///
 ///   * tokens present, phone missing → ask `/me` and keep its phone (the
 ///     first launch after a sign-in on a device whose preferences were
@@ -14,8 +13,7 @@ import 'tokens.dart';
 ///     sign the phone out — the tokens are still there;
 ///   * phone present, tokens ABSENT → sign out: a stored phone with nothing
 ///     behind it is a half-session — a signed-in shell where every bearer call
-///     is refused and no screen leads back (c8, 55b). The twin of the
-///     Firestore build's `Session.needsReauth`. The trade, stated: a keystore
+///     is refused and no screen leads back (c8, 55b). The trade, stated: a keystore
 ///     that cannot be read at launch (a known failure of the plugin after an
 ///     OS upgrade) signs the user out rather than leaving them stranded — the
 ///     same answer an unreadable store gives every request.

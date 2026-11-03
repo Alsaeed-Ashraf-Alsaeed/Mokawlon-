@@ -7,7 +7,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 // `hide`, not a bare import: the package exports its own `Settings` and
-// `Size`, which collide with Firestore's `Settings` and dart:ui's `Size`.
+// `Size`, which collided with Firestore's `Settings` and collide with dart:ui's `Size`.
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
@@ -181,8 +181,8 @@ class _PinMapState extends State<PinMap> {
         if (!widget.enabled) return;
         final double lat = ctx.point.coordinates.lat.toDouble();
         final double lng = ctx.point.coordinates.lng.toDouble();
-        // Outside the Kingdom `firestore.rules` refuses the write, so refusing
-        // the pin here is the same rule said early enough to be useful.
+        // Outside the Kingdom the API refuses the write (property-routes.ts), so
+        // refusing the pin here is the same rule said early enough to be useful.
         if (!MapsConfig.insideKingdom(lat, lng)) return;
         widget.onPinned(lat, lng);
       }),

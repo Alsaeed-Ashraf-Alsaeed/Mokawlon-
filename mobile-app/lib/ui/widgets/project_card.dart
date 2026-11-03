@@ -189,7 +189,8 @@ class ProjectCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                // A Firestore row's customer, an API row's first name (0318), else the job.
+                // The customer's name where the row has one, else the
+                // poster's first name (0318), else the job.
                 askedService.heading,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

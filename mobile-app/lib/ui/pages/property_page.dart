@@ -62,8 +62,6 @@ class _PropertyPageState extends State<PropertyPage> {
   void initState() {
     super.initState();
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    // Deduplicated per device, author excluded — see the cubit.
-    cubit.registerPropertyView(property);
     // A board's card is not the advert: one read, the advert whole (G3), where
     // the page drew the card's one photograph, no contact number, no
     // advertiser and no disputes (rev22, O-2). A card that no longer resolves
@@ -76,7 +74,7 @@ class _PropertyPageState extends State<PropertyPage> {
     cubit.loadSimilar(property).then((List<Property> similar) {
       if (mounted) setState(() => _similar = similar);
     });
-    // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API row names
+    // No «مراسلة», call or WhatsApp on your own advert (the owner, 2 Nov 2026). The row names
     // no author, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
       cubit.ownsOnServer(property.id).then((bool mine) {
@@ -680,9 +678,9 @@ class _PropertyPageState extends State<PropertyPage> {
     );
   }
 
-  /// «مراسلة» where this build's chat can open a conversation with the
+  /// «مراسلة» where the chat can open a conversation with the
   /// publisher ([_publisher]); the call and WhatsApp where there is a number to
-  /// dial. On the new backend an advert with no number typed has none (0080,
+  /// dial. On the API an advert with no number typed has none (0080,
   /// the owner's answer BC), and «مراسلة» — by the advert — is its one door.
   Widget _contactBar() {
     final String phone = property.callablePhone;
@@ -845,12 +843,12 @@ class _PropertyPageState extends State<PropertyPage> {
     }
   }
 
-  /// Who «مراسلة» opens a conversation with: the publisher — on Firestore by
-  /// their account phone, or by the contact number where the advert names
-  /// none; on the new backend by this property, whose publisher the server finds
-  /// (J2 by advert, owner 27 Oct 2026). That backend names neither the
-  /// publisher's account nor their login phone on the page (D1: no handle to
-  /// group one advertiser's adverts by).
+  /// Who «مراسلة» opens a conversation with: the publisher, by this property,
+  /// whose publisher the server finds (J2 by advert, owner 27 Oct 2026). The
+  /// API names neither the publisher's account nor their login phone on the
+  /// page (D1: no handle to group one advertiser's adverts by). The phone the
+  /// party still carries — the account phone, else the contact number — is
+  /// how Firestore addressed them.
   ///
   /// By this property only while it is live: J2 by advert answers an advert
   /// nobody else can see with 404, so one awaiting review, opened from the

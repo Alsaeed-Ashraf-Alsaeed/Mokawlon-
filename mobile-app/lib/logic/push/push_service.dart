@@ -8,19 +8,15 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/push_tokens_api.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/chat_thread_model.dart';
-import '../../data/models/company_model.dart';
 import '../../data/models/notification_model.dart';
-import '../../data/web_services/users_firestore/app_version_gate.dart';
-import '../../data/web_services/users_firestore/push_tokens_firestore.dart';
+import 'package:real_state/data/api/app_version_gate.dart';
 import '../../ui/pages/chat_room_page.dart';
-import '../../ui/pages/each_worker_page.dart';
 import '../../ui/widgets/notifications/notifications_bell.dart';
 import '../../ui/widgets/notifications/push_banner.dart';
 import '../chat_cubit/chat_cubit.dart';
@@ -54,34 +50,32 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 /// to a screen would miss them.
 ///
 /// This class never composes a notification and never talks to FCM's send API.
-/// Sending is the `onNotificationCreated` Cloud Function's job, driven off the
-/// inbox documents in `users/{phone}/notifications`; the client's only half of
-/// the contract is keeping a valid token on file. See [NotificationModel].
+/// Sending is the API's job — its worker pushes each notice over FCM v1
+/// (backend/api's push-sender.ts); the client's only half of the contract is
+/// keeping a valid token on file. See [NotificationModel].
 class PushService {
   PushService._();
 
   static final PushService instance = PushService._();
 
-  // Both resolved lazily, per use, rather than held as fields.
+  // Resolved lazily, per use, rather than held as a field.
   //
-  // `FirebaseMessaging.instance` and `FirebaseFirestore.instance` both throw
-  // `[core/no-app]` until `Firebase.initializeApp` has run. As eagerly
-  // initialised fields they made *constructing the singleton* depend on
-  // Firebase — so `MaterialApp`, which only wants [navigatorKey], could not be
+  // `FirebaseMessaging.instance` throws `[core/no-app]` until
+  // `Firebase.initializeApp` has run. As an eagerly initialised field it made
+  // *constructing the singleton* depend on Firebase — so `MaterialApp`, which only wants [navigatorKey], could not be
   // built without it. Reading the key is now free, and Firebase is touched
   // only where push actually does something.
   FirebaseMessaging get _messaging => FirebaseMessaging.instance;
 
-  /// Where the token is filed: the API when the build names one (V1/V2 under
-  /// the bearer), else Firestore under the phone. A test sets [tokenSink]
-  /// before the first bind; the choice is made once, on first use.
+  /// Where the token is filed: V1/V2 under the bearer. A test sets [tokenSink]
+  /// before the first bind; it is built once, on first use.
   PushTokenSink? tokenSink;
   PushTokenSink? _sinkChosen;
   PushTokenSink get _tokens => _sinkChosen ??=
-      tokenSink ?? (ApiConfig.enabled ? PushTokensApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())) : PushTokensFirestore());
+      tokenSink ?? PushTokensApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
   /// The store above, chosen, by the field a test hands one in through — for the
-  /// tests that pin each choice in each build (as `UsersCubit.chosenStores`).
+  /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'tokenSink': _tokens};
 
@@ -118,9 +112,8 @@ class PushService {
 
   /// Called by a screen that wants to react to a foreground push itself — the
   /// inbox refreshing its list, for instance. Optional and additive: the banner
-  /// below is drawn either way, and the badge updates on its own — through the
-  /// Firestore listener, or, on an API build, because the inbox is told here
-  /// ([_tellTheInbox]).
+  /// below is drawn either way, and the badge updates on its own, because the
+  /// inbox is told here ([_tellTheInbox]).
   void Function(RemoteMessage message)? onForegroundMessage;
 
   /// Whether this platform draws its own banner over a running app.
@@ -233,9 +226,8 @@ class PushService {
     await initialize();
 
     // A kill an offline sign-out owed goes first: the token about to be read
-    // must not be the one the previous account's copies still point at. The
-    // API build's alone — only its sign-out ever owes one.
-    if (ApiConfig.enabled) await finishOwedKill();
+    // must not be the one the previous account's copies still point at.
+    await finishOwedKill();
 
     // Switching accounts on one device: retire the old user's token first, or
     // they keep receiving notifications on a phone somebody else now holds.
@@ -315,7 +307,7 @@ class PushService {
   /// Sign-out. Deletes this device's token so the next person to use the phone
   /// does not receive the previous user's notifications — unless
   /// [forgetRemotely] is false, when the caller retires the token itself: the
-  /// API build's sign-out hands it to A5, which forgets the Postgres copy in
+  /// sign-out hands it to A5, which forgets the Postgres copy in
   /// the same transaction as the session, and then to [killDeviceToken], which
   /// ends every copy at FCM (`apiSignOut`). The local half — the refresh
   /// subscription, the filed-token memory — is dropped either way.
@@ -339,8 +331,8 @@ class PushService {
     } catch (e, s) {
       // Best effort: a user signing out must never be blocked by this. A failed
       // delete leaves a VALID token filed, and FCM delivers to it — pruning
-      // only removes tokens FCM refuses — which is why the API build's
-      // sign-out also kills the token at FCM ([killDeviceToken]).
+      // only removes tokens FCM refuses — which is why the sign-out also
+      // kills the token at FCM ([killDeviceToken]).
       _log('unbind', e, s);
     }
   }
@@ -470,23 +462,6 @@ class PushService {
       return;
     }
 
-    // A moderator's report doorbell. It is the one push in the app with no
-    // inbox document behind it (`onContentReportCreated` pushes and stops, so
-    // that reports do not bury a moderator's own personal notifications), which
-    // meant the default below opened an inbox containing nothing about the
-    // report — a notification that led nowhere.
-    //
-    // The reported account is what a moderator acts on: they can delete a good
-    // or a request from that profile. Resolved through the same one-document
-    // read the inbox uses, and falling back to the inbox if the account is gone.
-    if (targetType == _reportTarget) {
-      final String reported = (data['reportedPhone'] ?? '').toString();
-      if (reported.isNotEmpty) {
-        unawaited(_openWorker(context, reported));
-        return;
-      }
-    }
-
     if (targetType.isEmpty) {
       debugPrint('Push tap without a target: ${message.messageId}');
     }
@@ -494,7 +469,7 @@ class PushService {
     unawaited(openNotificationsPage(context));
   }
 
-  /// Tells the inbox a notice landed, so an API build's bell and list show it
+  /// Tells the inbox a notice landed, so the bell and the list show it
   /// without waiting for the next ask (NotificationsCubit.heardOfArrival; P-32).
   /// A chat message and a moderator's report doorbell write no inbox row, so
   /// they ask nothing. A tree without the cubit — the version wall — hears
@@ -521,40 +496,14 @@ class PushService {
   /// entry in [NotificationTarget] — nothing ever stores it in a document.
   static const String _reportTarget = 'report';
 
-  /// Opens a profile by phone, falling back to the inbox when it cannot be
-  /// loaded.
-  ///
-  /// Split across two methods on purpose. The navigator has to be re-read
-  /// *after* the document read, because the screen underneath may have changed
-  /// while it was in flight — and reading it inside the same `async` body would
-  /// be a `BuildContext` used across an await, which is the bug this shape
-  /// avoids rather than suppresses.
-  Future<void> _openWorker(BuildContext context, String phone) {
-    final NotificationsCubit cubit = context.read<NotificationsCubit>();
-    return cubit.loadTargetWorker(phone).then(_routeToWorker);
-  }
-
-  void _routeToWorker(UserModel? worker) {
-    final BuildContext? context = navigatorKey.currentContext;
-    if (context == null) return;
-    if (worker == null) {
-      unawaited(openNotificationsPage(context));
-      return;
-    }
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => EachWorkerPage(worker: worker),
-      ),
-    );
-  }
-
-  /// Opens the conversation a chat push names. A Firebase build's push carries
-  /// the sender's phone and name, and the room opens on them. The new
-  /// backend's carries neither — what crosses its push seam is a title, a body
-  /// and the conversation's id (push-sender.ts) — so the conversation is read
-  /// first, through the chat's store (J3), for the other party's account and
-  /// name. One it will not open (closed by a block, not the caller's), or a
-  /// read that fails, opens the inbox, as a push with no sender always did.
+  /// Opens the conversation a chat push names. A push from the Firebase
+  /// backend carries the sender's phone and name, and the room opens on them.
+  /// The new backend's carries neither — what crosses its push seam is a
+  /// title, a body and the conversation's id (push-sender.ts) — so the
+  /// conversation is read first, through the chat's store (J3), for the other
+  /// party's account and name. One it will not open (closed by a block, not the
+  /// caller's), or a read that fails, opens the inbox, as a push with no sender
+  /// always did.
   void _openChat(
     BuildContext context, {
     required String chatId,
@@ -595,8 +544,8 @@ class PushService {
     );
   }
 
-  /// [_openChat]'s second half, after the read: the navigator re-read, as in
-  /// [_routeToWorker], and the inbox where there is no conversation to open.
+  /// [_openChat]'s second half, after the read: the navigator re-read (the
+  /// screen underneath may have changed while the read was in flight), and the inbox where there is no conversation to open.
   void _routeToChat(ChatCubit chatCubit, String myPhone, ChatThreadModel? thread) {
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;

@@ -1,17 +1,14 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../data/api/api_config.dart';
 import '../../data/api/ideabooks_api.dart';
 import '../../data/api/ideabooks_remote.dart';
 import '../../data/api/saved_remote.dart';
 import '../../data/models/idea_model.dart';
-import '../../data/web_services/users_firestore/ideabooks_firestore.dart';
 
 /// The دفاتر أفكار on this device.
 ///
@@ -25,7 +22,7 @@ import '../../data/web_services/users_firestore/ideabooks_firestore.dart';
 ///    on this kind of app and the last thing they should need an account for —
 ///    the whole feature would be gated behind sign-in otherwise, which is
 ///    backwards: the book is what gives them a reason to sign in.
-///  * It works offline, and a save that has not reached Firestore is still a
+///  * It works offline, and a save that has not reached the server is still a
 ///    save.
 ///
 /// A singleton rather than a cubit, again for the same reason: the gallery,
@@ -48,14 +45,11 @@ class IdeabooksStore extends ChangeNotifier {
   @visibleForTesting
   static DateTime Function() clock = DateTime.now;
 
-  /// Where the shelf is mirrored, chosen on first use: the API's N1–N4 on an API build,
-  /// Firestore's per-user collection otherwise. Lazily, so building a store needs neither a
-  /// client nor Firebase.
-  IdeabooksRemote get _remote => _chosenRemote ??=
-      _injectedRemote ?? (ApiConfig.enabled ? IdeabooksApi.fromEnvironment() : IdeabooksFirestore());
+  /// Where the shelf is mirrored: the API's N1–N4, built on first use, so building a store needs
+  /// no client.
+  IdeabooksRemote get _remote => _chosenRemote ??= _injectedRemote ?? IdeabooksApi.fromEnvironment();
 
-  /// What this build chose, for the two build tests (`test/api_build/store_choices.dart` and
-  /// `test/firestore_build_choices_test.dart`).
+  /// What is chosen, for the tests that pin it.
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'remote': _remote};
 
@@ -86,8 +80,6 @@ class IdeabooksStore extends ChangeNotifier {
   final Set<String> _savedIds = <String>{};
 
   SharedPreferences? _prefs;
-
-  static final Random _random = Random();
 
   /// Newest book first.
   List<Ideabook> get books => List<Ideabook>.unmodifiable(_books);
@@ -155,8 +147,8 @@ class IdeabooksStore extends ChangeNotifier {
   /// A book present only locally is kept — it has not been mirrored yet, and
   /// discarding it would lose work.
   ///
-  /// On an API build a book can still be held here under the id it had on
-  /// Firestore. The ETL migrated each such book under a new id; this is where
+  /// A book can still be held here under the id it had on Firestore. The ETL
+  /// migrated each such book under a new id; this is where
   /// it takes that id (`IdeabooksPull.migrated`), so the shelf does not show the
   /// same book twice. One the server never had (a guest's) is minted an id of
   /// the API's, once, and only when the server has said which old id every one
@@ -210,7 +202,7 @@ class IdeabooksStore extends ChangeNotifier {
         }
         changed = true;
       });
-      if (_remote.keysAreApiIds && pull.mayMint) {
+      if (pull.mayMint) {
         for (int i = 0; i < _books.length; i++) {
           if (isApiId(_books[i].id)) continue;
           // The server never had it (or it would have been migrated): it is all still to send.
@@ -247,7 +239,7 @@ class IdeabooksStore extends ChangeNotifier {
   /// Creates a book and returns it, or `null` when the shelf is full. With
   /// [photo] the book is made holding it: «أنشئ واحفظ» is one write to the
   /// mirror, as the site's sheet makes it, where a book made and then saved
-  /// into was two — two N3s on the API build, two `set()`s on Firestore.
+  /// into was two N3s.
   Future<Ideabook?> createBook(
     String title, {
     required String ownerPhone,
@@ -257,7 +249,7 @@ class IdeabooksStore extends ChangeNotifier {
 
     final String now = clock().toString();
     final Ideabook book = Ideabook(
-      id: _remote.keysAreApiIds ? mintApiId() : _newId(),
+      id: mintApiId(),
       title: Ideabook.cleanTitle(title),
       createdAt: now,
       updatedAt: now,
@@ -378,11 +370,11 @@ class IdeabooksStore extends ChangeNotifier {
   }
 
   /// Persists, announces, then mirrors. In that order, always: the bookmark
-  /// fills immediately and the save survives a failed mirror — on the API
-  /// build marked [Ideabook.pending], and sent again at the next sync.
+  /// fills immediately and the save survives a failed mirror — marked
+  /// [Ideabook.pending], and sent again at the next sync.
   Future<void> _commit(Ideabook book, {required String ownerPhone}) async {
     book.updatedAt = _stampAfter(_newestStamp(book));
-    if (_remote.keysAreApiIds) book.pending = true;
+    book.pending = true;
     _sort();
     _reindex();
     await _persist();
@@ -445,8 +437,8 @@ class IdeabooksStore extends ChangeNotifier {
   /// fetch it back. Not when the book was edited again meanwhile: that edit is
   /// the newer, and its own mirror is on its way.
   /// Taken means the server answered with its stamp: the edit is no longer
-  /// pending. A null answer took nothing (Firestore's mirror, which keeps no mark,
-  /// or a book the API's would not send), so a pending book stays pending.
+  /// pending. A null answer took nothing (a book the API's mirror would not
+  /// send), so a pending book stays pending.
   Future<void> _mirror(Ideabook book, String ownerPhone) async {
     final String sent = book.updatedAt;
     final String? stamped = await _remote.save(ownerPhone: ownerPhone, book: book);
@@ -482,14 +474,6 @@ class IdeabooksStore extends ChangeNotifier {
       debugPrintStack(stackTrace: s);
     }
   }
-
-  /// Generated on the device, not by Firestore, so a book created offline or by
-  /// a guest keeps one identity for its whole life. Time-ordered prefix plus
-  /// randomness: the prefix makes ids sort roughly by age when read raw, the
-  /// suffix is what stops two devices colliding.
-  String _newId() =>
-      '${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}'
-      '${_random.nextInt(1 << 20).toRadixString(36)}';
 }
 
 /// The books on this device.

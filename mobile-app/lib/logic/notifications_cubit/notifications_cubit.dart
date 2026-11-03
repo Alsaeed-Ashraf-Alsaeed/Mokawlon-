@@ -3,21 +3,15 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
-import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/api/api_client.dart';
-import 'package:real_state/data/api/api_config.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
-import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 
@@ -25,58 +19,40 @@ import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 /// badge, and the writes that mutate them.
 ///
 /// Nothing here polls, and the single stream subscription it opens is cancelled
-/// in [close]. On an API build the badge is K2, asked when the inbox starts and
-/// again after something here could have moved it ([NotificationsInbox.recount]).
+/// in [close]. The badge is K2, asked when the inbox starts and again after
+/// something here could have moved it ([NotificationsInbox.recount]).
 class NotificationsCubit extends Cubit<NotificationsStates> {
   NotificationsCubit({
-    NotificationsFirestore? notificationsFirestore,
-    UsersFirestore? usersFirestore,
     this.inbox,
     this.leads,
-  })  : notificationsFirestore =
-            notificationsFirestore ?? NotificationsFirestore(),
-        _usersFirestore = usersFirestore ?? UsersFirestore(),
-        super(NotificationsInitialState());
-
-  /// Writes into somebody's inbox, and the `good` and `request` deep links: Firestore
-  /// on both builds. On an API build every door tells its people itself, and the pages
-  /// send a notice here only where the store says it does not ([leads] for a contact).
-  final NotificationsFirestore notificationsFirestore;
+  }) : super(NotificationsInitialState());
 
   /// The user's own inbox — its pages, its badge, its rows marked read and
-  /// deleted (P-30): the API's K1, K2, K4, K5 and K6 when the build names one,
-  /// else [notificationsFirestore] — chosen once, on first use, as the other
-  /// cubits' stores are. Null here means "not injected".
+  /// deleted (P-30): the API's K1, K2, K4, K5 and K6, built once, on first use,
+  /// as the other cubits' stores are. Null here means "not injected". Nothing
+  /// here writes into anybody else's inbox: every door tells its people itself.
   final NotificationsInbox? inbox;
   NotificationsInbox? _inboxChosen;
-  NotificationsInbox get _inbox => _inboxChosen ??=
-      inbox ?? (ApiConfig.enabled ? NotificationsApi.fromEnvironment() : notificationsFirestore);
+  NotificationsInbox get _inbox => _inboxChosen ??= inbox ?? NotificationsApi.fromEnvironment();
 
-  /// The store above, chosen — for the tests that pin each choice in each build
-  /// (as `UsersCubit.chosenStores`).
+  /// The stores, chosen — for the tests that pin each choice (as
+  /// `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'inbox': _inbox, 'leads': _leads};
 
-  /// Where a contact tells a contractor (P-34): the API's C9 when the build names one, else
-  /// a notice written into the contractor's Firestore inbox — chosen once, as [inbox] is.
-  /// Null here means "not injected".
+  /// Where a contact tells a contractor (P-34): the API's C9, built as [inbox]
+  /// is. Null here means "not injected".
   final LeadNotices? leads;
   LeadNotices? _leadsChosen;
-  LeadNotices get _leads =>
-      _leadsChosen ??= leads ?? (ApiConfig.enabled ? LeadNoticesApi.fromEnvironment() : LeadNoticesFirestore(notificationsFirestore));
-
-  /// Used only to resolve `worker` deep links (a single document read), which
-  /// [UsersFirestore.getEachWorkerData] already implements.
-  final UsersFirestore _usersFirestore;
+  LeadNotices get _leads => _leadsChosen ??= leads ?? LeadNoticesApi.fromEnvironment();
 
   /// How long a loaded first page is reused before it is re-read.
   ///
   /// Re-entering the inbox is a common gesture; without this, every entry cost
-  /// another [NotificationsFirestore.pageSize] reads. New arrivals do not have
-  /// to wait for the TTL: they come in through the unread listener, which has
-  /// already paid for those documents. On an API build a K2 that counts more
-  /// than the last drops the cache instead ([_onUnreadSnapshot]); the badge has
-  /// no rows to fold in. A push that lands while the app is open, or is tapped,
+  /// another [NotificationsInbox.pageSize] reads. New arrivals do not have
+  /// to wait for the TTL: a K2 that counts more than the last drops the cache
+  /// ([_onUnreadSnapshot]); the badge has no rows to fold in. A push that
+  /// lands while the app is open, or is tapped,
   /// asks again ([heardOfArrival]); on a device that takes no pushes, arrivals
   /// wait for the next ask, until the stream (K3) is read.
   static const Duration cacheTtl = Duration(minutes: 5);
@@ -89,7 +65,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   List<NotificationModel> notifications = <NotificationModel>[];
 
-  /// Unread total, saturating at [NotificationsFirestore.unreadBadgeCap].
+  /// Unread total, saturating at [NotificationsInbox.unreadBadgeCap].
   int unreadCount = 0;
 
   /// `true` when the true total may exceed [unreadCount].
@@ -109,12 +85,12 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// re-derived against the new block list without paying for another read.
   UnreadSnapshot _lastUnread = UnreadSnapshot.none;
 
-  /// Whether [_onFilterChanged] is currently attached to [BlockedUsers] and
-  /// [NotificationPrefs].
+  /// Whether [_onFilterChanged] is attached to [NotificationPrefs] and
+  /// [_onServerListChanged] to the server's block list.
   ///
-  /// Both feed the same filter ([_visible]) and both change locally, with no
-  /// server snapshot to recompute from — so both have to be listened to, and
-  /// muting a channel used to be the half that was not. A user could turn
+  /// Muting feeds the filter ([_visible]) and changes locally, with no server
+  /// answer to recompute from — so it has to be listened to, and muting a
+  /// channel once was not. A user could turn
   /// "مشاريع جديدة" off in settings, walk back to the inbox, and find the rows
   /// still there and the bell still counting them for the rest of the cache
   /// window.
@@ -147,7 +123,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// listener, which is authoritative but arrives asynchronously — it is still
   /// `0` in the window between [start] and the stream's first snapshot. The
   /// loaded list covers that window, and also covers an inbox with more than
-  /// [NotificationsFirestore.unreadBadgeCap] unread entries.
+  /// [NotificationsInbox.unreadBadgeCap] unread entries.
   ///
   /// Exposed rather than re-derived at each call site: the action's enabled
   /// state, the tap handler's guard and [markAllAsRead]'s own early return all
@@ -174,11 +150,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     stop();
     this.phone = phone;
 
-    // Blocking and muting are both local-first, so the inbox has to react to
-    // them directly rather than waiting for a server snapshot that will never
-    // come.
+    // Muting is local, so the inbox reacts to it directly; a block is the
+    // server's, and moves the list it answers ([_onServerListChanged]).
     if (!_watchingFilters) {
-      BlockedUsers.instance.addListener(_onFilterChanged);
       NotificationPrefs.instance.addListener(_onFilterChanged);
       BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
       _watchingFilters = true;
@@ -218,27 +192,17 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _generation++;
   }
 
-  /// Drops entries whose actor the user has blocked.
+  /// Drops entries of a muted type. A blocked actor's are the server's to leave
+  /// out (K1, 0337).
   ///
-  /// `BlockedUsers.contains` is synchronous and local-first, so this costs
-  /// nothing and works offline and for guests. Filtering here rather than in
-  /// [NotificationsFirestore] is deliberate: the query layer decides
-  /// `completed` from how many documents came back, and hiding some of them
-  /// underneath it would make a page of entirely-blocked notifications look
-  /// like the end of the inbox.
-  ///
-  /// Entries with no `actorPhone` — the welcome notice, and anything written
-  /// before the field existed — are always kept.
-  ///
-  /// Muted channels are filtered in the same pass, for the same reason: the
-  /// query layer must keep deciding `completed` from what the server returned,
-  /// or an inbox page that is entirely muted would read as the end of the list.
-  /// See [NotificationPrefs] for the honest scope of what muting can promise —
-  /// the row and the banner go, the delivery does not.
+  /// Filtered here rather than in the store: the query layer must keep
+  /// deciding `completed` from what the server returned, or an inbox page that
+  /// is entirely muted would read as the end of the list. See
+  /// [NotificationPrefs] for the honest scope of what muting can promise — the
+  /// row and the banner go, the delivery does not.
   static List<NotificationModel> _visible(List<NotificationModel> items) {
     return items
         .where((NotificationModel n) =>
-            !BlockedUsers.instance.contains(n.actorPhone) &&
             NotificationPrefs.instance.allows(n.type))
         .toList();
   }
@@ -312,9 +276,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (notifications.length != before) _emitLoaded();
   }
 
-  /// The server's block list moved (BlockedUsers.serverListChanged — an API
-  /// build only). K1 and K2 leave out the rows of a person the user blocked
-  /// (0337), and an API row names no actor for [_visible] to match, so a list
+  /// The server's block list moved (BlockedUsers.serverListChanged). K1 and K2
+  /// leave out the rows of a person the user blocked (0337), and a row names
+  /// no actor for [_visible] to match, so a list
   /// already read is read again — after the read out, when one is (as the
   /// boards are, P-22d) — and the badge asked again: with the read, which asks
   /// it, or alone when no list is held.
@@ -322,8 +286,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   /// Tells the inbox which types are muted here (NotificationPrefs): a badge
   /// counted on the server leaves them out when told (K2's `muted=`, W-8i1).
-  /// When the set moved, a badge that does not follow every change by itself
-  /// is asked again (P-33); a block, which moves no switch, asks nothing here.
+  /// When the set moved, the badge is asked again (P-33): it does not follow
+  /// changes by itself. A block, which moves no switch, asks nothing here.
   void _tellMuted({required bool ask}) {
     final Set<NotificationType> muted = <NotificationType>{
       for (final NotificationType type in NotificationType.values)
@@ -331,17 +295,14 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     };
     if (setEquals(muted, _inbox.muted)) return;
     _inbox.muted = muted;
-    if (ask && phone.isNotEmpty && !_inbox.followsChanges) _inbox.recount();
+    if (ask && phone.isNotEmpty) _inbox.recount();
   }
 
   /// A push came in while the app was open, or one was tapped (PushService):
-  /// something landed in this inbox. Firestore's listener has already brought
-  /// it; on an API build nothing would until the next ask, so the bell is asked
-  /// again and a list held read again, as when the block list moves (P-32).
-  void heardOfArrival() {
-    if (_inbox.followsChanges) return;
-    _askAgain();
-  }
+  /// something landed in this inbox. Nothing would bring it until the next ask,
+  /// so the bell is asked again and a list held read again, as when the block
+  /// list moves (P-32).
+  void heardOfArrival() => _askAgain();
 
   /// A list held is read again — after the read out, when one is — and the
   /// badge asked with it; with no list held, the badge alone, and the cache
@@ -419,8 +380,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (notifications.isEmpty) {
       _safeEmit(NotificationsLoadingState());
     }
-    // The list is read from the server, so the badge is asked again with it: on
-    // an API build nothing else would (Firestore's listener already has).
+    // The list is read from the server, so the badge is asked again with it:
+    // nothing else would.
     _inbox.recount();
     _firstReads++;
     final int generation = _generation;
@@ -628,61 +589,11 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     }
   }
 
-  /// Writes a notification into another user's inbox.
-  ///
-  /// Call this from the flows where one user acts on another - after a rating,
-  /// a comment, a service request or interest in a good. Returns whether the
-  /// write landed: the notification is a side effect, so a caller should not
-  /// fail its primary action when this is `false`, but the failure is still
-  /// emitted as [NotificationsActionFailureState] and logged rather than
-  /// swallowed.
-  ///
-  /// Costs exactly one write. Do not call it for the acting user themselves -
-  /// nobody needs to be told about their own action.
-  Future<bool> sendNotification({
-    required String recipientPhone,
-    required NotificationType type,
-    required String title,
-    required String body,
-    String? targetId,
-    String? targetType,
-    String? actorPhone,
-  }) async {
-    if (recipientPhone.isEmpty) return false;
-
-    try {
-      final NotificationModel created = await notificationsFirestore.create(
-        recipientPhone: recipientPhone,
-        type: type,
-        title: title,
-        body: body,
-        targetId: targetId,
-        targetType: targetType,
-        actorPhone: actorPhone,
-      );
-
-      // Writing into one's own inbox is unusual but supported (system notices);
-      // reflect it locally instead of waiting for the listener.
-      if (recipientPhone == phone && hasLoadedOnce) {
-        if (_mergeAll(<NotificationModel>[created])) _emitLoaded();
-      }
-      return true;
-    } catch (e, s) {
-      _logError('sendNotification', e, s);
-      _safeEmit(NotificationsActionFailureState(
-        operation: 'sendNotification',
-        error: _describeError(e),
-      ));
-      return false;
-    }
-  }
-
-  /// Whether [tellContacted] can address [contractor] (by the phone on Firestore, by the
-  /// account on the API).
+  /// Whether [tellContacted] can address [contractor]: by the account.
   bool canTellContacted(UserModel contractor) => _leads.canTell(contractor);
 
   /// Tells [contractor] that [caller] opened a call or a WhatsApp to them: the store's
-  /// [LeadNotices.contacted]. Best effort, like [sendNotification]: the failure is logged
+  /// [LeadNotices.contacted]. Best effort: the failure is logged
   /// and emitted, never thrown, and the answer is whether the store took it.
   Future<bool> tellContacted(UserModel contractor, UserModel caller) async {
     try {
@@ -695,98 +606,6 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
         error: _describeError(e),
       ));
       return false;
-    }
-  }
-
-  /// [sendNotification], addressed by a [NotificationEvent] from the catalogue.
-  ///
-  /// This is the call every feature should use. Passing a catalogue entry keeps
-  /// the copy for an event in one auditable file, and keeps a call site from
-  /// having to know which [NotificationType] an event belongs to.
-  Future<bool> sendEvent({
-    required String recipientPhone,
-    required NotificationEvent event,
-  }) {
-    return sendNotification(
-      recipientPhone: recipientPhone,
-      type: event.type,
-      title: event.title,
-      body: event.body,
-      targetId: event.targetId,
-      targetType: event.targetType,
-      actorPhone: event.actorPhone,
-    );
-  }
-
-  /// Fans one event out to a group, in batched commits.
-  ///
-  /// [excludePhone] drops the acting user, so a customer who edits their own
-  /// request is not told about it. Returns how many inboxes were written to, or
-  /// `0` when the fan-out failed — like [sendNotification], the failure is
-  /// reported and logged but never thrown, because the action being announced
-  /// has already committed.
-  Future<int> sendEventToMany({
-    required Iterable<String> recipients,
-    required NotificationEvent event,
-    String? excludePhone,
-  }) async {
-    try {
-      return await notificationsFirestore.createEventForMany(
-        recipients: recipients,
-        event: event,
-        excludePhone: excludePhone ?? phone,
-      );
-    } catch (e, s) {
-      _logError('sendEventToMany', e, s);
-      _safeEmit(NotificationsActionFailureState(
-        operation: 'sendEventToMany',
-        error: _describeError(e),
-      ));
-      return 0;
-    }
-  }
-
-  /// Resolves a `worker` deep link. One document read; `null` when the account
-  /// is gone.
-  Future<UserModel?> loadTargetWorker(String workerPhone) async {
-    if (workerPhone.isEmpty) return null;
-    try {
-      return await _usersFirestore.getEachWorkerData(workerPhone);
-    } catch (e, s) {
-      _logError('loadTargetWorker', e, s);
-      return null;
-    }
-  }
-
-  /// Resolves a `good` deep link. One document read; `null` when it was
-  /// deleted.
-  Future<GoodModel?> loadTargetGood(String? targetId) async {
-    final NotificationTargetPath? path = NotificationTarget.split(targetId);
-    if (path == null) return null;
-    try {
-      return await notificationsFirestore.fetchGood(
-        ownerPhone: path.ownerPhone,
-        date: path.date,
-      );
-    } catch (e, s) {
-      _logError('loadTargetGood', e, s);
-      return null;
-    }
-  }
-
-  /// Resolves a `request` deep link. One document read; `null` when it was
-  /// deleted.
-  Future<AskedService?> loadTargetRequest(String? targetId) async {
-    final NotificationTargetPath? path = NotificationTarget.split(targetId);
-    if (path == null) return null;
-    try {
-      return await notificationsFirestore.fetchAskedService(
-        customerPhone: path.ownerPhone,
-        date: path.date,
-      );
-    } catch (e, s) {
-      _logError('loadTargetRequest', e, s);
-      return null;
     }
   }
 
@@ -806,9 +625,6 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   /// Turns an exception into a short, stable identifier for the UI.
   static String _describeError(Object error) {
-    if (error is FirebaseException) {
-      return error.code;
-    }
     // The API's refusals, in the codes the page already words
     // (arabicNotificationsError): nothing answered, signed out, slowed down.
     if (error is ApiException) {
@@ -834,7 +650,6 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     // Both are app-lifetime singletons: a listener left attached here would
     // keep this cubit alive and fire into it after close.
     if (_watchingFilters) {
-      BlockedUsers.instance.removeListener(_onFilterChanged);
       NotificationPrefs.instance.removeListener(_onFilterChanged);
       BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
       _watchingFilters = false;

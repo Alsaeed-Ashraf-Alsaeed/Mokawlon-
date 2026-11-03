@@ -163,11 +163,10 @@ describe("a refusal, as the app's project form reads it", () => {
     expect(requestMessage({ code: "budget_backwards" })).toBe("الحد الأعلى للميزانية أقل من الحد الأدنى");
     expect(requestMessage({ code: "conflict", reason: "a_reason_nobody_named" })).toBe(SAVE_FAILED);
     const page = repo("mobile-app/lib/ui/pages/request_form_page.dart");
-    // Through the app's shared table (R22-P45-3): two Firestore tokens first — `firestore-…`, never a code the API
-    // sends — then kApiMessages by the code, else the form's own line.
+    // Through the app's shared table (R22-P45-3): kApiMessages by the code, else the form's own line.
     expect(page).toContain(`writeFailureText(code, otherwise: '${SAVE_FAILED}');`);
     expect(repo("mobile-app/lib/data/api/api_messages.dart")).toMatch(
-      /String writeFailureText\((?:(?!\n\})[\s\S])*default:\s+return kApiMessages\[error\] \?\? otherwise;/,
+      /String writeFailureText\(String\? error, \{required String otherwise\}\) =>\s+kApiMessages\[error\] \?\? otherwise;/,
     );
     expect(page).toContain("_failureText(e is ApiException ? (e.reason ?? e.code) : null)");
   });

@@ -61,8 +61,8 @@ class PropertyQueueApi {
 
   /// G14: an approval for its run, which G14 counts from the decision; a
   /// refusal with the note the owner reads — trimmed, cut between characters
-  /// within the route's cap, none when empty, as the Firebase page and the
-  /// site both allow (the owner is then told it was not accepted and may edit
+  /// within the route's cap, none when empty, as the Firebase page allowed and
+  /// the site allows (the owner is then told it was not accepted and may edit
   /// it). Refused by name: 404 `not_found` (no longer there to decide), 403
   /// `forbidden` (no longer stepped up).
   Future<void> decide(String id, {required bool approve, int runDays = kPropertyDurationDays, String note = ''}) async {

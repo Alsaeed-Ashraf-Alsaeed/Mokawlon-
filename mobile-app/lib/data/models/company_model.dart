@@ -40,8 +40,8 @@ class UserModel {
 
   /// Where this contractor's identity check stands.
   ///
-  /// **Read-only from the client's point of view.** `firestore.rules` refuses
-  /// any write from a client SDK that would change it — see
+  /// **Read-only from the client's point of view.** No API write takes it:
+  /// `PATCH /me` answers 400 to a field it does not write (me-routes.ts) — see
   /// [VerificationRequest] for why that asymmetry is the entire feature. It is
   /// carried on the model so the badge can be drawn; it is never sent back.
   ///
@@ -66,9 +66,9 @@ class UserModel {
   /// documents somebody uploaded. This one is the state's, and المادة الثامنة/٢
   /// asks for it specifically before a property advertisement may be published.
   ///
-  /// **Server-owned, exactly like [verificationStatus].** `firestore.rules`
-  /// refuses any client write that touches it — `nafathCallback` is the only
-  /// thing that can set it. Carried here so the badge, the banner and the dot
+  /// **Server-owned, exactly like [verificationStatus].** No API write takes
+  /// it: `PATCH /me` answers 400 to a field it does not write (me-routes.ts).
+  /// Carried here so the badge, the banner and the dot
   /// can be drawn; never sent back in [toJson].
   ///
   /// The national ID itself is NOT here and never will be: `users/{phone}` is
@@ -82,14 +82,14 @@ class UserModel {
 
   // ------------------------------------------------------ reputation, served
   //
-  // All four are written ONLY by `onReviewWritten` through the Admin SDK, and
-  // `firestore.rules.next` refuses every client write to them. That asymmetry
-  // is the whole point: `ratingScore` is what the directory is ordered by, so
-  // an account that could write it could rank itself.
+  // All four are the server's: the review trigger keeps them on Postgres, and
+  // no API write takes them (`PATCH /me` answers 400 to a field it does not
+  // write). That asymmetry is the whole point: `ratingScore` is what the
+  // directory is ordered by, so an account that could write it could rank itself.
   //
-  // They are absent on every document until the migration's aggregates phase
-  // runs, which is why each has a fallback to the legacy array. See
-  // `REVIEWS_MIGRATION.md`.
+  // They were absent on every Firestore document until the migration's
+  // aggregates phase ran, which is why each has a fallback to the legacy
+  // array. See `REVIEWS_MIGRATION.md`.
 
   /// How many reviews this user has. `null` before the backfill.
   int? ratingCount;
@@ -277,10 +277,10 @@ class UserModel {
       verifiedAt: asString(e['verifiedAt']),
       verificationNote: asString(e['verificationNote']),
       // `== true`, NOT `asBool`. The lenient parse is right for a field a
-      // human might type into the Firebase console; this one is the flag that
-      // lets an account publish a regulated property advertisement, and it is
-      // only ever written as a real boolean by `nafathCallback`. Anything else
-      // in that field is a malformed document, not a badge — which is exactly
+      // human might have typed into the Firebase console; this one is the flag
+      // that lets an account publish a regulated property advertisement, and
+      // the API only ever sends it as a real boolean (me-routes.ts). Anything
+      // else in that field is malformed, not a badge — which is exactly
       // how `firestore.rules` (`data.nafathVerified == true`) and the web half
       // (`raw === true`) read it.
       nafathVerified: e['nafathVerified'] == true,

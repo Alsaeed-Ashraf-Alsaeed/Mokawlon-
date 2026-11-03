@@ -112,30 +112,12 @@ describe('the contractor half of the document is fully covered', () => {
   });
 
   test('every key a completed job is written with has a column', () => {
-    // `recordCompletedJob` writes exactly {id, title, completedAt}.
-    //
-    // Brace-balanced rather than lazily matched: a Dart method with named
-    // parameters has TWO blocks, and `[\s\S]*?\n  }` finds the end of the
-    // parameter list — which parses clean and yields nothing, the worst kind of
-    // wrong answer for a coverage test.
-    const src = read('mobile-app/lib/data/web_services/users_firestore/users_firestore.dart');
-    const start = src.indexOf('Future<void> recordCompletedJob');
-    assert.notEqual(start, -1, 'recordCompletedJob was renamed');
-    // From `async {`, not from the first `{`: the first one opens the named
-    // PARAMETER list, and balancing from there yields the signature — which
-    // parses clean and contains none of the keys, the worst kind of wrong
-    // answer for a coverage test.
-    const bodyOpen = src.indexOf('async {', start);
-    assert.notEqual(bodyOpen, -1, 'recordCompletedJob is no longer async');
-    let depth = 0, end = start;
-    for (let i = src.indexOf('{', bodyOpen); i < src.length; i++) {
-      if (src[i] === '{') depth++;
-      else if (src[i] === '}' && --depth === 0) { end = i + 1; break; }
-    }
-    const body = src.slice(start, end);
-    assert.ok(body.includes('arrayUnion'), 'the extracted body is not the method');
-    const keys = [...new Set([...body.matchAll(/'(\w+)':/g)].map((m) => m[1]))]
-      .filter((k) => k !== 'jobsDone');
+    // `recordCompletedJob` wrote exactly {id, title, completedAt} into `jobsDone`. That Dart,
+    // mobile-app's users_firestore.dart, left the app with its Firebase build (API-ONLY, owner
+    // 2 Nov 2026): nothing writes a completed job that way any more, and the documents it wrote
+    // are what the ETL still loads. So the keys are pinned as it wrote them, read from it last at
+    // e9b8bbb5, where this test parsed them out of the method's body.
+    const keys = ['id', 'title', 'completedAt'];
     const MAP = { id: 'legacy_job_id', title: 'title', completedAt: 'completed_at' };
     for (const k of keys) {
       assert.ok(k in MAP, `a completed job carries ${k} and nothing takes it`);

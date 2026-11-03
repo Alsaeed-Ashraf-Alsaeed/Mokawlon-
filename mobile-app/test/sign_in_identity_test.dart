@@ -118,22 +118,23 @@ void main() {
     expect(writers, isEmpty);
   });
 
-  test('no screen asks the Firebase session who is signed in — the API build has none', () {
-    // `SignedIn.phone` answers for both builds; a screen asking Firebase directly answers '' for
-    // every account on the API build, which is how the forms came to refuse everybody.
+  test('nothing asks a Firebase session who is signed in — the app has none (API-only)', () {
+    // `SignedIn.phone` is the answer; a screen asking Firebase Auth answers '' for every account,
+    // which is how the forms came to refuse everybody.
     final RegExp asksFirebase = RegExp(r'\bSession\s*\.\s*(phone|isSignedIn)\b|\bFirebaseAuth\s*\.\s*instance\b');
-    // The controls: the scan finds the question where it is still asked, on purpose, and a chain
-    // `dart format` split before its `.`.
-    const String signedIn = 'lib/logic/session/signed_in.dart';
-    expect(_codeMatches(signedIn, File(signedIn).readAsStringSync(), asksFirebase), isNotEmpty,
-        reason: 'run from mobile-app/; an empty scan would prove nothing');
+    // The controls: the scan reads the tree — it finds the screens that ask `SignedIn.phone` —
+    // and finds a chain `dart format` split before its `.`.
+    final RegExp asksSignedIn = RegExp(r'\bSignedIn\s*\.\s*phone\b');
     expect(_codeMatches('split', 'final User? user = FirebaseAuth\n    .instance.currentUser;', asksFirebase),
         <String>['split:1']);
-    final List<String> asking = <String>[];
-    for (final FileSystemEntity entity in Directory('lib/ui').listSync(recursive: true)) {
+    final List<String> asking = <String>[], control = <String>[];
+    for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
-      asking.addAll(_codeMatches(entity.path, entity.readAsStringSync(), asksFirebase));
+      final String text = entity.readAsStringSync();
+      asking.addAll(_codeMatches(entity.path, text, asksFirebase));
+      control.addAll(_codeMatches(entity.path, text, asksSignedIn));
     }
+    expect(control, isNotEmpty, reason: 'run from mobile-app/; an empty scan would prove nothing');
     expect(asking, isEmpty);
   });
 }

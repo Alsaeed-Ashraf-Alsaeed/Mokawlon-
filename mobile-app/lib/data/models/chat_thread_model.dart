@@ -8,8 +8,7 @@ import 'json_parsing.dart';
 ///
 /// The last message is **denormalised onto this document** so the chat list is
 /// a single query with no per-thread read. Fetching each thread's latest
-/// message separately would make the list cost N+1 reads every time it opens,
-/// and Firestore billing is a live constraint on this project.
+/// message separately would make the list cost N+1 reads every time it opens.
 class ChatThreadModel {
   ChatThreadModel({
     required this.id,
@@ -67,7 +66,7 @@ class ChatThreadModel {
     // each invisible from the other side.
     //
     // For well-formed input (every number in this app is stored as '+966…',
-    // and firestore.rules enforces it) stripping a shared leading '+' does not
+    // and firestore.rules enforced it) stripping a shared leading '+' does not
     // change the relative order, so existing thread ids are unaffected.
     final List<String> pair = <String>[_clean(a), _clean(b)]..sort();
     return '${pair[0]}_${pair[1]}';

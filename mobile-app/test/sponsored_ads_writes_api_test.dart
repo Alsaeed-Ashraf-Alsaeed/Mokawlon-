@@ -129,7 +129,6 @@ void main() {
   test('I12 (R22-W13-2): the renewal is POST /ads/:id/renew with `{}`, signed, the id encoded — no edit; its 409 arrives by its reason', () async {
     final _Server s = _Server((http.Request req) =>
         http.Response(jsonEncode(<String, dynamic>{'id': 'A/9', 'status': 'pending'}), 200, headers: _json));
-    expect(s.api().renewsByDoor, isTrue);
     await s.api().renew('A/9');
     final http.Request sent = s.writes.single;
     expect(<Object?>[sent.method, sent.url.path, sent.headers['authorization'], jsonDecode(sent.body)],

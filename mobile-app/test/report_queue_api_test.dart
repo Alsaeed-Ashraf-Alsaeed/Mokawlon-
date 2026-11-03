@@ -22,13 +22,12 @@ import 'package:real_state/data/api/report_queue_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart' show AppChip;
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _r1 = '01a0c1d2-0000-7000-8000-00000000e001';
@@ -92,11 +91,6 @@ Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(sec
 
 const String _read = 'GET /admin/reports?status=pending&limit=20';
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// A review store that addresses nobody: these tests are about the queue.
 class _NoHire implements ContractorReviews {
   @override
@@ -107,7 +101,7 @@ class _NoHire implements ContractorReviews {
 
 /// The moderator, whose profile reads (C2) answer [profile] and are recorded by address.
 class _Moderator extends UsersCubit {
-  _Moderator() : super(notificationsFirestore: _Bell()) {
+  _Moderator() : super() {
     contractorReviews = _NoHire();
   }
   Future<UserModel?> Function(String address) profile = (String _) async => null;
@@ -192,7 +186,7 @@ void main() {
       addTearDown(tester.view.reset);
       final _Moderator users = _Moderator();
       await tester.pumpWidget(BlocProvider<NotificationsCubit>(
-        create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore()),
+        create: (_) => NotificationsCubit(),
         child: ScreenUtilInit(
           designSize: const Size(400, 800),
           builder: (BuildContext context, Widget? _) => MaterialApp(
@@ -228,9 +222,9 @@ void main() {
         'المُبلَّغ عنه: مقاول التجربة \u2066$_reportedPhone\u2069  ·  المُبلِّغ: \u2066$_reporterPhone\u2069', '$kReportQueueOthersOpen 2', 'عرض الحساب', 'صرف النظر']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
-      // «تمت المعالجة» is both the button and the closed tab, as on the Firebase page.
+      // «تمت المعالجة» is both the button and the closed tab.
       expect(find.widgetWithText(ElevatedButton, 'تمت المعالجة'), findsOneWidget);
-      // The tabs scroll sideways, as on the Firebase page: the last may be past the edge.
+      // The tabs scroll sideways: the last may be past the edge.
       expect(<String>[for (final ChoiceChip c in tester.widgetList<ChoiceChip>(find.byType(ChoiceChip, skipOffstage: false))) (c.label as Text).data!],
           <String>['بانتظار المراجعة', 'تمت المعالجة', 'لا يستدعي إجراء']);
       expect(find.text('الكل'), findsNothing, reason: 'O2 serves one status at a time');
@@ -240,7 +234,7 @@ void main() {
 
     testWidgets('A ROW with no other report open, against no account, by a guest, reopened with an old note: no count, no «عرض الحساب», no reporter, and no verdict', (WidgetTester tester) async {
       await pump(tester, _Server(<Map<String, dynamic>>[_row(_r1, open: 1, reportedId: null, reporterPhone: null, note: 'قرار سابق')]));
-      expect(find.textContaining('القرار:'), findsNothing, reason: 'a waiting row shows no verdict, as on the Firebase page');
+      expect(find.textContaining('القرار:'), findsNothing, reason: 'a waiting row shows no verdict');
       expect(<int>[
         find.textContaining(kReportQueueOthersOpen).evaluate().length,
         find.text('عرض الحساب').evaluate().length,
@@ -266,7 +260,7 @@ void main() {
       }
     });
 
-    testWidgets('THE TABS: each reads its own status; a closed row shows its verdict and its note, and no buttons; empties in the Firebase page\'s words', (WidgetTester tester) async {
+    testWidgets('THE TABS: each reads its own status; a closed row shows its verdict and its note, and no buttons; and the empties\' words', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       s.rows = (http.Request req) {
         final String status = req.url.queryParameters['status']!;
@@ -337,7 +331,7 @@ void main() {
     });
 
     for (final bool gone in <bool>[false, true]) {
-      testWidgets('A VERDICT ANSWERED AFTER THE TAB CHANGED${gone ? ' (gone, 404)' : ''}: «تمت المعالجة», read meanwhile, keeps the report it lists — only the pending tab loses a decided row, as on the Firebase page (rev22, R-2)', (WidgetTester tester) async {
+      testWidgets('A VERDICT ANSWERED AFTER THE TAB CHANGED${gone ? ' (gone, 404)' : ''}: «تمت المعالجة», read meanwhile, keeps the report it lists — only the pending tab loses a decided row (rev22, R-2)', (WidgetTester tester) async {
         final Completer<http.Response> held = Completer<http.Response>();
         final _Server s = _Server(<Map<String, dynamic>>[]);
         s.decision = () => held.future;
@@ -434,7 +428,7 @@ void main() {
       await _drainToasts(tester);
     });
 
-    testWidgets('REFUSED VERDICTS: routed (409) keeps the row, said in the site\'s words; anything else keeps it in the Firebase page\'s; gone (404) leaves it, in the site\'s', (WidgetTester tester) async {
+    testWidgets('REFUSED VERDICTS: routed (409) keeps the row, said in the site\'s words; anything else keeps it, in the app\'s own; gone (404) leaves it, in the site\'s', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_r1)]);
       s.decision = () => _refusal(409, 'conflict', 'routed');
       await pump(tester, s);

@@ -35,7 +35,7 @@ class SaveContractorButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The API's own id on an API row, the phone on a Firestore one (`idOf`).
+    // The API's own id (`idOf`); a row with none offers no heart.
     final String id = SavedContractors.idOf(contractor);
     if (id.isEmpty) return const SizedBox.shrink();
 

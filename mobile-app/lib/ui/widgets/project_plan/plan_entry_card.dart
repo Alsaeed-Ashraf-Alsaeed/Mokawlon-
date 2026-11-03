@@ -16,9 +16,8 @@ import '../../../data/models/service_application_model.dart';
 /// approved a contractor.
 ///
 /// Costs **zero** extra reads: it is drawn from the application list the
-/// project page has already fetched, and the schedule itself — Firestore's
-/// document, or E1 on a project the API answered — is not read until somebody
-/// taps through.
+/// project page has already fetched, and the schedule itself — E1 — is not
+/// read until somebody taps through.
 ///
 /// Deliberately not shown before approval — until then there is no second party
 /// to agree with, and offering the customer a payment schedule against nobody
@@ -49,8 +48,8 @@ class PlanEntryCard extends StatelessWidget {
   ///
   /// Read off the application list the project page already fetched, so
   /// carrying it here still costs nothing. It is used only to pre-fill the
-  /// plan editor the first time the plan is drafted; it is never written to
-  /// Firestore on its own, and it never overwrites a plan that exists.
+  /// plan editor the first time the plan is drafted; it is never sent on its
+  /// own, and it never overwrites a plan that exists.
   final num quotedTotal;
 
   /// Carried to the plan so a staged offer opens as its own schedule.
@@ -91,8 +90,7 @@ class PlanEntryCard extends StatelessWidget {
                   quotedTotal: quotedTotal,
                   proposedStages: proposedStages,
                   trade: trade,
-                  // The API's schedule for a project it answered (E1–E4);
-                  // Firestore's document for one it does not.
+                  // The API's schedule for the project (E1–E4).
                   requestId: askedService.apiId,
                   viewerSide: viewerSide,
                   projectInProgress: askedService.isInProgress,

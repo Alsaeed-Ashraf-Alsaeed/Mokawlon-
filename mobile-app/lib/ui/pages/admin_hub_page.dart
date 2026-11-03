@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../data/api/api_config.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -16,13 +15,6 @@ import 'complaint_queue_api_page.dart';
 import 'listing_queue_api_page.dart';
 import 'property_queue_api_page.dart';
 import 'request_queue_api_page.dart';
-import 'complaints_admin_page.dart';
-import 'reports_admin_page.dart';
-import 'listings_admin_page.dart';
-import 'projects_admin_page.dart';
-import 'properties_admin_page.dart';
-import 'sponsored_admin_page.dart';
-import 'verification_admin_page.dart';
 import 'report_queue_api_page.dart';
 import 'verification_queue_api_page.dart';
 
@@ -39,15 +31,12 @@ import 'verification_queue_api_page.dart';
 /// full screen with its own filters and refresh, and nesting them would bury
 /// the two new ones behind the one that already worked.
 ///
-/// ON THE API BUILD every queue reaches the API: the sponsored adverts (I10,
-/// I11), the properties (G13, G14), the projects (D20, D21), the marketplace
-/// (H10, H11), the complaints (Q7–Q9), the reports (O2, O3) and verification
-/// (P4–P6, V3) — the seven `/admin/*` serves.
+/// Every queue reaches the API: the sponsored adverts (I10, I11), the
+/// properties (G13, G14), the projects (D20, D21), the marketplace (H10, H11),
+/// the complaints (Q7–Q9), the reports (O2, O3) and verification (P4–P6, V3) —
+/// the seven `/admin/*` serves.
 class AdminHubPage extends StatelessWidget {
-  const AdminHubPage({super.key, this.onApi});
-
-  /// Which build's doors to draw; the build's own when not given.
-  final bool? onApi;
+  const AdminHubPage({super.key});
 
   void _push(BuildContext context, Widget page) {
     // The queues live under the hub's providers: the sponsored queue needs its
@@ -79,70 +68,6 @@ class AdminHubPage extends StatelessWidget {
   }
 
   Widget _hub(BuildContext context) {
-    if (onApi ?? ApiConfig.enabled) {
-      return Scaffold(
-        backgroundColor: AppTheme.surface,
-        appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
-        body: SafeArea(
-          child: ListView(
-            padding: EdgeInsets.all(16.r),
-            children: <Widget>[
-              _door(
-                context,
-                icon: Icons.campaign_outlined,
-                title: 'الإعلانات الممولة',
-                subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
-                page: const AdQueueApiPage(),
-              ),
-              _door(
-                context,
-                icon: Icons.home_work_outlined,
-                title: 'العقارات',
-                subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
-                page: const PropertyQueueApiPage(),
-              ),
-              _door(
-                context,
-                icon: Icons.work_outline,
-                title: 'المشاريع',
-                subtitle: 'مراجعة واعتماد طلبات العملاء قبل نشرها',
-                page: const RequestQueueApiPage(),
-              ),
-              _door(
-                context,
-                icon: Icons.storefront_outlined,
-                title: 'سوق المواد والمعدات',
-                subtitle: 'مراجعة واعتماد العروض قبل نشرها',
-                page: const ListingQueueApiPage(),
-              ),
-              // Above البلاغات, as on the Firebase build: this one carries a
-              // published deadline.
-              _door(
-                context,
-                icon: Icons.gavel_outlined,
-                title: 'الشكاوى',
-                subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال ٥ أيام',
-                page: const ComplaintQueueApiPage(),
-              ),
-              _door(
-                context,
-                icon: Icons.flag_outlined,
-                title: 'البلاغات',
-                subtitle: 'بلاغات المستخدمين عن المحتوى المخالف',
-                page: const ReportQueueApiPage(),
-              ),
-              _door(
-                context,
-                icon: Icons.verified_user_outlined,
-                title: 'طلبات التوثيق',
-                subtitle: 'الطلبات التي تحتاج مراجعة بشرية',
-                page: const VerificationQueueApiPage(),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
@@ -155,57 +80,52 @@ class AdminHubPage extends StatelessWidget {
               icon: Icons.campaign_outlined,
               title: 'الإعلانات الممولة',
               subtitle: 'مراجعة واعتماد الإعلانات قبل ظهورها',
-              page: const SponsoredAdminPage(),
+              page: const AdQueueApiPage(),
             ),
             _door(
               context,
               icon: Icons.home_work_outlined,
               title: 'العقارات',
               subtitle: 'مراجعة واعتماد إعلانات العقارات قبل نشرها',
-              page: const PropertiesAdminPage(),
+              page: const PropertyQueueApiPage(),
             ),
-            // Projects sit beside properties because they are the same job:
-            // both are user-written content published to strangers, and both
-            // now wait for an admin before they are.
             _door(
               context,
               icon: Icons.work_outline,
               title: 'المشاريع',
               subtitle: 'مراجعة واعتماد طلبات العملاء قبل نشرها',
-              page: const ProjectsAdminPage(),
+              page: const RequestQueueApiPage(),
             ),
             _door(
               context,
               icon: Icons.storefront_outlined,
               title: 'سوق المواد والمعدات',
               subtitle: 'مراجعة واعتماد العروض قبل نشرها',
-              page: const ListingsAdminPage(),
+              page: const ListingQueueApiPage(),
             ),
-            // First, and above البلاغات, because this one carries a published
-            // deadline: the procedure on the complaints page commits the
-            // platform to a first response within one business day, and
-            // المادة الثامنة obliges the register to record the action taken
-            // and how long processing took.
+            // Above البلاغات, because this one carries a published deadline:
+            // the procedure on the complaints page commits the platform to a
+            // first response within one business day.
             _door(
               context,
               icon: Icons.gavel_outlined,
               title: 'الشكاوى',
               subtitle: 'سجل الشكاوى الرسمي — رد خلال يوم عمل، إغلاق خلال ٥ أيام',
-              page: const ComplaintsAdminPage(),
+              page: const ComplaintQueueApiPage(),
             ),
             _door(
               context,
               icon: Icons.flag_outlined,
               title: 'البلاغات',
               subtitle: 'بلاغات المستخدمين عن المحتوى المخالف',
-              page: const ReportsAdminPage(),
+              page: const ReportQueueApiPage(),
             ),
             _door(
               context,
               icon: Icons.verified_user_outlined,
               title: 'طلبات التوثيق',
               subtitle: 'الطلبات التي تحتاج مراجعة بشرية',
-              page: const VerificationAdminPage(),
+              page: const VerificationQueueApiPage(),
             ),
           ],
         ),

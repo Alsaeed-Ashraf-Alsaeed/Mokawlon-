@@ -30,10 +30,6 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
-import 'package:real_state/data/web_services/users_firestore/chat_firestore.dart' show ChatPage, PageCursor;
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -46,6 +42,7 @@ import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _publisher = '+966552160051', _customer = '+966552160053';
@@ -87,8 +84,6 @@ class _Chat implements ChatStore {
   @override
   bool canOpen(ChatParty other) => true;
   @override
-  bool get takesPhotos => false;
-  @override
   Future<ChatOpened> open(
           {required String myPhone, required String myName, required ChatParty other, String projectSummary = '', String requestId = ''}) =>
       throw UnimplementedError();
@@ -111,17 +106,6 @@ class _Chat implements ChatStore {
       throw UnimplementedError();
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Firestore, which nothing here may reach.
-class _NoAds implements SponsoredAdsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('Firestore was asked: ${invocation.memberName}');
-}
-
 /// A review store that addresses nobody: these tests are about the contact bar.
 class _NoHire implements ContractorReviews {
   @override
@@ -130,10 +114,10 @@ class _NoHire implements ContractorReviews {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The signed-in viewer — account [account] (none on a Firestore build), signing in with
-/// [_customer] — or nobody, for a guest.
+/// The signed-in viewer — account [account], signing in with [_customer] — or nobody, for a
+/// guest.
 class _Viewer extends UsersCubit {
-  _Viewer({required bool guest, String account = _me}) : _guest = guest, super(notificationsFirestore: _Bell()) {
+  _Viewer({required bool guest, String account = _me}) : _guest = guest, super() {
     contractorReviews = _NoHire();
     if (!guest) {
       currentUserModel = UserModel.fromJson(<String, dynamic>{
@@ -151,25 +135,19 @@ class _Viewer extends UsersCubit {
 }
 
 class _Listings extends ListingsCubit {
-  _Listings(OwnAdvertCheck? check) : super(notificationsFirestore: _Bell(), ownAdvert: check);
-  @override
-  Future<void> registerListingView(Listing listing) async {}
+  _Listings(OwnAdvertCheck? check) : super(ownAdvert: check);
 }
 
 class _Properties extends PropertiesCubit {
-  _Properties(OwnAdvertCheck? check) : super(notificationsFirestore: _Bell(), ownAdvert: check);
-  @override
-  Future<void> registerPropertyView(Property property) async {}
+  _Properties(OwnAdvertCheck? check) : super(ownAdvert: check);
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
 }
 
 class _Sponsored extends SponsoredCubit {
-  _Sponsored(OwnAdvertCheck? check) : super(adsFirestore: _NoAds(), notificationsFirestore: _Bell()) {
+  _Sponsored(OwnAdvertCheck? check) {
     ownAdvert = check;
   }
-  @override
-  Future<void> registerAdView(SponsoredAd ad) async {}
 }
 
 /// An advert as the new backend serves it — no publisher's phone or account, and the number typed —
@@ -213,7 +191,7 @@ Future<void> _pump(WidgetTester tester, Widget page, {OwnAdvertCheck? check, boo
       home: MultiBlocProvider(
         providers: <BlocProvider<dynamic>>[
           BlocProvider<NotificationsCubit>(
-              create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore())),
+              create: (_) => NotificationsCubit()),
           BlocProvider<UsersCubit>(create: (_) => _Viewer(guest: guest, account: account)),
           BlocProvider<PropertiesCubit>(create: (_) => _Properties(check)..phone = phone),
           BlocProvider<ListingsCubit>(create: (_) => _Listings(check)..phone = phone),
@@ -277,13 +255,13 @@ void main() {
   group("The cubits: a guest asks nothing, and any answer but a 200 is \"not yours\"", () {
     for (final (String what, Future<bool> Function(OwnAdvertCheck? check, String phone) owns, String door)
         in <(String, Future<bool> Function(OwnAdvertCheck?, String), String)>[
-      ('LISTINGS', (OwnAdvertCheck? c, String p) => (ListingsCubit(notificationsFirestore: _Bell(), ownAdvert: c)..phone = p).ownsOnServer(_id), 'listings'),
-      ('PROPERTIES', (OwnAdvertCheck? c, String p) => (PropertiesCubit(notificationsFirestore: _Bell(), ownAdvert: c)..phone = p).ownsOnServer(_id), 'properties'),
-      ('ADS', (OwnAdvertCheck? c, String p) => (SponsoredCubit(adsFirestore: _NoAds(), notificationsFirestore: _Bell())
+      ('LISTINGS', (OwnAdvertCheck? c, String p) => (ListingsCubit(ownAdvert: c)..phone = p).ownsOnServer(_id), 'listings'),
+      ('PROPERTIES', (OwnAdvertCheck? c, String p) => (PropertiesCubit(ownAdvert: c)..phone = p).ownsOnServer(_id), 'properties'),
+      ('ADS', (OwnAdvertCheck? c, String p) => (SponsoredCubit()
             ..ownAdvert = c
             ..phone = p).ownsOnServer(_id), 'ads'),
     ]) {
-      test('$what: signed in, a 200 is yours and nothing else is; a guest asks nothing; a build with no check asks nothing', () async {
+      test('$what: signed in, a 200 is yours and nothing else is; a guest asks nothing; a build with no check asks nothing (API)', () async {
         final _Doors doors = _Doors(200);
         final List<bool> answers = <bool>[];
         for (final int status in <int>[200, 404, 403, 500, 0]) {
@@ -298,7 +276,6 @@ void main() {
           ..requests.clear();
         expect(await owns(doors.check(), ''), isFalse, reason: 'a guest');
         expect(doors.said, isEmpty, reason: 'a guest is asked nothing');
-        expect(await owns(null, _customer), isFalse, reason: 'this run is a Firestore build: no check is chosen');
       });
     }
   });
@@ -349,8 +326,6 @@ void main() {
       // C2 answers the proved contact as the phone: not the number the viewer signs in with.
       ("THE VIEWER'S OWN PROFILE, by account (the API's, whose phone is the proved contact)",
           <String, dynamic>{'apiId': _me, 'phone': _publisher}, true),
-      ("THE VIEWER'S OWN PROFILE, by phone (a Firestore profile names no account)",
-          <String, dynamic>{'apiId': '', 'phone': _customer}, true),
       ("ANOTHER CONTRACTOR'S PROFILE", <String, dynamic>{'apiId': _other, 'phone': _publisher}, false),
     ]) {
       testWidgets('$what: ${mine ? 'no contact bar' : 'the bar, whole'}', (WidgetTester tester) async {
@@ -360,14 +335,6 @@ void main() {
         expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 1, 1]);
       });
     }
-
-    testWidgets("ANOTHER CONTRACTOR'S PROFILE on a Firestore build, where neither side names an account: the bar, whole",
-        (WidgetTester tester) async {
-      await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
-        'apiId': '', 'phone': _publisher, 'name': 'مقاول الاختبار', 'wasCustomer': false,
-      })), account: '');
-      expect(_bar(), <int>[1, 1, 1]);
-    });
 
     testWidgets("A CONTRACTOR'S PROFILE seen by a guest: the bar, whole", (WidgetTester tester) async {
       await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{

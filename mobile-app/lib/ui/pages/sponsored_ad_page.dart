@@ -5,15 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../data.dart';
 import '../../data/api/api_messages.dart';
-import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_states.dart';
-import '../../logic/users_cubit/user_cubit.dart';
-import '../../main.dart' show isGuestUser, userPhone;
+import '../../main.dart' show userPhone;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
@@ -21,7 +18,6 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/sponsored/sponsored_card.dart';
-import 'each_worker_page.dart';
 
 /// One sponsored announcement in full.
 ///
@@ -46,45 +42,20 @@ class SponsoredAdPage extends StatefulWidget {
 class _SponsoredAdPageState extends State<SponsoredAdPage> {
   SponsoredAd get ad => widget.ad;
 
-  /// Set while the avatar tap is fetching the publisher's live account, so the
-  /// row can show it is doing something and cannot be tapped twice.
-  bool _openingProfile = false;
-
   /// The server's word that this advert is the viewer's, where the advert cannot say ([_isMine]).
   bool _mineOnServer = false;
 
   bool get _isMine => ad.publisherPhone.isNotEmpty &&
       (ad.publisherPhone == userPhone);
 
-  /// Whether this viewer may take the ad down.
-  ///
-  /// The author and the admins, which is the same pair every other deletable
-  /// surface in the app allows — see `asked_services_page.dart` and
-  /// `goodes_page.dart`, which both read `Moderators.contains` beside an
-  /// ownership test.
-  bool get _canDelete =>
-      _isMine || (!isGuestUser && Moderators.canModerate(userPhone));
-
-  /// Whether a delete here is a moderator's TAKEDOWN — a moderator, on an ad
-  /// KNOWN to be somebody else's — rather than the publisher's own delete.
-  ///
-  /// Not `!_isMine`: on an API build the public reads withhold the publisher,
-  /// so "not mine" there is "not known", and treating the unknown as a
-  /// takedown sent a moderator's delete of their OWN announcement to Firestore
-  /// with the API's id — nothing deleted, "done" on screen (rev, H4h-1 H1). An
-  /// unknown owner takes the publisher's path, and the server refuses it if the
-  /// announcement is not theirs.
-  bool get _isTakedown =>
-      !isGuestUser && Moderators.canModerate(userPhone) && ad.publisherPhone.isNotEmpty && !_isMine;
+  /// Whether this viewer may take the ad down: its publisher. A moderator's
+  /// takedown is the queue's (I11), not this page's.
+  bool get _canDelete => _isMine;
 
   @override
   void initState() {
     super.initState();
-    // Deduplicated per device and never counts the author's own visit, so this
-    // is at most one write per user per ad, ever. Unawaited: a view counter
-    // must not hold up the page it is counting.
     final SponsoredCubit cubit = context.read<SponsoredCubit>();
-    cubit.registerAdView(ad);
     // No call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API advert names no
     // publisher, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {
@@ -95,46 +66,6 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   }
 
   // ------------------------------------------------------------------ actions
-
-  /// Opens the publisher's real account.
-  ///
-  /// One document read, on tap, rather than trusting [SponsoredAd.publisherName]
-  /// and [SponsoredAd.publisherImageUrl] — those are a snapshot taken when the
-  /// ad was published and may be months stale. More importantly the profile
-  /// screen needs the whole account (rating, verification, portfolio, services),
-  /// none of which is on the ad.
-  Future<void> _openPublisher() async {
-    if (_openingProfile || ad.publisherPhone.isEmpty) return;
-    setState(() => _openingProfile = true);
-
-    final UsersCubit usersCubit = context.read<UsersCubit>();
-    final NavigatorState navigator = Navigator.of(context);
-    UserModel? publisher;
-    try {
-      publisher = await usersCubit.getEachWorkerDataFromCubit(ad.publisherPhone);
-    } catch (_) {
-      publisher = null;
-    }
-
-    if (!mounted) return;
-    setState(() => _openingProfile = false);
-
-    if (publisher == null || publisher.phone.isEmpty) {
-      // A deleted account, or a customer — customers have no profile page, and
-      // routing to one built from a phone number produced a contractor screen
-      // for somebody who is not a contractor.
-      showAlertToast('حساب المعلن غير متاح', context);
-      return;
-    }
-    navigator.push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
-          value: usersCubit,
-          child: EachWorkerPage(worker: publisher!),
-        ),
-      ),
-    );
-  }
 
   Future<void> _call() async {
     await openExternalUri(
@@ -188,11 +119,10 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
     if (!confirmed || !mounted) return;
 
-    // The publisher's own delete goes to the API on an API build; a moderator's
-    // takedown stays where the moderator's queue is (H4h-1, H4h-1b).
+    // The publisher's own delete (H4h-1); a moderator's takedown is the queue's (I11).
     final NavigatorState navigator = Navigator.of(context);
     final SponsoredCubit cubit = context.read<SponsoredCubit>();
-    final bool ok = await cubit.deleteAd(ad, asModerator: _isTakedown);
+    final bool ok = await cubit.deleteAd(ad);
     if (!mounted) return;
     if (!ok) {
       // Why, as «إعلاناتي»'s withdrawal says it through the same deleteAd: the cubit's failure,
@@ -263,12 +193,8 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Not where the publisher is withheld: the new backend names
-                // nobody on a public advert (BC: no publisher card).
-                if (ad.publisherPhone.isNotEmpty || ad.publisherName.trim().isNotEmpty) ...<Widget>[
-                  _publisherCard(),
-                  SizedBox(height: 10.h),
-                ],
+                // No publisher card: the new backend names nobody on a public
+                // advert (BC).
                 _disclosure(),
               ],
             ),
@@ -429,94 +355,6 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
         for (final String trade in ad.services)
           AppChip(label: trade, icon: Icons.handyman_outlined),
       ],
-    );
-  }
-
-  /// The publisher, first on the page, laid out the way a post names its
-  /// author — avatar against the right edge (the RTL start), name beside it,
-  /// the forward chevron at the far left.
-  ///
-  /// A card of its own rather than a loose row: it is the one navigation this
-  /// page offers, and a bordered white tile above the amber disclosure is
-  /// legible as "this is a button" in a way a floating name never was.
-  ///
-  /// The whole tile is the tap target, not only the circle. A 48pt avatar is a
-  /// small thing to hit, and somebody reaching for "who is this?" aims at the
-  /// name as readily as at the picture.
-  Widget _publisherCard() {
-    return Material(
-      color: Colors.white,
-      borderRadius: BorderRadius.circular(14.r),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14.r),
-        onTap: _openingProfile ? null : _openPublisher,
-        child: Container(
-          padding: EdgeInsets.all(12.r),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14.r),
-            border: Border.all(color: AppTheme.border),
-          ),
-          child: Row(
-            children: <Widget>[
-              Container(
-                padding: EdgeInsets.all(2.r),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: AppTheme.tint, width: 2),
-                ),
-                child: ClipOval(
-                  child: RemoteImage(
-                    url: ad.publisherImageUrl,
-                    width: 48.r,
-                    height: 48.r,
-                    fallbackIcon: Icons.person,
-                    backgroundColor: AppTheme.tint,
-                  ),
-                ),
-              ),
-              SizedBox(width: 12.w),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Text(
-                      ad.publisherName.trim().isEmpty
-                          ? 'أحد المستخدمين'
-                          : ad.publisherName,
-                      textAlign: TextAlign.start,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15.r,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                    SizedBox(height: 2.h),
-                    Text(
-                      'عرض حساب المعلن',
-                      style: TextStyle(fontSize: 12.r, color: AppTheme.accent),
-                    ),
-                  ],
-                ),
-              ),
-              SizedBox(width: 8.w),
-              if (_openingProfile)
-                SizedBox(
-                  width: 18.r,
-                  height: 18.r,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppTheme.accent,
-                  ),
-                )
-              else
-                Icon(Icons.chevron_left, size: 22.r, color: AppTheme.accent),
-            ],
-          ),
-        ),
-      ),
     );
   }
 

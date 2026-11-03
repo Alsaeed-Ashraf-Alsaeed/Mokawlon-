@@ -135,8 +135,8 @@ class MapsConfig {
   /// is the whole location step for that user.
   static bool get placesConfigured => configured;
 
-  /// The Kingdom's bounding box — mirrored in `firestore.rules`, which
-  /// refuses pins outside it. KEEP IN SYNC.
+  /// The Kingdom's bounding box — mirrored in the API (property-routes.ts),
+  /// which refuses pins outside it. KEEP IN SYNC.
   static const double minLat = 15, maxLat = 33, minLng = 34, maxLng = 56;
 
   /// Riyadh, where the camera opens before a pin exists.

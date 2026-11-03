@@ -2,15 +2,12 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A customer's invitation to a contractor to quote on one of their projects (P-35). On an API build
-// it is W-8i2's `POST /requests/:id/invitations {contractorId}`, by the two accounts, signed — the
-// server keeps it, once per pair and project, ever, and writes the contractor's notice in its own
-// copy — where the app wrote a notice into the contractor's Firestore inbox, which the rules refuse
-// to a build with no Firebase session: every invitation failed. A note on the device stays the
-// first check on both builds, written once the store took it or said it stood. The sheet words
+// A customer's invitation to a contractor to quote on one of their projects (P-35): W-8i2's
+// `POST /requests/:id/invitations {contractorId}`, by the two accounts, signed — the server keeps
+// it, once per pair and project, ever, and writes the contractor's notice itself. A note on the
+// device is the first check, written once the store took it or said it stood. The sheet words
 // each answer in the one set it shares with the website's (W-8l), and drops a project that is no
-// longer open. On Firestore the invitation is the notice it always was, and a note an earlier
-// build wrote still holds.
+// longer open.
 import 'dart:convert';
 import 'dart:io';
 
@@ -26,10 +23,6 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/notification_model.dart';
-import 'package:real_state/data/notifications/notification_events.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -84,9 +77,6 @@ class _ApiStore implements RequestsWrites {
   final List<String> invited = <String>[];
 
   @override
-  bool get invitesThemselves => true;
-
-  @override
   Future<bool> invite(AskedService request, UserModel contractor) async {
     invited.add('${request.apiId}|${contractor.apiId}');
     if (refuse != null) throw refuse!;
@@ -97,26 +87,9 @@ class _ApiStore implements RequestsWrites {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// The Firestore inbox: what was written into whose.
-class _Bell implements NotificationsFirestore {
-  final List<String> made = <String>[];
-  final List<NotificationEvent> events = <NotificationEvent>[];
-
-  @override
-  Future<NotificationModel> createEvent({required String recipientPhone, required NotificationEvent event}) async {
-    made.add(recipientPhone);
-    events.add(event);
-    return NotificationModel(id: 'n', type: event.type, title: event.title, body: event.body, read: false, createdAt: DateTime.utc(2026, 10, 28));
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// The signed-in customer.
 class _Customer extends UsersCubit {
-  _Customer(_Bell bell, {RequestsWrites? writes}) : super(notificationsFirestore: bell) {
-    usersFirestore = UsersFirestore();
+  _Customer({RequestsWrites? writes}) : super() {
     requestsWrites = writes;
     currentUserModel = UserModel.fromJson(<String, dynamic>{'name': 'عميل', 'phone': _customer, 'wasCustomer': true});
   }
@@ -145,11 +118,6 @@ void main() {
       await expectLater(server.api().invite(_project(apiId: ''), _apiContractor()), throwsA(isA<ApiException>()));
       await expectLater(server.api().invite(_project(), _firestoreContractor()), throwsA(isA<ApiException>()));
       expect(server.requests, isEmpty);
-    });
-
-    test('the API\'s store is the invitation itself; Firestore\'s is not — its notice is the phone\'s to write', () {
-      expect(_Server((_) => _json(200, <String, dynamic>{})).api().invitesThemselves, isTrue);
-      expect(UsersFirestore().invitesThemselves, isFalse);
     });
 
     test('the route, its body and its refusals are the ones the API declares', () {
@@ -206,14 +174,12 @@ void main() {
   });
 
   group('THE CUBIT on an API build', () {
-    test('invites through the store by the accounts, writes nothing into a Firestore inbox, and notes it on the device', () async {
+    test('invites through the store by the accounts — the server writes the notice — and notes it on the device', () async {
       final _ApiStore store = _ApiStore();
-      final _Bell bell = _Bell();
-      final _Customer cubit = _Customer(bell, writes: store);
+      final _Customer cubit = _Customer(writes: store);
       expect(await cubit.hasInvited(project: _project(), contractor: _apiContractor()), isFalse);
       expect(await cubit.inviteContractorToBid(askedService: _project(), contractor: _apiContractor()), isTrue);
       expect(store.invited, <String>['$_r1|$_c1']);
-      expect(bell.made, isEmpty, reason: 'the server wrote the notice; a Firestore one is refused, and would be two');
       expect(await cubit.hasInvited(project: _project(), contractor: _apiContractor()), isTrue);
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       expect(prefs.getKeys(), <String>{'invited|$_customer|$_r1|$_c1'});
@@ -228,7 +194,7 @@ void main() {
 
     test('an invitation that stood already — from another device — answers false and is noted, so it is not asked again', () async {
       final _ApiStore store = _ApiStore(before: true);
-      final _Customer cubit = _Customer(_Bell(), writes: store);
+      final _Customer cubit = _Customer(writes: store);
       expect(await cubit.inviteContractorToBid(askedService: _project(), contractor: _apiContractor()), isFalse);
       expect(await cubit.hasInvited(project: _project(), contractor: _apiContractor()), isTrue);
       expect(await cubit.inviteContractorToBid(askedService: _project(), contractor: _apiContractor()), isFalse);
@@ -237,7 +203,7 @@ void main() {
 
     test('a refusal is thrown for the sheet to word, and noted nowhere — the next tap asks again', () async {
       final _ApiStore store = _ApiStore(refuse: const ApiException(429, 'invitation_limit'));
-      final _Customer cubit = _Customer(_Bell(), writes: store);
+      final _Customer cubit = _Customer(writes: store);
       await expectLater(cubit.inviteContractorToBid(askedService: _project(), contractor: _apiContractor()), throwsA(isA<ApiException>()));
       expect(await cubit.hasInvited(project: _project(), contractor: _apiContractor()), isFalse);
       await expectLater(cubit.inviteContractorToBid(askedService: _project(), contractor: _apiContractor()), throwsA(isA<ApiException>()));
@@ -246,38 +212,11 @@ void main() {
 
     test('a contractor or a project the store cannot address is refused before anything is asked', () async {
       final _ApiStore store = _ApiStore();
-      final _Customer cubit = _Customer(_Bell(), writes: store);
+      final _Customer cubit = _Customer(writes: store);
       await expectLater(cubit.inviteContractorToBid(askedService: _project(), contractor: _firestoreContractor()), throwsA(isA<StateError>()));
       await expectLater(cubit.inviteContractorToBid(askedService: _project(apiId: ''), contractor: _apiContractor()), throwsA(isA<StateError>()));
       expect(store.invited, isEmpty);
       expect(await cubit.hasInvited(project: _project(), contractor: _firestoreContractor()), isFalse);
-    });
-  });
-
-  group('THE CUBIT on a Firebase build', () {
-    test('the invitation is the notice it always was, into the contractor\'s inbox by phone, noted by the date and the phone', () async {
-      final _Bell bell = _Bell();
-      final _Customer cubit = _Customer(bell);
-      expect(await cubit.inviteContractorToBid(askedService: _project(apiId: ''), contractor: _firestoreContractor()), isTrue);
-      expect(bell.made, <String>[_contractor]);
-      final NotificationEvent expected = NotificationEvents.invitedToBid(
-          customerName: 'عميل', customerPhone: _customer, serviceDate: _d1, projectSummary: 'تجديد دورتي مياه بالكامل', location: 'الرياض');
-      final NotificationEvent e = bell.events.single;
-      expect(<Object?>[e.type, e.title, e.body, e.targetType, e.targetId, e.actorPhone],
-          <Object?>[expected.type, expected.title, expected.body, expected.targetType, expected.targetId, expected.actorPhone]);
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      expect(prefs.getKeys(), <String>{'invited|$_customer|$_d1|$_contractor'});
-      expect(await cubit.inviteContractorToBid(askedService: _project(apiId: ''), contractor: _firestoreContractor()), isFalse);
-      expect(bell.made, hasLength(1));
-    });
-
-    test('a note an earlier build wrote still holds', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{'invited|$_customer|$_d1|$_contractor': true});
-      final _Bell bell = _Bell();
-      final _Customer cubit = _Customer(bell);
-      expect(await cubit.hasInvited(project: _project(apiId: ''), contractor: _firestoreContractor()), isTrue);
-      expect(await cubit.inviteContractorToBid(askedService: _project(apiId: ''), contractor: _firestoreContractor()), isFalse);
-      expect(bell.made, isEmpty);
     });
   });
 
@@ -297,7 +236,7 @@ void main() {
     testWidgets('a project invited before is shown as invited, and a project no longer open leaves the sheet while the other stays', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{'invited|$_customer|$_r2|$_c1': true});
       final _ApiStore closed = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'}));
-      final _Customer cubit = _Customer(_Bell(), writes: closed)
+      final _Customer cubit = _Customer(writes: closed)
         ..myAskedServices = <AskedService>[_project(details: 'المشروع الأول'), _project(apiId: _r2, date: _d2, details: 'المشروع الثاني')];
       await pumpSheet(tester, cubit);
       expect(find.text('تمت الدعوة'), findsOneWidget, reason: 'the second project, noted on this device');
@@ -315,7 +254,7 @@ void main() {
 
     testWidgets('a refusal that is not the project\'s keeps the row, to be tried again', (WidgetTester tester) async {
       final _ApiStore limited = _ApiStore(refuse: const ApiException(429, 'invitation_limit'));
-      final _Customer cubit = _Customer(_Bell(), writes: limited)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
+      final _Customer cubit = _Customer(writes: limited)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
       await pumpSheet(tester, cubit);
       await tester.tap(find.text('ادعُ للتقديم'));
       for (int i = 0; i < 5; i++) {

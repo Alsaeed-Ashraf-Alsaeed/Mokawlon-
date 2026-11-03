@@ -20,13 +20,12 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050', _customer = '+966552160053';
@@ -43,17 +42,6 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<String> rounds = <String>[];
   final List<String> visits = <String>[];
   int myQuoteReads = 0;
-
-  @override
-  bool get negotiates => true;
-  @override
-  bool get tellsTheOtherParty => true;
-  @override
-  bool get tellsTheCustomer => true;
-  @override
-  bool get timesTheResponse => true;
-  @override
-  bool get tellsTheApplicants => true;
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next) async =>
@@ -83,13 +71,8 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   Future<void> withdrawOffer(MyOffer offer) async {}
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Cubit extends UsersCubit {
-  _Cubit(_Store store, this.me) : super(notificationsFirestore: _Bell()) {
+  _Cubit(_Store store, this.me) : super() {
     contractorQuotes = store;
     customerQuotes = store;
     quoteNegotiation = store;
@@ -216,11 +199,8 @@ void main() {
     expect(store.myQuoteReads, 2, reason: 'the quote is read again, so the thread shows the answer');
   });
 
-  test('FIRESTORE ANSWERS "whose proposal" from the proposer\'s phone; the API\'s flag wins where it was given', () {
-    final ServiceApplication fromFirestore = ServiceApplication.fromJson(<String, dynamic>{'visitProposedBy': _customer});
-    expect(<bool>[fromFirestore.visitIsMine(_customer), fromFirestore.visitIsMine(_contractor)], <bool>[true, false]);
+  test('FIRESTORE ANSWERS "whose proposal" from the proposer\'s phone; the API\'s flag wins where it was given (API)', () {
     final ServiceApplication fromApi = ServiceApplication.fromJson(<String, dynamic>{'visitProposedBy': _customer, 'visitProposedByMe': false});
     expect(fromApi.visitIsMine(_customer), isFalse, reason: 'the server\'s answer for this viewer beats a phone comparison');
-    expect(UsersFirestore().negotiates, isTrue);
   });
 }

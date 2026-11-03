@@ -125,7 +125,7 @@ AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
 /// How many site photos one request may carry.
 ///
 /// Six is what the detail page's gallery lays out without becoming a scroll of
-/// its own, and it is the number `firestore.rules` enforces. It is a ceiling on
+/// its own, and it is the number the API enforces (request-routes.ts). It is a ceiling on
 /// what somebody can push into a document other people's screens render, not a
 /// target — most requests will have one or two.
 const int kMaxRequestImages = 6;
@@ -183,7 +183,7 @@ class AskedService {
   /// [status] directly and never come through here.
   set isOpen(bool value) {
     // A project the queue has not passed cannot be opened by its owner
-    // flipping a switch. `firestore.rules` refuses that write anyway; refusing
+    // flipping a switch. D5 refuses that write anyway (409 `not_toggleable`); refusing
     // it here is the same rule said early enough for the UI to stay honest.
     if (value && status.awaitingReview) return;
     status = value ? AskedServiceStatus.open : AskedServiceStatus.closed;
@@ -303,8 +303,7 @@ class AskedService {
   /// questions were asked* before they can render the stored answers, and
   /// reading that out of the map would make the composition rule depend on data
   /// inside the thing it composes. It is also the equality key a board facet
-  /// would filter on, once a backfill has run — see the standing warning in
-  /// `users_firestore.dart` about `where` on a field that has not had one.
+  /// would filter on.
   String projectType;
 
   /// What the contract covers — a [ProjectScope] name, or `''` when unstated.
@@ -318,52 +317,49 @@ class AskedService {
   /// The answers to this project's catalogue questions, keyed by
   /// [SpecField.key].
   ///
-  /// Flat, and bounded to [kMaxProjectSpecEntries] by `firestore.rules` — which
-  /// can size a map but can never look inside one, so a nested sub-map would be
-  /// an unbounded payload behind a passing check. Deep validation is
+  /// Flat, and bounded to [kMaxProjectSpecEntries] by the API (`maxProperties`,
+  /// request-routes.ts), which counts top-level entries only. Deep validation is
   /// [validateProjectSpecs]'s job and the contractor's.
   ///
   /// Empty on every request written before this shipped, which is honest: those
   /// requests genuinely answered none of it.
   Map<String, dynamic> specs;
 
-  /// The API's own address for this project (H4g-2): its uuid, `''` on a
-  /// Firestore document, whose address is [customerPhone] and [date]. Read by
-  /// `fromJson`, never written by [toJson] — a Firestore write cannot carry
-  /// it, and the rules would refuse the field.
+  /// The API's own address for this project (H4g-2): its uuid, `''` on a row
+  /// that names none. Read by `fromJson`, never written by [toJson].
   String apiId;
 
   /// What D4 takes that the form does not show (H4g-2): the district and the
   /// pin another front end may have set. Carried through an edit unchanged so
-  /// a save from the phone cannot wipe them; null on Firestore, never written.
+  /// a save from the phone cannot wipe them; null where none is set, never
+  /// written.
   int? districtId;
   double? lat;
   double? lng;
 
   /// The upload behind each of [images] and [inspirationImages], by position
-  /// (H4g-2): null where the migration carried an address alone, and empty on
-  /// Firestore, which knows only addresses. Never written by [toJson].
+  /// (H4g-2): null where the migration carried an address alone. Never written
+  /// by [toJson].
   List<String?> siteUploadIds;
   List<String?> inspirationUploadIds;
 
   /// How many SITE photographs the project carries — its [images], not its inspiration pictures —
   /// where the row carries a count and not the photos: the API's board card (D1, which counts
-  /// `kind = 'site'`, the number a Firestore card and a project's page count). 0 on Firestore and
-  /// on a project's page, where [images] IS the photos; read [photoTotal]. At most
-  /// [kMaxRequestImages], like [images]. Never written by [toJson].
+  /// `kind = 'site'`, the number a project's page counts). 0 on a project's page, where [images]
+  /// IS the photos; read [photoTotal]. At most [kMaxRequestImages], like [images]. Never written
+  /// by [toJson].
   int photoCount;
 
   /// The poster's first name as the API publishes it, and nothing else of them (0318; the owner,
   /// 29 September 2026): the first word of the account name, or '' when it is not one. The card and
-  /// the project page head an API row with it; a Firestore row has [customerName] instead, and ''
-  /// here. Never written by [toJson].
+  /// the project page head a row with it ([heading]). Never written by [toJson].
   String posterFirstName;
 
   /// Whether the caller who read this project blocked its customer — D2's
   /// `customerBlockedByCaller`, answered only to a caller who signs the request (W-8g). The row
   /// names no customer, so this is how a page that lists projects by bookmark (the saved page)
-  /// leaves a blocked customer's out. False on Firestore, for a guest, and from a server older
-  /// than W-8g. Never written by [toJson].
+  /// leaves a blocked customer's out. False for a guest, and from a server older than W-8g. Never
+  /// written by [toJson].
   bool customerBlockedByCaller;
 
   AskedService({
@@ -454,8 +450,9 @@ class AskedService {
   /// under, else «طلب مشروع», the website's rule for the same page.
   String get publicHeading => services.isNotEmpty ? services.join(' · ') : 'طلب مشروع';
 
-  /// What heads the card and the project page: the customer's name on a Firestore row; on an API row
-  /// the poster's first name (0318), and the job itself where there is none to show.
+  /// What heads the card and the project page: the customer's name where the row carries one (the
+  /// moderators' queue); else the poster's first name (0318), and the job itself where there is
+  /// none to show.
   String get heading => customerName.isNotEmpty
       ? customerName
       : posterFirstName.isNotEmpty ? posterFirstName : publicHeading;
@@ -526,9 +523,8 @@ class AskedService {
   /// An empty query matches everything, so a cleared search box restores the
   /// feed rather than emptying it.
   ///
-  /// Deliberately client-side over pages already fetched. Firestore has no
-  /// substring search, and the alternatives — a third-party index, or reading
-  /// every request to filter — are both far outside this project's read budget.
+  /// Deliberately client-side over pages already fetched: the API's board (D1)
+  /// takes no text query, as Firestore had no substring search.
   /// Searching what has been paged in is honest about that: it narrows the list
   /// in front of you, and scrolling loads more to search.
   bool matchesQuery(String query) {
@@ -627,8 +623,8 @@ class AskedService {
           if (raw is String && raw.trim().isNotEmpty) raw.trim(),
       ],
       // Negatives are treated as unstated. They cannot be typed in the form,
-      // but this app has no Firebase Auth and every document is writable by
-      // anyone, so a budget of -1 must not become a range the UI renders.
+      // and a migrated Firestore document was writable by anyone, so a budget
+      // of -1 must not become a range the UI renders.
       budgetMin: _budget(e['budgetMin']),
       budgetMax: _budget(e['budgetMax']),
       // Same treatment as `services`: anything that is not a usable URL string
@@ -653,15 +649,15 @@ class AskedService {
       projectType: asString(e['projectType']).trim(),
       contractScope: asString(e['contractScope']).trim(),
       specs: _specsFrom(e['specs']),
-      // The API-only fields (H4g-2): absent on every Firestore document, so
-      // each reads as its Firestore value there — '', null, and no uploads.
+      // The API's own fields (H4g-2): where a row has none, each reads as '',
+      // null, and no uploads.
       apiId: asString(e['apiId']),
       districtId: e['districtId'] is num ? (e['districtId'] as num).toInt() : null,
       lat: e['lat'] is num ? (e['lat'] as num).toDouble() : null,
       lng: e['lng'] is num ? (e['lng'] as num).toDouble() : null,
       siteUploadIds: _uploadIdsFrom(e['siteUploadIds']),
       inspirationUploadIds: _uploadIdsFrom(e['inspirationUploadIds']),
-      // The public reads' (H5-0b): absent on every Firestore document — 0 there.
+      // The public reads' (H5-0b): 0 where a row carries none.
       photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
       posterFirstName: asString(e['posterFirstName']),
       customerBlockedByCaller: e['customerBlockedByCaller'] == true,
@@ -695,7 +691,7 @@ Map<String, dynamic> _specsFrom(dynamic value) {
   });
 }
 
-/// [specs] truncated to what `firestore.rules` will store.
+/// [specs] truncated to what the API will store (`maxProperties`, request-routes.ts).
 Map<String, dynamic> _boundedSpecs(Map<String, dynamic>? specs) {
   final Map<String, dynamic> given = specs ?? const <String, dynamic>{};
   if (given.length <= kMaxProjectSpecEntries) {

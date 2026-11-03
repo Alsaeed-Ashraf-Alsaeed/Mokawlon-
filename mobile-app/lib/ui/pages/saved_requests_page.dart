@@ -8,7 +8,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/api/saved_remote.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../logic/favourites/saved_contractors.dart';
-import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
@@ -19,20 +18,15 @@ import 'full_asked_service_page.dart';
 /// "الطلبات المحفوظة" — the projects this device has bookmarked.
 ///
 /// Built exactly like [SavedContractorsPage] and costed the same way: the
-/// bookmark list is a set of ids held locally (`customerPhone|date` on a
-/// Firestore build), so opening this screen costs **one read per saved request
-/// and nothing else** — no query, no index, no cursor. Ids rather than copies
-/// for the same reason too: a request whose owner edits it, closes it or gets
-/// more offers shows up here current, not frozen as it was on the evening it
-/// was saved.
+/// bookmark list is a set of ids held locally (the API's own ids), so opening
+/// this screen costs **one read per saved request and nothing else** — no
+/// query, no index, no cursor. Ids rather than copies for the same reason too:
+/// a request whose owner edits it, closes it or gets more offers shows up here
+/// current, not frozen as it was on the evening it was saved.
 ///
-/// On a Firestore build, a request whose owner has since deleted it is dropped
-/// from the list — and from the store, so it is not re-fetched on every open
-/// forever.
-///
-/// On an API build the ids are the API's own, read five at a time, each one D2
-/// read through the board's seam. Nothing back is NOT taken for gone: D2
-/// answers the same 404 for a project withdrawn and for one whose customer is
+/// The ids are read five at a time, each one D2 read through the board's seam.
+/// Nothing back is NOT taken for gone: D2 answers the same 404 for a project
+/// withdrawn and for one whose customer is
 /// suspended for a week — rightly, a suspension must not be told from a
 /// deletion — and a suspension ends on its own. So such a project is left out of
 /// this list and its bookmark is KEPT, on the device and on the server (rev,
@@ -43,12 +37,10 @@ import 'full_asked_service_page.dart';
 /// D3a). A server older than W-8g sends no flag, and there such a project is
 /// drawn. D1 leaves such projects off the board; D2 still opens them by address.
 ///
-/// A block made while this page is open — the likely way: a project opened from
-/// it, ⋮, «حظر», and the menu pops back here — drops that customer's projects at
-/// once, without re-reading, as [SavedContractorsPage] does (the phone lane's
-/// reviewer, P29-2). That is a Firestore row's: an API row names no customer,
-/// and the project page offers no block on one, so there it is D2's flag, at
-/// the next open.
+/// A block made while this page is open is D2's flag, at the next open: a row
+/// names no customer, so there is nothing on the device to drop its projects
+/// by at once, and the project page offers no block on one (the phone lane's
+/// reviewer, P29-2).
 class SavedRequestsPage extends StatefulWidget {
   const SavedRequestsPage({Key? key}) : super(key: key);
 
@@ -68,25 +60,12 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
     _usersCubit = BlocProvider.of<UsersCubit>(context);
     _load();
     SavedRequests.instance.addListener(_onSavedChanged);
-    BlockedUsers.instance.addListener(_onBlocksChanged);
   }
 
   @override
   void dispose() {
     SavedRequests.instance.removeListener(_onSavedChanged);
-    BlockedUsers.instance.removeListener(_onBlocksChanged);
     super.dispose();
-  }
-
-  /// A customer blocked from here drops their projects without re-reading (see
-  /// the class's note).
-  void _onBlocksChanged() {
-    if (!mounted) return;
-    setState(() {
-      _requests = _requests
-          .where((AskedService r) => !BlockedUsers.instance.contains(r.customerPhone))
-          .toList();
-    });
   }
 
   /// Un-bookmarking from a card here drops the row without re-reading.
@@ -118,40 +97,9 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
         Map<String, AskedService?>.fromIterables(apiIds, fromApi);
 
     final List<AskedService> loaded = <AskedService>[];
-    for (final String id in ids) {
-      if (isApiId(id)) {
-        final AskedService? request = byApiId[id];
-        if (request != null && !request.customerBlockedByCaller) loaded.add(request);
-        continue;
-      }
-      // 'customerPhone|date'. An id that does not split is not one this build
-      // wrote; skip it rather than crash the whole list on it.
-      final int separator = id.indexOf('|');
-      if (separator <= 0 || separator == id.length - 1) continue;
-      final String customerPhone = id.substring(0, separator);
-      final String date = id.substring(separator + 1);
-
-      if (BlockedUsers.instance.contains(customerPhone)) continue;
-
-      try {
-        final AskedService? request = await _usersCubit.usersFirestore
-            .fetchAskedService(
-                customerPhone: customerPhone, serviceDate: date);
-        if (request == null) {
-          // The owner withdrew it. Cleaned out of the store so this miss is
-          // not paid for again on every future open.
-          await SavedRequests.instance.unsave(
-            id,
-            ownerPhone: _usersCubit.phone,
-          );
-          continue;
-        }
-        loaded.add(request);
-      } catch (_) {
-        // A transient failure keeps the bookmark; the request is simply not
-        // shown this time.
-        continue;
-      }
+    for (final String id in apiIds) {
+      final AskedService? request = byApiId[id];
+      if (request != null && !request.customerBlockedByCaller) loaded.add(request);
     }
 
     if (!mounted) return;

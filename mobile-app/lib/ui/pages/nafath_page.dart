@@ -8,7 +8,6 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/models/company_model.dart';
 import '../../data/nafath/nafath_gate.dart';
 import '../../data/nafath/nafath_start.dart';
-import '../../data/web_services/functions_api.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
@@ -20,13 +19,12 @@ import '../../styles/app_theme.dart';
 ///
 /// Not whether the feature is on, not which provider runs, not whether this
 /// account is already verified. It asks the server for a URL and goes there —
-/// `nafathStart` on the Firestore build, T1 on the API build ([NafathStart]);
-/// the badge is written on the server — by `nafathCallback` through the Admin
-/// SDK, or by T2 and the worker behind it — and no client write can touch it.
-/// Every refusal of the start on this screen is the server's, rendered in
-/// Arabic by [nafathMessage]; a sign-in that has ended is said in the
-/// sign-in's own words on the API build, which refuses by itself, before
-/// anything is sent, when it holds no session ([ApiNafathStart]). The web half
+/// T1 ([NafathStart]); the badge is written on the server — by T2 and the
+/// worker behind it — and no client write can touch it. Every refusal of the
+/// start on this screen is the server's, rendered in Arabic by
+/// [nafathMessage]; a sign-in that has ended is said in the sign-in's own
+/// words, and the start refuses by itself, before anything is sent, when it
+/// holds no session ([ApiNafathStart]). The web half
 /// is `webapp/src/components/me/NafathPanel.tsx` and the two say the same
 /// words, but one: a 401 that carries no sign-in code — a page from something
 /// in front of the API, or the envelope with no code — which this page says as
@@ -39,8 +37,8 @@ import '../../styles/app_theme.dart';
 ///
 /// ## Why there is a "تحديث" button
 ///
-/// Nafath is a redirect flow that ends on the **web**: `nafathCallback` (T2 on
-/// the API build) sends the browser to `mokawlon.com/me/nafath?nafath=…`,
+/// Nafath is a redirect flow that ends on the **web**: T2 sends the browser
+/// to `mokawlon.com/me/nafath?nafath=…`,
 /// because that redirect URI is the one that will be registered with Elm and it
 /// cannot be a custom app scheme without their agreement. So the phone leaves
 /// for a browser and comes back with nothing to hand it.

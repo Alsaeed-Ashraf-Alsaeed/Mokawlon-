@@ -4,36 +4,33 @@
 import 'dart:async';
 
 import '../models/notification_model.dart';
-import '../web_services/users_firestore/notifications_firestore.dart'
-    show NotificationsFirestore, NotificationsPageResult, PageCursor, UnreadSnapshot;
+import 'page.dart' show PageCursor;
 import 'api_client.dart';
 import 'secure_token_store.dart';
 
-/// The signed-in user's own inbox: its pages, its badge, and what the user does to its rows.
-/// Firestore until the read flip, the API's K1, K2, K4, K5 and K6 on an API build — chosen by
-/// the cubit, as the other stores are. Writing a notice into somebody else's inbox is not here:
-/// on an API build the server writes every notice it has a twin for, and the app's own writes
-/// still go to Firestore ([NotificationsFirestore.create]).
+/// The signed-in user's own inbox: its pages, its badge, and what the user does to its rows —
+/// the API's K1, K2, K4, K5 and K6. Writing a notice into somebody else's inbox is not here: the
+/// server writes every notice, in the transaction of the act it announces.
 abstract class NotificationsInbox {
+  /// Rows fetched per page of the inbox.
+  static const int pageSize = 20;
+
+  /// Upper bound on the badge: it only has to answer "how many, roughly?", so
+  /// the count stops here and the UI shows `20+` beyond it.
+  static const int unreadBadgeCap = 20;
+
   /// One page, newest first; [startAfter] is the previous page's cursor.
   Future<NotificationsPageResult> fetchPage({required String phone, PageCursor? startAfter});
 
-  /// The badge. Firestore's is a live query that follows every change by itself and carries the
-  /// unread rows it counted ([UnreadSnapshot.itemized]); the API's is K2, a count asked once on
-  /// listen and again at each [recount].
+  /// The badge: K2, a count asked once on listen and again at each [recount].
   Stream<UnreadSnapshot> watchUnreadCount(String phone);
 
-  /// Asks the badge again, for a store whose badge does not follow changes by itself: the answer
-  /// goes out on [watchUnreadCount]'s stream. Nothing on Firestore, whose listener already has.
+  /// Asks the badge again — it does not follow changes by itself: what changed is asked again, a
+  /// page — and the answer goes out on [watchUnreadCount]'s stream.
   void recount();
 
-  /// Whether the badge follows every change by itself — Firestore's live query, which also hands
-  /// the cubit each new row. The API's does not: what changed is asked again ([recount], a page).
-  bool get followsChanges;
-
-  /// The types muted on this device (NotificationPrefs). The API's badge is counted on the server,
-  /// which leaves them out when told (K2's `muted=`, W-8i1); Firestore's is counted on the device,
-  /// after its own filter, and keeps them unsent.
+  /// The types muted on this device (NotificationPrefs). The badge is counted on the server,
+  /// which leaves them out when told (K2's `muted=`, W-8i1).
   Set<NotificationType> get muted;
   set muted(Set<NotificationType> types);
 
@@ -46,8 +43,8 @@ abstract class NotificationsInbox {
 }
 
 /// K1, K2, K4, K5 and K6 over the wire, all signed: an inbox is only ever its owner's. [phone]
-/// is not sent — the bearer says whose inbox it is — and is taken only to keep the contract
-/// Firestore's store keys by.
+/// is not sent — the bearer says whose inbox it is — and is taken only because the contract
+/// still names it, from the Firestore store that keyed by it.
 class NotificationsApi implements NotificationsInbox {
   NotificationsApi(this._client);
 
@@ -56,8 +53,8 @@ class NotificationsApi implements NotificationsInbox {
 
   final ApiClient _client;
 
-  /// K1's page, as Firestore's: the server allows up to 50.
-  static const int pageSize = NotificationsFirestore.pageSize;
+  /// K1's page: the server allows up to 50.
+  static const int pageSize = NotificationsInbox.pageSize;
 
   /// The stream the cubit holds now, or null when nobody listens.
   StreamController<UnreadSnapshot>? _badge;
@@ -65,9 +62,6 @@ class NotificationsApi implements NotificationsInbox {
   /// Bumped at each ask, so an answer overtaken by a later ask is dropped rather than drawn after
   /// it: two counts in flight can answer out of order.
   int _asked = 0;
-
-  @override
-  bool get followsChanges => false;
 
   @override
   Set<NotificationType> muted = const <NotificationType>{};
@@ -132,9 +126,9 @@ class NotificationsApi implements NotificationsInbox {
       final int count = raw is num ? raw.toInt() : 0;
       final bool capped = json['capped'] == true;
       // K2 counts to twenty-one to know there are more than twenty; the badge's count saturates
-      // at twenty, as Firestore's does, so the bell and its spoken label say what they say there.
+      // at twenty.
       badge.add(UnreadSnapshot.counted(
-        count: capped && count > NotificationsFirestore.unreadBadgeCap ? NotificationsFirestore.unreadBadgeCap : count,
+        count: capped && count > NotificationsInbox.unreadBadgeCap ? NotificationsInbox.unreadBadgeCap : count,
         capped: capped,
       ));
     }, onError: (Object error, StackTrace stack) {
@@ -159,4 +153,70 @@ class NotificationsApi implements NotificationsInbox {
   @override
   Future<void> delete({required String phone, required String id}) =>
       _client.delete('/notifications/${Uri.encodeComponent(id)}', auth: true);
+}
+
+/// One page of the inbox plus the cursor needed to ask for the next one.
+class NotificationsPageResult {
+  final List<NotificationModel> notifications;
+
+  /// Snapshot to hand back as `startAfter` for the following page; `null` once
+  /// there is nothing left.
+  final PageCursor? cursor;
+
+  /// `true` once the server has nothing more to give, so a list that is scrolled
+  /// to the bottom stops issuing (billed) queries entirely.
+  final bool completed;
+
+  const NotificationsPageResult({
+    required this.notifications,
+    required this.cursor,
+    required this.completed,
+  });
+
+  static const NotificationsPageResult empty = NotificationsPageResult(
+    notifications: <NotificationModel>[],
+    cursor: null,
+    completed: true,
+  );
+}
+
+/// What the badge listener reports on every change.
+class UnreadSnapshot {
+  /// Number of unread entries, saturating at
+  /// [NotificationsInbox.unreadBadgeCap].
+  final int count;
+
+  /// `true` when the real number may be higher than [count] (the query hit its
+  /// limit), so the UI renders `20+` instead of a precise figure.
+  final bool capped;
+
+  /// The unread documents themselves.
+  ///
+  /// They were already paid for by the badge listener, so the cubit merges them
+  /// straight into the inbox list instead of spending a second read on the same
+  /// documents.
+  final List<NotificationModel> unread;
+
+  /// Whether [unread] is every unread entry the count covers, so the badge can
+  /// be counted again after the device's own filters. Firestore's listener
+  /// carried them; K2 answers a number alone ([UnreadSnapshot.counted]),
+  /// counted on the server.
+  final bool itemized;
+
+  const UnreadSnapshot({
+    required this.count,
+    required this.capped,
+    required this.unread,
+  }) : itemized = true;
+
+  /// A count with no rows behind it (K2).
+  const UnreadSnapshot.counted({required this.count, required this.capped})
+      : unread = const <NotificationModel>[],
+        itemized = false;
+
+  static const UnreadSnapshot none = UnreadSnapshot(
+    count: 0,
+    capped: false,
+    unread: <NotificationModel>[],
+  );
 }

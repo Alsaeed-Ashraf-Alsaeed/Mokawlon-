@@ -8,10 +8,9 @@ import '../../data/api/api_client.dart';
 import '../../data/api/auth_api.dart';
 import '../../data/api/secure_token_store.dart';
 import '../../data/api/sign_out.dart';
-import '../../data/web_services/users_firestore/session.dart';
 import '../push/push_service.dart';
 
-/// The API build's sign-out of THIS device, wired to the app's services: the
+/// The sign-out of THIS device, wired to the app's services: the
 /// one place the profile page's button (55c) and a session the API ended (58b)
 /// both go through, so the two cannot drift. The order is `apiSignOut`'s.
 ///
@@ -24,7 +23,6 @@ Future<void> signOutThisDevice({required bool askTheApi}) => apiSignOut(
       logout: askTheApi
           ? (String? token) => AuthApi(ApiClient.fromEnvironment(tokens: SecureTokenStore())).logout(pushToken: token)
           : (String? _) async {},
-      endFirebaseSession: Session.signOut,
       killDeviceToken: PushService.instance.killDeviceToken,
       forgetStoredPhone: () async => (await SharedPreferences.getInstance()).remove('phone'),
       // The type only: a message is not ours to print, and nothing here may echo

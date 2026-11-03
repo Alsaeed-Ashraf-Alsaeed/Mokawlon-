@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -9,8 +8,8 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
-import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
@@ -339,17 +338,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    // An empty contact number is the publisher's own only where the ad page
-    // dials it: Firestore's does; the API's shows only the number typed (the
-    // owner's answer BC).
-    testWidgets("promises the publisher's own number for an empty contact only where the store dials it",
-        (WidgetTester tester) async {
-      await pumpForm(tester);
-      expect(await scrollTo(tester, find.text('اختياري — اتركه فارغًا لاستخدام +966500000001')),
-          findsOneWidget);
-      expect(find.text('+966500000001'), findsOneWidget, reason: 'the account number as the hint');
-    });
-
     testWidgets("on the new backend the contact field says what an empty one does — no contact buttons — and names no account number",
         (WidgetTester tester) async {
       await pumpForm(tester, writes: _NewBackend());
@@ -414,20 +402,15 @@ void main() {
           reason: 'an edit goes back to review, and says so on the button');
     });
 
-    // R22-P45-3: a save that fails says whose failure it was — Firestore offline as no connection, Firestore's
-    // refusal as the listing form says it, the API's 503 as the API says it (the control). The form read the cubit's
-    // token in the API's table alone, and the cubit gave Firestore's code bare: offline read as the API's 503,
-    // a refusal as the form's general line.
+    // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
-      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'): 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى',
-      FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'): 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة',
       const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
     }.entries) {
       testWidgets('an edit that fails with ${arm.key} says «${arm.value}»', (WidgetTester tester) async {
         // Signed in: the form refuses to send without a session.
-        final String? Function() session = SignedIn.firebasePhone;
-        SignedIn.firebasePhone = () => '+966500000001';
-        addTearDown(() => SignedIn.firebasePhone = session);
+        final String? session = userPhone;
+        userPhone = '+966500000001';
+        addTearDown(() => userPhone = session);
         final _Refusing writes = _Refusing(arm.key);
         await pumpForm(tester, existing: _ad(), writes: writes);
         await tester.tap(await scrollTo(tester, find.text('إعادة الإرسال للمراجعة')));
@@ -445,9 +428,9 @@ void main() {
       'pending': 'تم إرسال التعديل للمراجعة',
     }.entries) {
       testWidgets('an edit the store answers «${arm.key}» says «${arm.value}»', (WidgetTester tester) async {
-        final String? Function() session = SignedIn.firebasePhone;
-        SignedIn.firebasePhone = () => '+966500000001';
-        addTearDown(() => SignedIn.firebasePhone = session);
+        final String? session = userPhone;
+        userPhone = '+966500000001';
+        addTearDown(() => userPhone = session);
         final _Answering writes = _Answering(SponsoredAdStatus.values.byName(arm.key));
         await pumpForm(tester, existing: _ad(), writes: writes);
         await tester.tap(await scrollTo(tester, find.text('إعادة الإرسال للمراجعة')));
@@ -471,12 +454,6 @@ class _Answering implements SponsoredAdsWrites {
   int asked = 0;
 
   @override
-  bool get showsAccountPhoneWithoutContact => true;
-
-  @override
-  bool get moderatorsAreTold => true;
-
-  @override
   Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     asked++;
     return answer;
@@ -494,12 +471,6 @@ class _Refusing implements SponsoredAdsWrites {
   int asked = 0;
 
   @override
-  bool get showsAccountPhoneWithoutContact => true;
-
-  @override
-  bool get moderatorsAreTold => false;
-
-  @override
   Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     asked++;
     throw failure;
@@ -511,9 +482,6 @@ class _Refusing implements SponsoredAdsWrites {
 
 /// The new backend's writes, as the form asks them: an advert without a contact number shows none.
 class _NewBackend implements SponsoredAdsWrites {
-  @override
-  bool get showsAccountPhoneWithoutContact => false;
-
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

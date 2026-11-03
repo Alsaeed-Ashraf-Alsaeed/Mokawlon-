@@ -272,11 +272,13 @@ describe('parse_loose_price is the Dart it was ported from', () => {
       "SELECT provolatile AS v FROM pg_proc WHERE proname='parse_loose_price'"), 'i');
   });
 
-  test('and the field it exists for is still free text', () => {
-    // goodes_page.dart:40 — "price is stored as free text (production documents
-    // hold «قابل للتفاوض» as well as numbers), so Firestore cannot order on it
-    // at all".
-    assert.match(read('mobile-app/lib/ui/pages/goodes_page.dart'), /قابل للتفاوض|free text/);
+  test('and the field it exists for is still free text', async () => {
+    // goodes_page.dart:40 said so — "price is stored as free text (production documents
+    // hold «قابل للتفاوض» as well as numbers), so Firestore cannot order on it at all" —
+    // until that page left the app with its Firebase build (API-ONLY, 2 Nov 2026). The
+    // column that keeps the words is what says it now.
+    assert.equal(await one(`SELECT format_type(atttypid, atttypmod) AS v FROM pg_attribute
+       WHERE attrelid = 'listings'::regclass AND attname = 'price_text'`), 'text');
   });
 });
 
@@ -416,10 +418,11 @@ describe('the legacy goods land here too', () => {
   });
 
   test('the holding categories are findable, because 60% were miscategorised', async () => {
-    // listings_admin_page.dart:23 — 624 listings, 60% miscategorised, one
-    // account posted the same advert 43 times.
+    // listings_admin_page.dart:23 said: 624 listings, 60% miscategorised, one
+    // account posted the same advert 43 times. That page left the app with its
+    // Firebase build (API-ONLY, 2 Nov 2026); the count is the evidence's, not a
+    // file's, so only the view is checked now.
     assert.ok(await one('SELECT count(*)::int AS v FROM listings_awaiting_category') >= 1);
-    assert.match(read('mobile-app/lib/ui/pages/listings_admin_page.dart'), /624|60/);
   });
 
   test('every field of a good has somewhere to go', () => {

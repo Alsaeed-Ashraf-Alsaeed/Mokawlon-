@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/property_model.dart';
-import '../web_services/users_firestore/properties_firestore.dart' show PropertiesPage;
+import 'properties_reads.dart' show PropertiesPage;
 import 'api_client.dart';
 import 'page.dart';
 import 'photo_uploads.dart';
@@ -15,8 +15,8 @@ import 'sponsored_ads_owner.dart' show adEndFromWire;
 /// whole, for the edit form — the shape `ListingsOwnerReads` set. Every state,
 /// and on the API each photograph's upload.
 abstract class PropertiesOwnerReads {
-  /// «عقاراتي», newest first. [phone] names the owner on Firestore; the API
-  /// knows the owner from the bearer and ignores it.
+  /// «عقاراتي», newest first. [phone] is not sent: the API knows the owner
+  /// from the bearer.
   Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit});
 
   /// One of mine, whole — every field the draft takes, and on the API each

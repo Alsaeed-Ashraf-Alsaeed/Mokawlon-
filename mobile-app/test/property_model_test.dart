@@ -358,8 +358,9 @@ void main() {
       expect(p.pricePerMeter, 2000);
     });
 
-    test('callablePhone falls back to the owner', () {
-      expect(Property.fromJson(raw(), id: 'p').callablePhone, '+966500000001');
+    test('callablePhone is the typed contact only — never the owner\'s phone (owner, BC)', () {
+      expect(Property.fromJson(raw(), id: 'p').callablePhone, '',
+          reason: 'none typed: nothing to call, though the owner\'s phone is on the row');
       expect(
           Property.fromJson(raw(overrides: {'contactPhone': '+966511111111'}),
                   id: 'p')

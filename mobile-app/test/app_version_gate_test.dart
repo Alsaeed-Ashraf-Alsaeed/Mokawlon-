@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
-import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
+import 'package:real_state/data/api/app_version_gate.dart';
 
 AppVersionStatus decide(int build, Map<String, dynamic>? config,
         {bool isIos = false}) =>

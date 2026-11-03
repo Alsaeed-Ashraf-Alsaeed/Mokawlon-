@@ -275,11 +275,10 @@ describe("a refusal, as the app's composer reads it", () => {
     expect(composerMessage({ code: "conflict", reason: "a_reason_nobody_named" })).toBe(SEND_FAILED);
     expect(composerMessage({ code: "teapot" })).toBe(SEND_FAILED);
     const page = repo("mobile-app/lib/ui/pages/property_form_page.dart");
-    // Through the app's shared table (R22-P45-3): two Firestore tokens first — `firestore-…`, never a code the API
-    // sends — then kApiMessages by the code, else the page's own line.
+    // Through the app's shared table (R22-P45-3): kApiMessages by the code, else the page's own line.
     expect(page).toContain(`setState(() => _error = writeFailureText(code, otherwise: '${SEND_FAILED}'));`);
     expect(repo("mobile-app/lib/data/api/api_messages.dart")).toMatch(
-      /String writeFailureText\((?:(?!\n\})[\s\S])*default:\s+return kApiMessages\[error\] \?\? otherwise;/,
+      /String writeFailureText\(String\? error, \{required String otherwise\}\) =>\s+kApiMessages\[error\] \?\? otherwise;/,
     );
     expect(repo("mobile-app/lib/logic/properties_cubit/properties_cubit.dart")).toContain("return reason is String ? reason : error.code;");
   });

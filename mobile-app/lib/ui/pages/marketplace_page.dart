@@ -22,10 +22,11 @@ import 'listing_page.dart';
 /// Narrowing applied to the fetched pages rather than the query: brand,
 /// delivery, a quantity floor and free text.
 ///
-/// NOT part of the Firestore query, and deliberately: a filter per facet is
-/// what would multiply this collection's composite indexes past reason. The
-/// site keeps exactly these four on the client too — see the post-filter block
-/// in `webapp/src/lib/data/listings.ts`.
+/// NOT part of the board query. On Firestore that was deliberate: a filter per
+/// facet was what would have multiplied this collection's composite indexes
+/// past reason. H1 takes `brand`, `deliveryOnly` and `qtyMin` now, and is sent
+/// none of them (`ListingsApi`). The site keeps exactly these four on the
+/// client too — see the post-filter block in `webapp/src/lib/data/listings.ts`.
 class _LocalFilters {
   String brand = '';
   bool deliveryOnly = false;
@@ -47,7 +48,7 @@ class _LocalFilters {
 /// Free text over the fields a person would actually type from: what it is,
 /// what it is called, who made it, and where.
 ///
-/// Client-side because Firestore has no text search, and over the fetched page
+/// Client-side because H1 takes no text query, and over the fetched page
 /// only — the same honest limit the property board carries. It is not a
 /// substitute for the category filter and is not presented as one.
 bool _matchesQuery(Listing l, String query) {
@@ -464,10 +465,9 @@ class _MarketplacePageState extends State<MarketplacePage> {
     );
   }
 
-  /// The "posted within" window. This one narrows the SERVER query: it is a
-  /// range on `date`, the field the board already orders by, so it rides the
-  /// composite indexes that exist and costs no new one. Under a price sort it
-  /// stands down — Firestore allows one range field and the order owns it.
+  /// The "posted within" window. This one narrows the SERVER query (H1's
+  /// `postedAfter`). Under a price sort it stands down — the shape Firestore
+  /// forced, with one range field that the order owned; H1 takes both together.
   Widget _sinceChips(ListingsCubit cubit) {
     final bool live = cubit.boardSort == ListingSort.newest;
     return Opacity(

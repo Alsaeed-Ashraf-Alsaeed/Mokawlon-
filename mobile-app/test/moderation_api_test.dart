@@ -59,8 +59,6 @@ ContentReport _report({String details = '', String contentId = '', String summar
 class _Server implements BlockedRemote {
   final List<String> calls = <String>[];
 
-  @override
-  bool get holdsTheList => true;
 
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
@@ -349,40 +347,8 @@ void main() {
       expect(find.text('إرسال البلاغ'), findsOneWidget, reason: 'a report that says «تم الإرسال» while nothing was filed');
       expect(find.text('حظر $_name'), findsNothing);
     });
-  });
 
-  group('THE MENU on a Firebase build', () {
-    late _Filer filer;
-    setUp(() {
-      filer = _Filer();
-      debugReportFiler = filer;
-      userPhone = _me;
-    });
-    tearDown(() {
-      debugReportFiler = null;
-      userPhone = null;
-    });
-
-    testWidgets('files and blocks by phone, as it always has', (WidgetTester tester) async {
-      await _menu(tester, authorPhone: _other, authorId: _a);
-      await _choose(tester, 'الإبلاغ عن');
-      await tester.tap(find.text('إرسال البلاغ'));
-      await tester.pumpAndSettle();
-      expect(filer.filed, <String>['offer|$_other||$_quote'], reason: 'Firestore names the phone, and reads no account');
-      await tester.tap(find.text('إلغاء'));
-      await tester.pumpAndSettle();
-      await _settle(tester);
-    });
-
-    testWidgets("A GUEST is offered the block, as ever: a Firebase build's list is this device's own", (WidgetTester tester) async {
-      userPhone = null;
-      await _menu(tester, authorPhone: _other, cubit: UsersCubit());
-      await tester.tap(find.byIcon(Icons.more_vert));
-      await tester.pumpAndSettle();
-      expect(find.text('حظر هذا الحساب'), findsOneWidget);
-    });
-
-    testWidgets("THE CHAT's report names the other party as the site's does, and no phone — theirs or the reporter's own", (WidgetTester tester) async {
+    testWidgets("THE CHAT's report names the other party by account, the room as its content, as the site's does — and no phone", (WidgetTester tester) async {
       final _Room room = _Room();
       addTearDown(room.close);
       await tester.pumpWidget(ScreenUtilInit(
@@ -392,7 +358,7 @@ void main() {
             value: _signedIn(),
             child: BlocProvider<ChatCubit>.value(
               value: room,
-              child: const ChatRoomPage(chatId: '${_me}_$_other', myPhone: _me, otherPhone: _other, otherName: _name),
+              child: const ChatRoomPage(chatId: '${_me}_$_a', myPhone: _me, otherPhone: _a, otherName: _name),
             ),
           ),
         ),
@@ -401,7 +367,7 @@ void main() {
       await _choose(tester, 'الإبلاغ عن');
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
-      expect(filer.filed, <String>['chatMessage|$_other||${_me}_$_other']);
+      expect(filer.filed, <String>['chatMessage||$_a|${_me}_$_a']);
       expect(filer.summaries, <String>['محادثة مع $_name']);
       await tester.tap(find.text('إلغاء'));
       await tester.pumpAndSettle();

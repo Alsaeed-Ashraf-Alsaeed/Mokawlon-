@@ -23,10 +23,10 @@
 /// ## What is stored where
 ///
 /// Answers to these questions land in the document's `specs` map — bounded to
-/// [kMaxSpecEntries] keys by `firestore.rules`, which cannot look deeper into a
-/// map than its size. Everything a *query* touches (city, type, offer, price,
-/// area) lives as a top-level field on the document instead, where the rules
-/// can validate it. See `property_model.dart`.
+/// [kMaxSpecEntries] keys by the API (`maxProperties`, property-routes.ts).
+/// Everything a *query* touches (city, type, offer, price, area) lives as a
+/// top-level field on the document instead, where the API's schema validates
+/// it. See `property_model.dart`.
 library;
 
 import '../catalogue/spec_field.dart';
@@ -40,7 +40,7 @@ export '../catalogue/spec_field.dart'
 
 // ---------------------------------------------------------------- ceilings
 
-/// Photo ceilings, enforced by `firestore.rules` as well as the picker.
+/// Photo ceilings, enforced by the API (property-routes.ts) as well as the picker.
 ///
 /// Ten where a sponsored ad gets four: a property listing is documentation —
 /// rooms, facade, street, deed of its condition — and Saudi listing platforms
@@ -62,7 +62,7 @@ const int kMinPropertyImages = 3;
 /// the licence is per-advertisement.
 const int kPropertyDurationDays = 60;
 
-/// The `specs` map ceiling mirrored in `firestore.rules`. KEEP IN SYNC.
+/// The `specs` map ceiling the API enforces (property-routes.ts). KEEP IN SYNC.
 const int kMaxSpecEntries = 40;
 
 // ---------------------------------------------------------------- groups
@@ -112,16 +112,15 @@ PropertyGroup propertyGroupFrom(dynamic value) {
 /// The board's primary tab, and the equality filter every board query carries.
 ///
 /// Saudi listing apps are navigated offer-first — للبيع / للإيجار — and making
-/// the group an always-present filter is also what keeps the composite-index
-/// count at six instead of sixteen. See the index table in
-/// `firestore.indexes.json`.
+/// the group an always-present filter is also what kept the Firestore
+/// composite-index count at six instead of sixteen (`firestore.indexes.json`).
 enum PropertyOfferGroup {
   sale,
   rent,
 
   /// A need, not a property: "أبحث عن شقة في حي النرجس". Exempt from the photo
   /// floor and the REGA ad licence — there is no advertisement of a property
-  /// to license — and `firestore.rules` carries the same exemption branch.
+  /// to license — and the API carries the same exemption (property-write.ts).
   wanted,
   other;
 
@@ -149,8 +148,8 @@ PropertyOfferGroup propertyOfferGroupFrom(dynamic value) {
 
 /// Every way a property can be offered. Persisted by `.name`.
 ///
-/// Each offer rolls up to exactly one [PropertyOfferGroup], and
-/// `firestore.rules` pins the pair together so a listing cannot claim
+/// Each offer rolls up to exactly one [PropertyOfferGroup], and the API
+/// derives the group from the offer (property-write.ts) so a listing cannot claim
 /// `offerType: sale` under the `rent` tab to dodge that tab's rules.
 enum PropertyOfferType {
   sale,
@@ -1156,9 +1155,10 @@ List<SpecField> fieldsFor(PropertyTypeSpec spec, PropertyOfferType offer) {
 /// message — the first problem found — or `null` when the answers pass.
 ///
 /// One message, not a list, matching `_validate()` in every form in this app.
-/// This is the *only* deep validation the answers get: `firestore.rules` can
-/// bound the map's size but cannot look inside it, so what this returns null
-/// on is what the admin sees in the queue.
+/// This is the only check that says what is wrong: the API filters the map on
+/// write against the same catalogue (`filterSpecs`, backend/core) and drops a
+/// key it does not declare without a word, so what this returns null on is
+/// what the admin sees in the queue.
 String? validateSpecs(
   PropertyTypeSpec spec,
   PropertyOfferType offer,
@@ -1198,9 +1198,8 @@ List<PropertyTypeSpec> typesInGroup(PropertyGroup group) {
       .toList();
 }
 
-/// How the board is ordered. `newest` is the date order every index was
-/// built for; the two price orders need the `…+price` composites in
-/// `firestore.indexes.json`, and a missing one fails the query outright.
+/// How the board is ordered: `newest` by date, or by price either way — the
+/// API's `sort`.
 enum PropertySort { newest, priceAsc, priceDesc }
 
 const Map<PropertySort, String> kPropertySortLabel = <PropertySort, String>{

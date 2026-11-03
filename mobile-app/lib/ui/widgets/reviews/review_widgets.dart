@@ -9,6 +9,7 @@ import '../../../data/models/rate__model.dart';
 import '../../../styles/app_theme.dart';
 import '../moderation/moderation_menu.dart';
 import '../home/remote_image.dart';
+import 'package:real_state/data/riyadh_time.dart';
 
 /// The gold every star in the app is drawn in.
 const Color kStarGold = Color(0xFFE8A33D);
@@ -129,8 +130,8 @@ class ReviewTile extends StatelessWidget {
   /// no answer on it yet. `null` for everybody else.
   final VoidCallback? onReply;
 
-  String get _day =>
-      review.date.length >= 10 ? review.date.substring(0, 10) : review.date;
+  /// The day the review was written, in Riyadh: F's stamps are UTC (`writtenAt`).
+  String get _day => riyadhDay(review.date);
 
   @override
   Widget build(BuildContext context) {

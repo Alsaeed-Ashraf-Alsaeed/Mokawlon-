@@ -12,7 +12,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/auth/auth_widgets.dart';
 
-/// The API build's code step of «حذف الحساب» (BG, B6), opened once the code is
+/// The code step of «حذف الحساب» (BG, B6), opened once the code is
 /// on its way. Pops `true` once the account is deleted, `false` when the person
 /// cancels; a refusal stays on the page, in the API's own sentence for it.
 ///
@@ -21,7 +21,7 @@ import '../widgets/auth/auth_widgets.dart';
 class DeleteAccountCodePage extends StatefulWidget {
   const DeleteAccountCodePage({Key? key, required this.deletion}) : super(key: key);
 
-  final ApiAccountDeletion deletion;
+  final AccountDeletion deletion;
 
   @override
   State<DeleteAccountCodePage> createState() => _DeleteAccountCodePageState();

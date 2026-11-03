@@ -12,7 +12,7 @@ import 'tokens.dart';
 /// What the API does NOT offer and the old flow had: an account-existence
 /// answer before the code (A1 answers the same for every well-formed number,
 /// on purpose — enumeration); the SMS channel (`channel_unavailable` until a
-/// Saudi vendor exists — the Firebase SMS door stays on the old path).
+/// Saudi vendor exists).
 class AuthApi {
   AuthApi(this._client);
 

@@ -6,7 +6,7 @@ import '../models/project_plan_model.dart';
 import 'api_client.dart';
 import 'api_messages.dart';
 import '../models/rate__model.dart';
-import '../web_services/users_firestore/reviews_firestore.dart' show AlreadyReviewedException;
+import 'project_reviews.dart' show AlreadyReviewedException;
 import 'photo_uploads.dart';
 import 'plan_store.dart';
 import 'secure_token_store.dart';
@@ -33,27 +33,8 @@ class ApiPlanStore implements PlanStore {
 
   String get _plan => '/requests/${Uri.encodeComponent(requestId)}/plan';
 
-  @override
-  bool get tellsTheOtherParty => true;
-
-  @override
-  bool get completesTheProject => true;
-
-  /// As checked uploads: [move] attaches the picked photographs' upload ids through E5, and the
-  /// API names them (E-3b-2).
-  @override
-  bool get takesPhotos => true;
-
-  /// Through F4 (E-4b): the other party on this project, read by the server from the caller's own
-  /// hire — so a contractor rates the customer they worked for without the customer's account id.
-  @override
-  bool get ratesAtCompletion => true;
-
-  @override
-  bool get filesRatings => true;
-
   /// F4 — the stars, and the text and criteria when there are any; nobody named. The door tells the
-  /// other party (0271), so the cubit sends no notice of its own ([tellsTheOtherParty]).
+  /// other party (0271), so the cubit sends no notice of its own.
   @override
   Future<void> rate(RateModel review) async {
     try {
@@ -71,9 +52,6 @@ class ApiPlanStore implements PlanStore {
 
   @override
   num? get maxStageAmount => ProjectStage.maxAmount;
-
-  @override
-  bool get editsFinished => false;
 
   @override
   Future<ProjectPlan?> fetch() async {
@@ -124,19 +102,11 @@ class ApiPlanStore implements PlanStore {
       // The note always goes, '' included: E4 keeps the milestone's previous note only when it
       // gets none (`coalesce`), so a move sent without one carried the last party's words into
       // this move — a customer's «الصب غير مطابق» on the contractor's resubmission. Firestore's
-      // store writes the note given, empty or not, and so does this one now (finder, E-1 L2).
+      // store wrote the note given, empty or not, and so does this one now (finder, E-1 L2).
       await _client.postJson('$milestone/move', <String, dynamic>{'next': next.name, 'note': note.trim()}, auth: true);
       return DateTime.now().toString();
     });
   }
-
-  /// The review is the record on the API (F2 answers whether one is written).
-  @override
-  Future<void> markRated({required bool byCustomer}) async {}
-
-  /// Never asked: the database counts the job when the last milestone is paid (0060).
-  @override
-  Future<void> markJobRecorded() async {}
 
   Future<T> _refused<T>(Future<T> Function() call) async {
     try {

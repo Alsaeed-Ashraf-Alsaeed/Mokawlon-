@@ -6,9 +6,8 @@
 // out on the server, for a caller who signs the request, and no row carries a phone for the device
 // to match — so a list read before the server's list moved is read again: when M2 or M3 takes a
 // change, when a sync brings one made elsewhere, and when another account's list is loaded (a
-// sign-in, which restarts nothing). What moves the signal and what does not; which lists each cubit
-// reads again, from the first page with its filters, behind a read still out; and a Firebase build,
-// where nothing moves and the purge still drops a blocked phone.
+// sign-in, which restarts nothing). What moves the signal and what does not; and which lists each
+// cubit reads again, from the first page with its filters, behind a read still out.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -23,13 +22,11 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053';
@@ -47,9 +44,6 @@ class _Server implements BlockedRemote {
   final Map<String, Completer<void>> holds = <String, Completer<void>>{};
   bool down = false;
   Completer<void>? hold;
-
-  @override
-  bool get holdsTheList => true;
 
   Future<void> _turn(String call) async {
     calls.add(call);
@@ -77,23 +71,6 @@ class _Server implements BlockedRemote {
     await _turn('DELETE $blockedId');
     list.removeWhere((BlockedAccount a) => a.id == blockedId);
   }
-}
-
-/// Firestore's mirror, as a Firebase build has it: the device's list is the list.
-class _Mirror implements BlockedRemote {
-  final List<BlockedAccount> list = <BlockedAccount>[];
-
-  @override
-  bool get holdsTheList => false;
-
-  @override
-  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => List<BlockedAccount>.of(list);
-
-  @override
-  Future<void> block({required String ownerPhone, required String blockedId}) async {}
-
-  @override
-  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
 /// C1, both orders: each request recorded; one row each with the [phone] given, or none ([empty]:
@@ -153,11 +130,6 @@ class _Board implements RequestsReads {
   bool empty = false;
 
   @override
-  bool get holdsClosed => false;
-  @override
-  bool get holdsAll => false;
-
-  @override
   Future<QueryPage> fetchBoard(
       {bool reset = false, AskedServiceFilter filter = AskedServiceFilter.open, String? postedAfter, List<String> trades = const <String>[]}) async {
     asked.add('reset=$reset filter=${filter.name} trades=${trades.join(',')}');
@@ -176,12 +148,6 @@ class _Board implements RequestsReads {
 
   @override
   Future<bool> recordView(AskedService project) async => true;
-}
-
-/// Firestore, which none of these lists may reach on the API path.
-class _NoFirestore extends UsersFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('Firestore was asked: ${invocation.memberName}');
 }
 
 Property _row(String id) => Property.fromJson(<String, dynamic>{
@@ -222,16 +188,6 @@ class _Properties implements PropertiesReads {
     return PropertiesPage(properties: <Property>[_row('b')], cursor: const PageCursor('next'), exhausted: false);
   }
 
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _PropertiesFirestore implements PropertiesFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => throw StateError('Firestore was asked: ${invocation.memberName}');
-}
-
-class _Bell implements NotificationsFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -356,19 +312,6 @@ void main() {
       expect(server.calls.last, 'PUT $_a', reason: "the next account's send went, and was not taken");
       expect(moves, hasLength(1));
     });
-
-    test('A FIREBASE BUILD never moves it: the device\'s list is the list', () async {
-      final _Mirror mirror = _Mirror();
-      final BlockedUsers firebase = BlockedUsers(remote: mirror);
-      await firebase.load(owner: _me);
-      final List<int> moves = _moves(firebase);
-      await firebase.block(_other, ownerPhone: _me);
-      mirror.list.add(const BlockedAccount('+966552160052'));
-      await firebase.syncFromServer(_me, force: true);
-      await firebase.load(owner: _other);
-      expect(firebase.contains('+966552160052'), isFalse, reason: "another account's list is loaded");
-      expect(moves, isEmpty);
-    });
   });
 
   group('THE LISTS, read again when it moves', () {
@@ -379,8 +322,7 @@ void main() {
       await BlockedUsers.instance.load(owner: _me);
     });
 
-    UsersCubit users(_Contractors c, _Ideas i, _Board b) => UsersCubit(notificationsFirestore: _Bell())
-      ..usersFirestore = _NoFirestore()
+    UsersCubit users(_Contractors c, _Ideas i, _Board b) => UsersCubit()
       ..contractorsReads = c
       ..ideasReads = i
       ..requestsReads = b;
@@ -467,34 +409,6 @@ void main() {
       await BlockedUsers.instance.load(owner: _me);
       await pumpEventQueue();
       expect(<int>[c.asked.length, b.asked.length, i.asked.length], <int>[2, 1, 1]);
-      await cubit.close();
-    });
-
-    test('THE PURGE, where the server holds the list, draws nothing — a list being read again is not drawn empty', () async {
-      final UsersCubit cubit = users(_Contractors(), _Ideas(), _Board());
-      await loadAll(cubit);
-      final List<Object> drawn = <Object>[];
-      final StreamSubscription<Object> sub = cubit.stream.listen(drawn.add);
-      cubit.purgeBlockedFromLoadedLists();
-      await pumpEventQueue();
-      expect(drawn, isEmpty);
-      await sub.cancel();
-      await cubit.close();
-    });
-
-    test('A FIREBASE BUILD reads nothing again, and its purge still drops the blocked phone from the list in hand', () async {
-      BlockedUsers.instance.remoteForTesting = _Mirror();
-      await BlockedUsers.instance.load(owner: _me);
-      final _Contractors c = _Contractors()..phone = _other;
-      final UsersCubit cubit = users(c, _Ideas(), _Board());
-      await cubit.paginateAllWorkersByServiceAndLocation(location: 'الخرج', service: 'سباكة', reset: true);
-      expect(cubit.workers, hasLength(1));
-      c.asked.clear();
-      await BlockedUsers.instance.block(_other, ownerPhone: _me);
-      cubit.purgeBlockedFromLoadedLists();
-      await pumpEventQueue();
-      expect(c.asked, isEmpty);
-      expect(cubit.workers, isEmpty);
       await cubit.close();
     });
 
@@ -606,7 +520,7 @@ void main() {
     });
 
     PropertiesCubit properties(_Properties r) =>
-        PropertiesCubit(propertiesFirestore: _PropertiesFirestore(), propertiesReads: r, notificationsFirestore: _Bell())..bind('');
+        PropertiesCubit(propertiesReads: r)..bind('');
 
     test('THE STRIP AND THE BOARD, loaded, are read again — the board from its first page with its filters; neither when nothing is loaded', () async {
       final _Properties idle = _Properties();

@@ -1,38 +1,41 @@
-// A gate on the seam, not a test of behaviour: nothing under lib/logic or
-// lib/ui imports the Firestore SDK. Batch 52 took it out of the seven cubits
-// that had it — five for a `DocumentSnapshot` cursor (now an opaque
-// `PageCursor`), and every one for a `FirebaseException` catch, which comes
-// from `firebase_core` (kept after the migration, for push). The control is
-// the layer that still MUST import it: lib/data/web_services, until the API
-// client replaces it file by file.
+// A gate on the seam, not a test of behaviour. The app is API-only (owner,
+// 2 Nov): Firebase stays for push alone, so the only Firebase packages lib/
+// may import are firebase_core and firebase_messaging, and only in the three
+// files that set push up. An allowlist, so a new SDK — or an old one brought
+// back — fails here by name. The control is push_service's own import: an empty
+// scan means the gate is reading the wrong tree.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-List<String> _importingSdk(String dir) => Directory(dir)
+final RegExp _firebaseImport = RegExp(r"import 'package:((?:firebase|cloud)_[a-z_]*)/");
+
+/// `file: package` for every Firebase import under lib/.
+List<String> _firebaseImports() => Directory('lib')
     .listSync(recursive: true)
     .whereType<File>()
     .where((File f) => f.path.endsWith('.dart'))
-    .where((File f) =>
-        f.readAsStringSync().contains("import 'package:cloud_firestore/"))
-    .map((File f) => f.path)
+    .expand((File f) => _firebaseImport
+        .allMatches(f.readAsStringSync())
+        .map((RegExpMatch m) => '${f.path.replaceAll(r'\', '/')}: ${m.group(1)}'))
     .toList()
   ..sort();
 
+const Set<String> _push = <String>{
+  'lib/firebase_options.dart: firebase_core',
+  'lib/main.dart: firebase_core',
+  'lib/logic/push/push_service.dart: firebase_messaging',
+};
+
 void main() {
-  test('the gate can see an import: web_services still holds the SDK', () {
-    expect(Directory('lib/logic').existsSync(), isTrue,
-        reason: 'run from mobile-app/');
-    expect(_importingSdk('lib/data/web_services'), isNotEmpty,
-        reason: 'an empty list here means the gate is reading the wrong tree');
+  test('the gate can see an import: push_service holds firebase_messaging', () {
+    expect(Directory('lib/logic').existsSync(), isTrue, reason: 'run from mobile-app/');
+    expect(_firebaseImports(), contains('lib/logic/push/push_service.dart: firebase_messaging'),
+        reason: 'an empty scan means the gate is reading the wrong tree');
   });
 
-  test('nothing under lib/logic imports cloud_firestore', () {
-    expect(_importingSdk('lib/logic'), isEmpty,
-        reason: 'a cubit imports the Firestore SDK that batch 52 freed');
-  });
-
-  test('nothing under lib/ui imports cloud_firestore', () {
-    expect(_importingSdk('lib/ui'), isEmpty);
+  test('lib/ imports no Firebase SDK but push\'s two, and those only where push is set up', () {
+    expect(_firebaseImports().where((String i) => !_push.contains(i)), isEmpty,
+        reason: 'the app is API-only: Firestore, Auth, Storage and Functions are gone');
   });
 }

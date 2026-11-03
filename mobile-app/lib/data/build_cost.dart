@@ -12,9 +12,9 @@
 /// own.
 ///
 /// It is also the cheapest possible feature to run: the whole calculation is
-/// pure Dart on the device. **Zero Firestore reads, zero writes, zero Storage.**
-/// That matters here — the project's Firebase billing account is closed, so
-/// Storage returns HTTP 402 and Cloud Functions cannot deploy. This works
+/// pure Dart on the device. **Zero reads, zero writes, zero uploads.** It was
+/// built while the project's Firebase billing account was closed, when Storage
+/// answered HTTP 402 and Cloud Functions could not deploy, and it worked
 /// anyway.
 ///
 /// ---

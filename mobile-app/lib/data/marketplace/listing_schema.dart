@@ -67,8 +67,8 @@ const int kMinListingImages = 1;
 /// months.
 const int kListingDurationDays = 90;
 
-/// KEEP IN SYNC with `firestore.rules` — the rules can check this map's size
-/// but can never look inside it.
+/// KEEP IN SYNC with the API's cap on the map (`specs`' `maxProperties`,
+/// listing-routes.ts).
 ///
 /// Sixty, not the property catalogue's forty. The worst case here is an
 /// equipment rental, which composes the type's own questions with
@@ -2615,11 +2615,11 @@ List<SpecField> fieldsFor(ListingTypeSpec spec, ListingOfferType offer) {
 
 /// The one problem with these answers, or null when they are fine.
 ///
-/// The only deep validation the `specs` map ever gets. `firestore.rules` can
-/// check that it is a map and that it is not enormous, but it cannot iterate
-/// it — so this, and the reviewer reading the listing, are the whole of it.
-/// That trade-off is deliberate and is the same one the property catalogue
-/// makes.
+/// The only check of the `specs` map that says what is wrong. The API filters
+/// the map on write against the same catalogue (`filterListingSpecs`,
+/// backend/core) and drops a key it does not declare without a word — so
+/// this, and the reviewer reading the listing, are the whole of what a seller
+/// is told. The property catalogue makes the same split.
 String? validateListingSpecs(
   ListingTypeSpec spec,
   ListingOfferType offer,

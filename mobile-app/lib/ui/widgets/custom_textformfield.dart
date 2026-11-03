@@ -51,7 +51,7 @@ class CustomField extends StatelessWidget {
   /// Hard cap enforced by the field itself.
   ///
   /// Every form in the app was unbounded: whatever was pasted in went to
-  /// Firestore verbatim. A document over 1 MiB is rejected outright, and long
+  /// Firestore verbatim. A document over 1 MiB was rejected outright, and long
   /// values wreck the cards that print them, so the limit belongs at the point
   /// of entry rather than as a check somebody has to remember to write.
   final int? maxLength;

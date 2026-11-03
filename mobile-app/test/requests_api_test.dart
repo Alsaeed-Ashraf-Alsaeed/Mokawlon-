@@ -152,13 +152,12 @@ void main() {
     expect(s.boardCalls[3].url.queryParameters.containsKey('cursor'), isFalse, reason: 'another question walks its own board');
   });
 
-  test('«المغلقة» IS THE API\'S CLOSED TAB (0317): the pages are told, it asks `status=closed`, its rows carry their state, and it walks its own cursor; «الكل» is the open board, which the API has no list for', () async {
+  test('«المغلقة» IS THE API\'S CLOSED TAB (0317): the pages are told, it asks `status=closed`, its rows carry their state, and it walks its own cursor; «الكل» is the open board, which the API has no list for (API)', () async {
     final _Server s = _Server(pages: <Map<String, dynamic>>[
       <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': 'c-open'},
       <String, dynamic>{'items': <dynamic>[<String, dynamic>{..._card(_p2, details: ''), 'status': 'inProgress'}], 'nextCursor': 'c-closed'},
     ]);
     final RequestsApi api = s.api();
-    expect(<bool>[api.holdsClosed, api.holdsAll], <bool>[true, false], reason: 'the pages ask both before drawing «المغلقة» and «الكل»');
     await api.fetchBoard(reset: true);
     final QueryPage closed = await api.fetchBoard(reset: true, filter: AskedServiceFilter.closed);
     final Uri asked = s.boardCalls[1].url;

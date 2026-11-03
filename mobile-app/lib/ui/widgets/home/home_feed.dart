@@ -16,7 +16,6 @@ import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
 import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
-import 'package:real_state/ui/widgets/home/recently_viewed.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
@@ -62,7 +61,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   //    `AppLifecycleState`.
   //
   // That came to several hundred billed reads per hour per installed app, for
-  // a screen nobody was necessarily looking at. Firestore reads are this
+  // a screen nobody was necessarily looking at. Firestore reads were then this
   // project's main running cost, so the refresh is now user-driven: the
   // `RefreshIndicator` below calls [_refresh] on a pull, and the cubit's
   // 5-minute TTL already re-reads the first page when the tab is re-entered
@@ -76,7 +75,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
       // admin approving an ad elsewhere is what puts it here.
       context.read<SponsoredCubit>().loadStrip(reset: true),
       context.read<PropertiesCubit>().loadStrip(reset: true),
-      usersCubit.paginateAllGoods(reset: true),
       usersCubit.paginateAllWorkersByRatings(true),
       // `reset: true` is load-bearing. Without it this paginates *forward*:
       // every poll tick and every pull-to-refresh appended the next 15 requests
@@ -136,7 +134,7 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // provides its own), so without this inset the first card would run
           // under the clock.
           SizedBox(height: MediaQuery.paddingOf(context).top + 8.h),
-          // Above everything, including "شوهد مؤخرًا" — that is what makes it a
+          // Above everything — that is what makes it a
           // sponsored placement rather than another feed section. It draws
           // nothing at all when there are no ads, so on an install that has
           // never seen one this line costs a zero-height box. See
@@ -158,7 +156,6 @@ class _HomeFeedViewState extends State<HomeFeedView> {
           // ads are placements, the listings are the first content section.
           // Collapses with its header when there is nothing approved yet.
           const PropertiesHomeSection(),
-          const RecentlyViewedRow(),
           const SectionDivider(),
           // First of the three, and deliberately above the requests carousel.
           // This is the top of the funnel: a customer who does not yet know

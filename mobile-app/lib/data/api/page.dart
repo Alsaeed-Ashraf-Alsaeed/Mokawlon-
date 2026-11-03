@@ -4,10 +4,10 @@
 
 /// One row of a paginated list, with no SDK type in it.
 ///
-/// The first file of `lib/data/api/`, the package that replaces
-/// `lib/data/web_services/` in the Postgres migration. Until the HTTP client
-/// exists the rows are still built from Firestore documents (see
-/// `UsersFirestore`), but nothing outside that file can tell: a cubit, a model
+/// The first file of `lib/data/api/`, the package that replaced
+/// `lib/data/web_services/` in the Postgres migration. The rows were first
+/// built from Firestore documents and are now built from the API's answers,
+/// and nothing outside the builder can tell: a cubit, a model
 /// and a test see an id, a payload and the ids of the row's ancestors — the
 /// three things a document ever contributed — and a fake in a test is a
 /// constructor call rather than an `implements DocumentSnapshot` with an
@@ -18,14 +18,14 @@
 /// is `users/{customerPhone}/askedServices/{serviceDate}/applications/{id}`;
 /// a project under review is `users/{owner}/askedServices/{date}`). Outermost
 /// first, so an offer's ancestors are `[customerPhone, serviceDate]` and a
-/// project's are `[owner]`. The HTTP endpoints that replace those feeds return
-/// the same ids as fields, and the adapter fills [ancestors] from them — the
-/// callers do not change again.
+/// project's are `[owner]`. The API sends none: an offer it answers carries
+/// its project's address as a field (`projectApiId`, read by
+/// `UsersCubit.offerFrom`).
 /// Where a list continues from, held by the caller and never looked into.
 ///
-/// Today the token is the last document of the previous page (the SDK's own
-/// `startAfterDocument` position); tomorrow it is the API's `nextCursor`
-/// string, carried opaquely and never re-formatted — the two cursor defects
+/// The token was once the last document of the previous page (the Firestore
+/// SDK's own `startAfterDocument` position); it is now the API's (its
+/// `nextCursor` string, for most lists), carried opaquely and never re-formatted — the two cursor defects
 /// this migration already paid for were a position minted from a display
 /// value and a timestamp re-formatted on the way back. `Object`, not
 /// `dynamic`, so nothing outside the service that minted it can call into it.
@@ -43,7 +43,7 @@ class PageRow {
     this.ancestors = const <String>[],
   });
 
-  /// The row's own id: a document id today, a uuid tomorrow.
+  /// The row's own id: the API's.
   final String id;
 
   /// The payload, as the model's `fromJson` takes it.

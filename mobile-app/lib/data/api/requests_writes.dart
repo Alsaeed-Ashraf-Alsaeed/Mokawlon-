@@ -9,17 +9,15 @@ import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
 
-/// Where a customer's project is WRITTEN (H4g-2): Firestore until the write
-/// flip, the API's D3/D4 in an API build — the shape `ListingsWrites` set.
+/// Where a customer's project is WRITTEN (H4g-2): the API's D3/D4 — the shape
+/// `ListingsWrites` set.
 abstract class RequestsWrites {
   /// A new project, born pending. Answers the API's address for it — its uuid,
-  /// which the cubit keeps as `AskedService.apiId` — or `''` from Firestore,
-  /// whose address is the customer's phone and the project's `date`.
+  /// which the cubit keeps as `AskedService.apiId`.
   Future<String> publish(AskedService request);
 
-  /// The customer's own edit. On the API it KEEPS its status (D4 — contractors
-  /// have applied, and pulling it off the board would strand them); on
-  /// Firestore one awaiting review goes back to pending.
+  /// The customer's own edit. It KEEPS its status (D4 — contractors have
+  /// applied, and pulling it off the board would strand them).
   Future<void> updateContent(AskedService request);
 
   /// Closes an open project or reopens a closed one (D5, H4h-3) — nothing
@@ -30,27 +28,13 @@ abstract class RequestsWrites {
   /// contractors who priced it, and both galleries are let go.
   Future<void> withdraw(AskedService request);
 
-  /// «تم إنجاز المشروع» (D6, H4h-3). [completedAt] is the stamp Firestore
-  /// stores; the API keeps its own clock. [title] is the name the finished job
-  /// carries on the contractor's record.
+  /// «تم إنجاز المشروع» (D6, H4h-3). The API keeps its own clock; [completedAt]
+  /// is not sent. [title] is the name the finished job carries on the
+  /// contractor's record.
   Future<void> complete(AskedService request, {required String completedAt, String? title});
 
-  /// Whether this store tells the people a project's doors concern itself —
-  /// the applicants of an edit (0299), of a close or reopen (0264) and of a
-  /// withdrawal (0300), and the hire of a completion (0300). When it does not,
-  /// the cubit writes those notices from the phone — never both, or everyone
-  /// is told twice.
-  bool get applicantsAreTold;
-
-  /// Whether [invite] is the invitation itself — the API's (W-8i2), which keeps it, once per
-  /// customer, contractor and project, ever, from any device, and writes the contractor's notice
-  /// in the server's copy. When it is not (Firestore keeps no invitation), the cubit writes the
-  /// notice from the phone, as it always has.
-  bool get invitesThemselves;
-
   /// Invites [contractor] to quote on [request]: true when this call invited them, false when
-  /// this customer had invited them to it already. Only where [invitesThemselves]; any refusal is
-  /// the store's to raise.
+  /// this customer had invited them to it already; any refusal is the store's to raise.
   Future<bool> invite(AskedService request, UserModel contractor);
 }
 
@@ -67,16 +51,10 @@ class RequestsWritesApi implements RequestsWrites {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  @override
-  bool get applicantsAreTold => true;
-
-  @override
-  bool get invitesThemselves => true;
-
   /// W-8i2: `POST /requests/:id/invitations {contractorId}`, as the signed-in customer — the
   /// project and the contractor by their accounts, nothing else; the notice's copy is the
-  /// server's. `{invited}` says whether this call invited them. A project or a contractor this
-  /// build has no address for is said as what it is, as [updateContent] says it.
+  /// server's. `{invited}` says whether this call invited them. A project or a contractor the
+  /// app has no address for is said as what it is, as [updateContent] says it.
   @override
   Future<bool> invite(AskedService request, UserModel contractor) async {
     if (request.apiId.isEmpty || contractor.apiId.isEmpty) throw const ApiException(0, 'not_found');
@@ -96,9 +74,9 @@ class RequestsWritesApi implements RequestsWrites {
 
   @override
   Future<void> updateContent(AskedService request) async {
-    // A project read from Firestore has no API address; editing it here would
-    // PATCH `/requests/` — a route that does not exist — and read as a server
-    // fault. Said as what it is: this build does not know the project.
+    // A project with no API address would PATCH `/requests/` — a route that
+    // does not exist — and read as a server fault. Said as what it is: the
+    // API does not know the project.
     if (request.apiId.isEmpty) throw const ApiException(0, 'not_found');
     final Map<String, dynamic> body =
         requestDraftToApi(request, await _places.catalogue(), await _trades.catalogue(), edit: true);
@@ -121,7 +99,7 @@ class RequestsWritesApi implements RequestsWrites {
   }
 
   /// D6: `POST /requests/:id/complete`. The server credits the job and tells
-  /// the hire itself (0256, 0300); [completedAt] is Firestore's alone.
+  /// the hire itself (0256, 0300); [completedAt] is not sent.
   @override
   Future<void> complete(AskedService request, {required String completedAt, String? title}) async {
     await _client.postJson('/requests/${_address(request)}/complete',
@@ -129,7 +107,7 @@ class RequestsWritesApi implements RequestsWrites {
   }
 
   /// The project's API address — or `not_found` before a byte is sent, for a
-  /// project this build read from Firestore, which has none (as [updateContent]).
+  /// project that has none (as [updateContent]).
   static String _address(AskedService request) {
     if (request.apiId.isEmpty) throw const ApiException(0, 'not_found');
     return Uri.encodeComponent(request.apiId);

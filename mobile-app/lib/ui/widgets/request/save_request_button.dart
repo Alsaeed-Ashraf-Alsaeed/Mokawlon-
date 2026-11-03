@@ -36,7 +36,7 @@ class SaveRequestButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // The API's own id on an API row, `customerPhone|date` on a Firestore one (`idOf`).
+    // The API's own id (`idOf`); a row with none offers no bookmark.
     final String id = SavedRequests.idOf(askedService);
     if (id.isEmpty) return const SizedBox.shrink();
 

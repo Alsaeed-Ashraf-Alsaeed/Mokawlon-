@@ -23,7 +23,7 @@ enum OtpResult {
   /// working connection they will retry until the attempt cap burns the code.
   serverError,
 
-  /// The API build: the code was right, and A2 refused the number's account —
+  /// The code was right, and A2 refused the number's account —
   /// deleted or suspended (`account_unavailable`). No retry changes that, so
   /// it is not a [serverError], whose sentence asks for one.
   accountUnavailable,
@@ -52,9 +52,9 @@ enum OtpResult {
 ///
 /// **This no longer authenticates anything, and must not be made to again.**
 /// The move to server-side OTP is done: `AuthCubit` sends through
-/// `OtpApi.requestOtp` and verifies through `OtpApi.verifyOtp`, which owns the
-/// code, hashes it with a pepper in Secret Manager, enforces expiry, single use
-/// and the attempt cap, and mints the Firebase custom token. Nothing on the
+/// `AuthApi.requestOtp` (A1) and verifies through `AuthApi.verifyOtp` (A2); the
+/// API owns the code, enforces expiry, single use and the attempt cap, and A2
+/// answers with the session's tokens. Nothing on the
 /// device holds a code to check against — see [noteSent], and [arm], which
 /// survives only for the tests that pin these rules.
 ///
@@ -156,8 +156,7 @@ class OtpChallenge {
   ///
   /// The cooldown exists to stop somebody hammering the send button while a
   /// perfectly good code is already in their hand. When the verification behind
-  /// it is *dead* — Firebase answered `session-expired`, which it does after a
-  /// wrong code as well as after a timeout — that reasoning inverts: the only
+  /// it is *dead* — A2 answered `expired` — that reasoning inverts: the only
   /// way forward is a new code, and making the user wait a minute to ask for
   /// one strands them on a screen where nothing they type can work.
   ///

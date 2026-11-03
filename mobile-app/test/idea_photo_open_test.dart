@@ -2,10 +2,10 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A gallery photograph opens its contractor by the address the build's store answers to: the slug a
+// A gallery photograph opens its contractor by the address the API answers to: the slug a
 // photograph the API served carries (C2 resolves a slug; a phone only as a migrated account's legacy
-// address, so a photograph of an account made on the API, asked by phone, was a 404), else the phone
-// a Firestore projection carries. An account that is not there says so, on both builds.
+// address, so a photograph of an account made on the API, asked by phone, was a 404), else the
+// account a book's copy names. An account that is not there says so.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -18,8 +18,6 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -28,19 +26,15 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/idea_photo_page.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _contractor = '+966552160050';
 const String _slug = 'مؤسسة-الاختبار';
 const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc72';
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 /// The profile page asks where a customer stands; this test is not about that, so nobody stands
-/// anywhere and nothing reaches Firebase.
+/// anywhere and nothing is asked.
 class _NoStanding implements ContractorReviews {
   @override
   bool canAsk(UserModel contractor) => false;
@@ -50,8 +44,6 @@ class _NoStanding implements ContractorReviews {
   Future<RateModel> reviewContractor(UserModel contractor, HireStanding standing, RateModel review) => throw UnimplementedError();
   @override
   Future<void> replyTo(String reviewId, String reply) => throw UnimplementedError();
-  @override
-  bool get replyTellsReviewer => true;
 }
 
 /// The profile store, by whatever address it is handed: the test sets who is there.
@@ -85,8 +77,6 @@ class _Filer implements ReportFiler {
 class _Blocks implements BlockedRemote {
   final List<String> calls = <String>[];
   @override
-  bool get holdsTheList => true;
-  @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override
   Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
@@ -110,7 +100,7 @@ IdeaPhoto _photo({String phone = '', String slug = '', String id = '', String po
 Future<void> _pump(WidgetTester tester, UsersCubit cubit, IdeaPhoto photo) async {
   await tester.pumpWidget(const SizedBox.shrink());
   await tester.pumpWidget(BlocProvider<NotificationsCubit>(
-    create: (_) => NotificationsCubit(notificationsFirestore: _Bell(), usersFirestore: UsersFirestore()),
+    create: (_) => NotificationsCubit(),
     child: ScreenUtilInit(
       designSize: const Size(400, 800),
       builder: (BuildContext context, Widget? _) => MaterialApp(
@@ -141,7 +131,7 @@ void main() {
   testWidgets('A PHOTOGRAPH THE API SERVED opens its contractor by the slug, and the page is the profile C2 answered', (WidgetTester tester) async {
     final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
     final _Reads reads = _Reads(<String, UserModel>{_slug: profile});
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+    final UsersCubit cubit = UsersCubit()
       ..contractorsReads = reads
       ..contractorReviews = _NoStanding();
     await _pump(tester, cubit, _photo(slug: _slug));
@@ -158,7 +148,7 @@ void main() {
     // no slug; one saved on the Firestore build still carries the phone beside it.
     final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
     final _Reads reads = _Reads(<String, UserModel>{_c1: profile});
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+    final UsersCubit cubit = UsersCubit()
       ..contractorsReads = reads
       ..contractorReviews = _NoStanding();
     await _pump(tester, cubit, _photo(id: _c1, phone: _contractor));
@@ -169,34 +159,17 @@ void main() {
     await cubit.close();
   });
 
-  test('THE ADDRESS is the slug, else the account, else the phone, and survives a saved copy', () {
+  test('THE ADDRESS is the slug, else the account, else the phone, and survives a saved copy (API)', () {
     expect(_photo(slug: _slug, id: _c1, phone: _contractor).contractorAddress, _slug);
     expect(_photo(id: _c1, phone: _contractor).contractorAddress, _c1);
-    expect(_photo(phone: _contractor).contractorAddress, _contractor);
     expect(_photo(id: '  ').contractorAddress, '');
     final IdeaPhoto copy = IdeaPhoto.fromJson(_photo(id: _c1).toJson());
     expect(copy.contractorId, _c1);
-    expect(_photo(phone: _contractor).toJson().containsKey('contractorId'), isFalse,
-        reason: "a Firestore build's book is written exactly as before");
-  });
-
-  testWidgets('A FIRESTORE PHOTOGRAPH opens it by the phone, as it always did', (WidgetTester tester) async {
-    final UserModel doc = UserModel.fromJson(<String, dynamic>{'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
-    final _Reads reads = _Reads(<String, UserModel>{_contractor: doc});
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
-      ..contractorsReads = reads
-      ..contractorReviews = _NoStanding();
-    await _pump(tester, cubit, _photo(phone: _contractor));
-    await _tapContractor(tester);
-    expect(reads.asked.first, _contractor);
-    expect(find.byType(EachWorkerPage), findsOneWidget);
-    await tester.pump(const Duration(seconds: 6));
-    await cubit.close();
   });
 
   testWidgets('AN ACCOUNT THAT IS NOT THERE says so, and no page opens', (WidgetTester tester) async {
     final _Reads reads = _Reads(<String, UserModel>{});
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+    final UsersCubit cubit = UsersCubit()
       ..contractorsReads = reads
       ..contractorReviews = _NoStanding();
     await _pump(tester, cubit, _photo(slug: _slug));
@@ -242,7 +215,7 @@ void main() {
     testWidgets('A GALLERY PHOTOGRAPH, which names only the profile\'s address, looks the account up through C2 at the tap — once, not on opening — and blocks it', (WidgetTester tester) async {
       final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
       final _Reads reads = _Reads(<String, UserModel>{_slug: profile});
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      final UsersCubit cubit = UsersCubit()
         ..currentUserModel = signedInAccount()
         ..contractorsReads = reads
         ..contractorReviews = _NoStanding();
@@ -261,7 +234,7 @@ void main() {
       debugReportFiler = filer;
       addTearDown(() => debugReportFiler = null);
       final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      final UsersCubit cubit = UsersCubit()
         ..currentUserModel = signedInAccount()
         ..contractorsReads = _Reads(<String, UserModel>{_slug: profile})
         ..contractorReviews = _NoStanding();
@@ -280,7 +253,7 @@ void main() {
 
     testWidgets("A BOOK'S COPY names the account itself: blocked by it, with no read", (WidgetTester tester) async {
       final _Reads reads = _Reads(<String, UserModel>{});
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())
+      final UsersCubit cubit = UsersCubit()
         ..currentUserModel = signedInAccount()
         ..contractorsReads = reads
         ..contractorReviews = _NoStanding();

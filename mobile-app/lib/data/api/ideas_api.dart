@@ -11,8 +11,8 @@ import 'secure_token_store.dart';
 import 'trades_api.dart';
 
 /// The gallery over the API (C7, `GET /ideas`), answering the same
-/// [IdeaPhoto]s the Firestore twin projects from contractor documents — so
-/// `UsersCubit.paginateIdeas` changes only its call target.
+/// [IdeaPhoto]s the Firestore twin projected from contractor documents — so
+/// `UsersCubit.paginateIdeas` changed only its call target.
 ///
 /// The cursor lives HERE, per filter shape: the token is the server's
 /// `nextCursor`, carried opaquely, and `exhausted` is its absence.
@@ -71,8 +71,7 @@ class IdeasApi implements IdeasReads {
 }
 
 /// A C7 item → the [IdeaPhoto] the grid draws, or null for one it cannot
-/// (no id, or no picture: a tile with nothing in it is worse than one fewer,
-/// which is the Firestore twin's rule too).
+/// (no id, or no picture: a tile with nothing in it is worse than one fewer).
 ///   id → portfolioId · imageUrl, title, note as they are · contractorSlug →
 ///   contractorSlug (the profile's address, C2) · contractorName,
 ///   contractorImageUrl as they are · contractorVerified as is · cityId →

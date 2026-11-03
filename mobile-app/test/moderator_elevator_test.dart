@@ -18,7 +18,6 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/tokens.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/moderation/moderator_elevator.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
@@ -45,11 +44,6 @@ class _Api {
       return answer(req);
     }),
   );
-}
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Elevator implements ModeratorElevator {
@@ -188,7 +182,7 @@ void main() {
           }), 200,
           headers: _json));
       isGuestUser = false;
-      final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())..meApi = MeApi(api.client);
+      final UsersCubit cubit = UsersCubit()..meApi = MeApi(api.client);
       addTearDown(cubit.close);
       await cubit.getCurrentUserData('+966552160050');
       expect(api.heard.map((http.Request r) => r.url.path), <String>['/api/v1/me']);

@@ -1,14 +1,14 @@
-// The cubit's owner reads through the seam (H4d-2): «عروضي» from whichever store the build reads,
+// The cubit's owner reads through the seam (H4d-2): «عروضي» from the API's owner reads,
 // and one of mine whole before the edit form opens — with the uploads paired to the addresses.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_states.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -38,24 +38,9 @@ class _Owner implements ListingsOwnerReads {
   }
 }
 
-class _NeverAsked implements ListingsFirestore {
-  @override
-  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) => throw StateError('Firestore was asked for «عروضي» on the API path');
-  @override
-  Future<Listing?> fetchMineDetail(String id, {required String phone}) => throw StateError('Firestore was asked for the detail on the API path');
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Silent implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 void main() {
   test('«عروضي» comes from the owner seam, and Firestore is not asked', () async {
-    final ListingsCubit cubit = ListingsCubit(
-        listingsFirestore: _NeverAsked(), listingsOwner: _Owner(mine: <Listing>[_one(id: 'p1'), _one(id: 'p2')]), notificationsFirestore: _Silent());
+    final ListingsCubit cubit = ListingsCubit(listingsOwner: _Owner(mine: <Listing>[_one(id: 'p1'), _one(id: 'p2')]));
     cubit.bind(_seller);
     await cubit.loadMine(reset: true);
     final MyListingsState state = cubit.state as MyListingsState;
@@ -65,7 +50,7 @@ void main() {
 
   test('one of mine whole carries the uploads beside the addresses, and the form pairs them; a read that fails is null, not a crash', () async {
     final _Owner owner = _Owner(detail: _one(id: 'p1', uploadIds: const <String?>[_u1, null]));
-    final ListingsCubit cubit = ListingsCubit(listingsFirestore: _NeverAsked(), listingsOwner: owner, notificationsFirestore: _Silent());
+    final ListingsCubit cubit = ListingsCubit(listingsOwner: owner);
     cubit.bind(_seller);
     final Listing whole = (await cubit.mineDetail('p1'))!;
     expect(owner.asked, <String>['p1']);
@@ -73,7 +58,7 @@ void main() {
     expect(photos.map((PickedPhoto p) => p.url), <String>['https://x/a.webp', 'https://x/b.webp']);
     expect(photos.map((PickedPhoto p) => p.uploadId), <String?>[_u1, null], reason: 'the migrated one has no upload, and says so');
 
-    final ListingsCubit failing = ListingsCubit(listingsFirestore: _NeverAsked(), listingsOwner: _Owner(failDetail: true), notificationsFirestore: _Silent());
+    final ListingsCubit failing = ListingsCubit(listingsOwner: _Owner(failDetail: true));
     failing.bind(_seller);
     expect(await failing.mineDetail('p1'), isNull);
   });

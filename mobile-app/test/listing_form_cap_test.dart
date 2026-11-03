@@ -4,7 +4,6 @@
 // restored, the five steps walked, «إرسال للمراجعة» tapped.
 import 'dart:convert';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -15,15 +14,14 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
-import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/listing_form_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -63,8 +61,6 @@ class _ApiWrites implements ListingsWrites {
   final Object? refuseAction;
   final List<Listing> published = <Listing>[];
   @override
-  bool get moderatorsAreTold => true;
-  @override
   Future<String> publish(Listing listing) async {
     if (refuse != null) throw refuse!;
     published.add(listing);
@@ -96,28 +92,6 @@ class _Owner implements ListingsOwnerReads {
       ListingsPage(listings: <Listing>[_live()], cursor: null, exhausted: true);
   @override
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
-}
-
-/// Firestore's writes, publish refused with [refuse].
-class _FirestoreWrites implements ListingsFirestore {
-  _FirestoreWrites({this.refuse});
-  final Object? refuse;
-  int published = 0;
-  @override
-  bool get moderatorsAreTold => false;
-  @override
-  Future<String> publish(Listing listing) async {
-    if (refuse != null) throw refuse!;
-    return 'F${++published}';
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 UserModel _user() => UserModel(
@@ -177,10 +151,8 @@ class _Mine implements ListingsOwnerReads {
 Future<ListingsCubit> _fromMyListings(WidgetTester tester, {required List<Listing> mine, required _ApiWrites api, bool edit = false}) async {
   userPhone = _seller;
   isGuestUser = false;
-  SignedIn.firebasePhone = () => _seller;
   SharedPreferences.setMockInitialValues(edit ? <String, Object>{} : <String, Object>{'listingDraft|$_seller': jsonEncode(_draft)});
-  final ListingsCubit cubit = ListingsCubit(
-      listingsFirestore: _FirestoreWrites(), listingsWrites: api, listingsOwner: _Mine(mine), notificationsFirestore: _Bell());
+  final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Mine(mine));
   cubit.bind(_seller);
   final UsersCubit users = UsersCubit();
   addTearDown(cubit.close);
@@ -234,13 +206,11 @@ Map<String, dynamic> get _draft => <String, dynamic>{
     };
 
 /// The form with a «مطلوب» draft restored, walked to its last step and sent; the cubit it sent through.
-Future<ListingsCubit> _send(WidgetTester tester, {ListingsWrites? api, ListingsFirestore? firestore, int waiting = 0}) async {
+Future<ListingsCubit> _send(WidgetTester tester, {ListingsWrites? api, int waiting = 0}) async {
   userPhone = _seller;
   isGuestUser = false;
-  SignedIn.firebasePhone = () => _seller;
   SharedPreferences.setMockInitialValues(<String, Object>{'listingDraft|$_seller': jsonEncode(_draft)});
-  final ListingsCubit cubit = ListingsCubit(
-      listingsFirestore: firestore ?? _FirestoreWrites(), listingsWrites: api, notificationsFirestore: _Bell());
+  final ListingsCubit cubit = ListingsCubit(listingsWrites: api);
   cubit.bind(_seller);
   cubit.mine.addAll(<Listing>[for (int n = 0; n < waiting; n++) _pending(n)]);
   final UsersCubit users = UsersCubit();
@@ -275,11 +245,9 @@ Future<ListingsCubit> _send(WidgetTester tester, {ListingsWrites? api, ListingsF
 void main() {
   final String? savedPhone = userPhone;
   final bool savedGuest = isGuestUser;
-  final String? Function() savedSession = SignedIn.firebasePhone;
   tearDown(() {
     userPhone = savedPhone;
     isGuestUser = savedGuest;
-    SignedIn.firebasePhone = savedSession;
   });
 
   testWidgets("THE SERVER'S CAP: the eleventh listing waiting, refused by the API, reads as the cap's sentence on the "
@@ -304,25 +272,10 @@ void main() {
     expect(<int>[find.text(_formGeneral).evaluate().length, find.text(_cap).evaluate().length], <int>[1, 0]);
   });
 
-  testWidgets("A FIREBASE BUILD'S REFUSAL: the rules' «permission-denied» reads as «عروضي» reads it",
-      (WidgetTester tester) async {
-    await _send(tester,
-        firestore: _FirestoreWrites(refuse: FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied')));
-    expect(find.text('رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة'), findsOneWidget);
-    expect(find.text(_formGeneral), findsNothing);
-  });
-
   testWidgets("THE API'S 503: H4's guard answers `unavailable` when the API runs without its auth or database — the "
       "API's sentence, as the site says it, not Firestore's no connection", (WidgetTester tester) async {
     await _send(tester, api: _ApiWrites(refuse: const ApiException(503, 'unavailable')));
     expect(<int>[find.text(_apiUnavailable).evaluate().length, find.text(_noConnection).evaluate().length], <int>[1, 0]);
-  });
-
-  testWidgets("A FIREBASE BUILD'S NO CONNECTION: Firestore's own `unavailable` reads as no connection, as «عروضي» "
-      'reads it', (WidgetTester tester) async {
-    await _send(tester,
-        firestore: _FirestoreWrites(refuse: FirebaseException(plugin: 'cloud_firestore', code: 'unavailable')));
-    expect(<int>[find.text(_noConnection).evaluate().length, find.text(_apiUnavailable).evaluate().length], <int>[1, 0]);
   });
 
   testWidgets('A SENT LISTING: sent once, no refusal said (control)', (WidgetTester tester) async {
@@ -402,10 +355,8 @@ Future<void> _pauseRefused(WidgetTester tester, ApiException refusal) async {
   userPhone = _seller;
   isGuestUser = false;
   final ListingsCubit cubit = ListingsCubit(
-      listingsFirestore: _FirestoreWrites(),
       listingsWrites: _ApiWrites(refuseAction: refusal),
-      listingsOwner: _Owner(),
-      notificationsFirestore: _Bell());
+      listingsOwner: _Owner());
   cubit.bind(_seller);
   addTearDown(cubit.close);
   await tester.pumpWidget(ScreenUtilInit(

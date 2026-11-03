@@ -9,7 +9,7 @@ import 'secure_token_store.dart';
 /// One case as Q7 answers it, narrowed to what the register's card draws.
 /// The category, the status and the action are named by the app's own
 /// vocabularies ([ComplaintCategory], [ComplaintStatus], [ComplaintAction]),
-/// as the Firebase page and the site name them. The clock is the door's: its
+/// as the Firebase app's page named them and the site names them. The clock is the door's: its
 /// Arabic duration, overdue and paused, as only the server can count them.
 ///
 /// Not carried, because no route opens it: the sealed national id. The text,

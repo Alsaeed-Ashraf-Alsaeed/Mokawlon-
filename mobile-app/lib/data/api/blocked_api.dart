@@ -7,17 +7,14 @@ import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 
 /// The caller's block list over the API (M1–M3): read and written under the bearer, as the API's
-/// account ids, so the phone the Firestore mirror addresses by is not sent. The list is the server's
-/// ([holdsTheList]): the boards that leave out a blocked person's rows do it there, by this list.
+/// account ids; no phone is sent. The list is the server's: the boards that leave out a blocked
+/// person's rows do it there, by this list.
 class BlockedApi implements BlockedRemote {
   BlockedApi(this._client);
 
   factory BlockedApi.fromEnvironment() => BlockedApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
   final ApiClient _client;
-
-  @override
-  bool get holdsTheList => true;
 
   /// M1: newest first, each with the name the caller may read ('' where it may read none).
   @override

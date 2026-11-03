@@ -12,7 +12,6 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 
-import '../../data.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
@@ -171,7 +170,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
       _completed = false;
       _hasError = false;
     });
-    // The cubit clears the loaded list and the Firestore cursor together for a
+    // The cubit clears the loaded list and the cursor together for a
     // new filter; keeping the old cursor would page straight past the newest
     // matching requests.
     await _loadMore(reset: true);
@@ -188,7 +187,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
     // The page renders off a `CustomersAskedServices` state, and whatever the
     // cubit emitted last is usually some other screen's. Nothing here asked for
     // one, so arriving from anywhere but the feed left the page on its spinner
-    // forever. Re-emit what is already loaded — free — and only hit Firestore
+    // forever. Re-emit what is already loaded — free — and only ask the server
     // when there is genuinely nothing to show.
     if (usersCubit.askedServices.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -245,14 +244,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 SizedBox(height: 10.h),
-                // No status chips over a board with no closed tab (`RequestsReads.holdsClosed`,
-                // divergence 1) — they would offer a closed list that is always empty. Firestore has
-                // one, and the API since 0317; «الكل» is asked separately (`holdsAll`). Asked of the
-                // store, as every board page asks.
-                if (usersCubit.boardHoldsClosed) ...<Widget>[
-                  _buildFilterSelector(),
-                  SizedBox(height: 8.h),
-                ],
+                // The board's two tabs, open and closed (0317, `RequestsReads` 1).
+                _buildFilterSelector(),
+                SizedBox(height: 8.h),
                 _buildSinceSelector(),
                 SizedBox(height: 8.h),
                 Expanded(
@@ -310,11 +304,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
   Widget _row(AskedService askedService) {
     final String? me = _myPhone;
     final bool isMine = me != null && askedService.customerPhone == me;
-    // The guest check matters: `userPhone` keeps its last signed-in value after
-    // a sign-out, so a moderator who signs out and browses as a guest was still
-    // offered a delete button on every card.
-    final bool canDelete =
-        isMine || (!isGuestUser && Moderators.canModerate(userPhone));
+    // Its customer's alone: a moderator's takedown is the queue's (D21).
+    final bool canDelete = isMine;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -489,11 +480,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> {
   /// existed end to end; only this control was missing, so the page was pinned
   /// to المفتوحة with no way for the user to see anything else.
   ///
-  /// «الكل» only over a board that answers it (`RequestsReads.holdsAll`): the API's
-  /// two tabs, open and closed (0317), are two questions and have no «الكل».
+  /// No «الكل»: the board's two tabs, open and closed (0317), are two questions.
   Widget _buildFilterSelector() {
     final Map<AskedServiceFilter, String> labels = <AskedServiceFilter, String>{
-      if (usersCubit.boardHoldsAll) AskedServiceFilter.all: 'الكل',
       AskedServiceFilter.open: 'المفتوحة',
       AskedServiceFilter.closed: 'المغلقة',
     };

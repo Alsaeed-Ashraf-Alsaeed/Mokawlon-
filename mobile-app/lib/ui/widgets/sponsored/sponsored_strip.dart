@@ -160,23 +160,20 @@ class _StripState extends State<_Strip> {
     final UsersCubit users = context.read<UsersCubit>();
     final NavigatorState navigator = Navigator.of(context);
     // An I1 card is not the whole advert — no contact number, one photograph —
-    // so the page is read first (I2); a Firestore card is the document itself.
-    SponsoredAd ad = card;
-    if (!sponsored.cardsAreWhole) {
-      _opening = true;
-      final SponsoredAd? whole;
-      try {
-        whole = await sponsored.loadById(card.id);
-      } finally {
-        _opening = false;
-      }
-      if (!context.mounted) return;
-      if (whole == null) {
-        showAlertToast('تعذر فتح الإعلان الآن، برجاء المحاولة لاحقا', context);
-        return;
-      }
-      ad = whole;
+    // so the page is read first (I2).
+    _opening = true;
+    final SponsoredAd? whole;
+    try {
+      whole = await sponsored.loadById(card.id);
+    } finally {
+      _opening = false;
     }
+    if (!context.mounted) return;
+    if (whole == null) {
+      showAlertToast('تعذر فتح الإعلان الآن، برجاء المحاولة لاحقا', context);
+      return;
+    }
+    final SponsoredAd ad = whole;
     navigator.push(
       MaterialPageRoute<void>(
         builder: (BuildContext ctx) => MultiBlocProvider(

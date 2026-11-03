@@ -103,7 +103,7 @@ class AskedServiceStatusBadge extends StatelessWidget {
 ///
 /// Closing asks for confirmation first — it is the action that takes the
 /// request out of every contractor's feed. Nothing is reported as done until
-/// [UsersCubit.setAskedServiceOpenFromCubit] confirms the Firestore write
+/// [UsersCubit.setAskedServiceOpenFromCubit] confirms the write
 /// landed; a failed write leaves the badge exactly where it was and shows the
 /// red toast.
 class AskedServiceStatusToggle extends StatefulWidget {

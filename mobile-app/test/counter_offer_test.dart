@@ -3,9 +3,8 @@
 // المؤلف: السيد بدير
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/service_application_model.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 
-/// The negotiation, and the one bug this feature was most likely to ship.
+/// The negotiation's rounds on a quote, and whose move it is.
 void main() {
   QuoteRound round({
     RoundBy by = RoundBy.contractor,
@@ -38,62 +37,6 @@ void main() {
         price: price,
         rounds: rounds,
       );
-
-  group('THE ONE THAT MATTERS: the re-file scrub', () {
-    test('a re-file never erases the negotiation, the visit, or an approval',
-        () {
-      // A fresh model serialises `rounds: []`, `visitStatus: none` and
-      // `status: pending` at their defaults, and a merging `set` writes all
-      // three straight over the stored document. That has already happened
-      // once in this codebase: a confirmed visit blanked, and an approved offer
-      // reset to pending — which `onApplicationApproved` read as a withdrawal
-      // and answered by deleting the customer's hire record, and with it their
-      // right to review. `rounds` has exactly the same shape of danger.
-      final Map<String, dynamic> payload = offer().toJson();
-      final Map<String, dynamic> stored = <String, dynamic>{
-        'status': 'approved',
-        'visitAt': '2026-09-12 09:00',
-        'visitStatus': 'confirmed',
-        'visitProposedBy': '+966500000001',
-        'rounds': <Map<String, dynamic>>[round(price: 90000).toJson()],
-        'negotiation': 'countered',
-      };
-
-      final Map<String, dynamic> out = scrubRefilePayload(payload, stored);
-      expect(out.containsKey('rounds'), isFalse);
-      expect(out.containsKey('negotiation'), isFalse);
-      expect(out.containsKey('visitAt'), isFalse);
-      expect(out.containsKey('visitStatus'), isFalse);
-      expect(out.containsKey('visitProposedBy'), isFalse);
-      expect(out.containsKey('status'), isFalse);
-      // What an edit IS allowed to move.
-      expect(out['price'], 100000);
-      expect(out['message'], 'عرضي');
-    });
-
-    test('a withdrawn offer re-filed genuinely is a fresh pending one', () {
-      final Map<String, dynamic> out = scrubRefilePayload(
-        offer().toJson(),
-        <String, dynamic>{'status': 'withdrawn'},
-      );
-      expect(out['status'], 'pending');
-    });
-
-    test('a first file is not scrubbed at all', () {
-      final Map<String, dynamic> out =
-          scrubRefilePayload(offer().toJson(), null);
-      expect(out.containsKey('rounds'), isTrue);
-      expect(out.containsKey('visitStatus'), isTrue);
-      expect(out['status'], 'pending');
-    });
-
-    test('it does not mutate the payload it was handed', () {
-      final Map<String, dynamic> payload = offer().toJson();
-      scrubRefilePayload(payload, <String, dynamic>{'status': 'approved'});
-      expect(payload.containsKey('rounds'), isTrue);
-      expect(payload.containsKey('status'), isTrue);
-    });
-  });
 
   group('rounds', () {
     test('round-trip, with the note collapsed and truncated', () {

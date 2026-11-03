@@ -6,14 +6,14 @@
 // as it is given, and nine of its seventeen hosts gave it their cubit's error — a code, never a
 // sentence: `network`, `unavailable`, `firestore-unavailable`, drawn in red under the board, the
 // two admin queues, «عروضي», «عقاراتي» and «إعلاناتي» (the phone lane's reviewer, R22-P45-1).
-// The other eight passed a sentence of their own. Now all seventeen do.
+// The other eight passed a sentence of their own. Now every host does (the admin queues and the
+// goods pages have since left the app).
 //
 // Every host is listed below with the sentence it passes, written out — an expectation read from
 // the code would agree with whatever the code says — so a new host fails here until someone has
 // given it words.
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -23,31 +23,25 @@ import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 /// Every ListEndFooter in lib/, by file, with the sentence its `error:` passes.
 const Map<String, List<String>> _hosts = <String, List<String>>{
   'lib/ui/pages/marketplace_page.dart': <String>['تعذر تحميل المزيد من العروض'],
   'lib/ui/pages/my_listings_page.dart': <String>['تعذر تحميل المزيد من العروض'],
-  'lib/ui/pages/listings_admin_page.dart': <String>['تعذر تحميل المزيد من العروض'],
   'lib/ui/pages/my_offers_page.dart': <String>['تعذر تحميل المزيد من العروض'],
   'lib/ui/pages/properties_page.dart': <String>['تعذر تحميل المزيد من العقارات'],
-  'lib/ui/pages/properties_admin_page.dart': <String>['تعذر تحميل المزيد من العقارات'],
   'lib/ui/pages/my_properties_page.dart': <String>['تعذر تحميل المزيد من الإعلانات'],
   'lib/ui/pages/my_sponsored_ads_page.dart': <String>['تعذر تحميل المزيد من الإعلانات'],
-  'lib/ui/pages/sponsored_admin_page.dart': <String>['تعذر تحميل المزيد من الإعلانات'],
-  'lib/ui/pages/projects_admin_page.dart': <String>['تعذر تحميل المزيد من المشاريع'],
   'lib/ui/pages/asked_services_page.dart': <String>['تعذر تحميل المزيد من المشاريع'],
   'lib/ui/pages/my_requests_page.dart': <String>['تعذر تحميل المزيد من الطلبات'],
   'lib/ui/pages/workers_page.dart': <String>['تعذر تحميل المزيد من المقاولين'],
   'lib/ui/pages/workers_by_rating_page.dart': <String>['تعذر تحميل المزيد من المقاولين'],
-  'lib/ui/pages/goodes_page.dart': <String>['تعذر تحميل المزيد من المنتجات'],
-  'lib/ui/pages/my_goods_page.dart': <String>['تعذر تحميل المزيد من المنتجات'],
   'lib/ui/pages/idea_gallery_page.dart': <String>['تعذر تحميل المزيد من الصور'],
 };
 
@@ -107,17 +101,7 @@ class _Owner implements ListingsOwnerReads {
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
-class _Fs implements ListingsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
 class _Api implements ListingsWrites {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Bell implements NotificationsFirestore {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -140,7 +124,7 @@ Future<List<String>> _footerAfter(WidgetTester tester, Object failure) async {
   isGuestUser = false;
   final _Owner owner = _Owner(failure);
   final ListingsCubit cubit =
-      ListingsCubit(listingsFirestore: _Fs(), listingsWrites: _Api(), listingsOwner: owner, notificationsFirestore: _Bell());
+      ListingsCubit(listingsWrites: _Api(), listingsOwner: owner);
   cubit.bind(_seller);
   addTearDown(cubit.close);
   await tester.pumpWidget(ScreenUtilInit(
@@ -200,7 +184,6 @@ void main() {
   for (final MapEntry<String, Object> arm in <String, Object>{
     'no connection on the API build': const ApiException(0, 'network'),
     'the API answers 503': const ApiException(503, 'unavailable'),
-    'Firestore offline': FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'),
   }.entries) {
     testWidgets('«عروضي»: ${arm.key} — the footer says so in words', (WidgetTester tester) async {
       expect(await _footerAfter(tester, arm.value), <String>['تعذر تحميل المزيد من العروض', 'إعادة المحاولة']);

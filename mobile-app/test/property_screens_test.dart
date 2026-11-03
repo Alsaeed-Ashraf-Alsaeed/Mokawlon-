@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -10,11 +9,9 @@ import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
-import 'package:real_state/logic/session/signed_in.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_properties_page.dart';
-import 'package:real_state/ui/pages/properties_admin_page.dart';
 import 'package:real_state/ui/pages/property_form_page.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -24,7 +21,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// check nothing else can make: the five-step form must lay out without
 /// overflow for the *widest* type in the catalogue, because step three is
 /// generated and nobody hand-checked forty variants.
-const String _admin = '+966559020008';
 const String _author = '+966500000001';
 
 Future<void> _pump(WidgetTester tester, Widget child) {
@@ -295,13 +291,6 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets("promises the advertiser's own number for an empty one only where the store dials it",
-        (tester) async {
-      await lastStep(tester);
-      expect(find.text('اختياري — اتركه فارغًا لاستخدام رقم حسابك'), findsOneWidget);
-      expect(find.text(_author), findsOneWidget, reason: 'the account number as the hint');
-    });
-
     testWidgets('on the new backend says what an empty one does — «مراسلة» alone, no call and no WhatsApp — and names no account number',
         (tester) async {
       await lastStep(tester, writes: _NewBackend());
@@ -311,20 +300,11 @@ void main() {
       expect(find.text(_author), findsNothing);
     });
 
-    // R22-P45-3: a save that fails says whose failure it was — Firestore offline as no connection, Firestore's
-    // refusal as the listing form says it, the API's 503 as the API says it (the control). The form read the cubit's
-    // token in the API's table alone, and the cubit gave Firestore's code bare: offline read as the API's 503,
-    // a refusal as the form's general line.
+    // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
-      FirebaseException(plugin: 'cloud_firestore', code: 'unavailable'): 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى',
-      FirebaseException(plugin: 'cloud_firestore', code: 'permission-denied'): 'رُفض الحفظ — تأكد من اكتمال الحقول المطلوبة',
       const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
     }.entries) {
       testWidgets('an edit that fails with ${arm.key} says «${arm.value}»', (tester) async {
-        // Signed in: the form refuses to send without a session.
-        final String? Function() session = SignedIn.firebasePhone;
-        SignedIn.firebasePhone = () => _author;
-        addTearDown(() => SignedIn.firebasePhone = session);
         final _Refusing writes = _Refusing(arm.key);
         await lastStep(tester, writes: writes);
         await tester.tap(find.text('إعادة الإرسال للمراجعة'));
@@ -342,9 +322,6 @@ void main() {
       'pending': 'تم إرسال التعديل للمراجعة',
     }.entries) {
       testWidgets('an edit the store answers «${arm.key}» says «${arm.value}»', (tester) async {
-        final String? Function() session = SignedIn.firebasePhone;
-        SignedIn.firebasePhone = () => _author;
-        addTearDown(() => SignedIn.firebasePhone = session);
         SharedPreferences.setMockInitialValues(<String, Object>{}); // the draft the form clears on a send
         final _Answering writes = _Answering(PropertyStatus.values.byName(arm.key));
         await lastStep(tester, writes: writes);
@@ -398,74 +375,6 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
-
-  group('the admin queue', () {
-    testWidgets('renders a pending listing with the compliance facts',
-        (tester) async {
-      userPhone = _admin;
-      isGuestUser = false;
-      final PropertiesCubit properties = PropertiesCubit();
-      final UsersCubit users = UsersCubit();
-      properties.bind(_admin);
-      addTearDown(properties.close);
-      addTearDown(users.close);
-      await _pump(
-        tester,
-        MultiBlocProvider(
-          providers: [
-            BlocProvider<PropertiesCubit>.value(value: properties),
-            BlocProvider<UsersCubit>.value(value: users),
-          ],
-          child: const PropertiesAdminPage(),
-        ),
-      );
-      await tester.pump();
-      properties.emit(PropertiesAdminState(
-        properties: <Property>[_property()],
-        filter: PropertyFilter.pending,
-        completed: true,
-      ));
-      await tester.pump();
-      await tester.pump();
-      expect(find.text('اعتماد ونشر'), findsOneWidget);
-      expect(find.text('رفض'), findsOneWidget);
-      expect(find.textContaining('الترخيص: 7200012345'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('a lapsed licence is flagged in red before approval',
-        (tester) async {
-      userPhone = _admin;
-      isGuestUser = false;
-      final PropertiesCubit properties = PropertiesCubit();
-      final UsersCubit users = UsersCubit();
-      properties.bind(_admin);
-      addTearDown(properties.close);
-      addTearDown(users.close);
-      await _pump(
-        tester,
-        MultiBlocProvider(
-          providers: [
-            BlocProvider<PropertiesCubit>.value(value: properties),
-            BlocProvider<UsersCubit>.value(value: users),
-          ],
-          child: const PropertiesAdminPage(),
-        ),
-      );
-      await tester.pump();
-      final Property lapsed = _property()
-        ..adLicenseExpiry = '2020-01-01 00:00:00.000000';
-      properties.emit(PropertiesAdminState(
-        properties: <Property>[lapsed],
-        filter: PropertyFilter.pending,
-        completed: true,
-      ));
-      await tester.pump();
-      await tester.pump();
-      expect(find.textContaining('ترخيص الإعلان منتهٍ'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-  });
 }
 
 /// The new backend's writes, as the form asks them: an advertisement without a contact number shows none.
@@ -475,12 +384,6 @@ class _Answering implements PropertiesWrites {
 
   final PropertyStatus answer;
   int asked = 0;
-
-  @override
-  bool get showsAccountPhoneWithoutContact => true;
-
-  @override
-  bool get moderatorsAreTold => true;
 
   @override
   Future<PropertyStatus> updateContent(Property property) async {
@@ -500,12 +403,6 @@ class _Refusing implements PropertiesWrites {
   int asked = 0;
 
   @override
-  bool get showsAccountPhoneWithoutContact => true;
-
-  @override
-  bool get moderatorsAreTold => false;
-
-  @override
   Future<PropertyStatus> updateContent(Property property) async {
     asked++;
     throw failure;
@@ -516,9 +413,6 @@ class _Refusing implements PropertiesWrites {
 }
 
 class _NewBackend implements PropertiesWrites {
-  @override
-  bool get showsAccountPhoneWithoutContact => false;
-
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -48,8 +48,6 @@ class _Server implements BlockedRemote {
   Completer<void>? hold;
   Completer<void>? holdReads;
 
-  @override
-  bool get holdsTheList => true;
 
   Future<void> _turn(String call) async {
     calls.add(call);
@@ -331,7 +329,7 @@ void main() {
       userPhone = null;
     });
 
-    testWidgets('where the server holds the list, a phone alone (the chat, still read from Firestore) shows no menu, nor an account the API does not name; an account of the API\'s is offered both', (WidgetTester tester) async {
+    testWidgets('a phone alone shows no menu, nor an account the API does not name; an account of the API\'s is offered both', (WidgetTester tester) async {
       BlockedUsers.instance.remoteForTesting = _Server();
       userPhone = _me;
       await _openMenu(tester, authorPhone: _other);
@@ -342,15 +340,6 @@ void main() {
       await _openMenu(tester, authorPhone: _other, authorId: _a);
       expect(find.textContaining('الإبلاغ عن'), findsOneWidget);
       expect(find.text('حظر هذا الحساب'), findsOneWidget, reason: 'the control: an account of the API\'s');
-    });
-
-    testWidgets('on a Firebase build a phone is offered both, as it always was, and an account alone names nobody', (WidgetTester tester) async {
-      userPhone = _me;
-      await _openMenu(tester, authorId: _a);
-      expect(find.byIcon(Icons.more_vert), findsNothing, reason: 'a Firebase build files and blocks by phone');
-      await _openMenu(tester, authorPhone: _other);
-      expect(find.textContaining('الإبلاغ عن'), findsOneWidget);
-      expect(find.text('حظر هذا الحساب'), findsOneWidget);
     });
   });
 
@@ -455,8 +444,6 @@ class _FailingWrites implements BlockedRemote {
 
   final List<BlockedAccount> list;
 
-  @override
-  bool get holdsTheList => true;
 
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => List<BlockedAccount>.of(list);

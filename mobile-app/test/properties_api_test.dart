@@ -13,7 +13,7 @@ import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],

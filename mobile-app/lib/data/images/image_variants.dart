@@ -42,7 +42,7 @@ class ImageVariant {
 ///
 /// This is deliberately pure — no Firebase, no `dart:io` — because both ends of
 /// the image system depend on it and they have nothing else in common: the
-/// uploader in `Storage` needs it to decide what to *write*, and `RemoteImage`
+/// uploader (`photo_ladder.dart`) needs it to decide what to *write*, and `RemoteImage`
 /// needs it to decide what to *fetch*. Keeping the policy in one place is what
 /// makes those two agree without either importing the other.
 ///

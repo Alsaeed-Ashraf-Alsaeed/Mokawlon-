@@ -1,4 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
@@ -163,43 +162,6 @@ void main() {
 
       expect(message.hasImage, isFalse);
       expect(message.imageUrl, '');
-    });
-
-    test('omits imageUrl from a text message rather than writing it empty', () {
-      // Absence is the canonical "no image": the rules validate the field only
-      // when present, and legacy messages already lack the key.
-      final Map<String, dynamic> json = ChatMessageModel(
-        id: 'm1',
-        senderPhone: '+966500000001',
-        text: 'مرحبا',
-        sentAt: DateTime.utc(2026),
-      ).toJson();
-
-      expect(json.containsKey('imageUrl'), isFalse);
-    });
-
-    test('writes imageUrl on a photo message', () {
-      final Map<String, dynamic> json = ChatMessageModel(
-        id: 'm1',
-        senderPhone: '+966500000001',
-        text: '',
-        sentAt: DateTime.utc(2026),
-        imageUrl: 'https://example.com/photo.webp',
-      ).toJson();
-
-      expect(json['imageUrl'], 'https://example.com/photo.webp');
-    });
-
-    test('writes sentAt as a server timestamp, not a device clock', () {
-      // Ordering must not be skewed by a phone with the wrong time set.
-      final Map<String, dynamic> json = ChatMessageModel(
-        id: 'm1',
-        senderPhone: '+966500000001',
-        text: 'مرحبا',
-        sentAt: DateTime.utc(2026),
-      ).toJson();
-
-      expect(json['sentAt'], isA<FieldValue>());
     });
   });
 

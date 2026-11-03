@@ -16,8 +16,8 @@ import 'each_worker_page.dart';
 
 /// "المفضلة" — the contractors this device has shortlisted.
 ///
-/// The shortlist itself is just a set of ids held locally (phone numbers on a
-/// Firestore build), so opening this screen costs **one read per saved
+/// The shortlist itself is just a set of ids held locally (the API's own ids),
+/// so opening this screen costs **one read per saved
 /// contractor and nothing else** — no query, no index, no cursor. That is the
 /// whole reason the list is stored as ids rather than as denormalised copies: a
 /// contractor who changes their name, rate or availability shows up here
@@ -25,15 +25,14 @@ import 'each_worker_page.dart';
 ///
 /// The reads are paid once and held in memory for the life of the screen.
 ///
-/// On an API build the ids are the API's own, read five at a time, each one C2
-/// read (`loadProfile`). Nothing back is NOT taken for gone: C2 answers the
+/// The ids are read five at a time, each one C2 read (`loadProfile`). Nothing
+/// back is NOT taken for gone: C2 answers the
 /// same 404 for a deleted account and for one suspended for a week — rightly, a
 /// suspension must not be told from a deletion — and a suspension ends on its
 /// own. So such a contractor is left out of this list and the heart is KEPT, on
 /// the device and on the server (rev, SV-2 LOW-MEDIUM); a read that fails on the
-/// way is kept the same way. A blocked contractor is skipped by the phone C2
-/// publishes; one whose profile shows no phone is NOT, until blocks come to the
-/// API (M1–M3) — the block list is keyed by phone.
+/// way is kept the same way. A blocked contractor is skipped by their account
+/// (M1–M3).
 class SavedContractorsPage extends StatefulWidget {
   const SavedContractorsPage({Key? key}) : super(key: key);
 
@@ -71,17 +70,10 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
     if (!mounted) return;
     setState(() {
       _contractors = _contractors
-          .where((UserModel c) => !_isBlocked(SavedContractors.idOf(c), c))
+          .where((UserModel c) => !BlockedUsers.instance.contains(SavedContractors.idOf(c)))
           .toList();
     });
   }
-
-  /// Blocked, by the account the list is keyed by on an API build (M1–M3; a C2 profile names
-  /// no phone), or by the phone a profile publishes — a Firebase build's key, and a block made
-  /// on one (the site lane's reviewer, its D3a).
-  static bool _isBlocked(String id, UserModel worker) =>
-      BlockedUsers.instance.contains(id) ||
-      (worker.phone.isNotEmpty && BlockedUsers.instance.contains(worker.phone));
 
   /// Unsaving from a card here drops the row without re-reading anything.
   void _onSavedChanged() {
@@ -114,29 +106,14 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
           Map<String, UserModel?>.fromIterables(apiIds, fromApi);
 
       final List<UserModel> loaded = <UserModel>[];
-      for (final String id in ids) {
-        if (isApiId(id)) {
-          final UserModel? worker = byApiId[id];
-          if (worker == null) continue;
-          // Blocked ([_isBlocked]): the bookmark is kept, the card is not drawn — as a
-          // Firebase build skips by phone below.
-          if (_isBlocked(id, worker)) continue;
-          loaded.add(worker);
-          continue;
-        }
-        // The contractor's phone, on a Firestore build.
-        final String phone = id;
-        // A contractor who has since deleted their account, or who the user has
-        // since blocked, is skipped rather than rendered as an empty card.
-        if (BlockedUsers.instance.contains(phone)) continue;
-        try {
-          final UserModel worker =
-              await _usersCubit.getEachWorkerDataFromCubit(phone);
-          if (worker.phone.trim().isEmpty) continue;
-          loaded.add(worker);
-        } catch (_) {
-          continue;
-        }
+      for (final String id in apiIds) {
+        final UserModel? worker = byApiId[id];
+        // A contractor who has since deleted their account is skipped rather than
+        // rendered as an empty card.
+        if (worker == null) continue;
+        // Blocked, by the account (M1–M3): the bookmark is kept, the card is not drawn.
+        if (BlockedUsers.instance.contains(id)) continue;
+        loaded.add(worker);
       }
       if (!mounted) return;
       setState(() {

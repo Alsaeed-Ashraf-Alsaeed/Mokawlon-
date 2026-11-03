@@ -14,15 +14,14 @@ void main() {
   test('ONE SENTENCE FOR EACH FAILURE A SELLER CAN ACT ON, on the form and in «عروضي» alike; each page its own '
       'words for one nothing names', () {
     for (final String token in <String>[
-      'too-many-pending', 'firestore-permission-denied', 'firestore-unavailable', 'unavailable', 'unknown_unit'
+      'too-many-pending', 'unavailable', 'unknown_unit'
     ]) {
       expect(ListingsCubit.failureText(token, otherwise: _formGeneral),
           ListingsCubit.failureText(token, otherwise: _myListingsGeneral), reason: token);
     }
     expect(ListingsCubit.failureText('too-many-pending', otherwise: ''), _cap);
-    expect(ListingsCubit.failureText('firestore-unavailable', otherwise: ''), 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى');
     // The API's own `unavailable` (H4/H5's guard, a 503 when the API runs without its auth or database) is the API's
-    // sentence, as the site says it — not Firestore's no connection.
+    // sentence, as the site says it.
     expect(ListingsCubit.failureText('unavailable', otherwise: ''), 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا');
     expect(ListingsCubit.failureText('unknown_unit', otherwise: ''), kApiMessages['unknown_unit']);
     expect(<String>[

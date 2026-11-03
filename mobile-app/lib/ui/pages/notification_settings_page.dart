@@ -102,9 +102,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
   /// States the limit rather than hiding it.
   ///
-  /// Push is fanned out by a Cloud Function reading `fcmTokens`; honouring a
-  /// preference there would cost another read per recipient per notification,
-  /// on the most expensive path in the app. So muting filters on arrival: the
+  /// Push is sent by the API's worker, which is never told this preference,
+  /// so muting filters on arrival: the
   /// inbox row and the in-app banner go, the delivery does not. A user who
   /// still sees a lock-screen banner after switching something off deserves to
   /// know why, or they will reasonably conclude the setting is broken.

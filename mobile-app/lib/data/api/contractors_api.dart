@@ -14,8 +14,8 @@ import 'trades_api.dart';
 /// The directory over the API (C1), answering the SAME `QueryPage` of rows
 /// `UserModel.fromJson` reads — so `UsersCubit` changes only its call target.
 ///
-/// The cursor lives HERE, per filter shape, as it does in `UsersFirestore`:
-/// the cubit says `reset` and nothing else, and each `workers|…` key walks
+/// The cursor lives HERE, per filter shape: the cubit says `reset` and
+/// nothing else, and each `workers|…` key walks
 /// its own position. The token is the server's `nextCursor`, carried opaquely;
 /// `exhausted` is its absence.
 class ContractorsApi implements ContractorsReads {

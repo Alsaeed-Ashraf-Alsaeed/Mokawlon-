@@ -5,8 +5,8 @@
 // The projects board's screens on a row the API answered (H5-0b-2c): no customer, and the description
 // as everyone reads it (0316, the owner's answer of 29 September 2026). The card names the job, shows
 // the description and counts the photos it cannot show; the page reads the whole project once, takes
-// D2's description, shows no person, and shows none of the actions that would aim a Firestore write
-// at a phone the row does not have.
+// D2's description, shows no person and reads none, and shows no report menu, which has no account
+// to file against.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -55,12 +55,11 @@ class _Cubit extends UsersCubit {
   @override
   Future<void> registerAskedServiceView(AskedService askedService) async => viewsRegistered++;
 
-  /// Every poster the page asked for — an API row has none, and a read by '' would ask Firestore
-  /// for a user document at the collection's root.
+  /// Every poster the page asked for — an API row has none to read.
   final List<String> posterReads = <String>[];
   @override
-  Future<UserModel> getEachWorkerDataFromCubit(String phone) async {
-    posterReads.add(phone);
+  Future<UserModel?> loadProfile(String address) async {
+    posterReads.add(address);
     throw StateError('no poster in this test');
   }
 }
@@ -70,12 +69,6 @@ class _Cubit extends UsersCubit {
 /// backend/etl/fixtures/known-numbers.txt).
 class _Quotes implements ContractorQuotes {
   final List<String> asked = <String>[];
-  @override
-  bool get tellsTheCustomer => true;
-  @override
-  bool get timesTheResponse => true;
-  @override
-  bool get negotiates => false;
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
     asked.add(project.apiId);

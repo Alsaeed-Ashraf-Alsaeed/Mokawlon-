@@ -2,10 +2,10 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A milestone's evidence photograph on an API build (E-3b-1): a PRIVATE upload — U1's
-// `stage_evidence`, one size, U2 naming no address — so it comes back as an upload id, and the
-// picker draws the phone's own file. The original never goes, as for a public image; a Firebase
-// build keeps what it has always done; the cubit's evidence seam routes by the build's store.
+// A milestone's evidence photograph (E-3b-1): a PRIVATE upload — U1's `stage_evidence`, one size,
+// U2 naming no address — so it comes back as an upload id, and the picker draws the phone's own
+// file. The original never goes, as for a public image; the cubit's evidence seam routes to the
+// store's evidence upload.
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -20,8 +20,6 @@ import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/uploads_api.dart';
 import 'package:real_state/data/images/photo_ladder.dart';
-import 'package:real_state/data/web_services/users_firestore/firebase_storage.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
@@ -90,11 +88,6 @@ class _Rig {
 
 Matcher _code(String c) => throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', c));
 
-class _Storage extends Storage {
-  @override
-  Future<String> uploadImage(File file, String name) async => 'https://firebasestorage.test/o/images%2Fe.webp';
-}
-
 class _Uploads implements PhotoUploads {
   final List<String> calls = <String>[];
   @override
@@ -108,11 +101,6 @@ class _Uploads implements PhotoUploads {
     calls.add('evidence');
     return PickedPhoto(url: '', uploadId: _id, preview: file.path);
   }
-}
-
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 void main() {
@@ -152,14 +140,9 @@ void main() {
     await expectLater(_Rig(dir, signRefusal: 'daily_limit').uploads.uploadEvidence(picked()), _code('upload_daily_limit'));
   });
 
-  test('A FIREBASE BUILD keeps what it has always done: evidence is a public image, by address', () async {
-    final PickedPhoto p = await FirebasePhotoUploads(_Storage()).uploadEvidence(picked());
-    expect(<Object?>[p.url, p.uploadId, p.preview], <Object?>['https://firebasestorage.test/o/images%2Fe.webp', null, null]);
-  });
-
   test('THE CUBIT\'S EVIDENCE SEAM goes to the build\'s store as evidence — never the public uploader', () async {
     final _Uploads uploads = _Uploads();
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell())..photoUploads = uploads;
+    final UsersCubit cubit = UsersCubit()..photoUploads = uploads;
     final PickedPhoto p = await cubit.uploadStagePhoto(picked());
     expect(<Object?>[uploads.calls, p.uploadId], <Object?>[<String>['evidence'], _id]);
   });

@@ -19,7 +19,7 @@ import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 /// The home tab previously began at the status bar with a section title — no
 /// greeting, and no way to reach the inbox at all. Everything here is content
 /// the user already has (their name, their avatar, their unread count), so it
-/// costs no extra Firestore reads.
+/// costs no extra request.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({super.key, required this.onOpenProfile});
 

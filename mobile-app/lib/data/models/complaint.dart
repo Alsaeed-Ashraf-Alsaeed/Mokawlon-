@@ -486,8 +486,9 @@ const int appealWindowDays = 15;
 /// SLA clock, and who signed each decision.
 ///
 /// Read straight from Firestore rather than through an endpoint, because
-/// `firestore.rules` already restricts the collection to `isModerator()` — the
-/// same asymmetry `AdminFirestore` relies on for reports and verifications.
+/// `firestore.rules` restricted the collection to `isModerator()` — the same
+/// asymmetry `AdminFirestore` relied on for reports and verifications. The
+/// new backend's register reads its own (`complaint_queue_api.dart`).
 class AdminComplaint {
   const AdminComplaint({
     required this.caseNumber,
@@ -627,9 +628,9 @@ const List<ComplaintStatus> closedComplaintStatuses = <ComplaintStatus>[
 
 /// The statuses a **moderator** may set.
 ///
-/// `withdrawn` and `appealed` are the complainant's alone — they arrive
-/// through `withdrawComplaint` and `appealComplaint`, which verify the phone
-/// the case was filed under, and `firestore.rules` refuses them here.
+/// `withdrawn` and `appealed` are the complainant's alone — on Firestore they
+/// arrived through `withdrawComplaint` and `appealComplaint`, which verified
+/// the phone the case was filed under, and `firestore.rules` refused them here.
 const List<ComplaintStatus> moderatorComplaintStatuses = <ComplaintStatus>[
   ComplaintStatus.inReview,
   ComplaintStatus.awaitingComplainant,

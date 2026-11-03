@@ -51,8 +51,7 @@ class _WorkersPageState extends State<WorkersPage> {
   /// so "عبدالله" is found by "عبد الله" spelled either way.
   ///
   /// Client-side over the loaded pages, for the same reason the request feed's
-  /// search is: Firestore has no substring search, and the alternatives are far
-  /// outside this project's read budget.
+  /// search is: C1 takes no text query, as Firestore had no substring search.
   String _nameQuery = '';
 
   bool wasPaginating = false;
@@ -89,7 +88,7 @@ class _WorkersPageState extends State<WorkersPage> {
   /// Fewest rows the list settles for while more pages exist.
   ///
   /// The name search filters *loaded* pages, so a fetch of
-  /// [UsersFirestore.pageSize] contractors can leave one or two matches on
+  /// [ContractorsReads.pageSize] contractors can leave one or two matches on
   /// screen — which reads as "that's everyone" when the match the user wants is
   /// sitting unfetched on the next page. While the visible list is shorter
   /// than this and the server has more, the page keeps fetching on its own.
@@ -341,9 +340,9 @@ class _WorkersPageState extends State<WorkersPage> {
                         // let them do — a visitor could open a goods listing
                         // and nothing else.
                         //
-                        // Nothing was being protected. `firestore.rules` has
+                        // Nothing was being protected. `firestore.rules` had
                         // `match /users/{phone} { allow read: if true }`, so
-                        // the document is public either way, and
+                        // the document was public either way, and
                         // [EachWorkerPage] has always been written for a
                         // guest: `loadHire` returns early for one, the review
                         // composer is hidden, and اتصال and واتساب ask for

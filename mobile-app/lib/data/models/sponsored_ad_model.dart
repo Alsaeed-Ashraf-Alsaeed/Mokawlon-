@@ -11,7 +11,7 @@ import 'json_parsing.dart';
 /// many angles as the customer can take. An announcement is a pitch: the card
 /// shows one photo and the detail page lays the rest out in a strip, and past
 /// four the strip becomes a scroll of its own. It is also the number
-/// `firestore.rules` enforces, so this is a ceiling on what somebody can push
+/// the API enforces (ad-routes.ts), so this is a ceiling on what somebody can push
 /// into a document other people's screens render, not a target.
 const int kMaxAdImages = 4;
 
@@ -23,12 +23,12 @@ const int kMaxAdImages = 4;
 /// re-posting weekly, and short enough that the strip cannot silently fill with
 /// work that was finished in the spring.
 ///
-/// Enforced by [SponsoredAd.isExpired] on the client rather than by a scheduled
-/// delete. Firestore cannot express "approved AND not expired AND newest first"
-/// without a second range filter on a different field to the sort, so the query
-/// asks for approved-and-newest and the model drops the stale ones. That costs
-/// at most one page of reads for ads nobody sees, and it means expiry works
-/// with no Cloud Function behind it.
+/// Enforced by the server, whose strip (I1) answers only what is live, and
+/// said on the client by [SponsoredAd.isExpired]. On Firestore, which cannot
+/// express "approved AND not expired AND newest first" without a second range
+/// filter on a different field to the sort, the query asked for
+/// approved-and-newest and the model dropped the stale ones, with no Cloud
+/// Function behind it.
 const int kSponsoredAdDurationDays = 30;
 
 /// Which side of the market an announcement comes from.
@@ -99,8 +99,8 @@ SponsoredAdKind _kindFrom(dynamic value) {
 /// mode of guessing wrong here is unreviewed content on the home screen.
 ///
 /// **Client-writable only in one direction.** The publish form may create a
-/// document at [pending]; nothing but an admin may move it off. See
-/// `firestore.rules` — the asymmetry is the feature, exactly as it is for
+/// document at [pending]; nothing but a moderator may move it off (I11) —
+/// the asymmetry is the feature, exactly as it is for
 /// [VerificationStatus].
 enum SponsoredAdStatus {
   /// Submitted, waiting for an admin. Visible to its author and to admins,
@@ -194,13 +194,12 @@ class SponsoredAd {
           ...(images ?? const <String>[]).take(kMaxAdImages),
         ];
 
-  /// The Firestore document id. Assigned by the server on create, so it is
-  /// **not** part of [toJson] — writing it back would store the id inside the
-  /// document it names.
+  /// The ad's id, the API's. Assigned by the server on create, so it is
+  /// **not** part of [toJson].
   final String id;
 
   /// The one line that has to earn the tap. Kept short by the form and by
-  /// `firestore.rules`, because the card lays out two lines and no more.
+  /// the API (ad-routes.ts), because the card lays out two lines and no more.
   String title;
 
   /// The body of the announcement, shown in full only on the detail page.
@@ -226,11 +225,9 @@ class SponsoredAd {
   /// A contractor whose account is registered to their personal mobile may want
   /// enquiries going to the office, and an ad is the one place in this app
   /// where that distinction is worth carrying: it is a broadcast, so it gets
-  /// the traffic. On a Firestore document, empty means "use [publisherPhone]" —
-  /// see [callablePhone] — which is what every ad published without touching the
-  /// field stores. On the new backend an advert keeps only the number typed (the
-  /// owner's answer BC) and names no publisher, so empty means no number at all
-  /// and the page draws no contact buttons.
+  /// the traffic. An advert keeps only the number typed (the owner's answer BC),
+  /// so empty means no number at all and the page draws no contact buttons
+  /// ([callablePhone]).
   String contactPhone;
 
   /// City, drawn from `AllCities`. Empty means the ad is not tied to one, which
@@ -258,16 +255,16 @@ class SponsoredAd {
   /// card rather than the full file.
   List<String> images;
 
-  /// The uploads behind [images], in the same order, on an API build (H4f-2): what
-  /// I3/I4 take, never an address. TRANSIENT — a Firestore document carries
-  /// addresses, so `toJson` leaves this out and `fromJson` reads none; the form
+  /// The uploads behind [images], in the same order (H4f-2): what I3/I4 take,
+  /// never an address. TRANSIENT — the document shape carries addresses, so
+  /// `toJson` leaves this out and `fromJson` reads none from the map; the form
   /// fills it from its `PickedPhoto`s. Null for a photograph the migration carried
   /// over as an address, which an API edit keeps by that address (H4i).
   List<String?> uploadIds;
 
   /// Creation timestamp in the app-wide `DateTime.now().toString()` format,
-  /// which is lexicographically ordered — so Firestore's string sort on this
-  /// field is a chronological sort, and comparing two of them never throws the
+  /// which is lexicographically ordered — so a string sort on this field is a
+  /// chronological sort, as Firestore's was, and comparing two of them never throws the
   /// way `DateTime.parse` can.
   final String date;
 
@@ -308,10 +305,8 @@ class SponsoredAd {
   /// it is the only feedback they get on whether the placement was worth it.
   int views;
 
-  /// The number to dial. Falls back to the publishing account, so an ad that
-  /// never touched [contactPhone] is still callable.
-  String get callablePhone =>
-      contactPhone.trim().isEmpty ? publisherPhone : contactPhone.trim();
+  /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).
+  String get callablePhone => contactPhone.trim();
 
   bool get hasImages => images.isNotEmpty;
 
@@ -323,7 +318,7 @@ class SponsoredAd {
   /// String comparison, not date parsing: both sides are in the app-wide
   /// sortable format, so `<=` on the strings is `<=` on the instants — and a
   /// malformed stored value cannot throw here the way `DateTime.parse` would.
-  /// On the API build that holds because every converter stamps the wire's
+  /// That holds because every converter stamps the wire's
   /// ISO instant in that format first (`adEndFromWire`: the strip, the page,
   /// «إعلاناتي»); one that passed the wire's string on would compare a 'T'
   /// against the ' ' of "now" (R22-RN-1).
@@ -382,7 +377,8 @@ class SponsoredAd {
   /// a cleared search box restores the list rather than emptying it.
   ///
   /// Client-side over the pages already fetched, like every other search in
-  /// this app: Firestore has no substring search.
+  /// this app: the API's strip and lists take no text query, as Firestore had
+  /// no substring search.
   bool matchesQuery(String query) {
     final String needle = normalizeArabic(query.trim());
     if (needle.isEmpty) return true;
@@ -403,12 +399,12 @@ class SponsoredAd {
   /// [reviewedAt], [reviewedBy] and [views] are all owned by somebody other
   /// than the publishing client — the admin, or `FieldValue.increment` — and a
   /// non-merging write of this map is what would erase an admin's decision or
-  /// reset a view count. `firestore.rules` refuses exactly that write, so
-  /// leaving them out here is what keeps the client and the rules agreeing
+  /// reset a view count. `firestore.rules` refused exactly that write, so
+  /// leaving them out here was what kept the client and the rules agreeing
   /// about who owns what.
   ///
-  /// [status] appears only because creation has to state it, and the rules pin
-  /// the value it may hold on create to `pending`.
+  /// [status] appears only because creation had to state it, and the rules
+  /// pinned the value it might hold on create to `pending`.
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'title': title,

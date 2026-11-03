@@ -30,7 +30,7 @@ class ListEndFooter extends StatelessWidget {
   final bool completed;
 
   /// Set when the last page failed: the page's own sentence, drawn as it is. Never a cubit's
-  /// error, which is a code (`network`, `firestore-unavailable`) — every host passes words of its
+  /// error, which is a code (`network`, `unavailable`) — every host passes words of its
   /// own, and test/list_footer_callers_test.dart lists them.
   final String? error;
 

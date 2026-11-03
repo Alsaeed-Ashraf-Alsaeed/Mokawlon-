@@ -241,6 +241,10 @@ class ApiClient {
     bool optional = false,
     required T Function(http.Response response) read,
   }) async {
+    // A build given no API_URL fails closed (`ApiConfig`): nothing is sent —
+    // not even the bare path, which the http client would refuse as `network`
+    // and a reader would take for a lost signal. The app has no other backend.
+    if (baseUrl.isEmpty) throw const ApiException(0, 'no_api_url');
     // Whether the LAST attempt carried a bearer. For [auth] it always did — an
     // attempt without one throws — but for an [optional] sign-in it can change
     // between attempts: a session ended mid-request is asked again unsigned.

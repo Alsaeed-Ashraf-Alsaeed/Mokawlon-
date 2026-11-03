@@ -95,8 +95,6 @@ class _PhoneChat implements ChatStore {
   @override
   Future<void> markRead({required String chatId, required String myPhone}) async {}
   @override
-  bool get takesPhotos => true;
-  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 

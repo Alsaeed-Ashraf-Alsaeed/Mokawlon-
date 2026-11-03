@@ -4,11 +4,11 @@
 //
 // The inbox over the API (P-30): K1's pages, signed, each row the model the inbox draws, the next
 // page by the cursor K1 minted; K2's count on the badge, asked once on listen and again on each
-// recount, saturating at twenty as Firestore's does, an answer overtaken or orphaned dropped;
+// recount, saturating at twenty, an answer overtaken or orphaned dropped;
 // K4, K5 and K6 signed. The cubit counts the badge as the server does where the server counted
 // it, asks it again after what could move it, drops its cached page when the count rises, reads
 // the list again when the server's block list moves, never puts one account's page on the next
-// one's, and words the API's refusals as it words Firestore's.
+// one's, and words the API's refusals in the app's messages.
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -21,13 +21,12 @@ import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/notification_model.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_states.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -95,14 +94,10 @@ class _Inbox implements NotificationsInbox {
   Object? down;
   int count = 0;
   bool capped = false;
-  /// Firestore's answer: a badge that follows every change by itself.
-  bool follows = false;
   StreamController<UnreadSnapshot>? _badge;
   /// The muted types each ask went with.
   final List<Set<NotificationType>> mutedAtAsk = <Set<NotificationType>>[];
 
-  @override
-  bool get followsChanges => follows;
 
   @override
   Set<NotificationType> muted = const <NotificationType>{};
@@ -154,8 +149,6 @@ class _Inbox implements NotificationsInbox {
 /// M1–M3 for the block list's signal: every change taken.
 class _Blocks implements BlockedRemote {
   @override
-  bool get holdsTheList => true;
-  @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override
   Future<void> block({required String ownerPhone, required String blockedId}) async {}
@@ -168,7 +161,7 @@ NotificationModel _model(String id, {bool read = false}) => NotificationModel(
     createdAt: DateTime.utc(2026, 10, 27, 9));
 
 NotificationsCubit _cubit(_Inbox inbox) =>
-    NotificationsCubit(notificationsFirestore: NotificationsFirestore(), usersFirestore: UsersFirestore(), inbox: inbox);
+    NotificationsCubit(inbox: inbox);
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
@@ -223,11 +216,6 @@ void main() {
       expect(NotificationType.values.map((NotificationType t) => t.wire).toList(), server);
     });
 
-    test("WHOSE BADGE FOLLOWS EVERY CHANGE: Firestore's live query does; K2, asked, does not", () {
-      expect(_Server().api().followsChanges, isFalse);
-      expect(NotificationsFirestore().followsChanges, isTrue);
-    });
-
     test('K4, K5, K6: one marked read, all marked read — how many — and one deleted, each signed', () async {
       final _Server server = _Server();
       final NotificationsApi api = server.api();
@@ -259,7 +247,7 @@ void main() {
       expect(server.requests.map((http.Request r) => r.headers['authorization']), everyElement('Bearer acc'));
       expect(seen.map((UnreadSnapshot s) => <Object>[s.count, s.capped, s.itemized, s.unread.length]), <List<Object>>[
         <Object>[3, false, false, 0],
-        <Object>[NotificationsFirestore.unreadBadgeCap, true, false, 0],
+        <Object>[NotificationsInbox.unreadBadgeCap, true, false, 0],
       ]);
     });
 
@@ -309,11 +297,11 @@ void main() {
       await pumpEventQueue();
       expect(<Object>[cubit.unreadCount, cubit.unreadCapped, cubit.hasUnread], <Object>[7, false, true]);
       inbox
-        ..count = NotificationsFirestore.unreadBadgeCap
+        ..count = NotificationsInbox.unreadBadgeCap
         ..capped = true;
       inbox.recount();
       await pumpEventQueue();
-      expect(<Object>[cubit.unreadCount, cubit.unreadCapped], <Object>[NotificationsFirestore.unreadBadgeCap, true],
+      expect(<Object>[cubit.unreadCount, cubit.unreadCapped], <Object>[NotificationsInbox.unreadBadgeCap, true],
           reason: '"20+" stays "20+": nothing on the device was filtered out of it');
     });
 
@@ -407,7 +395,7 @@ void main() {
       expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n3]);
     });
 
-    test("THE API'S REFUSALS are worded as Firestore's: nothing answered is the network's message, not a generic one", () async {
+    test("THE API'S REFUSALS: nothing answered is the network's message, not a generic one", () async {
       final _Inbox inbox = _Inbox()..down = const ApiException(0, 'network');
       final NotificationsCubit cubit = _cubit(inbox)..start(_me);
       addTearDown(cubit.close);
@@ -428,7 +416,7 @@ void main() {
           <String>['unavailable', 'unauthenticated', 'resource-exhausted', 'permission-denied', 'conflict']);
     });
 
-    test('THE MUTED TYPES (P-33): told before the first ask; a switch turned asks again with the new set; one turned back, again; where the badge follows every change, told and nothing asked', () async {
+    test('THE MUTED TYPES (P-33): told before the first ask; a switch turned asks again with the new set; one turned back, again; where the badge follows every change, told and nothing asked (API)', () async {
       await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, true);
       addTearDown(() async {
         await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, false);
@@ -451,19 +439,9 @@ void main() {
       await pumpEventQueue();
       expect(inbox.mutedAtAsk, hasLength(3));
       expect(inbox.mutedAtAsk.last, <NotificationType>{NotificationType.matchingProject});
-
-      final _Inbox live = _Inbox()..follows = true;
-      final NotificationsCubit firestore = _cubit(live)..start(_me);
-      addTearDown(firestore.close);
-      await pumpEventQueue();
-      final int asks = live.asked.length;
-      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
-      await pumpEventQueue();
-      expect(live.muted, contains(NotificationType.contactRequest), reason: 'told, as kept');
-      expect(live.asked, hasLength(asks), reason: 'a badge counted on the device asks nothing for a switch');
     });
 
-    test('A PUSH HEARD OF (P-32): a list held is read again and the badge asked with it; none held, the badge alone; where the badge follows every change, nothing', () async {
+    test('A PUSH HEARD OF (P-32): a list held is read again and the badge asked with it; none held, the badge alone; where the badge follows every change, nothing (API)', () async {
       final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1)];
       final NotificationsCubit cubit = _cubit(inbox)..start(_me);
       addTearDown(cubit.close);
@@ -480,17 +458,6 @@ void main() {
       await pumpEventQueue();
       expect(inbox.asked, <String>['recount', 'page $_me']);
       expect(cubit.notifications.map((NotificationModel n) => n.id), <String>[_n2, _n1], reason: 'the row the push announced is on the list');
-
-      final _Inbox live = _Inbox()
-        ..follows = true
-        ..page = <NotificationModel>[_model(_n1)];
-      final NotificationsCubit firestore = _cubit(live)..start(_me);
-      addTearDown(firestore.close);
-      await firestore.loadFirstPage();
-      live.asked.clear();
-      firestore.heardOfArrival();
-      await pumpEventQueue();
-      expect(live.asked, isEmpty, reason: "Firestore's listener has already brought it: nothing is asked");
     });
 
     group("THE SERVER'S BLOCK LIST MOVED", () {

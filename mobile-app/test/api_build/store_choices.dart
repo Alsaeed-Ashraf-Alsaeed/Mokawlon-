@@ -1,7 +1,8 @@
-// منصة مقاولون — which store each cubit reads and writes through, in the build that names an API.
+// منصة مقاولون — which store each cubit reads and writes through. Since 2 Nov 2026 the app is
+// API-only (owner: "the app shouldb be APi only"), so every one of them is the API's.
 //
-// The API half of `test/firestore_build_choices_test.dart`, whose header says why there are two.
-// It is only true of the API build, so it is not named `_test.dart` and the plain `flutter test`
+// It needs a run that names an API — the plain run names none, and a build without one refuses
+// every request (`no_api_url`) — so it is not named `_test.dart` and the plain `flutter test`
 // does not load it. It sits under `test/` all the same, because only there does the analyzer's
 // `lib test` cover it and let it read what `@visibleForTesting` marks: a sibling directory of
 // `test/` is not a test to the analyzer. It runs as:
@@ -14,8 +15,8 @@
 // anything that were sent would get the test binding's own 400, from a host (`.invalid`) that never
 // resolves.
 //
-// It also holds the list of every place `lib/` asks which build it is, so a new one is red here
-// until both of its arms are tested.
+// It also holds the list of every place `lib/` reads the API's address, so a question of which
+// build this is, put back, is red here.
 
 import 'dart:async';
 import 'dart:convert';
@@ -68,13 +69,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
 import 'package:real_state/data/properties/property_schema.dart';
-import 'package:real_state/data/web_services/functions_api.dart' show NafathStartFailure;
-import 'package:real_state/data/web_services/users_firestore/app_version_gate.dart';
-import 'package:real_state/data/web_services/users_firestore/listings_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/notifications_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/properties_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/sponsored_ads_firestore.dart';
-import 'package:real_state/data/web_services/users_firestore/users_firestore.dart';
+import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
@@ -101,81 +96,25 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const String _phone = '+966552160050';
 
-/// Every file in `lib/` that asks which build it is, and how many times — `ApiConfig.` or
-/// `API_URL`, outside the lines that are comments — beside what holds each answer. A count that
-/// moves is red: a new question needs its API arm tested here and its Firestore arm in `test/`,
-/// then its line here; a question removed takes its line with it.
+/// Every file in `lib/` that reads the build's API settings — `ApiConfig.` or `API_URL`, outside the
+/// lines that are comments — and how many times. There is one build, so the only reader is the
+/// client, for its own values; a count that moves is a build switch put back, and red.
 ///
 /// It matches the spelling, and a question asked another way — `bool.hasEnvironment`, a define of
 /// its own — is not seen. Only whole-line comments are skipped, so anything else that names the
 /// spelling (a trailing comment, a string) counts: this can over-count, which is red, and cannot
 /// under-count a question written with it.
 const Map<String, int> _asks = <String, int>{
-  // Twelve stores (USERS — the verification's since V1) and B1 for the signed-in account (PROFILE),
-  // both halves.
-  'lib/logic/users_cubit/user_cubit.dart': 13,
-  // Three stores each (LISTINGS, PROPERTIES AND ADS — the ads' public reads since P-27), and the
-  // own-advert check (PRE-2: 'ownAdvert' in each one's pins), both halves.
-  'lib/logic/listings_cubit/listings_cubit.dart': 4,
-  'lib/logic/properties_cubit/properties_cubit.dart': 4,
-  'lib/logic/sponsored_cubit/sponsored_cubit.dart': 4,
-  // The inbox — its pages, its badge, its rows marked and deleted (P-30) — and a contact's notice
-  // to the contractor (P-34), both halves.
-  'lib/logic/notifications_cubit/notifications_cubit.dart': 2,
-  // The conversations — the list, a room, what is sent and read there (P-37), both halves.
-  'lib/logic/chat_cubit/chat_cubit.dart': 1,
-  // The API clients, built on first use (SIGN-IN), both halves.
-  'lib/logic/auth_cubit/auth_cubit.dart': 1,
-  // The token's store (PUSH), both halves — and `bind`'s owed kill, which NO test of either arm
-  // reaches: `bind` initialises Firebase Messaging before it asks.
-  'lib/logic/push/push_service.dart': 2,
-  // NOT held by a test of either arm: the profile page's sign-out. What the API arm does, in
-  // order, is `apiSignOut`'s contract, held by its own test; which arm a build takes is held by
-  // reading.
-  'lib/ui/pages/profile_page.dart': 1,
-  // NOT held by a test of either arm: `main()` — the owed kill at start-up, subscribing the
-  // ended-session listener (what the listener does is held, in `sign_in_identity_test.dart`), and
-  // the stored phone resolved through B1, and (V2) the Firebase token watcher left off this build,
-  // whose first answer — nobody — would clear an elevation A7 or B1 set — which a unit test cannot run.
-  'lib/main.dart': 4,
-  // The gate's elevator (V2): A7 here (MODERATOR STEP-UP), the callable on the Firestore build.
-  'lib/logic/moderation/moderator_elevator.dart': 1,
-  // The tab and the controls (V4, MODERATORS): the database's list and no Firestore control here, the phone list on
-  // the Firestore build.
-  'lib/data.dart': 2,
-  // The hub's doors (V3): the queues that reach the API alone here (MODERATION HUB), all seven on the
-  // Firestore build.
-  'lib/ui/pages/admin_hub_page.dart': 1,
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
-  // The four shortlists' mirror and their preferences key (SAVED), both halves; and the API build's
-  // one drop of an id the API cannot name, at load (SAVED, AT LOAD), both halves.
-  'lib/logic/favourites/saved_contractors.dart': 3,
-  // Who is signed in, for the forms' publish gate and draft key (SIGNED IN), both halves.
-  'lib/logic/session/signed_in.dart': 1,
-  // Where the launch check reads the minimum (VERSION GATE), both halves.
-  'lib/data/web_services/users_firestore/app_version_gate.dart': 1,
-  // Where the screens read the نفاذ gate (NAFATH GATE), both halves.
-  'lib/data/nafath/nafath_gate.dart': 1,
-  // Which build deletes the account (DELETE ACCOUNT), both halves.
-  'lib/logic/session/account_deletion.dart': 1,
-  // Which build starts a نفاذ verification (NAFATH START), both halves.
-  'lib/data/nafath/nafath_start.dart': 1,
-  // Where the دفاتر أفكار are mirrored (IDEABOOKS), both halves.
-  'lib/logic/ideas/ideabooks_store.dart': 1,
-  // The block list's server and its preferences key (BLOCKED), both halves; and the API build's
-  // drop of an id the API cannot name, at load (BLOCKED, AT LOAD), both halves.
-  'lib/logic/moderation/blocked_users.dart': 3,
-  // Where a report is filed (REPORTS), both halves.
-  'lib/ui/widgets/moderation/report_sheet.dart': 1,
 };
 
 void main() {
   // What would turn any HTTP request in this run into the binding's own 400 (see the header).
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('THIS RUN NAMES AN API, on a host that never resolves — or every expectation below would be about the other build', () {
-    expect(ApiConfig.enabled, isTrue,
+  test('THIS RUN NAMES AN API, on a host that never resolves — or every expectation below would be about a build that refuses every request', () {
+    expect(ApiConfig.baseUrl, isNotEmpty,
         reason: 'run as: flutter test --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart');
     expect(Uri.parse(ApiConfig.baseUrl).host, endsWith('.invalid'));
   });
@@ -254,7 +193,7 @@ void main() {
     }
   });
   test('USERS: every store is the API\'s — one QuotesApi for all three quote seams, one ReviewsApi for both review seams', () {
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
+    final UsersCubit cubit = UsersCubit();
     final Map<String, Object> chosen = cubit.chosenStores;
     _expectStores(chosen, <String, Matcher>{
       'contractorsReads': isA<ContractorsApi>(),
@@ -270,47 +209,34 @@ void main() {
       'contractorReviews': same(chosen['projectReviews']),
       'verification': isA<VerificationApi>(),
     });
-    expect(cubit.verificationNeedsPhoto, isTrue, reason: 'P1 takes no ask without an upload');
   });
 
-  test('LISTINGS, PROPERTIES AND ADS: every store is the API\'s, whatever Firestore instance the cubit was built with', () {
-    _expectStores(ListingsCubit(listingsFirestore: _Listings(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+  test('LISTINGS, PROPERTIES AND ADS: every store is the API\'s', () {
+    _expectStores(ListingsCubit().chosenStores, <String, Matcher>{
       'listingsReads': isA<ListingsApi>(),
       'listingsWrites': isA<ListingsWritesApi>(),
       'listingsOwner': isA<ListingsOwnerApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
     });
-    _expectStores(PropertiesCubit(propertiesFirestore: _Properties(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+    _expectStores(PropertiesCubit().chosenStores, <String, Matcher>{
       'propertiesReads': isA<PropertiesApi>(),
       'propertiesWrites': isA<PropertiesWritesApi>(),
       'propertiesOwner': isA<PropertiesOwnerApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
     });
-    _expectStores(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+    _expectStores(SponsoredCubit().chosenStores, <String, Matcher>{
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
       'adsReads': isA<SponsoredAdsApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
     });
-    _expectStores(NotificationsCubit(notificationsFirestore: _Bell()).chosenStores, <String, Matcher>{
+    _expectStores(NotificationsCubit().chosenStores, <String, Matcher>{
       'inbox': isA<NotificationsApi>(),
       'leads': isA<LeadNoticesApi>(),
     });
     final ChatCubit chat = ChatCubit();
     _expectStores(chat.chosenStores, <String, Matcher>{'chat': isA<ChatApi>()});
-    expect(chat.takesPhotos, isFalse, reason: 'J5 takes words only: pictures in a conversation (J-3) are not built');
     unawaited(chat.close());
-  });
-
-  test("AN EMPTY CONTACT NUMBER is no number on the new backend (BC): the forms, asking the cubits, promise no account's", () {
-    expect(PropertiesCubit(propertiesFirestore: _Properties(), notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact,
-        isFalse);
-    expect(SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell()).showsAccountPhoneWithoutContact, isFalse);
-  });
-
-  test("A RENEWAL is the new backend's own door (I12): «إعادة النشر» sends nothing of the advert, and the run starts at the approval", () {
-    final SponsoredCubit cubit = SponsoredCubit(adsFirestore: _Ads(), notificationsFirestore: _Bell());
-    expect((cubit.chosenStores['adsWrites']! as SponsoredAdsWrites).renewsByDoor, isTrue);
   });
 
   test('SAVED: every shortlist mirrors to L1–L3 under the bearer, by its kind, in preferences of its own', () {
@@ -321,15 +247,11 @@ void main() {
       final Map<String, Object> chosen = store.chosenStores;
       expect(chosen['remote'], isA<SavedApi>().having((SavedApi a) => a.kind, 'kind', kind), reason: key);
       expect(chosen['prefsKey'], '$key.api', reason: 'an API build\'s ids would mix with a Firebase-era list');
-      expect((chosen['remote']! as SavedApi).keepsUnsentWrites, isFalse,
-          reason: 'a failed L2/L3 is gone, so the store keeps what is still to send ($key)');
     }
   });
 
-  test('IDEABOOKS: the shelf mirrors to N1–N4, which key a book by an id of the API\'s', () {
-    final Object remote = ideabooksStore.chosenStores['remote']!;
-    expect(remote, isA<IdeabooksApi>());
-    expect((remote as IdeabooksApi).keysAreApiIds, isTrue);
+  test('IDEABOOKS: the shelf mirrors to N1–N4', () {
+    expect(ideabooksStore.chosenStores['remote'], isA<IdeabooksApi>());
   });
 
   test('SAVED, AT LOAD: an API build keeps only the API\'s ids, and writes the list back without the rest', () async {
@@ -349,7 +271,6 @@ void main() {
   test('BLOCKED: the list is the API\'s M1–M3, under the bearer — the whole list, not a mirror — in preferences of its own', () {
     final Map<String, Object> chosen = BlockedUsers.instance.chosenStores;
     expect(chosen['remote'], isA<BlockedApi>());
-    expect(BlockedUsers.instance.serverHoldsTheList, isTrue, reason: 'the boards hide a blocked person on the server, by its list');
     expect(chosen['prefsKey'], 'blockedPhones.api', reason: 'an API build\'s ids would mix with a Firebase-era list of phones');
   });
 
@@ -371,30 +292,6 @@ void main() {
 
   test('PUSH: the device token is filed through V1/V2, under the bearer', () {
     _expectStores(PushService.instance.chosenStores, <String, Matcher>{'tokenSink': isA<PushTokensApi>()});
-  });
-
-  test('SIGN-IN: the API clients are built on first use, and whether a number has an account is refused at its source — Firestore is never asked', () async {
-    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell());
-    final _Users users = _Users();
-    cubit.usersFirestore = users;
-    expect(cubit.authApi, isNull, reason: 'nothing is built before first use');
-    await expectLater(cubit.checkUserExistanceFromCubit(_phone), throwsStateError);
-    expect(<Object?>[cubit.authApi, cubit.meApi, cubit.placesApi, cubit.tradesApi],
-        <Matcher>[isA<AuthApi>(), isA<MeApi>(), isA<PlacesApi>(), isA<TradesApi>()]);
-    expect(users.asked, isEmpty);
-    await cubit.close();
-  });
-
-  test('SIGN-IN: a fresh cubit assumes an account before the code and never calls a number taken — the first tap went to the refused existence check', () async {
-    final _Users users = _Users();
-    // On a cubit nothing has used yet — what a page's first tap meets.
-    final AuthCubit welcome = AuthCubit(notificationsFirestore: _Bell())..usersFirestore = users;
-    expect(await welcome.accountAssumedBeforeCode(_phone), isTrue, reason: 'the welcome screen: the code decides');
-    final AuthCubit signUp = AuthCubit(notificationsFirestore: _Bell())..usersFirestore = users;
-    expect(await signUp.numberTakenBeforeCode(_phone), isFalse, reason: 'the sign-up pages: never «already used» before the code');
-    expect(users.asked, isEmpty);
-    await welcome.close();
-    await signUp.close();
   });
 
   // The pages' own taps (rev2's P2-1): a page that asked the existence check itself again, or asked the other
@@ -454,7 +351,7 @@ void main() {
           stray.add(request);
           return http.Response('', 599);
         }));
-    final AuthCubit cubit = AuthCubit(notificationsFirestore: _Bell())..authApi = a1(200, <String, Object?>{'expiresInSeconds': 300});
+    final AuthCubit cubit = AuthCubit()..authApi = a1(200, <String, Object?>{'expiresInSeconds': 300});
     final String? first = await caught(() => cubit.resendCodeTo(_phone));
     expect(stray.map((http.Request r) => r.url.host), isEmpty, reason: 'the resend went to the Firebase function');
     expect(first, isNull, reason: 'a code is on its way');
@@ -463,13 +360,13 @@ void main() {
     expect(cubit.secondsUntilResend(), isPositive, reason: 'the countdown starts on a code that was sent');
     // A refusal is the API's own sentence for its code, and starts no countdown.
     sent.clear();
-    final AuthCubit refused = AuthCubit(notificationsFirestore: _Bell())
+    final AuthCubit refused = AuthCubit()
       ..authApi = a1(429, <String, Object?>{'error': <String, Object?>{'code': 'cooldown', 'retryAfterSeconds': 42}});
     expect(await caught(() => refused.resendCodeTo(_phone)), 'برجاء الانتظار 42 ثانية قبل طلب كود جديد');
     expect(<Object?>[sent.length, refused.secondsUntilResend()], <Object?>[1, 0]);
     // The channel the screen chose goes with it — SMS, which A1 refuses by name until a Saudi vendor exists.
     sent.clear();
-    final AuthCubit sms = AuthCubit(notificationsFirestore: _Bell())
+    final AuthCubit sms = AuthCubit()
       ..channel = 'sms'
       ..authApi = a1(503, <String, Object?>{'error': <String, Object?>{'code': 'channel_unavailable', 'reason': 'sms'}});
     expect(await caught(() => sms.resendCodeTo(_phone)), 'الرسائل النصية غير متاحة حالياً، اختر واتساب');
@@ -514,10 +411,9 @@ void main() {
     expect(<Object?>[open.mustUpdate, sent.length], <Object?>[false, 1]);
   });
 
-  test('DELETE ACCOUNT: the API build asks BG for a code to the login number, then deletes with it (B6) — not the Firebase function', () async {
-    expect(AccountDeletion.choose(), isA<ApiAccountDeletion>());
+  test('DELETE ACCOUNT: the app asks BG for a code to the login number, then deletes with it (B6)', () async {
     final List<http.Request> sent = <http.Request>[];
-    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+    final AccountDeletion deletion = AccountDeletion(MeApi(ApiClient(
       baseUrl: ApiConfig.baseUrl,
       tokens: _liveSession(),
       client: MockClient((http.Request request) async {
@@ -541,7 +437,7 @@ void main() {
       _jsonAnswer(200, <String, Object?>{'expiresInSeconds': 600}),
       _jsonAnswer(200, <String, Object?>{'done': true}),
     ];
-    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+    final AccountDeletion deletion = AccountDeletion(MeApi(ApiClient(
       baseUrl: ApiConfig.baseUrl,
       tokens: _liveSession(),
       client: MockClient((http.Request request) async {
@@ -595,7 +491,7 @@ void main() {
 
   testWidgets('DELETE ACCOUNT: with B6 in flight the code page cannot be left, by the arrow or by Back — the delete lands, and the opener hears it', (WidgetTester t) async {
     final Completer<http.Response> b6 = Completer<http.Response>();
-    final ApiAccountDeletion deletion = ApiAccountDeletion(MeApi(ApiClient(
+    final AccountDeletion deletion = AccountDeletion(MeApi(ApiClient(
       baseUrl: ApiConfig.baseUrl,
       tokens: _liveSession(),
       client: MockClient((http.Request request) => b6.future),
@@ -820,30 +716,29 @@ void main() {
     expect(await refused(_jsonAnswer(401, <String, Object?>{'error': <String, Object?>{}})), startFailed);
   });
 
-  test('NAFATH START: the screen starts through NafathStart — only its Firestore half names the function', () {
+  test('NAFATH START: the screen starts through NafathStart (T1) — nothing in lib/ names the old nafathStart function', () {
     // By the name, not a call's spelling: a tear-off (`.startNafath` passed on, no parenthesis) reaches it too.
     final RegExp call = RegExp(r'\bstartNafath\b');
-    // The control: the scan's pattern finds the call where the Firestore half makes it.
-    expect(call.hasMatch(File('lib/data/nafath/nafath_start.dart').readAsStringSync()), isTrue);
+    // The control: the scan's pattern finds the call as the removed Firebase half made it.
+    expect(call.hasMatch('final Map<String, dynamic> out = await functions.startNafath();'), isTrue);
     final Map<String, int> named = <String, int>{};
     for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       final int n = entity.readAsLinesSync().where((String line) => !line.trimLeft().startsWith('//') && call.hasMatch(line)).length;
       if (n > 0) named[entity.path] = n;
     }
-    // Its declaration, once, where it is defined; and the one call, in the Firestore half.
-    expect(named, <String, int>{'lib/data/nafath/nafath_start.dart': 1, 'lib/data/web_services/functions_api.dart': 1});
+    expect(named, isEmpty);
   });
 
-  test('REVIEW REPLY: the API build answers a review with F3, signed — not the review\'s Firestore document — and F3 tells the reviewer itself', () async {
+  test('REVIEW REPLY: a review is answered with F3, signed', () async {
     const String review = '0190c0de-0000-7000-8000-000000000001';
     final List<String> sent = <String>[];
     final List<http.Response> answers = <http.Response>[
       _jsonAnswer(200, <String, Object?>{'repliedAt': '2026-10-25T12:00:00.000Z'}),
       _jsonAnswer(409, <String, Object?>{'error': <String, Object?>{'code': 'conflict', 'reason': 'already_replied'}}),
     ];
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
-    // The store the build chooses is pinned above (USERS); here it is the one the reply goes through.
+    final UsersCubit cubit = UsersCubit();
+    // The store is pinned above (USERS); here it is the one the reply goes through.
     cubit.contractorReviews = ReviewsApi(ApiClient(
       baseUrl: ApiConfig.baseUrl,
       tokens: _liveSession(),
@@ -854,7 +749,6 @@ void main() {
     ));
     await cubit.replyToRatingFromCubit(reviewId: review, reply: '  شكرًا على تقييمك  ');
     expect(sent, <String>['POST ${ApiConfig.baseUrl}/reviews/$review/reply Bearer acc {"reply":"شكرًا على تقييمك"}']);
-    expect(cubit.replyTellsReviewer, isTrue, reason: 'F3 writes the reviewer\'s notice inside the reply; the page must not send a second');
     // A refusal is F3's, by name, for the page to report.
     await expectLater(
         cubit.replyToRatingFromCubit(reviewId: review, reply: 'مرة ثانية'),
@@ -862,10 +756,8 @@ void main() {
     await cubit.close();
   });
 
-  test('PROFILE: the signed-in account is read by B1, through the client built for it — no users/{phone} document is asked for', () async {
-    final UsersCubit cubit = UsersCubit(notificationsFirestore: _Bell());
-    final _Users users = _Users();
-    cubit.usersFirestore = users;
+  test('PROFILE: the signed-in account is read by B1, through the client built for it', () async {
+    final UsersCubit cubit = UsersCubit();
     isGuestUser = false;
     // B1 needs a session and this run has none, so the client refuses before it sends (see the header).
     await expectLater(
@@ -874,7 +766,6 @@ void main() {
             .having((ApiException e) => e.status, 'status', 401)
             .having((ApiException e) => e.code, 'code', 'unauthenticated')));
     expect(cubit.meApi, isA<MeApi>());
-    expect(users.asked, isEmpty);
     await cubit.close();
   });
 
@@ -882,31 +773,17 @@ void main() {
     expect(buildsElevator(), isA<ApiElevator>());
   });
 
-  test("MODERATORS: the tab is the database's list, as B1 said it — not the phone list — and no Firestore control is drawn, stepped up or not", () {
+  test("MODERATORS: the tab is the database's list, as B1 said it — not a phone list", () {
     addTearDown(ModeratorSession.instance.forget);
-    const String onThePhoneList = '+966559020008';
-    expect(Moderators.contains(onThePhoneList), isTrue, reason: 'CONTROL: the number is on the phone list');
-    expect(Moderators.drawsTab(onThePhoneList), isFalse, reason: 'a number written down is no moderator here');
+    expect(Moderators.drawsTab(), isFalse, reason: 'B1 has listed nobody yet');
     ModeratorSession.instance.standing(listed: true, elevated: true);
-    expect(<bool>[Moderators.drawsTab(_phone), ModeratorSession.instance.isElevated], <bool>[true, true]);
-    expect(<bool>[Moderators.canModerate(onThePhoneList), Moderators.canModerate(_phone)], <bool>[false, false],
-        reason: 'every control canModerate gates writes Firestore');
+    expect(<bool>[Moderators.drawsTab(), ModeratorSession.instance.isElevated], <bool>[true, true]);
   });
 
-  test('SIGNED IN: the forms ask the phone the tokens name, never Firebase — which has no session on this build', () {
-    // On this build no Firebase session ever exists, so asking it answered '' for every account:
-    // the listing, property and ad forms refused to publish with «انتهت جلسة الدخول», and no form
-    // kept a draft. Asking it here would answer '' too (no Firebase app in a unit test), so the
-    // first expectation is red for a getter that asks Firebase.
+  test('SIGNED IN: the forms ask the phone the tokens name', () {
     userPhone = _phone;
-    final String? Function() session = SignedIn.firebasePhone;
-    addTearDown(() {
-      SignedIn.firebasePhone = session;
-      userPhone = null;
-    });
+    addTearDown(() => userPhone = null);
     expect(SignedIn.phone, _phone, reason: 'the in-memory phone /me named for the tokens');
-    SignedIn.firebasePhone = () => '+966552160054';
-    expect(SignedIn.phone, _phone, reason: 'a Firebase session that did answer is still not this build\'s identity');
     // The listing form prefills its contact field with it, and the write normalises that field:
     // the prefill has to pass unchanged rather than come back as a refusal.
     expect(contactPhoneE164(SignedIn.phone), _phone);
@@ -914,7 +791,7 @@ void main() {
     expect(SignedIn.phone, '', reason: 'nobody signed in: the forms refuse and keep no draft');
   });
 
-  test('EVERY PLACE lib/ asks which build it is is listed above with what holds it — a new one is red until it is', () {
+  test('EVERY PLACE lib/ reads the API settings is listed above — a build switch put back is red', () {
     final RegExp ask = RegExp(r'\bApiConfig\.|API_URL');
     // The control: the scan's pattern finds the question where it is defined.
     expect(ask.hasMatch(File('lib/data/api/api_config.dart').readAsStringSync()), isTrue);
@@ -932,8 +809,8 @@ void main() {
   });
 }
 
-/// As in the Firestore half: each seam's store against its matcher, by name, and the seams
-/// themselves against the list written here.
+/// Each seam's store against its matcher, by name, and the seams themselves against the list
+/// written here.
 void _expectStores(Map<String, Object> chosen, Map<String, Matcher> want) {
   expect(chosen.keys.toList()..sort(), want.keys.toList()..sort(), reason: 'the seams this store-holder chooses');
   for (final MapEntry<String, Matcher> seam in want.entries) {
@@ -941,49 +818,9 @@ void _expectStores(Map<String, Object> chosen, Map<String, Matcher> want) {
   }
 }
 
-class _Bell implements NotificationsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Listings implements ListingsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Properties implements PropertiesFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-class _Ads implements SponsoredAdsFirestore {
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
-}
-
-/// Records whether Firestore was asked the two questions the Firestore half's `_Users` answers —
-/// on this build neither may be.
-class _Users extends UsersFirestore {
-  final List<String> asked = <String>[];
-
-  @override
-  Future<bool> checkUserExistance(String phone) async {
-    asked.add('checkUserExistance $phone');
-    return true;
-  }
-
-  @override
-  Future<UserModel> gettUserDataByPhone(String phone) async {
-    asked.add('gettUserDataByPhone $phone');
-    return UserModel.fromJson(<String, dynamic>{'phone': phone, 'name': 'مقاول'});
-  }
-}
-
 /// A cubit whose code request is recorded instead of sent: what a page's tap asked for.
 class _CodeRequests extends AuthCubit {
-  _CodeRequests() : super(notificationsFirestore: _Bell()) {
-    usersFirestore = _Users();
-  }
+  _CodeRequests() : super();
 
   final List<String> sent = <String>[];
 

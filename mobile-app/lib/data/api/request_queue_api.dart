@@ -61,7 +61,7 @@ class RequestQueueApi {
   /// D21: a publication (`open`), with no note, as the site sends it; or a
   /// refusal with the reason the customer reads — trimmed and cut between
   /// characters within the column's cap. The page sends none without one, as
-  /// the site and the Firebase page both refuse to. Refused by name: 404
+  /// the site refuses to and the Firebase page did. Refused by name: 404
   /// `not_found` (no longer there to decide), 403 `forbidden` (no longer
   /// stepped up).
   Future<void> decide(String id, {required bool publish, String note = ''}) async {
