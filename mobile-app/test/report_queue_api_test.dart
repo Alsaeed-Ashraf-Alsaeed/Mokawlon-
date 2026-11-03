@@ -45,11 +45,11 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 /// O2's row (report-routes.ts's REPORT), every field it requires.
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
-        String? reporterPhone = _reporterPhone, String note = ''}) =>
+        String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z'}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
-      'filedAt': '2026-11-01T10:00:00.000Z', 'status': status, 'resolvedBy': status == 'pending' ? null : 'mod',
+      'filedAt': filedAt, 'status': status, 'resolvedBy': status == 'pending' ? null : 'mod',
       'resolvedAt': status == 'pending' ? null : '2026-11-01T12:00:00.000Z', 'resolutionNote': note, 'tookDown': false,
       'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
       'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
@@ -247,6 +247,23 @@ void main() {
         find.textContaining('المُبلِّغ').evaluate().length,
       ], <int>[0, 0, 0]);
       expect(find.textContaining('المُبلَّغ عنه'), findsNothing, reason: 'a report against no account names no reported party (rev22, R-5)');
+    });
+
+    testWidgets('A CLOSED ROW\'S AGE at its longest, «منذ 11 يومًا» and «منذ 11 شهرًا», beside both chips stays inside the card: the age grows with the report, and from 3 Nov a row filed on 1 Nov pushed past the edge', (WidgetTester tester) async {
+      for (final MapEntry<int, String> age in <int, String>{11: 'منذ 11 يومًا', 330: 'منذ 11 شهرًا'}.entries) {
+        // Filed against the clock the page reads, so the age is the same on any day the suite runs.
+        final String filed = DateTime.now().toUtc().subtract(Duration(days: age.key, hours: 1)).toIso8601String();
+        final _Server s = _Server(<Map<String, dynamic>>[]);
+        s.rows = (http.Request req) => http.Response(jsonEncode(<String, dynamic>{'items': <Object>[
+              if (req.url.queryParameters['status'] == 'resolved') _row(_r1, status: 'resolved', filedAt: filed)]}), 200, headers: _json);
+        await tester.pumpWidget(const SizedBox());
+        await pump(tester, s);
+        await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+        await _settle(tester);
+        expect(find.widgetWithText(AppChip, 'تمت المعالجة'), findsOneWidget, reason: '${age.value}: the row has both chips');
+        expect(find.text(age.value), findsOneWidget, reason: age.value);
+        expect(tester.takeException(), isNull, reason: '${age.value}: the row overflowed');
+      }
     });
 
     testWidgets('THE TABS: each reads its own status; a closed row shows its verdict and its note, and no buttons; empties in the Firebase page\'s words', (WidgetTester tester) async {

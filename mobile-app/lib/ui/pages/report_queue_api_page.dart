@@ -382,10 +382,17 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
                   color: status == ReportStatus.resolved ? const Color(0xFF2F8F5B) : Colors.blueGrey,
                   background: Colors.grey.shade100,
                 ),
-              const Spacer(),
-              Text(
-                arabicRelativeTime(report.filedAt),
-                style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+              // The age takes what the chips leave and ends in «…» past it. It grows
+              // with the report («منذ يوم», then «منذ 11 شهرًا»), and beside a Spacer
+              // it pushed the row past the card's edge once a closed row had both chips.
+              Expanded(
+                child: Text(
+                  arabicRelativeTime(report.filedAt),
+                  textAlign: TextAlign.end,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+                ),
               ),
             ],
           ),
