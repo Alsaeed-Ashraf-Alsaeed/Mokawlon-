@@ -110,13 +110,21 @@ export function ComplaintQueueApi({
         return;
       }
       if (out.kind === "closed") {
-        // Closed since the page was read: the case as it now stands, its buttons gone, and why nothing was saved.
-        const now = await apiGet<ModeratorCase>(`/admin/complaints/${encodeURIComponent(caseNumber)}`);
-        if (now.ok) {
-          setFiles((f) => ({ ...f, [caseNumber]: caseFile(now.data) }));
-          setRows((list) => list.map((x) => (x.caseNumber === caseNumber ? complaintRow(now.data) : x)));
+        // Closed since the page was read: the case as it now stands, its buttons gone, and why nothing was saved. On
+        // the open half it leaves the list, as a case closed here does, and the sentence goes above the list. Then the
+        // page is read again, as after a decision, or Back by a client link draws the copy from before, open and live.
+        if (view === "open") {
+          setRows((list) => list.filter((x) => x.caseNumber !== caseNumber));
+          setError({ caseNumber: "", message: out.message });
+        } else {
+          const now = await apiGet<ModeratorCase>(`/admin/complaints/${encodeURIComponent(caseNumber)}`);
+          if (now.ok) {
+            setFiles((f) => ({ ...f, [caseNumber]: caseFile(now.data) }));
+            setRows((list) => list.map((x) => (x.caseNumber === caseNumber ? complaintRow(now.data) : x)));
+          }
+          setError({ caseNumber, message: out.message });
         }
-        setError({ caseNumber, message: out.message });
+        readAgain();
         return;
       }
       if (out.kind !== "decided") {
@@ -145,9 +153,13 @@ export function ComplaintQueueApi({
     </div>
   );
 
+  // A case that left with its sentence has no card to carry it, so that one sentence sits above the list.
+  const above = error && error.caseNumber === "" ? <p role="alert" className="mb-4 text-sm text-red-700">{error.message}</p> : null;
+
   if (rows.length === 0) {
     return (
       <>
+        {above}
         <p className="mt-10 text-center text-ink-faint">
           {view === "closed" ? COPY.emptyClosed : view === "all" ? COPY.emptyAll : COPY.emptyOpen}
         </p>
@@ -158,6 +170,7 @@ export function ComplaintQueueApi({
 
   return (
     <>
+      {above}
       <ul className="flex flex-col gap-4">
         {rows.map((c) => {
           const file = files[c.caseNumber];

@@ -48,6 +48,17 @@ describe("an admin half adopts a new read of its page, and reads it again after 
       const presses = [...src.matchAll(/onClick=\{\(\) => decide\(/g)].map((m) => src.slice(src.lastIndexOf("<button", m.index), m.index));
       expect(presses.length, `${f}: its decision buttons`).toBeGreaterThanOrEqual(2);
       for (const b of presses) expect(b, `${f}: a decision button is held`).toMatch(/disabled=\{held[ }]/);
+      // Every branch of decide() that redraws a row reads the page again before it returns, a refusal's included (the
+      // complaints half's `closed`, rev11's observation on CLOSED-DECIDE): a redraw the router's copy never had is
+      // undone by Back, which draws that copy, buttons live.
+      const sets = [...decide.matchAll(/setRows\(/g)].map((m) => m.index);
+      expect(sets.length, `${f}: decide() redraws`).toBeGreaterThan(0);
+      for (const at of sets) {
+        const ret = decide.indexOf("return;", at);
+        const until = ret === -1 ? decide.length : ret;
+        const branch = decide.slice(at, until);
+        expect(branch, `${f}: the redraw at ${decide.slice(at, at + 60)}… reads again before it returns`).toContain("readAgain();");
+      }
     });
   }
 });
