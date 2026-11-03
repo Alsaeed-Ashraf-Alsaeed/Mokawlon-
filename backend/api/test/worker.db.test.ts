@@ -181,8 +181,8 @@ describe('the swept rows, as their owner reads them', () => {
     await owner!.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() - interval '1 minute' WHERE id = $1`, [lid]);
     const pid = await lapsedProperty(landlord, 'فيلا للبيع بحي الياسمين');
     const read = () => withActor(app!, { role: 'user', accountId: landlord, sessionId }, async (tx) => ({
-      list: (await myListings(tx, 50)).find((m) => m.id === lid), one: await myListing(tx, lid),
-      props: (await myProperties(tx, 50)).find((m) => m.id === pid), prop: await myProperty(tx, pid),
+      list: (await myListings(tx, { limit: 50 })).items.find((m) => m.id === lid), one: await myListing(tx, lid),
+      props: (await myProperties(tx, { limit: 50 })).items.find((m) => m.id === pid), prop: await myProperty(tx, pid),
     }));
     // The control: before the sweep both are switched on, so it is the sweep that switches them off.
     const before = await read();

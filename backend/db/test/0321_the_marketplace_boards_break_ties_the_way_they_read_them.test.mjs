@@ -17,6 +17,7 @@ import { listProperties, encodeCursor as propertyCursor } from '../../core/src/p
 import { propertyStrip } from '../../core/src/property-related.ts';
 import { myListings } from '../../core/src/listing-write.ts';
 import { myProperties } from '../../core/src/property-write.ts';
+import { encodeCursor as ownCursor } from '../../core/src/cursor.ts';
 import { UNDATED_PHOTO_AT } from '../../etl/src/load/contractors.mjs';
 
 const OWNER_URL = databaseUrl();
@@ -57,8 +58,8 @@ before(async () => {
   // cheaply, and which one the planner took turned on what earlier files had left in the table: alone, on
   // a database those files had emptied, this test failed «read through another index» (LB-6a, 2 of 2).
   // The seller is an owner the old data never dated: with no dated advert newer than the run, its own
-  // list's newest fifty are inside it, where an owner with fifty dated adverts never reaches it (the
-  // owners' lists take no cursor). Listings are `migrated` (the photo floor skips those); properties of
+  // list's newest fifty are inside it; an owner with fifty dated adverts reaches it by the owner's lists'
+  // cursor (MINE-CURSOR), which the page in the run below asks for. Listings are `migrated` (the photo floor skips those); properties of
   // the page's group are `wanted` (no licence, no photo floor), and the other group's carry a licence and
   // three photographs.
   const SHAPE = (page, other) => `SELECT g, '${STAND_IN}'::timestamptz AS at,
@@ -101,6 +102,10 @@ before(async () => {
         ORDER BY id DESC OFFSET $2 LIMIT 1`,
       [seller, RUN / 2, GROUP[t]])).rows[0];
     cursor[t] = { run: await mid(`posted_at = '${STAND_IN}'`, 'posted_at'), unpriced: await mid('price IS NULL', 'price') };
+    // The owner's own list's cursor, near the head of the seller's rows, which are all in the run.
+    cursor[t].own = (await db.query(
+      `SELECT posted_at::text AS k, id FROM ${t} WHERE owner_id = $1 ORDER BY posted_at DESC, id DESC OFFSET 10 LIMIT 1`,
+      [seller])).rows[0];
   }
   await db.query('ANALYZE listings'); await db.query('ANALYZE properties');
 });
@@ -227,12 +232,16 @@ describe('0321 the marketplace boards break ties the way they read them', () => 
     assert.notDeepEqual(p.sorts, [], 'a page no index can order came back unsorted');
   });
 
-  test('«إعلاناتي», as the seller: the newest fifty of a stand-in run larger than fifty, read in order from the owner index', async () => {
-    for (const [name, call, index] of [['H9 myListings', myListings, 'listings_owner'], ['G12 myProperties', myProperties, 'properties_owner']]) {
-      const p = await planOf((q) => call(q, 50), seller);
-      assert.deepEqual(p.sorts, [], `${name}: the page is sorted`);
-      assert.equal(p.index, index, `${name}: read through another index`);
-      assert.equal(p.read, 50, `${name}: the scan read ${p.read} rows for a page of 50`);
+  test('«إعلاناتي», as the seller: the newest fifty of a stand-in run larger than fifty, and a page inside it by the list\'s own cursor, each read in order from the owner index', async () => {
+    for (const [name, call, index, t] of [['H9 myListings', myListings, 'listings_owner', 'listings'], ['G12 myProperties', myProperties, 'properties_owner', 'properties']]) {
+      for (const [page, opts] of [['first page', { limit: 50 }], ['a page in the run', { limit: 50, cursor: ownCursor(null, cursor[t].own.k, cursor[t].own.id) }]]) {
+        const p = await planOf((q) => call(q, opts), seller);
+        assert.deepEqual(p.sorts, [], `${name}, ${page}: the page is sorted`);
+        assert.equal(p.index, index, `${name}, ${page}: read through another index`);
+        // Fifty, and the one that says there is more (MINE-CURSOR).
+        assert.equal(p.read, 51, `${name}, ${page}: the scan read ${p.read} rows for a page of 50`);
+        assert.equal(p.removed, 0, `${name}, ${page}: the owner index discarded ${p.removed} rows`);
+      }
     }
   });
 

@@ -17,7 +17,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
+  BadCursorError, completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
 import {
@@ -199,18 +199,24 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         properties: {
           status: { type: 'string',
             enum: ['pending', 'open', 'inProgress', 'completed', 'closed', 'rejected'] },
+          cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: MY_REQUEST } }, required: ['items'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_REQUEST }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses,
       },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { status, limit } = req.query as { status?: string; limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => myRequests(tx, { status, limit }));
-    return reply.code(200).send({ items });
+    const { status, cursor, limit } = req.query as { status?: string; cursor?: string; limit?: number };
+    try {
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myRequests(tx, { status, cursor, limit })));
+    } catch (err) {
+      // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   // D10 — one of them, by id.

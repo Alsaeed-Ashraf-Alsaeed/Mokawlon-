@@ -310,7 +310,7 @@ describe('publishing a listing (H4, H9)', () => {
     const session = (await owner!.query(
       'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1',
       [me.id])).rows[0].id as string;
-    const rows = await withActor(pool!, { role: 'user', accountId: me.id, sessionId: session }, (tx) => myListings(tx, 50));
+    const { items: rows } = await withActor(pool!, { role: 'user', accountId: me.id, sessionId: session }, (tx) => myListings(tx, { limit: 50 }));
     assert.ok(Array.isArray(rows));
     for (const r of rows) {
       assert.equal(typeof r.status, 'string');

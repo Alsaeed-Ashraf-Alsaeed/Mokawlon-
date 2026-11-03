@@ -117,6 +117,19 @@ export function decodeOrder<S extends string>(
   return order[0] === 'unread' ? decodeCursor(raw, sort, 'unread') : decodeCursor(raw, sort, order[0], order[1]);
 }
 
+/**
+ * Where a newest-first list resumes, `(posted_at, id)` below the cursor's, or `null` for its first page: the one order
+ * of the owner's own lists (G12, H9, I8, D9: `posted_at DESC, id DESC`, sort `null`, `posted_at` NOT NULL, so a null
+ * key is refused). A cursor not minted that way throws BadCursorError, which the route answers 400. One copy for the
+ * four, where each reader of a cursor here has carried its own three lines.
+ */
+export function afterNewest(cursor: string | null | undefined): { key: string; id: string } | null {
+  if (!cursor) return null;
+  const c = decodeCursor(cursor, null, 'instant');
+  if (!c || c.key === null) throw new BadCursorError();
+  return { key: c.key, id: c.id };
+}
+
 /** `<col>::text` of a `timestamptz`, as a query mints it: day, time, up to six decimals, an offset or `Z`. */
 const INSTANT = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,6})?(?:[+-](\d{2})(?::?(\d{2}))?|Z)$/;
 

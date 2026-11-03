@@ -188,13 +188,13 @@ describe("the page, run with its server reads stood in", () => {
     { ...ROW, id: "p-3", slug: "أرض-p3", title: "أرض", status: "rejected", review_note: "الصور غير واضحة", is_active: false },
     { ...ROW, id: "p-4", slug: "مطلوب-p4", title: "مطلوب شقة", offer_type: "wanted", offer_group: "wanted", ad_license_number: null, ad_license_expiry: null },
   ];
-  async function run(mode: "api" | "firebase", rows: Record<string, unknown>[] | null) {
+  async function run(mode: "api" | "firebase", rows: Record<string, unknown>[] | null, cursor?: string) {
     server.mode = mode;
     server.rows = rows;
     server.statements.length = 0;
     server.asked.length = 0;
     const { default: MyPropertiesPage } = await import("@/app/me/properties/page");
-    return MyPropertiesPage();
+    return MyPropertiesPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
   }
 
   it("on the new backend: core's statement as the visitor, fifty at most; the controls handed id, status, the flags and no count; each card linked by its slug when the board shows it and by its id when not; the rejected and the lapsed told; Firebase never asked", async () => {
@@ -204,7 +204,8 @@ describe("the page, run with its server reads stood in", () => {
     const page = await run("api", ROWS);
     expect(server.statements).toHaveLength(1);
     expect(server.statements[0].text).toContain("WHERE p.owner_id = app_account_id() AND p.deleted_at IS NULL");
-    expect(server.statements[0].values).toEqual([50]);
+    // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
+    expect(server.statements[0].values).toEqual([51, null, null]);
     expect(all(page, MyPropertyActions).map((e) => e.props.property)).toStrictEqual([
       { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: false },
       // Its licence lapsed: no «إعادة التشغيل» or «إيقاف مؤقت», which cure nothing (rev11, PILL-SIBLINGS).
@@ -216,6 +217,28 @@ describe("the page, run with its server reads stood in", () => {
     expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/p-2", "/properties/p-3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);
     expect(all(page, Notice).map((e) => e.props.title)).toEqual(["مرفوض: أرض", "انتهت صلاحية ترخيص «فيلا للإيجار» فتوقف عرضه"]);
     expect(server.asked).toEqual(["asVisitor"]);
+  });
+
+  it("MINE-CURSOR: a page past the fiftieth by G12's own cursor (`?cursor=`), «عقارات أقدم» to the next while core hands one back and none on the last; a cursor that is not G12's, or one past rows since removed, back to the first page", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const { PropertyCard } = await import("@/components/PropertyCard");
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-20 10:00:00.123456+00", id = "0e000000-0000-4000-8000-000000000051";
+    const older = (page: unknown) => all(page, AppLink).filter((e) => e.props.children === "عقارات أقدم").map((e) => String(e.props.href));
+    // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
+    const first = await run("api", Array.from({ length: 51 }, (_, i) => ({ ...ROW, id: `p-${i}`, slug: `s-${i}`, title: `عقار ${i}`, sort_key: at })));
+    expect(server.statements[0].values).toEqual([51, null, null]);
+    expect(all(first, PropertyCard)).toHaveLength(50);
+    expect(older(first)).toEqual([`/me/properties?cursor=${encodeURIComponent(encodeCursor(null, at, "p-49"))}`]);
+    // The next page: the cursor reaches core as its id and key, and the last page has no link.
+    const last = await run("api", ROWS, encodeCursor(null, at, id));
+    expect(server.statements[0].values).toEqual([51, id, at]);
+    expect(older(last)).toEqual([]);
+    // Not G12's (a board's cursor names its sort), and past rows since removed: the first page, by a redirect.
+    await expect(run("api", ROWS, encodeCursor("newest", at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
+    expect(server.statements.length === 0).toBe(true);
+    await expect(run("api", [], encodeCursor(null, at, id))).rejects.toThrow("NEXT_REDIRECT /me/properties");
+    expect(server.asked).toContain("redirect /me/properties");
   });
 
   it("on the new backend, an ad the board hides for its owner's suspension or for a run that is over links by its id, which the page answers to its owner alone", async () => {

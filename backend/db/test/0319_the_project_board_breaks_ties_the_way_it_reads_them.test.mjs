@@ -10,6 +10,8 @@ import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
+import { myRequests } from '../../core/src/request-write.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -19,7 +21,7 @@ const PH = { customer: '+966552160310' };
 const STAND_IN = '2000-01-01T00:00:00+03:00';
 const RUN = 60;      // projects at the stand-in, per tab
 const PAGE = 17;     // D1 asks for one more than it shows
-let db, app, customerId, cityId;
+let db, app, customerId, cityId, mineAt;
 const cursor = {};
 
 async function etl(work) {
@@ -53,6 +55,10 @@ before(async () => {
       `SELECT id FROM requests WHERE customer_id = $1 AND status = $2::request_status ORDER BY id DESC OFFSET $3 LIMIT 1`,
       [customerId, status, RUN / 2])).rows[0].id;
   }
+  // D9's cursor, near the head of the customer's own list, which is the whole run: the key as core mints it, as text.
+  mineAt = (await db.query(
+    `SELECT id, posted_at::text AS k FROM requests WHERE customer_id = $1 ORDER BY posted_at DESC, id DESC OFFSET 10 LIMIT 1`,
+    [customerId])).rows[0];
   await db.query('ANALYZE requests');
 });
 after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); });
@@ -61,6 +67,13 @@ after(async () => { if (db) await cleanup(); await db?.end(); await app?.end(); 
  *  out too, incremental ones included (0317's test has the measurement): on a fixture this size the ordered
  *  index and another index with a sort of a row or two tie, and what earlier files leave in the heap decides
  *  it. A sort priced out still appears where no index can give the order, which this file's control shows. */
+/** The statement core issues, and its parameters: the first one it asks, read through a queryer that answers nothing. */
+async function statementOf(call) {
+  const asked = [];
+  await call({ query: async (sql, params) => { asked.push([sql, params]); return { rows: [] }; } });
+  return asked[0];
+}
+
 async function planOf(sql, params, who = null) {
   await app.query('BEGIN');
   try {
@@ -69,8 +82,10 @@ async function planOf(sql, params, who = null) {
     await app.query('SET LOCAL enable_sort = off');
     await app.query('SET LOCAL enable_incremental_sort = off');
     const { rows } = await app.query(`EXPLAIN (ANALYZE, FORMAT JSON) ${sql}`, params);
+    // The page's own nodes, as 0321's: a correlated subquery (D9's trades and photographs, aggregated in order per
+    // row) sorts inside the row, not the page.
     const nodes = [];
-    const walk = (n) => { nodes.push(n); (n.Plans ?? []).forEach(walk); };
+    const walk = (n) => { nodes.push(n); (n.Plans ?? []).filter((c) => c['Parent Relationship'] !== 'SubPlan').forEach(walk); };
     walk(rows[0]['QUERY PLAN'][0].Plan);
     const scan = nodes.find((n) => n['Index Name'] !== undefined);
     return { sorts: nodes.filter((n) => /Sort/.test(n['Node Type'])).map((n) => n['Node Type']),
@@ -118,13 +133,14 @@ describe('0319 the project board breaks ties the way it reads them', () => {
       assert.equal(p.index, index, `${name}: read through another index`);
       assert.equal(p.scanned, PAGE, `${name}: the scan read ${p.scanned} rows for a page of ${PAGE}`);
     }
-    // D9, as the customer: all of their projects posted at the stand-in, fifty at most.
-    const mine = await planOf(
-      `SELECT r.id FROM requests r WHERE r.customer_id = app_account_id() AND r.deleted_at IS NULL
-         ORDER BY r.posted_at DESC, r.id DESC LIMIT 50`, [], customerId);
-    assert.deepEqual(mine.sorts, [], '«طلباتي»: the page is sorted');
-    assert.equal(mine.index, 'requests_customer');
-    assert.equal(mine.scanned, 50, `«طلباتي»: the scan read ${mine.scanned} rows for a page of 50`);
+    // D9, as the customer, through core's own statement (MINE-CURSOR): the first page, and a page from inside the run
+    // by D9's own cursor, each fifty and the one that says there is more, read in order from the owner index.
+    for (const [name, opts] of [['first page', {}], ['a page in the run', { cursor: encodeCursor(null, mineAt.k, mineAt.id) }]]) {
+      const mine = await planOf(...await statementOf((q) => myRequests(q, opts)), customerId);
+      assert.deepEqual(mine.sorts, [], `«طلباتي», ${name}: the page is sorted`);
+      assert.equal(mine.index, 'requests_customer', `«طلباتي», ${name}: read through another index`);
+      assert.equal(mine.scanned, 51, `«طلباتي», ${name}: the scan read ${mine.scanned} rows for a page of 50`);
+    }
   });
 
   test('THE CONTROL: a sort priced out still appears where no index can give the order, so an unsorted page is the index\'s doing', async () => {
@@ -140,5 +156,10 @@ describe('0319 the project board breaks ties the way it reads them', () => {
       [customerId, cursor.open, cursor.closed]);
     assert.deepEqual(rows.map((r) => [r.s, r.n, r.at]), [['closed', RUN, 1], ['open', RUN, 1]]);
     for (const r of rows) assert.ok(r.after_cursor > PAGE, `${r.s}: only ${r.after_cursor} rows after the cursor`);
+    // D9's cursor sits in the run, with more than a page of the customer's own after it.
+    const { rows: [d9] } = await db.query(
+      `SELECT count(*)::int AS n FROM requests WHERE customer_id = $1 AND (posted_at, id) < ($2::timestamptz, $3::uuid)`,
+      [customerId, mineAt.k, mineAt.id]);
+    assert.ok(new Date(mineAt.k).getTime() === new Date(STAND_IN).getTime() && d9.n > 51, `D9's cursor: ${mineAt.k}, ${d9.n} after it`);
   });
 });

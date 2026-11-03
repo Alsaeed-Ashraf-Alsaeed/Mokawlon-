@@ -180,14 +180,36 @@ describe("the page, run with its server reads stood in", () => {
     { ...ROW, id: "l-4", slug: "بلك-l4", title: "بلك", expires_at: "2020-01-01T00:00:00Z" },
     { ...ROW, id: "l-5", slug: "بلاط-l5", title: "بلاط", owner_visible: false },
   ];
-  async function run(mode: "api" | "firebase", rows: Record<string, unknown>[] | null) {
+  async function run(mode: "api" | "firebase", rows: Record<string, unknown>[] | null, cursor?: string) {
     server.mode = mode;
     server.rows = rows;
     server.statements.length = 0;
     server.asked.length = 0;
     const { default: MyListingsPage } = await import("@/app/me/goods/page");
-    return MyListingsPage();
+    return MyListingsPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
   }
+
+  it("MINE-CURSOR: a page past the fiftieth by H9's own cursor (`?cursor=`), «عروض أقدم» to the next while core hands one back and none on the last; a cursor that is not H9's, or one past rows since removed, back to the first page", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const { ListingCard } = await import("@/components/ListingCard");
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-20 10:00:00.123456+00", id = "0e000000-0000-4000-8000-000000000051";
+    const older = (page: unknown) => all(page, AppLink).filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href));
+    // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
+    const first = await run("api", Array.from({ length: 51 }, (_, i) => ({ ...ROW, id: `l-${i}`, slug: `s-${i}`, title: `عرض ${i}`, sort_key: at })));
+    expect(server.statements[0].values).toEqual([51, null, null]);
+    expect(all(first, ListingCard)).toHaveLength(50);
+    expect(older(first)).toEqual([`/me/goods?cursor=${encodeURIComponent(encodeCursor(null, at, "l-49"))}`]);
+    // The next page: the cursor reaches core as its id and key, and the last page has no link.
+    const last = await run("api", ROWS, encodeCursor(null, at, id));
+    expect(server.statements[0].values).toEqual([51, id, at]);
+    expect(older(last)).toEqual([]);
+    // Not H9's (a board's cursor names its sort), and past rows since removed: the first page, by a redirect.
+    await expect(run("api", ROWS, encodeCursor("newest", at, id))).rejects.toThrow("NEXT_REDIRECT /me/goods");
+    expect(server.statements.length === 0).toBe(true);
+    await expect(run("api", [], encodeCursor(null, at, id))).rejects.toThrow("NEXT_REDIRECT /me/goods");
+    expect(server.asked).toContain("redirect /me/goods");
+  });
 
   it("on the new backend: core's statement as the visitor, fifty at most; the controls handed the five fields and the label the server decided; each card linked by its slug when the board shows it and by its id when not, and drawn from its row; Firebase never asked", async () => {
     const { MyListingActions } = await import("@/components/me/MyListingActions");
@@ -195,7 +217,8 @@ describe("the page, run with its server reads stood in", () => {
     const page = await run("api", ROWS);
     expect(server.statements).toHaveLength(1);
     expect(server.statements[0].text).toContain("WHERE l.owner_id = app_account_id() AND l.deleted_at IS NULL");
-    expect(server.statements[0].values).toEqual([50]);
+    // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
+    expect(server.statements[0].values).toEqual([51, null, null]);
     expect(all(page, MyListingActions).map((e) => e.props.listing)).toStrictEqual([
       { id: "l-1", status: "approved", isActive: true, dealStatus: "available", reviewNote: "",
         sellerStatus: { label: "منشور", tone: "live", runEnded: false, runOver: false } },

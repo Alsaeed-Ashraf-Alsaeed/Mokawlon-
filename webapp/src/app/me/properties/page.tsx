@@ -7,7 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myProperties } from "@/lib/data/properties";
-import { myProperties as myPropertiesOnTheNewBackend } from "../../../../../backend/core/src/property-write.ts";
+import { BadCursorError, myProperties as myPropertiesOnTheNewBackend } from "../../../../../backend/core/src/property-write.ts";
 import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
@@ -32,10 +32,16 @@ interface Mine {
   views: number | null;
 }
 
-async function firebaseMine(): Promise<Mine[] | null> {
+/** How many ads a page draws: G12's largest page. */
+const SHOWN = 50;
+
+/** A page of the owner's ads, and the cursor for the next; null after the last, and always on Firebase, which pages none. */
+type Listed = { mine: Mine[]; next: string | null };
+
+async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
-  return (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views }));
+  return { mine: (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views })), next: null };
 }
 
 /**
@@ -47,12 +53,22 @@ async function firebaseMine(): Promise<Mine[] | null> {
  * (propertyPage.ts, PILL-SIBLINGS c) — the board also asks `owner_visible`, which the site's model does not hold. The licence's
  * date comes as the day alone (core's to_char, Riyadh's), which is no stamp parseStamp reads, so a lapsed notice would
  * show on every ad: it is read as the start of that day in Riyadh, the instant core's own licence_lapsed turns at (an
- * expiry on or before Riyadh's today), and none as lapsed, as core reads none.
+ * expiry on or before Riyadh's today), and none as lapsed, as core reads none. Fifty to a page, and the next page by
+ * G12's cursor (`?cursor=`, MINE-CURSOR); the notices are the page's own rows'. Null for nobody signed in.
  */
-async function apiMine(): Promise<Mine[] | null> {
-  const found = await asVisitor((tx) => myPropertiesOnTheNewBackend(tx, 50));
+async function apiMine(cursor: string | null): Promise<Listed | "again" | null> {
+  const found = await asVisitor(async (tx) => {
+    try {
+      return await myPropertiesOnTheNewBackend(tx, { cursor, limit: SHOWN });
+    } catch (error) {
+      if (error instanceof BadCursorError) return null;
+      throw error;
+    }
+  });
   if (!found) return null;
-  return found.value.map((m) => {
+  // A cursor that is not the list's, or one past rows since removed, starts again from the first page.
+  if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
+  const mine = found.value.items.map((m) => {
     const property = propertyFromJson({
       title: m.title, propertyType: m.propertyType, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
       status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
@@ -63,6 +79,7 @@ async function apiMine(): Promise<Mine[] | null> {
     const onTheBoard = m.ownerVisible && isLive(property);
     return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: null };
   });
+  return { mine, next: found.value.nextCursor };
 }
 
 /** What the owner's controls are handed of an ad. */
@@ -71,9 +88,13 @@ const rowOf = (m: Mine): MyPropertyRow => ({
   runOver: m.property.status === "approved" && (isLicenceExpired(m.property) || isRunEnded(m.property)),
 });
 
-export default async function MyPropertiesPage() {
-  const mine = signInFrom(process.env) === "api" ? await apiMine() : await firebaseMine();
-  if (!mine) redirect("/login?next=%2Fme%2Fproperties");
+export default async function MyPropertiesPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
+  const listed = signInFrom(process.env) === "api" ? await apiMine(cursor) : await firebaseMine();
+  if (!listed) redirect("/login?next=%2Fme%2Fproperties");
+  if (listed === "again") redirect("/me/properties");
+  const { mine, next } = listed;
 
   const properties = mine.map((m) => m.property);
   const rejected = properties.filter(
@@ -149,6 +170,13 @@ export default async function MyPropertiesPage() {
             </li>
           ))}
         </ul>
+      )}
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/properties?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            عقارات أقدم
+          </Link>
+        </div>
       )}
     </MeShell>
   );

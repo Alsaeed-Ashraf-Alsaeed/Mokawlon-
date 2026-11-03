@@ -7,7 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myListings } from "@/lib/data/listings";
-import { myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
+import { BadCursorError, myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
 import { isLive, listingFromJson, sellerStatusOf, type Listing } from "@/lib/models/listing";
 import type { MyListingRow } from "@/components/me/myListingEngine";
 import { ListingCard } from "@/components/ListingCard";
@@ -23,12 +23,18 @@ interface Mine {
   href: string;
 }
 
-async function firebaseMine(): Promise<Mine[] | null> {
+/** How many listings a page draws: H9's largest page. */
+const SHOWN = 50;
+
+/** A page of the seller's listings, and the cursor for the next; null after the last, and always on Firebase. */
+type Listed = { mine: Mine[]; next: string | null };
+
+async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
   // Every status, not only the live ones: this is the page where a seller
   // finds out that something is still in review or was refused, and why.
-  return (await myListings(phone)).map((l) => ({ listing: l, href: cardFromListing(l).href }));
+  return { mine: (await myListings(phone)).map((l) => ({ listing: l, href: cardFromListing(l).href })), next: null };
 }
 
 /**
@@ -38,12 +44,21 @@ async function firebaseMine(): Promise<Mine[] | null> {
  * by the listing's slug, its public address; any other by its id, which the page answers to its seller alone with the
  * listing and why the board does not show it (listingPage.ts, PILL-SIBLINGS b) — the slug of a listing off the board
  * names nothing anyone may see. The board also asks `owner_visible`, which the site's model does not hold, so it is
- * asked here.
+ * asked here. Fifty to a page, and the next page by H9's cursor (`?cursor=`, MINE-CURSOR). Null for nobody signed in.
  */
-async function apiMine(): Promise<Mine[] | null> {
-  const found = await asVisitor((tx) => myListingsOnTheNewBackend(tx, 50));
+async function apiMine(cursor: string | null): Promise<Listed | "again" | null> {
+  const found = await asVisitor(async (tx) => {
+    try {
+      return await myListingsOnTheNewBackend(tx, { cursor, limit: SHOWN });
+    } catch (error) {
+      if (error instanceof BadCursorError) return null;
+      throw error;
+    }
+  });
   if (!found) return null;
-  return found.value.map((m) => {
+  // A cursor that is not the list's, or one past rows since removed, starts again from the first page.
+  if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
+  const mine = found.value.items.map((m) => {
     const listing = listingFromJson({
       title: m.title, category: m.categoryKey, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
       priceText: m.priceText, status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
@@ -52,6 +67,7 @@ async function apiMine(): Promise<Mine[] | null> {
     const onTheBoard = m.ownerVisible && isLive(listing);
     return { listing, href: `/marketplace/${encodeURIComponent(onTheBoard ? m.slug : m.id)}` };
   });
+  return { mine, next: found.value.nextCursor };
 }
 
 /** What the seller's controls are handed of a listing. */
@@ -60,9 +76,13 @@ const rowOf = (l: Listing): MyListingRow => ({
   sellerStatus: sellerStatusOf(l),
 });
 
-export default async function MyListingsPage() {
-  const mine = signInFrom(process.env) === "api" ? await apiMine() : await firebaseMine();
-  if (!mine) redirect("/login?next=%2Fme%2Fgoods");
+export default async function MyListingsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
+  const listed = signInFrom(process.env) === "api" ? await apiMine(cursor) : await firebaseMine();
+  if (!listed) redirect("/login?next=%2Fme%2Fgoods");
+  if (listed === "again") redirect("/me/goods");
+  const { mine, next } = listed;
   const listings = mine.map((m) => m.listing);
 
   return (
@@ -97,6 +117,13 @@ export default async function MyListingsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/goods?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            عروض أقدم
+          </Link>
+        </div>
       )}
     </MeShell>
   );

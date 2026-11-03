@@ -15,7 +15,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  createListing, decideListing, editListing, listingQueue, myListings, myListing, setAvailability,
+  BadCursorError, createListing, decideListing, editListing, listingQueue, myListings, myListing, setAvailability,
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -175,18 +175,23 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     schema: {
       querystring: {
         type: 'object', additionalProperties: false,
-        properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } },
+        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } },
       },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: MY_LISTING } }, required: ['items'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_LISTING }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses,
       },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { limit } = req.query as { limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => myListings(tx, limit ?? 50));
-    return reply.code(200).send({ items });
+    const { cursor, limit } = req.query as { cursor?: string; limit?: number };
+    try {
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myListings(tx, { cursor, limit })));
+    } catch (err) {
+      // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   // H4a — one of them, whole, for the edit form: H5 replaces the listing and takes its photographs

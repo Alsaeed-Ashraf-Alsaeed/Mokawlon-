@@ -17,7 +17,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  adQueue, createAd, decideAd, editAd, myAd_, myAds, renewAd, setAdActive, withdrawAd,
+  BadCursorError, adQueue, createAd, decideAd, editAd, myAd_, myAds, renewAd, setAdActive, withdrawAd,
   type AdDraft,
 } from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -272,17 +272,22 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   app.get('/api/v1/me/ads', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
-        properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: AD_VIEW } }, required: ['items'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: AD_VIEW }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses,
       },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { limit } = req.query as { limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => myAds(tx, limit ?? 50));
-    return reply.code(200).send({ items });
+    const { cursor, limit } = req.query as { cursor?: string; limit?: number };
+    try {
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myAds(tx, { cursor, limit })));
+    } catch (err) {
+      // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   // I9 — one of them, by id. A stranger's answers 404, the same as one that never existed,

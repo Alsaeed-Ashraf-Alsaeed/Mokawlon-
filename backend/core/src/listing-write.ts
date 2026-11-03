@@ -26,9 +26,14 @@
 import type { Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
+import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, isKeepRefusal, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
+export { BadCursorError };
+
+/** A page of the owner's own list: its rows, and the cursor for the next page, null after the last. */
+export interface Page<T> { items: T[]; nextCursor: string | null }
 
 /** What a client may send. Anything else is the database's or the trigger's to decide. */
 export interface ListingDraft {
@@ -418,20 +423,32 @@ export interface MyListing {
  * `listings_own` policy, with an explicit column list because the app role cannot read
  * `legacy_slug`, `legacy_key`, `legacy_contact_phone` or `location_raw` at all (0090) and
  * `SELECT *` would fail.
+ *
+ * PAGED (MINE-CURSOR): fifty at most to a page, newest first, and the next page by cursor.ts's keyset cursor on
+ * `(posted_at, id)` (afterNewest), minted from the stored key (`sort_key`). Rows past the fiftieth were reachable
+ * nowhere, on either front end.
  */
-export async function myListings(tx: Queryer, limit = 50): Promise<MyListing[]> {
+export async function myListings(
+  tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<Page<MyListing>> {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
+  const after = afterNewest(opts.cursor);
   const { rows } = await tx.query(
     `SELECT l.id, l.slug, l.title, l.category_key, l.offer_type, l.offer_group, l.price,
             l.price_text, l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
             l.is_active, l.owner_visible, l.posted_at, l.expires_at,
             (SELECT i.url FROM listing_images i WHERE i.listing_id = l.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
-            (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id) AS photos
+            (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id) AS photos,
+            l.posted_at::text AS sort_key
        FROM listings l
       WHERE l.owner_id = app_account_id() AND l.deleted_at IS NULL
+        AND ($2::uuid IS NULL OR (l.posted_at, l.id) < ($3::timestamptz, $2::uuid))
       ORDER BY l.posted_at DESC, l.id DESC
-      LIMIT $1`, [Math.min(Math.max(limit, 1), 50)]);
-  return rows.map((r) => ({
+      LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  const items = page.map((r) => ({
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
@@ -451,6 +468,7 @@ export async function myListings(tx: Queryer, limit = 50): Promise<MyListing[]> 
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
   }));
+  return { items, nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
 }
 
 /** One photograph of the seller's own listing, and the upload it came from — null for one the

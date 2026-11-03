@@ -7,7 +7,7 @@ import { currentPhone } from "@/lib/auth/server";
 import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myAds } from "@/lib/data/ads";
-import { myAds as myAdsOnTheNewBackend } from "../../../../../backend/core/src/ad-write.ts";
+import { BadCursorError, myAds as myAdsOnTheNewBackend } from "../../../../../backend/core/src/ad-write.ts";
 import { places } from "@/lib/data/placeCatalogue";
 import { trades } from "@/lib/data/tradeCatalogue";
 import { AdCard } from "@/components/AdCard";
@@ -32,28 +32,43 @@ interface Mine {
   card: AdCardView;
 }
 
-async function firebaseMine(): Promise<Mine[] | null> {
+/** How many ads a page draws: I8's largest page. */
+const SHOWN = 50;
+
+/** A page of the publisher's ads, and the cursor for the next; null after the last, and always on Firebase. */
+type Listed = { ads: Mine[]; next: string | null };
+
+async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
-  return (await myAds(phone)).map((a) => ({
+  return { ads: (await myAds(phone)).map((a) => ({
     id: a.id, title: a.title, status: a.status, reviewNote: a.reviewNote, isActive: a.isActive,
     // A `DateTime.now().toString()` stamp on a Riyadh clock, read as isLive reads it; one that does not parse never ends.
     expires: parseStamp(a.expiresAt), card: cardFromAd(a),
-  }));
+  })), next: null };
 }
 
 /**
- * The same on the new backend (W-5a): the publisher's ads in every status, newest first, fifty at most, read as the
- * signed-in visitor (core's myAds, the API's GET /me/ads, as the app's API build reads «إعلاناتي»). Each card is a
- * Postgres card (adCardFromMine): the city's name and the trades' labels from the catalogues, the advertiser's words for
- * the price, the first photo the cover, linked by the slug.
+ * The same on the new backend (W-5a): the publisher's ads in every status, newest first, fifty to a page and the next
+ * page by I8's cursor (`?cursor=`, MINE-CURSOR), read as the signed-in visitor (core's myAds, the API's GET /me/ads, as
+ * the app's API build reads «إعلاناتي»). Each card is a Postgres card (adCardFromMine): the city's name and the trades'
+ * labels from the catalogues, the advertiser's words for the price, the first photo the cover, linked by the slug.
  */
-async function apiMine(): Promise<Mine[] | null> {
-  const found = await asVisitor((tx) => myAdsOnTheNewBackend(tx, 50));
+async function apiMine(cursor: string | null): Promise<Listed | "again" | null> {
+  const found = await asVisitor(async (tx) => {
+    try {
+      return await myAdsOnTheNewBackend(tx, { cursor, limit: SHOWN });
+    } catch (error) {
+      if (error instanceof BadCursorError) return null;
+      throw error;
+    }
+  });
   if (!found) return null;
+  // A cursor that is not the list's, or one past rows since removed, starts again from the first page.
+  if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
   const pl = places();
   const tr = trades();
-  return Promise.all(found.value.map(async (m) => {
+  const ads = await Promise.all(found.value.items.map(async (m) => {
     const [names, place] = await Promise.all([
       tr.tradeNames(m.tradeIds),
       pl.cardPlaceNames({ cityId: m.cityId, districtId: null }),
@@ -64,12 +79,17 @@ async function apiMine(): Promise<Mine[] | null> {
       card: adCardFromMine(m, { trades: names, place: place.city }),
     };
   }));
+  return { ads, next: found.value.nextCursor };
 }
 
-export default async function MyAdsPage() {
+export default async function MyAdsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
   const onApi = signInFrom(process.env) === "api";
-  const ads = onApi ? await apiMine() : await firebaseMine();
-  if (!ads) redirect("/login?next=%2Fme%2Fads");
+  const listed = onApi ? await apiMine(cursor) : await firebaseMine();
+  if (!listed) redirect("/login?next=%2Fme%2Fads");
+  if (listed === "again") redirect("/me/ads");
+  const { ads, next } = listed;
   // Read once, so every card and its controls agree on whether a run has ended.
   const now = Date.now();
 
@@ -130,6 +150,13 @@ export default async function MyAdsPage() {
             );
           })}
         </ul>
+      )}
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/ads?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            إعلانات أقدم
+          </Link>
+        </div>
       )}
     </MeShell>
   );

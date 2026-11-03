@@ -12,7 +12,8 @@ export interface OpenProject {
 }
 
 /** GET /me/requests?status=open (D9): the customer's open projects, newest first — the only ones the sheet offers. Fifty
- *  is D9's ceiling; the app's sheet offers the page «طلباتي» already holds. */
+ *  is D9's page, and the sheet offers the first: D9 pages since MINE-CURSOR, but the app's sheet offers the page
+ *  «طلباتي» already holds and has no «more» of its own, so a sheet that paged would be a screen the app does not have. */
 export function myOpenProjects(fetcher?: typeof fetch): Promise<ApiResult<{ items: OpenProject[] }>> {
   return apiGet<{ items: OpenProject[] }>("/me/requests?status=open&limit=50", fetcher);
 }

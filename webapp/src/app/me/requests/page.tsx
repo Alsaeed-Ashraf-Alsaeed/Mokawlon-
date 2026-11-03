@@ -10,7 +10,7 @@ import { myRequests, type RequestRow } from "@/lib/data/me";
 import { requestRowFromMine } from "@/lib/data/myRequestDetail";
 import { readMe } from "../../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../backend/core/src/places.ts";
-import { myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
+import { BadCursorError, myRequests as myOwnRequests } from "../../../../../backend/core/src/request-write.ts";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
@@ -29,40 +29,56 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "ملغي",
 };
 
-/** The customer's projects, from whichever sign-in this build runs; null for nobody signed in. */
-type Listed = { phone: string; rows: RequestRow[] } | null;
+/** How many projects a page draws: D9's largest page. */
+const SHOWN = 50;
+
+/** A page of the customer's projects, from whichever sign-in this build runs, and the cursor for the next (null after
+ *  the last, and always on Firebase); null for nobody signed in. */
+type Listed = { phone: string; rows: RequestRow[]; next: string | null } | null;
 
 async function firebaseRows(): Promise<Listed> {
   const phone = await currentPhone();
   if (!phone) return null;
-  return { phone, rows: await myRequests(phone) };
+  return { phone, rows: await myRequests(phone), next: null };
 }
 
 /**
  * The same on the new backend (W-2n): one transaction as the signed-in visitor — readMe, core's myRequests (D9, what
- * the API's GET /me/requests answers: the visitor's own projects in every state, the fifty newest), and, when there
- * is one, the catalogues that name their cities and trades — each row read as the app's API build reads its list
- * (requestRowFromMine).
+ * the API's GET /me/requests answers: the visitor's own projects in every state, fifty to a page and the next page by
+ * D9's cursor, `?cursor=`, MINE-CURSOR), and, when there is one, the catalogues that name their cities and trades — each
+ * row read as the app's API build reads its list (requestRowFromMine).
  */
-async function apiRows(): Promise<Listed> {
+async function apiRows(cursor: string | null): Promise<Listed | "again"> {
   const found = await asVisitor(async (tx) => {
     const me = await readMe(tx);
-    const mine = await myOwnRequests(tx, { limit: 50 });
-    if (!me || mine.length === 0) return { me, rows: [] as RequestRow[] };
+    let mine;
+    try {
+      mine = await myOwnRequests(tx, { cursor, limit: SHOWN });
+    } catch (error) {
+      if (error instanceof BadCursorError) return { me, rows: [] as RequestRow[], next: null, again: true };
+      throw error;
+    }
+    // A cursor past projects since removed starts again from the first page, as one that is not D9's does.
+    const again = cursor !== null && mine.items.length === 0;
+    if (!me || mine.items.length === 0) return { me, rows: [] as RequestRow[], next: null, again };
     const places = await placeCatalogue(tx);
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
     const city = (cityId: number | null) => placeNamesOf(places, { cityId, districtId: null }).city;
-    return { me, rows: mine.map((m) => requestRowFromMine(m, city(m.cityId), labels, me.phone ?? "")) };
+    return { me, rows: mine.items.map((m) => requestRowFromMine(m, city(m.cityId), labels, me.phone ?? "")), next: mine.nextCursor, again };
   });
   if (!found?.value.me) return null;
-  return { phone: found.value.me.phone ?? "", rows: found.value.rows };
+  if (found.value.again) return "again";
+  return { phone: found.value.me.phone ?? "", rows: found.value.rows, next: found.value.next };
 }
 
-export default async function MyRequestsPage() {
+export default async function MyRequestsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
   const onNewBackend = signInFrom(process.env) === "api";
-  const listed = onNewBackend ? await apiRows() : await firebaseRows();
+  const listed = onNewBackend ? await apiRows(cursor) : await firebaseRows();
   if (!listed) redirect("/login?next=%2Fme%2Frequests");
-  const { phone, rows } = listed;
+  if (listed === "again") redirect("/me/requests");
+  const { phone, rows, next } = listed;
   // A project's plan: on the new backend only for a project somebody was hired on — in progress, or completed after it
   // (W-2p) — where there is a second party to agree with; Firebase's list has always linked it on every card.
   const planPage = (r: RequestRow) => !onNewBackend || r.status === "inProgress" || r.status === "completed";
@@ -225,6 +241,13 @@ export default async function MyRequestsPage() {
             </li>
           ))}
         </ul>
+      )}
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/requests?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            طلبات أقدم
+          </Link>
+        </div>
       )}
     </MeShell>
   );

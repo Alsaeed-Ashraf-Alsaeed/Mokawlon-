@@ -25,9 +25,14 @@ import {
   filterRequestSpecs, loadProjectCatalogue, loadScopeGroups,
 } from './request-detail.ts';
 import { slugFor } from './auth.ts';
+import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
+export { BadCursorError };
+
+/** A page of the owner's own list: its rows, and the cursor for the next page, null after the last. */
+export interface Page<T> { items: T[]; nextCursor: string | null }
 
 /** What a client may send. Anything else is the database's or a trigger's to decide. */
 export interface RequestDraft {
@@ -408,18 +413,30 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
 /**
  * D9. The customer's own projects, in whatever state each is in — including the ones no board
  * shows: `pending` while a moderator looks, and `rejected` with the note that says why.
+ *
+ * PAGED (MINE-CURSOR): fifty at most to a page, newest first, and the next page by cursor.ts's keyset cursor on
+ * `(posted_at, id)` (afterNewest), minted from the stored key (`sort_key`). Rows past the fiftieth were reachable
+ * nowhere, on either front end.
+ *
+ * The status, when asked, filters the same order, so a cursor names no status: one taken under one filter resumes
+ * at the same place under another.
  */
 export async function myRequests(
-  tx: Queryer, opts: { status?: string; limit?: number } = {},
-): Promise<MyRequest[]> {
+  tx: Queryer, opts: { status?: string; cursor?: string | null; limit?: number } = {},
+): Promise<Page<MyRequest>> {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
+  const after = afterNewest(opts.cursor);
   const { rows } = await tx.query(
-    `SELECT ${MY_COLUMNS} FROM requests r
+    `SELECT ${MY_COLUMNS}, r.posted_at::text AS sort_key FROM requests r
       WHERE r.customer_id = app_account_id() AND r.deleted_at IS NULL
         AND ($1::request_status IS NULL OR r.status = $1::request_status)
+        AND ($3::uuid IS NULL OR (r.posted_at, r.id) < ($4::timestamptz, $3::uuid))
       ORDER BY r.posted_at DESC, r.id DESC
       LIMIT $2`,
-    [opts.status ?? null, Math.min(Math.max(opts.limit ?? 50, 1), 50)]);
-  return rows.map(myRequest);
+    [opts.status ?? null, limit + 1, after?.id ?? null, after?.key ?? null]);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: page.map(myRequest), nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
 }
 
 /** D10. One of them, by id. `null` is "not yours or not there" — one answer. */

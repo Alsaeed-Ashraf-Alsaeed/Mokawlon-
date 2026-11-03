@@ -96,7 +96,7 @@ describe("a project as the list shows it (requestRowFromMine)", () => {
     const { requestRowFromMine } = await import("@/lib/data/myRequestDetail");
     const { myRequests } = await import("../../../../backend/core/src/request-write.ts");
     database([ROW(A, "pending", { review_note: "" }), ROW(B, "open")]);
-    const rows = await myRequests({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, { limit: 50 });
+    const { items: rows } = await myRequests({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, { limit: 50 });
     const listed = rows.map((m) => requestRowFromMine(m, "الرياض", new Map([[3, "سباك"]]), "+966590008020"));
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
@@ -125,10 +125,11 @@ describe("the list page, run with its server reads stood in", () => {
     else if (node && typeof node === "object" && "props" in node) words((node as El).props.children, out);
     return out;
   };
-  async function run(mode: "api" | "firebase") {
+  async function run(mode: "api" | "firebase", cursor?: string) {
     server.mode = mode;
+    server.statements.length = 0;
     const { default: MyRequestsPage } = await import("@/app/me/requests/page");
-    return MyRequestsPage();
+    return MyRequestsPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
   }
 
   it("on the new backend: the visitor's own projects as their owner, in one transaction, the fifty newest", async () => {
@@ -139,9 +140,11 @@ describe("the list page, run with its server reads stood in", () => {
     expect(server.asked).toEqual(["asVisitor"]);
     const listing = server.statements.find((s) => s.text.includes("FROM requests r"));
     expect(listing?.text).toContain("r.customer_id = app_account_id()");
-    expect(listing?.values).toEqual([null, 50]);
+    // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
+    expect(listing?.values).toEqual([null, 51, null, null]);
     // Fifty asked, as Firebase's list read fifty: core clamps any ask to fifty, so the statement alone cannot tell.
-    expect(read("app/me/requests/page.tsx")).toContain("await myOwnRequests(tx, { limit: 50 });");
+    expect(read("app/me/requests/page.tsx")).toContain("await myOwnRequests(tx, { cursor, limit: SHOWN });");
+    expect(read("app/me/requests/page.tsx")).toContain("const SHOWN = 50;");
     // The controls handed each project's own id, never the date it was posted.
     expect(all(page, MyRequestActions).map((e) => e.props)).toEqual([
       { phone: "+966590008020", date: A, status: "pending", applicationsCount: 3 },
@@ -159,6 +162,28 @@ describe("the list page, run with its server reads stood in", () => {
     expect(hrefs).toEqual(expect.arrayContaining([`/me/requests/${A}`, `/me/requests/${B}`]));
     expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([]);
     expect(words(page).join("")).not.toContain("المشاهدات");
+  });
+
+  it("MINE-CURSOR: a page past the fiftieth by D9's own cursor (`?cursor=`), «طلبات أقدم» to the next while core hands one back and none on the last; a cursor that is not D9's, or one past rows since removed, back to the first page", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const { MyRequestActions } = await import("@/components/me/MyRequestActions");
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-20 10:00:00.123456+00", id = "0e000000-0000-4000-8000-000000000051";
+    const older = (page: unknown) => all(page, AppLink).filter((e) => e.props.children === "طلبات أقدم").map((e) => String(e.props.href));
+    // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
+    const first = await (database(Array.from({ length: 51 }, (_, i) => ROW(`r-${i}`, "open", { sort_key: at }))), run("api"));
+    expect(server.statements.find((s) => s.text.includes("FROM requests r"))?.values).toEqual([null, 51, null, null]);
+    expect(all(first, MyRequestActions)).toHaveLength(50);
+    expect(older(first)).toEqual([`/me/requests?cursor=${encodeURIComponent(encodeCursor(null, at, "r-49"))}`]);
+    // The next page: the cursor reaches core as its id and key, and the last page has no link.
+    const last = await (database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor(null, at, id)));
+    expect(server.statements.find((s) => s.text.includes("FROM requests r"))?.values).toEqual([null, 51, id, at]);
+    expect(older(last)).toEqual([]);
+    // Not D9's (a board's cursor names its sort), and past rows since removed: the first page, by a redirect.
+    await expect((database([ROW(A, "open"), ROW(B, "open")]), run("api", encodeCursor("newest", at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
+    expect(!server.statements.some((s) => s.text.includes("FROM requests r"))).toBe(true);
+    await expect((database([]), run("api", encodeCursor(null, at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
+    expect(server.asked).toContain("redirect /me/requests");
   });
 
   it("on the new backend a project's plan is linked once somebody was hired on it: in progress, or completed after it", async () => {

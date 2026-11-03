@@ -30,9 +30,14 @@
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
+import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
+export { BadCursorError };
+
+/** A page of the owner's own list: its rows, and the cursor for the next page, null after the last. */
+export interface Page<T> { items: T[]; nextCursor: string | null }
 
 /** What a client may send. Anything else is the database's or a trigger's to decide. */
 export interface AdDraft {
@@ -378,14 +383,25 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
 /**
  * I8. NOT the live strip — the whole point is the rows that are not live: pending, rejected
  * with the moderator's note, paused, or past their run.
+ *
+ * PAGED (MINE-CURSOR): fifty at most to a page, newest first, and the next page by cursor.ts's keyset cursor on
+ * `(posted_at, id)` (afterNewest), minted from the stored key (`sort_key`). Rows past the fiftieth were reachable
+ * nowhere, on either front end.
  */
-export async function myAds(tx: Queryer, limit = 50): Promise<MyAd[]> {
+export async function myAds(
+  tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<Page<MyAd>> {
+  const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
+  const after = afterNewest(opts.cursor);
   const { rows } = await tx.query(
-    `SELECT ${AD_COLUMNS} FROM sponsored_ads a
+    `SELECT ${AD_COLUMNS}, a.posted_at::text AS sort_key FROM sponsored_ads a
       WHERE a.publisher_id = app_account_id() AND a.deleted_at IS NULL
+        AND ($2::uuid IS NULL OR (a.posted_at, a.id) < ($3::timestamptz, $2::uuid))
       ORDER BY a.posted_at DESC, a.id DESC
-      LIMIT $1`, [Math.min(Math.max(limit, 1), 50)]);
-  return rows.map(myAd);
+      LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { items: page.map(myAd), nextCursor: rows.length > limit && last ? cursorFor(last, null) : null };
 }
 
 /** I9. One of the caller's own, by id. `null` is "not yours or not there" — one answer. */
