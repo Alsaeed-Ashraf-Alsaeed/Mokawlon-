@@ -249,6 +249,19 @@ describe("content: O1b and M2b, by the content's id", () => {
     expect(await sendBlockByContent(C("property"), doors({ blockByContent: no(0, { code: "network" }) }).d))
       .toEqual({ ok: false, message: MODERATION_COPY.blockFailed });
   });
+
+  it("M2b's 429 is metered per account, so it is said without «من هذا الجهاز», as the app's; O1's and O1b's keep the device's", async () => {
+    const limited = no(429, { code: "rate_limited" });
+    expect(await sendBlockByContent(C("property"), doors({ blockByContent: limited }).d))
+      .toEqual({ ok: false, message: SIGN_IN_MESSAGES.rate_limited_generic });
+    expect(SIGN_IN_MESSAGES.rate_limited_generic).toBe("محاولات كثيرة، برجاء المحاولة لاحقا");
+    // CONTROLS: the two report doors, metered per device, still say the device's sentence.
+    expect(await sendReport(false, AUTHOR, draft(), doors({ fileReport: limited }).d))
+      .toEqual({ ok: false, message: SIGN_IN_MESSAGES.rate_limited });
+    expect(await sendReportByContent(false, C("property"), draft(), doors({ fileReportByContent: limited }).d))
+      .toEqual({ ok: false, message: SIGN_IN_MESSAGES.rate_limited });
+    expect(SIGN_IN_MESSAGES.rate_limited).not.toBe(SIGN_IN_MESSAGES.rate_limited_generic);
+  });
 });
 
 describe("the requests it sends", () => {

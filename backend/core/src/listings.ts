@@ -367,6 +367,14 @@ export async function listListings(
   if (q.priceMax !== undefined) where.push(`l.price <= ${push(q.priceMax)}`);
   if (q.postedAfter !== undefined) where.push(`l.posted_at > ${push(q.postedAfter)}`);
 
+  // THE VIEWER'S OWN BLOCKS (W-8a), as G1 (properties.ts): a seller the caller blocked is off their market board, as
+  // the app's market promises (ListingsStripState: "not published by somebody this user has blocked"). The API sends
+  // no owner, so the phone cannot: the filter is here or it is lost. ONE DIRECTION, so a seller cannot learn they were
+  // blocked by comparing their board with a visitor's; NULL for a guest (`app_account_id()`), so a guest's board, and
+  // the website's shared one, is untouched. `owner_id` is read here and never selected: the card still leaves it out.
+  where.push(`NOT EXISTS (SELECT 1 FROM blocks bl
+                           WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = l.owner_id)`);
+
   const cursor = q.cursor === undefined ? null : decodeCursor(q.cursor, sort);
   if (q.cursor !== undefined && cursor === null) throw new BadCursorError();
   if (cursor) {
@@ -472,10 +480,14 @@ export const STRIP_MAX = 24;
  * `listingSitemap` below orders the same way and rides it too.
  *
  * WHAT THE STRIP DOES NOT DO IS RE-DECIDE LIVENESS. `listings_live` carries
- * approved, active, unexpired and the licence rule; a strip that added its own
- * `WHERE` would be a second definition of what the market shows, and the two
- * would drift in the direction nobody watches — the strip is on the homepage and
- * the board is not.
+ * approved, active, unexpired and the licence rule; a strip that added a
+ * liveness test of its own would be a second definition of what the market
+ * shows, and the two would drift in the direction nobody watches — the strip is
+ * on the homepage and the board is not. Its one `WHERE` is not about liveness:
+ *
+ * As the caller, like H1 and G2 (W-8a): a seller the caller blocked is left out,
+ * in one direction, and a guest's strip, and the website's shared one, is
+ * untouched.
  */
 export async function listingStrip(
   db: Queryer, limit: number = STRIP_LIMIT,
@@ -484,6 +496,8 @@ export async function listingStrip(
   const { rows } = await db.query(
     `SELECT ${CARD_COLUMNS}
        FROM listings_live l
+      WHERE NOT EXISTS (SELECT 1 FROM blocks bl
+                       WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = l.owner_id)
       ORDER BY l.posted_at DESC, l.id DESC
       LIMIT $1`, [n]);
   return rows.map(card);

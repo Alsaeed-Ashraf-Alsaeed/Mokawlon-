@@ -6,7 +6,8 @@
 // which is why no database is needed to see it; the website then refreshes once and asks again. G1 and G2 joined them
 // when they began to leave out the caller's blocked advertisers (W-8a), C1 when the directory left out the caller's
 // blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), I1 when the sponsored strip left out
-// their blocked publishers' ads (W-8f), O1b when a report could name content (REPORT-BY-CONTENT), and the list is held, below, to
+// their blocked publishers' ads (W-8f), O1b when a report could name content (REPORT-BY-CONTENT), H1 and H2 when the
+// market left out the caller's blocked sellers (W-8a, RBC-c), and the list is held, below, to
 // every route of src/ that takes a guest through either guard.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -38,9 +39,11 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['C1', 'GET', '/api/v1/contractors', undefined],
   ['C7', 'GET', '/api/v1/ideas', undefined],
   ['I1', 'GET', '/api/v1/ads/strip', undefined],
+  ['H1', 'GET', '/api/v1/listings', undefined],
+  ['H2', 'GET', '/api/v1/listings/strip', undefined],
 ];
 // The reads among them: from another site a read answers a guest, where the others refuse.
-const READS = new Set(['D1', 'D2', 'G1', 'G2', 'C1', 'C7', 'I1']);
+const READS = new Set(['D1', 'D2', 'G1', 'G2', 'C1', 'C7', 'I1', 'H1', 'H2']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});

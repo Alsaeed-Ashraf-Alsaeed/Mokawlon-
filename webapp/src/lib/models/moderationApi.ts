@@ -18,7 +18,7 @@
 // build — except what a block does, which on this build is the server's list and so says what this build honours; a
 // refusal reads as the app's sentence for its code (apiMessage), as the app's sheet says why where the API refused, and
 // a lost connection as the menu's own failure line.
-import { apiMessage } from "../api/messages";
+import { SIGN_IN_MESSAGES, apiMessage } from "../api/messages";
 import type { ApiError, ApiResult } from "../api/client";
 import type { ContentReportBody, ReportBody } from "../api/moderation";
 import { MAX_REPORT_DETAILS, MAX_REPORT_SUMMARY, type ReportReason, type ReportedContentKind } from "./report";
@@ -154,7 +154,8 @@ export async function sendReportByContent(
  */
 export async function sendBlockByContent(content: ContentSubject["content"], doors: ModerationDoors): Promise<Answer<{ account: string }>> {
   const done = await doors.blockByContent(contentRef(content));
-  if (!done.ok) return { ok: false, message: said(done, MODERATION_COPY.blockFailed) };
+  // Metered per account (core's BLOCK_BY_CONTENT), so its 429 is not the device's: the app's `rate_limited_generic`.
+  if (!done.ok) return { ok: false, message: done.status === 429 ? SIGN_IN_MESSAGES.rate_limited_generic : said(done, MODERATION_COPY.blockFailed) };
   return typeof done.data?.id === "string" && isApiId(done.data.id)
     ? { ok: true, account: done.data.id }
     : { ok: false, message: MODERATION_COPY.blockFailed };

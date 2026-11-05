@@ -118,11 +118,20 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
    * outer FROM — both of which produced a wrong answer on the properties board
    * before the helper was written this way.
    */
-  const topLevelWhere = (sql: string) =>
+  const rawWhere = (sql: string) =>
     sql.slice(sql.indexOf('FROM listings_live l'), sql.lastIndexOf('ORDER BY'))
       .replace('FROM listings_live l', '').trim().replace(/\s+/g, ' ');
+  /** The one clause every board query carries (W-8a), as G1's (properties.test.ts): the caller's own blocks, with no
+   *  parameter, and nothing for a guest. `topLevelWhere` asserts it stands, last, and returns the filter ASKED FOR,
+   *  the clauses before it: '' when none was. */
+  const BLOCKS = 'NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = l.owner_id)';
+  const topLevelWhere = (sql: string) => {
+    const where = rawWhere(sql);
+    assert.ok(where.endsWith(BLOCKS), `the board lost the caller's blocks: ${where}`);
+    return where.slice(0, -BLOCKS.length).replace(/ AND $/, '').trim().replace(/^WHERE$/, '');
+  };
 
-  test('an absent filter adds no predicate and no parameter', async () => {
+  test('an absent filter adds no predicate and no parameter: the caller\'s own blocks are the one clause that stands (W-8a)', async () => {
     const { sql, params } = await asked({});
     assert.equal(topLevelWhere(sql), '');
     assert.equal(params.length, 1, 'one parameter, the LIMIT');
@@ -132,7 +141,9 @@ describe('the filters that reach SQL are the filters that were asked for', () =>
     const { sql, params } = await asked({ categories: ['cement', 'blocks'] });
     assert.equal(topLevelWhere(sql), 'WHERE l.category_key = ANY($1::text[])');
     assert.deepEqual(params[0], ['cement', 'blocks']);
-    assert.ok(!sql.includes('blocks'), 'a category key was concatenated');
+    // `blocks` is also the table the caller's-blocks clause reads (W-8a), so the key is looked for with that clause out.
+    assert.ok(sql.replace(/\s+/g, ' ').includes(BLOCKS), 'the clause this looks past is not there to look past');
+    assert.ok(!sql.replace(/\s+/g, ' ').replace(BLOCKS, '').includes('blocks'), 'a category key was concatenated');
     assert.equal(topLevelWhere((await asked({ categories: [] })).sql), 'WHERE false');
   });
 
@@ -357,13 +368,15 @@ describe('H2 is the same card as the board, from the same columns', () => {
     })();
   });
 
-  test('newest first, no cursor, no filter', async () => {
+  test('newest first, no cursor, no filter but the caller\'s blocks (W-8a)', async () => {
     const { db, seen } = fakeDb([]);
     await listingStrip(db);
     const { sql } = seen[0];
     assert.ok(sql.includes('ORDER BY l.posted_at DESC, l.id DESC'));
-    assert.ok(!/\bWHERE\b/.test(sql.slice(sql.indexOf('FROM listings_live'))),
-      'the strip re-decides liveness instead of leaving it to the view');
+    // Its one clause is the caller's own blocks, as H1's and G2's: nothing for a guest, and no liveness of its own.
+    const where = sql.slice(sql.indexOf('FROM listings_live'), sql.lastIndexOf('ORDER BY')).replace(/\s+/g, ' ').trim();
+    assert.equal(where, 'FROM listings_live l WHERE NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = l.owner_id)',
+      `the strip re-decides liveness instead of leaving it to the view, or lost the caller's blocks: ${sql}`);
     assert.ok(!sql.includes('sort_key'), 'the strip mints a cursor it cannot page with');
   });
 

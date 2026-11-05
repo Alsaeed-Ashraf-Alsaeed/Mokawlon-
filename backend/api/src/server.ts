@@ -1153,11 +1153,17 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       response: {
         200: LISTING_PAGE_SCHEMA,
         400: ERROR_WITH_ISSUES,
+        // A token that does not verify: the app refreshes and asks again.
+        401: ERROR_ONLY,
         503: ERROR_ONLY,
       },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks (W-8a), as G1 is: the board leaves out the sellers the caller blocked, so the answer is the
+    // caller's and is kept out of every shared cache.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const q = req.query as {
       offerGroup?: string; category?: string; categories?: string[]; city?: number; region?: number;
       district?: number; condition?: string; brand?: string; deliveryOnly?: boolean;
@@ -1165,7 +1171,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
       sort?: ListSort; limit?: number; cursor?: string;
     };
     try {
-      return await listListings(deps.db, q);
+      return await asCaller(who, deps.db, (db) => listListings(db, q));
     } catch (err) {
       if (err instanceof BadCursorError) {
         return reply.code(400).send({ error: { code: err.code } });
@@ -1209,12 +1215,15 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         additionalProperties: false,
         properties: { limit: { type: 'integer', minimum: 1, maximum: LIST_STRIP_MAX } },
       },
-      response: { 200: LISTING_LIST_SCHEMA, 400: ERROR_WITH_ISSUES, 503: ERROR_ONLY },
+      response: { 200: LISTING_LIST_SCHEMA, 400: ERROR_WITH_ISSUES, 401: ERROR_ONLY, 503: ERROR_ONLY },
     },
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    // As whoever asks, like H1 and G2 (W-8a): the strip leaves out the sellers the caller blocked.
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
     const { limit } = req.query as { limit?: number };
-    return await listingStrip(deps.db, limit);
+    return await asCaller(who, deps.db, (db) => listingStrip(db, limit));
   });
 
   app.get('/api/v1/listings/:slugOrId', {

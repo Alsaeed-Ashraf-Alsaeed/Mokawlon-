@@ -37,6 +37,10 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   not_configured: "الخدمة غير متاحة حالياً",
   unavailable: "الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا",
   not_found: "العنصر غير موجود",
+  // A 429 from a door metered per ACCOUNT, not per device (M2b, a block from an advert: core's BLOCK_BY_CONTENT), where
+  // `rate_limited`'s «من هذا الجهاز» would be false. The client's own label, as the app's (kApiMessages); the API sends
+  // `rate_limited` for both.
+  rate_limited_generic: "محاولات كثيرة، برجاء المحاولة لاحقا",
   internal: "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى",
   network: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت",
   // A photo's upload (U1, the PUTs, U2; W-2d). `upload_daily_limit` is the client's own label for U1's and U2's
