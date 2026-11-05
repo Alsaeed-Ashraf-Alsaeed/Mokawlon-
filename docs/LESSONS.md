@@ -2485,8 +2485,10 @@ PR-a found that Back after a client navigation drew a moderator's decided report
 
 The transferable shape: when a defect lives in what a reader restores, a fix at the ways in is a list of them, and the list is never the set. Count the set from the thing itself (here, every link on the page and whether the router handles it), then fix the reader: make it take the fresh copy whenever one arrives, and make one arrive after each change. rev11's own lesson for PR-a offered "make the navigation a document load" first; that is the list.
 
-## 2026-11-03 — A token proves only what it carries: "a cursor this route did not mint" is refused only if the cursor names the route, and seven routes mint the same three fields (rev11, FR12 MC-a)
+## 2026-11-03 — A token proves only what it carries: "a cursor this route did not mint" is refused only if the cursor names the route, and nine routes mint the same three fields (rev11, FR12 MC-a)
 
-MINE-CURSOR's four owner lists said a cursor they did not mint is 400, and that one not the list's lands on page one. Each list's decoder checks the cursor's shape, `[null, an instant, a uuid]`. Seven routes mint exactly that shape: the four lists, the chats list, and the complaints and reports queues. So each list accepted the other six's cursors, and drew a page from the middle of its own order. Its tests listed five cursors no route mints, and none a sibling mints.
+MINE-CURSOR's four owner lists said a cursor they did not mint is 400, and that one not the list's lands on page one. Each list's decoder checks the cursor's shape, `[null, an instant, a uuid]`. Nine routes minted exactly that shape: the four lists, the chats list, the complaints, reports and verification queues, and the requests board's open tab. So each list accepted the other eight's cursors, and drew a page from the middle of its own order. Its tests listed five cursors no route mints, and none a sibling mints.
 
 A claim about where a token came from is only as narrow as the field that says where. Before writing "not ours", list every minter of the same shape. Then either put the minter's name in the token, or say "does not decode", which is all the check can prove.
+
+This lesson's first version counted seven, from the routes its author remembered. It missed a queue whose id slot holds a different column, and a board that names its sort on one tab and not on the other. Count the minters from the minting call (every `cursorFor` and `encodeCursor`), not from the routes.

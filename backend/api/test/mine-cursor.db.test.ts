@@ -206,7 +206,7 @@ describe('MINE-CURSOR: the owner\'s own lists are paged', () => {
         ['not base64 JSON', 'not-a-cursor'],
         ['a board\'s cursor, which names its sort', encodeCursor('newest', '2026-10-01 10:00:00.123456+00', id)],
         [`${sibling.name}'s own, a sibling list's`, theirs],
-        ['the shape /chats and the moderators\' queues mint, naming no list', encodeCursor(null, '2026-10-01 10:00:00.123456+00', id)],
+        ['the shape /chats, the moderators\' queues and the requests board\'s open tab mint, naming no list', encodeCursor(null, '2026-10-01 10:00:00.123456+00', id)],
         ['a null key', encodeCursor(l.name, null, id)],
         ['a day the month does not have', encodeCursor(l.name, '2026-02-30 10:00:00+00', id)],
         ['an id that is not a uuid', encodeCursor(l.name, '2026-10-01 10:00:00+00', "'; DROP--")],

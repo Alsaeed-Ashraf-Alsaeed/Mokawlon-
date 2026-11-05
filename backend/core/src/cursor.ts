@@ -124,8 +124,9 @@ export type OwnList = 'G12' | 'H9' | 'I8' | 'D9';
  * Where a newest-first list resumes, `(posted_at, id)` below the cursor's, or `null` for its first page: the one order
  * of the owner's own lists (G12, H9, I8, D9: `posted_at DESC, id DESC`, `posted_at` NOT NULL, so a null key is
  * refused). Each list mints its cursor with its own name in the sort slot (`cursorFor(last, 'G12')`), and takes only
- * that: the shape alone, `[null, an instant, a uuid]`, is what /chats and the complaints and reports queues mint too,
- * so a sibling's cursor read as the list's own and resumed mid-list (rev11's MC-a). A cursor not minted by this list
+ * that: the shape alone, `[null, an instant, a uuid]`, is what /chats, the complaints, reports and verification queues
+ * (the last with the account id in its id slot) and the requests board's open tab mint too, so a sibling's cursor read
+ * as the list's own and resumed mid-list (rev11's MC-a). A cursor not minted by this list
  * throws BadCursorError, which the route answers 400. One copy for the four, where each reader of a cursor here has
  * carried its own three lines.
  */
