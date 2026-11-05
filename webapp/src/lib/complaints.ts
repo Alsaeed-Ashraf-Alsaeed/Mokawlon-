@@ -53,9 +53,17 @@ export type ComplaintErrorCode =
   | "ip_daily_limit"
   | "ip_hourly_limit"
   | "method_not_allowed"
-  | "network";
+  | "network"
+  // The new backend's own (Q1–Q6, `backend/api/src/complaint-routes.ts`; `@/lib/api/complaints`).
+  | "rate_limited"
+  | "not_configured"
+  | "store_unavailable"
+  | "unsupported_type"
+  | "conflict"
+  | "bad_request"
+  | "internal";
 
-const GENERIC = "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى";
+export const GENERIC = "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى";
 
 /**
  * Arabic for every refusal the user can act on.
@@ -65,7 +73,7 @@ const GENERIC = "تعذر إتمام الطلب، برجاء المحاولة م
  * telling a complainant "خطأ في قاعدة البيانات" invites them to try to fix
  * something that is ours.
  */
-const MESSAGES: Partial<Record<ComplaintErrorCode, string>> = {
+export const MESSAGES: Partial<Record<ComplaintErrorCode, string>> = {
   invalid_name: "برجاء إدخال الاسم كاملاً",
   invalid_phone: "رقم الجوال غير صحيح",
   invalid_email: "البريد الإلكتروني غير صحيح",
@@ -172,8 +180,9 @@ async function post(name: Endpoint, body: unknown): Promise<PostResult> {
   return { ok: false, code: (data.error as ComplaintErrorCode) ?? null };
 }
 
-/** Reads a complaint out of any endpoint that returns one. */
-function parseComplaint(raw: Record<string, unknown>): TrackedComplaint {
+/** Reads a complaint out of any endpoint that returns one: the Cloud Functions' here, the API's in `@/lib/api/complaints`,
+ *  which names its registration date `registeredAt` and hands it in as `createdAt`. */
+export function parseComplaint(raw: Record<string, unknown>): TrackedComplaint {
   const timeline = Array.isArray(raw.timeline) ? raw.timeline : [];
   const evidence = Array.isArray(raw.evidence) ? raw.evidence : [];
   return {
@@ -356,6 +365,8 @@ export interface EvidenceFile {
 export interface AttachResult {
   success: boolean;
   attached: number;
+  /** The case as it now stands, when the register answers one: the new backend's Q6b does, the Cloud Function never. */
+  complaint: TrackedComplaint | null;
   errorCode: ComplaintErrorCode | null;
   message: string;
 }
@@ -381,6 +392,7 @@ export async function attachComplaintEvidence(
     return {
       success: false,
       attached: 0,
+      complaint: null,
       errorCode: result.code,
       message: messageFor(result.code),
     };
@@ -388,6 +400,7 @@ export async function attachComplaintEvidence(
   return {
     success: true,
     attached: Number(result.data.attached) || 0,
+    complaint: null,
     errorCode: null,
     message: "",
   };
@@ -406,4 +419,58 @@ export function fileToBase64(file: File): Promise<string> {
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * The register's doors, as the complaint form, the tracker and the evidence uploader call them: the Cloud Functions
+ * above in a Firebase build, the API's (`@/lib/api/complaints`) in a build for the new backend, chosen by
+ * `loadComplaintEngine` (`@/components/complaints/complaintsChoice`).
+ */
+export interface ComplaintEngine {
+  submitComplaint(draft: ComplaintDraft): Promise<SubmitResult>;
+  trackComplaint(caseNumber: string, phone: string): Promise<CaseResult>;
+  respondToComplaint(caseNumber: string, phone: string, message: string): Promise<CaseResult>;
+  appealComplaint(caseNumber: string, phone: string, reason: string): Promise<CaseResult>;
+  withdrawComplaint(caseNumber: string, phone: string, reason: string): Promise<CaseResult>;
+  /** One document, as the person chose it. A file that cannot be read rejects, as `fileToBase64` does. */
+  attachOne(caseNumber: string, phone: string, file: File): Promise<AttachResult>;
+}
+
+/** The Cloud Functions' engine: one document a call, read as base64, as the uploader always sent them. */
+export const firebaseComplaintEngine: ComplaintEngine = {
+  submitComplaint: (draft) => submitComplaint(draft),
+  trackComplaint,
+  respondToComplaint,
+  appealComplaint,
+  withdrawComplaint,
+  attachOne: async (caseNumber, phone, file) =>
+    attachComplaintEvidence(caseNumber, phone, [
+      { name: file.name, contentType: file.type, data: await fileToBase64(file) },
+    ]),
+};
+
+/**
+ * The uploader's loop: one document a call, in the order chosen, stopping at the first refusal. Each document the
+ * register takes is counted at once (`on.attached`), and the case it answers, when it answers one, handed on at once
+ * (`on.case`), so a document that landed stays drawn when a later one is refused. Answers the refusal's sentence, or
+ * null, and whether any case came back: when none did, the caller asks for the case again.
+ */
+export async function attachInOrder(
+  engine: Pick<ComplaintEngine, "attachOne">,
+  caseNumber: string,
+  phone: string,
+  files: readonly File[],
+  on: { attached(count: number): void; case(complaint: TrackedComplaint): void },
+): Promise<{ refused: string | null; answered: boolean }> {
+  let answered = false;
+  for (const file of files) {
+    const res = await engine.attachOne(caseNumber, phone, file);
+    if (!res.success) return { refused: res.message, answered };
+    on.attached(res.attached);
+    if (res.complaint) {
+      answered = true;
+      on.case(res.complaint);
+    }
+  }
+  return { refused: null, answered };
 }

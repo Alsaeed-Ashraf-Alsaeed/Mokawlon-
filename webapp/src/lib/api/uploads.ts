@@ -22,8 +22,8 @@ export interface PhotoBytes {
   rungs?: { medium: Blob; small: Blob };
 }
 
-/** One signed PUT, as U1 answers it. */
-interface SignedPut {
+/** One signed PUT, as U1 answers it (and Q6a, `./complaints`). */
+export interface SignedPut {
   url?: unknown;
   headers?: unknown;
 }
@@ -90,7 +90,7 @@ export async function uploadVerificationDocument(doc: DocumentBytes, fetcher: ty
  * One signed PUT, straight to the store, with the headers the signature fixed: null when the store took it, else the
  * code to read. No cookies: the store is another origin, and the signature is the whole of the permission.
  */
-async function putTo(put: SignedPut | undefined, contentType: string, bytes: Blob, fetcher: typeof fetch): Promise<string | null> {
+export async function putTo(put: SignedPut | undefined, contentType: string, bytes: Blob, fetcher: typeof fetch): Promise<string | null> {
   if (!put || typeof put.url !== "string") return "upload_failed";
   let url: URL;
   try {

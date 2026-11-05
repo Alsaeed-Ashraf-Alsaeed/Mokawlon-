@@ -441,6 +441,15 @@ export const MIN_COMPLAINT_DETAILS = 20;
 /** Evidence ceilings, mirroring the server's. */
 export const EVIDENCE_MAX_FILES = 5;
 export const EVIDENCE_MAX_BYTES = 4 * 1024 * 1024;
+/**
+ * How many more documents a case takes. The register's own count, from the last case an attachment answered, when there
+ * is one (the new backend's Q6b answers the case: SITE-INTAKE); else what the case listed when the uploader was drawn
+ * and what this uploader has attached since (the Cloud Function answers a count).
+ */
+export function evidenceLeft(alreadyAttached: number, attachedHere: number, listed: number | null): number {
+  return Math.max(0, EVIDENCE_MAX_FILES - (listed ?? alreadyAttached + attachedHere));
+}
+
 export const EVIDENCE_TYPES = [
   "image/jpeg",
   "image/png",

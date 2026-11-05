@@ -7,7 +7,7 @@ import { useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { useSession } from "@/lib/auth/useSession";
 import { keepDigits, toLatinDigits } from "@/lib/digits";
-import { submitComplaint } from "@/lib/complaints";
+import { ENGINE_UNREACHED, loadComplaintEngine } from "@/components/complaints/complaintsChoice";
 import { EvidenceUploader } from "@/components/complaints/EvidenceUploader";
 import {
   COMPLAINT_CATEGORIES,
@@ -95,7 +95,7 @@ export function ComplaintForm() {
     setBusy(true);
     setError(null);
     try {
-      const res = await submitComplaint({
+      const res = await (await loadComplaintEngine()).submitComplaint({
         name: name.trim(),
         phone: phone.trim(),
         email: email.trim(),
@@ -115,6 +115,8 @@ export function ComplaintForm() {
         createdAt: res.createdAt,
         dueAt: res.dueAt,
       });
+    } catch {
+      setError(ENGINE_UNREACHED);
     } finally {
       setBusy(false);
     }
@@ -181,6 +183,7 @@ export function ComplaintForm() {
           </p>
           <div className="mt-4">
             <EvidenceUploader
+              key={receipt.caseNumber}
               caseNumber={receipt.caseNumber}
               phone={phone.trim()}
               alreadyAttached={0}

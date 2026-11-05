@@ -4,15 +4,14 @@
 "use client";
 
 import { useState } from "react";
-import {
-  attachComplaintEvidence,
-  fileToBase64,
-  type EvidenceFile,
-} from "@/lib/complaints";
+import { ENGINE_UNREACHED, loadComplaintEngine } from "@/components/complaints/complaintsChoice";
+import { attachInOrder } from "@/lib/complaints";
 import {
   EVIDENCE_MAX_BYTES,
   EVIDENCE_MAX_FILES,
   EVIDENCE_TYPES,
+  evidenceLeft,
+  type TrackedComplaint,
 } from "@/lib/models/complaint";
 
 /**
@@ -24,28 +23,37 @@ import {
  * an hour later, and a register that cannot take it then is one that pushes
  * the important half of the complaint into a phone call.
  *
- * The bytes go through the Cloud Function rather than to Cloud Storage
- * directly: the complainant may be signed out, and `storage.rules` cannot
- * authorise an anonymous write to one specific case's prefix. The function can,
- * because it checks the case number against the phone the case was filed
- * under. See `attachComplaintEvidence` in `backend/functions/complaints.js`.
+ * On Firebase the bytes go through the Cloud Function rather than to Cloud
+ * Storage directly: the complainant may be signed out, and `storage.rules`
+ * cannot authorise an anonymous write to one specific case's prefix. The
+ * function can, because it checks the case number against the phone the case
+ * was filed under. See `attachComplaintEvidence` in
+ * `backend/functions/complaints.js`. On the new backend the API checks the same
+ * pair and signs a PUT straight to the store (Q6, `@/lib/api/complaints`), and
+ * answers the case with the document in its list: `onCase` is handed it, and
+ * the count left is the register's own.
  */
 export function EvidenceUploader({
   caseNumber,
   phone,
   alreadyAttached,
   onAttached,
+  onCase,
 }: {
   caseNumber: string;
   phone: string;
   alreadyAttached: number;
+  /** Every document chosen is in, and the register answered no case: ask for it again. */
   onAttached?: () => void;
+  /** The case as it now stands, after each document the register answered it for. */
+  onCase?: (complaint: TrackedComplaint) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(0);
+  const [listed, setListed] = useState<number | null>(null);
 
-  const remaining = EVIDENCE_MAX_FILES - alreadyAttached - done;
+  const remaining = evidenceLeft(alreadyAttached, done, listed);
 
   async function upload(list: FileList | null) {
     if (!list || !list.length) return;
@@ -70,25 +78,32 @@ export function EvidenceUploader({
 
     setBusy(true);
     setError(null);
+    let engine;
+    try {
+      engine = await loadComplaintEngine();
+    } catch {
+      setError(ENGINE_UNREACHED);
+      setBusy(false);
+      return;
+    }
     try {
       // One request per file, in order, rather than one request carrying all
       // of them. Base64 inflates bytes by about a third, so five files at the
       // four-megabyte ceiling would be a ~27 MB request — close enough to the
       // platform's limit to fail on a bad day, and failing there loses every
       // file rather than one. Sequential also means a partial success is a
-      // real partial success: the files that landed stay landed.
-      for (const f of files) {
-        const payload: EvidenceFile[] = [
-          { name: f.name, contentType: f.type, data: await fileToBase64(f) },
-        ];
-        const res = await attachComplaintEvidence(caseNumber, phone, payload);
-        if (!res.success) {
-          setError(res.message);
-          return;
-        }
-        setDone((n) => n + res.attached);
-      }
-      onAttached?.();
+      // real partial success: the files that landed stay landed. (On the new
+      // backend the bytes go to the store unencoded, one PUT a file, and the
+      // same holds.)
+      const out = await attachInOrder(engine, caseNumber, phone, files, {
+        attached: (count) => setDone((n) => n + count),
+        case: (complaint) => {
+          setListed(complaint.evidence.length);
+          onCase?.(complaint);
+        },
+      });
+      if (out.refused) setError(out.refused);
+      else if (!out.answered) onAttached?.();
     } catch {
       setError("تعذر قراءة الملف، برجاء المحاولة مرة أخرى");
     } finally {

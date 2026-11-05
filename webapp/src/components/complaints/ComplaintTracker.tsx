@@ -6,12 +6,7 @@
 import { useState } from "react";
 import { keepDigits, toLatinDigits } from "@/lib/digits";
 import { EvidenceUploader } from "@/components/complaints/EvidenceUploader";
-import {
-  appealComplaint,
-  respondToComplaint,
-  trackComplaint,
-  withdrawComplaint,
-} from "@/lib/complaints";
+import { ENGINE_UNREACHED, loadComplaintEngine } from "@/components/complaints/complaintsChoice";
 import {
   APPEAL_WINDOW_DAYS,
   COMPLAINT_ACTION_LABEL,
@@ -79,7 +74,9 @@ export function ComplaintTracker() {
     setBusy(true);
     setError(null);
     setComplaint(null);
-    const res = await trackComplaint(caseNumber, phone);
+    const res = await loadComplaintEngine()
+      .then((engine) => engine.trackComplaint(caseNumber, phone))
+      .catch(() => ({ success: false, complaint: null, message: ENGINE_UNREACHED }));
     setBusy(false);
     if (!res.success || !res.complaint) {
       setError(res.message);
@@ -389,12 +386,15 @@ function CaseActions({
     }
     setBusy(true);
     setError(null);
-    const res =
-      open === "respond"
-        ? await respondToComplaint(c.caseNumber, phone, text)
-        : open === "appeal"
-          ? await appealComplaint(c.caseNumber, phone, text)
-          : await withdrawComplaint(c.caseNumber, phone, text);
+    const res = await loadComplaintEngine()
+      .then((engine) =>
+        open === "respond"
+          ? engine.respondToComplaint(c.caseNumber, phone, text)
+          : open === "appeal"
+            ? engine.appealComplaint(c.caseNumber, phone, text)
+            : engine.withdrawComplaint(c.caseNumber, phone, text),
+      )
+      .catch(() => ({ success: false, complaint: null, message: ENGINE_UNREACHED }));
     setBusy(false);
 
     if (!res.success || !res.complaint) {
@@ -533,10 +533,12 @@ function CaseActions({
           </p>
           <div className="mt-4">
             <EvidenceUploader
+              key={c.caseNumber}
               caseNumber={c.caseNumber}
               phone={phone}
               alreadyAttached={c.evidence.length}
               onAttached={onRefresh}
+              onCase={onChange}
             />
           </div>
         </div>
