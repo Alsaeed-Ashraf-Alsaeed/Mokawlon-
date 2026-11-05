@@ -32,9 +32,14 @@ export function RequestCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
+      {/* `wrap-anywhere` (overflow-wrap: anywhere, which every line in the card inherits): the card's words are the
+          poster's own, and a pasted link or any long unbroken run in them breaks to the card's width. Without it a
+          request whose details began with one widened the page at 390 (its derived heading) and one later in the
+          details was cut off by the two-line clamp with the words after it. A plain literal, never a template one:
+          Tailwind takes no class that runs into `${`. */}
       <CardLink
         href={request.href}
-        className="panel lift flex h-full flex-col p-6"
+        className="panel lift flex h-full min-w-0 flex-col p-6 wrap-anywhere"
       >
         <div className="flex items-start gap-2">
           <h3 className="min-w-0 flex-1 text-[17px] font-bold leading-snug text-ink">

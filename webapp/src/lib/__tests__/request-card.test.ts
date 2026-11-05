@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
@@ -197,5 +199,46 @@ describe("the card as it renders", () => {
       expect(html, status).not.toContain("عاجل");
       expect(html, status).toContain(({ closed: "مغلق", inProgress: "قيد التنفيذ", completed: "مكتمل" })[status]);
     }
+  });
+});
+
+describe("the card's words break to its width (CARD-WRAP; rev11's note on FR15)", () => {
+  const SRC = join(__dirname, "..", "..");
+  const webapp = (p: string) => readFileSync(join(SRC, "..", p), "utf8");
+  // WHAT THE BUILD MAKES OF THE CLASS, NOT ITS SPELLING (FR15's re-run of RBC-b): Tailwind's own scanner over the card's
+  // className as written, and Tailwind's compiler over the app's own stylesheet with what the scanner found.
+  const built = async (source: string) => {
+    const { Scanner } = await import("@tailwindcss/oxide");
+    const { compile } = await import("tailwindcss");
+    const tailwind = join(SRC, "..", "node_modules", "tailwindcss", "index.css");
+    const found = new Scanner({ sources: [] }).getCandidatesWithPositions({ content: source, extension: "tsx" }).map((c) => c.candidate);
+    // A compiler of its own per build: a compiler keeps every class it has built.
+    const compiler = await compile(webapp("src/app/globals.css"), {
+      base: join(SRC, "app"),
+      loadStylesheet: async (id: string, base: string) => {
+        const path = id === "tailwindcss" ? tailwind : join(base, id);
+        return { path, base: join(path, ".."), content: readFileSync(path, "utf8") };
+      },
+    });
+    return compiler.build(found).replace(/\s+/g, " ");
+  };
+
+  it("the card's box is drawn with overflow-wrap: anywhere and may shrink, so a long run in its heading, its brief or its footer breaks", async () => {
+    const card = webapp("src/components/RequestCard.tsx");
+    const open = card.indexOf("<CardLink");
+    const tag = card.slice(open, card.indexOf(">", card.indexOf("className=", open)) + 1);
+    expect(tag).toContain("className=");
+    const css = await built(tag);
+    expect(css).toMatch(/\{ overflow-wrap: anywhere; \}/);
+    expect(css).toMatch(/\{ min-width: 0(px)?; \}/);
+    // The heading, the brief and the footer inherit it: none of them sets overflow-wrap or word-break of its own.
+    expect(card.slice(card.indexOf(">", open))).not.toMatch(/break-normal|break-keep|wrap-normal|wrap-break-word|\[overflow-wrap|\[word-break/);
+    // CONTROL: the instrument reads a class it cannot take as absent — the same class run into `${` builds no rule.
+    expect(await built('<a className={`panel wrap-anywhere${x ? " a" : ""}`}>')).not.toMatch(/overflow-wrap: anywhere/);
+  });
+
+  it("the class is on the box the card draws (rendered)", () => {
+    const html = renderToStaticMarkup(createElement(RequestCard, { request: cardFromRequest(request()) }));
+    expect(html).toMatch(/<a [^>]*class="[^"]*\bwrap-anywhere\b/);
   });
 });
