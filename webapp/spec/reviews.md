@@ -83,7 +83,7 @@ reviews card):
 | "الأفضل تقييماً" full page | `workers_by_ratings_oage.dart:193` |
 | Home "الأفضل تَقْيِيمَا" carousel | `rated_workers_carousel.dart:167` |
 | Saved contractors | `saved_contractors_page.dart:177` |
-| Recently viewed | `recently_viewed.dart:189` |
+| ~~Recently viewed~~ | removed (owner, 3 Nov 2026; API-ONLY f4894927) |
 | An offer on your own request | `applications_section.dart:603` |
 | A gallery photo's author | `idea_photo_page.dart:95` |
 | A sponsored ad's publisher | `sponsored_ad_page.dart:105` |

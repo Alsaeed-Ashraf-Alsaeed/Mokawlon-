@@ -354,11 +354,25 @@ describe("the editor", () => {
       initial: { phone: "+966590008006", name: "حساب تجربة", location: "", wasCustomer: false, services: [], verificationStatus },
       ...(renameUnverifies === undefined ? {} : { renameUnverifies }),
     }));
-    expect(draw("verified", true)).toContain(RENAME_UNVERIFIES);
+    const warned = draw("verified", true);
+    expect(warned).toContain(RENAME_UNVERIFIES);
+    // It is the name field's DESCRIPTION, not its name (rev11's FR18 note 4a): no <label> is open where it stands, so
+    // it is no label's text, and the field points at it by aria-describedby.
+    const at = warned.indexOf(RENAME_UNVERIFIES);
+    const open = (warned.slice(0, at).match(/<label[\s>]/g) ?? []).length - (warned.slice(0, at).match(/<\/label>/g) ?? []).length;
+    expect(open, "the sentence is inside a <label>, so it is the field's name").toBe(0);
+    const described = [...warned.matchAll(/<input[^>]*aria-describedby="([^"]+)"[^>]*>/g)];
+    expect(described, "one field is described by the sentence").toHaveLength(1);
+    expect(described[0][0]).toContain('maxLength="120"'); // the name's input, whose length is the name's 120
+    const target = warned.indexOf(`id="${described[0][1]}"`);
+    expect(target, "nothing carries the id the field points at").toBeGreaterThan(-1);
+    expect(warned.slice(warned.indexOf(">", target) + 1)).toMatch(new RegExp(`^${RENAME_UNVERIFIES}<`));
     // CONTROL, each a reason not to say it: not verified (three ways), or a build whose backend does not un-verify.
     for (const status of ["unverified", "pending", "rejected"]) expect(draw(status, true), status).not.toContain(RENAME_UNVERIFIES);
     expect(draw("verified", false)).not.toContain(RENAME_UNVERIFIES);
     expect(draw("verified")).not.toContain(RENAME_UNVERIFIES);
+    // and with nothing said, the field points at nothing.
+    expect(draw("verified", false)).not.toContain("aria-describedby");
     // The app's words, read from its sheet.
     const dart = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/widgets/profile/profile_sheets.dart"), "utf8");
     expect(RENAME_UNVERIFIES).toBe(/const String kRenameUnverifies =\s*'([^']*)';/.exec(dart)?.[1]);

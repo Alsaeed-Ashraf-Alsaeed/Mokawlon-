@@ -1225,9 +1225,10 @@ a button that does nothing rather than an error.
   notification on click *before* opening the link, and accept that "opened the dialler" is
   now "clicked the button" — the copy already claims no more than that
   (`notification_events.dart:159-163`).
-* **`SharedPreferences`** backs four things here: the shortlist (`savedContractors`), the
-  block list (`blockedPhones`), the invite flags (`invited|{date}|{phone}`), and the
-  recently-viewed list (`recentlyViewedWorkers`). Map to `localStorage` — same semantics
+* **`SharedPreferences`** backs three things here: the shortlist (`savedContractors`), the
+  block list (`blockedPhones`) and the invite flags (`invited|{date}|{phone}`). A fourth, the
+  recently-viewed list (`recentlyViewedWorkers`), went with its row (owner, 3 Nov 2026; API-ONLY
+  f4894927). Map to `localStorage` — same semantics
   (per-device, survives reload, not shared across devices), same union-on-sync rule.
 * **`flutter_styled_toast`** — the four-second top-anchored red/green toasts. Any toast
   library will do; keep the position (top), the duration (4000 ms) and the two colours.

@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
@@ -45,6 +45,10 @@ export function ProfileEditor({
   const router = useRouter();
   // Said before the save, not discovered after it (the app's rename sheet, rev22's API-ONLY W-2).
   const warnRename = renameUnverifies && user.verificationStatus === "verified";
+  // The warning is the name field's DESCRIPTION, not part of its name: outside the <label>, which names the field by
+  // all of its text, and pointed at by aria-describedby, so a screen reader says «الاسم» and then the sentence (rev11's
+  // FR18 note 4a: inside the label the whole sentence was the field's name, on every focus).
+  const renameNoteId = useId();
 
   const [name, setName] = useState(user.name);
   const [location, setLocation] = useState(user.location);
@@ -259,10 +263,11 @@ export function ProfileEditor({
             value={name}
             onChange={(e) => setName(e.target.value)}
             maxLength={120}
+            aria-describedby={warnRename ? renameNoteId : undefined}
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
-          {warnRename && <span className="mt-2 block text-sm text-ink-faint">{RENAME_UNVERIFIES}</span>}
         </Field>
+        {warnRename && <p id={renameNoteId} className="mt-2 text-sm text-ink-faint">{RENAME_UNVERIFIES}</p>}
 
         {/* المنطقة ← المدينة. No حي rung: an account stores a city. */}
         <Field label="المدينة">

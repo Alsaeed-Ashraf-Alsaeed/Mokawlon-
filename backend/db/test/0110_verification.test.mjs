@@ -1577,6 +1577,71 @@ describe('decision Y — a rename sends the badge back to review', () => {
     assert.equal(await badge(id), 'verified', 'a typo fix cost the contractor their badge');
   });
 
+  // Both clients send the name trimmed on every save of the profile, an unchanged one included (the site
+  // `draft.name.trim()`, the app Dart's `trim()`), and the loader writes a name as Firebase held it. The set of
+  // characters they trim is read from the engine here, not from 0357: every BMP character JavaScript's trim strips,
+  // and U+0085, which Dart's String.trim strips besides (measured with `dart run`; JavaScript's keeps it).
+  const JS_TRIMS = [];
+  for (let cp = 0; cp <= 0xffff; cp++) {
+    if ((cp < 0xd800 || cp > 0xdfff) && ('x' + String.fromCharCode(cp)).trim() === 'x') JS_TRIMS.push(cp);
+  }
+  const CLIENT_TRIMS = [...JS_TRIMS, 0x85];
+  const dartTrim = (s) => s.replace(/^[\s\u0085]+|[\s\u0085]+$/g, '');
+
+  test('and a save that changes nothing keeps it: a name is judged without the edge characters either client trims (0357, FR18 A-a)', async () => {
+    assert.equal(JS_TRIMS.length, 25, 'the engine\'s trim set is not the one ECMA-262 names: ' + JS_TRIMS.map((c) => c.toString(16)));
+    const id = await verify();
+    const asLoaded = async (name) => {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.role','etl',true)");
+        await db.query('UPDATE accounts SET name=$2 WHERE id=$1', [id, name]);
+        await db.query('COMMIT');
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
+    };
+    const base = 'مؤسسة الحافة للمقاولات';
+    let saves = 0;
+    for (const cp of CLIENT_TRIMS) {
+      const c = String.fromCharCode(cp);
+      // At either edge, alone and beside a ZWSP, which `ar_fold` strips itself and no client trims: what a client
+      // trims off can leave a ZWSP at the edge, and the comparison has to take it with the rest.
+      for (const stored of [base + c, c + base, base + '​' + c, c + '​' + base]) {
+        for (const sent of new Set([stored.trim(), dartTrim(stored)])) {
+          await asLoaded(stored);
+          await rename(id, sent);
+          saves++;
+          assert.equal(await badge(id), 'verified', `U+${cp.toString(16).padStart(4, '0')}: a save that changed nothing took the badge (${JSON.stringify(stored)} → ${JSON.stringify(sent)})`);
+        }
+      }
+    }
+    assert.ok(saves > CLIENT_TRIMS.length * 4, `${saves} saves`);
+    // CONTROL, on the same account: the trigger is live here, so the greens above are its answer, not its absence.
+    await rename(id, 'مؤسسة الحافة للمقاولات ٢');
+    assert.equal(await badge(id), 'unverified', 'a rename kept the badge');
+  });
+
+  test('the set 0357 trims after the fold is the clients\' trim set and the ZWSP, and the ETL\'s lift compares by the same', async () => {
+    const literals = (text) => [...text.matchAll(/U&'((?:\\[0-9A-F]{4})+)'/g)].map((m) => m[1]);
+    const codes = (lit) => lit.match(/\\[0-9A-F]{4}/g).map((h) => parseInt(h.slice(1), 16));
+    const mig = literals(read('backend/db/migrations/0357_a_save_that_changes_nothing_keeps_the_badge.sql'));
+    const etl = literals(read('backend/etl/src/load/moderation.mjs'));
+    assert.equal(mig.length, 2, 'the trigger\'s WHEN trims both sides');
+    assert.equal(etl.length, 1, 'the ETL declares its set once (EDGE)');
+    assert.deepEqual(new Set([...mig, ...etl]).size, 1, 'the trigger\'s two sides and the ETL\'s EDGE are one set');
+    const want = [...CLIENT_TRIMS, 0x200b].sort((a, b) => a - b);
+    assert.deepEqual(codes(mig[0]).sort((a, b) => a - b), want);
+    // AND THE TRIGGER INSTALLED HERE trims that set, read from the catalogue. Behaviour cannot see every member:
+    // where the database's ctype counts a character as [[:space:]] (U+000B and U+0085 do on this one), `ar_fold` has
+    // already made it ' ', so the set's own copy of it changes nothing here, and does on a database whose ctype differs.
+    const def = await one(`SELECT pg_get_triggerdef(t.oid) AS v FROM pg_trigger t
+                             WHERE t.tgname = 'accounts_rename_unverifies' AND t.tgrelid = 'accounts'::regclass`);
+    const sides = [...def.matchAll(/btrim\(ar_fold\((old|new)\.name\), '([^']*)'::text\)/g)];
+    assert.deepEqual(sides.map((m) => m[1]), ['old', 'new'], 'the installed trigger trims both sides: ' + def.slice(0, 200));
+    for (const [, side, chars] of sides) {
+      assert.deepEqual([...chars].map((c) => c.codePointAt(0)).sort((a, b) => a - b), want, `${side}.name's set as installed`);
+    }
+  });
+
   test('and re-verifying after a rename brings it back, while a bystander is untouched', async () => {
     // The lapsed-suspension shape again (`mokawlon-2f`): a rename that
     // permanently poisoned re-verification would look identical to one that

@@ -563,7 +563,8 @@ test('moderation: a verification request loads as Firebase read it — a padded 
 //
 // Owner, 17 October 2026: «remove the badges they should verify from the begining». Firebase let a verified
 // account rename and keep the badge; decision Y re-checks a rename from cutover on. The checked name is the
-// request's `contractorName`. Folded with `ar_fold`, as a rename after cutover is.
+// request's `contractorName`. Folded with `ar_fold` and trimmed of the edge characters either client trims, as a
+// rename after cutover is judged (0357).
 test('moderation: a verified contractor whose name is not the one checked loses the badge at the load, flagged, to the state a rename after cutover leaves; one whose name folds the same keeps it; the request stays as checked, and L12 agrees (VB-1)', async (t) => {
   if (needDb(t)) return;
   await asPipeline(async () => {
@@ -575,6 +576,10 @@ test('moderation: a verified contractor whose name is not the one checked loses 
       ['same', 'مؤسسة البناء الحديث', 'مؤسسة البناء الحديث', 'verified', 'verified'],
       // The fold 0110 measured: «على» and «علي» are one name to it, so a typo costs no badge.
       ['folds-same', 'شركة على للمقاولات', 'شركة علي للمقاولات', 'verified', 'verified'],
+      // A name Firebase stored with an edge space either client trims is the name checked (0357, FR18 A-a): an em
+      // space, which `ar_fold` turns into ' ', and a narrow no-break space, which it keeps (no [[:space:]] here).
+      ['edge-em-space', 'مؤسسة البناء الحديث\u2003', 'مؤسسة البناء الحديث', 'verified', 'verified'],
+      ['edge-narrow-nbsp', '\u202Fمؤسسة البناء الحديث', 'مؤسسة البناء الحديث', 'verified', 'verified'],
       ['renamed', 'مؤسسة الاسم الجديد', 'مؤسسة الاسم الذي تحقق منه', 'verified', 'unverified'],
       // What the site filed for an empty name: no name beside that badge was ever checked.
       ['placeholder', 'مؤسسة البناء الحديث', 'مقاول', 'verified', 'unverified'],

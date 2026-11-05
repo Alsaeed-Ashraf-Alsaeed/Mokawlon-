@@ -44,6 +44,11 @@ export const FLAGS_HERE = [
   'submitted_time_assumed',
 ];
 const str = (v, max) => String(v ?? '').slice(0, max);
+// The edge characters a name is compared without, after `ar_fold`, when the load asks whether the account still
+// carries the name that was checked: 0357's set, the one `accounts_rename_unverifies` judges a rename by. Every
+// character JavaScript's or Dart's trim strips, and the ZWSP `ar_fold` strips itself. The trigger holds its own copy;
+// backend/db's 0110 test holds the two equal. A constant, put into the SQL as text, never a value from a document.
+export const EDGE = String.raw`U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\200B\2028\2029\202F\205F\3000\FEFF'`;
 
 // THE ENUM COLUMNS, read as Firebase read them (`enum-read.mjs`; LB-2a). Each was cast raw, so one
 // value the type does not list rolled back the whole load. The apps trimmed and fell back
@@ -311,8 +316,10 @@ export async function run({ sql, dir, runId, log }) {
       // verified account rename and keep it, and decision Y (11 September) re-checks a rename only from
       // cutover on, so an account renamed before it would carry the badge beside a name nobody checked.
       // The name that was checked is the request's `contractor_name`: both clients copied the account's
-      // name into it at submission. Folded with `ar_fold`, as `accounts_rename_unverifies` folds a rename,
-      // so «على» for «علي» keeps it. The account is left as a rename after cutover leaves it — unverified,
+      // name into it at submission. Folded with `ar_fold`, then trimmed of every edge character either client
+      // trims (`EDGE`, above), as `accounts_rename_unverifies` judges a rename since 0357 (FR18 A-a): so «على»
+      // for «علي» keeps it, and so does a name Firebase stored with an em space at its end. The account is left
+      // as a rename after cutover leaves it — unverified,
       // `verified_at` and the note cleared — and the request stays as the record of what was checked: L12
       // compares it with its document, unchanged. The contractor submits again from the beginning; both
       // apps offer the form on the account's status, which is now `unverified`. An empty name filed as
@@ -323,7 +330,7 @@ export async function run({ sql, dir, runId, log }) {
            FROM verification_requests r
           WHERE a.id = $1 AND r.account_id = a.id
             AND r.status = 'verified' AND a.verification_status = 'verified'
-            AND ar_fold(a.name) IS DISTINCT FROM ar_fold(r.contractor_name)`, [account]);
+            AND btrim(ar_fold(a.name), ${EDGE}) IS DISTINCT FROM btrim(ar_fold(r.contractor_name), ${EDGE})`, [account]);
       if (lifted) q.flag('badge_lifted_renamed');
     }
   }
