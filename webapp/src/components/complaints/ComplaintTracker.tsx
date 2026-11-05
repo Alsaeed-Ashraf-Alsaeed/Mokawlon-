@@ -537,6 +537,7 @@ function CaseActions({
               caseNumber={c.caseNumber}
               phone={phone}
               alreadyAttached={c.evidence.length}
+              slotsLeft={c.slotsLeft}
               onAttached={onRefresh}
               onCase={onChange}
             />

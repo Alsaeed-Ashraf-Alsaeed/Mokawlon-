@@ -26,6 +26,8 @@ export interface PhotoBytes {
 export interface SignedPut {
   url?: unknown;
   headers?: unknown;
+  /** How long the signature lives: a PUT still unanswered then cannot be one the store takes (rev11's SI-b). */
+  expiresInSeconds?: unknown;
 }
 
 const labelled = (e: ApiError): ApiError => (e.code === "daily_limit" ? { ...e, code: "upload_daily_limit" } : e);
@@ -105,9 +107,15 @@ export async function putTo(put: SignedPut | undefined, contentType: string, byt
   headers["content-type"] ??= contentType;
   // The browser sets the length from the body, and a script may not name it.
   delete headers["content-length"];
+  // Bounded by the signature's own life (rev11's SI-b): a PUT nobody answered by then is given up, and the page says
+  // so, where it waited for ever with its input disabled.
+  const life = typeof put.expiresInSeconds === "number" && put.expiresInSeconds > 0 ? put.expiresInSeconds : null;
   let res: Response;
   try {
-    res = await fetcher(url.toString(), { method: "PUT", headers, body: bytes, credentials: "omit" });
+    res = await fetcher(url.toString(), {
+      method: "PUT", headers, body: bytes, credentials: "omit",
+      ...(life !== null ? { signal: AbortSignal.timeout(life * 1000) } : {}),
+    });
   } catch {
     return "network";
   }

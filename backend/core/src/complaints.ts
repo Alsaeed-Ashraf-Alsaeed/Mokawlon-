@@ -35,6 +35,9 @@ export interface TrackedComplaint {
   /** «الإجراءات التي تمت بشأنها», in order — never who signed a stage. */
   timeline: { status: string; statusLabel: string; action: string; actionLabel: string; actor: string; at: string; note: string }[];
   evidence: { name: string; at: string }[];
+  /** What is left of the five, by the set the door caps: every file listed or still able to finish (0353). An
+   *  upload whose signature died unfinished does not count, since the next signature frees its place. */
+  slotsLeft: number;
 }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
@@ -78,9 +81,10 @@ export async function registerComplaint(tx: Queryer, draft: ComplaintDraft, ip: 
 export async function trackComplaint(tx: Queryer, caseNumber: string, phone: string): Promise<TrackedComplaint | null> {
   const { rows: [c] } = await tx.query('SELECT * FROM complaint_track($1, $2)', [caseNumber, phone]);
   if (!c) return null;
-  const [{ rows: timeline }, { rows: evidence }] = await Promise.all([
+  const [{ rows: timeline }, { rows: evidence }, { rows: [slots] }] = await Promise.all([
     tx.query('SELECT status, status_label, action, action_label, actor, at, note FROM complaint_track_timeline($1, $2)', [caseNumber, phone]),
     tx.query('SELECT name, at FROM complaint_track_evidence($1, $2)', [caseNumber, phone]),
+    tx.query('SELECT complaint_evidence_slots_left($1, $2) AS n', [caseNumber, phone]),
   ]);
   return {
     caseNumber: String(c.case_number), registeredAt: iso(c.registered_at), dueAt: iso(c.due_at), closedAt: isoOrNull(c.closed_at),
@@ -92,6 +96,7 @@ export async function trackComplaint(tx: Queryer, caseNumber: string, phone: str
     canRespond: c.can_respond === true, canWithdraw: c.can_withdraw === true, canAppeal: c.can_appeal === true,
     timeline: timeline.map((t) => ({ status: String(t.status), statusLabel: String(t.status_label ?? ''), action: String(t.action), actionLabel: String(t.action_label ?? ''), actor: String(t.actor), at: iso(t.at), note: String(t.note ?? '') })),
     evidence: evidence.map((e) => ({ name: String(e.name ?? ''), at: iso(e.at) })),
+    slotsLeft: Number(slots?.n ?? 0),
   };
 }
 
@@ -148,17 +153,44 @@ export type SignEvidenceOutcome =
   | { outcome: 'rate_limited' }
   | { outcome: 'refused'; code: 'case_closed' | 'too_many_files' | 'unsupported_type' };
 
+/**
+ * Q6a, before the door (0353, rev11's SI-a): this pair's files whose signature died unfinished, each with the object it
+ * was signed for. The route removes each object from the store and only then releases its row, the sweep's order.
+ * `null` for any other pair.
+ */
+export async function deadEvidence(tx: Queryer, caseNumber: string, phone: string): Promise<{ ordinal: number; objectKey: string }[] | null> {
+  // The pair's own check: what is left answers NULL for any pair but the one that filed the case.
+  const { rows: [o] } = await tx.query('SELECT complaint_evidence_slots_left($1, $2) AS n', [caseNumber, phone]);
+  if (!o || o.n === null || o.n === undefined) return null;
+  const { rows } = await tx.query('SELECT ordinal, object_path FROM complaint_evidence_dead($1, $2)', [caseNumber, phone]);
+  return rows.map((r) => ({ ordinal: Number(r.ordinal), objectKey: String(r.object_path) }));
+}
+
+/** And once its object is gone, the row: true when it was forgotten (still pending, still past its life). */
+export async function releaseEvidence(tx: Queryer, caseNumber: string, phone: string, ordinal: number): Promise<boolean> {
+  const { rows: [r] } = await tx.query('SELECT complaint_evidence_release($1, $2, $3) AS done', [caseNumber, phone, ordinal]);
+  return r?.done === true;
+}
+
 /** The sign path's own ceiling, keyed on the CASE (c8): five slots bound what is outstanding, this bounds the churn. */
 export const EVIDENCE_SIGNS = { perHour: 8, perDay: 20 } as const;
 
-/** Q6a. Mint a file's row and key; `unknown` for any other pair; `rate_limited` when the case has minted its share. */
-export async function signEvidence(tx: Queryer, caseNumber: string, phone: string, name: string, contentType: string, bytes: number): Promise<SignEvidenceOutcome> {
+/** Q6a's case share: false when the case has minted its signatures for the hour or the day. Taken once a request. */
+export async function evidenceSignAllowed(tx: Queryer, caseNumber: string): Promise<boolean> {
   // Keyed on the case number as the register spells it, not on the address: a stranger with a
   // valid pair could otherwise mint signatures in a loop from many addresses (the slots cap
-  // what is OUTSTANDING at five; this caps how often they are re-minted once swept).
+  // what is OUTSTANDING at five; this caps how often they are re-minted once swept, or freed
+  // at the next signature, 0353).
   const { rows: [m] } = await tx.query(`SELECT rate_limit_take('complaint_evidence', upper(btrim($1)), $2, interval '1 hour', $3) AS ok`,
     [caseNumber, EVIDENCE_SIGNS.perHour, EVIDENCE_SIGNS.perDay]);
-  if (m?.ok !== true) return { outcome: 'rate_limited' };
+  return m?.ok === true;
+}
+
+/** Q6a. Mint a file's row and key; `unknown` for any other pair; `rate_limited` when the case has minted its share.
+ *  `metered: false` when the caller has already taken the case's share in this request (the route, 0353). */
+export async function signEvidence(tx: Queryer, caseNumber: string, phone: string, name: string, contentType: string, bytes: number,
+  opts: { metered?: boolean } = {}): Promise<SignEvidenceOutcome> {
+  if (opts.metered !== false && !(await evidenceSignAllowed(tx, caseNumber))) return { outcome: 'rate_limited' };
   await tx.query('SAVEPOINT evidence_sign');
   try {
     const { rows: [r] } = await tx.query('SELECT complaint_attach($1, $2, $3, $4, $5) AS key', [caseNumber, phone, name, contentType.toLowerCase(), bytes]);

@@ -26,6 +26,8 @@ const tracked = (evidence: number) => ({
   processingMinutes: 60, overdue: false, paused: false, metSla: null, canRespond: true, canWithdraw: true, canAppeal: false,
   timeline: [{ status: "received", statusLabel: "مقيّدة ومستلمة", action: "none", actionLabel: "لا يوجد إجراء", actor: "platform", at: instant("2026-11-03 10:15:00"), note: "" }],
   evidence: Array.from({ length: evidence }, (_, i) => ({ name: `مستند ${i + 1}.png`, at: instant("2026-11-03 10:20:00") })),
+  // The register's own remainder (0353): here no upload is pending, so it is five less the documents.
+  slotsLeft: 5 - evidence,
 });
 
 type Answer = { status: number; body?: unknown } | "unanswered" | "html";
@@ -232,20 +234,39 @@ describe("the uploader's loop and count", () => {
   const refusal: AttachResult = { success: false, attached: 0, complaint: null, errorCode: "conflict", message: UPLOAD_FAILED };
   const files = [1, 2, 3].map((i) => new File(["x"], `${i}.png`, { type: "image/png" }));
 
-  it("hands on each case as it comes, and stops at the first refusal with the documents before it kept", async () => {
+  // The case as Q2 answers it after a refusal: one document listed, and a dead PUT's place still held (0353).
+  const heldAfterRefusal = { ...tracked(1), slotsLeft: 3 } as unknown as TrackedComplaint;
+  const trackedNow = () => vi.fn<ComplaintEngine["trackComplaint"]>(async () => ({ success: true, complaint: heldAfterRefusal, errorCode: null, message: "" }));
+
+  it("hands on each case as it comes, stops at the first refusal with the documents before it kept, and asks the register once more", async () => {
     const queue = [taken(1), refusal, taken(3)];
-    const engine = { attachOne: vi.fn<ComplaintEngine["attachOne"]>(async () => queue.shift()!) };
-    const cases: number[] = [];
+    const engine = { attachOne: vi.fn<ComplaintEngine["attachOne"]>(async () => queue.shift()!), trackComplaint: trackedNow() };
+    const cases: (number | null)[][] = [];
     let attached = 0;
-    const out = await attachInOrder(engine, CASE_NO, PHONE, files, { attached: (n) => { attached += n; }, case: (c) => cases.push(c.evidence.length) });
+    const out = await attachInOrder(engine, CASE_NO, PHONE, files, {
+      attached: (n) => { attached += n; }, case: (c) => cases.push([c.evidence.length, (c as { slotsLeft?: number }).slotsLeft ?? null]),
+    });
     expect(engine.attachOne.mock.calls.map((c) => [c[0], c[1], c[2].name])).toEqual([[CASE_NO, PHONE, "1.png"], [CASE_NO, PHONE, "2.png"]]);
-    expect({ out, attached, cases }).toEqual({ out: { refused: UPLOAD_FAILED, answered: true }, attached: 1, cases: [1] });
+    // rev11's SI-a: a refusal answers no case, and a PUT that died may hold its place; the register says what is left.
+    expect(engine.trackComplaint.mock.calls).toEqual([[CASE_NO, PHONE]]);
+    expect({ out, attached, cases }).toEqual({ out: { refused: UPLOAD_FAILED, answered: true }, attached: 1, cases: [[1, 4], [1, 3]] });
   });
 
-  it("says when no case came back, so the caller asks for it again (the Cloud Function's)", async () => {
-    const engine = { attachOne: vi.fn(async () => counted) };
+  it("a refusal whose second question fails still says the refusal, and hands on nothing more", async () => {
+    const engine = {
+      attachOne: vi.fn<ComplaintEngine["attachOne"]>(async () => refusal),
+      trackComplaint: vi.fn<ComplaintEngine["trackComplaint"]>(async () => { throw new Error("network"); }),
+    };
+    const cases: unknown[] = [];
+    const out = await attachInOrder(engine, CASE_NO, PHONE, files, { attached: () => {}, case: (c) => cases.push(c) });
+    expect({ out, cases }).toEqual({ out: { refused: UPLOAD_FAILED, answered: false }, cases: [] });
+  });
+
+  it("says when no case came back, so the caller asks for it again (the Cloud Function's); with no refusal it asks nothing more", async () => {
+    const engine = { attachOne: vi.fn(async () => counted), trackComplaint: trackedNow() };
     const out = await attachInOrder(engine, CASE_NO, PHONE, files.slice(0, 2), { attached: () => {}, case: () => {} });
     expect(out).toEqual({ refused: null, answered: false });
+    expect(engine.trackComplaint).not.toHaveBeenCalled();
   });
 
   it("counts what is left from the register's own list when one came back, else from what was drawn and attached here", () => {
@@ -255,6 +276,48 @@ describe("the uploader's loop and count", () => {
     expect(evidenceLeft(0, 1, 4)).toBe(1);
     expect(evidenceLeft(0, 0, 5)).toBe(0);
     expect(evidenceLeft(4, 3, null)).toBe(0);
+    // rev11's SI-a: the register's own remainder, when the case said it, over any list: one listed and a dead PUT's
+    // place held is three left, not four; it is clamped to the five.
+    expect(evidenceLeft(0, 0, 1, 3)).toBe(3);
+    expect(evidenceLeft(1, 0, null, 3)).toBe(3);
+    expect(evidenceLeft(0, 0, null, 0)).toBe(0);
+    expect(evidenceLeft(0, 0, null, 9)).toBe(EVIDENCE_MAX_FILES);
+    expect(evidenceLeft(0, 0, null, -1)).toBe(0);
+  });
+
+  it("reads the register's remainder from a case, and none from a source that does not say or a malformed one", async () => {
+    answers.push({ status: 200, body: { complaint: { ...tracked(1), slotsLeft: 3 } } });
+    expect((await apiComplaintEngine.trackComplaint(CASE_NO, PHONE)).complaint?.slotsLeft).toBe(3);
+    for (const bad of [undefined, 2.5, -1, 6, "3"]) {
+      answers.push({ status: 200, body: { complaint: { ...tracked(1), slotsLeft: bad } } });
+      expect((await apiComplaintEngine.trackComplaint(CASE_NO, PHONE)).complaint?.slotsLeft, String(bad)).toBeNull();
+    }
+  });
+
+  it("the tracker hands the uploader the case's remainder, and the uploader counts by the latest case it was answered", () => {
+    const read = (f: string) => readFileSync(join(__dirname, "..", "..", "components", "complaints", f), "utf8");
+    expect(read("ComplaintTracker.tsx")).toContain("slotsLeft={c.slotsLeft}");
+    const u = read("EvidenceUploader.tsx");
+    expect(u).toContain("evidenceLeft(alreadyAttached, done, listed, slots ?? slotsLeft)");
+    expect(u).toContain("setSlots(complaint.slotsLeft);");
+  });
+});
+
+describe("a PUT is bounded by its signature's life (rev11's SI-b)", () => {
+  it("gives up a PUT nobody answered once the signature is out, and bounds none when no life was sent", async () => {
+    const { putTo } = await import("@/lib/api/uploads");
+    const seen: (AbortSignal | undefined)[] = [];
+    const hangs = vi.fn(async (_u: string, init: RequestInit = {}) => {
+      seen.push(init.signal ?? undefined);
+      return new Promise<Response>((_ok, no) => init.signal?.addEventListener("abort", () => no(init.signal?.reason)));
+    }) as unknown as typeof fetch;
+    const started = Date.now();
+    expect(await putTo({ url: "https://files.mokawlon.com/private/evidence/x/1.png", headers: {}, expiresInSeconds: 0.05 }, "image/png", new Blob(["x"]), hangs)).toBe("network");
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(seen[0]).toBeInstanceOf(AbortSignal);
+    const answered = vi.fn(async (_u: string, init: RequestInit = {}) => { seen.push(init.signal ?? undefined); return new Response(null, { status: 200 }); }) as unknown as typeof fetch;
+    expect(await putTo({ url: "https://files.mokawlon.com/private/evidence/x/1.png", headers: {} }, "image/png", new Blob(["x"]), answered)).toBeNull();
+    expect(seen[1]).toBeUndefined();
   });
 });
 

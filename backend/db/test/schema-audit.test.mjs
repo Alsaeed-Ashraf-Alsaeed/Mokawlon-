@@ -298,6 +298,10 @@ const APP_DEFINERS = [
   { sig: 'complaint_withdraw(text,text,text)', call: "complaint_withdraw('x','x')", open: null },
   { sig: 'complaint_attach(text,text,text,text,bigint)',
     call: "complaint_attach('x','x','x','image/jpeg',1)", open: null },
+  // SI-a: a file whose signature died unfinished, releasing it, and what is left, for the same pair (0353).
+  { sig: 'complaint_evidence_dead(text,text)', call: "complaint_evidence_dead('x','x')", open: null },
+  { sig: 'complaint_evidence_release(text,text,integer)', call: "complaint_evidence_release('x','x',1)", open: null },
+  { sig: 'complaint_evidence_slots_left(text,text)', call: "complaint_evidence_slots_left('x','x')", open: null },
   { sig: 'content_view(notification_target,uuid,text)',
     call: "content_view('request'::notification_target,$1,'guest')",
     open: 'a view counter; writes its own row, reads none back, names nobody' },
@@ -3007,6 +3011,8 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
+      'complaint_evidence_signature_life', 'complaint_evidence_dead', 'complaint_evidence_release',
+      'complaint_evidence_slots_left',                    // SI-a: a dead upload gives its place back (0353)
       'complaint_takes_evidence',                            // 44 fix: the one question both halves ask (0278)
       'complaint_stuck',                                     // 45 fix: per row, not per table (0282)
       'complaint_intake_quota', 'complaint_track_quota',  // published ceilings
@@ -3843,7 +3849,10 @@ describe('a grant cannot be talked into anything', () => {
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.
         'complaint_attach', 'complaint_evidence_completing', 'complaint_evidence_complete',
-        'complaint_evidence_stale', 'complaint_evidence_forget']],
+        'complaint_evidence_stale', 'complaint_evidence_forget',
+        // SI-a (0353): the pair's dead files and their objects, releasing one (a count), and what is left (a
+        // count), answered to Q6a and to the tracked case and kept nowhere.
+        'complaint_evidence_dead', 'complaint_evidence_release', 'complaint_evidence_slots_left']],
       ['decides WHETHER a case still takes evidence — asked by both halves of the attach (0278) — and its answer is a stage\'s audience, not a value stored',
        ['complaint_takes_evidence']],
       // 45: the moderator's door (0130, named in 0279), first called from core — the decision writes

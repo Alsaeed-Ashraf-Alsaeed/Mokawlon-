@@ -13,8 +13,9 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  EVIDENCE_MAX_BYTES, EVIDENCE_TYPES, appealComplaint, completeEvidence, evidenceCompleting, registerComplaint, respondToComplaint,
-  signEvidence, trackAllowed, trackComplaint, withdrawComplaint, type ComplaintCategory, type ComplaintDraft,
+  EVIDENCE_MAX_BYTES, EVIDENCE_TYPES, appealComplaint, completeEvidence, deadEvidence, evidenceCompleting, evidenceSignAllowed,
+  registerComplaint, releaseEvidence, respondToComplaint, signEvidence, trackAllowed, trackComplaint, withdrawComplaint,
+  type ComplaintCategory, type ComplaintDraft,
 } from '../../core/src/complaints.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -56,10 +57,11 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
       canRespond: { type: 'boolean' }, canWithdraw: { type: 'boolean' }, canAppeal: { type: 'boolean' },
       timeline: { type: 'array', items: STAGE },
       evidence: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, at: { type: 'string' } }, required: ['name', 'at'] } },
+      slotsLeft: { type: 'integer', minimum: 0, maximum: 5 },
     },
     required: ['caseNumber', 'registeredAt', 'dueAt', 'closedAt', 'status', 'statusLabel', 'category', 'categoryLabel', 'subject', 'details', 'reference',
       'lastAction', 'actionLabel', 'resolutionNote', 'resolvedAt', 'appealCount', 'processingLabel', 'processingMinutes', 'overdue', 'paused', 'metSla',
-      'canRespond', 'canWithdraw', 'canAppeal', 'timeline', 'evidence'],
+      'canRespond', 'canWithdraw', 'canAppeal', 'timeline', 'evidence', 'slotsLeft'],
   } as const;
   const WITH_COMPLAINT = { type: 'object', properties: { complaint: TRACKED }, required: ['complaint'] } as const;
   const PAIR = { caseNumber: { type: 'string', minLength: 1, maxLength: 40 }, phone: { type: 'string', minLength: 1, maxLength: 40 } } as const;
@@ -158,8 +160,19 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
     const b = req.body as { caseNumber: string; phone: string; name?: string | null; contentType: string; bytes: number };
     const type = b.contentType.split(';')[0].trim().toLowerCase();
     if (!(EVIDENCE_TYPES as readonly string[]).includes(type)) return fail(reply, 415, 'unsupported_type');
-    const out = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) ? signEvidence(tx, b.caseNumber, b.phone, b.name ?? '', type, b.bytes) : null);
-    if (out === null || out.outcome === 'rate_limited') return rateLimited(reply);
+    // The two shares first, the address's and the case's, as before; then a file whose signature died unfinished
+    // gives its place back (0353, rev11's SI-a): its object from the store, then its row, the sweep's order. One the
+    // store will not remove keeps its place for the worker's sweep.
+    const dead = await withActor(r.tx, anon, async (tx) => (await trackAllowed(tx, req.ip)) && (await evidenceSignAllowed(tx, b.caseNumber))
+      ? { files: await deadEvidence(tx, b.caseNumber, b.phone) } : null);
+    if (dead === null) return rateLimited(reply);
+    if (dead.files === null) return fail(reply, 404, 'not_found');
+    for (const f of dead.files) {
+      try { await deps.store.delete(f.objectKey); } catch { continue; }
+      await withActor(r.tx, anon, (tx) => releaseEvidence(tx, b.caseNumber, b.phone, f.ordinal));
+    }
+    const out = await withActor(r.tx, anon, (tx) => signEvidence(tx, b.caseNumber, b.phone, b.name ?? '', type, b.bytes, { metered: false }));
+    if (out.outcome === 'rate_limited') return rateLimited(reply);
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
     if (out.outcome === 'refused') return fail(reply, out.code === 'too_many_files' ? 400 : out.code === 'unsupported_type' ? 415 : 409, out.code);
     let upload;

@@ -2492,3 +2492,9 @@ MINE-CURSOR's four owner lists said a cursor they did not mint is 400, and that 
 A claim about where a token came from is only as narrow as the field that says where. Before writing "not ours", list every minter of the same shape. Then either put the minter's name in the token, or say "does not decode", which is all the check can prove.
 
 This lesson's first version counted seven, from the routes its author remembered. It missed a queue whose id slot holds a different column, and a board that names its sort on one tab and not on the other. Count the minters from the minting call (every `cursorFor` and `encodeCursor`), not from the routes.
+
+## 2026-11-05 — A remainder is honest only if it subtracts from the set the cap counts: the uploader drew «متبقية» from the documents listed, and the door capped every row it had signed (rev11, FR13 SI-a)
+
+SITE-INTAKE's uploader counted what is left as five minus the documents the case lists. The register's door caps the rows it has signed. A row whose PUT never arrived stays signed until the sweep frees it an hour later, though its signature died after ten minutes. So after one dropped PUT, the uploader offered four, the door took three, and every later try was refused under «1 متبقية», after a sentence that said to try again. The happy path cannot show this: the two sets are equal until something is half done.
+
+When a page shows how many are left, ask which set the cap counts, and whether the page can see all of it. Where it cannot, publish the cap's own remainder, or make the half-done member stop counting as soon as it can no longer complete.

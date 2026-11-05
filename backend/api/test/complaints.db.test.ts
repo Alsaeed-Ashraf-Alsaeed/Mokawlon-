@@ -18,6 +18,7 @@ import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { sweepEvidence } from '../src/worker.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { trackComplaint } from '../../core/src/complaints.ts';
+import { PUT_SECONDS } from '../src/s3-store.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -235,6 +236,75 @@ describe('evidence is a checked upload (Q6)', () => {
       try { assert.deepEqual(refusal(await bare.inject({ method: 'POST', url: '/api/v1/complaints/evidence', headers: WEB, payload: { caseNumber, phone: A, contentType: 'image/png', bytes: 1 } })), { status: 503, code: 'not_configured' }); }
       finally { await bare.close(); }
     } finally { await worker.end(); await app.close(); }
+  });
+});
+
+describe('a file whose signature died unfinished gives its place back (0353, rev11\'s SI-a)', () => {
+  /** As the loader may: a file's signing moment moved `minutes` back, inside its signature's life or past it. */
+  const age = async (caseNumber: string, ordinal: number, minutes: number) => {
+    await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
+    await owner!.query(`UPDATE complaint_evidence SET at = now() - make_interval(mins => $3)
+      WHERE complaint_id = (SELECT id FROM complaints WHERE case_number = $1) AND ordinal = $2`, [caseNumber, ordinal, minutes]);
+    await owner!.query('COMMIT');
+  };
+  const left = async (app: Server, caseNumber: string) => (await post(app, '/track', { caseNumber, phone: A })).json().complaint.slotsLeft;
+  const rowsOf = async (caseNumber: string) => (await owner!.query(
+    `SELECT ordinal, bytes, completed_at IS NOT NULL AS done FROM complaint_evidence
+      WHERE complaint_id = (SELECT id FROM complaints WHERE case_number = $1) ORDER BY ordinal`, [caseNumber])).rows
+    .map((r) => [Number(r.ordinal), Number(r.bytes), r.done]);
+
+  test("the register's life of a signature outlasts the store's", async (t) => {
+    if (needDb(t)) return;
+    const { rows: [r] } = await owner!.query('SELECT extract(epoch FROM complaint_evidence_signature_life())::int AS s');
+    // A PUT begun inside the signature's life may still be arriving at its end: a place is freed only after both.
+    assert.ok(r.s >= PUT_SECONDS + 60, `a place is freed ${r.s} s after its signature, which lives ${PUT_SECONDS} s`);
+  });
+
+  test('the next signature frees it, the object first and then the row; the case counts what the door counts', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const { caseNumber } = (await post(app, '', DRAFT)).json();
+      assert.equal(await left(app, caseNumber), 5);
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 10 })).json().ordinal, 1);
+      assert.equal(await left(app, caseNumber), 4, 'a file still able to finish was counted free');
+      // Its PUT arrived, late, and nobody asked Q6b: the object is in the store and the row never completed.
+      objects.set(`evidence/${caseNumber}/1.png`, { bytes: 10, contentType: 'image/png' });
+      await age(caseNumber, 1, 14);
+      assert.equal(await left(app, caseNumber), 4, 'CONTROL: inside its life a file keeps its place');
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 10 })).json().ordinal, 2,
+        'a file inside its signature\'s life gave its place');
+      assert.ok(objects.has(`evidence/${caseNumber}/1.png`), 'an object inside its signature\'s life was removed');
+      await age(caseNumber, 1, 16); await age(caseNumber, 2, 16);
+      assert.equal(await left(app, caseNumber), 5, 'a dead upload was counted as a place taken');
+      const again = await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 20 });
+      assert.equal(again.json().ordinal, 1, 'the dead place was not given back');
+      assert.equal(objects.has(`evidence/${caseNumber}/1.png`), false, "the dead upload's object outlived its row");
+      assert.deepEqual(signed.at(-1), { key: `evidence/${caseNumber}/1.png`, contentType: 'image/png', bytes: 20 });
+      // Both dead places went in one request, and the new file holds the first.
+      assert.deepEqual(await rowsOf(caseNumber), [[1, 20, false]]);
+      assert.equal(await left(app, caseNumber), 4);
+    } finally { await app.close(); }
+  });
+
+  test('a store that will not remove the object keeps the row, and its place, for the sweep; a listed file is never freed', async (t) => {
+    if (needDb(t)) return; await freshMeter();
+    const stubborn: ObjectStore = { ...store, name: 'stubborn', async delete() { throw new Error('the store is down'); } };
+    const app = serve({ store: stubborn });
+    try {
+      const { caseNumber } = (await post(app, '', DRAFT)).json();
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 10 })).json().ordinal, 1);
+      await age(caseNumber, 1, 16);
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 11 })).json().ordinal, 2,
+        'a row whose object the store kept gave its place');
+      objects.set(`evidence/${caseNumber}/2.png`, { bytes: 11, contentType: 'image/png' });
+      assert.equal((await post(app, '/evidence/complete', { caseNumber, phone: A, ordinal: 2 })).statusCode, 200);
+      await age(caseNumber, 2, 16);
+      assert.equal((await post(app, '/evidence', { caseNumber, phone: A, contentType: 'image/png', bytes: 12 })).json().ordinal, 3,
+        'a listed file gave its place');
+      assert.deepEqual(await rowsOf(caseNumber), [[1, 10, false], [2, 11, true], [3, 12, false]]);
+      // The dead one is not counted, though it holds its row until the sweep: the next signature tries it again.
+      assert.equal(await left(app, caseNumber), 3);
+    } finally { await app.close(); }
   });
 });
 

@@ -43,7 +43,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { ObjectStore, SignedPut, StoredObject } from './object-store.ts';
 
 export const PUBLIC_BUCKET = 'public';
-const PUT_SECONDS = 600;
+export const PUT_SECONDS = 600;
 /**
  * How long whoever fetched a public image may keep it without asking again — set by the SERVER at
  * the move, never inherited from the upload (59c-1). An uploader who chose `immutable,

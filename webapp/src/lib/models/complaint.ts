@@ -241,6 +241,9 @@ export interface TrackedComplaint {
   canRespond: boolean;
   evidence: ComplaintAttachment[];
   timeline: ComplaintStage[];
+  /** What is left of the five by the register's own count, the files it holds and the uploads still able to finish
+   *  (the new backend's `slotsLeft`, 0353); null where the source does not say (the Cloud Function). */
+  slotsLeft: number | null;
 }
 
 /**
@@ -442,11 +445,14 @@ export const MIN_COMPLAINT_DETAILS = 20;
 export const EVIDENCE_MAX_FILES = 5;
 export const EVIDENCE_MAX_BYTES = 4 * 1024 * 1024;
 /**
- * How many more documents a case takes. The register's own count, from the last case an attachment answered, when there
- * is one (the new backend's Q6b answers the case: SITE-INTAKE); else what the case listed when the uploader was drawn
- * and what this uploader has attached since (the Cloud Function answers a count).
+ * How many more documents a case takes. The register's own remainder when the case said it (`slotsLeft`, 0353): the
+ * door caps every upload it signed, and one whose PUT died holds its place until its signature's life is out, which no
+ * list of documents shows (rev11's SI-a). Else the register's own list, from the last case an attachment answered,
+ * when there is one (the new backend's Q6b answers the case: SITE-INTAKE); else what the case listed when the uploader
+ * was drawn and what this uploader has attached since (the Cloud Function answers a count).
  */
-export function evidenceLeft(alreadyAttached: number, attachedHere: number, listed: number | null): number {
+export function evidenceLeft(alreadyAttached: number, attachedHere: number, listed: number | null, slots: number | null = null): number {
+  if (slots !== null) return Math.min(EVIDENCE_MAX_FILES, Math.max(0, slots));
   return Math.max(0, EVIDENCE_MAX_FILES - (listed ?? alreadyAttached + attachedHere));
 }
 

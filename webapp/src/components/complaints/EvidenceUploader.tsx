@@ -37,12 +37,15 @@ export function EvidenceUploader({
   caseNumber,
   phone,
   alreadyAttached,
+  slotsLeft = null,
   onAttached,
   onCase,
 }: {
   caseNumber: string;
   phone: string;
   alreadyAttached: number;
+  /** The register's own remainder, from the case the uploader was drawn for (0353); null where it did not say. */
+  slotsLeft?: number | null;
   /** Every document chosen is in, and the register answered no case: ask for it again. */
   onAttached?: () => void;
   /** The case as it now stands, after each document the register answered it for. */
@@ -52,8 +55,10 @@ export function EvidenceUploader({
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(0);
   const [listed, setListed] = useState<number | null>(null);
+  const [slots, setSlots] = useState<number | null>(null);
 
-  const remaining = evidenceLeft(alreadyAttached, done, listed);
+  // The latest case the register answered here, else the one the uploader was drawn for.
+  const remaining = evidenceLeft(alreadyAttached, done, listed, slots ?? slotsLeft);
 
   async function upload(list: FileList | null) {
     if (!list || !list.length) return;
@@ -99,6 +104,7 @@ export function EvidenceUploader({
         attached: (count) => setDone((n) => n + count),
         case: (complaint) => {
           setListed(complaint.evidence.length);
+          setSlots(complaint.slotsLeft);
           onCase?.(complaint);
         },
       });

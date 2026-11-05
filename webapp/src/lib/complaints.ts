@@ -22,6 +22,7 @@
 
 import type { ComplaintCategory, TrackedComplaint } from "@/lib/models/complaint";
 import {
+  EVIDENCE_MAX_FILES,
   asComplaintAction,
   asComplaintCategory,
   asComplaintStatus,
@@ -185,7 +186,9 @@ async function post(name: Endpoint, body: unknown): Promise<PostResult> {
 export function parseComplaint(raw: Record<string, unknown>): TrackedComplaint {
   const timeline = Array.isArray(raw.timeline) ? raw.timeline : [];
   const evidence = Array.isArray(raw.evidence) ? raw.evidence : [];
+  const slots = raw.slotsLeft;
   return {
+    slotsLeft: typeof slots === "number" && Number.isInteger(slots) && slots >= 0 && slots <= EVIDENCE_MAX_FILES ? slots : null,
     caseNumber: (raw.caseNumber as string) ?? "",
     createdAt: (raw.createdAt as string) ?? "",
     dueAt: (raw.dueAt as string) ?? "",
@@ -456,7 +459,7 @@ export const firebaseComplaintEngine: ComplaintEngine = {
  * null, and whether any case came back: when none did, the caller asks for the case again.
  */
 export async function attachInOrder(
-  engine: Pick<ComplaintEngine, "attachOne">,
+  engine: Pick<ComplaintEngine, "attachOne" | "trackComplaint">,
   caseNumber: string,
   phone: string,
   files: readonly File[],
@@ -465,7 +468,16 @@ export async function attachInOrder(
   let answered = false;
   for (const file of files) {
     const res = await engine.attachOne(caseNumber, phone, file);
-    if (!res.success) return { refused: res.message, answered };
+    if (!res.success) {
+      // A refusal answers no case, and may leave a place held: a PUT that died keeps its row until its signature's
+      // life is out (0353). The register is asked once more, so what is left is its own count again (rev11's SI-a).
+      const now = await engine.trackComplaint(caseNumber, phone).catch(() => null);
+      if (now?.success && now.complaint) {
+        answered = true;
+        on.case(now.complaint);
+      }
+      return { refused: res.message, answered };
+    }
     on.attached(res.attached);
     if (res.complaint) {
       answered = true;
