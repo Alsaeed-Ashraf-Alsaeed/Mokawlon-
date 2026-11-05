@@ -149,6 +149,14 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   /// register answers the case (Q6b, or Q2 after a refused upload).
   int _receiptLeft = ComplaintLimits.maxEvidenceFiles;
 
+  /// The cases whose upload the evidence door refused as closed (Q6a's `case_closed`): its
+  /// sentence stands where the uploader stood, on the receipt and on a tracked case alike. Q2
+  /// draws the case closed without its uploader, and its `slotsLeft` still counts places, so
+  /// without this the tracked case lost the sentence and the receipt kept offering a door that
+  /// refuses every press (rev11's F-c on the site, relayed by main2). Never cleared: the door
+  /// refuses only a withdrawn case or one past its appeal window, and neither opens again.
+  final Set<String> _takesNoEvidence = <String>{};
+
   @override
   void dispose() {
     for (final TextEditingController c in <TextEditingController>[
@@ -424,6 +432,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     if (!mounted) return;
     setState(() {
       _uploading = false;
+      if (result.errorCode == 'evidence_closed') _takesNoEvidence.add(caseNumber);
       // Into the case it names only: the receipt and a tracked case may both
       // be on the page.
       if (now == null) return;
@@ -752,6 +761,13 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   }
 
   Widget _attachButton(String caseNumber, String phone, int remaining) {
+    if (_takesNoEvidence.contains(caseNumber)) {
+      return Text(
+        const ComplaintApiResult(false, errorCode: 'evidence_closed').message,
+        textAlign: TextAlign.right,
+        style: AppTheme.caption,
+      );
+    }
     if (remaining <= 0) {
       return Text(
         'بلغت الحد الأقصى للمرفقات (${ComplaintLimits.maxEvidenceFiles}).',
@@ -1113,7 +1129,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     if (!any) {
       // A withdrawn case was never open to a تظلم, so no deadline ran out on
       // it (rev22, INTAKE O-2).
-      return Text(
+      final Widget closed = Text(
         c.status == ComplaintStatus.withdrawn
             ? 'سُحبت هذه الشكوى بطلبك وأُغلقت. يمكنك تقديم شكوى جديدة، أو '
                 'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.'
@@ -1121,6 +1137,13 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
                 'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.',
         textAlign: TextAlign.right,
         style: AppTheme.caption.copyWith(height: 1.7),
+      );
+      // A case the evidence door refused while the page drew its uploader keeps
+      // the door's sentence where the uploader stood (main2's parity note).
+      if (!_takesNoEvidence.contains(c.caseNumber)) return closed;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[closed, ..._documents(c)],
       );
     }
 
@@ -1169,15 +1192,19 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           SizedBox(height: 10.h),
           _primaryButton(label: 'إرسال', busy: _acting, onPressed: _runAction),
         ],
-        if (c.canRespond || c.canWithdraw) ...<Widget>[
-          SizedBox(height: 16.h),
-          _sectionTitle('إرفاق مستندات'),
-          SizedBox(height: 8.h),
-          _attachButton(c.caseNumber, _foundPhone, c.evidenceLeft),
-        ],
+        if (c.canRespond || c.canWithdraw) ..._documents(c),
       ],
     );
   }
+
+  /// The tracked case's documents: its uploader, or the door's sentence where
+  /// the door refused it ([_attachButton]).
+  List<Widget> _documents(TrackedComplaint c) => <Widget>[
+        SizedBox(height: 16.h),
+        _sectionTitle('إرفاق مستندات'),
+        SizedBox(height: 8.h),
+        _attachButton(c.caseNumber, _foundPhone, c.evidenceLeft),
+      ];
 
   Widget _actionChip(String label, _CaseAction action) {
     final bool active = _openAction == action;

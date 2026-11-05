@@ -36,6 +36,11 @@ const String _uploadFailed = 'تعذر رفع المستند. برجاء الم�
 const String _evidenceDown = 'تعذر رفع المرفقات حالياً. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.';
 const String _generic = 'تعذر إتمام الطلب، برجاء المحاولة مرة أخرى';
 const String _offline = 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت';
+/// Q3 and Q5's case_closed: the register's own sentence, which offers the appeal.
+const String _closedRegister = 'هذه الشكوى مغلقة. يمكنك التظلم من نتيجتها أو تقديم شكوى جديدة.';
+/// Q6a's case_closed: the evidence door refuses only a case that cannot be appealed (0278), so it
+/// offers none (rev11's words on the site, relayed by main2).
+const String _takesNoFiles = 'هذه الشكوى مغلقة ولم تعد تقبل مستندات.';
 const String _notFound = 'لا توجد شكوى بهذا الرقم مقيدة على هذا الجوال. تأكد من رقم '
     'القيد ومن أنك تستخدم نفس الجوال الذي قدمت به الشكوى.';
 
@@ -258,7 +263,7 @@ void main() {
       final List<(String, int, String, String)> cases = <(String, int, String, String)>[
         ('/complaints/track', 404, 'not_found', _notFound),
         ('/complaints/track', 429, 'rate_limited', _rateLimited),
-        ('/complaints/respond', 409, 'case_closed', 'هذه الشكوى مغلقة. يمكنك التظلم من نتيجتها أو تقديم شكوى جديدة.'),
+        ('/complaints/respond', 409, 'case_closed', _closedRegister),
         ('/complaints/respond', 400, 'invalid_message', 'برجاء كتابة ردك'),
         ('/complaints/appeal', 409, 'appeal_closed',
             'انتهت مهلة التظلم على هذه الشكوى، أو أنها ليست في حالة تقبل التظلم. يمكنك تقديم شكوى جديدة.'),
@@ -350,7 +355,7 @@ void main() {
       final List<(String, http.Response, String)> cases = <(String, http.Response, String)>[
         ('/complaints/evidence', _refusal(415, 'unsupported_type'), 'نوع الملف غير مدعوم — استخدم صورة أو ملف PDF'),
         ('/complaints/evidence', _refusal(409, 'too_many_files'), 'تجاوزت الحد المسموح من المرفقات'),
-        ('/complaints/evidence', _refusal(409, 'case_closed'), 'هذه الشكوى مغلقة. يمكنك التظلم من نتيجتها أو تقديم شكوى جديدة.'),
+        ('/complaints/evidence', _refusal(409, 'case_closed'), _takesNoFiles),
         ('/complaints/evidence', _refusal(404, 'not_found'), _notFound),
         ('/complaints/evidence', _refusal(503, 'not_configured'), _evidenceDown),
         ('/complaints/evidence', _refusal(503, 'store_unavailable'), _evidenceDown),
@@ -604,6 +609,55 @@ void main() {
       expect(<Object?>[s.body(4)['caseNumber'], s.body(4)['phone']], <Object?>[_filed, _phone]);
       expect(find.text('صور حتى 4 ميجابايت · 3 متبقية'), findsOneWidget);
       await _toastsOut(tester);
+    });
+
+    testWidgets('A CLOSED CASE the evidence door refuses (Q6a 409 case_closed: withdrawn, or past its appeal window) keeps '
+        'the door\'s own sentence where its uploader stood, after Q2 redraws it closed; the sentence offers no appeal',
+        (WidgetTester tester) async {
+      final List<Map<String, dynamic>> answers = <Map<String, dynamic>>[
+        _tracked(),
+        _tracked(status: 'withdrawn', canWithdraw: false),
+      ];
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': answers.removeAt(0)}),
+        '/complaints/evidence': (_) => _refusal(409, 'case_closed'),
+      });
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _tap(tester, find.text('متابعة شكوى'));
+      await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
+      await tester.enterText(_fieldUnder('رقم الجوال'), _phone);
+      await _tap(tester, find.text('عرض حالة الشكوى'));
+      expect(find.text('إرفاق صورة مستند'), findsOneWidget, reason: 'drawn while the case was open');
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(s.paths, <String>['/complaints/track', '/complaints/evidence', '/complaints/track']);
+      await _toastsOut(tester);
+      expect(find.text(_takesNoFiles), findsOneWidget, reason: 'where the uploader stood, after the toast is gone');
+      expect(find.text('إرفاق صورة مستند'), findsNothing);
+      expect(find.textContaining('يمكنك التظلم'), findsNothing);
+      expect(find.textContaining('سُحبت هذه الشكوى بطلبك وأُغلقت.'), findsOneWidget, reason: 'Q2 redrew the case closed');
+    });
+
+    testWidgets('THE RECEIPT of a case the evidence door refuses as closed: the sentence replaces its uploader, though Q2\'s '
+        'slotsLeft still counts five places', (WidgetTester tester) async {
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _filed, 'registeredAt': _registered, 'dueAt': _due}),
+        '/complaints/track': (_) => _ok(<String, dynamic>{
+              'complaint': _tracked(caseNumber: _filed, status: 'withdrawn', canWithdraw: false),
+            }),
+        '/complaints/evidence': (_) => _refusal(409, 'case_closed'),
+      });
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
+      await _fillAndFile(tester);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(s.paths, <String>['/complaints', '/complaints/evidence', '/complaints/track']);
+      await _toastsOut(tester);
+      expect(find.text(_takesNoFiles), findsOneWidget);
+      expect(find.text('إرفاق صورة مستند'), findsNothing);
+      expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles} متبقية'), findsNothing);
+      expect(find.textContaining('يمكنك التظلم'), findsNothing);
     });
 
     testWidgets('A RE-ENCODED PICK (JPEG bytes under the picker\'s .png name) is signed and listed as JPEG; bytes that are none '

@@ -35,7 +35,12 @@ class ComplaintApiResult {
   /// A refusal, by the code [message] words. The API's codes are kept as they
   /// are, but for the few whose sentence depends on the route that sent them:
   /// a 503 `not_configured` for the national id (Q1) is not the evidence
-  /// store's (Q6), and a 409 `conflict` from Q6b means the file never arrived.
+  /// store's (Q6), a 409 `conflict` from Q6b means the file never arrived, and a 409
+  /// `case_closed` from Q6a is the evidence door's: it refuses a closed case only when it was
+  /// withdrawn or its appeal window has run out (0278's `complaint_takes_evidence`, the exact
+  /// complement of an appealable closed case), so the register's sentence for Q3 and Q5, which
+  /// offers the appeal, would be false there every time (rev11's F on the site's SITE-INTAKE-c,
+  /// relayed by main2).
   factory ComplaintApiResult.refused(ApiException e, {bool evidence = false}) {
     String code = e.code;
     if (e.code == 'not_configured' && e.reason == 'national_id') {
@@ -44,6 +49,8 @@ class ComplaintApiResult {
       code = 'evidence_unavailable';
     } else if (evidence && e.code == 'conflict') {
       code = 'upload_failed';
+    } else if (evidence && e.code == 'case_closed') {
+      code = 'evidence_closed';
     }
     return ComplaintApiResult(false, errorCode: code);
   }
@@ -96,6 +103,8 @@ class ComplaintApiResult {
             'القيد ومن أنك تستخدم نفس الجوال الذي قدمت به الشكوى.';
       case 'case_closed':
         return 'هذه الشكوى مغلقة. يمكنك التظلم من نتيجتها أو تقديم شكوى جديدة.';
+      case 'evidence_closed':
+        return 'هذه الشكوى مغلقة ولم تعد تقبل مستندات.';
       case 'appeal_closed':
         return 'انتهت مهلة التظلم على هذه الشكوى، أو أنها ليست في حالة تقبل '
             'التظلم. يمكنك تقديم شكوى جديدة.';
