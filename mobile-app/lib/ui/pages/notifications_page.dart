@@ -81,6 +81,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   void onScroll() {
     if (!scrollController.hasClients) return;
+    // A failed page waits for «إعادة المحاولة» or a refresh (NotificationsCubit.pageFailed).
+    if (notificationsCubit.pageFailed) return;
     final ScrollPosition position = scrollController.position;
     if (position.pixels >= position.maxScrollExtent - 200) {
       // The cubit ignores this once the list is complete or a page is already

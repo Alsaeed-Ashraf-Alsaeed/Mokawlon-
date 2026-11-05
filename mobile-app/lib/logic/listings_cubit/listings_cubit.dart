@@ -146,6 +146,16 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool boardCompleted = false;
   bool mineCompleted = false;
 
+  /// Whether «عروضي في السوق» as drawn ends on a failed page: the last [MyListingsState] emitted
+  /// carries an error. The page's scroll listener asks for nothing while it is true, so only
+  /// «إعادة المحاولة» or a refresh asks again; the listener fired on every scroll frame near the
+  /// end, a fetch a frame against a server already failing (rev22's F-1 on MINE-CURSOR-APP).
+  /// Kept by [_push], the one door every state leaves by, from the state itself, never set beside it: the failed page's state said
+  /// `completed: true` while [mineCompleted] stayed false, two copies of one fact that
+  /// disagreed on this path alone.
+  bool get mineFailed => _mineFailed;
+  bool _mineFailed = false;
+
   PageCursor? _boardCursor;
   PageCursor? _mineCursor;
 
@@ -674,7 +684,9 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// `emit` that survives a screen closing mid-fetch. Every await above can
   /// outlive the widget that started it.
   void _push(ListingsStates state) {
-    if (!isClosed) emit(state);
+    if (isClosed) return;
+    if (state is MyListingsState) _mineFailed = state.error != null;
+    emit(state);
   }
 
   static String _describeError(Object error) {

@@ -55,6 +55,8 @@ class _ChatsPageState extends State<ChatsPage> {
 
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    // A failed page waits for «إعادة المحاولة» or a refresh (ChatCubit.threadsFailed).
+    if (_cubit.threadsFailed) return;
     // Roughly one viewport from the end — page size is 20, so triggering
     // earlier would just buy pages nobody scrolls to.
     if (_scroll.position.pixels >=

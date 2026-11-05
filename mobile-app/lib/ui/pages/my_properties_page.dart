@@ -43,6 +43,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     cubit.loadMine();
     _scroll.addListener(() {
+      // A failed page waits for «إعادة المحاولة» or a refresh (PropertiesCubit.mineFailed).
+      if (cubit.mineFailed) return;
       if (_scroll.position.pixels >
           _scroll.position.maxScrollExtent - 300.h) {
         cubit.loadMine(more: true);

@@ -17,6 +17,7 @@ import '../../styles/my_style.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart';
+import '../widgets/list_footer.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
 
@@ -129,6 +130,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   void _onScroll() {
     // The list is reversed, so "max extent" is the OLDEST end.
     if (!_scroll.hasClients) return;
+    // A failed older page waits for «إعادة المحاولة» (ChatCubit.olderFailed).
+    if (_cubit.olderFailed) return;
     if (_scroll.position.pixels >= _scroll.position.maxScrollExtent - 200) {
       _cubit.loadOlder();
     }
@@ -297,8 +300,16 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       controller: _scroll,
       reverse: true,
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 12.h),
-      itemCount: ordered.length + (state.loadingOlder ? 1 : 0),
+      itemCount: ordered.length + (state.loadingOlder || state.olderFailed ? 1 : 0),
       itemBuilder: (context, index) {
+        if (index >= ordered.length && !state.loadingOlder) {
+          return ListEndFooter(
+            loading: false,
+            completed: false,
+            error: 'تعذر تحميل الرسائل الأقدم',
+            onRetry: _cubit.loadOlder,
+          );
+        }
         if (index >= ordered.length) {
           return Padding(
             padding: EdgeInsets.all(12.r),

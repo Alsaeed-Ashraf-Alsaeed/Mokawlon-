@@ -103,6 +103,11 @@ class ChatCubit extends Cubit<ChatStates> {
   /// as it is left ([leaveRoom]).
   ChatThreadsState? _listShown;
 
+  /// Whether the conversation list as drawn ([_listShown]) ends on a failed page. Its scroll listener
+  /// asks for nothing while it does, so only «إعادة المحاولة» or a refresh asks again (the sweep of rev22's F-1 on MINE-CURSOR-APP: a trigger that fires on each scroll frame near the end
+  /// asked again on each frame after a failure, against a server already failing).
+  bool get threadsFailed => _listShown?.error != null;
+
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
 
@@ -113,6 +118,14 @@ class ChatCubit extends Cubit<ChatStates> {
   List<ChatMessageModel> _recent = <ChatMessageModel>[];
   bool _reachedStart = false;
   bool _loadingOlder = false;
+
+  /// The open room's last older page failed, and nothing has answered since: the room draws
+  /// «إعادة المحاولة» at its oldest end ([ChatRoomState.olderFailed]) and its scroll listener asks for
+  /// nothing, where each frame near that end asked again and each failure queued another snackbar
+  /// (the sweep of rev22's F-1 on MINE-CURSOR-APP: a trigger that fires on each scroll frame near the end
+  /// asked again on each frame after a failure, against a server already failing).
+  bool get olderFailed => _olderFailed;
+  bool _olderFailed = false;
 
   /// What the live window last said went wrong, kept until it brings messages with nothing said
   /// after them: an outage told once, or why the conversation ended. The API's store says an outage
@@ -288,6 +301,7 @@ class ChatCubit extends Cubit<ChatStates> {
     _recent = <ChatMessageModel>[];
     _reachedStart = false;
     _loadingOlder = false;
+    _olderFailed = false;
     _notice = null;
     _ended = false;
 
@@ -367,6 +381,7 @@ class ChatCubit extends Cubit<ChatStates> {
       if (anchor == null) {
         _loadingOlder = false;
         _reachedStart = true;
+        _olderFailed = false;
         _emitRoom();
         return;
       }
@@ -379,10 +394,12 @@ class ChatCubit extends Cubit<ChatStates> {
       _older.insertAll(0, page.items.reversed);
       _reachedStart = !page.hasMore;
       _loadingOlder = false;
+      _olderFailed = false;
       _emitRoom();
     } catch (error) {
       if (attachment != _attachment) return;
       _loadingOlder = false;
+      _olderFailed = true;
       _emitRoom(error: _describe(error));
     }
   }
@@ -588,6 +605,7 @@ class ChatCubit extends Cubit<ChatStates> {
       messages: _allMessages,
       loadingOlder: loadingOlder,
       reachedStart: _reachedStart,
+      olderFailed: _olderFailed,
       sending: sending,
       error: error,
       notice: _notice,

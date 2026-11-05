@@ -43,6 +43,8 @@ const Map<String, List<String>> _hosts = <String, List<String>>{
   'lib/ui/pages/workers_page.dart': <String>['تعذر تحميل المزيد من المقاولين'],
   'lib/ui/pages/workers_by_rating_page.dart': <String>['تعذر تحميل المزيد من المقاولين'],
   'lib/ui/pages/idea_gallery_page.dart': <String>['تعذر تحميل المزيد من الصور'],
+  // At a room's oldest end, after an older page failed (MINE-CURSOR-APP-b).
+  'lib/ui/pages/chat_room_page.dart': <String>['تعذر تحميل الرسائل الأقدم'],
 };
 
 /// Each `ListEndFooter(` call in [source], to its closing parenthesis.

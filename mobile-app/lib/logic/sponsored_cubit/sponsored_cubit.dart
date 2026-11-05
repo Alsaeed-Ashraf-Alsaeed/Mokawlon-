@@ -92,6 +92,22 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   bool mineCompleted = false;
 
+  /// Whether «إعلاناتي» as drawn ends on a failed page: the last [SponsoredMineState] emitted
+  /// carries an error. The page's scroll listener asks for nothing while it is true, so only
+  /// «إعادة المحاولة» or a refresh asks again; the listener fired on every scroll frame near the
+  /// end, a fetch a frame against a server already failing (rev22's F-1 on MINE-CURSOR-APP).
+  /// Kept by [emit] from the state itself, never set beside it: the failed page's state said
+  /// `completed: true` while [mineCompleted] stayed false, two copies of one fact that
+  /// disagreed on this path alone.
+  bool get mineFailed => _mineFailed;
+  bool _mineFailed = false;
+
+  @override
+  void emit(SponsoredStates state) {
+    if (state is SponsoredMineState) _mineFailed = state.error != null;
+    super.emit(state);
+  }
+
   /// Whether [mine] has ever been filled by an actual fetch.
   ///
   /// [publish] prepends the new ad locally, and `mine.isNotEmpty` cannot tell

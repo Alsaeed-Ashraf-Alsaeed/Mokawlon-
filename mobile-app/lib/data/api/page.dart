@@ -104,7 +104,12 @@ class QueryPage {
 
 /// One page of an owner's own list at [path], as [ownerPageQuery] asks for it. A cursor the list
 /// refuses (400 `bad_cursor`: one minted before its shape changed) is dropped and the list read
-/// from its first page, as the site does; its readers keep each row once.
+/// from its first page, as the site does; its readers keep each row once. They keep the SET, not
+/// the order: the first page is appended after the rows already drawn, so a row newer than those,
+/// posted while the list was open, is drawn below them until the next refresh. That is kept on
+/// purpose (rev22's F-2 on MINE-CURSOR-APP): a cursor is refused only when its shape changes under
+/// an open list, a deploy, and a row arriving in that moment is rarer still; replacing the list
+/// instead would cost the reader the place they scrolled to. Nothing is lost or drawn twice.
 Future<Map<String, dynamic>> readOwnerPage(ApiClient client, String path, int limit, PageCursor? after) async {
   try {
     return await client.getJson(path, query: ownerPageQuery(limit, after), auth: true);

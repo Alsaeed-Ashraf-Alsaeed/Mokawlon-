@@ -61,10 +61,13 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
 
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    // A failed page waits for «إعادة المحاولة» or a refresh (SponsoredCubit.mineFailed).
+    if (cubit.mineFailed) return;
     final double remaining =
         _scroll.position.maxScrollExtent - _scroll.position.pixels;
     if (remaining < 400.h) {
-      context.read<SponsoredCubit>().loadMine(more: true);
+      cubit.loadMine(more: true);
     }
   }
 

@@ -40,6 +40,7 @@ class ChatRoomState extends ChatStates {
     this.loading = false,
     this.loadingOlder = false,
     this.reachedStart = false,
+    this.olderFailed = false,
     this.sending = false,
     this.error,
     this.notice,
@@ -56,6 +57,9 @@ class ChatRoomState extends ChatStates {
   final bool loading;
   final bool loadingOlder;
   final bool reachedStart;
+
+  /// The last older page failed: the room offers «إعادة المحاولة» at its oldest end (ChatCubit.olderFailed).
+  final bool olderFailed;
   final bool sending;
 
   /// What one action failed with — a send or an older page — said once, where it happened.

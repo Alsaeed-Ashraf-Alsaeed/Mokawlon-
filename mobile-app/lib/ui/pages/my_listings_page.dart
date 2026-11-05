@@ -61,9 +61,12 @@ class _MyListingsPageState extends State<MyListingsPage> {
   /// removed, and this one fires a billed page fetch.
   void _onScroll() {
     if (!_scroll.hasClients) return;
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    // A failed page waits for «إعادة المحاولة» or a refresh (ListingsCubit.mineFailed).
+    if (cubit.mineFailed) return;
     if (_scroll.position.pixels >
         _scroll.position.maxScrollExtent - 300.h) {
-      context.read<ListingsCubit>().loadMine(more: true);
+      cubit.loadMine(more: true);
     }
   }
 

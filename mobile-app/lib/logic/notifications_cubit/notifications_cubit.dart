@@ -620,8 +620,18 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// stream callback goes through here.
   void _safeEmit(NotificationsStates state) {
     if (isClosed) return;
+    if (state is NotificationsLoadedState || state is NotificationsLoadingState || state is NotificationsErrorState) {
+      _pageFailed = state is NotificationsLoadedState && state.error != null;
+    }
     emit(state);
   }
+
+  /// Whether the inbox as drawn (the last loaded, loading or error state: the page's `buildWhen`) ends
+  /// on a failed page. Its scroll listener asks for nothing while it does, so only «إعادة المحاولة» or
+  /// a refresh asks again (the sweep of rev22's F-1 on MINE-CURSOR-APP: a trigger that fires on each scroll frame near the end
+  /// asked again on each frame after a failure, against a server already failing).
+  bool get pageFailed => _pageFailed;
+  bool _pageFailed = false;
 
   /// Turns an exception into a short, stable identifier for the UI.
   static String _describeError(Object error) {
