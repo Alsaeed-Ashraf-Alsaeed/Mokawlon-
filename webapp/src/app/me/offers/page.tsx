@@ -12,6 +12,7 @@ import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
 import { readMe } from "../../../../../backend/core/src/me.ts";
 import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
+import { BadCursorError } from "../../../../../backend/core/src/cursor.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -28,30 +29,51 @@ const MATERIALS: Record<string, string> = {
   unspecified: "المواد غير محددة",
 };
 
+/** How many offers a page draws: D19's largest page, and the fifty Firebase's list reads. */
+const SHOWN = 50;
+
+/** A page of the contractor's offers, and the cursor for the next; null after the last, and always on Firebase, which pages none. */
+type Listed = { offers: OfferRow[]; next: string | null };
+
 /** The contractor's offers from Firebase: the fifty newest documents filed under their number; null for nobody signed in. */
-async function firebaseOffers(): Promise<OfferRow[] | null> {
+async function firebaseOffers(): Promise<Listed | null> {
   const phone = await currentPhone();
-  return phone ? myOffers(phone) : null;
+  return phone ? { offers: await myOffers(phone), next: null } : null;
 }
 
 /**
  * The same on the new backend (W-2q): one transaction as the signed-in visitor — readMe and core's myOffers (D19, what
  * the API's GET /me/offers answers: the visitor's own quotes on every project, newest first), the fifty newest, as
- * Firebase's list reads fifty — each read as the app's API build reads its offers (offerRowFromMine).
+ * Firebase's list reads fifty — each read as the app's API build reads its offers (offerRowFromMine). The next page by
+ * D19's own cursor (`?cursor=`, MINE-SET), as /me/properties pages (MINE-CURSOR). Null for nobody
+ * signed in.
  */
-async function apiOffers(): Promise<OfferRow[] | null> {
+async function apiOffers(cursor: string | null): Promise<Listed | "again" | null> {
   const found = await asVisitor(async (tx) => {
     const me = await readMe(tx);
-    if (!me) return { me, offers: [] as OfferRow[] };
-    const { items } = await myOwnOffers(tx, { limit: 50 });
-    return { me, offers: items.map(offerRowFromMine) };
+    if (!me) return { me, listed: null };
+    try {
+      const { items, nextCursor } = await myOwnOffers(tx, { cursor, limit: SHOWN });
+      return { me, listed: { offers: items.map(offerRowFromMine), next: nextCursor } };
+    } catch (error) {
+      if (error instanceof BadCursorError) return { me, listed: null };
+      throw error;
+    }
   });
-  return found?.value.me ? found.value.offers : null;
+  if (!found?.value.me) return null;
+  // A cursor that is not the list's, or one past rows since removed, starts again from the first page.
+  const { listed } = found.value;
+  if (!listed || (cursor !== null && listed.offers.length === 0)) return "again";
+  return listed;
 }
 
-export default async function MyOffersPage() {
-  const offers = signInFrom(process.env) === "api" ? await apiOffers() : await firebaseOffers();
-  if (!offers) redirect("/login?next=%2Fme%2Foffers");
+export default async function MyOffersPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
+  const listed = signInFrom(process.env) === "api" ? await apiOffers(cursor) : await firebaseOffers();
+  if (!listed) redirect("/login?next=%2Fme%2Foffers");
+  if (listed === "again") redirect("/me/offers");
+  const { offers, next } = listed;
 
   return (
     <MeShell title="عروضي" lede="العروض التي قدّمتها على مشاريع منشورة، وحالة كل واحد منها.">
@@ -122,6 +144,13 @@ export default async function MyOffersPage() {
             );
           })}
         </ul>
+      )}
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/offers?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            عروض أقدم
+          </Link>
+        </div>
       )}
     </MeShell>
   );

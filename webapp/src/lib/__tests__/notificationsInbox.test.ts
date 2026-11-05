@@ -101,9 +101,9 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
-async function page() {
+async function page(cursor?: string) {
   const { default: NotificationsPage } = await import("@/app/me/notifications/page");
-  return NotificationsPage();
+  return NotificationsPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
 }
 const listOf = (tree: unknown) => all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "NotificationList");
 
@@ -140,6 +140,40 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     const tree = await page();
     expect(all(tree, (e) => typeof e.type === "function" && (e.type as { name?: string }).name === "Empty")).toHaveLength(1);
     expect(listOf(tree)).toEqual([]);
+  });
+
+  it("MINE-SET: a page past the fiftieth by K1's own cursor (`?cursor=`), «إشعارات أقدم» to the next while core hands one back and none on the last; the list keyed by its page; a cursor that is not K1's, or one past rows since removed, back to the first page", async () => {
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const older = (tree: unknown) => all(tree, (e) => e.type === AppLink && e.props.children === "إشعارات أقدم").map((e) => String(e.props.href));
+    const k1 = () => server.tx.filter((q) => q.text.includes("FROM notifications"));
+    // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
+    server.rows = Array.from({ length: 51 }, (_, n) => coreRow(n, null));
+    const first = await page();
+    expect(k1().map((q) => q.values)).toEqual([[null, 51]]);
+    const [list] = listOf(first) as Array<El & { key?: unknown }>;
+    expect((list.props.initial as unknown[]).length).toBe(50);
+    expect(older(first)).toEqual([`/me/notifications?cursor=${encodeURIComponent(ID(49))}`]);
+    // The next page: the cursor reaches core as the id to read below; the last page has no link; each page its own list.
+    server.tx.length = 0;
+    server.rows = [coreRow(50, null)];
+    const last = await page(ID(49));
+    expect(k1().map((q) => q.values)).toEqual([[ID(49), 51]]);
+    expect(older(last)).toEqual([]);
+    const [again] = listOf(last) as Array<El & { key?: unknown }>;
+    expect([list.key, again.key]).toEqual(["", ID(49)]);
+    // Not K1's (no id), and past rows since removed: the first page, by a redirect, and no read for the first.
+    server.tx.length = 0;
+    await expect(page("not-an-id")).rejects.toThrow("NEXT_REDIRECT /me/notifications");
+    expect(k1()).toEqual([]);
+    server.rows = [];
+    await expect(page(ID(49))).rejects.toThrow("NEXT_REDIRECT /me/notifications");
+    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual(["redirect /me/notifications", "redirect /me/notifications"]);
+    // `?cursor=` with nothing after it is the first page: no cursor reaches core (whose uuid cast would refuse "").
+    server.tx.length = 0;
+    server.rows = [coreRow(1, null)];
+    const bare = await page("");
+    expect(k1().map((q) => q.values)).toEqual([[null, 51]]);
+    expect((listOf(bare)[0] as El & { key?: unknown }).key).toBe("");
   });
 
   it("the list is handed no phone: only the rows", async () => {

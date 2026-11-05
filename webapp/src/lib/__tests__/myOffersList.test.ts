@@ -119,12 +119,16 @@ describe("«عروضي», run with its server reads stood in", () => {
     all(el.props.children, type, out);
     return out;
   }
-  async function run(mode: "api" | "firebase") {
+  async function run(mode: "api" | "firebase", cursor?: string) {
     server.mode = mode;
     const { default: MyOffersPage } = await import("@/app/me/offers/page");
     const { AppLink } = await import("@/components/nav/AppLink");
-    const page = await MyOffersPage();
-    return { page, hrefs: all(page, AppLink).map((e) => String(e.props.href)) };
+    const page = await MyOffersPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
+    const links = all(page, AppLink);
+    return {
+      page, hrefs: links.filter((e) => e.props.children !== "عروض أقدم").map((e) => String(e.props.href)),
+      older: links.filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href)),
+    };
   }
 
   it("on the new backend: the visitor's own quotes, in one transaction, the fifty newest, each project by its slug", async () => {
@@ -134,11 +138,50 @@ describe("«عروضي», run with its server reads stood in", () => {
     const listing = server.statements.find((s) => s.text.includes("WHERE a.contractor_id = app_account_id()"));
     expect(listing?.values).toEqual([null, 51]);
     // Fifty asked, as Firebase's list reads fifty: core clamps any ask to fifty, so the statement alone cannot tell.
-    expect(read("app/me/offers/page.tsx")).toContain("await myOwnOffers(tx, { limit: 50 });");
+    expect(read("app/me/offers/page.tsx")).toContain("await myOwnOffers(tx, { cursor, limit: SHOWN });");
+    expect(read("app/me/offers/page.tsx")).toContain("const SHOWN = 50;");
     // One link, the open project's, by its slug; none by an id, none for a project the public page does not show.
     expect(hrefs).toEqual([`/requests/${encodeURIComponent("مشروع-1")}`]);
     expect(JSON.stringify(page)).not.toMatch(/\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/);
     for (const id of [ME, PROPOSER]) expect(JSON.stringify(page)).not.toContain(id);
+  });
+
+  it("MINE-SET: a page past the fiftieth by D19's own cursor (`?cursor=`), «عروض أقدم» to the next while core hands one back and none on the last; a cursor that is not D19's, or one past rows since removed, back to the first page", async () => {
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-21 08:00:00.123456+00";
+    const id = (n: number) => `01a16${String(n).padStart(3, "0")}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
+    const listing = () => server.statements.filter((q) => q.text.includes("WHERE a.contractor_id = app_account_id()"));
+    // Fifty-one rows as the database answers, all at one instant: fifty drawn, and the one that says there is another page.
+    database(Array.from({ length: 51 }, (_, n) => ROW(1, "open", { id: id(n), sort_key: at })));
+    const first = await run("api");
+    expect(listing().map((q) => q.values)).toEqual([[null, 51]]);
+    expect(all(first.page, "li")).toHaveLength(50);
+    expect(first.older).toEqual([`/me/offers?cursor=${encodeURIComponent(encodeCursor("filed", at, id(49)))}`]);
+    // The next page: the cursor reaches core as its key and id, and the last page has no link.
+    server.statements.length = 0;
+    database([ROW(1, "open", { id: id(60), sort_key: at })]);
+    const last = await run("api", encodeCursor("filed", at, id(49)));
+    expect(listing().map((q) => q.values)).toEqual([[null, 51, at, id(49)]]);
+    expect(listing()[0].text).toContain("AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)");
+    expect([all(last.page, "li").length, last.older]).toEqual([1, []]);
+    // Not D19's (another list's cursor names another sort), and past rows since removed: the first page, by a redirect.
+    server.statements.length = 0; server.asked.length = 0;
+    await expect(run("api", encodeCursor(null, at, id(49)))).rejects.toThrow("NEXT_REDIRECT /me/offers");
+    expect(listing()).toEqual([]);
+    database([]);
+    await expect(run("api", encodeCursor("filed", at, id(49)))).rejects.toThrow("NEXT_REDIRECT /me/offers");
+    expect(server.asked.filter((a) => a.startsWith("redirect"))).toEqual(["redirect /me/offers", "redirect /me/offers"]);
+    // A first page with nothing on it is the empty state, not a redirect: `?cursor=` with nothing after it too.
+    server.asked.length = 0;
+    await run("api");
+    await run("api", "");
+    expect(server.asked).toEqual(["asVisitor", "asVisitor"]);
+  });
+
+  it("a Firebase build pages none: a cursor is not read, and no «عروض أقدم»", async () => {
+    const { older } = await run("firebase", "anything");
+    expect(server.asked).toEqual(["currentPhone", "myOffers (Firebase)"]);
+    expect(older).toEqual([]);
   });
 
   it("on the new backend nobody signed in goes to sign in", async () => {
