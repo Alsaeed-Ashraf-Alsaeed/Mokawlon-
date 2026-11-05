@@ -291,8 +291,10 @@ describe("the project's page, run with its server reads stood in", () => {
     const page = await run("api", P);
     const d11 = () => server.statements.filter((q) => q.text.includes("FROM applications a") && q.text.includes("ORDER BY a.filed_at DESC, a.id DESC"));
     expect(d11().map((q) => q.values)).toEqual([[P, 51]]);
-    const [list] = all(page, OffersList).map((e) => e.props as { offers: unknown[] });
+    const [list] = all(page, OffersList).map((e) => e.props as { offers: unknown[]; wholeList: boolean });
     expect(list.offers).toHaveLength(50);
+    // Page one of more: not the whole list, so the list draws no «الأقل سعراً» and no VAT note (rev11's D11P-a).
+    expect(list.wholeList).toBe(false);
     const older = all(page, AppLink).filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href));
     expect(older).toEqual([`/me/requests/${P}?cursor=${encodeURIComponent(encodeCursor("D11", at, id(49)))}`]);
     // The count is the project's own (applications_count), not the page's fifty; the plan is offered by the accepted quote.
@@ -304,6 +306,18 @@ describe("the project's page, run with its server reads stood in", () => {
     const two = await run("api", P, encodeCursor("D11", at, id(49)));
     expect(d11().map((q) => q.values)).toEqual([[P, 51, at, id(49)]]);
     expect(all(two, OffersList).map((e) => (e as unknown as { key: string }).key)).toEqual([encodeCursor("D11", at, id(49))]);
+    // A middle page, by a cursor and with one after it: not the whole list.
+    const whole = (p: unknown) => all(p, OffersList).map((e) => (e.props as { wholeList: boolean }).wholeList);
+    expect(whole(two)).toEqual([false]);
+    // The last page, by a cursor and with none after it (three rows answered): not the whole list either.
+    server.answer = (() => { database(true, pending.slice(0, 3)); return server.answer; })();
+    const last = await run("api", P, encodeCursor("D11", at, id(49)));
+    expect(all(last, AppLink).filter((e) => e.props.children === "عروض أقدم")).toEqual([]);
+    expect(whole(last)).toEqual([false]);
+    // CONTROL: the same three as a project's only page are the whole list, and draw both as before.
+    expect(whole(await run("api", P))).toEqual([true]);
+    server.answer = (() => { database(true, [...pending, won]); const inner = server.answer;
+      return (t: string, v?: unknown[]) => (t.includes("FROM applications a") && !t.includes("a.status = 'approved'") ? pending : inner(t, v)); })();
     // Not D11's: D19's (`filed`), the bare shape; and an empty page past the first: page one, by one redirect each.
     for (const c of [encodeCursor("filed", at, id(1)), encodeCursor(null, at, id(1)), "garbage"]) {
       await expect(run("api", P, c)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
@@ -468,6 +482,33 @@ describe("the offers' components, after the W-2o review", () => {
     expect(draw(true)).toContain("لم يصلك أي عرض بعد. المشروع يظهر للمقاولين في تخصصه ومدينته.");
     expect(draw(false)).toContain("لم يصلك أي عرض بعد.");
     expect(draw(false)).not.toContain("يظهر للمقاولين");
+  });
+
+  it("«الأقل سعراً» and the VAT note judge the whole list or nothing: a page of a longer one draws neither (rev11's D11P-a)", async () => {
+    const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
+    const { applicationFromJson } = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");
+    const at = new Date(Date.now() - 3_600_000).toISOString().replace("T", " ").replace("Z", "000");
+    // This page's cheapest (5,001 with VAT included) is not the project's, whose cheapest sits on another page; and
+    // the page's quotes disagree about VAT.
+    // Declared numbers (backend/etl/fixtures/known-numbers.txt), never built: the registry's detector cannot read a
+    // number split by `${` (rev11's note on D11-PAGE-b).
+    const quote = (n: number, contractorPhone: string, price: number, vat: string) => applicationFromJson({
+      contractorPhone, contractorName: `مقاول ${n}`, message: `عرض ${n}`, date: at, status: "pending", price, vat, vatRate: 15,
+    });
+    const offers = [quote(1, "+966590008001", 5001, "included"), quote(2, "+966590008002", 6000, "excluded")];
+    const draw = (wholeList?: boolean) => renderToStaticMarkup(createElement(OffersList, {
+      offers, customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, ...(wholeList === undefined ? {} : { wholeList }),
+    }));
+    const NOTE = "بعض العروض شاملة الضريبة وبعضها غير شاملة";
+    const badges = (html: string) => html.split("الأقل سعراً").length - 1;
+    const paged = draw(false);
+    expect(badges(paged)).toBe(0);
+    expect(paged).not.toContain(NOTE);
+    // CONTROL: the same offers as the whole list draw the badge, once, and the note (which names the badge once more).
+    for (const whole of [draw(true), draw()]) {
+      expect(whole).toContain(NOTE);
+      expect(badges(whole)).toBe(2);
+    }
   });
 
   it("a refusal reads the page again, as the app reads its list again after a refused hire or visit (N2)", () => {

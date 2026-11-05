@@ -7,9 +7,11 @@
 // the contractor, the project's customer, or a moderator) — every SELECT here runs as the
 // caller, so a quote the policy hides is a quote that does not exist to this file.
 //
-// NOT PAGED FOR D11, ON PURPOSE. Firebase read the lot (`limit(50)`, newest first) because "a
-// single request collects a handful of applications, and the owner needs to compare them all
-// at once". D19 is paged, because a contractor's offers across the platform grow forever.
+// D11 AND D19 ARE BOTH PAGED, each by its own keyset cursor. D11 read the fifty newest and no
+// more (Firebase's `limit(50)`, "a single request collects a handful of applications"), though no
+// door caps the quotes on a project: D11-PAGE (rev11's FR14-a) pages it, fifty a page, and a page's
+// reader that reduces the list — the count, the hire, the cheapest — reads the whole set or says
+// nothing of it. D19 is paged because a contractor's offers across the platform grow forever.
 
 import type { Queryer } from './properties.ts';
 import { decodeCursor, cursorFor, BadCursorError } from './cursor.ts';

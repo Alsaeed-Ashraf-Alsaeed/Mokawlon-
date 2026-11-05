@@ -90,6 +90,7 @@ export function OffersList({
   serviceDate,
   requestIsOpen,
   projectSummary = "",
+  wholeList = true,
 }: {
   offers: Application[];
   customerPhone: string;
@@ -98,6 +99,8 @@ export function OffersList({
   requestIsOpen: boolean;
   /** The project's line in a conversation about it (`projectLabelOf`), on the new backend. */
   projectSummary?: string;
+  /** Whether `offers` is every quote on the project, or one page of more (D11-PAGE): no cursor came in, none goes out. */
+  wholeList?: boolean;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
@@ -108,11 +111,15 @@ export function OffersList({
   // disagree with each other; reading the clock during render is impure and
   // makes the badge flicker on any re-render that happens to cross a boundary.
   const [now] = useState(() => Date.now());
-  const floor = lowestPrice(offers, now);
+  // The badge and the note judge the list they are handed. When that list is one
+  // page of a longer one (D11-PAGE), its cheapest is the page's and not the
+  // project's, and its mixture the page's: neither is said on a paged project,
+  // where two pages each marked their own cheapest (rev11's D11P-a, FR16).
+  const floor = wholeList ? lowestPrice(offers, now) : null;
   // The prices on the cards are raw figures; the badge is a payable one. When
   // the offers disagree about VAT, the cards are not saying the same kind of
   // thing, and the reader should not have to work that out.
-  const mixedVat = vatMixed(offers, now);
+  const mixedVat = wholeList && vatMixed(offers, now);
   const anyApproved = offers.some((o) => o.status === "approved");
 
   // The customer's own name, for the notifications below. Read off an offer
