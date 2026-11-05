@@ -16,6 +16,8 @@ import {
   COMPLAINT_STATUS_NOTE,
   COMPLAINT_STATUS_TONE,
   asComplaintAction,
+  complainantActionDone,
+  noActionLeft,
   type TrackedComplaint,
 } from "@/lib/models/complaint";
 
@@ -380,6 +382,8 @@ function CaseActions({
 
   async function run() {
     if (!open) return;
+    // Read before the answer redraws the case: only a reply to a case waiting on them restarts the clock.
+    const wasAwaiting = c.status === "awaitingComplainant";
     if (open !== "withdraw" && text.trim().length < 10) {
       setError("برجاء كتابة جملة واحدة على الأقل");
       return;
@@ -404,13 +408,7 @@ function CaseActions({
     onChange(res.complaint);
     setText("");
     setOpen(null);
-    setDone(
-      open === "respond"
-        ? "وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة."
-        : open === "appeal"
-          ? "سُجل تظلمك وأُعيد فتح الشكوى للدراسة."
-          : "سُحبت شكواك وأُغلقت بناءً على طلبك.",
-    );
+    setDone(complainantActionDone(open, wasAwaiting));
   }
 
   const canAttach = c.canRespond || c.canWithdraw;
@@ -546,10 +544,7 @@ function CaseActions({
       )}
 
       {!c.canRespond && !c.canAppeal && !c.canWithdraw && (
-        <p className="mt-5 leading-relaxed text-ink-muted">
-          هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو
-          التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.
-        </p>
+        <p className="mt-5 leading-relaxed text-ink-muted">{noActionLeft(c.status)}</p>
       )}
     </div>
   );

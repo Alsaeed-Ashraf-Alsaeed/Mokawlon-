@@ -439,6 +439,25 @@ export const COMPLAINT_LIMITS = {
 
 export const MIN_COMPLAINT_DETAILS = 20;
 
+/**
+ * What the tracker says once one of the complainant's actions is in, in the app's words (rev22's O-2 on the app's
+ * COMPLAINTS-INTAKE): a reply restarts the clock only on a case that was waiting on them, so only then is that said.
+ */
+export function complainantActionDone(action: "respond" | "appeal" | "withdraw", wasAwaiting: boolean): string {
+  if (action === "respond") {
+    return wasAwaiting ? "وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة." : "وصلنا ردك وسُجل في سجل الشكوى.";
+  }
+  return action === "appeal" ? "سُجل تظلمك وأُعيد فتح الشكوى للدراسة." : "سُحبت شكواك وأُغلقت بناءً على طلبك.";
+}
+
+/** A case with no action left, in the app's words (rev22's O-2): one the complainant withdrew says so; any other is closed
+ *  with its appeal window out. */
+export function noActionLeft(status: ComplaintStatus): string {
+  return status === "withdrawn"
+    ? "سُحبت هذه الشكوى بطلبك وأُغلقت. يمكنك تقديم شكوى جديدة، أو التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١."
+    : "هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.";
+}
+
 /** Evidence ceilings, mirroring the server's. */
 export const EVIDENCE_MAX_FILES = 5;
 export const EVIDENCE_MAX_BYTES = 4 * 1024 * 1024;
