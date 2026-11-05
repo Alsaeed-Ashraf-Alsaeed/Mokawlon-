@@ -144,6 +144,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // the other side's counter — with none on the table there is nothing to accept.
   'rounds_full': 'بلغ التفاوض على هذا العرض حدّه من الجولات',
   'nothing_to_accept': 'لا يوجد سعر مقابل لقبوله',
+  // 0356 (PARITY-TURN): a counter waits for the other side's answer to the filer's own last one.
+  // The app offers none out of turn (canCounterAs, O-3); a page drawn before the other side's
+  // last round is how one reaches the door.
+  'not_your_turn': 'لا يمكنك تقديم سعر مقابل قبل رد الطرف الآخر على سعرك الأخير',
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',

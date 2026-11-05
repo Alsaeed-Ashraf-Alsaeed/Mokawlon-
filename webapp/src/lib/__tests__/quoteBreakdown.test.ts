@@ -11,6 +11,7 @@ import {
   stagedTotal,
   awaitingRoundFrom,
   canCounter,
+  canCounterAs,
   clampRoundNote,
   hasNegotiation,
   latestRound,
@@ -180,6 +181,31 @@ describe("rounds", () => {
       awaitingRoundFrom(offer({ rounds: [round({ by: "customer" }), round({ kind: "accepted" })] })),
     ).toBeNull();
     expect(awaitingRoundFrom(offer({}))).toBeNull();
+  });
+
+  it("the turn (rev22's O-3; the round door's 0356): the side that countered last waits, and a closed offer owes nobody", () => {
+    const side = (a: Application) => [canCounterAs(a, "customer"), canCounterAs(a, "contractor")];
+    expect(side(offer({ rounds: [round()] }))).toEqual([true, false]);
+    expect(side(offer({ rounds: [round(), round({ by: "customer" })] }))).toEqual([false, true]);
+    // Nobody owes a reply: no round yet, or the exchange ended with an acceptance or a decline.
+    for (const ended of [
+      offer({}),
+      offer({ rounds: [round({ by: "customer" }), round({ kind: "accepted" })] }),
+      offer({ rounds: [round({ by: "customer" }), round({ kind: "declined" })] }),
+    ]) expect(side(ended)).toEqual([true, true]);
+    // An approved or withdrawn quote with a counter last waits on nobody and takes no round: «بانتظار رد الطرف
+    // الآخر» stayed on an approved quote.
+    for (const status of ["approved", "withdrawn"]) {
+      const closed = offer({ status, rounds: [round({ by: "customer" })] });
+      expect(awaitingRoundFrom(closed), status).toBeNull();
+      expect(side(closed), status).toEqual([false, false]);
+    }
+    // A rejected offer is still open to a counter, in turn (the app's `_negotiable`).
+    expect(awaitingRoundFrom(offer({ status: "rejected", rounds: [round()] }))).toBe("customer");
+    // The cap holds for the side whose turn it is (CONTROL: seven rounds leave the turn open).
+    const rounds = (n: number) => Array.from({ length: n }, (_, i) => round({ by: i % 2 ? "customer" : "contractor" }));
+    expect(canCounterAs(offer({ rounds: rounds(8) }), "contractor")).toBe(false);
+    expect(canCounterAs(offer({ rounds: rounds(7) }), "customer")).toBe(true);
   });
 
   it("standingPrice is the last number named, not the first", () => {

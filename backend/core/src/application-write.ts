@@ -397,6 +397,8 @@ export interface RoundDraft { kind: RoundKind; price?: number; durationDays?: nu
 export type RoundOutcome =
   | { outcome: 'filed'; negotiation: string }
   | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' | 'nothing_to_accept' }
+  // 0356: a counter is filed in its maker's turn; the side whose counter is the latest round waits.
+  | { outcome: 'not_your_turn' }
   // 0263: an acceptance carries no number of its own — one that differs from the counter it
   // answers is refused, not recorded and not dropped. `accepted` names what would have been.
   | { outcome: 'accept_carries_no_number'; accepted: string };
@@ -421,6 +423,7 @@ export async function fileRound(
       case 'quote_is_yours': return { outcome: 'unknown' };
       case 'quote_negotiable': return { outcome: 'not_negotiable' };
       case 'rounds_full': return { outcome: 'rounds_full' };
+      case 'round_turn': return { outcome: 'not_your_turn' };
       case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
       case 'accept_carries_no_number':
         // «… the counter's 30000.00 / 0 days is what is accepted» — the door's own figures.

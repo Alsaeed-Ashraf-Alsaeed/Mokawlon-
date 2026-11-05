@@ -58,7 +58,7 @@ import {
   VAT_LABEL,
   breakdownMatchesPrice,
   breakdownTotal,
-  canCounter,
+  canCounterAs,
   hasBreakdown,
   isStaged,
   stagedMatchesPrice,
@@ -329,7 +329,7 @@ export function OffersList({
                 />
               )}
 
-              {canCounter(o) && actionable && (
+              {canCounterAs(o, "customer") && actionable && (
                 <CounterOfferForm
                   customerPhone={customerPhone}
                   serviceDate={serviceDate}

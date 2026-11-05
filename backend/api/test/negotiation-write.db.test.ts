@@ -76,7 +76,7 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
-  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية'];
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية وتنظيف مجاري الهواء'];
 let n = 0;
 async function situation(app: Server): Promise<{ req: string; q: string }> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -128,6 +128,22 @@ describe('a round in the negotiation (D15)', () => {
     assert.equal(a.statusCode, 200, JSON.stringify(a.json())); assert.equal(a.json().negotiation, 'agreed');
     mine = (await app.inject({ method: 'GET', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).json();
     assert.equal(mine.price, 9000, 'the accepted counter\'s number was not recorded');
+    } finally { await app.close(); }
+  });
+  test('0356: a counter out of its maker\'s turn is 409 not_your_turn — nothing recorded; the other side\'s goes through', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try { const { req, q } = await situation(app);
+    const count = async () => Number((await owner!.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count);
+    assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 14000 })).statusCode, 200);
+    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter', price: 13000 })), { status: 409, code: 'conflict', reason: 'not_your_turn' });
+    assert.equal(await count(), 1, 'a refused counter was recorded');
+    // CONTROL: the contractor's, in its turn, goes through — and then the contractor's own second is refused alike.
+    assert.equal((await round(app, contractor, req, q, { kind: 'counter', price: 14500 })).statusCode, 200);
+    assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'counter', price: 14600 })), { status: 409, code: 'conflict', reason: 'not_your_turn' });
+    // An acceptance ends the exchange; then either side may counter again.
+    assert.equal((await round(app, customer, req, q, { kind: 'accepted' })).json().negotiation, 'agreed');
+    assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 14400 })).statusCode, 200);
+    assert.equal(await count(), 4);
     } finally { await app.close(); }
   });
   test('0263: a proposal with no owner on record is answerable by nobody over the wire', async (t) => {
@@ -183,6 +199,7 @@ describe('a site visit (D17)', () => {
     const sessionId = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [customer.id])).rows[0].id as string;
     const actor = { role: 'user' as const, accountId: customer.id, sessionId };
     assert.deepEqual(await withActor(pool!, actor, (tx) => fileRound(tx, req, q, { kind: 'counter', price: 9000 })), { outcome: 'filed', negotiation: 'countered' });
+    assert.deepEqual(await withActor(pool!, actor, (tx) => fileRound(tx, req, q, { kind: 'counter', price: 8500 })), { outcome: 'not_your_turn' });
     assert.deepEqual(await withActor(pool!, actor, (tx) => setVisit(tx, req, q, 'confirmed')), { outcome: 'nothing_proposed' });
     assert.deepEqual(await withActor(pool!, actor, (tx) => setVisit(tx, NOWHERE, q, 'proposed', FUTURE)), { outcome: 'unknown' });
     } finally { await app.close(); }

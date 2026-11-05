@@ -481,6 +481,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'filed': return reply.code(200).send({ negotiation: out.negotiation });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'rounds_full': return fail(reply, 409, 'conflict', { reason: 'rounds_full' });
+      // 0356: the side whose counter is the latest round waits for the other side's answer.
+      case 'not_your_turn': return fail(reply, 409, 'conflict', { reason: 'not_your_turn' });
       // 0263: an acceptance answers the other side's counter and carries no number of its own.
       case 'nothing_to_accept': return fail(reply, 409, 'conflict', { reason: 'nothing_to_accept' });
       case 'accept_carries_no_number':

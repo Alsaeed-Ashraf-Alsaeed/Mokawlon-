@@ -467,18 +467,34 @@ export const latestRound = (a: Application): QuoteRound | null =>
 
 export const hasNegotiation = (a: Application): boolean => a.rounds.length > 0;
 
+/** Whether the offer is still open to haggling: pending, or rejected and open
+ *  to a counter — the app's `_negotiable`. */
+const negotiable = (a: Application): boolean => a.status === "pending" || a.status === "rejected";
+
 /** Whether another round may be filed at all. A rejected offer may still be
  *  re-quoted — a path the rules allow on purpose. */
 export const canCounter = (a: Application): boolean =>
-  a.rounds.length < MAX_QUOTE_ROUNDS &&
-  (a.status === "pending" || a.status === "rejected");
+  a.rounds.length < MAX_QUOTE_ROUNDS && negotiable(a);
 
-/** Whose move it is, or null when nobody owes one. */
+/** Whose move it is, or null when nobody owes one. The other side always owes
+ *  the reply to a `counter`; an `accepted` or `declined` round ends the
+ *  exchange, and so does the offer leaving the open states — an approved quote
+ *  waits on nobody (the app's `awaitingRoundFrom`, rev22's O-3). */
 export function awaitingRoundFrom(a: Application): RoundBy | null {
+  if (!negotiable(a)) return null;
   const last = latestRound(a);
   if (!last || last.kind !== "counter") return null;
   return last.by === "customer" ? "contractor" : "customer";
 }
+
+/** Whether `side` may file the next counter: only when nobody owes a reply, or
+ *  it is `side` that owes one — the app's `canCounterAs` (O-3). The side that
+ *  countered last waits for the other's answer; the round door refuses it too
+ *  (`not_your_turn`, 0356). */
+export const canCounterAs = (a: Application, side: RoundBy): boolean => {
+  const owed = awaitingRoundFrom(a);
+  return canCounter(a) && (owed === null || owed === side);
+};
 
 /** The number on the table — what an acceptance is accepting. */
 export function standingPrice(a: Application): number {

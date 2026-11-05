@@ -511,6 +511,29 @@ describe("the offers' components, after the W-2o review", () => {
     }
   });
 
+  it("the customer's counter is offered in the customer's turn only, and an approved quote waits on nobody (O-3, 0356)", async () => {
+    const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
+    const { applicationFromJson } = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");
+    // Filed an hour ago, in the shape the loader writes, so the offer is live today.
+    const at = new Date(Date.now() - 3_600_000).toISOString().replace("T", " ").replace("Z", "000");
+    const quote = (status: string, by: string) => applicationFromJson({
+      contractorPhone: "+966500000002", contractorName: "مقاول", message: "عرضي", date: at, status, price: 15000,
+      rounds: [{ by, kind: "counter", price: 14000, durationDays: 0, note: "", at }],
+    });
+    const draw = (status: string, by: string) => renderToStaticMarkup(createElement(OffersList,
+      { offers: [quote(status, by)], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true }));
+    const mine = draw("pending", "customer");
+    expect(mine).toContain("بانتظار رد الطرف الآخر");
+    expect(mine).not.toContain("ردّ على السعر");
+    // CONTROL: in the customer's turn the form is drawn, so its absence above is the turn's doing.
+    const theirs = draw("pending", "contractor");
+    expect(theirs).toContain("بانتظار ردك");
+    expect(theirs).toContain("ردّ على السعر");
+    const hired = draw("approved", "contractor");
+    expect(hired).not.toContain("بانتظار");
+    expect(hired).not.toContain("ردّ على السعر");
+  });
+
   it("a refusal reads the page again, as the app reads its list again after a refused hire or visit (N2)", () => {
     const list = read("components/me/OffersList.tsx");
     for (const action of ["approve(project, chosen, offers)", "reject(project, offer)"]) {

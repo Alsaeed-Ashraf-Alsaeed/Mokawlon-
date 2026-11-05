@@ -206,7 +206,8 @@ describe('0262 rounds: the summary follows the round, and the other side is told
   });
   test('THE INVARIANT: each side is told exactly once per round the OTHER side filed', async () => {
     const { q } = await situation();
-    const plan = [['customer', 'counter'], ['contractor', 'counter'], ['contractor', 'counter'], ['customer', 'accepted']];
+    // Each round in its maker's turn (0356 refuses a second counter in a row), and the two sides' counts unequal.
+    const plan = [['customer', 'counter'], ['contractor', 'counter'], ['customer', 'declined'], ['contractor', 'counter'], ['customer', 'accepted']];
     for (const [who, kind] of plan) await round(ids[who], q, kind, 5000);
     assert.equal((await told(ids.contractor)).length, plan.filter(([w]) => w === 'customer').length);
     assert.equal((await told(ids.customer)).length, plan.filter(([w]) => w === 'contractor').length);

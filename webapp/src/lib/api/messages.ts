@@ -123,14 +123,16 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   nothing_uploaded: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
   not_what_was_signed: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
   // The customer's offers (W-2o): a hire (D16) on a project no longer taking offers, one hired already, a block, a quote
-  // no longer undecided (also D15's and D17's); a round (D15) past the negotiation's limit, or an acceptance with no
-  // counter to accept; a visit (D17) on a quote no longer in play, answered with nothing proposed, or by its proposer.
+  // no longer undecided (also D15's and D17's); a round (D15) past the negotiation's limit, an acceptance with no
+  // counter to accept, or a counter by the side whose counter is the latest round (0356, PARITY-TURN); a visit (D17)
+  // on a quote no longer in play, answered with nothing proposed, or by its proposer.
   not_open: "لم يعد هذا الطلب يستقبل عروضًا",
   already_hired: "سبق أن قبلت عرضًا على هذا الطلب",
   blocked: "لا يمكن التواصل مع هذا الحساب",
   not_pending: "لم يعد هذا العرض قيد المراجعة",
   rounds_full: "بلغ التفاوض على هذا العرض حدّه من الجولات",
   nothing_to_accept: "لا يوجد سعر مقابل لقبوله",
+  not_your_turn: "لا يمكنك تقديم سعر مقابل قبل رد الطرف الآخر على سعرك الأخير",
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
   nothing_proposed: "لا يوجد موعد معاينة مقترح للرد عليه",
   own_proposal: "لا يمكنك الرد على موعد اقترحته بنفسك",
