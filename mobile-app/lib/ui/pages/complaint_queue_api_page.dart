@@ -58,6 +58,8 @@ const String kComplaintQueueStuck =
     '⚠ لا يوجد مشرف بلا صلة بطرفي هذه الشكوى — يجوز لك البت فيها رغم صلتك، ويُسجَّل ذلك في الملف';
 const String kComplaintQueueRouted = 'لا يمكنك البت في هذه الشكوى لصلتك بأحد طرفيها — يبت فيها مشرف آخر';
 const String kComplaintQueueGone = 'لا توجد شكوى بهذا الرقم';
+/// Q9's 409 `closed`, in the site's words (CLOSED-DECIDE).
+const String kComplaintQueueClosed = 'أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة';
 const String kComplaintQueueOpenFile = 'ملف الشكوى';
 const String kComplaintQueueFileFailed = 'تعذر تحميل ملف الشكوى، حاول مرة أخرى.';
 const String kComplaintQueueInternal = 'داخلي';
@@ -312,6 +314,21 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     }
   }
 
+  /// Q9's 409 `closed` (CLOSED-DECIDE): the case was closed since the page was read — withdrawn by
+  /// its complainant, or closed by another moderator — and nothing was saved. It was answered with
+  /// the generic failure, which told a moderator to check they were signed in as one. Only the open
+  /// half offers moves, so the case leaves it, as one closed here does, and the toast says why, in
+  /// the site's words.
+  void _closedSince(QueuedComplaint c) {
+    final String n = c.caseNumber;
+    setState(() {
+      _rows = _without(n);
+      _files.remove(n);
+      _actions.remove(n);
+    });
+    showAlertToast(kComplaintQueueClosed, context);
+  }
+
   Future<void> _decide(QueuedComplaint c, ComplaintStatus status) async {
     final String n = c.caseNumber;
     final ComplaintAction action = _actions[n] ?? c.lastAction;
@@ -331,6 +348,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
       if (!mounted) return;
       setState(() => _busy.remove(n));
       if (_final(e, n)) return;
+      if (e is ApiException && e.code == 'conflict' && e.reason == 'closed') return _closedSince(c);
       if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
         // The case still waits, for a moderator with no connection to it.
         return _say(n, kComplaintQueueRouted);

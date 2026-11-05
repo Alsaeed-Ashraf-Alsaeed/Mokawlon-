@@ -251,13 +251,15 @@ void main() {
           <Object>[ComplaintStatus.awaitingComplainant, ComplaintAction.clarificationRequested, 'أرسل صورة الإعلان']);
     });
 
-    test('a refusal is the API\'s code, for the page to read: 404 not_found, 409 conflict routed, 403 forbidden', () async {
+    test('a refusal is the API\'s code, for the page to read: 404 not_found, 409 conflict routed, 409 conflict closed, 403 forbidden', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       Future<ComplaintCase> move() => s.api.decide(_c1, status: ComplaintStatus.inReview, action: ComplaintAction.underStudy);
       s.decision = (_) => _refusal(404, 'not_found');
       await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
       s.decision = (_) => _refusal(409, 'conflict', 'routed');
       await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => '${e.code} ${e.reason}', 'code', 'conflict routed')));
+      s.decision = (_) => _refusal(409, 'conflict', 'closed');
+      await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => '${e.code} ${e.reason}', 'code', 'conflict closed')));
       s.decision = (_) => _refusal(403, 'forbidden', 'not_elevated');
       await expectLater(move(), throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'forbidden')));
       s.file = (_) => _refusal(404, 'not_found');
@@ -510,6 +512,20 @@ void main() {
       s.decision = (_) => _refusal(404, 'not_found');
       await tapButton(tester, 'بدء المعالجة');
       expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueGone).evaluate().length], <int>[0, 1]);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('A CASE CLOSED SINCE THE PAGE WAS READ (Q9 409 closed: withdrawn, or closed by another moderator) leaves the open half, said in the site\'s words — never the sign-in sentence; the other case stays', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy'), _row(_c2, subject: 'الثانية')]);
+      await pump(tester, s);
+      s.decision = (_) => _refusal(409, 'conflict', 'closed');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(<int>[
+        find.text(_c1).evaluate().length,
+        find.text(_c2).evaluate().length,
+        find.text('أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة').evaluate().length,
+        find.text(_failed).evaluate().length,
+      ], <int>[0, 1, 1, 0]);
       await _drainToasts(tester);
     });
 
