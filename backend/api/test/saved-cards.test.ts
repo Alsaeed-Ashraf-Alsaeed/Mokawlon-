@@ -180,3 +180,29 @@ describe('W-8h: the saved projects\' cards leave out the customers the visitor b
     assert.doesNotMatch(before.seen[0].sql, /customer_id/, 'a statement with nobody blocked reads the customer');
   });
 });
+
+// RBC-a (rev11's FEATURE REVIEW 15): a block made from an advert's page says «لن يظهر في محفوظاتك», so the saved
+// properties' and listings' cards leave out the advertisers the visitor blocked, by the same accounts on `owner_id`.
+describe('RBC-a: the saved properties\' and listings\' cards leave out the advertisers the visitor blocked', () => {
+  const X = '01890a5d-ac96-774b-bcce-b302099c00aa', Y = '01890a5d-ac96-774b-bcce-b302099c00bb';
+  for (const [name, read, alias] of [['properties', propertyCardsByIds, 'p'], ['listings', listingCardsByIds, 'l']] as const) {
+    test(`${name}: with blocked accounts, one clause on the owner and every uuid-shaped account as its parameter`, async () => {
+      const { db, seen } = spy();
+      await read(db, [B, A], [X, 'not-an-id', Y, X]);
+      const { sql, params } = seen[0];
+      assert.match(sql, new RegExp(`WHERE ${alias}\\.id = ANY\\(\\$1::uuid\\[\\]\\)\\s+AND ${alias}\\.owner_id <> ALL\\(\\$2::uuid\\[\\]\\)\\s+ORDER BY`));
+      assert.deepEqual(params, [[B, A], [X, Y]]);
+      // The owner is read in the statement and never selected: the card publishes none.
+      assert.doesNotMatch(sql.slice(0, sql.indexOf('FROM')), /owner_id/);
+    });
+    test(`${name}: THE CONTROL, with nobody blocked the statement is the one it was`, async () => {
+      const before = spy(); await read(before.db, [B, A]);
+      for (const blocked of [[], ['not-an-id', '']]) {
+        const s = spy(); await read(s.db, [B, A], blocked);
+        assert.equal(s.seen[0].sql, before.seen[0].sql);
+        assert.deepEqual(s.seen[0].params, [[B, A]]);
+      }
+      assert.doesNotMatch(before.seen[0].sql, /owner_id/, 'a statement with nobody blocked reads the owner');
+    });
+  }
+});

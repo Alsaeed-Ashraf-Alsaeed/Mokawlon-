@@ -257,23 +257,32 @@ describe("each card is the one its board draws", () => {
 });
 
 // W-8h: the visitor's blocked accounts reach the projects' statement — the card names no customer, so the site cannot
-// skip one by id as it skips a blocked contractor. Core's statement is held by backend/api's saved-cards tests.
-describe("a saved project whose customer the visitor blocked", () => {
-  it("the visitor's blocked accounts go to the projects' read, and to no other list's", async () => {
+// skip one by id as it skips a blocked contractor. And the properties' and listings' (rev11's FR15, RBC-a): a block made
+// from an advert's page says «لن يظهر في محفوظاتك», and those cards name no owner either. Core's statements are held by
+// backend/api's saved-cards tests.
+describe("a saved project, property or listing whose customer or advertiser the visitor blocked", () => {
+  it("the visitor's blocked accounts go to the projects', the properties' and the listings' reads, each on its owner", async () => {
     const { savedCardsFromPostgres } = await import("@/lib/data/mySavedPostgres");
     const seen: { sql: string; params: unknown[] }[] = [];
     const db = { query: async (sql: string, params: unknown[] = []) => { seen.push({ sql, params }); return { rows: [] }; } };
     const blocked = ["01890a5d-ac96-774b-bcce-b302099c00aa"];
     await savedCardsFromPostgres(db as never, PLACES as never, TRADES as never,
       { contractor: [C(1)], property: [P(1)], listing: [L(1)], request: [R(1)], blocked });
-    const projects = seen.filter((q) => /FROM request_shown b/.test(q.sql));
-    expect(projects).toHaveLength(1);
-    expect(projects[0].sql).toMatch(/b\.customer_id <> ALL\(\$2::uuid\[\]\)/);
-    expect(projects[0].params).toEqual([[R(1)], blocked]);
-    // The control: the other three lists are read as before, with the ids alone.
-    const others = seen.filter((q) => !/FROM request_shown b/.test(q.sql));
-    expect(others).toHaveLength(3);
-    for (const q of others) { expect(q.params).toHaveLength(1); expect(q.sql).not.toMatch(/customer_id/); }
+    for (const [view, clause, id] of [
+      [/FROM request_shown b/, /b\.customer_id <> ALL\(\$2::uuid\[\]\)/, R(1)],
+      [/FROM properties_live p/, /p\.owner_id <> ALL\(\$2::uuid\[\]\)/, P(1)],
+      [/FROM listings_live l/, /l\.owner_id <> ALL\(\$2::uuid\[\]\)/, L(1)],
+    ] as const) {
+      const read = seen.filter((q) => view.test(q.sql));
+      expect(read).toHaveLength(1);
+      expect(read[0].sql).toMatch(clause);
+      expect(read[0].params).toEqual([[id], blocked]);
+    }
+    // The control: the contractors are read as before, with the ids alone — a blocked one is skipped by its id.
+    const others = seen.filter((q) => !/FROM (request_shown b|properties_live p|listings_live l)/.test(q.sql));
+    expect(others).toHaveLength(1);
+    expect(others[0].params).toHaveLength(1);
+    expect(others[0].sql).not.toMatch(/customer_id|owner_id <> ALL/);
   });
 });
 

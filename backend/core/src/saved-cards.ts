@@ -27,6 +27,11 @@
 // the visitor) to the statement, which is still read as nobody. One direction, as D1: whom the customer blocked is not
 // asked. With nobody blocked the statement is the one it was.
 //
+// SO IS A PROPERTY OR A LISTING WHOSE ADVERTISER THE VISITOR BLOCKED (REPORT-BY-CONTENT; rev11's FR15, RBC-a), by the
+// same accounts on `owner_id`: a block made from an advert's page says «لن يظهر في محفوظاتك» of the advert on the page,
+// and the boards already leave a blocked advertiser out (W-8a). The cards publish no owner (properties.ts, listings.ts);
+// the column is read in the statement and never selected.
+//
 // In the order of the ids given (array_position), which for L1's answer is newest save first. Bounded: the first
 // SAVED_CARDS_MAX ids, and only ids of the uuid shape. Anything else names nothing these views hold, and on the cast
 // it would be 22P02, a 500 for a caller's stale id. Each is a primary-key read: `id = ANY($1::uuid[])`.
@@ -55,7 +60,7 @@ async function byIds<T>(
   if (wanted.length === 0) return [];
   // Every uuid-shaped account given, not the first SAVED_CARDS_MAX: the cap bounds what is read, not what is skipped.
   const skip = except ? [...new Set(except.accounts.filter((id) => UUID.test(id)))] : [];
-  // `customer_id` is NOT NULL, so `<> ALL` keeps every row whose column names none of them.
+  // `customer_id` and `owner_id` are NOT NULL, so `<> ALL` keeps every row whose column names none of them.
   const { rows } = await db.query(
     `SELECT ${columns}
        FROM ${view} ${alias}
@@ -80,10 +85,14 @@ export const requestCardsByIds = (
   byIds(db, ids, requestColumns('b.status::text'), 'request_shown', 'b', requestCard,
     { column: 'customer_id', accounts: blocked });
 
-/** Properties' board cards, for the ids still live. */
-export const propertyCardsByIds = (db: Queryer, ids: readonly string[]): Promise<PropertyCard[]> =>
-  byIds(db, ids, PROPERTY_COLUMNS, 'properties_live', 'p', propertyCard);
+/** Properties' board cards, for the ids still live — less those whose owner is one of [blocked], the visitor's own. */
+export const propertyCardsByIds = (
+  db: Queryer, ids: readonly string[], blocked: readonly string[] = [],
+): Promise<PropertyCard[]> =>
+  byIds(db, ids, PROPERTY_COLUMNS, 'properties_live', 'p', propertyCard, { column: 'owner_id', accounts: blocked });
 
-/** Listings' board cards, for the ids still live. */
-export const listingCardsByIds = (db: Queryer, ids: readonly string[]): Promise<ListingCard[]> =>
-  byIds(db, ids, LISTING_COLUMNS, 'listings_live', 'l', listingCard);
+/** Listings' board cards, for the ids still live — less those whose owner is one of [blocked], the visitor's own. */
+export const listingCardsByIds = (
+  db: Queryer, ids: readonly string[], blocked: readonly string[] = [],
+): Promise<ListingCard[]> =>
+  byIds(db, ids, LISTING_COLUMNS, 'listings_live', 'l', listingCard, { column: 'owner_id', accounts: blocked });

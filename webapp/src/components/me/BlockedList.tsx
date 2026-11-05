@@ -60,7 +60,11 @@ export function BlockedList({
       <ul className="flex flex-col gap-3">
         {rows.map((b) => (
           <li key={b.id} className="card flex items-center justify-between gap-4 p-5">
-            <span dir={b.ltr ? "ltr" : undefined} className={b.ltr ? "tabular-nums" : undefined}>
+            {/* The label may be a poster's own text — an advert's title, a request's words, a link among them — up to
+                two hundred characters with no space (rev11's FR15, RBC-b): it shrinks and breaks anywhere, so the row
+                keeps its width and the button its place. Whole string literals: Tailwind takes a class from source
+                text, and one that runs into a template's `${` is not taken, so its rule is never built (FR15's re-run). */}
+            <span dir={b.ltr ? "ltr" : undefined} className={b.ltr ? "min-w-0 wrap-anywhere tabular-nums" : "min-w-0 wrap-anywhere"}>
               {b.label}
             </span>
             <button

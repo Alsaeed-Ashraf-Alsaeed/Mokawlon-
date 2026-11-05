@@ -120,6 +120,44 @@ describe("the list", () => {
     expect(list).not.toMatch(/firebase\/firestore|@\/lib\/firebase\/client|deleteDoc/);
   });
 
+  // RBC-b (rev11's FR15): a row's label can be a poster's own text with a long unbroken run (a link in a request's
+  // words), which overflowed the page at 390 by up to 827px. The label shrinks in its row and breaks anywhere.
+  //
+  // WHAT THE BUILD MAKES OF THE CLASS, NOT ITS SPELLING (FR15's re-run): the first fix wrote the class into a template
+  // literal, where it ran into `${`, and Tailwind's scanner never took it, so the stylesheet had no rule and the page
+  // still overflowed — while a pin on the spelling stayed green. So this runs what the build runs: Tailwind's own
+  // scanner over the label's className as written, and Tailwind's compiler over the app's own stylesheet with what the
+  // scanner found. The rules that come out are what the browser gets.
+  it("draws a label the stylesheet lets shrink and break anywhere, so a remembered title cannot widen the page", async () => {
+    const at = list.indexOf("{b.label}");
+    const open = list.lastIndexOf("<span", at);
+    const tag = list.slice(open, list.indexOf(">", list.indexOf("className=", open)) + 1);
+    expect(tag).toContain("className=");
+    const { Scanner } = await import("@tailwindcss/oxide");
+    const { compile } = await import("tailwindcss");
+    const tailwind = join(SRC, "..", "node_modules", "tailwindcss", "index.css");
+    /** The stylesheet the build makes from source text: the scanner's classes, through the app's own globals.css, on a
+     *  compiler of its own (a compiler keeps every class it has built, so a second build would carry the first's). */
+    const built = async (source: string) => {
+      const found = new Scanner({ sources: [] }).getCandidatesWithPositions({ content: source, extension: "tsx" }).map((c) => c.candidate);
+      const compiler = await compile(webapp("src/app/globals.css"), {
+        base: join(SRC, "app"),
+        loadStylesheet: async (id: string, base: string) => {
+          const path = id === "tailwindcss" ? tailwind : join(base, id);
+          return { path, base: join(path, ".."), content: readFileSync(path, "utf8") };
+        },
+      });
+      return compiler.build(found).replace(/\s+/g, " ");
+    };
+    const css = await built(tag);
+    expect(css).toMatch(/\{ min-width: 0(px)?; \}/);
+    expect(css).toMatch(/\{ overflow-wrap: anywhere; \}/);
+    // The control: the instrument reads a class it cannot take as absent — the first fix's spelling builds no rule.
+    const first = await built("<span className={`min-w-0 [overflow-wrap:anywhere]${b.ltr ? \" tabular-nums\" : \"\"}`}>");
+    expect(first).toMatch(/\{ min-width: 0(px)?; \}/);
+    expect(first).not.toMatch(/overflow-wrap: anywhere/);
+  });
+
   it("reaches no Firebase package in a build for the new backend, with the page or by what an unblock fetches", () => {
     const { files, packages } = staticReach(SRC, ["components/me/BlockedList.tsx"], ON_DEMAND, "api");
     expect([...packages.keys()].filter((spec) => isFirebase(spec) || spec === COMPUTED)).toEqual([]);

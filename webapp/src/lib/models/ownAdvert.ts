@@ -5,8 +5,9 @@
 // published themselves, checked by both ids; and, by the owner's answer the same day («Hide on own profile too»), none
 // on the visitor's own contractor profile either.
 //
-// - An advert: the page cannot hold the second id. The public reads name no publisher (D1), and the publisher's id is
-//   known only to who messages them, never on a card or a page (27 Oct 2026). So the SERVER compares them: the
+// - An advert, or a request: the page cannot hold the second id. The public reads name no publisher (D1), and the
+//   publisher's id, or the request's customer's, is never on a card or a page: it is known only to who messages them
+//   (27 Oct 2026) or blocks them from that page (M2b; the owner, 5 Nov 2026). So the SERVER compares them: the
 //   owner-only read of that advert answers 200 for the visitor's own and 404 for anybody else's, the same 404 as an
 //   advert that never existed, so asking it says nothing about whose a stranger's is.
 // - A profile: the page already holds the contractor's account id (what «مراسلة» opens a conversation by, W-14c), and

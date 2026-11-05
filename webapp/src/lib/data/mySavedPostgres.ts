@@ -15,7 +15,10 @@
  * As the app leaves them out, so does this: a contractor the visitor has blocked (the app skips one by the phone C2
  * publishes; the directory's card carries no phone, and the block list answers account ids, M1). And a project whose
  * customer the visitor blocked (W-8h; the app skips one by D2's `customerBlockedByCaller`, W-8g): its card names no
- * customer, so the blocked accounts go to core's statement, which leaves those projects out.
+ * customer, so the blocked accounts go to core's statement, which leaves those projects out. And, the same way, a
+ * property or a listing whose advertiser the visitor blocked (rev11's FR15, RBC-a): a block made from its page says
+ * «لن يظهر في محفوظاتك», and the boards leave a blocked advertiser out (W-8a). The app draws no saved adverts: its saved
+ * pages are saved_contractors_page.dart and saved_requests_page.dart.
  *
  * Each list draws as many as the Firebase page drew — thirty contractors, twelve of each of the others — counted in
  * cards drawn, not in saves: each list's first fifty ids (core's SAVED_CARDS_MAX) are read in its one statement and the
@@ -59,8 +62,8 @@ export async function savedCardsFromPostgres(db: Queryer, pl: Places, tr: Trades
   const blocked = new Set(ids.blocked);
   const contractors = (await contractorCardsByIds(db, ids.contractor.filter((id) => !blocked.has(id))))
     .slice(0, SAVED_SHOWN.contractor);
-  const properties = (await propertyCardsByIds(db, ids.property)).slice(0, SAVED_SHOWN.property);
-  const listings = (await listingCardsByIds(db, ids.listing)).slice(0, SAVED_SHOWN.listing);
+  const properties = (await propertyCardsByIds(db, ids.property, ids.blocked)).slice(0, SAVED_SHOWN.property);
+  const listings = (await listingCardsByIds(db, ids.listing, ids.blocked)).slice(0, SAVED_SHOWN.listing);
   const requests = (await requestCardsByIds(db, ids.request, ids.blocked)).slice(0, SAVED_SHOWN.request);
   // Each card named as its board names it (contractorCardsPostgres.ts, propertyCardsPostgres.ts,
   // listingCardsPostgres.ts, requestCardsPostgres.ts).
