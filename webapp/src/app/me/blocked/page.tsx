@@ -8,7 +8,7 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { adminDb } from "@/lib/firebase/admin";
 import { blockedAccounts } from "../../../../../backend/core/src/social.ts";
 import { BlockedList } from "@/components/me/BlockedList";
-import type { BlockedRow } from "@/components/me/blockedEngine";
+import { blockedLabel, type BlockedRow } from "@/components/me/blockedEngine";
 import { MeShell } from "@/components/me/MeShell";
 
 export const dynamic = "force-dynamic";
@@ -42,12 +42,13 @@ async function firebaseBlocked(): Promise<Blocked | null> {
  * blockedAccounts, the API's M1). Each row is the account's id and the name the visitor may read by accounts_read (0190,
  * as 0212 and 0214 altered it) — the
  * directory, or a tie: a conversation, an engagement, an application or request, a review — «حساب» where they may read
- * none: M1 answers no number, and the list hands the client nothing else.
+ * none: M1 answers no number, and the list hands the client nothing else. A block made from an advert's or a request's
+ * page shows that content's title where no name may be read (blockedLabel; 0354).
  */
 async function apiBlocked(): Promise<Blocked | null> {
   const found = await asVisitor(blockedAccounts);
   if (!found) return null;
-  return { owner: "", rows: found.value.map((b) => ({ id: b.id, label: b.name || "حساب", ltr: false })) };
+  return { owner: "", rows: found.value.map((b) => ({ id: b.id, label: blockedLabel(b.name, b.via), ltr: false })) };
 }
 
 export default async function BlockedPage() {

@@ -29,6 +29,22 @@ export function blockAccount(accountId: string, fetcher?: typeof fetch): Promise
   return apiRequest("PUT", `/me/blocked/${encodeURIComponent(accountId)}`, {}, fetcher);
 }
 
+/** O1b's body (REPORT-BY-CONTENT): exactly one of propertyId, listingId, sponsoredAdId, requestId; the reason; the words. */
+export type ContentReportBody = Record<string, string> & { reason: string; details: string };
+
+/**
+ * POST /reports/by-content (O1b): a report on a property, a listing, a sponsored advert or a request by its id; the
+ * server finds whom it names. Signed as `fileReport` goes: as the visitor, or not at all, never as a guest's.
+ */
+export function fileReportByContent(body: ContentReportBody, signed: boolean, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+  return apiRequest<{ id: string }>("POST", "/reports/by-content", body, fetcher, { signedOnly: signed });
+}
+
+/** POST /me/blocked/by-content (M2b): block whoever posted the content; the 200 names the account, for M3. */
+export function blockByContent(body: Record<string, string>, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+  return apiRequest<{ id: string }>("POST", "/me/blocked/by-content", body, fetcher);
+}
+
 /** GET /contractors/:slug (C2): the account behind a contractor's address. */
 export function contractorAt(slug: string, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
   return apiGet<{ id: string }>(`/contractors/${encodeURIComponent(slug)}`, fetcher);

@@ -14,6 +14,7 @@ import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
 
@@ -223,6 +224,12 @@ export default async function AdPage({ params }: Params) {
                 contentId={ad.reportKey.adId}
                 contentSummary={ad.title.slice(0, 200)}
               />
+            )}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {signInFrom(process.env) === "api" && ad.advertKey && (
+              <HiddenFromOwner owned={{ adId: ad.advertKey }}>
+                <ReportOrBlock subject={{ content: { kind: "sponsoredAd", id: ad.advertKey } }} />
+              </HiddenFromOwner>
             )}
           </div>
         </div>

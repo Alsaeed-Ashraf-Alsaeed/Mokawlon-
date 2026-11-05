@@ -25,6 +25,7 @@ import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ShareButton } from "@/components/ShareButton";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
@@ -481,6 +482,12 @@ export default async function PropertyPage({ params }: Params) {
                 contentId={p.writeId}
                 contentSummary={p.title.slice(0, 200)}
               />
+            )}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {signIn === "api" && p.saveKey && (
+              <HiddenFromOwner owned={{ propertyId: p.saveKey }}>
+                <ReportOrBlock subject={{ content: { kind: "property", id: p.saveKey } }} />
+              </HiddenFromOwner>
             )}
 
           </aside>

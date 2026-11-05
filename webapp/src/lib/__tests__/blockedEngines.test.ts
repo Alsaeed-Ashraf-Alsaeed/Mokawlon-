@@ -172,15 +172,22 @@ describe("the page, run with its server reads stood in", () => {
   it("on the new backend: core's blockedAccounts as the visitor; the list handed each account's id and name, «حساب» for none, and no number; Firebase never asked", async () => {
     const { BlockedList } = await import("@/components/me/BlockedList");
     const page = await run("api", [
-      { id: "acc-2", name: "حساب تجربة 007", at: "2026-10-23T01:00:00.000Z" },
-      { id: "acc-3", name: "", at: "2026-10-22T01:00:00.000Z" },
+      { id: "acc-2", name: "حساب تجربة 007", at: "2026-10-23T01:00:00.000Z", via: null },
+      { id: "acc-3", name: "", at: "2026-10-22T01:00:00.000Z", via: null },
+      // Blocks made from an advert's or a request's page (M2b, 0354): the title they were made from where no name may be
+      // read, and the name where it may (the owner, 5 Nov 2026).
+      { id: "acc-4", name: "", at: "2026-10-21T01:00:00.000Z", via: { kind: "property", title: "شقة للبيع في الياسمين" } },
+      { id: "acc-5", name: "", at: "2026-10-20T01:00:00.000Z", via: { kind: "request", title: "ترميم واجهة فيلا" } },
+      { id: "acc-6", name: "مؤسسة البناء", at: "2026-10-19T01:00:00.000Z", via: { kind: "listing", title: "بلاط" } },
     ]);
     // Core's own function, from the module the page loaded (each test loads its modules afresh).
     const { blockedAccounts } = await import("../../../../backend/core/src/social.ts");
     expect(server.read).toBe(blockedAccounts);
     expect(find(page, BlockedList)?.props).toStrictEqual({
       owner: "",
-      initial: [{ id: "acc-2", label: "حساب تجربة 007", ltr: false }, { id: "acc-3", label: "حساب", ltr: false }],
+      initial: [{ id: "acc-2", label: "حساب تجربة 007", ltr: false }, { id: "acc-3", label: "حساب", ltr: false },
+        { id: "acc-4", label: "معلن: شقة للبيع في الياسمين", ltr: false }, { id: "acc-5", label: "صاحب طلب: ترميم واجهة فيلا", ltr: false },
+        { id: "acc-6", label: "مؤسسة البناء", ltr: false }],
     });
     expect(server.asked).toEqual(["asVisitor"]);
   });

@@ -12,12 +12,18 @@
  * A block here goes to the server's list (M1–M3), the one the app's API build
  * keeps. The page it is pressed on is one render for everybody and is not
  * changed by it; the note under the buttons says what the block does change.
+ *
+ * On a page that names nobody — a property, a listing, a sponsored advert, a
+ * request (REPORT-BY-CONTENT) — the subject is the content: the report goes to
+ * O1b and the block to M2b by the content's id, and the server finds whom they
+ * name. The block's answer names the account, held here to lift it by M3.
  */
 import { useState } from "react";
-import { blockAccount, contractorAt, fileReport } from "@/lib/api/moderation";
+import { blockAccount, blockByContent, contractorAt, fileReport, fileReportByContent } from "@/lib/api/moderation";
 import { deleteMyBlock } from "@/lib/api/me";
 import {
-  MODERATION_COPY, accountOf, sendBlock, sendReport, type ModerationDoors, type ModerationSubject,
+  MODERATION_COPY, accountOf, isContent, sendBlock, sendBlockByContent, sendReport, sendReportByContent,
+  type ContentSubject, type ModerationDoors,
 } from "@/lib/models/moderationApi";
 import { MAX_REPORT_DETAILS, REPORT_REASONS, type ReportReason, type ReportedContentKind } from "@/lib/models/report";
 
@@ -26,17 +32,22 @@ const DOORS: ModerationDoors = {
   fileReport: (body, signed) => fileReport(body, signed),
   blockAccount: (id) => blockAccount(id),
   unblock: (id) => deleteMyBlock(id),
+  fileReportByContent: (body, signed) => fileReportByContent(body, signed),
+  blockByContent: (body) => blockByContent(body),
 };
 
-export function ReportOrBlockApi({ subject, kind, contentId, contentSummary, signed }: {
-  subject: ModerationSubject;
-  kind: ReportedContentKind;
-  contentId: string;
-  contentSummary: string;
+/** What the menu is for: content, which names its own report; or an account (or a contractor's address) and the
+ *  content the report is about. */
+export type MenuTarget =
+  | { subject: ContentSubject }
+  | { subject: { account: string } | { slug: string }; kind: ReportedContentKind; contentId: string; contentSummary: string };
+
+export function ReportOrBlockApi(props: MenuTarget & {
   /** The visitor holds the sign-in's mark (the gate listens for it): the report goes as them or not at all, and a block
    *  is offered. */
   signed: boolean;
 }) {
+  const { subject, signed } = props;
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<ReportReason>("spam");
   const [details, setDetails] = useState("");
@@ -46,6 +57,7 @@ export function ReportOrBlockApi({ subject, kind, contentId, contentSummary, sig
   const [blocked, setBlocked] = useState(false);
   // C2's answer for an address, asked once: the account does not change while the page is open.
   const [account, setAccount] = useState<string | null>("account" in subject ? subject.account : null);
+  // Content's account is learnt only from M2b's answer; until then the block is by content.
 
   async function whom(): Promise<string | null> {
     if (account) return account;
@@ -64,9 +76,14 @@ export function ReportOrBlockApi({ subject, kind, contentId, contentSummary, sig
     setBusy(true);
     setError(null);
     try {
-      const id = await whom();
-      if (!id) return;
-      const out = await sendReport(signed, id, { kind, reason, details, contentId, contentSummary }, DOORS);
+      let out;
+      if ("kind" in props) {
+        const id = await whom();
+        if (!id) return;
+        out = await sendReport(signed, id, { kind: props.kind, reason, details, contentId: props.contentId, contentSummary: props.contentSummary }, DOORS);
+      } else {
+        out = await sendReportByContent(signed, props.subject.content, { reason, details }, DOORS);
+      }
       if (out.ok) {
         setSent(true);
         setOpen(false);
@@ -85,6 +102,15 @@ export function ReportOrBlockApi({ subject, kind, contentId, contentSummary, sig
     setBusy(true);
     setError(null);
     try {
+      // Content, not yet blocked here: M2b, which names the account to lift it by.
+      if (isContent(subject) && !blocked) {
+        const made = await sendBlockByContent(subject.content, DOORS);
+        if (made.ok) {
+          setAccount(made.account);
+          setBlocked(true);
+        } else setError(made.message);
+        return;
+      }
       const id = await whom();
       if (!id) return;
       const out = await sendBlock(blocked, id, DOORS);

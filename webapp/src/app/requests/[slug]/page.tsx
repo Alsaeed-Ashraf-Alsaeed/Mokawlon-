@@ -21,6 +21,8 @@ import { OfferForm } from "@/components/OfferForm";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
+import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 
 // A page rendered while its project was open keeps that render — the access notes included — for up to
@@ -339,6 +341,12 @@ export default async function RequestPage({ params }: Params) {
               contentId={request.writeKey.date}
               contentSummary={request.details.slice(0, 200)}
             />
+          )}
+          {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+          {signIn === "api" && request.quoteKey && (
+            <HiddenFromOwner owned={{ requestId: request.quoteKey }}>
+              <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
+            </HiddenFromOwner>
           )}
 
         </aside>

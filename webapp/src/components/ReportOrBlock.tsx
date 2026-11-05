@@ -19,20 +19,14 @@ import dynamic from "next/dynamic";
 
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
-import type { ModerationSubject } from "@/lib/models/moderationApi";
-import type { ReportedContentKind } from "@/lib/models/report";
+import type { MenuTarget } from "./ReportOrBlockApi";
 
 const Api = dynamic(
   () => import("./ReportOrBlockApi").then((m) => m.ReportOrBlockApi),
   { ssr: false },
 );
 
-export function ReportOrBlock(props: {
-  subject: ModerationSubject;
-  kind: ReportedContentKind;
-  contentId: string;
-  contentSummary: string;
-}) {
+export function ReportOrBlock(props: MenuTarget) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   if (builtSignIn !== "api") return null;
   return <Api {...props} signed={marked} />;

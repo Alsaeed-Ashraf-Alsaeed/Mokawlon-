@@ -17,14 +17,16 @@ import type { ApiResult } from "@/lib/api/client";
 
 /** What may be the visitor's own: an advert by its id on the new backend (a marketplace listing's, a property's, a
  *  sponsored advert's — an advert's id, never a person's), or a contractor's profile by its account's id. */
-export type Owned = { listingId: string } | { propertyId: string } | { adId: string } | { accountId: string };
+export type Owned = { listingId: string } | { propertyId: string } | { adId: string } | { requestId: string } | { accountId: string };
 
 /** The read that answers for `o`: an advert's owner-only read (H4a, the property's, I9 in
- *  `backend/api/src/{listing,property,ad}-routes.ts`), or the visitor's own account (B1). */
+ *  `backend/api/src/{listing,property,ad}-routes.ts`), a request's customer's (D10, request-routes.ts: 200 for the
+ *  customer's own, 404 for anybody else's; REPORT-BY-CONTENT), or the visitor's own account (B1). */
 export function ownerReadPath(o: Owned): string {
   if ("listingId" in o) return `/me/listings/${encodeURIComponent(o.listingId)}`;
   if ("propertyId" in o) return `/me/properties/${encodeURIComponent(o.propertyId)}`;
   if ("adId" in o) return `/me/ads/${encodeURIComponent(o.adId)}`;
+  if ("requestId" in o) return `/me/requests/${encodeURIComponent(o.requestId)}`;
   return "/me";
 }
 

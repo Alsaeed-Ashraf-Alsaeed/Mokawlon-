@@ -20,7 +20,7 @@
 // a lost connection as the menu's own failure line.
 import { apiMessage } from "../api/messages";
 import type { ApiError, ApiResult } from "../api/client";
-import type { ReportBody } from "../api/moderation";
+import type { ContentReportBody, ReportBody } from "../api/moderation";
 import { MAX_REPORT_DETAILS, MAX_REPORT_SUMMARY, type ReportReason, type ReportedContentKind } from "./report";
 
 /** The menu's sentences: the Firebase half's, word for word, the app's where that half has none, and this build's own
@@ -45,8 +45,14 @@ export const isApiId = (s: string): boolean => API_ID.test(s);
 /** Cut between characters, as O1's schema counts them (maxLength), so a long report is filed rather than refused. */
 const upTo = (s: string, n: number): string => Array.from(s).slice(0, n).join("");
 
-/** Whom the menu names: the page's account, or the contractor's address to look the account up by. */
-export type ModerationSubject = { account: string } | { slug: string };
+/** The kinds of content whose page names nobody (REPORT-BY-CONTENT): a property, a listing, a sponsored advert, a request. */
+export type ContentKind = "property" | "listing" | "sponsoredAd" | "request";
+/** Content named by its API id: the report and the block go to O1b and M2b, and the server finds whom they name. */
+export type ContentSubject = { content: { kind: ContentKind; id: string } };
+
+/** Whom the menu names: the page's account, the contractor's address to look the account up by, or the content itself. */
+export type ModerationSubject = { account: string } | { slug: string } | ContentSubject;
+export const isContent = (s: ModerationSubject): s is ContentSubject => "content" in s;
 
 /** What a report says, as the visitor wrote it and the page captured it. */
 export interface ReportDraft {
@@ -71,6 +77,19 @@ export function reportBody(account: string, d: ReportDraft): ReportBody {
   };
 }
 
+/** O1b's and M2b's field for each kind of content, as the API's content-schema.ts names them. */
+const CONTENT_FIELD = { property: "propertyId", listing: "listingId", sponsoredAd: "sponsoredAdId", request: "requestId" } as const;
+
+/** The body that names the content, and nothing of whom it names. */
+export function contentRef(c: ContentSubject["content"]): Record<string, string> {
+  return { [CONTENT_FIELD[c.kind]]: c.id };
+}
+
+/** O1b's body: the content, the reason, and the visitor's words, trimmed, cut at 500, with no NUL (O1b refuses one). */
+export function contentReportBody(c: ContentSubject["content"], d: { reason: ReportReason; details: string }): ContentReportBody {
+  return { ...contentRef(c), reason: d.reason, details: upTo(d.details.replace(/\u0000/g, "").trim(), MAX_REPORT_DETAILS) };
+}
+
 /** The doors the menu sends through (`lib/api/moderation.ts`, and M3 from `lib/api/me.ts`), handed in so a test can
  *  script them. */
 export interface ModerationDoors {
@@ -78,12 +97,16 @@ export interface ModerationDoors {
   fileReport(body: ReportBody, signed: boolean): Promise<ApiResult<{ id: string }>>;
   blockAccount(accountId: string): Promise<ApiResult<unknown>>;
   unblock(accountId: string): Promise<ApiResult<unknown>>;
+  fileReportByContent(body: ContentReportBody, signed: boolean): Promise<ApiResult<{ id: string }>>;
+  blockByContent(body: Record<string, string>): Promise<ApiResult<{ id: string }>>;
 }
 
 export type Answer<T> = ({ ok: true } & T) | { ok: false; message: string };
 
-/** The account the subject names: the page's, or C2's for the address — asked once, when an action needs it. */
+/** The account the subject names: the page's, or C2's for the address — asked once, when an action needs it. Content
+ *  names none the visitor may be told before a block answers it (`sendBlockByContent`). */
 export async function accountOf(subject: ModerationSubject, doors: ModerationDoors): Promise<Answer<{ account: string }>> {
+  if (isContent(subject)) return { ok: false, message: MODERATION_COPY.unreachable };
   if ("account" in subject) {
     return isApiId(subject.account) ? { ok: true, account: subject.account } : { ok: false, message: MODERATION_COPY.unreachable };
   }
@@ -111,4 +134,28 @@ export async function sendReport(
 export async function sendBlock(blocked: boolean, account: string, doors: ModerationDoors): Promise<Answer<object>> {
   const done = blocked ? await doors.unblock(account) : await doors.blockAccount(account);
   return done.ok ? { ok: true } : { ok: false, message: said(done, MODERATION_COPY.blockFailed) };
+}
+
+/**
+ * O1b: a report on content, in one request, signed as `sendReport`'s goes. The server files it on whoever posted it, with
+ * the content's own title; nothing of whom it names comes back. One's own content is O1b's 409 `self`, said as O1's is.
+ */
+export async function sendReportByContent(
+  signed: boolean, content: ContentSubject["content"], draft: { reason: ReportReason; details: string }, doors: ModerationDoors,
+): Promise<Answer<object>> {
+  const filed = await doors.fileReportByContent(contentReportBody(content, draft), signed);
+  return filed.ok ? { ok: true } : { ok: false, message: said(filed, MODERATION_COPY.reportFailed) };
+}
+
+/**
+ * M2b: block whoever posted the content (the owner, 5 Nov 2026: like any block). The 200 names the account, which the
+ * menu holds to lift the block by M3 (`sendBlock`), as «المحظورون» does; an answer without an id of the API's is a
+ * failure, since nothing could lift it from here.
+ */
+export async function sendBlockByContent(content: ContentSubject["content"], doors: ModerationDoors): Promise<Answer<{ account: string }>> {
+  const done = await doors.blockByContent(contentRef(content));
+  if (!done.ok) return { ok: false, message: said(done, MODERATION_COPY.blockFailed) };
+  return typeof done.data?.id === "string" && isApiId(done.data.id)
+    ? { ok: true, account: done.data.id }
+    : { ok: false, message: MODERATION_COPY.blockFailed };
 }

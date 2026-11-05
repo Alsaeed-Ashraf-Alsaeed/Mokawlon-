@@ -23,9 +23,11 @@ afterEach(() => {
 
 describe("the owner-only read the page asks", () => {
   it("is the advert's own, by its id — H4a, the property's, I9 — and for a profile the visitor's own account, B1", () => {
-    expect([{ listingId: ID }, { propertyId: ID }, { adId: ID }, { accountId: ID }].map((o) => ownerReadPath(o as Owned))).toEqual([
-      `/me/listings/${ID}`, `/me/properties/${ID}`, `/me/ads/${ID}`, "/me",
+    expect([{ listingId: ID }, { propertyId: ID }, { adId: ID }, { requestId: ID }, { accountId: ID }].map((o) => ownerReadPath(o as Owned))).toEqual([
+      `/me/listings/${ID}`, `/me/properties/${ID}`, `/me/ads/${ID}`, `/me/requests/${ID}`, "/me",
     ]);
+    // D10 is served, and is the customer's alone (signedIn, myRequestById).
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "backend", "api", "src", "request-routes.ts"), "utf8")).toContain("app.get('/api/v1/me/requests/:id'");
     expect(ownerReadPath({ listingId: "a/b?c" })).toBe("/me/listings/a%2Fb%3Fc");
   });
 
