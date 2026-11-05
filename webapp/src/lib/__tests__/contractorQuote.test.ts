@@ -213,6 +213,10 @@ describe("the new backend's engine, as the app's API build sends each", () => {
     api.answers.push(refusal(409, "conflict", "rounds_full"), refusal(409, "conflict", "nothing_to_accept"));
     expect(await apiQuoteEngine.respond(PROJECT, offer, { kind: "counter", price: 1, durationDays: 0, note: "" })).toEqual({ ok: false, message: "بلغ التفاوض على هذا العرض حدّه من الجولات" });
     expect(await apiQuoteEngine.respond(PROJECT, offer, { kind: "accepted", price: 1, durationDays: 0, note: "" })).toEqual({ ok: false, message: "لا يوجد سعر مقابل لقبوله" });
+    // 0356's two (rev11's FR17 note 6a, and T-b): a contractor's page drawn before its own last round reaches both.
+    api.answers.push(refusal(409, "conflict", "not_your_turn"), refusal(409, "conflict", "nothing_to_decline"));
+    expect(await apiQuoteEngine.respond(PROJECT, offer, { kind: "counter", price: 1, durationDays: 0, note: "" })).toEqual({ ok: false, message: "لا يمكنك تقديم سعر مقابل قبل رد الطرف الآخر على سعرك الأخير" });
+    expect(await apiQuoteEngine.respond(PROJECT, offer, { kind: "declined", price: 0, durationDays: 0, note: "" })).toEqual({ ok: false, message: "لا يوجد سعر مقابل للرد عليه" });
     api.sent.length = 0;
     expect(await apiQuoteEngine.respond(PROJECT, { ...offer, apiId: "" }, { kind: "declined", price: 0, durationDays: 0, note: "" }))
       .toEqual({ ok: false, message: "لم يعد هذا العرض متاحًا" });

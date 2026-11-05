@@ -511,6 +511,33 @@ describe("the offers' components, after the W-2o review", () => {
     }
   });
 
+  it("a rejected quote waits on nobody and offers no counter on the new backend's build; a Firebase build's still waits, in turn (rev11's FR17 T-a)", async () => {
+    const at = new Date(Date.now() - 3_600_000).toISOString().replace("T", " ").replace("Z", "000");
+    const draw = async (built: string) => {
+      vi.resetModules();
+      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
+      const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
+      const { applicationFromJson } = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");
+      // Rejected by the customer with the contractor's counter last: the customer's turn, if the quote were open.
+      const rejected = applicationFromJson({
+        contractorPhone: "+966500000002", contractorName: "مقاول", message: "عرضي", date: at, status: "rejected", price: 15000,
+        rounds: [{ by: "contractor", kind: "counter", price: 14000, durationDays: 0, note: "", at }],
+      });
+      return renderToStaticMarkup(createElement(OffersList,
+        { offers: [rejected], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true }));
+    };
+    try {
+      const api = await draw("api");
+      expect(api).not.toContain("بانتظار");
+      expect(api).not.toContain("ردّ على السعر");
+      // CONTROL: the same quote on a Firebase build, whose rules reopen a rejected offer, still says whose turn it is.
+      expect(await draw("")).toContain("بانتظار ردك");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
+  });
+
   it("the customer's counter is offered in the customer's turn only, and an approved quote waits on nobody (O-3, 0356)", async () => {
     const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
     const { applicationFromJson } = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");

@@ -485,6 +485,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'not_your_turn': return fail(reply, 409, 'conflict', { reason: 'not_your_turn' });
       // 0263: an acceptance answers the other side's counter and carries no number of its own.
       case 'nothing_to_accept': return fail(reply, 409, 'conflict', { reason: 'nothing_to_accept' });
+      // 0356 (FR17 T-b): a decline answers the other side's latest counter, as an acceptance does.
+      case 'nothing_to_decline': return fail(reply, 409, 'conflict', { reason: 'nothing_to_decline' });
       case 'accept_carries_no_number':
         return fail(reply, 400, 'validation_failed', { issues: [`an acceptance carries no price or duration of its own; the counter's ${out.accepted} is what is accepted`] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });

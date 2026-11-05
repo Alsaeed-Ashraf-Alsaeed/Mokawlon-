@@ -12,10 +12,16 @@
 --
 -- The rule, as both clients state it: the other side always owes the reply to a counter; an
 -- acceptance or a decline ends the exchange and owes nobody; with no round, nobody owes one.
--- Acceptances and declines are not turn-checked here: an acceptance already answers only the
--- other side's latest counter (0263, 0265), and a decline by either side closes the round (0265).
+-- An acceptance already answers only the other side's latest counter (0263, 0265). A DECLINE NOW
+-- ANSWERS ONE TOO (rev11's FR17 T-b): the latest round must be the other side's counter, refused
+-- `decline_answers_counter` otherwise. The door took a decline from either side at any moment, its
+-- maker's own counter included, and after a decline nobody owes a reply — so "counter, decline it,
+-- counter" let one side file a counter after its own with the other side's answer still owed, up to
+-- the cap, the other side told at every round. Neither client offers that decline: the contractor's
+-- «لا أستطيع» is drawn only under the customer's counter, and the customer has no decline. Either
+-- side still declines the OTHER side's counter and closes the round (Elsaid, 23 Sep, 0265).
 --
--- The function is restated whole, from 0265 with this one check added after the eight-round
+-- The function is restated whole, from 0265 with these two checks added after the eight-round
 -- cap; everything else is 0265's, word for word, and its grant is restated beside it.
 
 CREATE OR REPLACE FUNCTION application_round(p_application uuid, p_kind round_kind, p_price numeric,
@@ -63,6 +69,18 @@ BEGIN
         WHERE latest.kind = 'counter' AND latest.by_role = role_) THEN
     RAISE EXCEPTION 'a counter waits for the other side''s answer to the last one, which was yours'
       USING ERRCODE = '23514', CONSTRAINT = 'round_turn';
+  END IF;
+
+  -- A DECLINE ANSWERS THE OTHER SIDE'S LATEST COUNTER (0356, rev11's FR17 T-b), as an acceptance
+  -- answers one: the latest round must be a counter, and not the decliner's own. So a side cannot
+  -- decline its own counter and hand the turn back to itself, and there is nothing to decline
+  -- before any counter, or after an acceptance or a decline.
+  IF p_kind = 'declined' AND NOT EXISTS (
+       SELECT 1 FROM (SELECT by_role, kind FROM negotiation_rounds WHERE application_id = a.id
+                       ORDER BY ordinal DESC LIMIT 1) latest
+        WHERE latest.kind = 'counter' AND latest.by_role <> role_) THEN
+    RAISE EXCEPTION 'a decline answers the other side''s latest counter, and the latest round is not one'
+      USING ERRCODE = '23514', CONSTRAINT = 'decline_answers_counter';
   END IF;
 
   IF p_kind = 'accepted' THEN
@@ -140,4 +158,6 @@ COMMENT ON FUNCTION application_round(uuid, round_kind, numeric, integer, text) 
   'until a fresh counter reopens it, so a party who declined a number cannot take it later; the '
   'other side re-offers. 0356: a counter is filed in its maker''s turn — the side whose counter is '
   'the latest round waits for the other side''s answer (round_turn); after an acceptance or a decline, '
-  'or before any round, nobody owes one.';
+  'or before any round, nobody owes one. A decline, like an acceptance, answers the other side''s '
+  'latest counter: the latest round must be one (decline_answers_counter), so no side declines its '
+  'own counter to take the turn back.';

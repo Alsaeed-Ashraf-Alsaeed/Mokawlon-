@@ -132,6 +132,7 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   not_pending: "لم يعد هذا العرض قيد المراجعة",
   rounds_full: "بلغ التفاوض على هذا العرض حدّه من الجولات",
   nothing_to_accept: "لا يوجد سعر مقابل لقبوله",
+  nothing_to_decline: "لا يوجد سعر مقابل للرد عليه",
   not_your_turn: "لا يمكنك تقديم سعر مقابل قبل رد الطرف الآخر على سعرك الأخير",
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
   nothing_proposed: "لا يوجد موعد معاينة مقترح للرد عليه",

@@ -148,6 +148,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // The app offers none out of turn (canCounterAs, O-3); a page drawn before the other side's
   // last round is how one reaches the door.
   'not_your_turn': 'لا يمكنك تقديم سعر مقابل قبل رد الطرف الآخر على سعرك الأخير',
+  // 0356 (FR17 T-b): a decline answers the other side's latest counter, as an acceptance does; a
+  // page drawn before that counter was answered (by the other tab's own decline) reaches the door.
+  'nothing_to_decline': 'لا يوجد سعر مقابل للرد عليه',
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',

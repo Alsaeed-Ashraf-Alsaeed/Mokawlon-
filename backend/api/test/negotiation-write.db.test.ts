@@ -76,7 +76,7 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
-  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية وتنظيف مجاري الهواء'];
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي', 'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'عزل أسطح مائي وحراري لمبنى من دورين'];
 let n = 0;
 async function situation(app: Server): Promise<{ req: string; q: string }> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -144,6 +144,28 @@ describe('a round in the negotiation (D15)', () => {
     assert.equal((await round(app, customer, req, q, { kind: 'accepted' })).json().negotiation, 'agreed');
     assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 14400 })).statusCode, 200);
     assert.equal(await count(), 4);
+    } finally { await app.close(); }
+  });
+  test('0356 (FR17 T-b): a decline answers the other side\'s latest counter — one\'s own, or a second one, is 409 nothing_to_decline, nothing recorded', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try { const { req, q } = await situation(app);
+    const count = async () => Number((await owner!.query('SELECT count(*) FROM negotiation_rounds WHERE application_id = $1', [q])).rows[0].count);
+    // Nothing to decline before any counter.
+    assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'declined' })), { status: 409, code: 'conflict', reason: 'nothing_to_decline' });
+    assert.equal((await round(app, customer, req, q, { kind: 'counter', price: 14000 })).statusCode, 200);
+    // THE DEFECT, rev11's HTTP arm: the customer declined their own counter and countered again, the contractor's answer owed.
+    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'declined' })), { status: 409, code: 'conflict', reason: 'nothing_to_decline' });
+    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter', price: 13000 })), { status: 409, code: 'conflict', reason: 'not_your_turn' });
+    assert.equal(await count(), 1, 'a refused round was recorded');
+    // CONTROL: the contractor's decline, the answer owed, goes through; a second (a stale tab's) has nothing left to answer.
+    assert.equal((await round(app, contractor, req, q, { kind: 'declined' })).json().negotiation, 'declined');
+    assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'declined' })), { status: 409, code: 'conflict', reason: 'nothing_to_decline' });
+    assert.equal(await count(), 2);
+    // The core's own answer, called as the website calls it.
+    const sessionId = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [contractor.id])).rows[0].id as string;
+    const actor = { role: 'user' as const, accountId: contractor.id, sessionId };
+    assert.deepEqual(await withActor(pool!, actor, (tx) => fileRound(tx, req, q, { kind: 'declined' })), { outcome: 'nothing_to_decline' });
+    assert.equal(await count(), 2);
     } finally { await app.close(); }
   });
   test('0263: a proposal with no owner on record is answerable by nobody over the wire', async (t) => {

@@ -1,7 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   MAX_PROPOSED_STAGES,
   applicationFromJson,
@@ -200,8 +200,20 @@ describe("rounds", () => {
       expect(awaitingRoundFrom(closed), status).toBeNull();
       expect(side(closed), status).toEqual([false, false]);
     }
-    // A rejected offer is still open to a counter, in turn (the app's `_negotiable`).
-    expect(awaitingRoundFrom(offer({ status: "rejected", rounds: [round()] }))).toBe("customer");
+    // A REJECTED offer is open by the build's backend (rev11's FR17 T-a): on the new backend it is closed, as the
+    // round door has held since 0262 (quote_negotiable) — it waits on nobody and takes no round from either side;
+    // CONTROL, the Firebase build, whose rules let it be re-quoted: open, in turn.
+    for (const last of [round(), round({ by: "customer" })]) {
+      const rejected = offer({ status: "rejected", rounds: [last] });
+      expect(awaitingRoundFrom(rejected, "api"), last.by).toBeNull();
+      expect([canCounterAs(rejected, "customer", "api"), canCounterAs(rejected, "contractor", "api")], last.by).toEqual([false, false]);
+      expect(canCounter(rejected, "api")).toBe(false);
+    }
+    expect(awaitingRoundFrom(offer({ status: "rejected", rounds: [round()] }), "firebase")).toBe("customer");
+    expect(canCounterAs(offer({ status: "rejected", rounds: [round()] }), "customer", "firebase")).toBe(true);
+    // A pending quote is open on either build (CONTROL for the API arm above: the closing is the status's doing).
+    expect(awaitingRoundFrom(offer({ rounds: [round()] }), "api")).toBe("customer");
+    expect(canCounterAs(offer({ rounds: [round()] }), "customer", "api")).toBe(true);
     // The cap holds for the side whose turn it is (CONTROL: seven rounds leave the turn open).
     const rounds = (n: number) => Array.from({ length: n }, (_, i) => round({ by: i % 2 ? "customer" : "contractor" }));
     expect(canCounterAs(offer({ rounds: rounds(8) }), "contractor")).toBe(false);
@@ -227,8 +239,27 @@ describe("rounds", () => {
   it("an approved offer is closed to further rounds", () => {
     expect(canCounter(offer({ status: "approved" }))).toBe(false);
     expect(canCounter(offer({ status: "withdrawn" }))).toBe(false);
-    // A rejected offer may still be re-quoted.
-    expect(canCounter(offer({ status: "rejected" }))).toBe(true);
+    // A rejected offer may still be re-quoted on a Firebase build, and not on the new backend's (FR17 T-a).
+    expect(canCounter(offer({ status: "rejected" }), "firebase")).toBe(true);
+    expect(canCounter(offer({ status: "rejected" }), "api")).toBe(false);
+    for (const status of ["approved", "withdrawn"]) expect(canCounter(offer({ status }), "api"), status).toBe(false);
+  });
+
+  it("a build passed in is the build every step reads, whatever the module was built for (FR17 T-a)", async () => {
+    // The module is built for the API here, and asked about a Firebase build: a step that fell back on the module's
+    // own build would read the rejected quote as closed, owing nobody, and let the contractor counter after its own.
+    vi.resetModules();
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    try {
+      const m = await vi.importActual<typeof import("@/lib/models/application")>("@/lib/models/application");
+      const rejected = offer({ status: "rejected", rounds: [round()] });
+      expect(m.awaitingRoundFrom(rejected)).toBeNull(); // CONTROL: the module's own build is the API's
+      expect(m.awaitingRoundFrom(rejected, "firebase")).toBe("customer");
+      expect([m.canCounterAs(rejected, "customer", "firebase"), m.canCounterAs(rejected, "contractor", "firebase")]).toEqual([true, false]);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
+    }
   });
 });
 

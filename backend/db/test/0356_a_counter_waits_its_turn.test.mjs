@@ -5,6 +5,10 @@
 // latest round, by name (`round_turn`), and records and tells nothing. An acceptance or a decline ends the exchange and
 // owes nobody; with no round, nobody owes one. Two counters from one side at one moment meet the quote's row lock, and
 // the second is refused once the first has landed — proved inside the window, not assumed.
+//
+// A decline answers the other side's latest counter, as an acceptance does (rev11's FR17 T-b): a side that declined
+// its own counter handed the turn back to itself, and "counter, decline it, counter" took a counter after its own,
+// up to the cap, the other side told at every round. Refused by name (`decline_answers_counter`).
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
@@ -65,12 +69,15 @@ const rounds = async (q) => (await db.query(`SELECT by_role::text AS by, kind::t
   WHERE application_id = $1 ORDER BY ordinal`, [q])).rows.map((r) => `${r.by}:${r.kind}`);
 const told = async (who) => Number((await db.query('SELECT count(*) FROM notifications WHERE account_id = $1', [who])).rows[0].count);
 const OUT_OF_TURN = '23514:round_turn';
+const NOTHING_TO_DECLINE = '23514:decline_answers_counter';
 
 describe('0356 a counter waits its turn', () => {
-  test('the refusal is named, and the name is no real constraint\'s', async () => {
-    assert.equal(Number((await db.query("SELECT count(*) FROM pg_constraint WHERE conname = 'round_turn'")).rows[0].count), 0);
+  test('the refusals are named, and the names are no real constraint\'s', async () => {
     const { rows: [f] } = await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'application_round'");
-    assert.match(f.prosrc, /CONSTRAINT = 'round_turn'/);
+    for (const name of ['round_turn', 'decline_answers_counter']) {
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, name);
+      assert.match(f.prosrc, new RegExp(`CONSTRAINT = '${name}'`), name);
+    }
   });
 
   test('THE DEFECT: a second counter in a row, by either side, is refused — nothing recorded, nobody told', async () => {
@@ -100,22 +107,51 @@ describe('0356 a counter waits its turn', () => {
       assert.equal(await round(ids.contractor, q, 'accepted'), 'filed:agreed');
       assert.equal(await round(ids[next], q, 'counter', 14800), 'filed:countered', `${next} after an acceptance`);
     }
-    // After a decline, by the other side or by the counter's own maker.
-    for (const decliner of ['contractor', 'customer']) {
+    // After the other side's decline of a counter: either side may counter.
+    for (const next of ['customer', 'contractor']) {
       const q = await situation();
       await round(ids.customer, q, 'counter', 14000);
-      assert.equal(await round(ids[decliner], q, 'declined'), 'filed:declined');
-      assert.equal(await round(ids.customer, q, 'counter', 14100), 'filed:countered', `the customer after ${decliner}'s decline`);
+      assert.equal(await round(ids.contractor, q, 'declined'), 'filed:declined');
+      assert.equal(await round(ids[next], q, 'counter', 14100), 'filed:countered', `${next} after the contractor's decline`);
     }
   });
 
-  test('acceptances and declines are not turn-checked: each keeps its own rule', async () => {
+  test('FR17 T-b: a decline answers the other side\'s latest counter — never one\'s own, and nothing before a counter or after an answer', async () => {
+    for (const [first, second] of [['customer', 'contractor'], ['contractor', 'customer']]) {
+      const q = await situation();
+      assert.equal(await round(ids[first], q, 'counter', 14000), 'filed:countered', first);
+      const toldBefore = await told(ids[second]);
+      // THE DEFECT: "counter, decline it, counter" — the decline of one's own counter is refused, recording and
+      // telling nothing, so the turn stays with the other side and a second counter is still out of turn.
+      assert.equal(await round(ids[first], q, 'declined'), NOTHING_TO_DECLINE, `${first} declined their own counter`);
+      assert.equal(await round(ids[first], q, 'counter', 13000), OUT_OF_TURN, `${first} countered again`);
+      assert.deepEqual(await rounds(q), [`${first}:counter`], first);
+      assert.equal(await told(ids[second]), toldBefore, `${second} was told of a refused round`);
+      // CONTROL: the other side's decline of that counter is taken, and closes the round.
+      assert.equal(await round(ids[second], q, 'declined'), 'filed:declined', second);
+      // Nothing to decline after a decline, by either side.
+      for (const who of [first, second]) assert.equal(await round(ids[who], q, 'declined'), NOTHING_TO_DECLINE, `${who} after a decline`);
+      assert.deepEqual(await rounds(q), [`${first}:counter`, `${second}:declined`], first);
+    }
+    // Nothing to decline before any round.
+    const fresh = await situation();
+    for (const who of ['customer', 'contractor']) assert.equal(await round(ids[who], fresh, 'declined'), NOTHING_TO_DECLINE, `${who} before any round`);
+    // Nothing to decline after an acceptance, by either side.
+    const agreed = await situation();
+    await round(ids.customer, agreed, 'counter', 14000);
+    assert.equal(await round(ids.contractor, agreed, 'accepted'), 'filed:agreed');
+    for (const who of ['customer', 'contractor']) assert.equal(await round(ids[who], agreed, 'declined'), NOTHING_TO_DECLINE, `${who} after an acceptance`);
+    assert.deepEqual(await rounds(fresh), []);
+  });
+
+  test('an acceptance and a decline each answer the other side\'s counter, under their own names', async () => {
     const q = await situation();
     await round(ids.customer, q, 'counter', 14000);
-    // The customer cannot accept their own counter — 0263's rule, not this one.
+    // The customer can neither accept (0263) nor decline (FR17 T-b) their own counter.
     assert.equal(await round(ids.customer, q, 'accepted'), '23514:accept_answers_counter');
-    // The customer may decline (close) the round their own counter opened.
-    assert.equal(await round(ids.customer, q, 'declined'), 'filed:declined');
+    assert.equal(await round(ids.customer, q, 'declined'), NOTHING_TO_DECLINE);
+    // CONTROL: the contractor, whose answer is owed, may do either; a decline is taken.
+    assert.equal(await round(ids.contractor, q, 'declined'), 'filed:declined');
   });
 
   test('the cap and the quote\'s state are refused first, under their own names', async () => {

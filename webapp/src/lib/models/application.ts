@@ -29,6 +29,7 @@
  * move together.
  */
 import { asNum, asString } from "./parse";
+import { builtSignIn, type SignIn } from "@/lib/auth/builtSignIn";
 
 export type ApplicationStatus =
   | "pending"
@@ -467,21 +468,24 @@ export const latestRound = (a: Application): QuoteRound | null =>
 
 export const hasNegotiation = (a: Application): boolean => a.rounds.length > 0;
 
-/** Whether the offer is still open to haggling: pending, or rejected and open
- *  to a counter — the app's `_negotiable`. */
-const negotiable = (a: Application): boolean => a.status === "pending" || a.status === "rejected";
+/** Whether the offer is still open to haggling, as the build's backend answers it (rev11's FR17 T-a). On the new
+ *  backend only a pending quote: its round door has refused every round on any other since 0262
+ *  (`quote_negotiable`), a rejected one included, so a rejected quote said «بانتظار ردك» and drew buttons the door
+ *  refused every time. Firebase's rules let a rejected offer be re-quoted, on purpose, so a Firebase build keeps
+ *  pending or rejected (the app's old `_negotiable`). */
+const negotiable = (a: Application, build: SignIn): boolean =>
+  a.status === "pending" || (build === "firebase" && a.status === "rejected");
 
-/** Whether another round may be filed at all. A rejected offer may still be
- *  re-quoted — a path the rules allow on purpose. */
-export const canCounter = (a: Application): boolean =>
-  a.rounds.length < MAX_QUOTE_ROUNDS && negotiable(a);
+/** Whether another round may be filed at all: under the cap, on an open offer (`negotiable`, by build). */
+export const canCounter = (a: Application, build: SignIn = builtSignIn): boolean =>
+  a.rounds.length < MAX_QUOTE_ROUNDS && negotiable(a, build);
 
 /** Whose move it is, or null when nobody owes one. The other side always owes
  *  the reply to a `counter`; an `accepted` or `declined` round ends the
  *  exchange, and so does the offer leaving the open states — an approved quote
  *  waits on nobody (the app's `awaitingRoundFrom`, rev22's O-3). */
-export function awaitingRoundFrom(a: Application): RoundBy | null {
-  if (!negotiable(a)) return null;
+export function awaitingRoundFrom(a: Application, build: SignIn = builtSignIn): RoundBy | null {
+  if (!negotiable(a, build)) return null;
   const last = latestRound(a);
   if (!last || last.kind !== "counter") return null;
   return last.by === "customer" ? "contractor" : "customer";
@@ -491,9 +495,9 @@ export function awaitingRoundFrom(a: Application): RoundBy | null {
  *  it is `side` that owes one — the app's `canCounterAs` (O-3). The side that
  *  countered last waits for the other's answer; the round door refuses it too
  *  (`not_your_turn`, 0356). */
-export const canCounterAs = (a: Application, side: RoundBy): boolean => {
-  const owed = awaitingRoundFrom(a);
-  return canCounter(a) && (owed === null || owed === side);
+export const canCounterAs = (a: Application, side: RoundBy, build: SignIn = builtSignIn): boolean => {
+  const owed = awaitingRoundFrom(a, build);
+  return canCounter(a, build) && (owed === null || owed === side);
 };
 
 /** The number on the table — what an acceptance is accepting. */

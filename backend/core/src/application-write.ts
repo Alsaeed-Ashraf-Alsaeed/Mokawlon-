@@ -399,6 +399,8 @@ export type RoundOutcome =
   | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' | 'nothing_to_accept' }
   // 0356: a counter is filed in its maker's turn; the side whose counter is the latest round waits.
   | { outcome: 'not_your_turn' }
+  // 0356 (rev11's FR17 T-b): a decline answers the other side's latest counter, and the latest round is none.
+  | { outcome: 'nothing_to_decline' }
   // 0263: an acceptance carries no number of its own — one that differs from the counter it
   // answers is refused, not recorded and not dropped. `accepted` names what would have been.
   | { outcome: 'accept_carries_no_number'; accepted: string };
@@ -425,6 +427,7 @@ export async function fileRound(
       case 'rounds_full': return { outcome: 'rounds_full' };
       case 'round_turn': return { outcome: 'not_your_turn' };
       case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
+      case 'decline_answers_counter': return { outcome: 'nothing_to_decline' };
       case 'accept_carries_no_number':
         // «… the counter's 30000.00 / 0 days is what is accepted» — the door's own figures.
         return { outcome: 'accept_carries_no_number', accepted: (e?.message ?? '').replace(/^.*counter's /, '').replace(/ is what is accepted$/, '') };
