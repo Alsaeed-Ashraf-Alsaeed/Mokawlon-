@@ -2195,10 +2195,24 @@ class UsersCubit extends Cubit<UserStates> {
 
     final bool amCustomer = me.phone == askedService.customerPhone;
     if (!amCustomer && me.phone != application.contractorPhone) return null;
-    // A counter is filed only in the filer's turn (O-3); a reply to one only
-    // while a round may be filed at all.
+    // A counter is filed only in the filer's turn (O-3); an acceptance while a
+    // round may be filed at all; a decline only as the answer to the OTHER
+    // side's counter, which is what the door now holds it to
+    // (decline_answers_counter, 409 nothing_to_decline: rev11's FR17 T-b).
     final RoundBy side = amCustomer ? RoundBy.customer : RoundBy.contractor;
-    if (kind == RoundKind.counter ? !application.canCounterAs(side) : !application.canCounter) return null;
+    final bool mayFile;
+    switch (kind) {
+      case RoundKind.counter:
+        mayFile = application.canCounterAs(side);
+        break;
+      case RoundKind.accepted:
+        mayFile = application.canCounter;
+        break;
+      case RoundKind.declined:
+        mayFile = application.canCounter && application.awaitingRoundFrom == side;
+        break;
+    }
+    if (!mayFile) return null;
 
     final QuoteRound round = QuoteRound(
       by: side,

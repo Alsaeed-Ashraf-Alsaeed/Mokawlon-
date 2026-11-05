@@ -118,9 +118,10 @@ AskedService _publicApiRow() => AskedService.fromJson(<String, dynamic>{
     });
 
 /// A quote as D11 answers it to the customer: an address, no phone, the visit relative to the viewer.
-ServiceApplication _listed(String id, {required bool visitMine, int hoursAgo = 1, List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) =>
+ServiceApplication _listed(String id,
+        {required bool visitMine, int hoursAgo = 1, String status = 'pending', List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) =>
     ServiceApplication.fromJson(<String, dynamic>{
-      'apiId': id, 'contractorId': 'c-$id', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': 'pending',
+      'apiId': id, 'contractorId': 'c-$id', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': status,
       'message': 'عرض $id', 'price': 40000, 'date': _hoursAgo(hoursAgo),
       'visitAt': _tomorrow, 'visitStatus': 'proposed', 'visitProposedByMe': visitMine,
       'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
@@ -267,6 +268,53 @@ void main() {
     expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'qb\'s alone');
     expect(find.text('بانتظار رد الطرف الآخر'), findsOneWidget, reason: 'qa waits on the contractor');
     expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qb waits on the customer');
+  });
+
+  testWidgets('A REJECTED QUOTE IS CLOSED on the customer\'s side (rev11\'s FR17 T-a): the round door takes a round on a pending '
+      'quote only, so a rejected one offers neither «ردّ على السعر» nor «قدّم سعراً مقابلاً», and waits on nobody', (WidgetTester tester) async {
+    userPhone = _customer;
+    final _Store store = _Store(rows: <ServiceApplication>[
+      _listed('qa', visitMine: true, rounds: <Map<String, dynamic>>[
+        <String, dynamic>{'by': 'contractor', 'kind': 'counter', 'price': 39000, 'at': _hoursAgo(1)},
+      ]),
+      _listed('qb', visitMine: true, hoursAgo: 2, status: 'rejected', rounds: <Map<String, dynamic>>[
+        <String, dynamic>{'by': 'contractor', 'kind': 'counter', 'price': 38000, 'at': _hoursAgo(1)},
+      ]),
+      _listed('qc', visitMine: true, hoursAgo: 3, status: 'rejected'),
+    ]);
+    await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+    expect(find.byType(NegotiationThread), findsNWidgets(3), reason: 'CONTROL: all three quotes are drawn');
+    expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'CONTROL: the pending qa\'s alone; the rejected qb has the same counter');
+    expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qa waits on the customer; the rejected qb waits on nobody');
+    expect(find.text('قدّم سعراً مقابلاً'), findsNothing, reason: 'the rejected qc has no rounds and is still closed');
+  });
+
+  testWidgets('A REJECTED QUOTE IS CLOSED on the contractor\'s side (rev11\'s FR17 T-a): the customer\'s counter on it draws no '
+      '«أوافق على…», «لا أستطيع» or «اقترح سعراً آخر», where the same quote pending draws all three', (WidgetTester tester) async {
+    userPhone = _contractor;
+    ServiceApplication mine(String status) => ServiceApplication.fromJson(<String, dynamic>{
+          'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': status, 'price': 42000, 'message': 'عرض',
+          'date': _hoursAgo(3), 'negotiation': 'countered',
+          'rounds': <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 38000, 'at': _hoursAgo(1)}],
+        });
+    await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine('pending')), _contractor));
+    expect(<int>[
+      find.textContaining('أوافق على').evaluate().length,
+      find.text('لا أستطيع').evaluate().length,
+      find.text('اقترح سعراً آخر').evaluate().length,
+      find.text('بانتظار ردك').evaluate().length,
+    ], <int>[1, 1, 1, 1], reason: 'CONTROL: pending, the customer\'s counter is the contractor\'s to answer');
+    final _Store rejected = _Store(mine: mine('rejected'));
+    await _pump(tester, _publicApiRow(), _Cubit(rejected, _contractor));
+    expect(find.byType(NegotiationThread), findsOneWidget, reason: 'CONTROL: the rejected quote and its thread are drawn');
+    expect(<int>[
+      find.textContaining('أوافق على').evaluate().length,
+      find.text('لا أستطيع').evaluate().length,
+      find.text('اقترح سعراً آخر').evaluate().length,
+      find.text('بانتظار ردك').evaluate().length,
+    ], <int>[0, 0, 0, 0]);
+    expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'the way back in is the re-file (D13, back to pending)');
+    expect(rejected.rounds, isEmpty);
   });
 
   testWidgets('A PROJECT THE SERVER MAY HAVE COMPLETED ITSELF (rev22, API-ONLY O-5): the customer\'s page reads its state '

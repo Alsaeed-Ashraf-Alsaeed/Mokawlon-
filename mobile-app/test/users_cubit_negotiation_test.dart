@@ -56,8 +56,8 @@ AskedService _project() => AskedService.fromJson(<String, dynamic>{
     });
 
 /// A pending quote with the contractor's phone, and the API's address when [apiVisit] is given.
-ServiceApplication _phoned({bool? apiVisit}) => ServiceApplication.fromJson(<String, dynamic>{
-      'contractorPhone': _contractor, 'status': 'pending', 'price': 42000, 'message': 'عرض',
+ServiceApplication _phoned({bool? apiVisit, String status = 'pending'}) => ServiceApplication.fromJson(<String, dynamic>{
+      'contractorPhone': _contractor, 'status': status, 'price': 42000, 'message': 'عرض',
       if (apiVisit != null) ...<String, dynamic>{'apiId': 'q-1', 'visitProposedByMe': apiVisit},
     });
 
@@ -88,6 +88,58 @@ void main() {
     expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: countered(), kind: RoundKind.counter, price: 40000),
         isNotNull);
     expect(tells.rounds, <String>['$_contractor|contractor|counter|40000|countered']);
+  });
+
+  test('A DECLINE ANSWERS THE OTHER SIDE\'S COUNTER (rev11\'s FR17 T-b, the door\'s decline_answers_counter): with no counter on '
+      'the table, or with one\'s own counter last, the cubit refuses it and sends nothing; the contractor may decline the '
+      'customer\'s counter', () async {
+    final _Negotiation tells = _Negotiation();
+    ServiceApplication withRound(RoundBy by) => _phoned()
+      ..rounds.add(QuoteRound(by: by, kind: RoundKind.counter, price: 38000, at: '2026-09-24 11:00:00.000000'));
+    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: _phoned(), kind: RoundKind.declined),
+        isNull, reason: 'no counter to decline');
+    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: withRound(RoundBy.customer), kind: RoundKind.declined),
+        isNull, reason: 'the customer\'s own counter is last: there is nothing of the other side\'s to decline');
+    // The customer's counter answered already, by an acceptance or by a decline: the latest round is no counter.
+    for (final RoundKind answer in <RoundKind>[RoundKind.accepted, RoundKind.declined]) {
+      final ServiceApplication answered = withRound(RoundBy.customer)
+        ..rounds.add(QuoteRound(by: RoundBy.contractor, kind: answer, at: '2026-09-24 12:00:00.000000'));
+      expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: answered, kind: RoundKind.declined),
+          isNull, reason: 'after ${answer.name}: nothing left to decline');
+    }
+    expect(tells.rounds, isEmpty);
+    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: withRound(RoundBy.customer), kind: RoundKind.declined),
+        isNotNull, reason: 'CONTROL: the contractor answers the customer\'s counter');
+    expect(tells.rounds, <String>['$_contractor|contractor|declined|0|declined']);
+  });
+
+  test('A DECLINE PAST THE EIGHTH ROUND is refused like any round: the other side\'s counter is last, but no round is left', () async {
+    final _Negotiation tells = _Negotiation();
+    final ServiceApplication full = _phoned();
+    for (int i = 0; i < kMaxQuoteRounds; i++) {
+      full.rounds.add(QuoteRound(by: i.isEven ? RoundBy.contractor : RoundBy.customer, kind: RoundKind.counter,
+          price: 38000 + i, at: '2026-09-24 11:00:00.000000'));
+    }
+    expect(full.rounds.last.by, RoundBy.customer, reason: 'CONTROL: the customer countered last');
+    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: full, kind: RoundKind.declined),
+        isNull);
+    expect(tells.rounds, isEmpty);
+  });
+
+  test('AN ACCEPTANCE ON ROUND ONE still accepts the original terms (0262), on a pending quote; on a REJECTED quote the cubit '
+      'files no round of any kind (rev11\'s FR17 T-a)', () async {
+    final _Negotiation tells = _Negotiation();
+    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: _phoned(), kind: RoundKind.accepted),
+        isNotNull, reason: 'CONTROL: nobody countered, and an acceptance is not an answer to one');
+    expect(tells.rounds, <String>['$_contractor|customer|accepted|0|agreed']);
+    tells.rounds.clear();
+    ServiceApplication rejected() => _phoned(status: 'rejected')
+      ..rounds.add(QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 38000, at: '2026-09-24 11:00:00.000000'));
+    for (final RoundKind kind in RoundKind.values) {
+      expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: rejected(), kind: kind, price: 39000),
+          isNull, reason: kind.name);
+    }
+    expect(tells.rounds, isEmpty);
   });
 
   test('A VISIT THROUGH THE SEAM is the store\'s; a proposal just made on an API quote reads as the viewer\'s own', () async {

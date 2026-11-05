@@ -724,11 +724,16 @@ class ServiceApplication {
 
   bool get hasNegotiation => rounds.isNotEmpty;
 
-  /// Whether the offer is still open to haggling: pending, or rejected and
-  /// open to a counter.
-  bool get _negotiable =>
-      status == ServiceApplicationStatus.pending ||
-      status == ServiceApplicationStatus.rejected;
+  /// Whether the offer is still open to haggling: PENDING, and nothing else.
+  ///
+  /// Firebase let a rejected offer keep negotiating; the round door (D15,
+  /// 0262's `application_round`) refuses every round on a quote that is not
+  /// pending, «the negotiation closed when the quote was rejected». There a
+  /// rejected quote is re-filed first (D13, back to pending) and negotiates
+  /// after. Counted open here, a rejected quote drew «أوافق…», «لا أستطيع» and
+  /// «ردّ على السعر», and the door refused each press (rev11's FR17 T-a on the
+  /// site; the site's fix is the same: open = pending).
+  bool get _negotiable => status == ServiceApplicationStatus.pending;
 
   /// Whether another round may be filed at all.
   bool get canCounter => rounds.length < kMaxQuoteRounds && _negotiable;

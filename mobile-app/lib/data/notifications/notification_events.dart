@@ -643,7 +643,8 @@ class NotificationEvents {
   // ===========================================================================
 
   /// Somebody published an announcement and it is waiting for a decision.
-  /// -> every admin in `Moderators.phones`.
+  /// Who hears of it is the API server's to choose, as for every notice (the
+  /// class's header); `Moderators.phones` decides nothing (V4).
   ///
   /// The queue is the whole reason the review step is survivable. Without this
   /// an admin has to *remember* to open the panel, and an announcement somebody
@@ -712,8 +713,7 @@ class NotificationEvents {
   // ===========================================================================
 
   /// Somebody submitted a property listing and it is waiting for a decision.
-  /// -> every admin in `Moderators.phones`. Same doorbell, same reason, as
-  /// [sponsoredAdSubmitted].
+  /// Same doorbell, same reason, as [sponsoredAdSubmitted].
   static NotificationEvent propertySubmitted({
     required String propertyId,
     required String title,
@@ -778,8 +778,7 @@ class NotificationEvents {
   // ===========================================================================
 
   /// Somebody submitted a listing to سوق المواد والمعدات and it is waiting for
-  /// a decision. -> every admin in `Moderators.phones`. Same doorbell, same
-  /// reason, as [propertySubmitted].
+  /// a decision. Same doorbell, same reason, as [propertySubmitted].
   static NotificationEvent listingSubmitted({
     required String listingId,
     required String title,

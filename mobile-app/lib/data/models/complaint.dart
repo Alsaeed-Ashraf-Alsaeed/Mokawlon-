@@ -4,10 +4,11 @@
 /// The complaints register, on the phone.
 ///
 /// Twin of `webapp/src/lib/models/complaint.ts` and of `backend/functions/complaints.js`.
-/// Three copies of the category, status and action keys, and the reason is the
-/// one that governs `Moderators.phones`: the clients draw the pickers, the
-/// server validates them, and a value they disagree on is a form that fails on
-/// submit with nothing the user can fix. **KEEP THE THREE IN SYNC.**
+/// Three copies of the category, status and action keys: the clients draw the
+/// pickers, the server validates them, and a value they disagree on is a form
+/// that fails on submit with nothing the user can fix. **KEEP THE THREE IN
+/// SYNC.** (Who moderates is the database's own list, B1; `Moderators.phones`
+/// only feeds the support sheet's numbers and decides nothing, V4.)
 ///
 /// The Arabic in [complaintProcedure] and [complaintPolicy] is the platform's
 /// published position on how complaints are handled, and it must say the same

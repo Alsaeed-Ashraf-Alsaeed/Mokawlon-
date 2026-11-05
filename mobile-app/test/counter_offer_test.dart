@@ -132,8 +132,8 @@ void main() {
       expect(<Object?>[approved.awaitingRoundFrom, approved.canCounterAs(RoundBy.contractor)], <Object?>[null, false]);
       final ServiceApplication rejected =
           offer(status: ServiceApplicationStatus.rejected, rounds: <QuoteRound>[round(by: RoundBy.contractor, price: 95000)]);
-      expect(<Object?>[rejected.awaitingRoundFrom, rejected.canCounterAs(RoundBy.customer)], <Object?>[RoundBy.customer, true],
-          reason: 'a rejected offer is still open to a counter');
+      expect(<Object?>[rejected.awaitingRoundFrom, rejected.canCounterAs(RoundBy.customer)], <Object?>[null, false],
+          reason: 'a rejected quote is closed at the round door (0262): it is re-filed (D13) before it negotiates (rev11 FR17 T-a)');
     });
 
     test('standingPrice is the last number named, not the first', () {
@@ -161,10 +161,15 @@ void main() {
           offer(status: ServiceApplicationStatus.approved).canCounter, isFalse);
       expect(
           offer(status: ServiceApplicationStatus.withdrawn).canCounter, isFalse);
-      // A rejected offer may still be re-quoted — a path the rules already
-      // allow on purpose.
+      // A rejected offer is closed too (rev11's FR17 T-a): the round door
+      // (0262) takes a round on a PENDING quote only. Firebase let a rejected
+      // one keep negotiating; the new backend re-files it first (D13).
       expect(
-          offer(status: ServiceApplicationStatus.rejected).canCounter, isTrue);
+          offer(status: ServiceApplicationStatus.rejected).canCounter, isFalse);
+      expect(<bool>[
+        offer(status: ServiceApplicationStatus.pending).canCounter,
+        offer(status: ServiceApplicationStatus.rejected).canCounter,
+      ], <bool>[true, false], reason: 'CONTROL: the same offer, pending, is open');
     });
   });
 }
