@@ -4,6 +4,7 @@
 import '../models/content_report_model.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
+import 'content_ref.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 
@@ -13,6 +14,10 @@ abstract class ReportFiler {
   /// Files [report]. [reportedId] is the reported account as the API names it. Throws when the
   /// report was not filed.
   Future<void> file(ContentReport report, {String reportedId = ''});
+
+  /// Files a report on [content] (O1b), from a page that names nobody: the server finds whom it is about.
+  /// Throws when the report was not filed.
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details});
 }
 
 /// O1, POST /reports: filed by whoever is signed in, or by nobody — a guest may report (0120), so
@@ -54,6 +59,20 @@ class ReportsApi implements ReportFiler {
         'contentKey': null,
         'contentSummary': cutText(report.contentSummary, maxContentSummary),
       },
+      auth: signed,
+    );
+  }
+
+  /// O1b, POST /reports/by-content: the content's one field ([ContentRef.body]), the reason and the words, signed
+  /// as [file] is. Nothing of the content's summary is sent: the server takes the content's own, as it stands
+  /// (REPORT-BY-CONTENT). Content the caller cannot open is a 404, the caller's own a 409 `self`, the meter a 429.
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async {
+    if (!isApiId(content.id)) throw ArgumentError.value(content.id, 'content', 'not content the API names');
+    final bool signed = await _client.hasSession();
+    await _client.postJson(
+      '/reports/by-content',
+      <String, dynamic>{...content.body, 'reason': reason.name, 'details': cutText(details.trim(), maxDetails)},
       auth: signed,
     );
   }

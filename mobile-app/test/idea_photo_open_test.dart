@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
@@ -67,6 +68,10 @@ class _Reads implements ContractorsReads {
 
 /// Where the report sheet files: what it was given.
 class _Filer implements ReportFiler {
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async =>
+      throw UnimplementedError('this test reports by account only');
+
   final List<String> filed = <String>[];
   @override
   Future<void> file(ContentReport report, {String reportedId = ''}) async =>
@@ -75,6 +80,9 @@ class _Filer implements ReportFiler {
 
 /// M2 as the block list sees it, where the server holds the list (the API build).
 class _Blocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   final List<String> calls = <String>[];
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];

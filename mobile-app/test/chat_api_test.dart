@@ -30,6 +30,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
@@ -238,6 +239,9 @@ class _Breaking implements TokenStore {
 }
 
 class _Blocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   final List<String> calls = <String>[];
   Completer<void>? hold;
 
@@ -269,6 +273,10 @@ Future<void> _blockListOn(BlockedRemote remote) async {
 
 /// Where the report sheet files: what it was given.
 class _Filer implements ReportFiler {
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async =>
+      throw UnimplementedError('this test reports by account only');
+
   final List<String> filed = <String>[];
 
   @override

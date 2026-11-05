@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'content_ref.dart';
 
 /// Where a block list is kept beyond this device. The list itself is `BlockedUsers`'s, device-local
 /// first; this is how it follows its owner: the API's M1–M3 (`BlockedApi`). A seam, so a test hands
@@ -13,6 +14,12 @@ abstract class BlockedRemote {
   Future<void> block({required String ownerPhone, required String blockedId});
 
   Future<void> unblock({required String ownerPhone, required String blockedId});
+
+  /// Blocks whoever posted [content] (M2b), from a page that names nobody, and answers the account it blocked,
+  /// which M3 lifts. A refusal throws as the API said it — content the caller cannot open (404, a hidden advert's
+  /// as no advert's), the caller's own (409 `self`), the meter (429) — for the page to say: nothing is kept to send
+  /// again, as nothing was held.
+  Future<String> blockByContent(ContentRef content);
 }
 
 /// One blocked account: the API's account id, and the name «المحظورون» shows for it.

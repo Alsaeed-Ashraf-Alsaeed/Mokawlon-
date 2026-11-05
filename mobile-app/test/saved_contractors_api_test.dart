@@ -12,6 +12,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -174,6 +175,9 @@ void main() {
 
 /// M1–M3 as the block list sees them where the server holds it: nothing sent here (a guest's list).
 class _ApiBlocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override

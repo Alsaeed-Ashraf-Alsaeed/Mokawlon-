@@ -19,6 +19,7 @@ import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import 'chat_room_page.dart';
 import '../widgets/home/remote_image.dart';
+import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import '../widgets/properties/location_picker.dart';
@@ -103,15 +104,19 @@ class _PropertyPageState extends State<PropertyPage> {
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
           ),
-          ModerationMenu(
-            authorPhone: property.ownerPhone,
-            authorName: property.ownerName,
-            kind: ReportedContentKind.property,
-            contentId: property.id,
-            contentSummary: property.title,
-            iconColor: AppTheme.textPrimary,
-            onBlocked: () => Navigator.of(context).maybePop(),
-          ),
+          // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
+          // your own, by the row or by the server's word ([_mineOnServer]).
+          if (!_isMine && !_mineOnServer)
+            ModerationMenu(
+              authorPhone: property.ownerPhone,
+              authorName: property.ownerName,
+              kind: ReportedContentKind.property,
+              contentId: property.id,
+              contentSummary: property.title,
+              content: contentRefOf(ContentRefKind.property, property.id),
+              iconColor: AppTheme.textPrimary,
+              onBlocked: () => Navigator.of(context).maybePop(),
+            ),
         ],
       ),
       body: ListView(

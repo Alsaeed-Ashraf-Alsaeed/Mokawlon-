@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/project_reviews.dart';
@@ -193,6 +194,10 @@ ServiceApplication _apiQuote(String id, {String status = 'pending', int hoursAgo
 
 /// Where the report sheet files: what it was given.
 class _Filer implements ReportFiler {
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async =>
+      throw UnimplementedError('this test reports by account only');
+
   final List<String> filed = <String>[];
   @override
   Future<void> file(ContentReport report, {String reportedId = ''}) async =>
@@ -201,6 +206,9 @@ class _Filer implements ReportFiler {
 
 /// A block list the server holds: the API build's, for the section's gate.
 class _HoldsTheList implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override

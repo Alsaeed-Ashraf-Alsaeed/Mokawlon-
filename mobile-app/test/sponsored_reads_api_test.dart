@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/tokens.dart';
@@ -119,6 +120,9 @@ class _Reads implements SponsoredAdsReads {
 
 /// M1–M3 for the block list's signal: every change taken.
 class _Blocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override

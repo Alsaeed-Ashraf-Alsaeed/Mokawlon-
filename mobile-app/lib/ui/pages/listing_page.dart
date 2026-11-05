@@ -20,6 +20,7 @@ import '../../styles/my_style.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/marketplace/listing_card.dart';
 import '../widgets/marketplace/save_listing_button.dart';
+import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'chat_room_page.dart';
@@ -123,18 +124,22 @@ class _ListingPageState extends State<ListingPage> {
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
           ),
-          ModerationMenu(
-            authorPhone: listing.ownerPhone,
-            authorName: listing.ownerName,
-            // `good` is the stored report kind for a marketplace item and has
-            // been since before the rebuild. Renaming it would orphan every
-            // report already filed, for a word only moderators read.
-            kind: ReportedContentKind.good,
-            contentId: listing.id,
-            contentSummary: listing.title,
-            iconColor: AppTheme.textPrimary,
-            onBlocked: () => Navigator.of(context).maybePop(),
-          ),
+          // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
+          // your own, by the row or by the server's word ([_mineOnServer]).
+          if (!_isMine && !_mineOnServer)
+            ModerationMenu(
+              authorPhone: listing.ownerPhone,
+              authorName: listing.ownerName,
+              // `good` is the stored report kind for a marketplace item and has
+              // been since before the rebuild. Renaming it would orphan every
+              // report already filed, for a word only moderators read.
+              kind: ReportedContentKind.good,
+              contentId: listing.id,
+              contentSummary: listing.title,
+              content: contentRefOf(ContentRefKind.listing, listing.id),
+              iconColor: AppTheme.textPrimary,
+              onBlocked: () => Navigator.of(context).maybePop(),
+            ),
         ],
       ),
       body: ListView(

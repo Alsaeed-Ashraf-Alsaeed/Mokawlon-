@@ -15,6 +15,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/remote_image.dart';
+import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/sponsored/sponsored_card.dart';
@@ -161,18 +162,22 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
               icon: Icon(Icons.delete_outline,
                   size: 22.r, color: Colors.redAccent),
             ),
-          ModerationMenu(
-            authorPhone: ad.publisherPhone,
-            authorName: ad.publisherName,
-            kind: ReportedContentKind.sponsoredAd,
-            contentId: ad.id,
-            contentSummary: ad.title,
-            iconColor: AppTheme.textPrimary,
-            // Blocking the advertiser makes the ad they are looking at
-            // disappear from every feed behind this screen, so staying here to
-            // read it would be incoherent.
-            onBlocked: () => Navigator.of(context).maybePop(),
-          ),
+          // By the advert's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
+          // your own, by the row or by the server's word ([_mineOnServer]).
+          if (!_isMine && !_mineOnServer)
+            ModerationMenu(
+              authorPhone: ad.publisherPhone,
+              authorName: ad.publisherName,
+              kind: ReportedContentKind.sponsoredAd,
+              contentId: ad.id,
+              contentSummary: ad.title,
+              content: contentRefOf(ContentRefKind.sponsoredAd, ad.id),
+              iconColor: AppTheme.textPrimary,
+              // Blocking the advertiser makes the ad they are looking at
+              // disappear from every feed behind this screen, so staying here to
+              // read it would be incoherent.
+              onBlocked: () => Navigator.of(context).maybePop(),
+            ),
         ],
       ),
       // Pinned under the scroll rather than buried at the end of it: calling

@@ -19,6 +19,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_api.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -41,6 +42,9 @@ const String _c = '01a0c1d2-0000-7000-8000-0000000000a3';
 /// held open ([hold]; M1 alone, [holdReads]) or failed ([down]) or refused for good ([refused]). M1
 /// answers the list as it stood when the read began, as a database does.
 class _Server implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   final List<BlockedAccount> list = <BlockedAccount>[];
   final List<String> calls = <String>[];
   final Set<String> refused = <String>{};
@@ -440,6 +444,9 @@ Future<void> _openMenu(WidgetTester tester, {String authorPhone = '', String aut
 
 /// A server whose writes all fail while its list reads: what is still to send must stand over it.
 class _FailingWrites implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   _FailingWrites(this.list);
 
   final List<BlockedAccount> list;

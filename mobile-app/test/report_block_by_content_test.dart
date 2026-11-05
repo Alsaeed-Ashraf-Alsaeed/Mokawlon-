@@ -1,0 +1,530 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// REPORT-BY-CONTENT, the app's half (the owner, 3 and 5 Nov 2026: a block from an advert is like any block; a
+// request's customer the same; the row in «المحظورون» is the advert's title). A property's, a listing's, a sponsored
+// advert's or a request's page names nobody — an owner's id is never on a card or a detail — so the report goes to
+// O1b and the block to M2b by the content's id, and the server finds whom. M1 names a block made there by what it was
+// made from (`via`), as the site's `blockedLabel` does.
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/blocked_api.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
+import 'package:real_state/data/api/reports_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/content_report_model.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone;
+import 'package:real_state/ui/pages/blocked_accounts_page.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _me = '+966552160053';
+const String _other = '+966552160054';
+
+const String _mine = '01a0c1d2-0000-7000-8000-0000000000c9';
+const String _poster = '01a0c1d2-0000-7000-8000-0000000000a1';
+const String _second = '01a0c1d2-0000-7000-8000-0000000000a2';
+const String _advert = '01a0c1d2-0000-7000-8000-00000000ee01';
+const String _title = 'شقة للبيع في حي النرجس';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+
+Tokens _live() => Tokens(
+    accountId: _mine, accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref',
+    refreshValidUntil: DateTime.utc(2099));
+
+http.Response _refusal(int status, String code, [String? reason]) => http.Response(
+    jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
+    headers: _json);
+
+/// M1–M3 and M2b as the block list sees them: every call recorded; M2b names [poster], or throws [refuse].
+class _Server implements BlockedRemote {
+  final List<BlockedAccount> list = <BlockedAccount>[];
+  final List<String> calls = <String>[];
+  String poster = _poster;
+  Object? refuse;
+  Completer<void>? hold;
+
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async {
+    calls.add('GET');
+    return List<BlockedAccount>.of(list);
+  }
+
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
+
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {
+    calls.add('DELETE $blockedId');
+    list.removeWhere((BlockedAccount a) => a.id == blockedId);
+  }
+
+  @override
+  Future<String> blockByContent(ContentRef content) async {
+    calls.add('M2b ${jsonEncode(content.body)}');
+    if (hold != null) await hold!.future;
+    if (refuse != null) throw refuse!;
+    if (!list.any((BlockedAccount a) => a.id == poster)) list.insert(0, BlockedAccount(poster));
+    return poster;
+  }
+}
+
+/// Where the sheet files: by account or by content, each recorded.
+class _Filer implements ReportFiler {
+  final List<String> filed = <String>[];
+  ApiException? refuse;
+
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async {
+    if (refuse != null) throw refuse!;
+    filed.add('O1 $reportedId');
+  }
+
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async {
+    if (refuse != null) throw refuse!;
+    filed.add('O1b ${jsonEncode(content.body)} ${reason.name} $details');
+  }
+}
+
+UsersCubit _signedIn() => UsersCubit()
+  ..currentUserModel = UserModel(
+    name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+    comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
+    assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[], apiId: _mine,
+  );
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  group('ContentRef and the row it leaves (content_ref.dart)', () {
+    test("each kind's body is one field, J2 BY ADVERT's name for it — never two, never the kind itself", () {
+      expect(<Map<String, String>>[for (final ContentRefKind k in ContentRefKind.values) ContentRef(k, _advert).body],
+          <Map<String, String>>[
+            <String, String>{'propertyId': _advert},
+            <String, String>{'listingId': _advert},
+            <String, String>{'sponsoredAdId': _advert},
+            <String, String>{'requestId': _advert},
+          ]);
+      expect(<String>[for (final ContentRefKind k in ContentRefKind.values) ContentRef(k, _advert).viaKind],
+          <String>['property', 'listing', 'sponsoredAd', 'request'], reason: "M1's via.kind, as core spells it");
+    });
+
+    test('only an id of the API\'s is content: a phone, a Firestore id, a date, a slug or nothing gives no menu to send', () {
+      expect(contentRefOf(ContentRefKind.property, _advert)?.id, _advert);
+      for (final String id in <String>[_other, '0552160054', 'Xk3bQ9pL2mZ7aT1cR8vY', '2026-08-20 10:00:00.000', 'contractor-slug', '']) {
+        expect(contentRefOf(ContentRefKind.listing, id), isNull, reason: id);
+      }
+    });
+
+    test("blockedLabel is the site's: the name the caller may read; else «صاحب طلب» or «معلن» and the title; else nothing («حساب»)", () {
+      expect(blockedLabel('مؤسسة الاختبار', viaKind: 'property', viaTitle: _title), 'مؤسسة الاختبار');
+      expect(blockedLabel('', viaKind: 'request', viaTitle: 'ترميم مطبخ'), 'صاحب طلب: ترميم مطبخ');
+      for (final String kind in <String>['property', 'listing', 'sponsoredAd']) {
+        expect(blockedLabel('', viaKind: kind, viaTitle: _title), 'معلن: $_title', reason: kind);
+      }
+      expect(blockedLabel(''), '');
+      expect(blockedLabel('', viaKind: 'property'), '', reason: 'a via with no title names nothing');
+    });
+  });
+
+  group('O1b (ReportsApi.fileByContent)', () {
+    final List<http.Request> sent = <http.Request>[];
+    ReportsApi api({Tokens? tokens, http.Response Function(http.Request)? answer}) => ReportsApi(ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(tokens),
+          client: MockClient((http.Request r) async {
+            sent.add(r);
+            return answer?.call(r) ?? http.Response(jsonEncode(<String, dynamic>{'id': _second}), 200, headers: _json);
+          }),
+        ));
+    setUp(sent.clear);
+
+    test('signed in: POST /reports/by-content under the bearer, the one field, the reason and the words — no account, no summary', () async {
+      await api(tokens: _live()).fileByContent(const ContentRef(ContentRefKind.listing, _advert),
+          reason: ReportReason.scam, details: '  سعر وهمي  ');
+      expect('${sent.single.method} ${sent.single.url.path}', 'POST /api/v1/reports/by-content');
+      expect(sent.single.headers['authorization'], 'Bearer acc');
+      expect(jsonDecode(sent.single.body), <String, dynamic>{'listingId': _advert, 'reason': 'scam', 'details': 'سعر وهمي'});
+    });
+
+    test('A GUEST files too, unsigned (O1b takes a report from nobody, as O1 does); the words cut to 500 between characters', () async {
+      await api().fileByContent(const ContentRef(ContentRefKind.request, _advert),
+          reason: ReportReason.other, details: '${'ب' * 499}😀');
+      expect(sent.single.headers.containsKey('authorization'), isFalse);
+      expect(jsonDecode(sent.single.body), <String, dynamic>{'requestId': _advert, 'reason': 'other', 'details': 'ب' * 499});
+    });
+
+    test('content the API does not name is sent nowhere', () async {
+      await expectLater(api().fileByContent(const ContentRef(ContentRefKind.property, _other), reason: ReportReason.spam, details: ''),
+          throwsArgumentError);
+      expect(sent, isEmpty);
+    });
+
+    test("O1b's refusals reach the sheet as the API said them: gone or hidden 404, one's own 409 self, the meter 429", () async {
+      for (final (int status, String code, String? reason) in <(int, String, String?)>[
+        (404, 'not_found', null), (409, 'conflict', 'self'), (429, 'rate_limited', null),
+      ]) {
+        await expectLater(
+            api(answer: (_) => _refusal(status, code, reason))
+                .fileByContent(const ContentRef(ContentRefKind.sponsoredAd, _advert), reason: ReportReason.spam, details: ''),
+            throwsA(isA<ApiException>()
+                .having((ApiException e) => e.status, 'status', status)
+                .having((ApiException e) => e.reason, 'reason', reason)));
+      }
+    });
+  });
+
+  group('M2b and M1 (BlockedApi)', () {
+    final List<http.Request> sent = <http.Request>[];
+    BlockedApi api(http.Response Function(http.Request) answer) => BlockedApi(ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+          client: MockClient((http.Request r) async {
+            sent.add(r);
+            return answer(r);
+          }),
+        ));
+    setUp(sent.clear);
+
+    test('M2b: POST /me/blocked/by-content under the bearer with the one field; its answer is the account blocked', () async {
+      final String id = await api((_) => http.Response(jsonEncode(<String, dynamic>{'id': _poster}), 200, headers: _json))
+          .blockByContent(const ContentRef(ContentRefKind.sponsoredAd, _advert));
+      expect(id, _poster);
+      expect('${sent.single.method} ${sent.single.url.path}', 'POST /api/v1/me/blocked/by-content');
+      expect(sent.single.headers['authorization'], 'Bearer acc');
+      expect(jsonDecode(sent.single.body), <String, dynamic>{'sponsoredAdId': _advert});
+    });
+
+    test("M2b's refusals are thrown as the API said them — never taken for a block", () async {
+      for (final (int status, String code, String? reason) in <(int, String, String?)>[
+        (404, 'not_found', null), (409, 'conflict', 'self'), (429, 'rate_limited', null), (500, 'internal', null),
+      ]) {
+        await expectLater(api((_) => _refusal(status, code, reason)).blockByContent(const ContentRef(ContentRefKind.property, _advert)),
+            throwsA(isA<ApiException>()
+                .having((ApiException e) => e.status, 'status', status)
+                .having((ApiException e) => e.reason, 'reason', reason)));
+      }
+    });
+
+    test('an answer that names no account of the API\'s is no block; content the API does not name is sent nowhere', () async {
+      for (final Map<String, dynamic> answer in <Map<String, dynamic>>[<String, dynamic>{}, <String, dynamic>{'id': _other}, <String, dynamic>{'id': 7}]) {
+        await expectLater(
+            api((_) => http.Response(jsonEncode(answer), 200, headers: _json)).blockByContent(const ContentRef(ContentRefKind.listing, _advert)),
+            throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'malformed')),
+            reason: jsonEncode(answer));
+      }
+      sent.clear();
+      await expectLater(api((_) => http.Response('{}', 200, headers: _json)).blockByContent(const ContentRef(ContentRefKind.listing, 'slug')),
+          throwsA(isA<ApiException>()));
+      expect(sent, isEmpty);
+    });
+
+    test("M1 names each row as the site does: the name, else what the block was made from, else nothing («حساب»)", () async {
+      final List<BlockedAccount> got = await api((_) => http.Response.bytes(
+          utf8.encode(jsonEncode(<String, dynamic>{
+            'items': <Map<String, dynamic>>[
+              <String, dynamic>{'id': _poster, 'name': null, 'at': '2026-11-05T09:00:00.000Z', 'via': <String, dynamic>{'kind': 'request', 'title': 'ترميم مطبخ'}},
+              <String, dynamic>{'id': _second, 'name': '', 'at': '2026-11-05T08:00:00.000Z', 'via': <String, dynamic>{'kind': 'listing', 'title': _title}},
+              <String, dynamic>{'id': _mine, 'name': 'مؤسسة الاختبار', 'at': '2026-11-04T08:00:00.000Z', 'via': <String, dynamic>{'kind': 'property', 'title': _title}},
+              <String, dynamic>{'id': '01a0c1d2-0000-7000-8000-0000000000a4', 'name': null, 'at': '2026-11-03T08:00:00.000Z', 'via': null},
+              <String, dynamic>{'id': '01a0c1d2-0000-7000-8000-0000000000a5', 'name': null, 'at': '2026-11-03T07:00:00.000Z', 'via': 'property'},
+            ],
+          })),
+          200,
+          headers: _json)).fetchBlocked(_me);
+      expect(got.map((BlockedAccount a) => a.name), <String>['صاحب طلب: ترميم مطبخ', 'معلن: $_title', 'مؤسسة الاختبار', '', '']);
+    });
+  });
+
+  group('THE BLOCK LIST (BlockedUsers.blockByContent)', () {
+    late _Server server;
+    late BlockedUsers store;
+    setUp(() async {
+      server = _Server();
+      store = BlockedUsers(remote: server);
+      await store.load(owner: _me);
+    });
+
+    test('the server first; then the account it named is held, by the label, with nothing left to send, and the lists are read again', () async {
+      final int before = store.serverListChanged.value;
+      final String id = await store.blockByContent(const ContentRef(ContentRefKind.property, _advert),
+          ownerPhone: _me, label: 'معلن: $_title');
+      expect(id, _poster);
+      expect(server.calls, <String>['M2b {"propertyId":"$_advert"}']);
+      expect(store.all, <String>[_poster]);
+      expect(store.nameOf(_poster), 'معلن: $_title');
+      expect(store.serverListChanged.value, before + 1, reason: 'the boards read before the block still hold the poster');
+
+      // Kept across a restart, and nothing is sent again: the server took it.
+      final BlockedUsers restarted = BlockedUsers(remote: server);
+      await restarted.load(owner: _me);
+      expect(restarted.all, <String>[_poster]);
+      server.calls.clear();
+      await restarted.syncFromServer(_me, force: true);
+      expect(server.calls, <String>['GET'], reason: 'no M2 resend of a block M2b made');
+      expect(restarted.all, <String>[_poster]);
+    });
+
+    test('A REFUSAL holds nothing: no row, nothing to send, no list read again — and it is thrown for the menu to say', () async {
+      for (final Object refusal in <Object>[
+        const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}),
+        const ApiException(404, 'not_found'),
+        const ApiException(0, 'network'),
+      ]) {
+        server.refuse = refusal;
+        final int before = store.serverListChanged.value;
+        await expectLater(store.blockByContent(const ContentRef(ContentRefKind.listing, _advert), ownerPhone: _me, label: 'معلن: x'),
+            throwsA(same(refusal)));
+        expect(store.all, isEmpty, reason: '$refusal');
+        expect(store.serverListChanged.value, before);
+      }
+      server.calls.clear();
+      server.refuse = null;
+      await store.syncFromServer(_me, force: true);
+      expect(server.calls, <String>['GET'], reason: 'nothing was queued to send');
+    });
+
+    test('AN ACCOUNT ALREADY BLOCKED keeps its name, and the lists are not read again for nothing', () async {
+      await store.block(_poster, ownerPhone: _me, name: 'مؤسسة الاختبار');
+      final int before = store.serverListChanged.value;
+      await store.blockByContent(const ContentRef(ContentRefKind.request, _advert), ownerPhone: _me, label: 'صاحب طلب: x');
+      expect(store.all, <String>[_poster]);
+      expect(store.nameOf(_poster), 'مؤسسة الاختبار');
+      expect(store.serverListChanged.value, before);
+    });
+
+    test("ANOTHER ACCOUNT'S LIST loaded while M2b was on its way: the answer is not held in it", () async {
+      server.hold = Completer<void>();
+      final Future<String> made = store.blockByContent(const ContentRef(ContentRefKind.property, _advert), ownerPhone: _me);
+      await store.load(owner: _other);
+      server.hold!.complete();
+      expect(await made, _poster);
+      expect(store.all, isEmpty);
+    });
+  });
+
+  group('THE MENU on a page that names nobody', () {
+    late _Server server;
+    late _Filer filer;
+    late int blockedCalls;
+    setUp(() async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      server = _Server();
+      filer = _Filer();
+      blockedCalls = 0;
+      BlockedUsers.instance.remoteForTesting = server;
+      BlockedUsers.instance.clearInMemory();
+      await BlockedUsers.instance.load(owner: _me);
+      debugReportFiler = filer;
+      userPhone = _me;
+    });
+    tearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+      debugReportFiler = null;
+      userPhone = null;
+    });
+
+    Future<void> menu(WidgetTester tester, {UsersCubit? cubit, ContentRef? content, String authorName = '', String summary = _title}) async {
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          key: UniqueKey(),
+          home: BlocProvider<UsersCubit>.value(
+            value: cubit ?? _signedIn(),
+            child: Scaffold(
+              appBar: AppBar(actions: <Widget>[
+                ModerationMenu(
+                  authorPhone: '',
+                  authorName: authorName,
+                  kind: ReportedContentKind.property,
+                  contentId: _advert,
+                  contentSummary: summary,
+                  content: content,
+                  onBlocked: () => blockedCalls++,
+                ),
+              ]),
+            ),
+          ),
+        ),
+      ));
+    }
+
+    Future<void> choose(WidgetTester tester, String item) async {
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(item));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> settle(WidgetTester tester) => tester.pump(const Duration(seconds: 5));
+
+    testWidgets('NO CONTENT AND NO ACCOUNT: no menu (the control: the content alone is what draws it)', (WidgetTester tester) async {
+      await menu(tester);
+      expect(find.byIcon(Icons.more_vert), findsNothing);
+      await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
+      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+    });
+
+    testWidgets('A BLOCK goes to M2b by the content, under «حظر هذا الحساب» where the page has no name; the row is the title; the host is told', (WidgetTester tester) async {
+      await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
+      await choose(tester, 'حظر هذا الحساب');
+      expect(find.widgetWithText(AlertDialog, 'حظر هذا الحساب'), findsOneWidget, reason: "«حظر » with no name was the title");
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(server.calls, <String>['M2b {"propertyId":"$_advert"}'], reason: 'no M2: the page holds no account');
+      expect(BlockedUsers.instance.all, <String>[_poster]);
+      expect(BlockedUsers.instance.nameOf(_poster), 'معلن: $_title');
+      expect(find.text('تم حظر هذا الحساب'), findsOneWidget);
+      expect(blockedCalls, 1);
+      await settle(tester);
+    });
+
+    testWidgets("A REQUEST's block is «صاحب طلب», its words cut to 200 as the server cuts them", (WidgetTester tester) async {
+      final String long = '${'ت' * 199}😀 بقية';
+      await menu(tester, content: const ContentRef(ContentRefKind.request, _advert), summary: '  $long');
+      await choose(tester, 'حظر هذا الحساب');
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(server.calls, <String>['M2b {"requestId":"$_advert"}']);
+      expect(BlockedUsers.instance.nameOf(_poster), 'صاحب طلب: ${'ت' * 199}');
+      await settle(tester);
+    });
+
+    testWidgets('A PAGE THAT HAS A NAME keeps it: «حظر الاسم» and «تم حظر الاسم»', (WidgetTester tester) async {
+      await menu(tester, content: const ContentRef(ContentRefKind.listing, _advert), authorName: 'مورد');
+      await choose(tester, 'حظر هذا الحساب');
+      expect(find.widgetWithText(AlertDialog, 'حظر مورد'), findsOneWidget);
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(find.text('تم حظر مورد'), findsOneWidget);
+      await settle(tester);
+    });
+
+    testWidgets("A REFUSED BLOCK is said as the API said it, nothing is announced or held, and the host is not told", (WidgetTester tester) async {
+      for (final (Object refusal, String said) in <(Object, String)>[
+        (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}), 'لا يمكنك التعامل مع حسابك'),
+        (const ApiException(404, 'not_found'), kApiMessages['not_found']!),
+        (const ApiException(429, 'rate_limited'), kApiMessages['rate_limited']!),
+        (const ApiException(0, 'network'), ModerationMenu.blockFailed),
+        (StateError('anything else'), ModerationMenu.blockFailed),
+      ]) {
+        server.refuse = refusal;
+        await menu(tester, content: const ContentRef(ContentRefKind.sponsoredAd, _advert));
+        await choose(tester, 'حظر هذا الحساب');
+        await tester.tap(find.text('حظر'));
+        await tester.pumpAndSettle();
+        expect(find.text(said), findsOneWidget, reason: '$refusal');
+        expect(find.textContaining('تم حظر'), findsNothing, reason: '$refusal');
+        await settle(tester);
+      }
+      expect(BlockedUsers.instance.all, isEmpty);
+      expect(blockedCalls, 0);
+    });
+
+    testWidgets('A REPORT goes to O1b by the content, with nothing looked up; the block then offered goes to M2b', (WidgetTester tester) async {
+      await menu(tester, content: const ContentRef(ContentRefKind.listing, _advert));
+      await choose(tester, 'الإبلاغ عن');
+      await tester.tap(find.text('إرسال البلاغ'));
+      await tester.pumpAndSettle();
+      expect(filer.filed, <String>['O1b {"listingId":"$_advert"} offensive ']);
+      expect(find.widgetWithText(AlertDialog, 'حظر هذا الحساب'), findsOneWidget, reason: 'blocking offered after a report, never forced');
+      await tester.tap(find.text('حظر'));
+      await tester.pumpAndSettle();
+      expect(server.calls, <String>['M2b {"listingId":"$_advert"}']);
+      expect(blockedCalls, 1);
+      await settle(tester);
+    });
+
+    testWidgets('A REPORT O1b REFUSES keeps the sheet open, saying why; no block is offered', (WidgetTester tester) async {
+      filer.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'});
+      await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
+      await choose(tester, 'الإبلاغ عن');
+      await tester.tap(find.text('إرسال البلاغ'));
+      await tester.pumpAndSettle();
+      expect(find.text('لا يمكنك التعامل مع حسابك'), findsOneWidget);
+      expect(find.text('إرسال البلاغ'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(server.calls, isEmpty);
+    });
+
+    testWidgets('A GUEST is offered the report alone, filed by the content, and no block after it', (WidgetTester tester) async {
+      userPhone = null;
+      await menu(tester, cubit: UsersCubit(), content: const ContentRef(ContentRefKind.request, _advert));
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الإبلاغ عن'), findsOneWidget);
+      expect(find.text('حظر هذا الحساب'), findsNothing);
+      await tester.tap(find.textContaining('الإبلاغ عن'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('إرسال البلاغ'));
+      await tester.pumpAndSettle();
+      expect(filer.filed, <String>['O1b {"requestId":"$_advert"} offensive ']);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(server.calls, isEmpty);
+      await settle(tester);
+    });
+  });
+
+  group('«المحظورون» with a title for a name', () {
+    late _Server server;
+    tearDown(() {
+      BlockedUsers.instance.remoteForTesting = null;
+      BlockedUsers.instance.clearInMemory();
+      userPhone = null;
+    });
+
+    // rev11's RBC-b on the site: a poster's own text, up to 200 characters, after «معلن: » — a link, an unbroken run.
+    for (final (String what, String title) in <(String, String)>[
+      ('spaced words', List<String>.filled(30, 'شقة واسعة').join(' ').substring(0, 200)),
+      ('a link inside', 'للتواصل https://example.com/${'a' * 60} شقة'),
+      ('an unbroken 183-letter run', 'ب' * 183),
+    ]) {
+      testWidgets('a 200-character title ($what) wraps inside its row: nothing overflows, «إلغاء الحظر» stays on screen', (WidgetTester tester) async {
+        for (final double width in <double>[360, 411]) {
+          tester.view.physicalSize = Size(width * 3, 2400);
+          tester.view.devicePixelRatio = 3;
+          addTearDown(tester.view.reset);
+          server = _Server()..list.add(BlockedAccount(_poster, name: blockedLabel('', viaKind: 'listing', viaTitle: title)));
+          BlockedUsers.instance.remoteForTesting = server;
+          BlockedUsers.instance.clearInMemory();
+          await BlockedUsers.instance.load(owner: _me);
+          userPhone = _me;
+          await tester.pumpWidget(ScreenUtilInit(
+            key: UniqueKey(),
+            designSize: const Size(400, 800),
+            builder: (BuildContext context, Widget? _) => const MaterialApp(home: BlockedAccountsPage()),
+          ));
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
+          expect(tester.takeException(), isNull, reason: '$what at $width');
+          final Finder label = find.text('معلن: $title');
+          expect(label, findsOneWidget);
+          final Rect row = tester.getRect(label);
+          expect(row.left, greaterThanOrEqualTo(0), reason: '$what at $width');
+          expect(row.right, lessThanOrEqualTo(width), reason: '$what at $width');
+          expect(row.height, greaterThan(40), reason: 'wrapped onto lines, not cut to one: $what at $width');
+          final Rect button = tester.getRect(find.text('إلغاء الحظر'));
+          expect(button.left, greaterThanOrEqualTo(0));
+          expect(button.right, lessThanOrEqualTo(width));
+        }
+      });
+    }
+  });
+}

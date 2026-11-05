@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_client.dart';
+import '../../../data/api/api_messages.dart';
+import '../../../data/api/content_ref.dart';
 import '../../../data/api/saved_remote.dart' show isApiId;
 import '../../../data/models/company_model.dart';
 import '../../../data/models/content_report_model.dart';
+import '../../../data/text_cut.dart';
 import '../../../logic/moderation/blocked_users.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../main.dart' show userPhone;
@@ -32,8 +36,14 @@ import 'report_sheet.dart';
 /// C2 carries one; neither takes it), so a screen passes [authorId], or
 /// [lookUpAuthorId] where it holds only an address. With neither, the menu
 /// hides itself: there is nobody to name. A guest is offered the report alone:
-/// the block list is an account's. A sponsored advert (I1, I2) names no
-/// publisher at all (the owner's answer BC), so it shows none.
+/// the block list is an account's.
+///
+/// A page that names nobody — a property, a listing, a sponsored advert, a
+/// request: an owner's id is never on a card or a detail — passes [content]
+/// instead (REPORT-BY-CONTENT): the report goes to O1b and the block to M2b by
+/// the content's id, and the server finds whom. Such a page draws no menu on
+/// its own content, which it alone can tell; the server refuses one's own all
+/// the same (409 `self`).
 class ModerationMenu extends StatelessWidget {
   const ModerationMenu({
     super.key,
@@ -44,6 +54,7 @@ class ModerationMenu extends StatelessWidget {
     required this.kind,
     this.contentId = '',
     this.contentSummary = '',
+    this.content,
     this.onBlocked,
     this.iconColor,
   });
@@ -69,6 +80,9 @@ class ModerationMenu extends StatelessWidget {
   final String contentId;
   final String contentSummary;
 
+  /// The content itself, on a page that names nobody (see the class's note).
+  final ContentRef? content;
+
   /// Lets the host screen react — pop a now-hidden profile, drop a card from a
   /// list, leave a chat. Feeds that rebuild from the cubit do not need it.
   final VoidCallback? onBlocked;
@@ -80,7 +94,7 @@ class ModerationMenu extends StatelessWidget {
   /// a quote card and a review card — each drawing a ⋮ nobody could see.
   final Color? iconColor;
 
-  bool get _named => isApiId(authorId) || lookUpAuthorId != null;
+  bool get _named => isApiId(authorId) || lookUpAuthorId != null || content != null;
 
   /// The signed-in user as B1 named them, or null: a guest, or no cubit above
   /// this screen.
@@ -127,10 +141,13 @@ class ModerationMenu extends StatelessWidget {
             children: <Widget>[
               Icon(Icons.flag_outlined, size: 18.r, color: Colors.black87),
               SizedBox(width: 8.w),
-              Text(
-                'الإبلاغ عن ${kind.label}',
-                style: MyStyles.textsmall
-                    .copyWith(color: Colors.black87, fontSize: 14.r),
+              // Wraps rather than overflows: «الإبلاغ عن إعلان عقاري» at a large text size is wider than a menu.
+              Flexible(
+                child: Text(
+                  'الإبلاغ عن ${kind.label}',
+                  style: MyStyles.textsmall
+                      .copyWith(color: Colors.black87, fontSize: 14.r),
+                ),
               ),
             ],
           ),
@@ -142,10 +159,12 @@ class ModerationMenu extends StatelessWidget {
               children: <Widget>[
                 Icon(Icons.block, size: 18.r, color: Colors.red),
                 SizedBox(width: 8.w),
-                Text(
-                  'حظر هذا الحساب',
-                  style: MyStyles.textsmall
-                      .copyWith(color: Colors.red, fontSize: 14.r),
+                Flexible(
+                  child: Text(
+                    'حظر هذا الحساب',
+                    style: MyStyles.textsmall
+                        .copyWith(color: Colors.red, fontSize: 14.r),
+                  ),
                 ),
               ],
             ),
@@ -196,8 +215,9 @@ class ModerationMenu extends StatelessWidget {
   }
 
   Future<void> _report(BuildContext context) async {
-    final String subject = await _subject(context);
-    if (subject.isEmpty || !context.mounted) return;
+    final ContentRef? content = this.content;
+    final String subject = content != null ? '' : await _subject(context);
+    if ((content == null && subject.isEmpty) || !context.mounted) return;
     final bool sent = await showReportSheet(
       context,
       reportedPhone: authorPhone,
@@ -205,6 +225,7 @@ class ModerationMenu extends StatelessWidget {
       kind: kind,
       contentId: contentId,
       contentSummary: contentSummary,
+      content: content,
     );
     if (!sent || !context.mounted) return;
 
@@ -220,6 +241,7 @@ class ModerationMenu extends StatelessWidget {
       displayName: authorName,
     );
     if (!alsoBlock || !context.mounted) return;
+    if (content != null) return _applyBlockByContent(context, content);
     await _applyBlock(context, subject);
   }
 
@@ -230,6 +252,7 @@ class ModerationMenu extends StatelessWidget {
       displayName: authorName,
     );
     if (!confirmed || !context.mounted) return;
+    if (content case final ContentRef content?) return _applyBlockByContent(context, content);
     final String subject = await _subject(context);
     if (subject.isEmpty || !context.mounted) return;
     await _applyBlock(context, subject);
@@ -246,6 +269,32 @@ class ModerationMenu extends StatelessWidget {
     showDoneToast('تم حظر $authorName', context);
     onBlocked?.call();
   }
+
+  /// Blocks whoever posted [content] (M2b): the server first, since this page holds no account, so a refusal is
+  /// said here — the content gone or hidden, one's own, the meter — and nothing is announced that did not happen.
+  /// «المحظورون» shows the row by what it was made from until M1 says it ([blockedLabel]).
+  Future<void> _applyBlockByContent(BuildContext context, ContentRef content) async {
+    try {
+      await BlockedUsers.instance.blockByContent(
+        content,
+        ownerPhone: userPhone ?? '',
+        label: blockedLabel('', viaKind: content.viaKind, viaTitle: cutText(contentSummary.trim(), viaTitleMax)),
+      );
+    } catch (e) {
+      if (!context.mounted) return;
+      showAlertToast(e is ApiException && e.status != 0 ? apiMessage(e) : blockFailed, context);
+      return;
+    }
+    if (!context.mounted) return;
+    showDoneToast(authorName.trim().isEmpty ? 'تم حظر هذا الحساب' : 'تم حظر $authorName', context);
+    onBlocked?.call();
+  }
+
+  /// What a block by content that did not reach the server says: the site's `MODERATION_COPY.blockFailed`.
+  static const String blockFailed = 'تعذر تحديث قائمة الحظر';
+
+  /// The title a block by content remembers, cut as 0354's CHECK holds it (core's VIA_TITLE_MAX).
+  static const int viaTitleMax = 200;
 }
 
 enum _ModerationAction { report, block }

@@ -25,6 +25,7 @@ import '../../data/projects/project_schema.dart';
 import '../widgets/profile/profile_sheets.dart';
 import '../widgets/asked_service_status.dart';
 import '../../data/models/content_report_model.dart';
+import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 
 /// One published service request.
@@ -61,12 +62,22 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       if (mounted) setState(() {});
     });
     if (_isPublicApiRow) _loadWhole();
+    // No «إبلاغ» or «حظر» on your own request (REPORT-BY-CONTENT). A board's row names no customer, so the
+    // viewer's own door is asked once; only its 200 takes the menu away.
+    if (_isPublicApiRow && !_isOwner) {
+      usersCubit.ownsRequestOnServer(widget.askedService.apiId).then((bool mine) {
+        if (mine && mounted) setState(() => _mineOnServer = true);
+      });
+    }
   }
+
+  /// The server's word that this request is the viewer's, where the row cannot say ([_isOwner]).
+  bool _mineOnServer = false;
 
   /// A row the API's public board answered (H5-0b): an address and no customer. The owner's own
   /// rows from «طلباتي» carry the phone the API stamps on them (`requestJsonFromMine`), so they are
-  /// not this. On such a row the page shows no person, and hides the report menu, which has no
-  /// account here to file against. The bookmark saves under the API's own id through L1–L3
+  /// not this. On such a row the page shows no person, and its report menu files by the request's
+  /// id (REPORT-BY-CONTENT). The bookmark saves under the API's own id through L1–L3
   /// (`SavedRequests.idOf`). The quotes draw there through the seam (H5-1b-3), and the plan behind
   /// the row's shape (`ApplicationsSection`).
   bool get _isPublicApiRow =>
@@ -158,16 +169,17 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               icon: Icon(Icons.delete_outline,
                   size: 22.r, color: AppTheme.textPrimary),
             ),
-          // Hides itself on your own request, so it never sits beside the
-          // owner's edit/delete pair. Not on a public row: it names no account
-          // to file against.
-          if (!_isPublicApiRow)
+          // By the request's id (REPORT-BY-CONTENT): a board's row names no customer, and the server finds
+          // whom. Never on your own, so it never sits beside the owner's edit/delete pair: by the row, or by
+          // the server's word ([_mineOnServer]).
+          if (!_isOwner && !_mineOnServer)
             ModerationMenu(
               authorPhone: widget.askedService.customerPhone,
               authorName: widget.askedService.customerName,
               kind: ReportedContentKind.askedService,
-              contentId: widget.askedService.date,
+              contentId: widget.askedService.apiId,
               contentSummary: widget.askedService.serviceDetails,
+              content: contentRefOf(ContentRefKind.request, widget.askedService.apiId),
               onBlocked: () => Navigator.of(context).maybePop(),
             ),
         ],

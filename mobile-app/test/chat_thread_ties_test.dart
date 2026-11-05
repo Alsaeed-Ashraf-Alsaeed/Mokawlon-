@@ -17,6 +17,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
@@ -31,6 +32,9 @@ const String _me = '+966552160053';
 const String _contractor = '+966552160054';
 
 class _NoBlocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override

@@ -41,6 +41,7 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -313,11 +314,39 @@ void main() {
         expect(doors.said, isEmpty);
       });
 
+      // REPORT-BY-CONTENT: the same word takes the report menu away; any other answer leaves it, by the advert's id.
+      final Map<String, String> byContent = <String, Map<String, String>>{
+        'listings': <String, String>{'listingId': _id},
+        'properties': <String, String>{'propertyId': _id},
+        'ads': <String, String>{'sponsoredAdId': _id},
+      }[door]!;
+
+      testWidgets("$what the server says is the viewer's (200): no report menu either", (WidgetTester tester) async {
+        await _pump(tester, page(''), check: _Doors(200).check());
+        expect(find.byType(ModerationMenu), findsNothing);
+      });
+
+      for (final int status in <int>[404, 0]) {
+        testWidgets("$what answered $status: the report menu, by the advert's id", (WidgetTester tester) async {
+          await _pump(tester, page(''), check: _Doors(status).check());
+          expect(tester.widget<ModerationMenu>(find.byType(ModerationMenu)).content?.body, byContent);
+          expect(find.byIcon(Icons.more_vert), findsOneWidget);
+        });
+      }
+
+      testWidgets('$what seen by a guest: the report menu, by the advert\'s id, and nothing asked', (WidgetTester tester) async {
+        final _Doors doors = _Doors(200);
+        await _pump(tester, page(''), check: doors.check(), guest: true);
+        expect(tester.widget<ModerationMenu>(find.byType(ModerationMenu)).content?.body, byContent);
+        expect(doors.said, isEmpty);
+      });
+
       testWidgets("$what the page already knows is the viewer's (its owner is their phone): no bar, and nothing is asked",
           (WidgetTester tester) async {
         final _Doors doors = _Doors(404);
         await _pump(tester, page(_customer), check: doors.check());
         expect(_bar(byText: byText), <int>[0, 0, 0]);
+        expect(find.byType(ModerationMenu), findsNothing, reason: 'no report menu on your own advert');
         expect(doors.said, isEmpty);
       });
     }

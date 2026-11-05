@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -92,6 +93,9 @@ class _Store implements ChatStore {
 
 /// Firestore's mirror of the block list: the app filters by its own copy, and reads nothing for a move.
 class _PhoneBlocks implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   @override
   Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
   @override

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/api/blocked_api.dart';
 import '../../data/api/blocked_remote.dart';
+import '../../data/api/content_ref.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
 
 /// The accounts the person using this device has blocked, by the API's account
@@ -290,6 +291,27 @@ class BlockedUsers extends ChangeNotifier {
 
     if (ownerPhone.isEmpty) return;
     return _enqueue(id, ownerPhone);
+  }
+
+  /// Blocks whoever posted [content] (M2b), from a page that names nobody, and answers the account blocked.
+  ///
+  /// The server first, unlike [block]: the page holds no account (an owner's id is never on a card or a
+  /// detail), so there is nothing to hide or keep here until M2b names one. Then it is held as a block made here
+  /// that the server has taken — nothing is still to send — with [label] as the name «المحظورون» shows until M1
+  /// says it ([blockedLabel], `via`), and the lists read before it are read again ([serverListChanged]): the
+  /// boards leave the poster out there. Throws as [BlockedRemote.blockByContent] does, holding nothing.
+  Future<String> blockByContent(ContentRef content, {required String ownerPhone, String label = ''}) async {
+    final int generation = _generation;
+    final String id = await _remote.blockByContent(content);
+    if (generation != _generation || ownerPhone.isEmpty) return id;
+    final bool added = _blocked.add(id);
+    if (label.isNotEmpty && (_names[id] ?? '').isEmpty) _names[id] = label;
+    _pending.remove(id);
+    _editedAt[id] = ++_edits;
+    await _persist();
+    notifyListeners();
+    if (added) _serverListChanged.value++;
+    return id;
   }
 
   Future<void> unblock(String id, {required String ownerPhone}) async {

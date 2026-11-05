@@ -210,6 +210,7 @@ void main() {
       'projectReviews': isA<ReviewsApi>(),
       'contractorReviews': same(chosen['projectReviews']),
       'verification': isA<VerificationApi>(),
+      'ownAdvert': isA<OwnAdvertCheck>(),
     });
   });
 

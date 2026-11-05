@@ -11,6 +11,7 @@ import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/ideas_api.dart';
 import 'package:real_state/data/api/ideas_reads.dart';
+import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
@@ -104,6 +105,12 @@ class UsersCubit extends Cubit<UserStates> {
   RequestsOwnerReads? _requestsOwnerChosen;
   RequestsWrites get _requests => _requestsWritesChosen ??= requestsWrites ?? RequestsWritesApi.fromEnvironment();
   RequestsOwnerReads get _mine => _requestsOwnerChosen ??= requestsOwner ?? RequestsOwnerApi.fromEnvironment();
+
+  /// Whether a request a public page shows is the viewer's own, where its row cannot say (D10's 404 for a
+  /// stranger's: OwnAdvertCheck.request). Built as the stores above are.
+  OwnAdvertCheck? ownAdvert;
+  OwnAdvertCheck? _ownAdvertChosen;
+  OwnAdvertCheck get _ownAdvert => _ownAdvertChosen ??= ownAdvert ?? OwnAdvertCheck.fromEnvironment();
 
   /// A contractor's own quote (H5-1b-3): the API's D12/D13, built as the directory is. What a
   /// filing sets off besides the write is asked of the store (`ContractorQuotes`).
@@ -212,6 +219,7 @@ class UsersCubit extends Cubit<UserStates> {
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
         'verification': _verificationStore,
+        'ownAdvert': _ownAdvert,
       };
 
   /// Whether the review store can ask about [contractor] yet — by account. The profile page asks
@@ -1557,6 +1565,21 @@ class UsersCubit extends Cubit<UserStates> {
   /// district, which the board's card does not carry — as whoever is signed in. Null when it is not
   /// on the board.
   Future<AskedService?> loadBoardProject(String apiId) => _board.fetchOne(apiId);
+
+  /// Whether the request [apiId] is the signed-in viewer's own, where the row cannot say: a board's row names
+  /// no customer (H5-0b). One read of the viewer's own door (D10), whose 404 is a stranger's request or nobody's,
+  /// so the page learns only whether it is the viewer's. False, and nothing asked, for a guest or a viewer the API
+  /// has not named (the door is signed), or a row with no address; false for a read that failed: the page then
+  /// offers its report menu, and the server refuses one's own (409 `self`) all the same.
+  Future<bool> ownsRequestOnServer(String apiId) async {
+    if (apiId.isEmpty || (currentUserModel?.apiId ?? '').isEmpty) return false;
+    try {
+      return await _ownAdvert.request(apiId);
+    } catch (e) {
+      debugPrint('UsersCubit.ownsRequestOnServer: $e');
+      return false;
+    }
+  }
 
   /// Every quote on the customer's own [askedService], through the seam (H5-1b-3): D11.
   Future<List<ServiceApplication>> loadAskedServiceApplications(

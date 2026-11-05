@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/api_client.dart';
 import '../../../data/api/api_messages.dart';
+import '../../../data/api/content_ref.dart';
 import '../../../data/api/reports_api.dart';
 import '../../../data/models/content_report_model.dart';
 import '../../../main.dart' show userPhone;
@@ -23,8 +24,10 @@ import '../../../styles/my_style.dart';
 /// decide whether to offer blocking as a follow-up.
 ///
 /// [reportedId] is the reported account as the API names it, which is what the
-/// report is filed against (O1). [filer] is for a test; a screen leaves it to
-/// [reportFilerForBuild].
+/// report is filed against (O1); [content], on a page that names nobody (a
+/// property, a listing, a sponsored advert, a request), is what it is filed on
+/// instead (O1b), and the server finds whom. [filer] is for a test; a screen
+/// leaves it to [reportFilerForBuild].
 Future<bool> showReportSheet(
   BuildContext context, {
   required String reportedPhone,
@@ -32,6 +35,7 @@ Future<bool> showReportSheet(
   required ReportedContentKind kind,
   String contentId = '',
   String contentSummary = '',
+  ContentRef? content,
   ReportFiler? filer,
 }) async {
   final bool? sent = await showModalBottomSheet<bool>(
@@ -44,6 +48,7 @@ Future<bool> showReportSheet(
       kind: kind,
       contentId: contentId,
       contentSummary: contentSummary,
+      content: content,
       filer: filer ?? reportFilerForBuild(),
     ),
   );
@@ -70,6 +75,7 @@ class _ReportSheet extends StatefulWidget {
     required this.kind,
     required this.contentId,
     required this.contentSummary,
+    required this.content,
     required this.filer,
   });
 
@@ -78,6 +84,7 @@ class _ReportSheet extends StatefulWidget {
   final ReportedContentKind kind;
   final String contentId;
   final String contentSummary;
+  final ContentRef? content;
   final ReportFiler filer;
 
   @override
@@ -120,7 +127,12 @@ class _ReportSheetState extends State<_ReportSheet> {
     );
 
     try {
-      await widget.filer.file(report, reportedId: widget.reportedId);
+      final ContentRef? content = widget.content;
+      if (content != null) {
+        await widget.filer.fileByContent(content, reason: report.reason, details: report.details);
+      } else {
+        await widget.filer.file(report, reportedId: widget.reportedId);
+      }
     } catch (e) {
       if (!mounted) return;
       // Deliberately kept open on failure. A report that reports nothing but
@@ -304,7 +316,8 @@ Future<bool> confirmBlock(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         title: Text(
-          'حظر $displayName',
+          // A page that names nobody (an advert, a request) has no name to give.
+          displayName.trim().isEmpty ? 'حظر هذا الحساب' : 'حظر $displayName',
           style:
               MyStyles.textsmall.copyWith(color: Colors.black, fontSize: 18.r),
         ),

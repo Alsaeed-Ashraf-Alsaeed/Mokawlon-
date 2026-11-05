@@ -13,6 +13,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/ideas_reads.dart';
 import 'package:real_state/data/api/properties_reads.dart';
@@ -38,6 +39,9 @@ const String _b = '01a0c1d2-0000-7000-8000-0000000000a2';
 /// M1–M3 as the store sees them: [list] is the server's, every call is recorded, and a call can be
 /// held open ([hold], or one call by name in [holds]), failed ([down]) or refused for good ([refused]).
 class _Server implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   final List<BlockedAccount> list = <BlockedAccount>[];
   final List<String> calls = <String>[];
   final Set<String> refused = <String>{};

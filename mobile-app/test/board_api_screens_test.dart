@@ -5,13 +5,20 @@
 // The projects board's screens on a row the API answered (H5-0b-2c): no customer, and the description
 // as everyone reads it (0316, the owner's answer of 29 September 2026). The card names the job, shows
 // the description and counts the photos it cannot show; the page reads the whole project once, takes
-// D2's description, shows no person and reads none, and shows no report menu, which has no account
-// to file against.
+// D2's description, shows no person and reads none, and offers the report menu by the request's id
+// (REPORT-BY-CONTENT: O1b and M2b; the server finds whom), never on the viewer's own request.
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/own_advert.dart';
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -99,6 +106,37 @@ class _ContractorCubit extends _Cubit {
   String get phone => '+966552160052';
 }
 
+/// A customer signed in on the API (account [_viewer], declared number): the board's row names nobody, so the page
+/// asks their own door (D10) whether the request is theirs, answered [status] (0 is no network), each ask recorded.
+const String _viewer = '01a0c1d2-0000-7000-8000-00000000cc53';
+const String _viewerPhone = '+966552160053';
+
+class _Viewer extends _Cubit {
+  _Viewer(int status) : super(whole: _row()) {
+    currentUserModel = UserModel.fromJson(<String, dynamic>{'apiId': _viewer, 'name': 'عميل', 'phone': _viewerPhone, 'wasCustomer': true});
+    ownAdvert = OwnAdvertCheck(ApiClient(
+      baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+      tokens: MemoryTokenStore(Tokens(
+          accountId: _viewer, accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+          refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+      client: MockClient((http.Request req) async {
+        asked.add('${req.method} ${req.url.path} ${req.headers['authorization'] ?? 'unsigned'}');
+        if (status == 0) throw http.ClientException('offline');
+        return http.Response(
+            jsonEncode(status == 200 ? <String, dynamic>{'id': _id} : <String, dynamic>{'error': <String, dynamic>{'code': status == 404 ? 'not_found' : 'internal'}}),
+            status,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+      }),
+    ));
+  }
+  final List<String> asked = <String>[];
+  @override
+  String get phone => _viewerPhone;
+}
+
+/// The page's report menu, and what it files by.
+ModerationMenu _theMenu(WidgetTester tester) => tester.widget<ModerationMenu>(find.byType(ModerationMenu));
+
 Future<void> _pump(WidgetTester tester, Widget child, {UsersCubit? cubit}) async {
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -144,7 +182,7 @@ void main() {
   });
 
   group('the project page', () {
-    testWidgets('A GUEST on an API row: the page reads the whole project once, shows the description, shows no person, offers the bookmark (L1–L3) and hides report, and is offered no quote', (WidgetTester tester) async {
+    testWidgets('A GUEST on an API row: the page reads the whole project once, shows the description, shows no person, offers the bookmark (L1–L3) and the report alone, by the request\'s id, and is offered no quote', (WidgetTester tester) async {
       isGuestUser = true;
       final _Cubit cubit = _Cubit(whole: _row());
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
@@ -155,7 +193,14 @@ void main() {
       expect(find.text(_guestLine), findsNothing);
       expect(find.text('سباكة · كهرباء'), findsWidgets, reason: 'the poster card names the job, not a person');
       expect(find.byType(SaveRequestButton), findsOneWidget, reason: 'the bookmark saves under the API\'s id since L1–L3 were wired');
-      expect(find.byType(ModerationMenu), findsNothing);
+      // REPORT-BY-CONTENT: the report by the request's id (O1b), which a guest may file; no block, which is an account's.
+      expect(_theMenu(tester).content?.body, <String, String>{'requestId': _id});
+      await tester.tap(find.byIcon(Icons.more_vert));
+      await tester.pumpAndSettle();
+      expect(find.text('الإبلاغ عن طلب خدمة'), findsOneWidget);
+      expect(find.text('حظر هذا الحساب'), findsNothing);
+      await tester.tapAt(Offset.zero);
+      await tester.pumpAndSettle();
       // The quote section is on an API row since H5-1b-3 (a contractor's own quote, through the
       // seam) — and draws nothing for a guest.
       expect(find.text('تقديم عرض سعر'), findsNothing);
@@ -169,6 +214,55 @@ void main() {
       await tester.scrollUntilVisible(find.text('تقديم عرض سعر'), 200);
       expect(find.text('تقديم عرض سعر'), findsOneWidget);
       expect(cubit.quotes.asked, <String>[_id]);
+    });
+
+    testWidgets("THE VIEWER'S OWN REQUEST, by the server's word (D10's 200): no report menu; their own door asked once, signed", (WidgetTester tester) async {
+      isGuestUser = false;
+      final _Viewer cubit = _Viewer(200);
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      expect(find.byType(ModerationMenu), findsNothing);
+      expect(cubit.asked, <String>['GET /api/v1/me/requests/$_id Bearer acc']);
+    });
+
+    for (final int status in <int>[404, 500, 0]) {
+      testWidgets("ANOTHER'S REQUEST, the door answering $status: the menu, report and block, by the request's id", (WidgetTester tester) async {
+        isGuestUser = false;
+        final _Viewer cubit = _Viewer(status);
+        await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+        await tester.pump();
+        expect(_theMenu(tester).content?.body, <String, String>{'requestId': _id});
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.pumpAndSettle();
+        expect(find.text('الإبلاغ عن طلب خدمة'), findsOneWidget);
+        expect(find.text('حظر هذا الحساب'), findsOneWidget);
+        await tester.tapAt(Offset.zero);
+        await tester.pumpAndSettle();
+        expect(cubit.asked, <String>['GET /api/v1/me/requests/$_id Bearer acc']);
+      });
+    }
+
+    testWidgets('A GUEST asks nothing of a door that is signed, and keeps the report', (WidgetTester tester) async {
+      isGuestUser = true;
+      final _Viewer cubit = _Viewer(200)..currentUserModel = null;
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      expect(cubit.asked, isEmpty);
+      expect(_theMenu(tester).content?.body, <String, String>{'requestId': _id});
+    });
+
+    testWidgets("THE VIEWER'S OWN REQUEST, from «طلباتي» (its phone is theirs): no menu, and nothing asked", (WidgetTester tester) async {
+      isGuestUser = false;
+      final _Viewer cubit = _Viewer(404);
+      final AskedService own = AskedService.fromJson(<String, dynamic>{
+        'apiId': _id, 'customerName': 'عميل', 'customerImageUrl': '', 'customerPhone': _viewerPhone, 'serviceDetails': _brief,
+        'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
+        'services': <String>['سباكة'], 'photoCount': 0, 'budgetMin': 5000, 'budgetMax': 15000,
+      });
+      await _pump(tester, FullAskedServcePoge(askedService: own), cubit: cubit);
+      await tester.pump();
+      expect(find.byType(ModerationMenu), findsNothing);
+      expect(cubit.asked, isEmpty);
     });
 
     testWidgets('A SIGNED-IN CUSTOMER browsing reads the description, as a guest does — no line about who may', (WidgetTester tester) async {

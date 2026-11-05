@@ -16,6 +16,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -57,6 +58,9 @@ ContentReport _report({String details = '', String contentId = '', String summar
 
 /// M2 and M3 as the block list sees them; every call recorded.
 class _Server implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError('this test blocks by account only');
+
   final List<String> calls = <String>[];
 
 
@@ -72,6 +76,10 @@ class _Server implements BlockedRemote {
 
 /// Where the sheet files: what it was given, or the refusal it is told to answer with.
 class _Filer implements ReportFiler {
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async =>
+      throw UnimplementedError('this test reports by account only');
+
   final List<String> filed = <String>[];
   final List<String> summaries = <String>[];
   ApiException? refuse;
