@@ -261,7 +261,6 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
                       onLoadMore: () =>
                           context.read<SponsoredCubit>().loadMine(more: true),
                       endLabel: 'لا توجد إعلانات أخرى',
-                      truncated: context.read<SponsoredCubit>().mineTruncated,
                     );
                   }
                   final SponsoredAd ad = ads[index];

@@ -346,7 +346,6 @@ class _MyRequestsPageState extends State<MyRequestsPage> {
                               _loadMore();
                             },
                             endLabel: 'لا توجد طلبات أخرى',
-                            truncated: widget.onlyMine && _usersCubit.myAskedServicesTruncated,
                           );
                         }
                         return EntranceAnimation(

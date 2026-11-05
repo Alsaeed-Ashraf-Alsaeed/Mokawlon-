@@ -39,24 +39,22 @@ class ListingsOwnerApi implements ListingsOwnerReads {
   final ApiClient _client;
   final PlacesApi _places;
 
-  /// ONE PAGE: `GET /me/listings` takes a limit and no cursor (H9), so the page
-  /// is the whole answer and the cursor is null — a seller past fifty listings
-  /// sees the newest fifty until H9 pages. Said here rather than pretended.
+  /// One page of H9, newest first; [ownerNextCursor] names the next (MINE-CURSOR).
   static const int pageLimit = 50;
 
   @override
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async {
-    if (startAfter != null) return ListingsPage.end;
     final PlaceNames names = await _places.catalogue();
     final Map<String, dynamic> json =
-        await _client.getJson('/me/listings', query: <String, String>{'limit': '${limit ?? pageLimit}'}, auth: true);
+        await readOwnerPage(_client, '/me/listings', limit ?? pageLimit, startAfter);
     final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<Listing> items = raw
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
         .map((Map<String, dynamic> m) => Listing.fromJson(listingJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
         .toList();
-    return ListingsPage(listings: items, cursor: null, exhausted: true, truncated: raw.length >= (limit ?? pageLimit));
+    final PageCursor? next = ownerNextCursor(json);
+    return ListingsPage(listings: items, cursor: next, exhausted: next == null);
   }
 
   @override

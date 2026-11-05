@@ -153,7 +153,6 @@ class _MyListingsPageState extends State<MyListingsPage> {
                                   ? null
                                   : 'تعذر تحميل المزيد من العروض',
                               endLabel: 'لا توجد عروض أخرى',
-                              truncated: cubit.mineTruncated,
                               onLoadMore: () => cubit.loadMine(more: true),
                               onRetry: () => cubit.loadMine(more: true),
                             );

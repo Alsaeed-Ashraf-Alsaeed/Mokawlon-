@@ -146,10 +146,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool boardCompleted = false;
   bool mineCompleted = false;
 
-  /// The owner's list came back full from a read that takes a limit and no cursor (the page's
-  /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
-  bool mineTruncated = false;
-
   PageCursor? _boardCursor;
   PageCursor? _mineCursor;
 
@@ -461,9 +457,9 @@ class ListingsCubit extends Cubit<ListingsStates> {
       if (!more) mine = <Listing>[];
       final Set<String> known = mine.map((Listing l) => l.id).toSet();
       mine.addAll(page.listings.where((Listing l) => known.add(l.id)));
-      _mineCursor = page.cursor ?? _mineCursor;
+      // The page's own: an owner list's cursor is the next page's, and null at the end.
+      _mineCursor = page.cursor;
       mineCompleted = page.exhausted;
-      mineTruncated = page.truncated;
       _mineLoadedAt = DateTime.now();
       _push(MyListingsState(listings: mine, completed: mineCompleted));
     } catch (e, s) {

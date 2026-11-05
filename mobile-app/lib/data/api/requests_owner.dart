@@ -43,10 +43,13 @@ class RequestsOwnerApi implements RequestsOwnerReads {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  /// ONE PAGE: `GET /me/requests` takes a limit and no cursor, so the first
-  /// page is the whole answer — the newest fifty until D9 pages — and a call
-  /// for the next answers the end.
+  /// One page of D9, newest first (MINE-CURSOR).
   static const int pageLimit = 50;
+
+  /// The cursor D9's last page named, held here because [fetchMine] takes none: `reset` reads the
+  /// first page and starts it again, and a call without `reset` reads on from it. Only
+  /// UsersCubit's guarded loop reads «طلباتي» through this, one page at a time.
+  PageCursor? _next;
 
   @override
   Future<QueryPage> fetchMine({
@@ -54,11 +57,12 @@ class RequestsOwnerApi implements RequestsOwnerReads {
     bool reset = false,
     AskedServiceFilter filter = AskedServiceFilter.all,
   }) async {
-    if (!reset) return QueryPage.end;
+    if (reset) _next = null;
+    final PageCursor? after = _next;
+    if (!reset && after == null) return QueryPage.end;
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
-    final Map<String, dynamic> json = await _client
-        .getJson('/me/requests', query: <String, String>{'limit': '$pageLimit'}, auth: true);
+    final Map<String, dynamic> json = await readOwnerPage(_client, '/me/requests', pageLimit, after);
     final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<PageRow> rows = <PageRow>[
       for (final Map<dynamic, dynamic> m in raw.whereType<Map>())
@@ -67,8 +71,10 @@ class RequestsOwnerApi implements RequestsOwnerReads {
           data: requestJsonFromMine(Map<String, dynamic>.from(m), names, trades, phone: phone),
         ),
     ];
-    // Full before the tab's post-filter: «مغلقة» narrowing fifty rows to ten still had fifty.
-    final QueryPage page = QueryPage(rows, exhausted: true, truncated: raw.length >= pageLimit);
+    _next = ownerNextCursor(json);
+    // The server's verdict before the tab's post-filter: a page «مغلقة» narrows to nothing still
+    // says whether another page exists.
+    final QueryPage page = QueryPage(rows, exhausted: _next == null);
     if (filter == AskedServiceFilter.all) return page;
     // The post-filter for المغلقة: fifty rows
     // at most, already in hand, and D9's `status` narrows to one word where

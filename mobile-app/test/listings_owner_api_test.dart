@@ -47,6 +47,13 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   /// «عروضي»'s cards when a test serves its own; the three below otherwise.
   List<Map<String, dynamic>>? cards;
+  /// The cursor the list names for its next page; null at its end.
+  String? next;
+  /// The list refuses any cursor (400 bad_cursor), as one minted before its shape changed is.
+  bool refuseCursor = false;
+  /// What that refusal says: bad_cursor, or any other refusal a page past the first can meet.
+  String refusalCode = 'bad_cursor';
+  int refusalStatus = 400;
   ListingsOwnerApi api() {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -54,8 +61,11 @@ class _Server {
         requests.add(req);
         final String p = req.url.path;
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+        if (refuseCursor && req.url.queryParameters.containsKey('cursor')) {
+          return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': refusalCode}}), refusalStatus, headers: _json);
+        }
         if (p.endsWith('/me/listings')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'nextCursor': next, 'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1'), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false),
           ]}), 200, headers: _json);
         }
@@ -68,7 +78,7 @@ class _Server {
 }
 
 void main() {
-  test('«عروضي»: GET /me/listings as the signed-in seller, the cards in every state — status, paused, the review note — cover as the picture, one page', () async {
+  test('«عروضي»: GET /me/listings as the signed-in seller, the cards in every state — status, paused, the review note — cover as the picture, one page and its end', () async {
     final _Server s = _Server();
     final ListingsPage page = await s.api().fetchMine('+966552170078');
     final http.Request get = s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/me/listings'));
@@ -82,11 +92,7 @@ void main() {
     expect(page.listings.map((Listing l) => l.isActive), <bool>[true, false, false]);
     expect(page.listings[1].reviewNote, 'الصور غير واضحة');
     expect(page.listings.first.images, <String>['https://files.mokawlon.com/public/images/t2_p1.webp']);
-    expect(<Object?>[page.exhausted, page.cursor], <Object?>[true, null], reason: 'H9 pages nothing yet, and this says so');
-    // A next page is the end, without a request.
-    final int before = s.requests.length;
-    expect((await s.api().fetchMine('+966552170078', startAfter: const PageCursor('x'))).exhausted, isTrue);
-    expect(s.requests.length, before, reason: 'a "more" the API cannot answer must not cost a request');
+    expect(<Object?>[page.exhausted, page.cursor], <Object?>[true, null], reason: 'H9 named no next page, and this says so');
   });
 
   test('one of mine, whole: every field, and each photograph\'s upload beside its address — null where the migration left an address alone', () async {
@@ -107,11 +113,43 @@ void main() {
     expect(await _Server().api().fetchMineDetail('', phone: '+966552170078'), isNull);
   });
 
-  test('a FULL page is truncated: H9 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
-    Future<ListingsPage> serve(int n) =>
-        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchMine('+966552170078');
-    final List<ListingsPage> pages = <ListingsPage>[await serve(50), await serve(49), await serve(0)];
-    expect(<Object>[for (final ListingsPage p in pages) <Object>[p.listings.length, p.truncated, p.exhausted]],
-        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
+  test('PAGES (H9, MINE-CURSOR): the first read sends no cursor; the next sends the first page\'s nextCursor as it came; a null nextCursor is the end', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..next = 'k1|opaque/+=';
+    final ListingsPage first = await s.api().fetchMine('+966552170078');
+    expect(<Object?>[first.listings.single.id, first.exhausted, first.cursor?.token], <Object?>['n1', false, 'k1|opaque/+=']);
+    s
+      ..cards = <Map<String, dynamic>>[_card(id: 'n2')]
+      ..next = null;
+    final ListingsPage second = await s.api().fetchMine('+966552170078', startAfter: first.cursor);
+    expect(<Object?>[second.listings.single.id, second.exhausted, second.cursor], <Object?>['n2', true, null]);
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/listings')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1|opaque/+='],
+        reason: 'a list\'s cursor goes back to it verbatim: another list\'s, or one rebuilt, is 400 bad_cursor');
+    expect(reads.map((http.Request r) => r.url.queryParameters['limit']).toSet(), <String>{'50'});
+  });
+
+  test('A REFUSED CURSOR (H9\'s 400 bad_cursor: one minted before its shape changed) is dropped, and the list read from its first page', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..refuseCursor = true;
+    final ListingsPage page = await s.api().fetchMine('+966552170078', startAfter: const PageCursor('stale'));
+    expect(page.listings.single.id, 'n1');
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/listings')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>['stale', null]);
+  });
+
+  test('ANY OTHER REFUSAL of a page past the first is said, never answered with the first page again (only bad_cursor drops the cursor)', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..refuseCursor = true
+      ..refusalCode = 'unavailable'
+      ..refusalStatus = 503;
+    await expectLater(s.api().fetchMine('+966552170078', startAfter: const PageCursor('k1')),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'unavailable')));
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/listings')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>['k1'],
+        reason: 'a list that is down is not a stale cursor: reading page one again would append its rows to the end of the list');
   });
 }

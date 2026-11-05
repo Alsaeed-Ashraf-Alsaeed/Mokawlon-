@@ -92,10 +92,6 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
 
   bool mineCompleted = false;
 
-  /// The owner's list came back full from a read that takes a limit and no cursor (the page's
-  /// `truncated`): its footer draws no «لا توجد … أخرى», since rows may exist past it.
-  bool mineTruncated = false;
-
   /// Whether [mine] has ever been filled by an actual fetch.
   ///
   /// [publish] prepends the new ad locally, and `mine.isNotEmpty` cannot tell
@@ -282,9 +278,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
           mine.map((SponsoredAd ad) => ad.id).toSet();
       mine.addAll(
           page.ads.where((SponsoredAd ad) => known.add(ad.id)));
-      _mineCursor = page.cursor ?? _mineCursor;
+      // The page's own: an owner list's cursor is the next page's, and null at the end.
+      _mineCursor = page.cursor;
       mineCompleted = page.exhausted;
-      mineTruncated = page.truncated;
       _mineFetched = true;
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));

@@ -38,23 +38,22 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
   final ApiClient _client;
   final PlacesApi _places;
 
-  /// ONE PAGE: `GET /me/properties` takes a limit and no cursor, so the page is
-  /// the whole answer and "more" is the end — the newest fifty until G12 pages.
+  /// One page of G12, newest first; [ownerNextCursor] names the next (MINE-CURSOR).
   static const int pageLimit = 50;
 
   @override
   Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit}) async {
-    if (startAfter != null) return PropertiesPage.end;
     final PlaceNames names = await _places.catalogue();
     final Map<String, dynamic> json =
-        await _client.getJson('/me/properties', query: <String, String>{'limit': '${limit ?? pageLimit}'}, auth: true);
+        await readOwnerPage(_client, '/me/properties', limit ?? pageLimit, startAfter);
     final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<Property> items = raw
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
         .map((Map<String, dynamic> m) => Property.fromJson(propertyJsonFromMine(m, names, phone: phone), id: '${m['id']}'))
         .toList();
-    return PropertiesPage(properties: items, cursor: null, exhausted: true, truncated: raw.length >= (limit ?? pageLimit));
+    final PageCursor? next = ownerNextCursor(json);
+    return PropertiesPage(properties: items, cursor: next, exhausted: next == null);
   }
 
   @override

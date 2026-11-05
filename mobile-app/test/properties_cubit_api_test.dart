@@ -10,6 +10,7 @@ import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _owner = '+966552170078';
@@ -50,9 +51,15 @@ class _Owner implements PropertiesOwnerReads {
   _Owner({this.mine = const <Property>[], this.detail});
   final List<Property> mine;
   final Property? detail;
+  /// The cursor G12 names for its next page; null at its end.
+  String? next;
+  /// Each cursor the cubit sent, in order.
+  final List<PageCursor?> cursors = <PageCursor?>[];
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async =>
-      PropertiesPage(properties: mine, cursor: null, exhausted: true);
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async {
+    cursors.add(startAfter);
+    return PropertiesPage(properties: mine, cursor: next == null ? null : PageCursor(next!), exhausted: next == null);
+  }
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) async => detail;
 }
@@ -111,6 +118,18 @@ void main() {
     expect((cubit.state as PropertiesMineState).properties.map((Property p) => p.id), <String>['p1', 'p2']);
     final Property whole = (await cubit.mineDetail('p1'))!;
     expect(PickedPhoto.paired(whole.images, whole.uploadIds).map((PickedPhoto p) => p.uploadId), <String?>[_u1, null, null]);
+  });
+
+  test('MINE-CURSOR: «عقاراتي» reads its next page by the cursor G12 named, and a refresh after paging reads the first page, '
+      'sending no cursor', () async {
+    final _Owner owner = _Owner(mine: <Property>[_one(id: 'p1')])..next = 'k1';
+    final PropertiesCubit cubit = PropertiesCubit(propertiesWrites: _ApiWrites(), propertiesOwner: owner);
+    cubit.bind(_owner);
+    await cubit.loadMine(reset: true);
+    await cubit.loadMine(more: true);
+    await cubit.loadMine(reset: true);
+    expect(owner.cursors.map((PageCursor? c) => c?.token).toList(), <Object?>[null, 'k1', null],
+        reason: 'a refresh that sent the last page\'s cursor would draw page two as the top of «عقاراتي»');
   });
 
   // R22-W13-1: since 0347 an edit that changed nothing keeps the status it had, and G8 answers it. The cubit put

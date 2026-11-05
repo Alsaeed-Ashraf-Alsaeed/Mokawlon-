@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'api_client.dart';
 
 /// One row of a paginated list, with no SDK type in it.
 ///
@@ -70,7 +71,7 @@ class PageRow {
 /// page's length: a page a post-filter emptied says nothing about whether more
 /// pages exist (see [withRows]).
 class QueryPage {
-  const QueryPage(this.rows, {required this.exhausted, this.truncated = false});
+  const QueryPage(this.rows, {required this.exhausted});
 
   /// Nothing left to read — and no query was issued to find that out.
   static const QueryPage end = QueryPage(<PageRow>[], exhausted: true);
@@ -79,12 +80,6 @@ class QueryPage {
 
   /// No further page exists behind this one.
   final bool exhausted;
-
-  /// The read took a limit and no cursor, and came back FULL: rows may exist past it that no read
-  /// reaches yet (G12, H9, I8 and D9 take a limit of fifty and no cursor), so the list is not
-  /// known to be whole. [exhausted] says no further page can be read; this says the end is not the
-  /// end of the owner's rows (rev22, N-c on RUN-ENDED).
-  final bool truncated;
 
   bool get isEmpty => rows.isEmpty;
   bool get isNotEmpty => rows.isNotEmpty;
@@ -104,5 +99,32 @@ class QueryPage {
   /// Keeps the cursor's verdict intact: filtering every row out of a page says
   /// nothing about whether more pages exist.
   QueryPage withRows(List<PageRow> filtered) =>
-      QueryPage(filtered, exhausted: exhausted, truncated: truncated);
+      QueryPage(filtered, exhausted: exhausted);
+}
+
+/// One page of an owner's own list at [path], as [ownerPageQuery] asks for it. A cursor the list
+/// refuses (400 `bad_cursor`: one minted before its shape changed) is dropped and the list read
+/// from its first page, as the site does; its readers keep each row once.
+Future<Map<String, dynamic>> readOwnerPage(ApiClient client, String path, int limit, PageCursor? after) async {
+  try {
+    return await client.getJson(path, query: ownerPageQuery(limit, after), auth: true);
+  } on ApiException catch (e) {
+    if (after == null || e.code != 'bad_cursor') rethrow;
+    return client.getJson(path, query: ownerPageQuery(limit, null), auth: true);
+  }
+}
+
+/// An owner's own list (G12 «عقاراتي», H9 «عروضي», I8 «إعلاناتي», D9 «طلباتي»): the query for one
+/// page, with [after]'s cursor when there is one. Each list mints its own cursor and refuses another
+/// list's (400 `bad_cursor`, MINE-CURSOR-b), so a cursor goes back only to the list that gave it,
+/// verbatim — never built, never shared.
+Map<String, String> ownerPageQuery(int limit, PageCursor? after) => <String, String>{
+      'limit': '$limit',
+      if (after != null && after.token is String) 'cursor': after.token as String,
+    };
+
+/// The cursor an owner list's answer names for its next page, or null at the list's end.
+PageCursor? ownerNextCursor(Map<String, dynamic> json) {
+  final Object? next = json['nextCursor'];
+  return next is String && next.isNotEmpty ? PageCursor(next) : null;
 }

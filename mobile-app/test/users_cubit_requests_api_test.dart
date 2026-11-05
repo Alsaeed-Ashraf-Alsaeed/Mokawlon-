@@ -101,6 +101,26 @@ class _Ctx implements BuildContext {
   dynamic noSuchMethod(Invocation invocation) => false;
 }
 
+/// Two pages of «طلباتي», the second opening with the first's first row again — what a refused
+/// cursor answers (D9 reads its first page instead).
+class _Pages implements RequestsOwnerReads {
+  _Pages(this.pages);
+  final List<List<AskedService>> pages;
+  int read = 0;
+  @override
+  Future<QueryPage> fetchMine({required String phone, bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all}) async {
+    if (reset) read = 0;
+    if (read >= pages.length) return QueryPage.end;
+    final List<AskedService> rows = pages[read++];
+    return QueryPage(<PageRow>[
+      for (final AskedService r in rows) PageRow(id: r.apiId, data: <String, dynamic>{...r.toJson(), 'apiId': r.apiId}),
+    ], exhausted: read >= pages.length);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 UsersCubit _cubit({RequestsWrites? writes, RequestsOwnerReads? owner}) =>
     UsersCubit()
       ..requestsWrites = writes
@@ -267,5 +287,14 @@ void main() {
     expect(await _cubit(writes: _ApiWrites(), owner: _DownOwner()).refreshMyProjectState(_one(apiId: _id)), isFalse,
         reason: 'a read that failed moves nothing');
     expect(await c.refreshMyProjectState(_one()), isFalse, reason: 'no address, no read');
+  });
+
+  test('«طلباتي» pages on (MINE-CURSOR) and keeps each request once, though a page repeats one', () async {
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: _Pages(<List<AskedService>>[
+      <AskedService>[_one(apiId: 'a1'), _one(apiId: 'a2')],
+      <AskedService>[_one(apiId: 'a1'), _one(apiId: 'a3')],
+    ]));
+    await c.paginateMyAskedServices(reset: true);
+    expect(c.myAskedServices.map((AskedService r) => r.apiId), <String>['a1', 'a2', 'a3']);
   });
 }

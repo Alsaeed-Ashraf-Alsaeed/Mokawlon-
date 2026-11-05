@@ -67,6 +67,10 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   /// «طلباتي»'s rows when a test serves its own; the four below otherwise.
   List<Map<String, dynamic>>? rows;
+  /// The cursor the list names for its next page; null at its end.
+  String? next;
+  /// The list refuses any cursor (400 bad_cursor), as one minted before its shape changed is.
+  bool refuseCursor = false;
   RequestsOwnerApi api({Object? sitePhotos}) {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -75,8 +79,11 @@ class _Server {
         final String p = req.url.path;
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
+        if (refuseCursor && req.url.queryParameters.containsKey('cursor')) {
+          return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor'}}), 400, headers: _json);
+        }
         if (p.endsWith('/me/requests')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': rows ?? <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'nextCursor': next, 'items': rows ?? <Map<String, dynamic>>[
             _row(id: 'p1', sitePhotos: sitePhotos), _row(id: 'o1', status: 'open'), _row(id: 'r1', status: 'rejected', reviewNote: 'التفاصيل غير كافية'),
             _row(id: 'c1', status: 'completed'),
           ]}), 200, headers: _json);
@@ -168,18 +175,52 @@ void main() {
     expect(body.keys.length, 15, reason: 'DRAFT_BODY\'s keys, every one compared');
   });
 
-  test('a FULL page is truncated: D9 takes a limit and no cursor, so fifty rows say nothing of a fifty-first — counted BEFORE '
-      'the tab\'s post-filter, which narrows fifty to one and still read fifty (rev22, N-c)', () async {
-    Future<QueryPage> serve(int n, AskedServiceFilter filter) => (_Server()
-          ..rows = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _row(id: 'n$i', status: i == 0 ? 'open' : 'pending')])
-        .api()
-        .fetchMine(phone: _customer, reset: true, filter: filter);
-    final List<QueryPage> pages = <QueryPage>[
-      await serve(50, AskedServiceFilter.all), await serve(49, AskedServiceFilter.all),
-      await serve(50, AskedServiceFilter.open), await serve(49, AskedServiceFilter.open),
-    ];
-    expect(<Object>[for (final QueryPage p in pages) <Object>[p.length, p.truncated, p.exhausted]], <Object>[
-      <Object>[50, true, true], <Object>[49, false, true], <Object>[1, true, true], <Object>[1, false, true],
-    ]);
+  test('PAGES (D9, MINE-CURSOR): a reset reads the first page with no cursor; the next call sends its nextCursor as it came; a '
+      'null nextCursor is the end, read no further; a reset starts again; the tab\'s post-filter keeps the server\'s verdict', () async {
+    final _Server s = _Server()
+      ..rows = <Map<String, dynamic>>[_row(id: 'n1', status: 'pending')]
+      ..next = 'k1|opaque/+=';
+    final RequestsOwnerApi api = s.api();
+    final QueryPage first = await api.fetchMine(phone: _customer, reset: true, filter: AskedServiceFilter.open);
+    expect(<Object>[first.length, first.exhausted], <Object>[0, false],
+        reason: 'the open tab narrows the page to nothing, and more pages still exist');
+    s
+      ..rows = <Map<String, dynamic>>[_row(id: 'n2', status: 'open')]
+      ..next = null;
+    final QueryPage second = await api.fetchMine(phone: _customer, filter: AskedServiceFilter.open);
+    expect(<Object>[second.rows.single.id, second.exhausted], <Object>['n2', true]);
+    final QueryPage past = await api.fetchMine(phone: _customer, filter: AskedServiceFilter.open);
+    expect(<Object>[past.length, past.exhausted], <Object>[0, true]);
+    await api.fetchMine(phone: _customer, reset: true);
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/requests')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1|opaque/+=', null],
+        reason: 'the end is not read again, and a reset sends no cursor');
+  });
+
+  test('A RESET MID-LIST (a pull to refresh, or another tab, while D9 still names a next page) reads the first page: the cursor '
+      'the last page named is not sent', () async {
+    final _Server s = _Server()
+      ..rows = <Map<String, dynamic>>[_row(id: 'n1', status: 'open')]
+      ..next = 'k1';
+    final RequestsOwnerApi api = s.api();
+    await api.fetchMine(phone: _customer, reset: true);
+    final QueryPage again = await api.fetchMine(phone: _customer, reset: true, filter: AskedServiceFilter.closed);
+    expect(again.exhausted, isFalse, reason: 'the first page read again still names its next');
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/requests')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, null],
+        reason: 'a refresh that sent k1 would draw page two at the top of the list, as if it were the newest');
+  });
+
+  test('A REFUSED CURSOR (D9\'s 400 bad_cursor) is dropped, and «طلباتي» read from its first page', () async {
+    final _Server s = _Server()
+      ..rows = <Map<String, dynamic>>[_row(id: 'n1', status: 'open')]
+      ..next = 'k1';
+    final RequestsOwnerApi api = s.api();
+    await api.fetchMine(phone: _customer, reset: true);
+    s.refuseCursor = true;
+    final QueryPage again = await api.fetchMine(phone: _customer);
+    expect(again.rows.single.id, 'n1');
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/requests')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1', null]);
   });
 }

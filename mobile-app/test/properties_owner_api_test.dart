@@ -59,6 +59,8 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   /// «عقاراتي»'s cards when a test serves its own; the three below otherwise.
   List<Map<String, dynamic>>? cards;
+  /// The cursor the list names for its next page; null at its end.
+  String? next;
   PropertiesOwnerApi api() {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -67,7 +69,7 @@ class _Server {
         final String p = req.url.path;
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/me/properties')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'nextCursor': next, 'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1'), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الرخصة غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, lapsed: true),
           ]}), 200, headers: _json);
         }
@@ -160,11 +162,20 @@ void main() {
     expect(<int>[find.text('منتهي الصلاحية').evaluate().length, find.text('منشور').evaluate().length], <int>[0, 1]);
   });
 
-  test('a FULL page is truncated: G12 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
-    Future<PropertiesPage> serve(int n) =>
-        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchByOwner('+966552170078');
-    final List<PropertiesPage> pages = <PropertiesPage>[await serve(50), await serve(49), await serve(0)];
-    expect(<Object>[for (final PropertiesPage p in pages) <Object>[p.properties.length, p.truncated, p.exhausted]],
-        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
+  test('PAGES (G12, MINE-CURSOR): the first read sends no cursor; the next sends the first page\'s nextCursor as it came; a null nextCursor is the end', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..next = 'k1|opaque/+=';
+    final PropertiesPage first = await s.api().fetchByOwner('+966552170078');
+    expect(<Object?>[first.properties.single.id, first.exhausted, first.cursor?.token], <Object?>['n1', false, 'k1|opaque/+=']);
+    s
+      ..cards = <Map<String, dynamic>>[_card(id: 'n2')]
+      ..next = null;
+    final PropertiesPage second = await s.api().fetchByOwner('+966552170078', startAfter: first.cursor);
+    expect(<Object?>[second.properties.single.id, second.exhausted, second.cursor], <Object?>['n2', true, null]);
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/properties')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1|opaque/+='],
+        reason: 'a list\'s cursor goes back to it verbatim: another list\'s, or one rebuilt, is 400 bad_cursor');
+    expect(reads.map((http.Request r) => r.url.queryParameters['limit']).toSet(), <String>{'50'});
   });
 }

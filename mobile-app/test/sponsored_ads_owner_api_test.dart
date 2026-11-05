@@ -53,6 +53,8 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   /// «إعلاناتي»'s cards when a test serves its own; the three below otherwise.
   List<Map<String, dynamic>>? cards;
+  /// The cursor the list names for its next page; null at its end.
+  String? next;
   SponsoredAdsOwnerApi api({Object? cardPhotos, Object? endOfA1}) {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -62,7 +64,7 @@ class _Server {
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/me/ads')) {
-          return http.Response(jsonEncode(<String, dynamic>{'items': cards ?? <Map<String, dynamic>>[
+          return http.Response(jsonEncode(<String, dynamic>{'nextCursor': next, 'items': cards ?? <Map<String, dynamic>>[
             _card(id: 'p1', photos: cardPhotos), _card(id: 'r1', status: 'rejected', isActive: false, reviewNote: 'الصور غير واضحة'), _card(id: 'a1', status: 'approved', isActive: false, expiresAt: endOfA1),
           ]}), 200, headers: _json);
         }
@@ -137,11 +139,20 @@ void main() {
         reason: 'none never ends; one that does not parse is kept as it came');
   });
 
-  test('a FULL page is truncated: I8 takes a limit and no cursor, so fifty rows say nothing of a fifty-first (rev22, N-c)', () async {
-    Future<SponsoredAdsPage> serve(int n) =>
-        (_Server()..cards = <Map<String, dynamic>>[for (int i = 0; i < n; i++) _card(id: 'n$i')]).api().fetchByPublisher('+966552170078');
-    final List<SponsoredAdsPage> pages = <SponsoredAdsPage>[await serve(50), await serve(49), await serve(0)];
-    expect(<Object>[for (final SponsoredAdsPage p in pages) <Object>[p.ads.length, p.truncated, p.exhausted]],
-        <Object>[<Object>[50, true, true], <Object>[49, false, true], <Object>[0, false, true]]);
+  test('PAGES (I8, MINE-CURSOR): the first read sends no cursor; the next sends the first page\'s nextCursor as it came; a null nextCursor is the end', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..next = 'k1|opaque/+=';
+    final SponsoredAdsPage first = await s.api().fetchByPublisher('+966552170078');
+    expect(<Object?>[first.ads.single.id, first.exhausted, first.cursor?.token], <Object?>['n1', false, 'k1|opaque/+=']);
+    s
+      ..cards = <Map<String, dynamic>>[_card(id: 'n2')]
+      ..next = null;
+    final SponsoredAdsPage second = await s.api().fetchByPublisher('+966552170078', startAfter: first.cursor);
+    expect(<Object?>[second.ads.single.id, second.exhausted, second.cursor], <Object?>['n2', true, null]);
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/ads')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1|opaque/+='],
+        reason: 'a list\'s cursor goes back to it verbatim: another list\'s, or one rebuilt, is 400 bad_cursor');
+    expect(reads.map((http.Request r) => r.url.queryParameters['limit']).toSet(), <String>{'50'});
   });
 }

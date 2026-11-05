@@ -38,24 +38,23 @@ class SponsoredAdsOwnerApi implements SponsoredAdsOwnerReads {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  /// ONE PAGE: `GET /me/ads` takes a limit and no cursor, so the page is the
-  /// whole answer — the newest fifty until I8 pages.
+  /// One page of I8, newest first; [ownerNextCursor] names the next (MINE-CURSOR).
   static const int pageLimit = 50;
 
   @override
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit}) async {
-    if (startAfter != null) return SponsoredAdsPage.end;
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
     final Map<String, dynamic> json =
-        await _client.getJson('/me/ads', query: <String, String>{'limit': '${limit ?? pageLimit}'}, auth: true);
+        await readOwnerPage(_client, '/me/ads', limit ?? pageLimit, startAfter);
     final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<SponsoredAd> items = raw
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
         .map((Map<String, dynamic> m) => _fromView(m, names, trades, phone))
         .toList();
-    return SponsoredAdsPage(ads: items, cursor: null, exhausted: true, truncated: raw.length >= (limit ?? pageLimit));
+    final PageCursor? next = ownerNextCursor(json);
+    return SponsoredAdsPage(ads: items, cursor: next, exhausted: next == null);
   }
 
   @override

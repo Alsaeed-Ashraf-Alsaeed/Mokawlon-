@@ -121,11 +121,12 @@ class _PropertyOwner implements PropertiesOwnerReads {
   _PropertyOwner(this.mine);
   List<Property> mine;
   int reads = 0;
-  bool truncated = false;
+  /// A next page exists: the read names a cursor, and the footer offers «عرض المزيد» where its end would be.
+  bool more = false;
   @override
   Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async {
     reads++;
-    return PropertiesPage(properties: <Property>[...mine], cursor: null, exhausted: true, truncated: truncated);
+    return PropertiesPage(properties: <Property>[...mine], cursor: more ? const PageCursor('k1') : null, exhausted: !more);
   }
 
   @override
@@ -200,11 +201,12 @@ class _AdOwner implements SponsoredAdsOwnerReads {
   _AdOwner(this.mine);
   List<SponsoredAd> mine;
   int reads = 0;
-  bool truncated = false;
+  /// A next page exists: the read names a cursor, and the footer offers «عرض المزيد» where its end would be.
+  bool more = false;
   @override
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {PageCursor? startAfter, int? limit}) async {
     reads++;
-    return SponsoredAdsPage(ads: <SponsoredAd>[...mine], cursor: null, exhausted: true, truncated: truncated);
+    return SponsoredAdsPage(ads: <SponsoredAd>[...mine], cursor: more ? const PageCursor('k1') : null, exhausted: !more);
   }
 
   @override
@@ -261,11 +263,12 @@ class _ListingOwner implements ListingsOwnerReads {
   _ListingOwner(this.mine);
   List<Listing> mine;
   int reads = 0;
-  bool truncated = false;
+  /// A next page exists: the read names a cursor, and the footer offers «عرض المزيد» where its end would be.
+  bool more = false;
   @override
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async {
     reads++;
-    return ListingsPage(listings: <Listing>[...mine], cursor: null, exhausted: true, truncated: truncated);
+    return ListingsPage(listings: <Listing>[...mine], cursor: more ? const PageCursor('k1') : null, exhausted: !more);
   }
 
   @override
@@ -292,14 +295,15 @@ AskedService _request() => AskedService.fromJson(<String, dynamic>{
       'services': <String>['سباكة'], 'images': <String>[], 'apiId': 'q1',
     });
 
-/// D9: one request, and whether the read came back full.
+/// D9: one request, and whether a next page exists — one this fake never fills, so the cubit's
+/// rounds end on their own bound with the list still open.
 class _RequestOwner implements RequestsOwnerReads {
-  _RequestOwner({required this.truncated});
-  final bool truncated;
+  _RequestOwner({required this.more});
+  final bool more;
   @override
   Future<QueryPage> fetchMine({required String phone, bool reset = false, AskedServiceFilter filter = AskedServiceFilter.all}) async {
-    if (!reset) return QueryPage.end;
-    return QueryPage(<PageRow>[PageRow(id: 'q1', data: _request().toJson())], exhausted: true, truncated: truncated);
+    if (!reset) return QueryPage(const <PageRow>[], exhausted: !more);
+    return QueryPage(<PageRow>[PageRow(id: 'q1', data: _request().toJson())], exhausted: !more);
   }
 
   @override
@@ -317,15 +321,13 @@ class _Board implements RequestsReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-Future<void> _requestsPage(WidgetTester tester, {required bool onlyMine, required bool truncated}) async {
+Future<void> _requestsPage(WidgetTester tester, {required bool onlyMine, required bool more}) async {
   userPhone = _seller;
   isGuestUser = false;
   final UsersCubit users = UsersCubit()
     ..currentUserModel = _user()
-    ..requestsOwner = _RequestOwner(truncated: truncated)
+    ..requestsOwner = _RequestOwner(more: more)
     ..requestsReads = _Board();
-  // The board never reads «طلباتي»: the flag stands for a «طلباتي» read earlier in the session.
-  if (!onlyMine) users.myAskedServicesTruncated = truncated;
   addTearDown(users.close);
   // At the test's default size, as board_chips_test pumps this page: the test font draws Arabic
   // wider than the phone does, and a chip row overflows a 411-wide view only here.
@@ -587,51 +589,56 @@ void main() {
     });
   });
 
-  group('a FULL owner list says nothing of its end: G12, H9, I8 and D9 read fifty and no cursor (rev22, N-c)', () {
+  group('an owner list says its end only after its last page; while G12, H9, I8 or D9 names a next page the footer offers more (MINE-CURSOR)', () {
     testWidgets('«عقاراتي»', (WidgetTester tester) async {
-      final List<int> drawn = <int>[];
-      for (final bool truncated in <bool>[true, false]) {
+      final List<int> drawn = <int>[], offered = <int>[];
+      for (final bool more in <bool>[true, false]) {
         await tester.pumpWidget(const SizedBox());  // a fresh page for each arm, never the last one's state
-        final _PropertyOwner owner = _PropertyOwner(<Property>[_property()])..truncated = truncated;
+        final _PropertyOwner owner = _PropertyOwner(<Property>[_property()])..more = more;
         await _myProperties(tester, _PropertyWrites(), owner);
         drawn.add(_n('لا توجد إعلانات أخرى'));
+        offered.add(_n('عرض المزيد'));
       }
-      expect(drawn, <int>[0, 1]);
+      expect(<List<int>>[drawn, offered], <List<int>>[<int>[0, 1], <int>[1, 0]]);
     });
 
     testWidgets('«إعلاناتي»', (WidgetTester tester) async {
-      final List<int> drawn = <int>[];
-      for (final bool truncated in <bool>[true, false]) {
+      final List<int> drawn = <int>[], offered = <int>[];
+      for (final bool more in <bool>[true, false]) {
         await tester.pumpWidget(const SizedBox());  // a fresh page for each arm, never the last one's state
-        final _AdOwner owner = _AdOwner(<SponsoredAd>[_ad()])..truncated = truncated;
+        final _AdOwner owner = _AdOwner(<SponsoredAd>[_ad()])..more = more;
         await _mySponsored(tester, _AdWrites(), owner);
         drawn.add(_n('لا توجد إعلانات أخرى'));
+        offered.add(_n('عرض المزيد'));
       }
-      expect(drawn, <int>[0, 1]);
+      expect(<List<int>>[drawn, offered], <List<int>>[<int>[0, 1], <int>[1, 0]]);
     });
 
     testWidgets('«عروضي»', (WidgetTester tester) async {
-      final List<int> drawn = <int>[];
-      for (final bool truncated in <bool>[true, false]) {
+      final List<int> drawn = <int>[], offered = <int>[];
+      for (final bool more in <bool>[true, false]) {
         await tester.pumpWidget(const SizedBox());  // a fresh page for each arm, never the last one's state
-        final _ListingOwner owner = _ListingOwner(<Listing>[_listing()])..truncated = truncated;
+        final _ListingOwner owner = _ListingOwner(<Listing>[_listing()])..more = more;
         await _myListings(tester, _ListingWrites(), owner);
         drawn.add(_n('لا توجد عروض أخرى'));
+        offered.add(_n('عرض المزيد'));
       }
-      expect(drawn, <int>[0, 1]);
+      expect(<List<int>>[drawn, offered], <List<int>>[<int>[0, 1], <int>[1, 0]]);
     });
 
     testWidgets('«طلباتي»; and the public board on the same page keeps its end, whatever «طلباتي» read', (WidgetTester tester) async {
-      final List<int> drawn = <int>[];
-      for (final bool truncated in <bool>[true, false]) {
+      final List<int> drawn = <int>[], offered = <int>[];
+      for (final bool more in <bool>[true, false]) {
         await tester.pumpWidget(const SizedBox());  // a fresh page for each arm, never the last one's state
-        await _requestsPage(tester, onlyMine: true, truncated: truncated);
+        await _requestsPage(tester, onlyMine: true, more: more);
         drawn.add(_n('لا توجد طلبات أخرى'));
+        offered.add(_n('عرض المزيد'));
       }
       await tester.pumpWidget(const SizedBox());
-      await _requestsPage(tester, onlyMine: false, truncated: true);
+      await _requestsPage(tester, onlyMine: false, more: true);
       drawn.add(_n('لا توجد طلبات أخرى'));
-      expect(drawn, <int>[0, 1, 1]);
+        offered.add(_n('عرض المزيد'));
+      expect(<List<int>>[drawn, offered], <List<int>>[<int>[0, 1, 1], <int>[1, 0, 0]]);
     });
   });
 }

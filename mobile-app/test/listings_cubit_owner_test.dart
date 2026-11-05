@@ -27,9 +27,15 @@ class _Owner implements ListingsOwnerReads {
   final Listing? detail;
   final bool failDetail;
   final List<String> asked = <String>[];
+  /// The cursor H9 names for its next page; null at its end.
+  String? next;
+  /// Each cursor the cubit sent, in order.
+  final List<PageCursor?> cursors = <PageCursor?>[];
   @override
-  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
-      ListingsPage(listings: mine, cursor: null, exhausted: true);
+  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async {
+    cursors.add(startAfter);
+    return ListingsPage(listings: mine, cursor: next == null ? null : PageCursor(next!), exhausted: next == null);
+  }
   @override
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async {
     asked.add(id);
@@ -46,6 +52,18 @@ void main() {
     final MyListingsState state = cubit.state as MyListingsState;
     expect(state.listings.map((Listing l) => l.id), <String>['p1', 'p2']);
     expect(state.completed, isTrue);
+  });
+
+  test('MINE-CURSOR: «عروضي» reads its next page by the cursor H9 named, and a refresh after paging reads the first page, '
+      'sending no cursor', () async {
+    final _Owner owner = _Owner(mine: <Listing>[_one(id: 'p1')])..next = 'k1';
+    final ListingsCubit cubit = ListingsCubit(listingsOwner: owner);
+    cubit.bind(_seller);
+    await cubit.loadMine(reset: true);
+    await cubit.loadMine(more: true);
+    await cubit.loadMine(reset: true);
+    expect(owner.cursors.map((PageCursor? c) => c?.token).toList(), <Object?>[null, 'k1', null],
+        reason: 'a refresh that sent the last page\'s cursor would draw page two as the top of «عروضي»');
   });
 
   test('one of mine whole carries the uploads beside the addresses, and the form pairs them; a read that fails is null, not a crash', () async {

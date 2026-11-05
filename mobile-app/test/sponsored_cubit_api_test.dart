@@ -13,6 +13,7 @@ import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
+import 'package:real_state/data/api/page.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _publisher = '+966552170078';
@@ -62,10 +63,15 @@ class _Owner implements SponsoredAdsOwnerReads {
   List<SponsoredAd> mine;
   final SponsoredAd? detail;
   int reads = 0;
+  /// The cursor I8 names for its next page; null at its end.
+  String? next;
+  /// Each cursor the cubit sent, in order.
+  final List<PageCursor?> cursors = <PageCursor?>[];
   @override
   Future<SponsoredAdsPage> fetchByPublisher(String phone, {startAfter, int? limit}) async {
     reads++;
-    return SponsoredAdsPage(ads: <SponsoredAd>[...mine], cursor: null, exhausted: true);
+    cursors.add(startAfter);
+    return SponsoredAdsPage(ads: <SponsoredAd>[...mine], cursor: next == null ? null : PageCursor(next!), exhausted: next == null);
   }
   @override
   Future<SponsoredAd?> fetchMineDetail(String id, {required String phone}) async => detail;
@@ -123,6 +129,18 @@ void main() {
     expect((cubit.state as SponsoredMineState).ads.map((SponsoredAd a) => a.id), <String>['a1', 'a2']);
     final SponsoredAd whole = (await cubit.mineDetail('a1'))!;
     expect(PickedPhoto.paired(whole.images, whole.uploadIds).map((PickedPhoto p) => p.uploadId), <String?>[_u1, null]);
+  });
+
+  test('MINE-CURSOR: «إعلاناتي» reads its next page by the cursor I8 named, and a refresh after paging reads the first page, '
+      'sending no cursor', () async {
+    final _Owner owner = _Owner(mine: <SponsoredAd>[_one(id: 'a1')])..next = 'k1';
+    final SponsoredCubit cubit = SponsoredCubit(adsWrites: _ApiWrites(), adsOwner: owner);
+    cubit.bind(_publisher);
+    await cubit.loadMine(reset: true);
+    await cubit.loadMine(more: true);
+    await cubit.loadMine(reset: true);
+    expect(owner.cursors.map((PageCursor? c) => c?.token).toList(), <Object?>[null, 'k1', null],
+        reason: 'a refresh that sent the last page\'s cursor would draw page two as the top of «إعلاناتي»');
   });
 
   test('I12 (R22-W13-2): «إعادة النشر» on the API is the renewal door — no edit sent, no bell rung, no list read — and the copy is put as the server leaves the row: in review, switched on, no run, no note', () async {

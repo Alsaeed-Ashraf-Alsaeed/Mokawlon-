@@ -121,7 +121,6 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                                   ? null
                                   : 'تعذر تحميل المزيد من الإعلانات',
                               endLabel: 'لا توجد إعلانات أخرى',
-                              truncated: cubit.mineTruncated,
                               onLoadMore: () => cubit.loadMine(more: true),
                               onRetry: () => cubit.loadMine(more: true),
                             );
