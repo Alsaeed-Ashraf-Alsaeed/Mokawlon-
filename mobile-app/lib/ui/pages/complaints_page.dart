@@ -10,6 +10,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../data/models/complaint.dart';
 import '../../data/api/complaints_api.dart';
+import '../../data/riyadh_time.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import 'complaints_policy_page.dart';
@@ -49,15 +50,51 @@ class ComplaintsPage extends StatefulWidget {
   /// Where an attachment comes from; the gallery when null. A test hands one in.
   final Future<XFile?> Function()? pickImage;
 
-  /// The type the signed PUT is bound to, from the picked file's name: the
-  /// picker re-encodes what it bounds, and names what it wrote.
+  /// The type the signed PUT is bound to, read from the bytes that are sent,
+  /// or null for bytes that are none of the register's images. The picker
+  /// re-encodes what it bounds (JPEG, or PNG where the image has alpha) and
+  /// keeps the name it was given, so a name describes the file before the
+  /// picker, not what reaches the store (rev22, INTAKE F-4: every opaque PNG
+  /// and every WebP was stored as JPEG bytes labelled png and webp).
   @visibleForTesting
-  static String imageTypeOf(String name) {
-    final String lower = name.toLowerCase();
-    if (lower.endsWith('.png')) return 'image/png';
-    if (lower.endsWith('.webp')) return 'image/webp';
-    return 'image/jpeg';
+  static String? imageTypeOf(Uint8List bytes) {
+    bool at(int offset, List<int> signature) {
+      if (bytes.length < offset + signature.length) return false;
+      for (int i = 0; i < signature.length; i++) {
+        if (bytes[offset + i] != signature[i]) return false;
+      }
+      return true;
+    }
+
+    if (at(0, const <int>[0xFF, 0xD8, 0xFF])) return 'image/jpeg';
+    if (at(0, const <int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) return 'image/png';
+    // RIFF, four bytes of length, then WEBP.
+    if (at(0, const <int>[0x52, 0x49, 0x46, 0x46]) && at(8, const <int>[0x57, 0x45, 0x42, 0x50])) {
+      return 'image/webp';
+    }
+    return null;
   }
+
+  /// The picked name, its extension made to say what [type] the bytes are:
+  /// the register lists the name, and `scaled_29.png` over JPEG bytes is a
+  /// name that lies about its file.
+  @visibleForTesting
+  static String evidenceName(String picked, String type) {
+    final List<String> fits = type == 'image/png'
+        ? const <String>['png']
+        : type == 'image/webp'
+            ? const <String>['webp']
+            : const <String>['jpg', 'jpeg'];
+    final int dot = picked.lastIndexOf('.');
+    final String stem = dot > 0 ? picked.substring(0, dot) : picked;
+    final String ext = dot > 0 ? picked.substring(dot + 1).toLowerCase() : '';
+    if (fits.contains(ext)) return picked;
+    return '${stem.isEmpty ? 'مستند' : stem}.${fits.first}';
+  }
+
+  /// The phone a guest's HomePage carries is the word `guest`, not a number:
+  /// a guest's form starts empty (rev22, INTAKE O-1).
+  static String _signedInPhone(String phone) => phone == 'guest' ? '' : phone;
 
   @override
   State<ComplaintsPage> createState() => _ComplaintsPageState();
@@ -73,7 +110,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   // ------------------------------------------------------------ filing state
   final TextEditingController _name = TextEditingController();
   late final TextEditingController _phone =
-      TextEditingController(text: widget.phone);
+      TextEditingController(text: ComplaintsPage._signedInPhone(widget.phone));
   final TextEditingController _email = TextEditingController();
   final TextEditingController _nationalId = TextEditingController();
   final TextEditingController _subject = TextEditingController();
@@ -90,12 +127,16 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   // --------------------------------------------------------- tracking state
   late final TextEditingController _caseNumber = TextEditingController();
   late final TextEditingController _trackPhone =
-      TextEditingController(text: widget.phone);
+      TextEditingController(text: ComplaintsPage._signedInPhone(widget.phone));
   final TextEditingController _message = TextEditingController();
 
   bool _looking = false;
   String? _trackError;
   TrackedComplaint? _found;
+
+  /// The phone [_found] was looked up under: every move on that case is sent
+  /// with it, never with whatever the phone field holds by then.
+  String _foundPhone = '';
 
   /// Which case action the complainant has opened, if any.
   _CaseAction? _openAction;
@@ -104,8 +145,9 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
 
   bool _uploading = false;
 
-  /// What the register lists on the case just filed: zero until Q6b answers.
-  int _receiptFiles = 0;
+  /// What is left of the five on the case just filed: all five until the
+  /// register answers the case (Q6b, or Q2 after a refused upload).
+  int _receiptLeft = ComplaintLimits.maxEvidenceFiles;
 
   @override
   void dispose() {
@@ -157,9 +199,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _error = null;
     });
 
+    final String phone = _phone.text.trim();
     final ComplaintApiResult result = await _api.submit(
       name: _name.text.trim(),
-      phone: _phone.text.trim(),
+      phone: phone,
       email: _email.text.trim(),
       nationalId: _nationalId.text.trim(),
       category: _category,
@@ -173,9 +216,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     setState(() {
       _sending = false;
       if (result.success) {
-        _receiptFiles = 0;
+        _receiptLeft = ComplaintLimits.maxEvidenceFiles;
         _receipt = _Receipt(
           caseNumber: result.caseNumber ?? '',
+          phone: phone,
           createdAt: result.createdAt ?? '',
           dueAt: result.dueAt ?? '',
         );
@@ -203,9 +247,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _actionDone = null;
     });
 
+    final String phone = _trackPhone.text.trim();
     final ComplaintApiResult result = await _api.track(
       caseNumber: _caseNumber.text.trim(),
-      phone: _trackPhone.text.trim(),
+      phone: phone,
     );
 
     if (!mounted) return;
@@ -213,6 +258,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _looking = false;
       if (result.success) {
         _found = result.complaint;
+        _foundPhone = phone;
         // Opened by default when we are the ones waiting: the case is blocked
         // on this box, and making them find it first is how a request for
         // clarification turns into a stalled complaint.
@@ -241,7 +287,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       _trackError = null;
     });
 
-    final String phone = _trackPhone.text.trim();
+    final String phone = _foundPhone;
+    final bool wasPaused = c.status == ComplaintStatus.awaitingComplainant;
     final ComplaintApiResult result;
     switch (action) {
       case _CaseAction.respond:
@@ -265,7 +312,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         _found = result.complaint;
         _message.clear();
         _openAction = null;
-        _actionDone = _doneMessage(action);
+        _actionDone = _doneMessage(action, wasPaused: wasPaused);
       } else {
         _trackError = result.message;
       }
@@ -277,10 +324,15 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   /// A plain switch, not a Dart 3 switch expression: this app's SDK constraint
   /// predates those, and raising it on a shipping build to save four lines is
   /// not a trade worth making.
-  String _doneMessage(_CaseAction action) {
+  ///
+  /// The clock resumes only where it had stopped: a reply to a case that was
+  /// not waiting on the complainant restarts nothing (rev22, INTAKE O-2).
+  String _doneMessage(_CaseAction action, {required bool wasPaused}) {
     switch (action) {
       case _CaseAction.respond:
-        return 'وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة.';
+        return wasPaused
+            ? 'وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة.'
+            : 'وصلنا ردك وسُجل في سجل الشكوى.';
       case _CaseAction.appeal:
         return 'سُجل تظلمك وأُعيد فتح الشكوى للدراسة.';
       case _CaseAction.withdraw:
@@ -309,8 +361,19 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   /// of PDFs would be a new dependency for a file people overwhelmingly send
   /// as a photograph anyway. The website accepts PDFs, and the same case
   /// accepts them from there.
-  Future<void> _attach(String caseNumber, int already) async {
-    if (already >= ComplaintLimits.maxEvidenceFiles) {
+  ///
+  /// The page can hold two cases at once — the receipt of the case just filed
+  /// and a case looked up by number — so each button passes its own case's
+  /// number and the phone that case is reached by, and Q6b's answer goes only
+  /// into the case it names (rev22, INTAKE F-3: attach took its phone by which
+  /// state was set, and wrote its answer into both).
+  ///
+  /// [remaining] is the register's own count (`slotsLeft`). A refused upload
+  /// answers no case, and one whose PUT died still holds its place, so the
+  /// register is asked once more (Q2) and its count drawn again (rev22, INTAKE
+  /// F-5; the site's attachInOrder does the same).
+  Future<void> _attach(String caseNumber, String phone, int remaining) async {
+    if (remaining <= 0) {
       showAlertToast('بلغت الحد الأقصى للمرفقات', context);
       return;
     }
@@ -329,26 +392,43 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       return;
     }
 
+    final String? type = ComplaintsPage.imageTypeOf(bytes);
+    if (type == null) {
+      if (!mounted) return;
+      setState(() => _uploading = false);
+      showAlertToast(const ComplaintApiResult(false, errorCode: 'unsupported_type').message, context);
+      return;
+    }
+
     final ComplaintApiResult result = await _api.attach(
       caseNumber: caseNumber,
-      phone: _receipt != null ? _phone.text.trim() : _trackPhone.text.trim(),
+      phone: phone,
       evidence: ComplaintEvidence(
-        name: picked.name,
-        contentType: ComplaintsPage.imageTypeOf(picked.name),
+        name: ComplaintsPage.evidenceName(picked.name, type),
+        contentType: type,
         bytes: bytes,
       ),
     );
 
+    // Q6b answers the case as it now stands, so the attachment appears in its
+    // own record — and the receipt counts toward the ceiling — with no second
+    // lookup spending the address's meter. A refusal answers no case: only
+    // then is the register asked again, once, and a failure of that is silent
+    // (the refusal is what the complainant is told).
+    TrackedComplaint? now = result.complaint;
+    if (!result.success && now == null) {
+      final ComplaintApiResult again = await _api.track(caseNumber: caseNumber, phone: phone);
+      if (again.success) now = again.complaint;
+    }
+
     if (!mounted) return;
     setState(() {
       _uploading = false;
-      // Q6b answers the case as it now stands, so the attachment appears in
-      // its own record — and the receipt counts toward the ceiling — with no
-      // second lookup spending the address's meter.
-      final TrackedComplaint? now = result.complaint;
+      // Into the case it names only: the receipt and a tracked case may both
+      // be on the page.
       if (now == null) return;
-      if (_found != null) _found = now;
-      if (_receipt != null) _receiptFiles = now.evidence.length;
+      if (_found?.caseNumber == now.caseNumber) _found = now;
+      if (_receipt?.caseNumber == now.caseNumber) _receiptLeft = now.evidenceLeft;
     });
 
     if (!result.success) {
@@ -436,8 +516,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     return <Widget>[
       Text(
         'تُقيَّد كل شكوى في سجل الشكاوى بمجرد إرسالها، ويصدر لها رقم قيد '
-        'وتاريخ قيد يظهران لك مباشرة وتصلك رسالة بهما على جوالك. لا يلزم أن '
-        'يكون لديك حساب.',
+        'وتاريخ قيد يظهران لك مباشرة. لا يلزم أن يكون لديك حساب.',
         textAlign: TextAlign.right,
         style: AppTheme.caption.copyWith(height: 1.7),
       ),
@@ -570,17 +649,17 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
             SizedBox(height: 10.h),
             Text(
               'قُيدت شكواك في سجل الشكاوى. احتفظ برقم القيد التالي — به تتابع '
-              'شكواك وترد على ما يُطلب منك وتتظلم من النتيجة إن لزم. أرسلناه '
-              'أيضاً في رسالة على جوالك.',
+              'شكواك وترد على ما يُطلب منك وتتظلم من النتيجة إن لزم. انسخه أو '
+              'احفظ صورة لهذه الشاشة، فلا نرسله في رسالة.',
               textAlign: TextAlign.right,
               style: AppTheme.caption.copyWith(height: 1.7),
             ),
             SizedBox(height: 14.h),
             _receiptRow('رقم قيد الشكوى', r.caseNumber, emphasis: true),
             SizedBox(height: 8.h),
-            _receiptRow('تاريخ القيد', _shortStamp(r.createdAt)),
+            _receiptRow('تاريخ القيد', riyadhMinute(r.createdAt)),
             SizedBox(height: 8.h),
-            _receiptRow('الموعد الملتزم به للإغلاق', _dayStamp(r.dueAt)),
+            _receiptRow('الموعد الملتزم به للإغلاق', riyadhDay(r.dueAt)),
           ],
         ),
       ),
@@ -595,7 +674,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         style: AppTheme.caption.copyWith(height: 1.7),
       ),
       SizedBox(height: 10.h),
-      _attachButton(r.caseNumber, _receiptFiles),
+      _attachButton(r.caseNumber, r.phone, _receiptLeft),
 
       SizedBox(height: 18.h),
       _primaryButton(
@@ -607,8 +686,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           // next tab is the kind of friction that makes a register feel like
           // paperwork.
           setState(() {
-            _caseNumber.text = _receipt?.caseNumber ?? '';
-            _trackPhone.text = _phone.text.trim();
+            _caseNumber.text = r.caseNumber;
+            _trackPhone.text = r.phone;
             _tracking = true;
           });
           _look();
@@ -672,8 +751,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     );
   }
 
-  Widget _attachButton(String caseNumber, int already) {
-    final int remaining = ComplaintLimits.maxEvidenceFiles - already;
+  Widget _attachButton(String caseNumber, String phone, int remaining) {
     if (remaining <= 0) {
       return Text(
         'بلغت الحد الأقصى للمرفقات (${ComplaintLimits.maxEvidenceFiles}).',
@@ -692,7 +770,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10.r)),
             ),
-            onPressed: _uploading ? null : () => _attach(caseNumber, already),
+            onPressed: _uploading ? null : () => _attach(caseNumber, phone, remaining),
             icon: _uploading
                 ? SizedBox(
                     width: 15.r,
@@ -709,7 +787,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         ),
         SizedBox(height: 6.h),
         Text(
-          'صور حتى ٤ ميجابايت · $remaining متبقية',
+          'صور حتى 4 ميجابايت · $remaining متبقية',
           textAlign: TextAlign.right,
           style: AppTheme.caption.copyWith(fontSize: 10.r),
         ),
@@ -861,7 +939,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           ],
           SizedBox(height: 12.h),
           // The four facts المادة الثامنة/٨ names.
-          _kv('تاريخ القيد', _shortStamp(c.createdAt)),
+          _kv('تاريخ القيد', riyadhMinute(c.createdAt)),
           _kv(
             'مدة المعالجة',
             c.paused
@@ -870,7 +948,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           ),
           _kv(
             c.closedAt.isEmpty ? 'الموعد الملتزم به' : 'تاريخ الإغلاق',
-            c.closedAt.isEmpty ? _dayStamp(c.dueAt) : _shortStamp(c.closedAt),
+            c.closedAt.isEmpty ? riyadhDay(c.dueAt) : riyadhMinute(c.closedAt),
           ),
           _kv('نوع الشكوى', c.category.shortLabel),
           if (c.appealCount > 0) _kv('عدد التظلمات', '${c.appealCount}'),
@@ -949,7 +1027,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
                       child: Text(a.name,
                           textAlign: TextAlign.right, style: AppTheme.caption),
                     ),
-                    Text(_shortStamp(a.at),
+                    Text(riyadhMinute(a.at),
                         style: AppTheme.caption.copyWith(fontSize: 10.r)),
                   ],
                 ),
@@ -998,8 +1076,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
                           ),
                           Text(
                             stage.isMine
-                                ? '${_shortStamp(stage.at)} · منك'
-                                : _shortStamp(stage.at),
+                                ? '${riyadhMinute(stage.at)} · منك'
+                                : riyadhMinute(stage.at),
                             textAlign: TextAlign.right,
                             style: AppTheme.caption.copyWith(fontSize: 11.r),
                           ),
@@ -1033,9 +1111,14 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   Widget _caseActions(TrackedComplaint c) {
     final bool any = c.canRespond || c.canAppeal || c.canWithdraw;
     if (!any) {
+      // A withdrawn case was never open to a تظلم, so no deadline ran out on
+      // it (rev22, INTAKE O-2).
       return Text(
-        'هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو '
-        'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.',
+        c.status == ComplaintStatus.withdrawn
+            ? 'سُحبت هذه الشكوى بطلبك وأُغلقت. يمكنك تقديم شكوى جديدة، أو '
+                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.'
+            : 'هذه الشكوى مغلقة وانتهت مهلة التظلم عليها. يمكنك تقديم شكوى جديدة، أو '
+                'التقدم مباشرة إلى الهيئة العامة للعقار على الرقم الموحد ١٩٩١١.',
         textAlign: TextAlign.right,
         style: AppTheme.caption.copyWith(height: 1.7),
       );
@@ -1090,7 +1173,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           SizedBox(height: 16.h),
           _sectionTitle('إرفاق مستندات'),
           SizedBox(height: 8.h),
-          _attachButton(c.caseNumber, c.evidence.length),
+          _attachButton(c.caseNumber, _foundPhone, c.evidenceLeft),
         ],
       ],
     );
@@ -1294,14 +1377,6 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   }
 
   // ------------------------------------------------------------- form parts
-
-  /// `2026-09-07 14:03:11.000000` → `2026-09-07 14:03`. The register stores
-  /// microseconds because Dart writes them; nobody needs to read them.
-  String _shortStamp(String stamp) =>
-      stamp.length >= 16 ? stamp.substring(0, 16) : stamp;
-
-  String _dayStamp(String stamp) =>
-      stamp.length >= 10 ? stamp.substring(0, 10) : stamp;
 
   Widget _sectionTitle(String text) => Text(
         text,
@@ -1507,11 +1582,16 @@ enum _CaseAction { respond, appeal, withdraw }
 class _Receipt {
   const _Receipt({
     required this.caseNumber,
+    required this.phone,
     required this.createdAt,
     required this.dueAt,
   });
 
   final String caseNumber;
+
+  /// The phone the case was filed under: what an attachment from the receipt
+  /// is sent with, and what «متابعة الشكوى» looks it up by.
+  final String phone;
   final String createdAt;
   final String dueAt;
 }

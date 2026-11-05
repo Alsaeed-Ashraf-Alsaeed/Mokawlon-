@@ -146,6 +146,15 @@ class ComplaintsApi {
   /// connection, and timing it out early would discard bytes already sent.
   final Duration uploadTimeout;
 
+  /// How long a PUT may run: [uploadTimeout], or less where the signature
+  /// itself dies sooner (`expiresInSeconds`, which Q6a sends) — a PUT past
+  /// its signature cannot land, so waiting longer only holds the button.
+  Duration _putBound(Object? signedPut) {
+    final Object? life = signedPut is Map ? signedPut['expiresInSeconds'] : null;
+    if (life is int && life > 0 && Duration(seconds: life) < uploadTimeout) return Duration(seconds: life);
+    return uploadTimeout;
+  }
+
   /// An optional field the form left empty is sent as null, never as `''`:
   /// the register reads absent and empty alike only where it says so.
   static String? _orNull(String value) => value.isEmpty ? null : value;
@@ -273,7 +282,15 @@ class ComplaintsApi {
       });
       final Object? ordinal = signed['ordinal'];
       if (ordinal is! int) return const ComplaintApiResult(false, errorCode: 'bad_answer');
-      await putSignedUpload(_store, signed['upload'], evidence.contentType, evidence.bytes, timeout: uploadTimeout);
+      try {
+        await putSignedUpload(_store, signed['upload'], evidence.contentType, evidence.bytes,
+            timeout: _putBound(signed['upload']));
+      } on ApiException {
+        // The store, not the API: Q6a answered a moment ago, so a PUT that
+        // fails or never ends is the upload's failure, said as one — never the
+        // complainant's own network (rev22, INTAKE F-5).
+        return const ComplaintApiResult(false, errorCode: 'upload_failed');
+      }
       return _answered(await _client.postJson('/complaints/evidence/complete', <String, dynamic>{
         'caseNumber': caseNumber,
         'phone': phone,

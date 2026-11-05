@@ -243,6 +243,7 @@ class TrackedComplaint {
     required this.canRespond,
     required this.evidence,
     required this.timeline,
+    this.slotsLeft,
   });
 
   /// The register's own number, e.g. `MK-2026-000123-K4QM` — year, sequence,
@@ -281,6 +282,22 @@ class TrackedComplaint {
   /// can, moderators included — which is what makes it worth showing.
   final List<ComplaintStage> timeline;
 
+  /// What is left of the five by the register's own count (`slotsLeft`, 0353):
+  /// the files it lists AND the uploads still able to finish. A PUT that died
+  /// holds its place until its signature's life is out, which no list of
+  /// documents shows (rev22, INTAKE F-5; rev11's SI-a on the site). Null when
+  /// the answer did not carry a whole number from 0 to 5.
+  final int? slotsLeft;
+
+  /// How many more documents this case takes: the register's remainder when it
+  /// said one, else five less the documents listed.
+  int get evidenceLeft {
+    final int? left = slotsLeft;
+    if (left != null) return left;
+    final int listed = ComplaintLimits.maxEvidenceFiles - evidence.length;
+    return listed < 0 ? 0 : listed;
+  }
+
   factory TrackedComplaint.fromJson(Map<String, dynamic> json) {
     List<T> listOf<T>(Object? raw, T Function(Map<String, dynamic>) make) =>
         raw is List
@@ -308,8 +325,12 @@ class TrackedComplaint {
       canRespond: json['canRespond'] == true,
       evidence: listOf(json['evidence'], ComplaintAttachment.fromJson),
       timeline: listOf(json['timeline'], ComplaintStage.fromJson),
+      slotsLeft: _slotsOf(json['slotsLeft']),
     );
   }
+
+  static int? _slotsOf(Object? raw) =>
+      raw is int && raw >= 0 && raw <= ComplaintLimits.maxEvidenceFiles ? raw : null;
 }
 
 /// One stage of the published handling procedure.
@@ -334,8 +355,8 @@ const List<ComplaintProcedureStep> complaintProcedure =
     '١. القيد والاستلام',
     'فوراً',
     'بمجرد إرسال النموذج تُقيَّد الشكوى في سجل الشكاوى ويصدر لها رقم قيد '
-        'وتاريخ قيد يظهران لك مباشرة، وتصلك رسالة على جوالك تحمل الرقم '
-        'وتاريخه والموعد المتوقع للإغلاق.',
+        'وتاريخ قيد يظهران لك مباشرة، وتجد بهما في شاشة متابعة الشكوى الموعد '
+        'المتوقع للإغلاق.',
   ),
   ComplaintProcedureStep(
     '٢. الفرز والتصنيف',
@@ -355,9 +376,9 @@ const List<ComplaintProcedureStep> complaintProcedure =
   ComplaintProcedureStep(
     '٤. الإبلاغ بالنتيجة والإغلاق',
     'خلال ٥ أيام عمل من القيد',
-    'نبلغك بنتيجة الشكوى والإجراء المتخذ ومدة معالجتها في رسالة على جوالك، '
-        'وتظهر النتيجة كذلك في شاشة متابعة الشكوى. لا تُغلق أي شكوى دون تسجيل '
-        'سبب الإغلاق والإجراء المتخذ في السجل.',
+    'تظهر نتيجة الشكوى والإجراء المتخذ ومدة معالجتها في شاشة متابعة الشكوى '
+        'برقم القيد وجوالك. لا تُغلق أي شكوى دون تسجيل سبب الإغلاق والإجراء '
+        'المتخذ في السجل.',
   ),
   ComplaintProcedureStep(
     '٥. التظلم',
@@ -410,8 +431,7 @@ const List<ComplaintPolicySection> complaintPolicy = <ComplaintPolicySection>[
   ]),
   ComplaintPolicySection('ثالثاً: قيد الشكوى', <String>[
     'تُقيَّد كل شكوى في سجل الشكاوى فور استلامها، ويصدر لها رقم قيد فريد '
-        'وتاريخ قيد يُثبتان في السجل ويُبلَّغ بهما مقدم الشكوى مباشرة وعبر '
-        'رسالة على جواله.',
+        'وتاريخ قيد يُثبتان في السجل ويظهران لمقدم الشكوى مباشرة عند قيدها.',
     'رقم القيد متسلسل ولا يتكرر، ولا يجوز حذف أي شكوى من السجل بعد قيدها. '
         'وإذا سحب مقدم الشكوى شكواه أُثبت السحب في السجل ولم تُحذف الشكوى.',
   ]),

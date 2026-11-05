@@ -5,6 +5,7 @@
 // COMPLAINTS-INTAKE: the complainant's side of the register on the API — Q1 file, Q2 track,
 // Q3 respond, Q4 appeal, Q5 withdraw, Q6 evidence (backend/api/src/complaint-routes.ts) — where
 // the app posted to the Cloud Functions on every build.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -18,12 +19,15 @@ import 'package:image_picker/image_picker.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/complaints_api.dart';
 import 'package:real_state/data/models/complaint.dart';
+import 'package:real_state/data/riyadh_time.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _base = 'http://api.test/api/v1';
 const String _phone = '0552160053';
+const String _other = '0559020008';
 const String _caseNo = 'MK-2026-000201';
+const String _filed = 'MK-2026-000202';
 const String _registered = '2026-11-01T10:05:00.000Z';
 const String _due = '2026-11-08T10:05:00.000Z';
 
@@ -41,20 +45,32 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
     jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
     headers: _json);
 
-/// A case as Q2–Q5 and Q6b answer it (core's `TrackedComplaint`).
-Map<String, dynamic> _tracked({int evidence = 0}) => <String, dynamic>{
-      'caseNumber': _caseNo, 'registeredAt': _registered, 'dueAt': _due, 'closedAt': null, 'status': 'received',
+/// A case as Q2–Q5 and Q6b answer it (core's `TrackedComplaint`). [slots] is the register's own
+/// remainder (`slotsLeft`, 0353): five less the files listed unless a test holds a place a dead PUT kept.
+Map<String, dynamic> _tracked({
+  int evidence = 0,
+  int? slots,
+  String caseNumber = _caseNo,
+  String registered = _registered,
+  String due = _due,
+  String status = 'received',
+  bool canRespond = false,
+  bool canWithdraw = true,
+}) =>
+    <String, dynamic>{
+      'caseNumber': caseNumber, 'registeredAt': registered, 'dueAt': due, 'closedAt': null, 'status': status,
       'statusLabel': 'x', 'category': 'ad', 'categoryLabel': 'x', 'subject': 'إعلان بسعر غير صحيح',
       'details': 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن', 'reference': '', 'lastAction': 'none',
       'actionLabel': 'x', 'resolutionNote': '', 'resolvedAt': null, 'appealCount': 0, 'processingLabel': 'يومان',
-      'processingMinutes': 0, 'overdue': false, 'paused': false, 'metSla': null, 'canRespond': false,
-      'canWithdraw': true, 'canAppeal': false,
+      'processingMinutes': 0, 'overdue': false, 'paused': false, 'metSla': null, 'canRespond': canRespond,
+      'canWithdraw': canWithdraw, 'canAppeal': false,
       'timeline': <Map<String, dynamic>>[
-        <String, dynamic>{'status': 'received', 'statusLabel': 'x', 'action': 'none', 'actionLabel': 'x', 'actor': 'platform', 'at': _registered, 'note': ''},
+        <String, dynamic>{'status': 'received', 'statusLabel': 'x', 'action': 'none', 'actionLabel': 'x', 'actor': 'platform', 'at': registered, 'note': ''},
       ],
       'evidence': <Map<String, dynamic>>[
-        for (int i = 1; i <= evidence; i++) <String, dynamic>{'name': 'مستند-$i.jpg', 'at': _registered},
+        for (int i = 1; i <= evidence; i++) <String, dynamic>{'name': 'مستند-$i.jpg', 'at': registered},
       ],
+      'slotsLeft': slots ?? ComplaintLimits.maxEvidenceFiles - evidence,
     };
 
 /// The API and the object store, each answering by path and recording every request.
@@ -97,7 +113,13 @@ http.Response _signed(http.Request _) => _ok(<String, dynamic>{
       },
     });
 
-final Uint8List _png = Uint8List.fromList(List<int>.generate(64, (int i) => i));
+/// Bytes that begin as each type does: the page reads the type from them (INTAKE F-4).
+final Uint8List _png = Uint8List.fromList(<int>[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, ...List<int>.filled(56, 7)]);
+final Uint8List _jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
+final Uint8List _webp = Uint8List.fromList(<int>[...'RIFF'.codeUnits, 56, 0, 0, 0, ...'WEBP'.codeUnits, ...List<int>.filled(52, 7)]);
+final Uint8List _gif = Uint8List.fromList(<int>[...'GIF89a'.codeUnits, ...List<int>.filled(58, 7)]);
+/// A RIFF file that is not WebP (a WAVE sound): the four bytes at 8 decide, not the RIFF in front.
+final Uint8List _wave = Uint8List.fromList(<int>[...'RIFF'.codeUnits, 56, 0, 0, 0, ...'WAVE'.codeUnits, ...List<int>.filled(52, 7)]);
 
 Future<ComplaintApiResult> _file(ComplaintsApi api, {String email = '', String nationalId = '', String againstPhone = '', String reference = ''}) =>
     api.submit(
@@ -271,16 +293,40 @@ void main() {
           <Object?>['PUT', 'https://store.test/complaints/$_caseNo/3.png?sig=abc', 'image/png', _caseNo, _png]);
     });
 
-    test('Q6: a PUT the store refuses or never answers is said, and Q6b is never asked', () async {
+    test('Q6: a PUT the store refuses or cannot be reached on is said as the upload failing — never the complainant\'s own '
+        'network (INTAKE F-5: Q6a has just answered) — and Q6b is never asked', () async {
       for (final (http.Response Function(http.Request) store, String words) in <(http.Response Function(http.Request), String)>[
         ((_) => http.Response('denied', 403), _uploadFailed),
-        ((_) => throw http.ClientException('down'), _offline),
+        ((_) => throw http.ClientException('down'), _uploadFailed),
       ]) {
         final _Server s = _Server(<String, http.Response Function(http.Request)>{'/complaints/evidence': _signed}, store: store);
         final ComplaintApiResult r = await s.client().attach(
             caseNumber: _caseNo, phone: _phone, evidence: ComplaintEvidence(name: 'عقد.png', contentType: 'image/png', bytes: _png));
         expect(<Object?>[r.success, r.message, s.paths], <Object?>[false, words, <String>['/complaints/evidence']]);
       }
+    });
+
+    test('Q6: a PUT that never ends is given up at the signature\'s own life, and said as the upload failing', () async {
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints/evidence': (http.Request r) {
+          final Map<String, dynamic> answer = jsonDecode(_signed(r).body) as Map<String, dynamic>;
+          (answer['upload'] as Map<String, dynamic>)['expiresInSeconds'] = 1;
+          return _ok(answer);
+        },
+      });
+      final ComplaintsApi api = ComplaintsApi(
+        ApiClient(baseUrl: _base, client: MockClient((http.Request r) async {
+          s.api.add(r);
+          return s.routes[r.url.path.replaceFirst('/api/v1', '')]!(r);
+        })),
+        store: MockClient((_) => Completer<http.Response>().future),
+      );
+      final Stopwatch clock = Stopwatch()..start();
+      final ComplaintApiResult r = await api.attach(
+          caseNumber: _caseNo, phone: _phone, evidence: ComplaintEvidence(name: 'عقد.png', contentType: 'image/png', bytes: _png));
+      expect(<Object?>[r.success, r.message, s.paths], <Object?>[false, _uploadFailed, <String>['/complaints/evidence']]);
+      expect(clock.elapsed, lessThan(const Duration(seconds: 30)),
+          reason: 'bounded by expiresInSeconds (1 s), not by the sixty-second upload timeout');
     });
 
     test('Q6: a Q6a answer whose ordinal is not a whole number is refused in the generic words, and nothing is PUT or completed', () async {
@@ -324,9 +370,37 @@ void main() {
     });
   });
 
-  test('the type a picked image is signed for comes from the name the picker wrote', () {
-    expect(<String>['عقد.PNG', 'عقد.webp', 'عقد.jpg', 'عقد'].map(ComplaintsPage.imageTypeOf).toList(),
-        <String>['image/png', 'image/webp', 'image/jpeg', 'image/jpeg']);
+  test('THE TYPE a picked image is signed for is read from its BYTES, not its name (INTAKE F-4: the picker re-encodes and '
+      'keeps the name), and the name sent says the same type', () {
+    expect(<Uint8List>[_jpeg, _png, _webp, _gif, _wave, Uint8List(2)].map(ComplaintsPage.imageTypeOf).toList(),
+        <String?>['image/jpeg', 'image/png', 'image/webp', null, null, null]);
+    expect(<String>[
+      ComplaintsPage.evidenceName('scaled_29.png', 'image/jpeg'),
+      ComplaintsPage.evidenceName('scaled_3.webp', 'image/jpeg'),
+      ComplaintsPage.evidenceName('عقد.JPEG', 'image/jpeg'),
+      ComplaintsPage.evidenceName('عقد.PNG', 'image/png'),
+      ComplaintsPage.evidenceName('عقد.jpg', 'image/webp'),
+      ComplaintsPage.evidenceName('عقد', 'image/png'),
+      ComplaintsPage.evidenceName('.png', 'image/jpeg'),
+    ], <String>['scaled_29.jpg', 'scaled_3.jpg', 'عقد.JPEG', 'عقد.PNG', 'عقد.webp', 'عقد.png', '.png.jpg']);
+  });
+
+  test('THE COUNT a case takes is the register\'s own remainder, slotsLeft (INTAKE F-5; 0353): a whole number from 0 to 5 '
+      'is taken as said, whatever the list holds; anything else falls back to five less the files listed', () {
+    TrackedComplaint withSlots(Object? slots, {int evidence = 1}) {
+      final Map<String, dynamic> raw = _tracked(evidence: evidence)..remove('slotsLeft');
+      if (slots != #absent) raw['slotsLeft'] = slots;
+      return TrackedComplaint.fromJson(raw);
+    }
+
+    expect(<Object?>[withSlots(2).slotsLeft, withSlots(2).evidenceLeft], <Object?>[2, 2],
+        reason: 'one listed and two held by uploads still able to finish');
+    expect(withSlots(0).evidenceLeft, 0);
+    expect(withSlots(5, evidence: 0).evidenceLeft, 5);
+    for (final Object? bad in <Object?>[#absent, null, -1, 6, 2.5, '2']) {
+      expect(<Object?>[withSlots(bad).slotsLeft, withSlots(bad).evidenceLeft], <Object?>[null, 4], reason: '$bad');
+    }
+    expect(withSlots(#absent, evidence: 7).evidenceLeft, 0, reason: 'never below nothing');
   });
 
   group('ComplaintsPage on the register', () {
@@ -358,7 +432,7 @@ void main() {
         '/complaints/evidence': _signed,
         '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: ComplaintLimits.maxEvidenceFiles)}),
       });
-      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.jpg')));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
       await _fillAndFile(tester);
       await _toastsOut(tester);
       expect(find.text('إرفاق صورة مستند'), findsOneWidget);
@@ -399,6 +473,253 @@ void main() {
       expect(<Object?>[s.body(0)['phone'], s.body(1)['phone'], s.body(1)['contentType'], s.body(2)['phone']],
           <Object?>['0559020008', '0559020008', 'image/png', '0559020008']);
       await _toastsOut(tester);
+    });
+
+    // INTAKE F-3. The page can hold two cases: the receipt of the case just filed, and a case looked up by
+    // number. Each attach button sends ITS case's number and phone, and Q6b's answer goes only into the
+    // case it names. The red arm: both on the page, under different phones, attaching on the one not set last.
+    Map<String, http.Response Function(http.Request)> twoCases() => <String, http.Response Function(http.Request)>{
+          '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _filed, 'registeredAt': _registered, 'dueAt': _due}),
+          '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1)}),
+          '/complaints/evidence': _signed,
+          '/complaints/evidence/complete': (http.Request r) {
+            final String which = (jsonDecode(r.body) as Map<String, dynamic>)['caseNumber'] as String;
+            return _ok(<String, dynamic>{
+              'complaint': which == _caseNo
+                  ? _tracked(evidence: ComplaintLimits.maxEvidenceFiles)
+                  : _tracked(caseNumber: _filed, evidence: 1),
+            });
+          },
+        };
+
+    Future<void> fileThenTrackUnderAnother(WidgetTester tester) async {
+      await _fillAndFile(tester);
+      await _toastsOut(tester);
+      await _tap(tester, find.text('متابعة شكوى'));
+      await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
+      await tester.enterText(_fieldUnder('رقم الجوال'), _other);
+      await _tap(tester, find.text('عرض حالة الشكوى'));
+    }
+
+    testWidgets('A TRACKED CASE under another phone, with a receipt on the page: attach sends the tracked case\'s number and '
+        'the phone it was FOUND under, and the receipt\'s count is untouched', (WidgetTester tester) async {
+      final _Server s = _Server(twoCases());
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await fileThenTrackUnderAnother(tester);
+      // The phone field edited after the lookup: the case on screen is still the one found under _other.
+      await tester.enterText(_fieldUnder('رقم الجوال'), '0552160054');
+      await tester.pumpAndSettle();
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(s.paths, <String>['/complaints', '/complaints/track', '/complaints/evidence', '/complaints/evidence/complete']);
+      expect(<Object?>[s.body(2)['caseNumber'], s.body(2)['phone'], s.body(3)['caseNumber'], s.body(3)['phone']],
+          <Object?>[_caseNo, _other, _caseNo, _other],
+          reason: 'sent with the receipt\'s phone, the register answers not_found for the case on screen');
+      expect(find.text('بلغت الحد الأقصى للمرفقات (${ComplaintLimits.maxEvidenceFiles}).'), findsOneWidget,
+          reason: 'the tracked case took its own answer');
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('تقديم شكوى'));
+      expect(find.text(_filed), findsOneWidget);
+      expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles} متبقية'), findsOneWidget,
+          reason: 'the receipt counted another case\'s files: the database holds none for it');
+    });
+
+    testWidgets('THE RECEIPT, with a case tracked under another phone on the page: attach sends the receipt\'s number and the '
+        'phone it was FILED under, and the tracked case stays the one looked up', (WidgetTester tester) async {
+      final _Server s = _Server(twoCases());
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await fileThenTrackUnderAnother(tester);
+      await _tap(tester, find.text('تقديم شكوى'));
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(<Object?>[s.body(2)['caseNumber'], s.body(2)['phone'], s.body(3)['phone']], <Object?>[_filed, _phone, _phone]);
+      expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles - 1} متبقية'), findsOneWidget);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('متابعة شكوى'));
+      expect(find.text(_filed), findsNothing, reason: 'the receipt\'s case was drawn over the case looked up');
+      expect(find.text('مستند-1.jpg'), findsOneWidget);
+    });
+
+    testWidgets('THE COUNT on a tracked case is the register\'s (INTAKE F-5): «متبقية» from slotsLeft, where a dead PUT holds '
+        'a place no list shows; a refused upload asks Q2 ONCE with the case\'s own number and phone, and draws its count',
+        (WidgetTester tester) async {
+      final List<int> slots = <int>[2, 1, 0];
+      bool full = false;
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1, slots: slots.removeAt(0))}),
+        '/complaints/evidence': (http.Request r) => full ? _refusal(400, 'too_many_files') : _signed(r),
+      }, store: (_) => http.Response('denied', 403));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_png, path: '/picked/عقد.png')));
+      await _tap(tester, find.text('متابعة شكوى'));
+      await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
+      await tester.enterText(_fieldUnder('رقم الجوال'), _other);
+      await _tap(tester, find.text('عرض حالة الشكوى'));
+      await tester.enterText(_fieldUnder('رقم الجوال'), '0552160054');
+      await tester.pumpAndSettle();
+      expect(find.text('صور حتى 4 ميجابايت · 2 متبقية'), findsOneWidget, reason: 'one listed: five less the list says 4');
+
+      // The store refuses the PUT: the place is held, and the register says so.
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(find.text(_uploadFailed), findsOneWidget);
+      expect(s.paths, <String>['/complaints/track', '/complaints/evidence', '/complaints/track']);
+      expect(<Object?>[s.body(2)['caseNumber'], s.body(2)['phone']], <Object?>[_caseNo, _other]);
+      expect(find.text('صور حتى 4 ميجابايت · 1 متبقية'), findsOneWidget);
+      await _toastsOut(tester);
+
+      // The door refuses: no place left, and the button goes.
+      full = true;
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(s.paths, <String>['/complaints/track', '/complaints/evidence', '/complaints/track', '/complaints/evidence', '/complaints/track']);
+      expect(find.text('بلغت الحد الأقصى للمرفقات (${ComplaintLimits.maxEvidenceFiles}).'), findsOneWidget);
+      expect(find.text('إرفاق صورة مستند'), findsNothing);
+      await _toastsOut(tester);
+    });
+
+    testWidgets('THE COUNT on the receipt is the register\'s too: a refused upload asks Q2 with the receipt\'s number and the '
+        'phone it was filed under; a Q2 that fails leaves the count and says only the refusal', (WidgetTester tester) async {
+      final List<http.Response> again = <http.Response>[
+        _refusal(429, 'rate_limited'),
+        _ok(<String, dynamic>{'complaint': _tracked(caseNumber: _filed, slots: 3)}),
+      ];
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _filed, 'registeredAt': _registered, 'dueAt': _due}),
+        '/complaints/track': (_) => again.removeAt(0),
+        '/complaints/evidence': _signed,
+      }, store: (_) => throw http.ClientException('down'));
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')));
+      await _fillAndFile(tester);
+      await _toastsOut(tester);
+      expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles} متبقية'), findsOneWidget);
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(find.text(_uploadFailed), findsOneWidget);
+      expect(find.text(_rateLimited), findsNothing, reason: 'the second question is not the complainant\'s to read');
+      expect(find.text('صور حتى 4 ميجابايت · ${ComplaintLimits.maxEvidenceFiles} متبقية'), findsOneWidget);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(s.paths, <String>['/complaints', '/complaints/evidence', '/complaints/track', '/complaints/evidence', '/complaints/track']);
+      expect(<Object?>[s.body(4)['caseNumber'], s.body(4)['phone']], <Object?>[_filed, _phone]);
+      expect(find.text('صور حتى 4 ميجابايت · 3 متبقية'), findsOneWidget);
+      await _toastsOut(tester);
+    });
+
+    testWidgets('A RE-ENCODED PICK (JPEG bytes under the picker\'s .png name) is signed and listed as JPEG; bytes that are none '
+        'of the register\'s images are refused here, and nothing is signed', (WidgetTester tester) async {
+      Uint8List picked = _jpeg;
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _caseNo, 'registeredAt': _registered, 'dueAt': _due}),
+        '/complaints/evidence': _signed,
+        '/complaints/evidence/complete': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1)}),
+      });
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client(), pickImage: () async => XFile.fromData(picked, path: '/picked/scaled_29.png')));
+      await _fillAndFile(tester);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(<Object?>[s.body(1)['contentType'], s.body(1)['name']], <Object?>['image/jpeg', 'scaled_29.jpg']);
+      expect(s.store.single.headers['content-type'], 'image/png',
+          reason: 'the store is sent the headers Q6a signed; this fake signs image/png whatever it is asked');
+      await _toastsOut(tester);
+
+      picked = _gif;
+      await _tap(tester, find.text('إرفاق صورة مستند'));
+      expect(find.text('نوع الملف غير مدعوم — استخدم صورة أو ملف PDF'), findsOneWidget);
+      expect(s.paths, <String>['/complaints', '/complaints/evidence', '/complaints/evidence/complete'], reason: 'nothing signed for it');
+      await _toastsOut(tester);
+    });
+
+    testWidgets('EVERY DATE is Riyadh\'s wall clock (INTAKE F-1): a stamp at 22:30Z is 01:30 the NEXT day, on the receipt and '
+        'on the tracked case — its date, its documents and its timeline', (WidgetTester tester) async {
+      const String late = '2026-11-01T22:30:00.000Z';
+      const String dueLate = '2026-11-08T21:30:00.000Z';
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _caseNo, 'registeredAt': late, 'dueAt': dueLate}),
+        '/complaints/track': (_) => _ok(<String, dynamic>{'complaint': _tracked(evidence: 1, registered: late, due: dueLate)}),
+      });
+      expect(<String>[riyadhMinute(late), riyadhDay(dueLate)], <String>['2026-11-02 01:30', '2026-11-09']);
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client()));
+      await _fillAndFile(tester);
+      expect(find.text('2026-11-02 01:30'), findsOneWidget);
+      expect(find.text('2026-11-09'), findsOneWidget);
+      await _toastsOut(tester);
+
+      await _tap(tester, find.text('متابعة الشكوى'));
+      expect(find.text('2026-11-02 01:30'), findsNWidgets(3), reason: 'تاريخ القيد, the document, the timeline stage');
+      expect(find.text('2026-11-09'), findsOneWidget);
+      expect(find.textContaining('2026-11-01'), findsNothing, reason: 'the UTC day, cut by position');
+      expect(find.textContaining('T22'), findsNothing);
+    });
+
+    testWidgets('A GUEST\'s form and lookup start empty (INTAKE O-1): the home page hands the word guest as the phone',
+        (WidgetTester tester) async {
+      await _pump(tester, ComplaintsPage(phone: 'guest', api: _Server(<String, http.Response Function(http.Request)>{}).client()));
+      expect(tester.widget<TextField>(_fieldUnder('رقم الجوال')).controller!.text, '');
+      await _tap(tester, find.text('متابعة شكوى'));
+      expect(tester.widget<TextField>(_fieldUnder('رقم الجوال')).controller!.text, '');
+    });
+
+    testWidgets('A REPLY says the clock resumed only where it had stopped; a WITHDRAWN case is never told its appeal window '
+        'ran out (INTAKE O-2)', (WidgetTester tester) async {
+      String status = 'inReview';
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints/track': (_) => _ok(<String, dynamic>{
+              'complaint': _tracked(status: status, canRespond: status != 'withdrawn', canWithdraw: status != 'withdrawn'),
+            }),
+        '/complaints/respond': (_) => _ok(<String, dynamic>{'complaint': _tracked(status: 'inReview', canRespond: true)}),
+      });
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client()));
+      await _tap(tester, find.text('متابعة شكوى'));
+      await tester.enterText(_fieldUnder('رقم قيد الشكوى'), _caseNo);
+
+      for (final (String from, String said) in <(String, String)>[
+        ('inReview', 'وصلنا ردك وسُجل في سجل الشكوى.'),
+        ('awaitingComplainant', 'وصلنا ردك وسُجل في سجل الشكوى، واستؤنفت مدة المعالجة.'),
+      ]) {
+        status = from;
+        await tester.enterText(_fieldUnder('رقم الجوال'), _phone);
+        await _tap(tester, find.text('عرض حالة الشكوى'));
+        // The phone field edited after the lookup: the reply goes under the phone the case was FOUND under (INTAKE F-3).
+        await tester.enterText(_fieldUnder('رقم الجوال'), '0552160054');
+        await tester.pumpAndSettle();
+        if (from == 'inReview') await _tap(tester, find.text('إضافة إيضاح'));
+        await tester.enterText(_fieldUnder('ردك أو الإيضاح المطلوب'), 'هذا ردي على طلب الإيضاح');
+        await _tap(tester, find.text('إرسال'));
+        expect(find.text(said), findsOneWidget, reason: from);
+        expect(s.body(s.paths.lastIndexOf('/complaints/respond'))['phone'], _phone,
+            reason: 'sent under the edited field, the register answers not_found for the case on screen');
+      }
+
+      status = 'withdrawn';
+      await _tap(tester, find.text('عرض حالة الشكوى'));
+      expect(find.textContaining('سُحبت هذه الشكوى بطلبك وأُغلقت.'), findsOneWidget);
+      expect(find.textContaining('انتهت مهلة التظلم'), findsNothing);
+    });
+
+    testWidgets('NO SMS IS PROMISED anywhere a complainant or a moderator reads (owner, 5 Nov: the new backend sends none)',
+        (WidgetTester tester) async {
+      final _Server s = _Server(<String, http.Response Function(http.Request)>{
+        '/complaints': (_) => _ok(<String, dynamic>{'caseNumber': _caseNo, 'registeredAt': _registered, 'dueAt': _due}),
+      });
+      // Every spelling the copy used: «تصلك رسالة بهما على جوالك», «في رسالة على جوالك», «ويصله في رسالة على جواله».
+      final RegExp sms = RegExp('رسالة[^.،]{0,20}جوال');
+      await _pump(tester, ComplaintsPage(phone: _phone, api: s.client()));
+      expect(find.textContaining(sms), findsNothing, reason: 'the form and the procedure');
+      await _fillAndFile(tester);
+      expect(find.textContaining(sms), findsNothing, reason: 'the receipt');
+      expect(find.textContaining('انسخه أو احفظ صورة لهذه الشاشة، فلا نرسله في رسالة.'), findsOneWidget);
+      await _toastsOut(tester);
+
+      final List<String> published = <String>[
+        for (final ComplaintProcedureStep step in complaintProcedure) step.body,
+        for (final ComplaintPolicySection section in complaintPolicy) ...section.body,
+        File('lib/ui/pages/complaint_queue_api_page.dart').readAsStringSync(),
+      ];
+      expect(published.where(sms.hasMatch), isEmpty);
+      expect(<String>['تصلك رسالة بهما على جوالك', 'في رسالة على جوالك', 'ويصله في رسالة على جواله'].where(sms.hasMatch).length, 3,
+          reason: 'the pattern finds each sentence the copy carried');
     });
   });
 }

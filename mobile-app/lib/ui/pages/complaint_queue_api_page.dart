@@ -875,7 +875,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
           },
           decoration: InputDecoration(
             counterText: '',
-            hintText: 'يظهر هذا النص لمقدم الشكوى ويصله في رسالة على جواله.',
+            hintText: 'يظهر هذا النص لمقدم الشكوى في شاشة متابعة شكواه.',
             hintStyle: AppTheme.caption.copyWith(fontSize: 10.r),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(10.r),
