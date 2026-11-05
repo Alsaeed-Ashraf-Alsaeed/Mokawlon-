@@ -141,8 +141,8 @@ export function ComplaintForm() {
         <h2 className="mt-5 text-h3 font-extrabold">تم قيد شكواك</h2>
         <p className="mt-2 leading-relaxed text-ink-muted">
           قُيدت شكواك في سجل الشكاوى. احتفظ برقم القيد التالي — به تتابع شكواك
-          وترد على ما يُطلب منك وتتظلم من النتيجة إن لزم. أرسلناه أيضاً في رسالة
-          على جوالك.
+          وترد على ما يُطلب منك وتتظلم من النتيجة إن لزم. انسخه أو احفظ صورة لهذه
+          الشاشة، فلا نرسله في رسالة.
         </p>
 
         <dl className="mt-7 grid gap-4 sm:grid-cols-3">

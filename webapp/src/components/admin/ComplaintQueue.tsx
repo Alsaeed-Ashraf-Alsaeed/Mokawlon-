@@ -421,7 +421,7 @@ export function ComplaintQueue({
                   }
                   maxLength={1000}
                   rows={2}
-                  placeholder="يظهر هذا النص لمقدم الشكوى ويصله في رسالة على جواله."
+                  placeholder="يظهر هذا النص لمقدم الشكوى في شاشة متابعة شكواه."
                   className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
                 />
               </label>

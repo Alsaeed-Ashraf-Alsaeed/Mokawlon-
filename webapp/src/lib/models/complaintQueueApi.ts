@@ -159,7 +159,7 @@ export const COMPLAINT_QUEUE_COPY = {
   emptyAll: "لا توجد شكاوى في السجل",
   actionLabel: "الإجراء المتخذ",
   noteLabel: "ما يُسجَّل في السجل ويصل لمقدم الشكوى",
-  notePlaceholder: "يظهر هذا النص لمقدم الشكوى ويصله في رسالة على جواله.",
+  notePlaceholder: "يظهر هذا النص لمقدم الشكوى في شاشة متابعة شكواه.",
   start: "بدء المعالجة",
   askComplainant: "طلب إيضاح",
   resolve: "تمت المعالجة",
