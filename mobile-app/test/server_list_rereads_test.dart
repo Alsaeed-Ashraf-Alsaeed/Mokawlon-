@@ -16,13 +16,17 @@ import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/ideas_reads.dart';
+import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/idea_model.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -190,6 +194,47 @@ class _Properties implements PropertiesReads {
     asked.add('board ${offerGroup.name} place=$place from=${startAfter == null ? 'top' : 'cursor'}');
     if (holdBoard != null) await holdBoard!.future;
     return PropertiesPage(properties: <Property>[_row('b')], cursor: const PageCursor('next'), exhausted: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Listing _listing(String id) => Listing.fromJson(<String, dynamic>{
+      'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': '', 'title': 'حديد تسليح', 'description': 'وصف',
+      'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
+      'quantity': 5, 'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+    }, id: id);
+
+/// H1 and H2: each request recorded; either can be held open.
+class _Listings implements ListingsReads {
+  final List<String> asked = <String>[];
+  Completer<void>? holdStrip;
+  Completer<void>? holdBoard;
+
+  @override
+  Future<ListingsPage> fetchStrip({int? limit}) async {
+    asked.add('strip');
+    if (holdStrip != null) await holdStrip!.future;
+    return ListingsPage(listings: <Listing>[_listing('s')], cursor: null, exhausted: true);
+  }
+
+  @override
+  Future<ListingsPage> fetchBoard({
+    required ListingOfferGroup offerGroup,
+    String place = '',
+    String district = '',
+    List<String> categories = const <String>[],
+    String? postedAfter,
+    ListingSort sort = ListingSort.newest,
+    num? priceMin,
+    num? priceMax,
+    PageCursor? startAfter,
+    int? limit,
+  }) async {
+    asked.add('board ${offerGroup.name} place=$place from=${startAfter == null ? 'top' : 'cursor'}');
+    if (holdBoard != null) await holdBoard!.future;
+    return ListingsPage(listings: <Listing>[_listing('b${asked.length}')], cursor: const PageCursor('next'), exhausted: false);
   }
 
   @override
@@ -552,6 +597,53 @@ void main() {
       final PropertiesCubit cubit = properties(r);
       final Future<void> strip = cubit.loadStrip();
       final Future<void> board = cubit.loadBoard(offerGroup: PropertyOfferGroup.sale);
+      await pumpEventQueue();
+      await BlockedUsers.instance.block(_a, ownerPhone: _me);
+      r.holdStrip!.complete();
+      r.holdBoard!.complete();
+      await Future.wait(<Future<void>>[strip, board]);
+      await pumpEventQueue();
+      expect(r.asked.where((String a) => a == 'strip'), hasLength(2));
+      expect(r.asked.where((String a) => a == 'board sale place= from=top'), hasLength(2));
+      await cubit.close();
+    });
+
+    // rev22's F-1 on REPORT-BY-CONTENT-app: a block from a listing's own page left the seller on the market board and
+    // its home strip, which nothing read again. A guest's bind ('') is the one home_page makes before any sign-in.
+    ListingsCubit listings(_Listings r) => ListingsCubit(listingsReads: r)..bind('');
+
+    test('THE MARKET STRIP AND BOARD, loaded, are read again — the board from its first page with its filters; neither when '
+        'nothing is loaded; nothing once the cubit is closed', () async {
+      final _Listings idle = _Listings();
+      final ListingsCubit unloaded = listings(idle);
+      final _Listings r = _Listings();
+      final ListingsCubit cubit = listings(r);
+      await cubit.loadStrip();
+      await cubit.loadBoard(offerGroup: ListingOfferGroup.rent, city: 'الخرج');
+      await cubit.loadBoard(more: true);
+      expect(r.asked.last, 'board rent place=الخرج from=cursor', reason: 'a second page in hand, or "from the top" proves nothing');
+      r.asked.clear();
+
+      await BlockedUsers.instance.block(_a, ownerPhone: _me);
+      await pumpEventQueue();
+      expect(r.asked, unorderedEquals(<String>['strip', 'board rent place=الخرج from=top']));
+      expect(idle.asked, isEmpty);
+
+      await cubit.close();
+      r.asked.clear();
+      await BlockedUsers.instance.block(_b, ownerPhone: _me);
+      await pumpEventQueue();
+      expect(r.asked, isEmpty, reason: 'a closed cubit hears nothing');
+      await unloaded.close();
+    });
+
+    test('A MARKET STRIP OR BOARD READ STILL OUT when the server takes the block is followed by another', () async {
+      final _Listings r = _Listings()
+        ..holdStrip = Completer<void>()
+        ..holdBoard = Completer<void>();
+      final ListingsCubit cubit = listings(r);
+      final Future<void> strip = cubit.loadStrip();
+      final Future<void> board = cubit.loadBoard(offerGroup: ListingOfferGroup.sale);
       await pumpEventQueue();
       await BlockedUsers.instance.block(_a, ownerPhone: _me);
       r.holdStrip!.complete();

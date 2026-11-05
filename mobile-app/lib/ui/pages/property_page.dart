@@ -114,6 +114,10 @@ class _PropertyPageState extends State<PropertyPage> {
               contentId: property.id,
               contentSummary: property.title,
               content: contentRefOf(ContentRefKind.property, property.id),
+              // The server's 409 `self` is its word that this is the viewer's own, where the own door failed (rev22's F-2).
+              onOwnContent: () {
+                if (mounted) setState(() => _mineOnServer = true);
+              },
               iconColor: AppTheme.textPrimary,
               onBlocked: () => Navigator.of(context).maybePop(),
             ),

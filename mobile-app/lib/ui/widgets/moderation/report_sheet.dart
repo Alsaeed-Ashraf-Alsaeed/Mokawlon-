@@ -37,6 +37,7 @@ Future<bool> showReportSheet(
   String contentSummary = '',
   ContentRef? content,
   ReportFiler? filer,
+  VoidCallback? onOwnContent,
 }) async {
   final bool? sent = await showModalBottomSheet<bool>(
     context: context,
@@ -50,6 +51,7 @@ Future<bool> showReportSheet(
       contentSummary: contentSummary,
       content: content,
       filer: filer ?? reportFilerForBuild(),
+      onOwnContent: onOwnContent,
     ),
   );
   return sent ?? false;
@@ -77,6 +79,7 @@ class _ReportSheet extends StatefulWidget {
     required this.contentSummary,
     required this.content,
     required this.filer,
+    this.onOwnContent,
   });
 
   final String reportedPhone;
@@ -86,6 +89,10 @@ class _ReportSheet extends StatefulWidget {
   final String contentSummary;
   final ContentRef? content;
   final ReportFiler filer;
+
+  /// O1b answered that the content is the reporter's own (409 `self`, [isOwnContentRefusal]): the sheet says so and
+  /// stays, and the page behind it takes its ⋮ away.
+  final VoidCallback? onOwnContent;
 
   @override
   State<_ReportSheet> createState() => _ReportSheetState();
@@ -144,6 +151,7 @@ class _ReportSheetState extends State<_ReportSheet> {
             ? apiMessage(e)
             : 'تعذر إرسال البلاغ, برجاء المحاولة مرة أخرى';
       });
+      if (isOwnContentRefusal(e)) widget.onOwnContent?.call();
       return;
     }
 

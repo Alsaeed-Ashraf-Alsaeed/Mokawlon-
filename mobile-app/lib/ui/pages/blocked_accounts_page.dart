@@ -78,6 +78,8 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
             textDirection: TextDirection.rtl,
             child: Text(
               'تم إلغاء حظر $label',
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 13.r, color: Colors.white),
             ),
           ),
@@ -204,10 +206,14 @@ class _BlockedRow extends StatelessWidget {
           ),
           SizedBox(width: 12.w),
           Expanded(
+            // At most four lines: a title for a name runs to 200 characters, and at the largest text size
+            // it was a row taller than the screen (rev22's NIT-3). Its start still names the advert.
             child: Text(
               label,
               textDirection: TextDirection.rtl,
               textAlign: TextAlign.right,
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 15.r,
                 color: AppTheme.textPrimary,

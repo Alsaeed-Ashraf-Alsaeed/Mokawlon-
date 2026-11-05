@@ -18,6 +18,7 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
+import 'package:real_state/logic/moderation/blocked_users.dart';
 
 import 'listings_states.dart';
 
@@ -167,6 +168,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool _loadingBoard = false;
   bool _loadingMine = false;
 
+  /// The server's block list moved while the strip was being read: the read out may have been
+  /// answered before the block was taken, so another follows it ([_onServerListChanged]).
+  bool _stripAgain = false;
+
+  bool _watchingBlocks = false;
+
   /// A filter was tapped while a page was in flight. The finishing fetch
   /// restarts rather than being cancelled — the server has already been asked,
   /// and the answer comes whether or not it is used.
@@ -175,12 +182,38 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// Binds the signed-in account. Clears «عروضي» on a change of user, because
   /// the previous account's listings must not survive a sign-out.
   void bind(String signedInPhone) {
+    // Before the early return: a guest's first bind is '' and returns there.
+    if (!_watchingBlocks) {
+      BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
+      _watchingBlocks = true;
+    }
     if (phone == signedInPhone) return;
     phone = signedInPhone;
     mine = <Listing>[];
     _mineCursor = null;
     mineCompleted = false;
     _mineLoadedAt = null;
+  }
+
+  /// The market board (H1) and its home strip (H2) are read as whoever is signed in, as the property
+  /// board is, and leave out the sellers the caller blocked once the server reads them as the caller
+  /// (rev22's F-1 on REPORT-BY-CONTENT-app: a block made on a listing's own page left that seller on
+  /// the board the page closed onto). No row carries a phone to match here, so when the server's
+  /// block list moves ([BlockedUsers.serverListChanged]) a strip or a board read before it is read
+  /// again: the board from its first page with its filters as they stand, and a read still out is
+  /// followed by another. One never loaded is read when it is opened.
+  void _onServerListChanged() {
+    if (isClosed) return;
+    if (_loadingStrip) {
+      _stripAgain = true;
+    } else if (_stripLoadedAt != null || _stripRaw.isNotEmpty) {
+      unawaited(loadStrip(reset: true));
+    }
+    if (_loadingBoard) {
+      _boardRefilterPending = true;
+    } else if (_boardLoadedAt != null || board.isNotEmpty) {
+      unawaited(loadBoard(reset: true));
+    }
   }
 
   int get myPendingCount =>
@@ -235,6 +268,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
       ));
     } finally {
       _loadingStrip = false;
+      if (_stripAgain) {
+        _stripAgain = false;
+        unawaited(loadStrip(reset: true));
+      }
     }
   }
 
@@ -705,5 +742,16 @@ class ListingsCubit extends Cubit<ListingsStates> {
   static void _logError(String operation, Object error, StackTrace stackTrace) {
     debugPrint('ListingsCubit.$operation failed: $error');
     debugPrintStack(stackTrace: stackTrace);
+  }
+
+  @override
+  Future<void> close() {
+    // `BlockedUsers` is an app-lifetime singleton: a listener left attached here would keep this
+    // cubit alive and fire into it after close.
+    if (_watchingBlocks) {
+      BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
+      _watchingBlocks = false;
+    }
+    return super.close();
   }
 }

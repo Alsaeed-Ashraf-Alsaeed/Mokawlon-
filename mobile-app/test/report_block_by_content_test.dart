@@ -9,8 +9,12 @@
 // made from (`via`), as the site's `blockedLabel` does.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -323,11 +327,13 @@ void main() {
     late _Server server;
     late _Filer filer;
     late int blockedCalls;
+    late int ownCalls;
     setUp(() async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
       server = _Server();
       filer = _Filer();
       blockedCalls = 0;
+      ownCalls = 0;
       BlockedUsers.instance.remoteForTesting = server;
       BlockedUsers.instance.clearInMemory();
       await BlockedUsers.instance.load(owner: _me);
@@ -358,6 +364,7 @@ void main() {
                   contentSummary: summary,
                   content: content,
                   onBlocked: () => blockedCalls++,
+                  onOwnContent: () => ownCalls++,
                 ),
               ]),
             ),
@@ -417,25 +424,37 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets("A REFUSED BLOCK is said as the API said it, nothing is announced or held, and the host is not told", (WidgetTester tester) async {
-      for (final (Object refusal, String said) in <(Object, String)>[
-        (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}), 'لا يمكنك التعامل مع حسابك'),
-        (const ApiException(404, 'not_found'), kApiMessages['not_found']!),
-        (const ApiException(429, 'rate_limited'), kApiMessages['rate_limited']!),
-        (const ApiException(0, 'network'), ModerationMenu.blockFailed),
-        (StateError('anything else'), ModerationMenu.blockFailed),
+    testWidgets("A REFUSED BLOCK is said as the API said it, nothing is announced or held, and the host is not told it blocked; "
+        "only one's own (409 self) tells the host the content is the viewer's", (WidgetTester tester) async {
+      for (final (Object refusal, String said, int own) in <(Object, String, int)>[
+        (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}), 'لا يمكنك التعامل مع حسابك', 1),
+        // Another conflict is not one's own: the generic sentence, and the host is not told.
+        (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'other'}), 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى', 0),
+        (const ApiException(404, 'not_found'), kApiMessages['not_found']!, 0),
+        // M2b's meter is the account's, not the device's (rev22's NIT-1): the generic sentence.
+        (const ApiException(429, 'rate_limited'), 'محاولات كثيرة، برجاء المحاولة لاحقا', 0),
+        (const ApiException(0, 'network'), ModerationMenu.blockFailed, 0),
+        (StateError('anything else'), ModerationMenu.blockFailed, 0),
       ]) {
         server.refuse = refusal;
+        ownCalls = 0;
         await menu(tester, content: const ContentRef(ContentRefKind.sponsoredAd, _advert));
         await choose(tester, 'حظر هذا الحساب');
         await tester.tap(find.text('حظر'));
         await tester.pumpAndSettle();
         expect(find.text(said), findsOneWidget, reason: '$refusal');
         expect(find.textContaining('تم حظر'), findsNothing, reason: '$refusal');
+        expect(ownCalls, own, reason: '$refusal');
         await settle(tester);
       }
       expect(BlockedUsers.instance.all, isEmpty);
       expect(blockedCalls, 0);
+    });
+
+    test("M2b's 429 says the generic sentence, not the device's: its meter is the account's (rev22's NIT-1)", () {
+      expect(ModerationMenu.byContentRefusal(const ApiException(429, 'rate_limited')), 'محاولات كثيرة، برجاء المحاولة لاحقا');
+      expect(ModerationMenu.byContentRefusal(const ApiException(429, 'rate_limited')), isNot(kApiMessages['rate_limited']));
+      expect(kApiMessages['rate_limited_generic'], 'محاولات كثيرة، برجاء المحاولة لاحقا');
     });
 
     testWidgets('A REPORT goes to O1b by the content, with nothing looked up; the block then offered goes to M2b', (WidgetTester tester) async {
@@ -452,16 +471,24 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('A REPORT O1b REFUSES keeps the sheet open, saying why; no block is offered', (WidgetTester tester) async {
-      filer.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'});
-      await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
-      await choose(tester, 'الإبلاغ عن');
-      await tester.tap(find.text('إرسال البلاغ'));
-      await tester.pumpAndSettle();
-      expect(find.text('لا يمكنك التعامل مع حسابك'), findsOneWidget);
-      expect(find.text('إرسال البلاغ'), findsOneWidget);
-      expect(find.byType(AlertDialog), findsNothing);
-      expect(server.calls, isEmpty);
+    testWidgets("A REPORT O1b REFUSES keeps the sheet open, saying why; no block is offered; only one's own (409 self) tells the host "
+        'the content is the viewer\'s', (WidgetTester tester) async {
+      for (final (ApiException refusal, String said, int own) in <(ApiException, String, int)>[
+        (const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'self'}), 'لا يمكنك التعامل مع حسابك', 1),
+        (const ApiException(404, 'not_found'), kApiMessages['not_found']!, 0),
+      ]) {
+        filer.refuse = refusal;
+        ownCalls = 0;
+        await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
+        await choose(tester, 'الإبلاغ عن');
+        await tester.tap(find.text('إرسال البلاغ'));
+        await tester.pumpAndSettle();
+        expect(find.text(said), findsOneWidget, reason: '$refusal');
+        expect(find.text('إرسال البلاغ'), findsOneWidget, reason: '$refusal');
+        expect(find.byType(AlertDialog), findsNothing, reason: '$refusal');
+        expect(server.calls, isEmpty, reason: '$refusal');
+        expect(ownCalls, own, reason: '$refusal');
+      }
     });
 
     testWidgets('A GUEST is offered the report alone, filed by the content, and no block after it', (WidgetTester tester) async {
@@ -526,5 +553,59 @@ void main() {
         }
       });
     }
+
+    // rev22's NIT-3: at the largest text size a 200-character title made a row taller than the screen.
+    testWidgets('AT THE LARGEST TEXT SIZE a 200-character title stops at four lines, its start still naming it; the row stays well inside the screen', (WidgetTester tester) async {
+      final String title = List<String>.filled(30, 'شقة واسعة').join(' ').substring(0, 200);
+      tester.view.physicalSize = const Size(360 * 3, 2400);
+      tester.view.devicePixelRatio = 3;
+      tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+      addTearDown(tester.view.reset);
+      // The app's own Arabic font, as complaints_intake_api_test.dart loads it: the test font draws every
+      // glyph a full square, so «إلغاء الحظر» alone was 280 of the row's 308 at this size, where Arabic fits.
+      final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+      for (final String family in <String>['font', 'Roboto']) {
+        await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+      }
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      server = _Server()..list.add(BlockedAccount(_poster, name: blockedLabel('', viaKind: 'listing', viaTitle: title)));
+      BlockedUsers.instance.remoteForTesting = server;
+      BlockedUsers.instance.clearInMemory();
+      await BlockedUsers.instance.load(owner: _me);
+      userPhone = _me;
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(home: BlockedAccountsPage()),
+      ));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(tester.takeException(), isNull);
+      final Finder label = find.text('معلن: $title');
+      expect(label, findsOneWidget);
+      final RenderParagraph text = tester.renderObject<RenderParagraph>(label);
+      expect(text.didExceedMaxLines, isTrue, reason: 'cut, with an ellipsis, not drawn whole');
+      expect(tester.widget<Text>(label).maxLines, 4);
+      expect(tester.getRect(label).height, lessThan(800 / 2), reason: 'a row no taller than half the screen');
+      final Rect button = tester.getRect(find.text('إلغاء الحظر'));
+      expect(button.bottom, lessThanOrEqualTo(800));
+      // The unblock's snackbar names the row the same way: two lines at most, so its «تراجع» stays in reach.
+      await tester.tap(find.text('إلغاء الحظر'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 750));
+      expect(tester.takeException(), isNull);
+      final Finder said = find.text('تم إلغاء حظر معلن: $title');
+      expect(said, findsOneWidget);
+      final RenderParagraph snack = tester.renderObject<RenderParagraph>(said);
+      expect(snack.didExceedMaxLines, isTrue, reason: 'the snackbar cut it, not drawn whole');
+      // Its two lines, counted as drawn: an ellipsis with no line cap would cut it to one.
+      final Set<double> drawn = snack
+          .getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: snack.text.toPlainText().length))
+          .map((TextBox b) => b.top.roundToDouble())
+          .toSet();
+      expect(drawn, hasLength(2), reason: 'two lines drawn, not one and not all');
+      expect(tester.getRect(said).height, lessThan(800 / 4), reason: 'a snackbar no taller than a quarter of the screen');
+      expect(find.text('تراجع'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+    });
   });
 }

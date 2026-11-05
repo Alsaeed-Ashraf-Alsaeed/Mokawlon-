@@ -8,8 +8,11 @@
 // D2's description, shows no person and reads none, and offers the report menu by the request's id
 // (REPORT-BY-CONTENT: O1b and M2b; the server finds whom), never on the viewer's own request.
 import 'dart:convert';
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -179,6 +182,49 @@ void main() {
       expect(find.text(_customerLine), findsNothing);
       expect(find.text('3 صور'), findsOneWidget, reason: 'D1 carries a count and no photo; the chip shows it');
     });
+
+    // main2's relay (the site's CARD-WRAP: a pasted 150-letter link widened /me/saved and the board 190px at 390).
+    testWidgets('A PASTED LINK OF 150 UNBROKEN LETTERS in the details stays inside the card, on the board and in the carousel, at 360, 390 and 411',
+        (WidgetTester tester) async {
+      final String link = 'https://example.com/${'a' * 130}';
+      expect(link.length, greaterThanOrEqualTo(150));
+      final String details = 'للتواصل $link شقة';
+      isGuestUser = true;
+      // The app's own Arabic font, as complaints_intake_api_test.dart loads it. The test font draws every
+      // glyph a full square, and in it the carousel card overflowed with its ordinary short description too
+      // (the budget chip's row, the card's column): a measure of that font, not of the link.
+      final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+      for (final String family in <String>['font', 'Roboto']) {
+        await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+      }
+      for (final double width in <double>[360, 390, 411]) {
+        for (final bool compact in <bool>[false, true]) {
+          tester.view.physicalSize = Size(width * 3, 2400);
+          tester.view.devicePixelRatio = 3;
+          addTearDown(tester.view.reset);
+          // Hosted as each is drawn: the board's card in a vertical list; the carousel's in the carousel's own
+          // frame (asked_services_carousel.dart: 190.h tall, horizontal, each card 250.w wide), since the
+          // compact card fills the height it is handed and has none in a vertical list.
+          await _pump(tester, Scaffold(body: Builder(builder: (BuildContext context) => compact
+              ? SizedBox(
+                  height: 190.h,
+                  child: ListView(scrollDirection: Axis.horizontal, children: <Widget>[
+                    ProjectCard(askedService: _row(details: details), onTap: () {}, compact: true, width: 250.w),
+                  ]),
+                )
+              : ListView(children: <Widget>[
+                  ProjectCard(askedService: _row(details: details), onTap: () {}),
+                ]))));
+          expect(tester.takeException(), isNull, reason: 'compact=$compact at $width');
+          final Rect card = tester.getRect(find.byType(ProjectCard));
+          expect(card.left, greaterThanOrEqualTo(0), reason: 'compact=$compact at $width');
+          expect(card.right, lessThanOrEqualTo(width), reason: 'compact=$compact at $width');
+          final Rect text = tester.getRect(find.text(details));
+          expect(text.left, greaterThanOrEqualTo(card.left), reason: 'compact=$compact at $width');
+          expect(text.right, lessThanOrEqualTo(card.right), reason: 'compact=$compact at $width');
+        }
+      }
+    });
   });
 
   group('the project page', () {
@@ -241,6 +287,19 @@ void main() {
         expect(cubit.asked, <String>['GET /api/v1/me/requests/$_id Bearer acc']);
       });
     }
+
+    // rev22's F-2: D10 failed, so the owner was drawn the ⋮ on their own request; the server's 409 `self` to a report
+    // or a block by content (the menu's onOwnContent) is the word the page then has.
+    testWidgets("A REQUEST WHOSE DOOR FAILED: the menu, until the server refuses one's own (409 self) — then none", (WidgetTester tester) async {
+      isGuestUser = false;
+      final _Viewer cubit = _Viewer(0);
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      expect(find.byIcon(Icons.more_vert), findsOneWidget);
+      _theMenu(tester).onOwnContent!.call();
+      await tester.pump();
+      expect(find.byType(ModerationMenu), findsNothing);
+    });
 
     testWidgets('A GUEST asks nothing of a door that is signed, and keeps the report', (WidgetTester tester) async {
       isGuestUser = true;

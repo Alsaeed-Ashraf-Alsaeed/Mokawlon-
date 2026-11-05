@@ -334,6 +334,19 @@ void main() {
         });
       }
 
+      // rev22's F-2: the door failed, so the owner was drawn the ⋮ and the bar on their own advert; the server's 409
+      // `self` to a report or a block by content (the menu's onOwnContent) is the word the page then has.
+      testWidgets("$what whose door failed: the ⋮ and the bar, until the server refuses one's own (409 self) — then neither",
+          (WidgetTester tester) async {
+        await _pump(tester, page(''), check: _Doors(0).check());
+        expect(find.byIcon(Icons.more_vert), findsOneWidget);
+        expect(_bar(byText: byText), whole);
+        tester.widget<ModerationMenu>(find.byType(ModerationMenu)).onOwnContent!.call();
+        await tester.pump();
+        expect(find.byType(ModerationMenu), findsNothing);
+        expect(_bar(byText: byText), <int>[0, 0, 0]);
+      });
+
       testWidgets('$what seen by a guest: the report menu, by the advert\'s id, and nothing asked', (WidgetTester tester) async {
         final _Doors doors = _Doors(200);
         await _pump(tester, page(''), check: doors.check(), guest: true);

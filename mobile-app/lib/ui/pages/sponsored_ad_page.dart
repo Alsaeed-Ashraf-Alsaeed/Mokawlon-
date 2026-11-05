@@ -172,6 +172,10 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
               contentId: ad.id,
               contentSummary: ad.title,
               content: contentRefOf(ContentRefKind.sponsoredAd, ad.id),
+              // The server's 409 `self` is its word that this is the viewer's own, where the own door failed (rev22's F-2).
+              onOwnContent: () {
+                if (mounted) setState(() => _mineOnServer = true);
+              },
               iconColor: AppTheme.textPrimary,
               // Blocking the advertiser makes the ad they are looking at
               // disappear from every feed behind this screen, so staying here to

@@ -8,6 +8,7 @@ import 'api_client.dart';
 import 'listings_reads.dart';
 import 'page.dart';
 import 'places_api.dart';
+import 'secure_token_store.dart';
 
 /// The marketplace's public reads against the API (H1 board, H2 strip, H3
 /// detail), answering the SAME `ListingsPage` and `Listing` the cubit and the
@@ -18,11 +19,18 @@ import 'places_api.dart';
 /// before `Listing.fromJson`; the table in that function is the whole
 /// contract. `exhausted` is the ABSENCE of `nextCursor` — the server's
 /// verdict — and the cursor is carried back opaquely, never read.
+///
+/// The board and the strip go as whoever is signed in ([ApiClient.getJson]'s
+/// `authIfSignedIn`), as the property board's do: they leave out the sellers the
+/// caller blocked, and only a signed request says who that is (rev22's F-1 on
+/// REPORT-BY-CONTENT-app). A guest asks as nobody.
 class ListingsApi implements ListingsReads {
   ListingsApi(this._client, this._places);
 
   factory ListingsApi.fromEnvironment() {
-    final ApiClient client = ApiClient.fromEnvironment();
+    // A token store, or the optional sign-in has no session to read and every read goes as a guest
+    // (the store_choices pin caught this one built without it).
+    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
     return ListingsApi(client, PlacesApi.shared());
   }
 
@@ -59,7 +67,7 @@ class ListingsApi implements ListingsReads {
     final bool region = cityId != null && names.isRegion(cityId);
     final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
     final bool priced = sort != ListingSort.newest;
-    final Map<String, dynamic> json = await _client.getJson('/listings', query: <String, Object?>{
+    final Map<String, dynamic> json = await _client.getJson('/listings', authIfSignedIn: true, query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       if (districtId != null) 'district': '$districtId',
@@ -86,7 +94,8 @@ class ListingsApi implements ListingsReads {
   @override
   Future<ListingsPage> fetchStrip({int? limit}) async {
     final PlaceNames names = await _places.catalogue();
-    final Map<String, dynamic> json = await _client.getJson('/listings/strip', query: <String, Object?>{'limit': '${limit ?? stripSize}'});
+    final Map<String, dynamic> json =
+        await _client.getJson('/listings/strip', authIfSignedIn: true, query: <String, Object?>{'limit': '${limit ?? stripSize}'});
     // The strip is a bare array: one page, no cursor, nothing behind it.
     final List<dynamic> items = json['value'] is List ? json['value'] as List : const <dynamic>[];
     return ListingsPage(listings: _rows(items, names), cursor: null, exhausted: true);

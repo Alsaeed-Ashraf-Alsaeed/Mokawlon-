@@ -68,6 +68,7 @@ import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/nafath/nafath_gate.dart';
 import 'package:real_state/data/nafath/nafath_start.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
@@ -157,14 +158,17 @@ void main() {
 
 
   // P-22c: the property board, the home strip, the directory and the gallery leave out whoever the caller
-  // blocked, and only a signed request says who that is. Each reader as the app builds it — its own
+  // blocked, and only a signed request says who that is. The market board and its strip too (H1, H2; rev22's F-1
+  // on REPORT-BY-CONTENT-app: a block from a listing's page left the seller on the board it closed onto). Each reader as the app builds it — its own
   // factory, its own token store — read at the request it sends: a reader built with no store has no
   // session to read and asks as a guest whatever the device holds (found on the device, P-22c).
-  group('SIGNED READS: G1, G2, C1, C7 and I1, as the app builds them, ask as whoever is signed in, and as a guest when nobody is', () {
+  group('SIGNED READS: G1, G2, H1, H2, C1, C7 and I1, as the app builds them, ask as whoever is signed in, and as a guest when nobody is', () {
     final Map<String, (String, Future<void> Function())> reads = <String, (String, Future<void> Function())>{
       'I1, the sponsored strip': ('/ads/strip', () => SponsoredAdsApi.fromEnvironment().fetchStrip()),
       'G1, the property board': ('/properties', () => PropertiesApi.fromEnvironment().fetchBoard(offerGroup: PropertyOfferGroup.sale)),
       'G2, the home strip': ('/properties/strip', () => PropertiesApi.fromEnvironment().fetchStrip()),
+      'H1, the market board': ('/listings', () => ListingsApi.fromEnvironment().fetchBoard(offerGroup: ListingOfferGroup.sale)),
+      'H2, the market strip': ('/listings/strip', () => ListingsApi.fromEnvironment().fetchStrip()),
       "C1, the contractors' directory": ('/contractors', () => ContractorsApi.fromEnvironment().paginateAllWorkers(reset: true)),
       'C7, the gallery': ('/ideas', () => IdeasApi.fromEnvironment().paginateIdeas(reset: true)),
     };

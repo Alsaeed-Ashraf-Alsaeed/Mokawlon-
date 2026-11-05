@@ -1,7 +1,13 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'api_client.dart' show ApiException;
 import 'saved_remote.dart' show isApiId;
+
+/// Whether O1b or M2b refused because the content is the caller's own (409 `self`): the server's word that the page
+/// is the viewer's, where the page's own check could not say it (its door failed, or was not asked). The page then
+/// draws what it draws on one's own: no ⋮ and no contact bar (rev22's F-2 on REPORT-BY-CONTENT-app).
+bool isOwnContentRefusal(Object error) => error is ApiException && error.status == 409 && error.reason == 'self';
 
 /// The four kinds of content whose page names nobody (REPORT-BY-CONTENT).
 enum ContentRefKind { property, listing, sponsoredAd, request }

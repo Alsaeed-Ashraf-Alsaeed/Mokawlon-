@@ -43,7 +43,8 @@ import 'report_sheet.dart';
 /// instead (REPORT-BY-CONTENT): the report goes to O1b and the block to M2b by
 /// the content's id, and the server finds whom. Such a page draws no menu on
 /// its own content, which it alone can tell; the server refuses one's own all
-/// the same (409 `self`).
+/// the same (409 `self`), and that refusal is the page's to hear ([onOwnContent]):
+/// where its own check failed, the server's word is the one it has.
 class ModerationMenu extends StatelessWidget {
   const ModerationMenu({
     super.key,
@@ -56,6 +57,7 @@ class ModerationMenu extends StatelessWidget {
     this.contentSummary = '',
     this.content,
     this.onBlocked,
+    this.onOwnContent,
     this.iconColor,
   });
 
@@ -86,6 +88,12 @@ class ModerationMenu extends StatelessWidget {
   /// Lets the host screen react — pop a now-hidden profile, drop a card from a
   /// list, leave a chat. Feeds that rebuild from the cubit do not need it.
   final VoidCallback? onBlocked;
+
+  /// The server refused a report or a block by [content] because the content is the viewer's own (409 `self`,
+  /// [isOwnContentRefusal]). The page's own check (its door, D10) answers that first; when it failed, the ⋮ was
+  /// drawn on the owner's own advert and every press spent a take of the meter (rev22's F-2 on
+  /// REPORT-BY-CONTENT-app). The host takes the ⋮ and its contact bar away, as on one's own.
+  final VoidCallback? onOwnContent;
 
   /// The ⋮'s colour. Unset, it is the text colour ([AppTheme.textPrimary]), for
   /// the light app bars and cards most hosts draw it on; a host that draws it
@@ -226,6 +234,7 @@ class ModerationMenu extends StatelessWidget {
       contentId: contentId,
       contentSummary: contentSummary,
       content: content,
+      onOwnContent: onOwnContent,
     );
     if (!sent || !context.mounted) return;
 
@@ -281,8 +290,8 @@ class ModerationMenu extends StatelessWidget {
         label: blockedLabel('', viaKind: content.viaKind, viaTitle: cutText(contentSummary.trim(), viaTitleMax)),
       );
     } catch (e) {
-      if (!context.mounted) return;
-      showAlertToast(e is ApiException && e.status != 0 ? apiMessage(e) : blockFailed, context);
+      if (context.mounted) showAlertToast(byContentRefusal(e), context);
+      if (isOwnContentRefusal(e)) onOwnContent?.call();
       return;
     }
     if (!context.mounted) return;
@@ -292,6 +301,16 @@ class ModerationMenu extends StatelessWidget {
 
   /// What a block by content that did not reach the server says: the site's `MODERATION_COPY.blockFailed`.
   static const String blockFailed = 'تعذر تحديث قائمة الحظر';
+
+  /// What a refused block by content says: the API's sentence for its refusal, and [blockFailed] where no answer
+  /// came. M2b's meter is the ACCOUNT's (core's BLOCK_BY_CONTENT, keyed by the caller's account), so its 429 says the
+  /// generic «محاولات كثيرة، …», not «… من هذا الجهاز …», which is the address-metered doors' (rev22's NIT-1).
+  @visibleForTesting
+  static String byContentRefusal(Object e) {
+    if (e is! ApiException || e.status == 0) return blockFailed;
+    if (e.status == 429) return writeFailureText('rate_limited_generic', otherwise: blockFailed);
+    return apiMessage(e);
+  }
 
   /// The title a block by content remembers, cut as 0354's CHECK holds it (core's VIA_TITLE_MAX).
   static const int viaTitleMax = 200;
