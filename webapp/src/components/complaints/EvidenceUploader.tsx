@@ -40,6 +40,7 @@ export function EvidenceUploader({
   slotsLeft = null,
   onAttached,
   onCase,
+  onRefused,
 }: {
   caseNumber: string;
   phone: string;
@@ -50,6 +51,9 @@ export function EvidenceUploader({
   onAttached?: () => void;
   /** The case as it now stands, after each document the register answered it for. */
   onCase?: (complaint: TrackedComplaint) => void;
+  /** A refusal, told to the page as well: the case its re-ask answers may take no documents, and this uploader then
+   *  leaves with the sentence it holds (models standingRefusal). */
+  onRefused?: (sentence: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,8 +112,10 @@ export function EvidenceUploader({
           onCase?.(complaint);
         },
       });
-      if (out.refused) setError(out.refused);
-      else if (!out.answered) onAttached?.();
+      if (out.refused) {
+        setError(out.refused);
+        onRefused?.(out.refused);
+      } else if (!out.answered) onAttached?.();
     } catch {
       setError("تعذر قراءة الملف، برجاء المحاولة مرة أخرى");
     } finally {

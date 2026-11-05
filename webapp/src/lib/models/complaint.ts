@@ -450,6 +450,17 @@ export function complainantActionDone(action: "respond" | "appeal" | "withdraw",
   return action === "appeal" ? "سُجل تظلمك وأُعيد فتح الشكوى للدراسة." : "سُحبت شكواك وأُغلقت بناءً على طلبك.";
 }
 
+/**
+ * The uploader's refusal, said where the uploader stood once the case takes no documents (rev11, the post-push of FR13,
+ * F): a refusal asks the register again (attachInOrder), a case that answer redraws closed draws no uploader, and the
+ * sentence the uploader held left with it, so the alert stood empty. The evidence door refuses a closed case only when
+ * it is withdrawn or past its appeal window, so the sentence kept is the door's own, which offers no appeal (lib/api
+ * complaints EVIDENCE_CLOSED; rev11's F-c). Null while the uploader is drawn (it says its own), or when nothing was refused.
+ */
+export function standingRefusal(canAttach: boolean, refused: string | null): string | null {
+  return canAttach ? null : refused;
+}
+
 /** A case with no action left, in the app's words (rev22's O-2): one the complainant withdrew says so; any other is closed
  *  with its appeal window out. */
 export function noActionLeft(status: ComplaintStatus): string {

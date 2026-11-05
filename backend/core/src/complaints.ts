@@ -36,7 +36,13 @@ export interface TrackedComplaint {
   timeline: { status: string; statusLabel: string; action: string; actionLabel: string; actor: string; at: string; note: string }[];
   evidence: { name: string; at: string }[];
   /** What is left of the five, by the set the door caps: every file listed or still able to finish (0353). An
-   *  upload whose signature died unfinished does not count, since the next signature frees its place. */
+   *  upload whose signature died unfinished does not count, since the next signature frees its place.
+   *  THE DIRECTION IT ERRS IN (rev11, the post-push of FR13, WP2): while the store refuses to remove a dead file's
+   *  object, Q6a keeps its row (the sweep's order), the door still counts that row (0278 takes the lowest free ordinal
+   *  of five) and this does not, so it says one MORE than the door takes, per such row, until a later Q6a's delete
+   *  lands or the hourly sweep frees it. That is the lesser error: counting dead rows here would draw no uploader at 0
+   *  exactly when the next signature would free a place. Said here, not above the function in 0353: an applied
+   *  migration is held to its sha256 (0170's migration_files), so its comments do not move. */
   slotsLeft: number;
 }
 

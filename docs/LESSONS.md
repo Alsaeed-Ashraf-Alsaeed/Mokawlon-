@@ -2498,3 +2498,15 @@ This lesson's first version counted seven, from the routes its author remembered
 SITE-INTAKE's uploader counted what is left as five minus the documents the case lists. The register's door caps the rows it has signed. A row whose PUT never arrived stays signed until the sweep frees it an hour later, though its signature died after ten minutes. So after one dropped PUT, the uploader offered four, the door took three, and every later try was refused under «1 متبقية», after a sentence that said to try again. The happy path cannot show this: the two sets are equal until something is half done.
 
 When a page shows how many are left, ask which set the cap counts, and whether the page can see all of it. Where it cannot, publish the cap's own remainder, or make the half-done member stop counting as soon as it can no longer complete.
+
+## 2026-11-05 — A removal is proved on a key nothing reuses: the next file took the dead file's ordinal, so "still there" and "removed, then written again" read the same (rev11, POST-PUSH of FR13 SI-a)
+
+SITE-INTAKE-b's Q6a deletes a dead file's object, then its row, and 0353 gives the next file the lowest free ordinal, which is the same store key. The walk counted the dead rows' objects after one more upload and read "still there 1 of 1" on the fixed build: the new file sat at the dead file's key. And S3's DeleteObject answers success for a key that is not there, so "the row was released after a successful delete" does not show that the right key went either.
+
+When a fix removes something whose name is handed out again, measure the removal on a name the next writer will not take, with no write after it, and show the same probe red on the build before the fix.
+
+## 2026-11-05 — A sentence kept past a redraw is said again: check it against every state its door refuses, not against the state it was lost from (rev11, SITE-INTAKE-c, F)
+
+FR13's post-push found that a document refused on a case closed since the page was read lost its sentence when the page redrew the case, and asked for the sentence to be kept. It was the register's `case_closed` sentence, «هذه الشكوى مغلقة. يمكنك التظلم من نتيجتها أو تقديم شكوى جديدة.». The evidence door refuses a closed case only when it is withdrawn or past its appeal window, which are exactly the closed cases that take no appeal, and it takes the document on a case whose appeal is open. So on this door the kept sentence offered an appeal every time it was shown, beside a standing line that said there was none. The review's own by-reading claim, that an appealable closed case "said nothing at all", had the same root: on that case nothing is refused.
+
+Before asking for a message to be shown in more places, or kept for longer, read the door's refusal condition and check the message against every state in that set. A message is written for one door's refusals, and another door can raise the same code over a different set.

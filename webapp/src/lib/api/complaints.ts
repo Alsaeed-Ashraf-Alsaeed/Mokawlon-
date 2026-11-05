@@ -31,6 +31,14 @@ export const NATIONAL_ID_UNAVAILABLE = "تعذر تسجيل رقم الهوية 
 export const STORE_UNAVAILABLE = "تعذر رفع المرفقات حالياً. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.";
 /** A PUT the store refused, or never answered, and Q6b's 409 `conflict` (`nothing_uploaded`, `not_what_was_signed`). */
 export const UPLOAD_FAILED = "تعذر رفع المستند. برجاء المحاولة مرة أخرى.";
+/**
+ * Q6's 409 `case_closed`: its own sentence, where the register's offers an appeal (rev11, SITE-INTAKE-c, F-c). The
+ * evidence door refuses a closed case only when it is withdrawn or past its appeal window (0130's door, against
+ * complaints_public's can_appeal: among closed cases, the exact complement), and takes the document on a case whose
+ * appeal is open, so on this door «يمكنك التظلم» was false every time it was shown. The tracker's standing line says
+ * why in both states (models noActionLeft).
+ */
+export const EVIDENCE_CLOSED = "هذه الشكوى مغلقة ولم تعد تقبل مستندات.";
 
 /** The codes the API sends that the register already had a sentence for. Every other code is GENERIC. */
 const KEPT: ReadonlySet<string> = new Set<ComplaintErrorCode>([
@@ -67,6 +75,9 @@ export function sentenceFor(error: ApiError, door: Door): string {
       return door === "evidence" ? STORE_UNAVAILABLE : GENERIC;
     case "conflict":
       return door === "evidence" ? UPLOAD_FAILED : GENERIC;
+    case "case_closed":
+      if (door === "evidence") return EVIDENCE_CLOSED;
+      break;
   }
   return (KEPT.has(error.code) && MESSAGES[error.code as ComplaintErrorCode]) || GENERIC;
 }

@@ -18,6 +18,7 @@ import {
   asComplaintAction,
   complainantActionDone,
   noActionLeft,
+  standingRefusal,
   type TrackedComplaint,
 } from "@/lib/models/complaint";
 
@@ -379,11 +380,14 @@ function CaseActions({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The uploader's last refusal, kept here: the uploader goes when the case its re-ask answers takes no documents.
+  const [refused, setRefused] = useState<string | null>(null);
 
   async function run() {
     if (!open) return;
     // Read before the answer redraws the case: only a reply to a case waiting on them restarts the clock.
     const wasAwaiting = c.status === "awaitingComplainant";
+    setRefused(null);
     if (open !== "withdraw" && text.trim().length < 10) {
       setError("برجاء كتابة جملة واحدة على الأقل");
       return;
@@ -538,9 +542,16 @@ function CaseActions({
               slotsLeft={c.slotsLeft}
               onAttached={onRefresh}
               onCase={onChange}
+              onRefused={setRefused}
             />
           </div>
         </div>
+      )}
+
+      {standingRefusal(canAttach, refused) && (
+        <p role="alert" className="mt-5 text-sm font-medium text-red-600">
+          {standingRefusal(canAttach, refused)}
+        </p>
       )}
 
       {!c.canRespond && !c.canAppeal && !c.canWithdraw && (

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  NATIONAL_ID_UNAVAILABLE, RATE_LIMITED, STORE_UNAVAILABLE, UPLOAD_FAILED, apiComplaintEngine,
+  EVIDENCE_CLOSED, NATIONAL_ID_UNAVAILABLE, RATE_LIMITED, STORE_UNAVAILABLE, UPLOAD_FAILED, apiComplaintEngine,
 } from "@/lib/api/complaints";
 import { GENERIC, MESSAGES, attachInOrder, type AttachResult, type ComplaintDraft, type ComplaintEngine } from "@/lib/complaints";
 import { EVIDENCE_MAX_FILES, evidenceLeft, type TrackedComplaint } from "@/lib/models/complaint";
@@ -202,7 +202,7 @@ describe("Q6, one document", () => {
   it.each<[string, Answer[], number, string]>([
     ["Q6a 415 unsupported_type", [no(415, "unsupported_type")], 1, MESSAGES.bad_file_type!],
     ["Q6a 400 too_many_files", [no(400, "too_many_files")], 1, MESSAGES.too_many_files!],
-    ["Q6a 409 case_closed", [no(409, "case_closed")], 1, MESSAGES.case_closed!],
+    ["Q6a 409 case_closed", [no(409, "case_closed")], 1, EVIDENCE_CLOSED],
     ["Q6a 404 not_found", [no(404, "not_found")], 1, MESSAGES.not_found!],
     ["Q6a 429 rate_limited", [no(429, "rate_limited")], 1, RATE_LIMITED],
     ["Q6a 503 not_configured", [no(503, "not_configured")], 1, STORE_UNAVAILABLE],
@@ -214,12 +214,23 @@ describe("Q6, one document", () => {
     ["Q6b 409 nothing_uploaded", [SIGNED, { status: 200 }, no(409, "conflict", "nothing_uploaded")], 3, UPLOAD_FAILED],
     ["Q6b 409 not_what_was_signed", [SIGNED, { status: 200 }, no(409, "conflict", "not_what_was_signed")], 3, UPLOAD_FAILED],
     ["Q6b 503 store_unavailable", [SIGNED, { status: 200 }, no(503, "store_unavailable")], 3, STORE_UNAVAILABLE],
+    ["Q6b 409 case_closed", [SIGNED, { status: 200 }, no(409, "case_closed")], 3, EVIDENCE_CLOSED],
     ["Q6b no answer", [SIGNED, { status: 200 }, "unanswered"], 3, MESSAGES.network!],
   ])("%s reads as its sentence, and asks nothing after it", async (_name, given, asked, sentence) => {
     answers = given;
     const res = await apiComplaintEngine.attachOne(CASE_NO, PHONE, png());
     expect(res).toMatchObject({ success: false, attached: 0, complaint: null, message: sentence });
     expect(sent).toHaveLength(asked);
+    // rev11's F-c: the evidence door refuses only the closed cases that take no appeal, so no refusal of a document
+    // offers one — the uploader keeps its sentence past the redraw (standingRefusal), beside a line that says there is none.
+    expect(res.message).not.toContain("التظلم");
+  });
+
+  it("a closed case refuses a document in its own sentence, and a case action in the register's", async () => {
+    expect(EVIDENCE_CLOSED).toBe("هذه الشكوى مغلقة ولم تعد تقبل مستندات.");
+    answers = [no(409, "case_closed")];
+    const withdraw = await apiComplaintEngine.withdrawComplaint(CASE_NO, PHONE, "لم أعد بحاجة إليها");
+    expect(withdraw).toMatchObject({ success: false, message: MESSAGES.case_closed });
   });
 
   it("a document in whose completion names no case is still attached, with no case to draw", async () => {
