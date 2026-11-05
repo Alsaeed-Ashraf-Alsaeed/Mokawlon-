@@ -334,169 +334,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// never-self-approve clause in `firestore.rules` untouched, and leaves
   /// «قبلت العرض» meaning the one thing it has always meant.
   Future<void> _openCounterSheet(ServiceApplication application) async {
-    final TextEditingController priceField = TextEditingController(
-        text: application.standingPrice > 0
-            ? application.standingPrice.round().toString()
-            : '');
-    final TextEditingController durationField = TextEditingController(
-        text: application.durationDays > 0
-            ? application.durationDays.toString()
-            : '');
-    final TextEditingController noteField = TextEditingController();
-    String? sheetError;
-    bool sending = false;
-
+    // The sheet owns its three fields and disposes them itself, once its route
+    // is gone. Disposed here, as soon as the sheet's future returned, they were
+    // torn down while the route was still animating out with its fields
+    // attached, and every send ended on a red screen
+    // ('_dependents.isEmpty') (rev22, API-ONLY O-2).
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (BuildContext sheetContext) => StatefulBuilder(
-        builder: (BuildContext sheetContext, StateSetter setSheet) => Padding(
-          padding: EdgeInsets.only(
-              bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
-          child: Directionality(
-            textDirection: TextDirection.rtl,
-            child: Container(
-              padding: EdgeInsets.all(16.r),
-              decoration: BoxDecoration(
-                color: MyStyles.c1,
-                borderRadius:
-                    BorderRadius.vertical(top: Radius.circular(20.r)),
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text('سعر مقابل',
-                      style: TextStyle(
-                          fontSize: 15.r, fontWeight: FontWeight.bold)),
-                  SizedBox(height: 4.h),
-                  Text(
-                    'يُسجَّل على العرض نفسه، فيبقى للطرفين سجل واحد لما اتُّفق '
-                    'عليه بدل رسائل متفرقة',
-                    style: TextStyle(fontSize: 11.r, color: Colors.black54),
-                  ),
-                  SizedBox(height: 12.h),
-                  TextField(
-                    controller: priceField,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    decoration: InputDecoration(
-                      hintText: 'السعر الذي تقترحه',
-                      suffixText: 'ريال',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10.r),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 10.h),
-                  // A counter that can only move the price is half a counter:
-                  // «أقبل بالسعر لكن أحتاج أسبوعين إضافيين» is the commonest
-                  // shape a real negotiation takes, and without this the only
-                  // way to say it was to reject and re-quote.
-                  TextField(
-                    controller: durationField,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: <TextInputFormatter>[
-                      FilteringTextInputFormatter.digitsOnly,
-                    ],
-                    decoration: InputDecoration(
-                      hintText: 'مدة التنفيذ (اختياري)',
-                      suffixText: 'يوم',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10.r),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  SizedBox(height: 10.h),
-                  TextField(
-                    controller: noteField,
-                    maxLines: 3,
-                    maxLength: QuoteRound.maxNoteLength,
-                    decoration: InputDecoration(
-                      hintText: 'سبب مختصر (اختياري)',
-                      filled: true,
-                      fillColor: Colors.white,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(10.r),
-                        borderSide: BorderSide.none,
-                      ),
-                    ),
-                  ),
-                  if (sheetError != null) ...<Widget>[
-                    SizedBox(height: 6.h),
-                    Text(sheetError!,
-                        style: TextStyle(
-                            fontSize: 11.5.r, color: const Color(0xFFB3261E))),
-                  ],
-                  SizedBox(height: 10.h),
-                  ProfileActionButton(
-                    text: 'إرسال السعر المقابل',
-                    icon: Icons.swap_horiz,
-                    busy: sending,
-                    onTap: () async {
-                      final String raw = priceField.text.trim();
-                      final num price =
-                          raw.isEmpty ? 0 : (num.tryParse(raw) ?? -1);
-                      if (price <= 0 || price > kMaxQuotePrice) {
-                        setSheet(
-                            () => sheetError = 'اكتب سعرًا صحيحًا بالأرقام');
-                        return;
-                      }
-                      setSheet(() {
-                        sending = true;
-                        sheetError = null;
-                      });
-                      final String rawDays = durationField.text.trim();
-                      final int days =
-                          rawDays.isEmpty ? 0 : (int.tryParse(rawDays) ?? -1);
-                      if (days < 0 || days > kMaxQuoteDurationDays) {
-                        setSheet(
-                            () => sheetError = 'اكتب مدة صحيحة بالأيام');
-                        return;
-                      }
-
-                      final QuoteRound? filed =
-                          await _usersCubit.fileQuoteRound(
-                        askedService: widget.askedService,
-                        application: application,
-                        kind: RoundKind.counter,
-                        price: price,
-                        durationDays: days,
-                        note: noteField.text,
-                      );
-                      if (filed == null) {
-                        setSheet(() {
-                          sending = false;
-                          sheetError = _usersCubit.lastQuoteFailure ??
-                              'تعذر إرسال السعر، حاول مرة أخرى';
-                        });
-                        return;
-                      }
-                      if (sheetContext.mounted) {
-                        Navigator.of(sheetContext).pop();
-                      }
-                    },
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+      builder: (BuildContext sheetContext) => _CounterSheet(
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
       ),
     );
-
-    priceField.dispose();
-    durationField.dispose();
-    noteField.dispose();
     if (!mounted) return;
     // Re-read so the thread shows the round that was just filed. One document
     // read, on an explicit action, rather than a listener on every offer.
@@ -1081,6 +933,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
+  /// The project's own state, read again where the page's copy is known to lag (O-5).
+  Future<void> _refreshProject() async {
+    if (await _usersCubit.refreshMyProjectState(widget.askedService) && mounted) setState(() {});
+  }
+
   Future<void> _confirmComplete() async {
     final ServiceApplication? approved = _approvedApplication;
     if (approved == null || _completing) return;
@@ -1125,6 +982,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(writeFailureText(_usersCubit.lastRequestFailure, otherwise: 'تعذر تأكيد الإنجاز، حاول مرة أخرى'))),
       );
+      // The page's copy may be the stale one: the server completes a project
+      // itself when its last stage is paid (O-5).
+      await _refreshProject();
       return;
     }
 
@@ -1628,6 +1488,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             PlanEntryCard(
               askedService: widget.askedService,
               viewerSide: 'customer',
+              // The last stage's payment, made there, completes the project (O-5).
+              onReturn: _refreshProject,
               contractorPhone: _approvedApplication!.contractorPhone,
               contractorName: _approvedApplication!.contractorName,
               // Seeds the payment schedule with the price the customer just
@@ -1750,7 +1612,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             application: application,
             viewerIsCustomer: _isOwner,
           ),
-          if (_isOwner && application.canCounter) ...<Widget>[
+          if (_isOwner && application.canCounterAs(RoundBy.customer)) ...<Widget>[
             SizedBox(height: 8.h),
             Align(
               alignment: Alignment.centerRight,
@@ -1901,6 +1763,162 @@ class QuoteSortBar extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// «سعر مقابل»: one counter round on an offer. A widget of its own so its three
+/// fields live and die with its route (rev22, API-ONLY O-2). Pops once the
+/// round is filed; a refusal is said inside it and it stays open.
+class _CounterSheet extends StatefulWidget {
+  const _CounterSheet({
+    required this.usersCubit,
+    required this.askedService,
+    required this.application,
+  });
+
+  final UsersCubit usersCubit;
+  final AskedService askedService;
+  final ServiceApplication application;
+
+  @override
+  State<_CounterSheet> createState() => _CounterSheetState();
+}
+
+class _CounterSheetState extends State<_CounterSheet> {
+  late final TextEditingController _price = TextEditingController(
+      text: widget.application.standingPrice > 0
+          ? widget.application.standingPrice.round().toString()
+          : '');
+  late final TextEditingController _duration = TextEditingController(
+      text: widget.application.durationDays > 0
+          ? widget.application.durationDays.toString()
+          : '');
+  final TextEditingController _note = TextEditingController();
+  String? sheetError;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _price.dispose();
+    _duration.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    final String raw = _price.text.trim();
+    final num price = raw.isEmpty ? 0 : (num.tryParse(raw) ?? -1);
+    if (price <= 0 || price > kMaxQuotePrice) {
+      setState(() => sheetError = 'اكتب سعرًا صحيحًا بالأرقام');
+      return;
+    }
+    // Checked before the button turns busy: checked after, a wrong duration
+    // left it spinning with nothing in flight.
+    final String rawDays = _duration.text.trim();
+    final int days = rawDays.isEmpty ? 0 : (int.tryParse(rawDays) ?? -1);
+    if (days < 0 || days > kMaxQuoteDurationDays) {
+      setState(() => sheetError = 'اكتب مدة صحيحة بالأيام');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      sheetError = null;
+    });
+
+    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
+      askedService: widget.askedService,
+      application: widget.application,
+      kind: RoundKind.counter,
+      price: price,
+      durationDays: days,
+      note: _note.text,
+    );
+    if (!mounted) return;
+    if (filed == null) {
+      setState(() {
+        _sending = false;
+        sheetError = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال السعر، حاول مرة أخرى';
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+
+  InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
+        hintText: hint,
+        suffixText: suffix,
+        filled: true,
+        fillColor: Colors.white,
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(10.r),
+          borderSide: BorderSide.none,
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          padding: EdgeInsets.all(16.r),
+          decoration: BoxDecoration(
+            color: MyStyles.c1,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text('سعر مقابل', style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
+              SizedBox(height: 4.h),
+              Text(
+                'يُسجَّل على العرض نفسه، فيبقى للطرفين سجل واحد لما اتُّفق '
+                'عليه بدل رسائل متفرقة',
+                style: TextStyle(fontSize: 11.r, color: Colors.black54),
+              ),
+              SizedBox(height: 12.h),
+              TextField(
+                controller: _price,
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                decoration: _field('السعر الذي تقترحه', suffix: 'ريال'),
+              ),
+              SizedBox(height: 10.h),
+              // A counter that can only move the price is half a counter:
+              // «أقبل بالسعر لكن أحتاج أسبوعين إضافيين» is the commonest
+              // shape a real negotiation takes, and without this the only
+              // way to say it was to reject and re-quote.
+              TextField(
+                controller: _duration,
+                keyboardType: TextInputType.number,
+                inputFormatters: <TextInputFormatter>[FilteringTextInputFormatter.digitsOnly],
+                decoration: _field('مدة التنفيذ (اختياري)', suffix: 'يوم'),
+              ),
+              SizedBox(height: 10.h),
+              TextField(
+                controller: _note,
+                maxLines: 3,
+                maxLength: QuoteRound.maxNoteLength,
+                decoration: _field('سبب مختصر (اختياري)'),
+              ),
+              if (sheetError != null) ...<Widget>[
+                SizedBox(height: 6.h),
+                Text(sheetError!, style: TextStyle(fontSize: 11.5.r, color: const Color(0xFFB3261E))),
+              ],
+              SizedBox(height: 10.h),
+              ProfileActionButton(
+                text: 'إرسال السعر المقابل',
+                icon: Icons.swap_horiz,
+                busy: _sending,
+                onTap: _send,
+              ),
+            ],
+          ),
         ),
       ),
     );

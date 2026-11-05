@@ -216,7 +216,7 @@ void main() {
     expect(store.reads, <String>['J1 first', 'J3 $_chatA']);
   });
 
-  testWidgets("ON A FIREBASE BUILD'S STORE, which reads nothing for one conversation, the list's first page is read again",
+  testWidgets("ON A STORE THAT READS NOTHING FOR ONE CONVERSATION (J3 naming no thread), the list's first page is read again",
       (WidgetTester tester) async {
     final _Store store = _Store(readsOne: false)
       ..pages.add(_page(<ChatThreadModel>[]))

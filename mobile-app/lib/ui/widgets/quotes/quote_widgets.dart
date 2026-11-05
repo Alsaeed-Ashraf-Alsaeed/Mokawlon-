@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/arabic_count.dart';
 import '../../../data/models/quote_comparison.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
@@ -297,10 +298,15 @@ class QuoteLine extends StatelessWidget {
       );
     }
 
-    final int daysLeft = until.difference(_at).inDays;
+    // The days begun, not the days whole: `inDays` floors, so a fourteen-day
+    // quote read «13 يوم» a minute after it was sent (rev22, API-ONLY NIT).
+    final Duration left = until.difference(_at);
+    final int daysLeft = (left.inMinutes / Duration.minutesPerDay).ceil();
     return _chipColored(
       Icons.event_available_outlined,
-      daysLeft <= 0 ? 'ينتهي سريان السعر اليوم' : 'السعر ساري $daysLeft يوم',
+      left < const Duration(days: 1)
+          ? 'ينتهي سريان السعر اليوم'
+          : 'السعر ساري ${arabicCount(daysLeft, one: 'يوماً واحداً', two: 'يومين', few: 'أيام', many: 'يوماً', single: 'يوم')}',
       AppTheme.accent,
     );
   }

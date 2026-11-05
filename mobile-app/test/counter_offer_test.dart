@@ -116,6 +116,26 @@ void main() {
       expect(offer().awaitingRoundFrom, isNull);
     });
 
+    test('THE TURN (rev22, API-ONLY O-3): the side that countered last waits for the other; nobody is waited on once the '
+        'quote has left the open states', () {
+      final ServiceApplication fresh = offer();
+      expect(<bool>[fresh.canCounterAs(RoundBy.customer), fresh.canCounterAs(RoundBy.contractor)], <bool>[true, true]);
+      final ServiceApplication countered = offer(rounds: <QuoteRound>[round(by: RoundBy.customer, price: 90000)]);
+      expect(<bool>[countered.canCounterAs(RoundBy.customer), countered.canCounterAs(RoundBy.contractor)], <bool>[false, true]);
+      final ServiceApplication settled = offer(rounds: <QuoteRound>[
+        round(by: RoundBy.customer, price: 90000),
+        round(by: RoundBy.contractor, kind: RoundKind.accepted, price: 90000),
+      ]);
+      expect(<bool>[settled.canCounterAs(RoundBy.customer), settled.canCounterAs(RoundBy.contractor)], <bool>[true, true]);
+      final ServiceApplication approved =
+          offer(status: ServiceApplicationStatus.approved, rounds: <QuoteRound>[round(by: RoundBy.customer, price: 90000)]);
+      expect(<Object?>[approved.awaitingRoundFrom, approved.canCounterAs(RoundBy.contractor)], <Object?>[null, false]);
+      final ServiceApplication rejected =
+          offer(status: ServiceApplicationStatus.rejected, rounds: <QuoteRound>[round(by: RoundBy.contractor, price: 95000)]);
+      expect(<Object?>[rejected.awaitingRoundFrom, rejected.canCounterAs(RoundBy.customer)], <Object?>[RoundBy.customer, true],
+          reason: 'a rejected offer is still open to a counter');
+    });
+
     test('standingPrice is the last number named, not the first', () {
       // What an acceptance is accepting. The offer's own price until somebody
       // counters with a figure.

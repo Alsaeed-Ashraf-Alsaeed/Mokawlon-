@@ -162,4 +162,23 @@ void main() {
       expect(find.byType(Text), findsNothing);
     });
   });
+
+  testWidgets('THE PRICE\'S VALIDITY counts the days begun, in the agreement Arabic gives a count — a fourteen-day quote a '
+      'minute old read «13 يوم» (rev22, API-ONLY NIT: inDays floors)', (WidgetTester tester) async {
+    final ServiceApplication held = ServiceApplication(
+      contractorPhone: '+966500000001', contractorName: 'مقاول', contractorImageUrl: '', message: 'عرض',
+      date: '2026-08-20 10:00:00.000', status: ServiceApplicationStatus.pending, price: 1000, validDays: 14,
+    );
+    final DateTime filed = DateTime.parse('2026-08-20 10:00:00.000');
+    for (final (Duration after, String said) in <(Duration, String)>[
+      (const Duration(minutes: 1), 'السعر ساري 14 يوماً'),
+      (const Duration(days: 4), 'السعر ساري 10 أيام'),
+      (const Duration(days: 12, minutes: 1), 'السعر ساري يومين'),
+      (const Duration(days: 12, hours: 12), 'السعر ساري يومين'),
+      (const Duration(days: 13, hours: 1), 'ينتهي سريان السعر اليوم'),
+    ]) {
+      await _pump(tester, QuoteLine(application: held, now: filed.add(after)));
+      expect(find.text(said), findsOneWidget, reason: '$after');
+    }
+  });
 }

@@ -317,8 +317,8 @@ class Property {
   /// The author's pause switch, independent of [status].
   bool isActive;
 
-  /// Detail-page opens, deduplicated per device and incremented server-side
-  /// with `FieldValue.increment` — reader-owned, never in [toJson].
+  /// Detail-page opens, counted by the server and served on the property
+  /// (`views`) — reader-owned, never in [toJson].
   int views;
 
   /// The catalogue entry, or `null` for a key this build does not know.
@@ -459,8 +459,9 @@ class Property {
   ///
   /// [status] appears only because creation had to state it (the rules pinned
   /// it to `pending`); [reviewNote]/[reviewedAt]/[reviewedBy]/[views] are owned
-  /// by the admin or by `FieldValue.increment` and are **not** round-tripped
-  /// — writing them back was exactly the write `firestore.rules` refused.
+  /// by the moderator or the server's count and are **not** round-tripped —
+  /// writing them back was exactly the write `firestore.rules` refused, and the
+  /// API's write takes none of them.
   /// The offer *group* is stored despite being derivable because it was the
   /// Firestore board's always-on equality filter; the rules pinned the pair
   /// together so they could not drift.

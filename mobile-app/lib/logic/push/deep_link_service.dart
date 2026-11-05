@@ -7,7 +7,7 @@ import 'package:app_links/app_links.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../data/api/saved_remote.dart' show isApiId;
+import '../../data/api/app_version_gate.dart';
 import '../../data/models/listing_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
@@ -95,7 +95,12 @@ class DeepLinkService {
     if (parts.length < 2) return null;
     final String head = parts[0];
     if (!routableHeads.contains(head)) return null;
-    final String id = Uri.decodeComponent(parts[1]).trim();
+    // As `pathSegments` gives it: already decoded once. Decoding it again threw
+    // «Illegal percent encoding in URI» on every Arabic slug — the site's
+    // contractor and marketplace addresses — before anything opened (rev22,
+    // API-ONLY A-3), and would have turned a `%25` in an address into a second
+    // decode.
+    final String id = parts[1].trim();
     if (id.isEmpty) return null;
     return DeepLinkTarget(head, id);
   }
@@ -136,6 +141,11 @@ class DeepLinkService {
   Future<void> handle(Uri uri) async {
     final DeepLinkTarget? target = parse(uri);
     if (target == null) return;
+    // A build behind the wall goes nowhere, link or not: `start` runs from
+    // `main`, so a link pushed a live screen over `UpdateRequiredPage` — the
+    // gap `PushService` closed for taps (see `AppVersionGate.current`). A
+    // build with no API address is behind it from the first frame.
+    if (AppVersionGate.current.mustUpdate) return;
 
     // Read BEFORE the await. This context can be torn down while a document is
     // in flight, and reading an inherited widget off a dead one is the bug
@@ -188,13 +198,15 @@ class DeepLinkService {
     );
   }
 
-  /// C2, by the account's id: a link that names anything else opens nothing.
-  Future<void> _openWorker(BuildContext context, String id) async {
-    if (!isApiId(id)) return;
+  /// C2, by whatever address the link names: it resolves an account's id, its
+  /// slug — the site's `/contractor/[address]` — or a legacy address, the same
+  /// door the site's page asks. Taking the id alone, every link the site shares
+  /// opened nothing (rev22, API-ONLY A-3).
+  Future<void> _openWorker(BuildContext context, String address) async {
     final UsersCubit users = context.read<UsersCubit>();
     UserModel? worker;
     try {
-      worker = await users.loadProfile(id);
+      worker = await users.loadProfile(address);
     } catch (_) {
       return;
     }

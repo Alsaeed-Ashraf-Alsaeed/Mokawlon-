@@ -7,7 +7,8 @@ import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 
-/// Shown instead of the app when this build is older than the backend serves.
+/// Shown instead of the app when this build is older than the backend serves,
+/// or was built with no API address at all (`AppVersionStatus.unconfigured`).
 ///
 /// It is a dead end on purpose: there is no back button and no way past it.
 /// The alternative is what this exists to prevent — an app that opens, looks
@@ -19,9 +20,14 @@ class UpdateRequiredPage extends StatelessWidget {
 
   final AppVersionStatus status;
 
+  /// Said by a build given no API address (`AppVersionStatus.unconfigured`).
+  /// The build docs quote it (docs/APPLE_DEPLOY.md, docs/APP_STORE_CONNECT.md).
+  static const String unconfiguredTitle = 'هذه النسخة غير مهيأة للاتصال بالخادم';
+
   @override
   Widget build(BuildContext context) {
     final String? url = status.updateUrl;
+    final bool unconfigured = status.noApiAddress;
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -34,13 +40,15 @@ class UpdateRequiredPage extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: <Widget>[
                 Icon(
-                  Icons.system_update_alt_rounded,
+                  unconfigured
+                      ? Icons.cloud_off_rounded
+                      : Icons.system_update_alt_rounded,
                   size: 72.r,
                   color: AppTheme.accent,
                 ),
                 SizedBox(height: 24.h),
                 Text(
-                  'يلزم تحديث التطبيق',
+                  unconfigured ? unconfiguredTitle : 'يلزم تحديث التطبيق',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 22.r,
@@ -50,8 +58,12 @@ class UpdateRequiredPage extends StatelessWidget {
                 ),
                 SizedBox(height: 12.h),
                 Text(
-                  'هذه النسخة لم تعد مدعومة. حدّث التطبيق للمتابعة — '
-                  'بياناتك ومشاريعك كما هي ولن يضيع منها شيء.',
+                  unconfigured
+                      // Nothing was read and nothing was sent, so this says
+                      // nothing about the person's data either way.
+                      ? 'لا تصل هذه النسخة إلى مقاولون. ثبّت التطبيق من المتجر للمتابعة.'
+                      : 'هذه النسخة لم تعد مدعومة. حدّث التطبيق للمتابعة — '
+                          'بياناتك ومشاريعك كما هي ولن يضيع منها شيء.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 15.r,
@@ -60,7 +72,11 @@ class UpdateRequiredPage extends StatelessWidget {
                   ),
                 ),
                 SizedBox(height: 32.h),
-                if (url != null)
+                // No store link is known to a build that read nothing, and
+                // the sentence above already says where to go.
+                if (unconfigured)
+                  const SizedBox.shrink()
+                else if (url != null)
                   SizedBox(
                     width: double.infinity,
                     child: ElevatedButton(

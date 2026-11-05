@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
+import 'package:real_state/main.dart' show onRouteGenerate;
 
 AppVersionStatus decide(int build, Map<String, dynamic>? config,
         {bool isIos = false}) =>
@@ -183,6 +187,79 @@ void main() {
       expect(status, isNull, reason: 'still inside the bound');
       await tester.pump(const Duration(seconds: 2));
       expect(status?.mustUpdate, isFalse);
+    });
+  });
+
+  group('A BUILD WITH NO API ADDRESS meets a wall at launch, where it opened like any build and said every refusal as '
+      'a network failure (rev22, API-ONLY A-2)', () {
+    void reset() {
+      AppVersionGate.current = AppVersionStatus.ok;
+      AppVersionGate.pending = null;
+    }
+
+    setUp(reset);
+    tearDown(reset);
+
+    test('no address: the verdict is the wall, decided before the first frame, and the check is never asked', () async {
+      int asked = 0;
+      AppVersionGate.startLaunchCheck(baseUrl: '', check: () async {
+        asked++;
+        return AppVersionStatus.ok;
+      });
+      expect(<Object?>[AppVersionGate.current.mustUpdate, AppVersionGate.current.noApiAddress], <Object?>[true, true],
+          reason: 'synchronous: the route table\'s first / and a notification tap read it');
+      expect((await AppVersionGate.pending!).noApiAddress, isTrue, reason: 'the splash awaits this before it routes');
+      expect(asked, 0);
+    });
+
+    test('an address: the launch check runs and its verdict lands, failing open until it does', () async {
+      int asked = 0;
+      AppVersionGate.startLaunchCheck(baseUrl: 'http://api.invalid/api/v1', check: () async {
+        asked++;
+        return AppVersionStatus.outdated(currentBuild: 5, minimumBuild: 6);
+      });
+      expect(AppVersionGate.current.mustUpdate, isFalse);
+      expect((await AppVersionGate.pending!).minimumBuild, 6);
+      expect(<Object?>[asked, AppVersionGate.current.minimumBuild, AppVersionGate.current.noApiAddress],
+          <Object?>[1, 6, false]);
+    });
+
+    test('THIS run names no address, so the default is the wall (the API build\'s run, store_choices, holds the other '
+        'default)', () {
+      AppVersionGate.startLaunchCheck(check: () async => AppVersionStatus.ok);
+      expect(AppVersionGate.current.noApiAddress, isTrue);
+    });
+
+    Future<void> launch(WidgetTester tester) => tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (_, __) => const MaterialApp(onGenerateRoute: onRouteGenerate),
+        ));
+
+    testWidgets('the app opens on the sentence the build docs promise, with no store button and no update sentence',
+        (WidgetTester tester) async {
+      AppVersionGate.startLaunchCheck(baseUrl: '');
+      await launch(tester);
+      expect(find.text('هذه النسخة غير مهيأة للاتصال بالخادم'), findsOneWidget);
+      expect(find.textContaining('ثبّت التطبيق من المتجر'), findsOneWidget);
+      expect(find.text('يلزم تحديث التطبيق'), findsNothing);
+      expect(find.text('برجاء تحديث التطبيق من المتجر'), findsNothing);
+      expect(find.byType(ElevatedButton), findsNothing);
+    });
+
+    testWidgets('the control: an outdated build still opens on the update wall, with its store button',
+        (WidgetTester tester) async {
+      AppVersionGate.current = AppVersionStatus.outdated(
+          currentBuild: 5, minimumBuild: 6, updateUrl: 'https://play.google.com/store/apps/details?id=com.mokawlon78.real_state');
+      await launch(tester);
+      expect(find.text('يلزم تحديث التطبيق'), findsOneWidget);
+      expect(find.text('تحديث الآن'), findsOneWidget);
+      expect(find.text('هذه النسخة غير مهيأة للاتصال بالخادم'), findsNothing);
+    });
+
+    test('the build docs quote the sentence the wall says', () {
+      for (final String doc in <String>['../docs/APPLE_DEPLOY.md', '../docs/APP_STORE_CONNECT.md']) {
+        expect(File(doc).readAsStringSync(), contains('«هذه النسخة غير مهيأة للاتصال بالخادم»'), reason: doc);
+      }
     });
   });
 }

@@ -7,8 +7,9 @@
 /// `--dart-define=API_URL=https://mokawlon.com/api/v1`. The app is API-only
 /// (owner, 2 Nov 2026): there is no other backend to fall back to, so a build
 /// without it FAILS CLOSED — every request is refused before it is sent
-/// (`ApiClient` throws `no_api_url`, worded as the generic failure), never
-/// sent somewhere else. A developer points a debug build at a local API
+/// (`ApiClient` throws `no_api_url`), never sent somewhere else, and the app
+/// opens on «هذه النسخة غير مهيأة للاتصال بالخادم» and goes no further
+/// (`AppVersionGate.startLaunchCheck`). A developer points a debug build at a local API
 /// (`http://10.0.2.2:3001/api/v1` from the Android emulator) without touching
 /// the tree. The `/api/v1` suffix belongs here — the server has no prefix
 /// mechanism, every route spells it.

@@ -10,7 +10,7 @@ import '../../../main.dart';
 import '../../../styles/app_theme.dart';
 
 /// The heart on a property listing — same design and same store family as
-/// [SaveGoodButton], keyed by the bare document id (top-level collection).
+/// [SaveListingButton], keyed by the property's id ([SavedProperties]).
 ///
 /// Works for guests: the shortlist is device-local first, and somebody
 /// comparing three apartments before deciding to sign up is exactly who

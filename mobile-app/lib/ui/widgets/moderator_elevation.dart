@@ -13,12 +13,13 @@ import '../../styles/app_theme.dart';
 ///
 /// ## Why الإدارة asks for a second thing
 ///
-/// A moderator is a phone number — `Moderators.phones`, the same list in five
-/// places — and the only proof of a phone number in this product is a code sent
-/// to it. So a SIM swap, or a WhatsApp takeover, was the whole admin surface:
-/// the complaints register with every complainant's name, phone and national
-/// ID, the verification queue with contractors' commercial registrations, and
-/// the takedown controls over everyone's content.
+/// A moderator is an account on the database's own list, which B1 reports
+/// ([ModeratorSession.isListed]; `Moderators.phones` only feeds the support
+/// sheet's contacts) — and the only proof of that account's phone number is a
+/// code sent to it. So a SIM swap, or a WhatsApp takeover, was the whole admin
+/// surface: the complaints register with every complainant's name, phone and
+/// national ID, the verification queue with contractors' commercial
+/// registrations, and the takedown controls over everyone's content.
 ///
 /// A7 checks the code and elevates the sign-in itself ([ApiElevator]); the
 /// gate asks the one [buildsElevator] makes, or a test's own.

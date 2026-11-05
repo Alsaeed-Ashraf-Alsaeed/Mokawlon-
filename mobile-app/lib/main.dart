@@ -38,7 +38,6 @@ import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
 import 'package:real_state/ui/pages/splash_page.dart';
-import 'package:real_state/ui/pages/welcome_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // `show`, not a bare import: the package exports its own `Size`, which
@@ -86,19 +85,20 @@ void main() async {
   //
   // Fails open on every error path, including a timeout, so a hiccup cannot
   // lock anyone out of an app that is perfectly current.
-  // Assigned to the gate's own static as well, so [PushService] — which routes
-  // notification taps from outside the widget tree — can consult the same
-  // verdict instead of pushing a screen over the update wall.
+  // The verdict lands in the gate's own static (`AppVersionGate.current`), the
+  // one the route table reads and the one [PushService] — which routes
+  // notification taps from outside the widget tree — consults instead of
+  // pushing a screen over the update wall.
   //
   // NOT awaited. The check has a 5-second timeout, and awaiting it here held
   // the native launch image for the whole of it on a slow link — before the
   // splash, before anything. [SplashPage._leave] awaits the same future
   // before it routes anywhere, which is the first place the verdict is
   // actually needed; the route table's own check covers every rebirth after.
-  AppVersionGate.pending = AppVersionGate.check().then((AppVersionStatus s) {
-    appVersionStatus = AppVersionGate.current = s;
-    return s;
-  });
+  //
+  // A build with no API address gets its verdict here at once, and it is a
+  // wall too (`AppVersionGate.startLaunchCheck`).
+  AppVersionGate.startLaunchCheck();
 
   await setUserPhone();
 
@@ -270,14 +270,20 @@ class MyApp extends StatelessWidget {
   }
 }
 
-Route onRouteGenerate(RouteSettings settings) {
+/// The app's three named routes, and nothing else. Any other name — a link's
+/// path, if the platform ever hands one in as the initial route — is unknown
+/// (null): the navigator then starts at '/', and the link is app_links' to
+/// route (DeepLinkService). Its default arm built «أهلاً بك», so every link
+/// pushed the sign-in screen over a signed-in session (rev22, API-ONLY O-1).
+Route<dynamic>? onRouteGenerate(RouteSettings settings) {
   switch (settings.name) {
     case '/':
       // An unsupported build goes no further: this is a dead end with no back
       // button, which is the point.
-      if (appVersionStatus.mustUpdate) {
+      final AppVersionStatus verdict = AppVersionGate.current;
+      if (verdict.mustUpdate) {
         return MaterialPageRoute(
-          builder: (ctx) => UpdateRequiredPage(status: appVersionStatus),
+          builder: (ctx) => UpdateRequiredPage(status: verdict),
         );
       }
       // Always the splash, signed in or not. It is what picks between the
@@ -294,7 +300,7 @@ Route onRouteGenerate(RouteSettings settings) {
         builder: (ctx) => const ConstructorLoginPage(),
       );
     default:
-      return MaterialPageRoute(builder: (ctx) => const WelcomePage());
+      return null;
   }
 }
 
@@ -433,9 +439,6 @@ BuildContext? _inNavigatorEntry() {
   PushService.instance.navigatorKey.currentState?.overlay?.context.visitChildElements(visit);
   return found;
 }
-
-/// Whether this build is still served, decided once at startup.
-AppVersionStatus appVersionStatus = AppVersionStatus.ok;
 
 /// Loads every device-local store for [owner] — a phone, or `''` for the
 /// guest lists.

@@ -69,9 +69,12 @@ payments for every installed user for the length of a store review.
 
 ### The lever that shortens the exposure — and its trap
 
-`config/appVersion` already drives a forced-update wall (`AppVersionGate` in
-`mobile-app/lib/data/web_services/users_firestore/app_version_gate.dart`). It is
-live and currently reads:
+`config/appVersion` drives the live Firebase app's forced-update wall (its
+`AppVersionGate`, at `mobile-app/lib/data/web_services/users_firestore/app_version_gate.dart`
+until the app went API-only on 2 November 2026). The new build's gate is
+`mobile-app/lib/data/api/app_version_gate.dart` and reads S1
+(`GET /config/app-version`), not this document. The document is live and
+currently reads:
 
 ```json
 { "minBuildAndroid": 20, "minBuildIos": 20,
@@ -182,7 +185,8 @@ from an endpoint with no fallback.
 
 The order is in `backend/functions/.env.example` above `APPCHECK_ENFORCE`. The short
 version: register the apps in the console, ship a web deploy with
-`NEXT_PUBLIC_APPCHECK_SITE_KEY` and app builds carrying `firebase_app_check`,
+`NEXT_PUBLIC_APPCHECK_SITE_KEY` and app builds carrying `firebase_app_check` (the
+live app's builds: the API-only app has no App Check and reaches no Cloud Function),
 **wait for the console's "unverified requests" to fall to about zero**, and only
 then enforce. That wait is as long as it takes users to update, not as long as
 it takes to deploy.

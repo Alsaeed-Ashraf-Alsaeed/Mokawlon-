@@ -2,6 +2,15 @@
 
 Paste everything below the line into the AI tool, with the repo open.
 
+> **Out of date in part (5 November 2026).** Written for the Firebase build. The
+> app is API-only now (owner, 2 November 2026): no `cloud_firestore`,
+> `firebase_storage`, `firebase_auth` or App Check. It signs in through the API's
+> own one-time code (`backend/api`, `/auth/otp/*`), keeps its session in
+> `flutter_secure_storage`, and keeps Firebase for push alone (`firebase_core`,
+> `firebase_messaging`). A release build must name the API
+> (docs/APPLE_DEPLOY.md). The Firebase bullets below, and section 7's notes on
+> Storage and on Firestore's rules, describe that older build.
+
 ---
 
 You are working on an existing Flutter app that has shipped on Google Play and

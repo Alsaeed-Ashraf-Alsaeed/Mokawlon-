@@ -77,6 +77,19 @@ void main() {
     expect(cubit.lastQuoteFailure, 'بلغ التفاوض على هذا العرض حدّه من الجولات');
   });
 
+  test('OUT OF TURN (rev22, API-ONLY O-3): the side that countered last is refused by the cubit as by the button, '
+      'and nothing is sent; the other side may answer it', () async {
+    final _Negotiation tells = _Negotiation();
+    ServiceApplication countered() => _phoned()
+      ..rounds.add(QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 38000, at: '2026-09-24 11:00:00.000000'));
+    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: countered(), kind: RoundKind.counter, price: 37000),
+        isNull);
+    expect(tells.rounds, isEmpty, reason: 'the customer countered last: the contractor owes the reply');
+    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: countered(), kind: RoundKind.counter, price: 40000),
+        isNotNull);
+    expect(tells.rounds, <String>['$_contractor|contractor|counter|40000|countered']);
+  });
+
   test('A VISIT THROUGH THE SEAM is the store\'s; a proposal just made on an API quote reads as the viewer\'s own', () async {
     final _Negotiation tells = _Negotiation();
     final _Party api = _Party(_customer, tells);

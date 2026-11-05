@@ -142,8 +142,8 @@ void main() {
     expect(patched, <String>[written, ...level], reason: 'a tie is broken by id, newest first, as J1 breaks it');
   });
 
-  test("A FIREBASE BUILD'S: Firestore's pages — forty conversations level on time, in Firestore's order by the "
-      "document's name, newest first — keep that order through a patch that changes nothing", () async {
+  test("THE STORE'S OWN ORDER — here Firestore's: forty conversations level on time, by the document's name, "
+      "newest first — is kept through a patch that changes nothing", () async {
     ChatThreadModel thread(String id, DateTime at) => ChatThreadModel(
           id: id, participants: const <String>[_me, _contractor], participantNames: const <String, String>{_contractor: 'مقاول'},
           lastMessageText: 'مرحبا', lastMessageAt: at, lastMessageSender: _contractor, unread: const <String, int>{},

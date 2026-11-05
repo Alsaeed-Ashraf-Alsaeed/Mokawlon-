@@ -11,7 +11,7 @@ import '../../../styles/app_theme.dart';
 
 /// The bookmark on a project.
 ///
-/// Same construction as [SaveGoodButton], same store family underneath —
+/// Same construction as [SaveListingButton], same store family underneath —
 /// listens to the shortlist rather than holding a local `bool`, so saving from
 /// the detail page updates the card behind it and unsaving anywhere updates
 /// every copy on screen at once.

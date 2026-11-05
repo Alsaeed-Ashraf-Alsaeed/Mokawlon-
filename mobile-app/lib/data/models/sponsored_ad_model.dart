@@ -299,10 +299,12 @@ class SponsoredAd {
 
   /// How many people have opened the detail page.
   ///
-  /// Deduplicated per device in `shared_preferences` and incremented with
-  /// `FieldValue.increment`, exactly as [AskedService.views] is, so it costs at
-  /// most one write per user per ad, ever. Shown to the author on their own ad;
-  /// it is the only feedback they get on whether the placement was worth it.
+  /// The API serves no view count for an advert (`adJsonFromPublic` and
+  /// `adJsonFromMine` set 0), so this is 0 on every ad and the author's pages
+  /// draw it only when it is above 0. The Firebase build's count, as
+  /// [AskedService.views] was: Deduplicated per device in `shared_preferences`
+  /// and incremented with `FieldValue.increment`. The server's `content_view`
+  /// counts each viewer once instead (0160).
   int views;
 
   /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).
@@ -397,7 +399,7 @@ class SponsoredAd {
   ///
   /// Deliberately **not** a round trip of every field. [status], [reviewNote],
   /// [reviewedAt], [reviewedBy] and [views] are all owned by somebody other
-  /// than the publishing client — the admin, or `FieldValue.increment` — and a
+  /// than the publishing client — the moderator, or the count — and a
   /// non-merging write of this map is what would erase an admin's decision or
   /// reset a view count. `firestore.rules` refused exactly that write, so
   /// leaving them out here was what kept the client and the rules agreeing

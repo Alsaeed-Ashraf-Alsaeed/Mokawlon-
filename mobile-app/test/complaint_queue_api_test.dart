@@ -705,8 +705,9 @@ void main() {
       expect(users.asked, <String>[_against]);
       expect(<int>[find.text(kReportQueueNoPage).evaluate().length, find.byType(EachWorkerPage).evaluate().length], <int>[1, 0]);
       await _drainToasts(tester);
+      // C2's detail, as ContractorsApi.fetchProfile builds it: the whole profile, so the page reads nothing more.
       users.profile = (String id) async => UserModel.fromJson(<String, dynamic>{
-            'apiId': id, 'name': 'مقاول التجربة', 'phone': _againstPhone, 'wasCustomer': false,
+            'apiId': id, 'name': 'مقاول التجربة', 'phone': _againstPhone, 'wasCustomer': false, 'publicProfile': true,
           });
       await tapText(tester, _againstPhone);
       expect(users.asked, <String>[_against, _against]);

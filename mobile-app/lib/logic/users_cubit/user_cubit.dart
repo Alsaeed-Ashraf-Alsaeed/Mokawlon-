@@ -384,22 +384,33 @@ class UsersCubit extends Cubit<UserStates> {
   PlacesApi get _places => placesApi ??= PlacesApi.shared();
   TradesApi get _trades => tradesApi ??= TradesApi.shared();
 
-  /// An edit's answer is the account as the server now holds it, so the fields an edit can
-  /// move are taken from it, never from what was sent. The rest of the held model stays:
-  /// the answer carries no verification note (P2's), and none of what the view leaves out.
+  /// An edit's answer is the account as the server now holds it, so every field the answer
+  /// carries is taken from it, never from what was sent — the ones the edit did not name
+  /// included. A write can move them: a rename un-verifies a verified contractor (0110,
+  /// Decision Y), and the page kept «توثيق الحساب: موثق» while customers already saw no
+  /// badge (rev22, API-ONLY W-2). Kept from the held model: the identity it was loaded as,
+  /// and P2's rejection note, which `/me` does not carry, only while the status it explains
+  /// stands. Taken in place, so a screen holding this model sees the change.
   void _adopt(UserModel answer) {
     final UserModel? me = currentUserModel;
     if (me == null) {
       currentUserModel = answer;
     } else {
+      if (me.verificationStatus != answer.verificationStatus) me.verificationNote = '';
       me
         ..name = answer.name
+        ..slug = answer.slug
         ..location = answer.location
         ..imageUrl = answer.imageUrl
         ..aboutMe = answer.aboutMe
         ..services = answer.services
         ..hourlyRate = answer.hourlyRate
-        ..isAvailable = answer.isAvailable;
+        ..isAvailable = answer.isAvailable
+        ..commulativeRating = answer.commulativeRating
+        ..ratingCount = answer.ratingCount
+        ..verificationStatus = answer.verificationStatus
+        ..verifiedAt = answer.verifiedAt
+        ..nafathVerified = answer.nafathVerified;
     }
     _safeEmit(UserDataStates(userModel: currentUserModel!));
   }
@@ -1102,8 +1113,7 @@ class UsersCubit extends Cubit<UserStates> {
         ...askedServices,
         ...myAskedServices,
       ]) {
-        if (loaded.customerPhone == askedService.customerPhone &&
-            loaded.date == askedService.date) {
+        if (loaded.isSameRequest(askedService)) {
           loaded.isOpen = isOpen;
         }
       }
@@ -1289,13 +1299,9 @@ class UsersCubit extends Cubit<UserStates> {
 
     if (isNew) {
       askedService.applicationsCount++;
-      // The same project elsewhere in the feed — by its address on the API, where no row carries
-      // a customer's phone; by phone and date for a row with none, as Firestore addressed it.
-      bool same(AskedService loaded) => askedService.apiId.isNotEmpty
-          ? loaded.apiId == askedService.apiId
-          : loaded.customerPhone == askedService.customerPhone && loaded.date == askedService.date;
+      // The same project elsewhere in the feed, by its address (O-4).
       for (final AskedService loaded in askedServices) {
-        if (same(loaded) && !identical(loaded, askedService)) {
+        if (loaded.isSameRequest(askedService) && !identical(loaded, askedService)) {
           loaded.applicationsCount = askedService.applicationsCount;
         }
       }
@@ -1628,8 +1634,7 @@ class UsersCubit extends Cubit<UserStates> {
       ...askedServices,
       ...myAskedServices,
     ]) {
-      if (loaded.customerPhone == askedService.customerPhone &&
-          loaded.date == askedService.date) {
+      if (loaded.isSameRequest(askedService)) {
         loaded.status = askedService.status;
         loaded.completedAt = askedService.completedAt;
       }
@@ -1721,6 +1726,22 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
+  /// One of my projects read again by its address, its state taken into the copy the page holds
+  /// and into every list. Answers whether the state moved. For the two moments the page's copy
+  /// is known to lag: a completion the server refused (it may have completed the project
+  /// itself, at the last stage's payment), and the return from the plan page, where that
+  /// payment is made (rev22, API-ONLY O-5). One read, on an explicit action.
+  Future<bool> refreshMyProjectState(AskedService askedService) async {
+    if (askedService.apiId.isEmpty) return false;
+    final AskedService? now = await mineDetailById(askedService.apiId);
+    if (now == null || now.status == askedService.status) return false;
+    askedService
+      ..status = now.status
+      ..completedAt = now.completedAt;
+    _mirrorAskedServiceStatus(askedService);
+    return true;
+  }
+
   // `setApplicationStatusFromCubit` used to sit here: set one application to
   // any of the four statuses, one write at a time. Approval — its only caller
   // — now goes through [approveApplicationFromCubit], where the offer, its
@@ -1780,12 +1801,15 @@ class UsersCubit extends Cubit<UserStates> {
   /// the catalogue could not be read: the site's editor's sentence (UNRESOLVED).
   static const String _unsaved = 'تعذر الحفظ، برجاء المحاولة مرة أخرى';
 
+  /// Where the profile photo is picked from: the gallery, or a test's own file.
+  Future<XFile?> Function()? pickProfilePhoto;
+
   /// The account's photo: picked, put up through U1, the store and U2 as every
   /// public photo is, then attached by its upload id on its own route (0235),
   /// whose answer says the address the directory now shows. A refusal throws;
   /// the page says it.
   Future updateProfileImageUrl() async {
-    final XFile? xFile = await ImagePicker().pickImage(source: ImageSource.gallery);
+    final XFile? xFile = await (pickProfilePhoto ?? () => ImagePicker().pickImage(source: ImageSource.gallery))();
     if (xFile == null) return;
     final PickedPhoto photo = await _uploads.uploadPublicImage(File(xFile.path));
     final String? uploadId = photo.uploadId;
@@ -2150,10 +2174,13 @@ class UsersCubit extends Cubit<UserStates> {
 
     final bool amCustomer = me.phone == askedService.customerPhone;
     if (!amCustomer && me.phone != application.contractorPhone) return null;
-    if (!application.canCounter) return null;
+    // A counter is filed only in the filer's turn (O-3); a reply to one only
+    // while a round may be filed at all.
+    final RoundBy side = amCustomer ? RoundBy.customer : RoundBy.contractor;
+    if (kind == RoundKind.counter ? !application.canCounterAs(side) : !application.canCounter) return null;
 
     final QuoteRound round = QuoteRound(
-      by: amCustomer ? RoundBy.customer : RoundBy.contractor,
+      by: side,
       kind: kind,
       price: _safeMoney(price),
       durationDays: durationDays <= 0
@@ -2224,10 +2251,8 @@ class UsersCubit extends Cubit<UserStates> {
         askedServices,
         myAskedServices,
       ]) {
-        // Both fields, as every sibling loop here compares: `askedServices` is
-        // the global feed, and a date alone is not a key across customers.
-        final int at = list.indexWhere((AskedService s) =>
-            s.date == edited.date && s.customerPhone == edited.customerPhone);
+        // By the project's address, as every sibling loop here compares (O-4).
+        final int at = list.indexWhere((AskedService s) => s.isSameRequest(edited));
         if (at >= 0) list[at] = edited;
       }
       _safeEmit(CustomersAskedServices(
@@ -2253,12 +2278,10 @@ class UsersCubit extends Cubit<UserStates> {
     try {
       // Through the seam (H4h-3): D7.
       await _requests.withdraw(askedService);
-      askedServices.removeWhere((s) =>
-          s.customerPhone == askedService.customerPhone &&
-          s.date == askedService.date);
-      myAskedServices.removeWhere((s) =>
-          s.customerPhone == askedService.customerPhone &&
-          s.date == askedService.date);
+      // By the project's address: by phone and date, a withdrawal also took
+      // its twin posted in the same transaction off both lists (O-4).
+      askedServices.removeWhere((AskedService s) => s.isSameRequest(askedService));
+      myAskedServices.removeWhere((AskedService s) => s.isSameRequest(askedService));
       _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
           filter: askedServicesFilter));
       _emitMyAskedServices();

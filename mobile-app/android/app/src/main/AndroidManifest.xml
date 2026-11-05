@@ -117,6 +117,13 @@
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
               />
+            <!-- app_links routes Mokawlon's links (DeepLinkService). Flutter's own
+                 deep-link routing would ALSO push the link's path as a route name,
+                 which the route table does not know: every link drew «أهلاً بك»
+                 over a signed-in session (rev22, API-ONLY O-1). -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>

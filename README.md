@@ -1,6 +1,8 @@
 # Mokawlon
 
-Two front ends over one Firebase backend.
+Two front ends over one backend, which is moving from Firebase to Postgres
+(`backend/`). The Flutter app is API-only (owner, 2 November 2026): every read
+and write goes through `backend/api`, and it keeps Firebase for push alone.
 
 ```
 mobile-app/   the Flutter app — Android and iOS, and the source the web build compiles from
@@ -12,8 +14,8 @@ tools/        one-off migration and seeding scripts
 ```
 
 `firebase.json`, `firestore.rules`, `firestore.indexes.json` and `storage.rules`
-sit at the root because they are shared: one Firestore, one set of rules, one
-set of functions, serving both front ends.
+sit at the root because they are the Firebase backend's, which the live app and
+the site's unmigrated reads were built on. The new app build reads none of them.
 
 ## The apps
 
@@ -25,7 +27,8 @@ cd mobile-app
 flutter pub get
 flutter analyze lib test
 flutter test
-# the API build's own run: only true of a build that names an API
+# the API build's own run: it needs a run that names an API, as every release
+# build must (docs/APPLE_DEPLOY.md); a build without one opens on a wall
 flutter test --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart
 ```
 

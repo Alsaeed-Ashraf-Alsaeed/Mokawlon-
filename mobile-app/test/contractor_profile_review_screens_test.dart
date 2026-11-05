@@ -20,6 +20,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/me_api.dart' show userModelFromMe;
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
@@ -158,7 +159,8 @@ void _asAccount(UsersCubit cubit) => cubit.currentUserModel =
     UserModel.fromJson(<String, dynamic>{'apiId': '01a0c1d2-0000-7000-8000-00000000cc53', 'name': 'عميل', 'phone': _customer, 'wasCustomer': true});
 
 /// The profile C2 answers: the same account, and the phone the owner decided to publish.
-UserModel _apiProfile() => UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+UserModel _apiProfile() =>
+    UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'publicProfile': true});
 
 Future<void> _pump(WidgetTester tester, UsersCubit cubit, UserModel worker) async {
   // Unmounted first: the same page pumped again would keep its State from the pump before.
@@ -228,10 +230,32 @@ void main() {
     await _pump(tester, card, _apiCard());
     expect(<Object>[card.profileReads, card.reviewReads], <Object>[<String>[_c1], <String>[_c1]],
         reason: 'the phone the profile arrived with is not an address C3 answers to (404), and the account was asked already');
-    // A profile the API served handed in whole — the contractor's own page from حسابي carries B1's model.
-    final _Customer own = _Customer(_Stand());
-    await _pump(tester, own, _apiProfile());
-    expect(own.reviewReads, <String>[_c1]);
+    // C2's detail handed in whole (a quote's «عرض الملف», a notification's opener): not read again.
+    final _Customer whole = _Customer(_Stand());
+    await _pump(tester, whole, _apiProfile());
+    expect(<Object>[whole.profileReads, whole.reviewReads], <Object>[<String>[], <String>[_c1]]);
+    await _drainToasts(tester);
+  });
+
+  testWidgets('THE CONTRACTOR\'S OWN PAGE as a customer sees it (rev22, API-ONLY W-1): «صفحتي كما تظهر لطالب الخدمه» hands in '
+      'the /me model, which carries the phone and no portfolio, so the page reads C2 by the account and draws the projects',
+      (WidgetTester tester) async {
+    final UserModel me = userModelFromMe(<String, dynamic>{
+      'id': _c1, 'phone': _contractor, 'name': 'مقاول الاختبار', 'role': 'contractor', 'verificationStatus': 'unverified',
+      'contractor': <String, dynamic>{'trades': <dynamic>[], 'isAvailable': true},
+    });
+    expect(<Object>[me.phone, me.projects, me.isPublicProfile], <Object>[_contractor, <dynamic>[], false], reason: 'CONTROL: the /me model');
+    final _Customer page = _Customer(_Stand(), fetched: UserModel.fromJson(<String, dynamic>{
+      'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'publicProfile': true,
+      'projects': <dynamic>[<String, dynamic>{'name': 'ترميم فيلا في الملقا', 'comment': 'تشطيب كامل', 'imageUrl': '', 'date': '2026-10-01'}],
+    }));
+    await _pump(tester, page, me);
+    expect(page.profileReads, <String>[_c1], reason: 'C2, once, by the account');
+    await tester.scrollUntilVisible(find.textContaining('الأعمال السابقة'), 300, scrollable: find.byType(Scrollable).first);
+    await _settle(tester);
+    expect(find.text('الأعمال السابقة (1)'), findsOneWidget);
+    expect(find.text('ترميم فيلا في الملقا'), findsOneWidget);
+    expect(find.text('لم يضف المقاول أعمالاً بعد'), findsNothing);
     await _drainToasts(tester);
   });
 

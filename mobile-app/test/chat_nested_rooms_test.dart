@@ -102,7 +102,7 @@ class _Rooms implements ChatStore {
 ChatMessageModel _m(String id, String from, String text, int minute) =>
     ChatMessageModel(id: id, senderPhone: from, text: text, sentAt: DateTime.utc(2026, 10, 29, 10, minute));
 
-/// A Firebase build's chat push: the conversation, its sender's phone and name.
+/// A chat push that names its sender (the Firebase backend's shape): the conversation, its sender's phone and name.
 RemoteMessage _push(String chatId, String sender, String name) => RemoteMessage(data: <String, dynamic>{
       'type': 'chat', 'targetType': 'chat', 'targetId': chatId, 'senderPhone': sender, 'senderName': name,
     });
@@ -159,7 +159,7 @@ void main() {
   tearDown(() => PushService.instance.phoneForTesting = '');
 
   testWidgets(
-      "NESTED, A FIREBASE BUILD'S PUSH: room B opened over room A, then left — A draws A, never B, is live again, "
+      "NESTED, A PUSH THAT NAMES ITS SENDER: room B opened over room A, then left — A draws A, never B, is live again, "
       "and is marked read on A's messages only", (WidgetTester tester) async {
     final _Rooms rooms = _Rooms();
     final ChatCubit chat = ChatCubit(store: rooms);

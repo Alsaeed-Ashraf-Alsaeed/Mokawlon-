@@ -129,7 +129,7 @@ Future<void> _tapContractor(WidgetTester tester) async {
 
 void main() {
   testWidgets('A PHOTOGRAPH THE API SERVED opens its contractor by the slug, and the page is the profile C2 answered', (WidgetTester tester) async {
-    final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+    final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'publicProfile': true});
     final _Reads reads = _Reads(<String, UserModel>{_slug: profile});
     final UsersCubit cubit = UsersCubit()
       ..contractorsReads = reads
@@ -146,7 +146,7 @@ void main() {
   testWidgets("A BOOK'S COPY opens its contractor by the account N2 names, which C2 resolves as it does a slug", (WidgetTester tester) async {
     // A photograph saved into a دفتر أفكار comes back from N2 with the contractor's account id and
     // no slug; one saved on the Firestore build still carries the phone beside it.
-    final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false});
+    final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'phone': _contractor, 'wasCustomer': false, 'publicProfile': true});
     final _Reads reads = _Reads(<String, UserModel>{_c1: profile});
     final UsersCubit cubit = UsersCubit()
       ..contractorsReads = reads
@@ -213,7 +213,7 @@ void main() {
     }
 
     testWidgets('A GALLERY PHOTOGRAPH, which names only the profile\'s address, looks the account up through C2 at the tap — once, not on opening — and blocks it', (WidgetTester tester) async {
-      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
+      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false, 'publicProfile': true});
       final _Reads reads = _Reads(<String, UserModel>{_slug: profile});
       final UsersCubit cubit = UsersCubit()
         ..currentUserModel = signedInAccount()
@@ -233,7 +233,7 @@ void main() {
       final _Filer filer = _Filer();
       debugReportFiler = filer;
       addTearDown(() => debugReportFiler = null);
-      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false});
+      final UserModel profile = UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'slug': _slug, 'name': 'مقاول الاختبار', 'wasCustomer': false, 'publicProfile': true});
       final UsersCubit cubit = UsersCubit()
         ..currentUserModel = signedInAccount()
         ..contractorsReads = _Reads(<String, UserModel>{_slug: profile})

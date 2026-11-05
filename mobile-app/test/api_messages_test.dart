@@ -196,4 +196,10 @@ void main() {
     expect(customer.isAvailable, isTrue);
     expect(customer.services, isEmpty);
   });
+
+  test('A REFUSED COMPLETION says the project is not in progress either way — not yet started, or already recorded done — '
+      'where it said «لم يبدأ تنفيذه بعد» of a project the server had completed itself (rev22, API-ONLY O-5)', () {
+    expect(apiMessage(const ApiException(409, 'not_in_progress')),
+        'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً');
+  });
 }

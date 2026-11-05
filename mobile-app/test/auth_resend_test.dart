@@ -5,19 +5,20 @@ import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 
 /// Covers the branches of [AuthCubit.resendCodeTo] that decide **not** to send.
 ///
-/// The branch that does send calls `OtpApi.requestOtp`, a static that cannot be
-/// injected, so it is deliberately out of scope here — exercising it would put
-/// a real HTTP request in the unit suite, and send a real WhatsApp message.
+/// The branch that does send asks the API's A1 (`AuthApi.requestOtp`); it is
+/// out of scope here, and covered where a test injects [AuthCubit.authApi].
 /// What is covered is everything that runs *before* that call: the resend
 /// cooldown, which returns without touching the network.
 ///
 /// There is no longer a store-review short-circuit to cover. It used to be the
 /// first branch of this method, and it was removed along with the rest of the
-/// client-side bypass — a demo account is an ordinary number here now, and
-/// `backend/functions/index.js` is what knows it is special.
+/// client-side bypass — a demo account is an ordinary number here now, and the
+/// API's `DEMO_ACCOUNTS` (`backend/api/src/auth-config.ts`) is what knows it is
+/// special.
 ///
-/// That these tests can construct an `AuthCubit` at all is itself the point of
-/// the lazy Firestore binding — this used to throw without a live Firebase.
+/// That these tests can construct an `AuthCubit` at all, with no Firebase
+/// initialised, is a guard of its own: the Firebase build's stores once
+/// resolved Firestore at construction and threw here.
 void main() {
   late DateTime now;
   DateTime clock() => now;
@@ -34,9 +35,9 @@ void main() {
   tearDown(() => cubit.close());
 
   test('a cubit can be built without Firebase being initialised', () {
-    // The regression guard for the lazy binding: `UsersFirestore` and
-    // `NotificationsFirestore` used to resolve `FirebaseFirestore.instance` at
-    // construction, so merely creating this object threw here.
+    // The Firebase build's `UsersFirestore` and `NotificationsFirestore`
+    // resolved `FirebaseFirestore.instance` at construction, so merely creating
+    // this object threw here. The API build's client is armed on first use.
     expect(cubit, isNotNull);
     expect(cubit.pendingPhone, isNull);
   });

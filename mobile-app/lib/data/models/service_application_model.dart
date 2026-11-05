@@ -724,17 +724,31 @@ class ServiceApplication {
 
   bool get hasNegotiation => rounds.isNotEmpty;
 
+  /// Whether the offer is still open to haggling: pending, or rejected and
+  /// open to a counter.
+  bool get _negotiable =>
+      status == ServiceApplicationStatus.pending ||
+      status == ServiceApplicationStatus.rejected;
+
   /// Whether another round may be filed at all.
-  bool get canCounter =>
-      rounds.length < kMaxQuoteRounds &&
-      (status == ServiceApplicationStatus.pending ||
-          status == ServiceApplicationStatus.rejected);
+  bool get canCounter => rounds.length < kMaxQuoteRounds && _negotiable;
+
+  /// Whether [side] may file the next counter: only when nobody owes a reply,
+  /// or it is [side] that owes one. The side that countered last waits for the
+  /// other's answer; offered regardless, the customer filed two counters in a
+  /// row and the round door took both (rev22, API-ONLY O-3).
+  bool canCounterAs(RoundBy side) {
+    final RoundBy? owed = awaitingRoundFrom;
+    return canCounter && (owed == null || owed == side);
+  }
 
   /// Whose move it is, or null when nobody owes one.
   ///
   /// The other side always owes the reply to a `counter`; an `accepted` or
-  /// `declined` round ends the exchange.
+  /// `declined` round ends the exchange, and so does the offer leaving the
+  /// open states — an approved quote no longer waits on anybody (O-3).
   RoundBy? get awaitingRoundFrom {
+    if (!_negotiable) return null;
     final QuoteRound? last = latestRound;
     if (last == null || last.kind != RoundKind.counter) return null;
     return last.by == RoundBy.customer ? RoundBy.contractor : RoundBy.customer;

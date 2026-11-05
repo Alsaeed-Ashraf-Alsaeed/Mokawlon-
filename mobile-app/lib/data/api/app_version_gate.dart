@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import 'package:package_info_plus/package_info_plus.dart';
 
 import 'api_client.dart';
+import 'api_config.dart';
 
 /// Whether this build is still one the backend serves.
 ///
@@ -54,6 +55,35 @@ class AppVersionGate {
   /// tests and on any path that never ran the check; readers fall back to
   /// [current].
   static Future<AppVersionStatus>? pending;
+
+  /// What `main` starts, before the first frame.
+  ///
+  /// A build given no `API_URL` (`ApiConfig`) can reach nothing: every request
+  /// is refused before it is sent. Without this it opened like any other build
+  /// and said each refusal as a network failure, on every screen, for ever
+  /// (rev22, API-ONLY A-2). It is decided here, synchronously, so the route
+  /// table's first '/' already reads it, and as a verdict [current] carries,
+  /// so every entrance that keeps an unsupported build out (the splash, the
+  /// route table, a notification tap) keeps this one out with no check of its
+  /// own. It is the one verdict here that does not fail open: there is nothing
+  /// to open onto.
+  ///
+  /// [baseUrl] and [check] are the test's: the plain test run has no
+  /// `API_URL`, so its default would always be the empty one.
+  static void startLaunchCheck({
+    String baseUrl = ApiConfig.baseUrl,
+    Future<AppVersionStatus> Function()? check,
+  }) {
+    if (baseUrl.isEmpty) {
+      current = AppVersionStatus.unconfigured;
+      pending = Future<AppVersionStatus>.value(current);
+      return;
+    }
+    pending = (check ?? AppVersionGate.check)().then((AppVersionStatus s) {
+      current = s;
+      return s;
+    });
+  }
 
   /// Minimums are per-platform because the stores approve releases separately:
   /// an iOS build can sit in review for days after Android is live, and one
@@ -145,6 +175,7 @@ class AppVersionGate {
 class AppVersionStatus {
   const AppVersionStatus._({
     required this.mustUpdate,
+    this.noApiAddress = false,
     this.currentBuild,
     this.minimumBuild,
     this.updateUrl,
@@ -152,6 +183,12 @@ class AppVersionStatus {
 
   static const AppVersionStatus ok =
       AppVersionStatus._(mustUpdate: false);
+
+  /// A build with no `API_URL`: see [AppVersionGate.startLaunchCheck]. It
+  /// blocks like an outdated build (the person's way out is the same, the
+  /// store's build) and says why in its own words.
+  static const AppVersionStatus unconfigured =
+      AppVersionStatus._(mustUpdate: true, noApiAddress: true);
 
   factory AppVersionStatus.outdated({
     required int currentBuild,
@@ -166,6 +203,9 @@ class AppVersionStatus {
       );
 
   final bool mustUpdate;
+
+  /// True only for [unconfigured]: this build was given no API address.
+  final bool noApiAddress;
   final int? currentBuild;
   final int? minimumBuild;
 

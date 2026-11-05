@@ -307,9 +307,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
 
   /// Records one side's rating of the other for this project.
   ///
-  /// The review is the record, and [PlanStore.markRated] writes nothing: the
-  /// plan is flagged here only once the review has landed, because a flag set
-  /// first would suppress the prompt for a rating that never got stored.
+  /// The review is the record ([PlanStore.rate], the API's F4), and no flag is
+  /// written anywhere: the plan is flagged here, in memory, only once the
+  /// review has landed, because a flag set first would suppress the prompt for
+  /// a rating that never got stored.
   ///
   /// Returns `true` only once both have landed.
   Future<bool> _submitRating(double rate, {required bool asCustomer}) async {

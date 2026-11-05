@@ -129,6 +129,7 @@ Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
     if (contractor?['ratingAvg'] is num) 'commulativeRating': contractor!['ratingAvg'],
     if (contractor?['ratingCount'] is num) 'ratingCount': contractor!['ratingCount'],
     'verificationStatus': m['verificationStatus'] ?? 'unverified',
+    'verifiedAt': m['verifiedAt'] ?? '',
     'nafathVerified': m['nafathVerified'] == true,
     'date': m['createdAt'] ?? '',
     'serial': '',

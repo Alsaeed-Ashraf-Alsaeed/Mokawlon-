@@ -18,10 +18,10 @@ const String _customer = '+966552170078', _applicant = '+966552170080';
 const String _u1 = '01a0c1d2-0000-7000-8000-000000000001';
 const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 
-AskedService _one({String apiId = '', String date = '2026-09-24 10:00:00.000000', List<String?> siteUploadIds = const <String?>[]}) =>
+AskedService _one({String apiId = '', String date = '2026-09-24 10:00:00.000000', List<String?> siteUploadIds = const <String?>[], String status = 'pending'}) =>
     AskedService.fromJson(<String, dynamic>{
       'customerName': 'سالم', 'customerPhone': _customer, 'serviceDetails': 'تجديد دورتي مياه بالكامل مع تغيير السباكة', 'date': date,
-      'location': 'الرياض', 'status': 'pending', 'isOpen': false, 'services': <String>['سباكة'],
+      'location': 'الرياض', 'status': status, 'isOpen': false, 'services': <String>['سباكة'],
       'images': <String>[for (int i = 0; i < siteUploadIds.length; i++) 'https://x/$i.webp'],
       'apiId': apiId, 'siteUploadIds': siteUploadIds,
     });
@@ -227,5 +227,45 @@ void main() {
     await c.uploadAskedService(_one(date: '2026-09-24 23:00:00.000000'), _Ctx());
     expect(c.myAskedServices.map((AskedService r) => r.date), <String>['2026-09-24 23:00:00.000000', '2026-09-24T01:00:00.000Z']);
     expect(UsersCubit.postedInstant('not a date'), DateTime.fromMillisecondsSinceEpoch(0));
+  });
+
+  test('TWO PROJECTS POSTED IN ONE TRANSACTION share the phone and the stamp (the ETL\'s fallback stamp makes the same tie): '
+      'each is told from the other by its address — closing one closes it alone, withdrawing one takes it alone off both '
+      'lists (rev22, API-ONLY O-4: (customerPhone, date) was Firestore\'s key)', () async {
+    const String twin = '01a0c1d2-0000-7000-8000-00000000aa02';
+    final AskedService a = _one(apiId: _id), b = _one(apiId: twin);
+    expect(<bool>[a.isSameRequest(b), a.isSameRequest(_one(apiId: _id)), _one().isSameRequest(_one())], <bool>[false, true, true],
+        reason: 'by address; phone and date only for two rows that name none');
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: _Owner());
+    // Published, both: a request in review cannot be opened (AskedService.isOpen's setter), so twins
+    // still «قيد المراجعة» would read closed before anything was closed.
+    final AskedService aMine = _one(apiId: _id, status: 'open'), bMine = _one(apiId: twin, status: 'open');
+    c.askedServices.addAll(<AskedService>[_one(apiId: _id, status: 'open'), _one(apiId: twin, status: 'open')]);
+    c.myAskedServices.addAll(<AskedService>[aMine, bMine]);
+    expect(<bool>[for (final AskedService r in <AskedService>[...c.askedServices, ...c.myAskedServices]) r.isOpen], <bool>[true, true, true, true],
+        reason: 'CONTROL: all four open before one is closed');
+    expect(await c.setAskedServiceOpenFromCubit(askedService: _one(apiId: _id, status: 'open'), isOpen: false), isTrue);
+    expect(<bool>[for (final AskedService r in c.askedServices) r.isOpen], <bool>[false, true]);
+    expect(<bool>[aMine.isOpen, bMine.isOpen], <bool>[false, true]);
+    expect(await c.deleteAskedService(_one(apiId: _id)), isTrue);
+    expect(<List<String>>[
+      <String>[for (final AskedService r in c.askedServices) r.apiId],
+      <String>[for (final AskedService r in c.myAskedServices) r.apiId],
+    ], <List<String>>[<String>[twin], <String>[twin]]);
+  });
+
+  test('A PROJECT THE SERVER COMPLETED ITSELF (its last stage paid) is read again by its address, and the page\'s copy and '
+      'every list take its state — after a refused completion, and on the return from the plan page (rev22, API-ONLY O-5)', () async {
+    final AskedService done = _one(apiId: _id)..status = AskedServiceStatus.completed..completedAt = '2026-11-05T10:00:00.000Z';
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: _Owner(detail: done));
+    final AskedService page = _one(apiId: _id)..status = AskedServiceStatus.inProgress;
+    final AskedService listed = _one(apiId: _id)..status = AskedServiceStatus.inProgress;
+    c.myAskedServices.add(listed);
+    expect(await c.refreshMyProjectState(page), isTrue);
+    expect(<Object>[page.status, page.completedAt, listed.status], <Object>[AskedServiceStatus.completed, '2026-11-05T10:00:00.000Z', AskedServiceStatus.completed]);
+    expect(await c.refreshMyProjectState(page), isFalse, reason: 'nothing moved the second time');
+    expect(await _cubit(writes: _ApiWrites(), owner: _DownOwner()).refreshMyProjectState(_one(apiId: _id)), isFalse,
+        reason: 'a read that failed moves nothing');
+    expect(await c.refreshMyProjectState(_one()), isFalse, reason: 'no address, no read');
   });
 }

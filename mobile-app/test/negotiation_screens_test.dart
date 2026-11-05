@@ -23,7 +23,9 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -85,6 +87,20 @@ class _Cubit extends UsersCubit {
   final String me;
   @override
   String get phone => me;
+}
+
+/// The customer, whose completion the server refuses, recording each re-read of the project's state (O-5).
+class _Completing extends _Cubit {
+  _Completing(super.store, super.me);
+  int reads = 0;
+  @override
+  Future<bool> completeAskedServiceFromCubit({required AskedService askedService, required ServiceApplication approved}) async =>
+      false;
+  @override
+  Future<bool> refreshMyProjectState(AskedService askedService) async {
+    reads++;
+    return false;
+  }
 }
 
 String _hoursAgo(int h) => DateTime.now().subtract(Duration(hours: h)).toIso8601String();
@@ -197,6 +213,99 @@ void main() {
     }
     expect(store.rounds, <String>['api:q-mine|contractor|accepted']);
     expect(store.myQuoteReads, 2, reason: 'the quote is read again, so the thread shows the answer');
+  });
+
+  testWidgets('THE CONTRACTOR\'S OWN QUOTE on a public API row: «عرضك قيد المراجعة» and «تعديل عرضك»; with none, «تقديم عرض سعر» '
+      '(rev22, API-ONLY A-4: pinned only by the deleted Firebase tests)', (WidgetTester tester) async {
+    userPhone = _contractor;
+    final ServiceApplication mine = ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': 42000, 'message': 'عرض', 'date': _hoursAgo(3),
+    });
+    await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine), _contractor));
+    expect(find.text('عرضك قيد المراجعة'), findsOneWidget);
+    expect(find.text('تعديل عرضك'), findsOneWidget);
+    expect(find.text('تقديم عرض سعر'), findsNothing);
+    await _pump(tester, _publicApiRow(), _Cubit(_Store(), _contractor));
+    expect(find.text('تقديم عرض سعر'), findsOneWidget);
+    expect(find.text('عرضك قيد المراجعة'), findsNothing);
+  });
+
+  testWidgets('THE CUSTOMER\'S COUNTER (rev22, API-ONLY O-2 and A-4): «قدّم سعراً مقابلاً» opens the sheet, the round goes '
+      'through the seam, and the sheet closes with nothing thrown — its fields were disposed while its route was still '
+      'animating out, and every send ended on a red screen', (WidgetTester tester) async {
+    userPhone = _customer;
+    final _Store store = _Store(rows: <ServiceApplication>[_listed('q1', visitMine: true)]);
+    await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+    final Finder open = find.text('قدّم سعراً مقابلاً');
+    expect(open, findsOneWidget);
+    await tester.ensureVisible(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('سعر مقابل'), findsOneWidget, reason: 'CONTROL: the sheet is open');
+    await tester.enterText(find.widgetWithText(TextField, 'السعر الذي تقترحه'), '38000');
+    await tester.tap(find.text('إرسال السعر المقابل'));
+    for (int i = 0; i < 10; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(store.rounds, <String>['api:q1|customer|counter']);
+    expect(find.text('سعر مقابل'), findsNothing, reason: 'the sheet closed');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('THE TURN on the customer\'s side (rev22, API-ONLY O-3): a quote the customer countered last offers no second '
+      'counter and waits on the other side; one the contractor countered last offers «ردّ على السعر»', (WidgetTester tester) async {
+    userPhone = _customer;
+    final _Store store = _Store(rows: <ServiceApplication>[
+      _listed('qa', visitMine: true, rounds: <Map<String, dynamic>>[
+        <String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 36000, 'at': _hoursAgo(1)},
+      ]),
+      _listed('qb', visitMine: true, hoursAgo: 2, rounds: <Map<String, dynamic>>[
+        <String, dynamic>{'by': 'contractor', 'kind': 'counter', 'price': 39000, 'at': _hoursAgo(1)},
+      ]),
+    ]);
+    await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+    expect(find.text('ردّ على السعر'), findsOneWidget, reason: 'qb\'s alone');
+    expect(find.text('بانتظار رد الطرف الآخر'), findsOneWidget, reason: 'qa waits on the contractor');
+    expect(find.text('بانتظار ردك'), findsOneWidget, reason: 'qb waits on the customer');
+  });
+
+  testWidgets('A PROJECT THE SERVER MAY HAVE COMPLETED ITSELF (rev22, API-ONLY O-5): the customer\'s page reads its state '
+      'again after a refused completion, and on the return from the plan page, where its last stage may have been paid',
+      (WidgetTester tester) async {
+    userPhone = _customer;
+    final ServiceApplication hired = ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q1', 'contractorId': 'c-q1', 'contractorName': 'مقاول q1', 'contractorPhone': '', 'status': 'approved',
+      'message': 'عرض q1', 'price': 40000, 'date': _hoursAgo(2),
+    });
+    final AskedService row = AskedService.fromJson(<String, dynamic>{
+      'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': 'inProgress', 'isOpen': false, 'services': <String>['سباكة'],
+    });
+    final _Completing cubit = _Completing(_Store(rows: <ServiceApplication>[hired]), _customer);
+    await _pump(tester, row, cubit);
+    expect(cubit.reads, 0, reason: 'nothing read before either moment');
+
+    await tester.ensureVisible(find.text('تم إنجاز المشروع'));
+    await tester.tap(find.text('تم إنجاز المشروع'));
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.tap(find.text('نعم، اكتمل'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(cubit.reads, 1, reason: 'after the refused completion');
+
+    await tester.ensureVisible(find.byType(PlanEntryCard));
+    await tester.tap(find.byType(PlanEntryCard));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.byType(ProjectPlanPage), findsOneWidget, reason: 'the plan page opened, or the return proves nothing');
+    expect(cubit.reads, 1, reason: 'not read on the way in');
+    tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(cubit.reads, 2, reason: 'on the return from the plan page');
   });
 
   test('FIRESTORE ANSWERS "whose proposal" from the proposer\'s phone; the API\'s flag wins where it was given (API)', () {

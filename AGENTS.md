@@ -546,10 +546,14 @@ it takes the pid file with it. There is then no process left to send `r`/`R` or
 `SIGUSR1`/`SIGUSR2` to, so **do not plan on hot reload**.
 
 Build and install instead, and drive the app with `adb`. The APK is a normal
-debug build and runs standalone:
+debug build and runs standalone. It needs the API's address: a build given no
+`API_URL` opens on «هذه النسخة غير مهيأة للاتصال بالخادم» and goes no further.
+`MOKAWLON_API_URL` is the address of an API you run yourself — never a guessed
+one, and never production's:
 
 ```bash
-flutter build apk --debug --target-platform=android-arm64
+flutter build apk --debug --target-platform=android-arm64 \
+    --dart-define=API_URL="$MOKAWLON_API_URL"
 adb -s "$dev" install -r mobile-app/build/app/outputs/flutter-apk/app-debug.apk
 adb -s "$dev" shell monkey -p com.mokawlon78.real_state \
     -c android.intent.category.LAUNCHER 1

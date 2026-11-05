@@ -98,7 +98,7 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   toggle_limit: "فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
   // A project confirmed done (D6, W-2o), as the app's offers read it (kApiMessages over the reason): one not yet hired,
   // and one whose payment plan still holds an unpaid instalment or an unaccepted shape. A block between two accounts.
-  not_in_progress: "لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد",
+  not_in_progress: "لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً",
   plan_unpaid: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة",
   plan_unaccepted: "لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية",
   blocked: "لا يمكن التواصل مع هذا الحساب",

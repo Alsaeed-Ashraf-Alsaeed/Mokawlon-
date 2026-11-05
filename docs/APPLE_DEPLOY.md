@@ -41,9 +41,17 @@ Open [`APP_STORE_CONNECT.md`](APP_STORE_CONNECT.md) and work down it; every
 field has the value to type. Then rebuild and upload:
 
 ```sh
+cd /Users/elsaid/me/Mokawlon-/mobile-app
 flutter clean && flutter pub get && (cd ios && pod install)
-flutter build ipa --release
+flutter build ipa --release \
+  --dart-define=API_URL="$MOKAWLON_API_URL" \
+  --dart-define=APP_BUILD="$(sed -n 's/^version: .*+//p' pubspec.yaml)"
 ```
+
+`MOKAWLON_API_URL` is the API's base address, ending in `/api/v1`. The app is
+API-only and takes it at build time (`lib/data/api/api_config.dart`): a build
+without `API_URL` opens on «هذه النسخة غير مهيأة للاتصال بالخادم» and sends
+nothing, and one without `APP_BUILD` reports itself as build 0.
 
 ## 4. Send the Wathq key — whenever you have it
 
@@ -233,13 +241,20 @@ writing to this repository and the tree moves; an archive from a stale checkout
 is the easiest avoidable mistake here.
 
 ```sh
-cd /Users/elsaid/me/Mokawlon-
+cd /Users/elsaid/me/Mokawlon-/mobile-app
 flutter clean
 flutter pub get
 (cd ios && pod install)
 flutter analyze && flutter test
-flutter build ipa --release
+flutter build ipa --release \
+  --dart-define=API_URL="$MOKAWLON_API_URL" \
+  --dart-define=APP_BUILD="$(sed -n 's/^version: .*+//p' pubspec.yaml)"
 ```
+
+`MOKAWLON_API_URL` is the API's base address, ending in `/api/v1`. The app is
+API-only and takes it at build time (`lib/data/api/api_config.dart`): a build
+without `API_URL` opens on «هذه النسخة غير مهيأة للاتصال بالخادم» and sends
+nothing, and one without `APP_BUILD` reports itself as build 0.
 
 Then check the archive is what you think it is:
 

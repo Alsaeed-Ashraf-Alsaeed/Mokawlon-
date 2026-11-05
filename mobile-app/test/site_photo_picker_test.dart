@@ -62,7 +62,7 @@ void main() {
     expect(seen.last.map((PickedPhoto p) => p.url).every((String u) => u.contains('/public/images/')), isTrue);
   });
 
-  testWidgets('a store that answers the address alone hands the form a photo with no id — a Firebase build', (WidgetTester tester) async {
+  testWidgets('a store that answers the address alone hands the form a photo with no id', (WidgetTester tester) async {
     List<PickedPhoto> got = const <PickedPhoto>[];
     await tester.pumpWidget(_host(SitePhotoPicker(
       photos: const <PickedPhoto>[],

@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractors_api.dart';
 import 'package:real_state/data/api/contractors_reads.dart';
+import 'package:real_state/data/api/me_api.dart' show userModelFromMe;
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -254,12 +255,19 @@ void main() {
   });
 
   group('the profile page reads once (54c fix, c8)', () {
-    test('a Firestore model is the document and is not fetched again; an API card, which has no phone, is', () {
-      final UserModel document = UserModel.fromJson(<String, dynamic>{'name': 'مؤسسة', 'phone': '+966552180147', 'wasCustomer': false});
-      final UserModel card = UserModel.fromJson(contractorJsonFromApi(_card('c'), PlaceNames.fromJson(_places), TradeNames.fromJson(_trades)));
-      expect(profileNeedsFetch(document), isFalse, reason: 'a second read of a document already held is a billed read for nothing');
+    test('C2\'s detail is the profile and is not fetched again; a card, the /me model and any other model with a phone are '
+        '(rev22, API-ONLY W-1: the phone was the test, and /me carries one with no portfolio)', () {
+      final PlaceNames places = PlaceNames.fromJson(_places);
+      final TradeNames trades = TradeNames.fromJson(_trades);
+      final UserModel detail = UserModel.fromJson(contractorJsonFromApi(_card('c'), places, trades, detail: true));
+      final UserModel card = UserModel.fromJson(contractorJsonFromApi(_card('c'), places, trades));
+      final UserModel me = userModelFromMe(<String, dynamic>{'id': 'c-me', 'phone': '+966552160054', 'name': 'مقاول', 'role': 'contractor'});
+      expect(profileNeedsFetch(detail), isFalse, reason: 'a second read of the profile already held is a read for nothing');
       expect(profileNeedsFetch(card), isTrue);
-      expect(profileNeedsFetch(UserModel.fromJson(<String, dynamic>{'name': 'x', 'phone': '  ', 'wasCustomer': false})), isTrue, reason: 'whitespace is no phone');
+      expect(<Object>[me.phone.isNotEmpty, profileNeedsFetch(me)], <Object>[true, true]);
+      expect(profileNeedsFetch(UserModel.fromJson(<String, dynamic>{'name': 'مؤسسة', 'phone': '+966552160054', 'wasCustomer': false})), isTrue);
+      expect(UserModel.fromJson(<String, dynamic>{'name': 'x', 'wasCustomer': false, 'publicProfile': 'true'}).isPublicProfile, isFalse,
+          reason: 'a real boolean only');
     });
   });
 

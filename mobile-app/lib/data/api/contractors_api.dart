@@ -244,5 +244,8 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
     'goods': <dynamic>[],
     'criteriaAvg': <String, dynamic>{},
     'nafathVerified': detail && a['nafathVerified'] == true,
+    // The page's "is this already the profile?" (profileNeedsFetch): C2's detail
+    // is, and nothing else is (rev22, API-ONLY W-1).
+    'publicProfile': detail,
   };
 }

@@ -191,18 +191,18 @@ class AskedService {
 
   /// How many contractors have applied.
   ///
-  /// Denormalised onto the request document and maintained with
-  /// `FieldValue.increment`, so the owner's card can show a count without a
-  /// `count()` aggregation or a subcollection read per card. Legacy documents
-  /// have no field and read as 0.
+  /// The server's maintained counter, served on the request
+  /// (`applicationsCount`), so the owner's card shows a count without a count
+  /// per card. (The Firebase build kept it with `FieldValue.increment`.)
+  /// Absent reads as 0.
   int applicationsCount;
 
   /// How many distinct signed-in users have opened this request.
   ///
-  /// Counted going forward only — documents that predate the field read as 0
-  /// and are never backfilled. Deduplicated per user in `shared_preferences`
-  /// and incremented with `FieldValue.increment`, so it costs at most one write
-  /// per user per request, ever.
+  /// Counted going forward only — rows that predate the count read as 0 and
+  /// are never backfilled. Deduplicated per user in `shared_preferences`, and
+  /// counted by the server (D8, `RequestsApi.recordView`), which keys it by the
+  /// account, so it costs at most one write per user per request, ever.
   int views;
 
   /// The trades this project needs, drawn from `jobs` in `data.dart`.
@@ -328,6 +328,15 @@ class AskedService {
   /// The API's own address for this project (H4g-2): its uuid, `''` on a row
   /// that names none. Read by `fromJson`, never written by [toJson].
   String apiId;
+
+  /// Whether [other] is this same project, held in another list: by its
+  /// address on the API. `(customerPhone, date)` was Firestore's key, and on the
+  /// API two requests posted in one transaction share both — accepting a quote
+  /// on one drew the other, a rejected request, «قيد التنفيذ» (rev22, API-ONLY
+  /// O-4). Phone and date only for two rows that name no address.
+  bool isSameRequest(AskedService other) => apiId.isNotEmpty || other.apiId.isNotEmpty
+      ? apiId == other.apiId
+      : customerPhone == other.customerPhone && date == other.date;
 
   /// What D4 takes that the form does not show (H4g-2): the district and the
   /// pin another front end may have set. Carried through an edit unchanged so

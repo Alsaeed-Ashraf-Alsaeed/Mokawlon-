@@ -107,6 +107,8 @@ const String _phone = '+966552160050';
 const Map<String, int> _asks = <String, int>{
   // The build's values, not a choice: `ApiClient.fromEnvironment` reads the base URL and the build.
   'lib/data/api/api_client.dart': 2,
+  // Not a choice of store either: a build with no address goes no further than the launch wall.
+  'lib/data/api/app_version_gate.dart': 1,
 };
 
 void main() {
@@ -409,6 +411,21 @@ void main() {
       packageInfo: build5,
     );
     expect(<Object?>[open.mustUpdate, sent.length], <Object?>[false, 1]);
+  });
+
+  test('VERSION GATE: a build that names an API runs the launch check at start-up and meets no wall of its own '
+      '(the plain run, which names none, holds the wall: rev22, API-ONLY A-2)', () async {
+    addTearDown(() {
+      AppVersionGate.current = AppVersionStatus.ok;
+      AppVersionGate.pending = null;
+    });
+    int asked = 0;
+    AppVersionGate.startLaunchCheck(check: () async {
+      asked++;
+      return AppVersionStatus.ok;
+    });
+    await AppVersionGate.pending;
+    expect(<Object?>[asked, AppVersionGate.current.mustUpdate, AppVersionGate.current.noApiAddress], <Object?>[1, false, false]);
   });
 
   test('DELETE ACCOUNT: the app asks BG for a code to the login number, then deletes with it (B6)', () async {

@@ -61,7 +61,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'photo_has_upload': 'تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ',
   // A project's lifecycle (D5, D6; H4h-3), by the reason the conflict carries.
   'not_toggleable': 'لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق',
-  'not_in_progress': 'لا يمكن تأكيد إنجاز مشروع لم يبدأ تنفيذه بعد',
+  // Not in progress is two states, and the commoner one on a hired project is the later: the
+  // server completes a project itself when its last stage is paid. «لم يبدأ تنفيذه بعد» said
+  // the earlier of a finished project (rev22, API-ONLY O-5); the page reads the project again.
+  'not_in_progress': 'لا يمكن تأكيد الإنجاز: المشروع ليس قيد التنفيذ الآن — لم يبدأ بعد، أو سُجّل منجزاً',
   'plan_unpaid': 'ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة',
   'plan_unaccepted': 'لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية',
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.

@@ -13,6 +13,14 @@ class UserModel {
   /// phone. '' on a document; never written back (`toJson` omits both).
   String apiId, slug;
 
+  /// Whether this model was read whole from the public profile (C2's detail):
+  /// its portfolio and published fields are what a customer sees. Only
+  /// `contractorJsonFromApi(detail: true)` sets it. A directory card, and the
+  /// account's own model from `/me` — which carries the phone but whose
+  /// `projects` are always [] — are not the profile (rev22, API-ONLY W-1).
+  /// Never written back.
+  bool isPublicProfile;
+
   /// «N عمل منجز»: the served count, else the document's list.
   int get jobsDoneTotal => jobsDoneCount ?? jobsDone.length;
   List services=[];
@@ -197,6 +205,7 @@ class UserModel {
     this.verificationNote = '',
     this.nafathVerified = false,
     this.nafathVerifiedAt = '',
+    this.isPublicProfile = false,
   });
 
   Map<String, dynamic> toJson() {
@@ -285,6 +294,7 @@ class UserModel {
       // (`raw === true`) read it.
       nafathVerified: e['nafathVerified'] == true,
       nafathVerifiedAt: asString(e['nafathVerifiedAt']),
+      isPublicProfile: e['publicProfile'] == true,
     );
   }
 }

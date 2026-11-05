@@ -98,7 +98,12 @@ describe('every field of the user document has somewhere to go', () => {
   };
 
   /** Document field -> why nothing stores it. */
-  const DROPPED = {};
+  const DROPPED = {
+    // Not a document field: the API adapter's mark that the model is C2's detail, the whole
+    // public profile, so the profile page reads nothing more (contractorJsonFromApi with
+    // `detail: true`; rev22, API-ONLY W-1). Said of a read, not stored; `toJson` never writes it.
+    publicProfile: 'a read-side mark of C2\'s detail; no column holds it',
+  };
 
   test('the ledger covers the document exactly', () => {
     const fields = documentFields();

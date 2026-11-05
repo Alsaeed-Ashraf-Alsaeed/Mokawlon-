@@ -47,7 +47,12 @@ Without this, the `aps-environment` entitlement still signs without complaint
 and APNs simply never issues a token. This is the single most common reason
 "push doesn't work" on a build that looks correctly configured.
 
-## Why this also decides whether users see a reCAPTCHA
+## Why this also decided whether users saw a reCAPTCHA
+
+**The live Firebase app only.** The API-only app (2 November 2026) has no
+Firebase Auth: it signs in through the API's own one-time code (`/auth/otp/*`),
+so the APNs key buys it push and nothing else. What follows is kept for the
+live app.
 
 Push is not the only thing the APNs key buys. Firebase Phone Auth — the SMS
 channel added for Apple's Guideline 4.2.3(i) — proves the request came from
@@ -119,19 +124,22 @@ Expect `aps-environment` in the output. If it is missing, step 1 did not take
 or the profile predates it.
 
 **b. A device token is issued.** Push cannot be tested on the simulator — APNs
-requires real hardware. Run on a physical device, sign in, and confirm a
-document appears under `users/{phone}/fcmTokens` in Firestore.
+requires real hardware. Run on a physical device, sign in, and confirm the
+app filed its token: `PUT /push-tokens` (`PushTokensApi.register`), one row for
+this install in the API's device tokens. (The live Firebase app filed a
+document under `users/{phone}/fcmTokens` in Firestore instead.)
 
 If it does not: on iOS, `FirebaseMessaging.getToken()` returns `null` until
 APNs has handed Firebase its own token. `PushService._syncToken` treats that as
-normal and returns quietly, so an empty `fcmTokens` collection is the symptom of
-steps 1–3 being incomplete — not of a bug in the app.
+normal and returns quietly, so no token filed is the symptom of steps 1–3 being
+incomplete — not of a bug in the app.
 
 **c. Delivery works.** Easiest real path: send a chat message to that account
-from a second device. `onChatMessageCreated` calls `pushToUser`, and the
-notification should arrive. Firebase console → **Messaging** → **Send test
-message** with the token from step b also works, and isolates Apple-side
-configuration from the Cloud Functions.
+from a second device. On the new backend the API's worker sends it
+(`backend/api/src/worker.ts`, `push_message_job`, through FCM v1); on the live
+app `onChatMessageCreated` called `pushToUser`. The notification should
+arrive. Firebase console → **Messaging** → **Send test message** with the token
+from step b also works, and isolates Apple-side configuration from the server.
 
 ---
 

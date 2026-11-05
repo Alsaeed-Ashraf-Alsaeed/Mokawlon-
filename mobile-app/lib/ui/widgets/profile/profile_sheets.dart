@@ -13,9 +13,11 @@ import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/photo_uploads.dart' show PickedPhoto;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/verification.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
@@ -35,7 +37,7 @@ const String _genericFailure = 'تعذر إتمام العملية, برجاء �
 /// A profile edit's failure: the server's refusal in the app's sentence for its
 /// code (B2 names the field it refused), anything else in [_genericFailure].
 String _failureText(Object e) => e is ApiException ? apiMessage(e) : _genericFailure;
-const String _imageFailure = 'تعذر رفع الصورة, برجاء المحاولة مرة أخرى';
+const String _imageFailure = 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى';
 
 /// Length caps for everything these sheets write.
 ///
@@ -184,6 +186,10 @@ Future<bool> showAddProjectSheet(
 
 // --------------------------------------------------------------------- name
 
+/// What a verified contractor is told before renaming.
+const String kRenameUnverifies =
+    'حسابك موثق، وتغيير الاسم يلغي التوثيق. تحتاج بعده إلى طلب توثيق جديد بالاسم الجديد.';
+
 class _EditNameSheet extends StatefulWidget {
   const _EditNameSheet({
     required this.cubit,
@@ -263,6 +269,18 @@ class _EditNameSheetState extends State<_EditNameSheet> {
           hint: 'الأسم الجديد هنا',
           onTap: () => adjustCursor(nameController, setState),
         ),
+        // Said before the save, not discovered after it: the badge is given for
+        // a name and a registration number checked together, so a rename takes
+        // it away (0110, Decision Y) and nothing sends it back to review (rev22,
+        // API-ONLY W-2).
+        if (widget.cubit.currentUserModel?.verificationStatus == VerificationStatus.verified) ...<Widget>[
+          SizedBox(height: 8.h),
+          Text(
+            kRenameUnverifies,
+            textAlign: TextAlign.right,
+            style: AppTheme.caption.copyWith(height: 1.6),
+          ),
+        ],
         SizedBox(height: 14.h),
         ProfileActionButton(
           text: 'حفظ',

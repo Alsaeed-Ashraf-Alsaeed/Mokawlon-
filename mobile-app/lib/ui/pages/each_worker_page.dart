@@ -40,11 +40,14 @@ import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
 import 'package:real_state/data/riyadh_time.dart';
 
-/// Whether a handed-in model must be fetched before it is the profile: true
-/// for a directory card from the API (a popup's worth, no phone), false for
-/// a model that carries the phone, which is already the whole profile. Pure, so the
-/// read count is held by a test and not by a reading.
-bool profileNeedsFetch(UserModel worker) => worker.phone.trim().isEmpty;
+/// Whether a handed-in model must be fetched before it is the profile: false
+/// only for a model read whole from C2's detail ([UserModel.isPublicProfile]),
+/// true for anything else. A phone is not the test: the account's own model
+/// from `/me` carries one and is not the profile — its `projects` are always []
+/// — so «صفحتي كما تظهر لطالب الخدمه» drew «لم يضف المقاول أعمالاً بعد» while
+/// customers saw the projects (rev22, API-ONLY W-1). Pure, so the read count is
+/// held by a test and not by a reading.
+bool profileNeedsFetch(UserModel worker) => !worker.isPublicProfile;
 
 class EachWorkerPage extends StatefulWidget {
   const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
@@ -354,9 +357,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // asked by whatever the review store keys on (H6-2).
     if (eachWorker!.apiId.isNotEmpty || eachWorker!.phone.trim().isNotEmpty) loadReviews();
     if (usersCubit.canAskHire(eachWorker!)) loadHire();
-    // Only a model that is NOT the whole profile fetches (54c fix, c8): one
-    // that carries the phone is, and a second read would buy nothing. An API
-    // card is a popup's worth and carries no phone, so it fetches.
+    // Only a model that is NOT the whole profile fetches (54c fix, c8): C2's
+    // detail is, and a second read would buy nothing. A card (a popup's worth)
+    // and the account's own /me model (no portfolio) fetch (W-1).
     if (profileNeedsFetch(eachWorker!)) _fetchProfile();
     // No force-unwrap: `currentUserModel` is filled in asynchronously after
     // sign-in, so it can legitimately still be null here.

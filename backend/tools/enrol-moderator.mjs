@@ -56,12 +56,13 @@ if (!MODERATOR_PHONES.includes(phone)) {
   // never be used: `elevateModerator` checks the list first. Say so now rather
   // than after the write.
   console.error(
-    `${phone} is not in MODERATOR_PHONES. Add it to all five lists first:\n` +
+    `${phone} is not in MODERATOR_PHONES. Add it to these four lists first:\n` +
     '  firestore.rules            isModerator()\n' +
     '  storage.rules              verificationDocs read\n' +
     '  backend/functions/index.js         MODERATOR_PHONES\n' +
-    '  mobile-app/lib/data.dart   Moderators.phones\n' +
-    '  webapp/src/lib/auth/moderators.ts');
+    '  webapp/src/lib/auth/moderators.ts\n' +
+    'The app is not one of them: it draws الإدارة from the API\'s own list (B1),\n' +
+    'and mobile-app/lib/data.dart Moderators.phones feeds only its support sheet.');
   exit(2);
 }
 

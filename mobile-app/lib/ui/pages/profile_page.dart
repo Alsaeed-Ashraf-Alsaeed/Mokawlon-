@@ -6,6 +6,7 @@ import 'package:real_state/logic/session/sign_out_device.dart';
 import 'package:real_state/logic/session/session_teardown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/arabic_count.dart';
 import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -277,7 +278,7 @@ class _ProfilePageState extends State<ProfilePage> {
           value: switch (usersCubit.myPortfolio?.length) {
             null => null,
             0 => 'لم تضف أي مشروع بعد',
-            final int n => '$n مشروع',
+            final int n => projectsCount(n),
           },
           icon: Icons.construction,
           onTap: _openProjects,
@@ -356,7 +357,7 @@ class _ProfilePageState extends State<ProfilePage> {
               title: 'الطلبات المحفوظة',
               value: SavedRequests.instance.isEmpty
                   ? 'احفظ المشاريع لتقدّم عروضك لاحقًا'
-                  : '${SavedRequests.instance.count} مشروع محفوظ',
+                  : savedProjectsCount(SavedRequests.instance.count),
               icon: Icons.bookmark_border,
               onTap: _openSavedRequests,
             );
@@ -631,7 +632,7 @@ class _ProfilePageState extends State<ProfilePage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => uploadingAvatar = false);
-      showAlertToast('تعذر رفع الصورة, برجاء المحاولة مرة أخرى', context);
+      showAlertToast('تعذر رفع الصورة، برجاء المحاولة مرة أخرى', context);
       return;
     }
     if (!mounted) return;

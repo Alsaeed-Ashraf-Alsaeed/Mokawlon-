@@ -5,8 +5,8 @@
 // A chat push tapped opens its conversation (P-40). The new backend's push names the conversation
 // and nothing else — no phone, no name (push-sender.ts) — so the conversation is read first (J3,
 // through the chat's store) and the room opens on the account and name it gives; one the server
-// will not open, or a read that fails, opens the inbox. A Firebase build's push carries the
-// sender's phone and name, and opens the room on them with nothing read. With nobody signed in,
+// will not open, or a read that fails, opens the inbox. A push that names its sender (the Firebase
+// backend's shape, which the app still reads) opens the room on them with nothing read. With nobody signed in,
 // the inbox.
 import 'dart:convert';
 
@@ -80,8 +80,8 @@ class _Server {
       ));
 }
 
-/// A Firebase build's chat store as a push sees it: nothing read for a conversation by id (as
-/// ChatFirestore.thread), an empty room; every read recorded.
+/// A chat store that reads nothing for a conversation by id (as J3 naming no thread, and as the
+/// Firebase build's ChatFirestore.thread did), an empty room; every read recorded.
 class _PhoneChat implements ChatStore {
   final List<String> read = <String>[];
   @override
@@ -164,7 +164,7 @@ void main() {
     expect(<int>[find.byType(ChatRoomPage).evaluate().length, find.byType(NotificationsPage).evaluate().length], <int>[0, 1]);
   });
 
-  testWidgets("ON A FIREBASE BUILD the push's sender opens the room, by phone, with nothing read", (WidgetTester tester) async {
+  testWidgets("A PUSH THAT NAMES ITS SENDER (the Firebase backend's shape) opens the room, by phone, with nothing read", (WidgetTester tester) async {
     final _PhoneChat store = _PhoneChat();
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);
@@ -178,7 +178,7 @@ void main() {
         <Object?>['966552160050_966552160053', _sender, 'مقاول', isEmpty]);
   });
 
-  testWidgets('A FIREBASE BUILD\'s push with no sender, and anybody\'s with nobody signed in, opens the inbox', (WidgetTester tester) async {
+  testWidgets('A push with no sender whose conversation reads as nothing, and anybody\'s with nobody signed in, opens the inbox', (WidgetTester tester) async {
     final _PhoneChat store = _PhoneChat();
     final ChatCubit chat = ChatCubit(store: store);
     addTearDown(chat.close);

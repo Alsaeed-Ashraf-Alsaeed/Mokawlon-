@@ -100,9 +100,9 @@ import UserNotifications
   /// repairs them.
   ///
   /// Clearing rather than counting is deliberate. A truthful number would cost
-  /// an aggregation read per push on the most expensive path in the app, and
-  /// the in-app bell already carries the real count from a listener that is
-  /// paid for anyway (see `NotificationsFirestore.watchUnreadCount`). Zero is
+  /// a count read per push on the most expensive path in the app, and the
+  /// in-app bell already carries the real count, which the inbox asks the API
+  /// for anyway (see `NotificationsApi.watchUnreadCount`). Zero is
   /// the one value that is never wrong once the user is looking at the app.
   ///
   /// Observed through `didBecomeActiveNotification` rather than overriding

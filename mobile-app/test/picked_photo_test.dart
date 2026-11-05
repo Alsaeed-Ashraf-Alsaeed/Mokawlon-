@@ -1,5 +1,5 @@
 // A photo in a form and in a draft (H4c-2): the address and, on the API, the upload id — and the
-// draft shape that keeps a Firebase build's drafts byte for byte what they were.
+// draft shape that keeps a draft saved by the old Firebase build byte for byte what it was.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 

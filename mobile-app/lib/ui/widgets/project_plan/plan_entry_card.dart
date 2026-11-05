@@ -32,6 +32,7 @@ class PlanEntryCard extends StatelessWidget {
     this.proposedStages = const <ProposedStage>[],
     this.trade = '',
     required this.viewerSide,
+    this.onReturn,
   }) : super(key: key);
 
   final AskedService askedService;
@@ -59,6 +60,10 @@ class PlanEntryCard extends StatelessWidget {
   /// customary schedule rather than a villa's.
   final String trade;
 
+  /// Called once the plan page is closed: what was paid there can have moved
+  /// the project (the last stage's payment completes it).
+  final VoidCallback? onReturn;
+
   @override
   Widget build(BuildContext context) {
     return Container(
@@ -68,8 +73,8 @@ class PlanEntryCard extends StatelessWidget {
       child: Material(
         color: Colors.transparent,
         child: InkWell(
-          onTap: () {
-            Navigator.of(context).push(
+          onTap: () async {
+            await Navigator.of(context).push(
               MaterialPageRoute<void>(
                 builder: (_) => ProjectPlanPage(
                   customerPhone: askedService.customerPhone,
@@ -97,6 +102,7 @@ class PlanEntryCard extends StatelessWidget {
                 ),
               ),
             );
+            onReturn?.call();
           },
           child: Padding(
             padding: EdgeInsets.all(14.r),
