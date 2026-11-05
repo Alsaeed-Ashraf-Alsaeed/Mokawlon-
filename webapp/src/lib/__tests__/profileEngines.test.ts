@@ -3,6 +3,8 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { ProfileDraft } from "@/components/me/profileEngine";
 import type { MeView } from "../../../../backend/core/src/me.ts";
 import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
@@ -33,6 +35,7 @@ vi.mock("@/lib/firebase/admin", () => ({ adminDb: () => { server.asked.push("adm
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
   redirect: (to: string) => { server.asked.push(`redirect ${to}`); throw new Error(`NEXT_REDIRECT ${to}`); },
+  useRouter: () => ({ refresh: () => { server.asked.push("refresh"); } }),
 }));
 
 const SRC = join(__dirname, "..", "..");
@@ -344,6 +347,29 @@ describe("the editor", () => {
     expect(editor).toMatch(/setPhoto\(\{ kind: "removed" \}\);\s+setSaved\(false\);/);
   });
 
+  it("a verified account is told, under the name, that a rename takes the badge away — on the new backend only (rev22's W-2)", async () => {
+    const { ProfileEditor } = await vi.importActual<typeof import("@/components/me/ProfileEditor")>("@/components/me/ProfileEditor");
+    const { RENAME_UNVERIFIES } = await import("@/lib/models/user");
+    const draw = (verificationStatus: string, renameUnverifies?: boolean) => renderToStaticMarkup(createElement(ProfileEditor, {
+      initial: { phone: "+966590008006", name: "حساب تجربة", location: "", wasCustomer: false, services: [], verificationStatus },
+      ...(renameUnverifies === undefined ? {} : { renameUnverifies }),
+    }));
+    expect(draw("verified", true)).toContain(RENAME_UNVERIFIES);
+    // CONTROL, each a reason not to say it: not verified (three ways), or a build whose backend does not un-verify.
+    for (const status of ["unverified", "pending", "rejected"]) expect(draw(status, true), status).not.toContain(RENAME_UNVERIFIES);
+    expect(draw("verified", false)).not.toContain(RENAME_UNVERIFIES);
+    expect(draw("verified")).not.toContain(RENAME_UNVERIFIES);
+    // The app's words, read from its sheet.
+    const dart = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/widgets/profile/profile_sheets.dart"), "utf8");
+    expect(RENAME_UNVERIFIES).toBe(/const String kRenameUnverifies =\s*'([^']*)';/.exec(dart)?.[1]);
+  });
+
+  it("a rename of a verified account reads the page again once saved, so the standing it draws is the server's; any other save reads nothing", () => {
+    expect(save).toMatch(/if \(result\.ok\) \{\n\s+setSaved\(true\);\n\s+setPhoto\(\(cur\) => photoAfterSave\(sent, cur\)\);\n(\s+\/\/[^\n]*\n)+\s+if \(warnRename && name\.trim\(\) !== user\.name\.trim\(\)\) router\.refresh\(\);\n/);
+    expect(editor).toContain('const warnRename = renameUnverifies && user.verificationStatus === "verified";');
+    expect(save.match(/router\.refresh\(\)/g)).toHaveLength(1);
+  });
+
   it("photoAfterSave: kept after the save that sent it; a pick or «إزالة» that landed meanwhile is the next save's", async () => {
     const { photoAfterSave } = await import("@/components/me/profileEngine");
     const sent = { kind: "uploaded" as const, upload: "u-1" };
@@ -399,7 +425,7 @@ describe("the profile page, run on the new backend", () => {
   const ME: MeView = {
     id: "acc-1", phone: "+966590008006", name: "حساب تجربة", slug: "MARKER-slug", role: "contractor",
     city: { id: 11, name: "جدة" }, regionId: 2, imageUrl: "https://img.example/a.jpg", aboutMe: "نبذة", locale: "ar",
-    verificationStatus: "MARKER-status", verifiedAt: null, nafathVerified: false, emailVerified: false, isModerator: false,
+    verificationStatus: "verified", verifiedAt: null, nafathVerified: false, emailVerified: false, isModerator: false,
     createdAt: "2026-10-22T00:00:00.000Z",
     contractor: {
       isAvailable: false, hourlyRateMinor: 15000, hourlyRateText: "150 ريال", contactPhone: "MARKER-contact",
@@ -423,8 +449,9 @@ describe("the profile page, run on the new backend", () => {
     const page = await run(ME);
     expect(find(page, ProfileEditor)?.props.initial).toStrictEqual({
       phone: "+966590008006", name: "حساب تجربة", location: "جدة", aboutMe: "نبذة", imageUrl: "https://img.example/a.jpg",
-      wasCustomer: false, hourlyRate: "150 ريال", isAvailable: false, services: ["سباكة", "كهرباء"],
+      wasCustomer: false, hourlyRate: "150 ريال", isAvailable: false, services: ["سباكة", "كهرباء"], verificationStatus: "verified",
     });
+    expect(find(page, ProfileEditor)?.props.renameUnverifies).toBe(true);
     expect(JSON.stringify(find(page, ProfileEditor)?.props)).not.toContain("MARKER");
     expect(find(page, NafathBanner)?.props).toStrictEqual({ verified: false, gate: { requiredForPublishers: true } });
     expect(find(page, NafathPrompt)?.props).toStrictEqual({ phone: "+966590008006", verified: false, gate: { requiredForPublishers: true } });
@@ -436,7 +463,7 @@ describe("the profile page, run on the new backend", () => {
     const page = await run({ ...ME, role: "customer", city: null, contractor: null });
     expect(find(page, ProfileEditor)?.props.initial).toStrictEqual({
       phone: "+966590008006", name: "حساب تجربة", location: "", aboutMe: "نبذة", imageUrl: "https://img.example/a.jpg",
-      wasCustomer: true, hourlyRate: "", isAvailable: true, services: [],
+      wasCustomer: true, hourlyRate: "", isAvailable: true, services: [], verificationStatus: "verified",
     });
   });
 

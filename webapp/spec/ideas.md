@@ -75,7 +75,7 @@ Files this area is made of:
 Two non-route surfaces belong to the same feature:
 
 6. **`IdeasCarousel`** (`ideas_carousel.dart:24`) — the home feed's row, first
-   section under the sponsored strip and "شوهد مؤخرًا".
+   section under the sponsored strip (the "شوهد مؤخرًا" row that followed it was removed, owner, 3 Nov 2026).
 7. **The portfolio strip on `EachWorkerPage`** (`each_worker_page.dart:1010`) —
    "الأعمال السابقة (n)", whose tiles carry the same save bookmark and open the
    same viewer.

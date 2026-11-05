@@ -81,6 +81,8 @@ async function apiProfile(): Promise<Profile | null> {
     hourlyRate: me.contractor?.hourlyRateText ?? "",
     isAvailable: me.contractor?.isAvailable ?? true,
     services: me.contractor?.trades.map((t) => t.label) ?? [],
+    // What the rename warning reads (W-2's parity): a verified account is told a rename takes the badge away.
+    verificationStatus: me.verificationStatus,
   };
   return { data, phone: me.phone ?? "", nafathVerified: me.nafathVerified, nafathGate: gate };
 }
@@ -105,6 +107,8 @@ export default async function ProfilePage() {
   }
 
   const { data, phone, nafathVerified, nafathGate } = profile;
+  // The new backend un-verifies an account on a rename (0110, Decision Y), and the editor says so first.
+  const renameUnverifies = signInFrom(process.env) === "api";
 
   return (
     <MeShell
@@ -113,7 +117,7 @@ export default async function ProfilePage() {
     >
       <NafathBanner verified={nafathVerified} gate={nafathGate} />
       <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
-      <ProfileEditor initial={data} />
+      <ProfileEditor initial={data} renameUnverifies={renameUnverifies} />
     </MeShell>
   );
 }

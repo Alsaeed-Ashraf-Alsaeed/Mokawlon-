@@ -4,12 +4,13 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { TRADES } from "@/lib/generated/services";
 import { validateCity, validateName } from "@/lib/phone";
 import { completenessOf } from "@/lib/models/completeness";
-import { userFromJson, type UserModel } from "@/lib/models/user";
+import { RENAME_UNVERIFIES, userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
 import { BusyLabel } from "@/components/Busy";
 import { ACCEPTED } from "@/lib/imageAccept";
@@ -32,8 +33,18 @@ import { safeImageUrl } from "@/lib/safe";
  * are never sent — a write touching them is refused, which is precisely what
  * makes the verified badge worth anything.
  */
-export function ProfileEditor({ initial }: { initial: Record<string, unknown> }) {
+export function ProfileEditor({
+  initial,
+  renameUnverifies = false,
+}: {
+  initial: Record<string, unknown>;
+  /** The build's backend takes the badge away on a rename (the new backend's 0110); Firebase's build does not say so. */
+  renameUnverifies?: boolean;
+}) {
   const user: UserModel = userFromJson(initial, initial.phone as string);
+  const router = useRouter();
+  // Said before the save, not discovered after it (the app's rename sheet, rev22's API-ONLY W-2).
+  const warnRename = renameUnverifies && user.verificationStatus === "verified";
 
   const [name, setName] = useState(user.name);
   const [location, setLocation] = useState(user.location);
@@ -129,6 +140,10 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
       if (result.ok) {
         setSaved(true);
         setPhoto((cur) => photoAfterSave(sent, cur));
+        // A verified account renamed is verified no more: the page reads the account again (one read, currentMe), so it
+        // draws the standing the server now holds — and no longer warns of a badge already gone. Any other save leaves
+        // the standing as it was, and reads nothing.
+        if (warnRename && name.trim() !== user.name.trim()) router.refresh();
       } else {
         setError(result.message);
       }
@@ -246,6 +261,7 @@ export function ProfileEditor({ initial }: { initial: Record<string, unknown> })
             maxLength={120}
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
+          {warnRename && <span className="mt-2 block text-sm text-ink-faint">{RENAME_UNVERIFIES}</span>}
         </Field>
 
         {/* المنطقة ← المدينة. No حي rung: an account stores a city. */}

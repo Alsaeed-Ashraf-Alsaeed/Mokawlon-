@@ -4,13 +4,17 @@
 /**
  * Who may moderate — the FIRST of two factors.
  *
- * ## This list exists in FIVE places and they must not drift
+ * ## This list exists in FOUR places and they must not drift
  *
- *   mobile-app/lib/data.dart      `Moderators.phones`
  *   firestore.rules               `isModerator()`
  *   storage.rules                 `verificationDocs/` read
  *   backend/functions/index.js            `MODERATOR_PHONES`
  *   here
+ *
+ * A fifth was the app's `Moderators.phones` (mobile-app/lib/data.dart). It defines no moderator any more: the app
+ * has one build, the new backend's, and draws الإدارة from B1's standing — the database's own list (0346) — so its
+ * copy of these numbers feeds only the support sheet (rev22's API-ONLY A-6, 24554e0c). The new backend's moderators
+ * are that database list, not this one.
  *
  * A sixth used to be listed — `firestore.rules.previous`, a tracked copy of the
  * permissive ruleset kept to roll back to. It was deleted on purpose; see

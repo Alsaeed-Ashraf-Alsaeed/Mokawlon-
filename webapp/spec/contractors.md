@@ -92,7 +92,7 @@ Constructor takes a **whole `UserModel`**, not a phone: `EachWorkerPage({require
 | ratings row | `workers_by_ratings_oage.dart:193` | cached list item |
 | home "الأفضل تقييماً" card | `rated_workers_carousel.dart:167` | cached list item |
 | "المفضلة" shortlist | `saved_contractors_page.dart:177` | fresh `getEachWorkerData(phone)` |
-| "شوهد مؤخرًا" avatar | `recently_viewed.dart:189` | fresh read |
+| ~~"شوهد مؤخرًا" avatar~~ | removed (owner, 3 Nov 2026; API-ONLY f4894927) | — |
 | idea gallery photo | `idea_photo_page.dart:95` | fresh read |
 | offer card on a request | `applications_section.dart:603` | fresh read |
 | sponsored ad publisher | `sponsored_ad_page.dart:105` | fresh read |
@@ -108,7 +108,8 @@ Suggested web route: `/contractor/[phone]` (URL-encode the `+966…` id).
 * `RatedWorkersSection` + `RatedWorkersCarousel` + `_RatedWorkerCard`
   (`ui/widgets/home/rated_workers_carousel.dart`, 667 lines) — the home-feed poster row.
 * `SavedContractorsPage` (`ui/pages/saved_contractors_page.dart`) — "المفضلة".
-* `RecentlyViewedRow` (`ui/widgets/home/recently_viewed.dart`) — "شوهد مؤخرًا".
+* ~~`RecentlyViewedRow` — "شوهد مؤخرًا".~~ Removed from the app with its store (owner, 3 Nov 2026: its
+  `record()` was never called, so the row was always empty; API-ONLY f4894927). The site has none.
 * `showCityPicker` (`ui/widgets/city_picker.dart`) — the searchable city sheet.
 * `ListEndFooter` (`ui/widgets/list_footer.dart`), `AppEmptyState` (`ui/widgets/empty_state.dart`),
   `SkeletonList` / `SkeletonCarousel` / `EntranceAnimation` / `PressableCard` / `AnimatedCount`
@@ -950,7 +951,7 @@ Bare `showToast(...)` (the guest gate on the list rows) uses the plugin defaults
 | profile app-bar tooltips | `مشاركة الملف` / `ادعُ للتقديم على مشروع` / `خيارات` |
 | favourites empty | `لا يوجد مقاولون في المفضلة` / `اضغط على القلب في ملف أي مقاول لحفظه هنا والرجوع إليه لاحقًا.` |
 | favourites load failure | `تعذر تحميل المفضلة، حاول مرة أخرى` |
-| recently-viewed heading / failure | `شوهد مؤخرًا` / `تعذر فتح صفحة المقاول` |
+| ~~recently-viewed heading / failure~~ | removed with the row (owner, 3 Nov 2026) |
 
 ### 6.3 Derived-value rules
 
@@ -1182,10 +1183,9 @@ a button that does nothing rather than an error.
     looking at right now and finding that person still in the feed you came back to
     (the method's own comment says so). On the API build neither runs: the server filters,
     and the lists held are read again when the list moves (§3.6).
-26. **`RecentlyViewedStore.record` is never called.** Grep across `mobile-app` finds only the
-    definition (`recently_viewed.dart:63`) and `RecentlyViewedRow` at `home_feed.dart:139`.
-    The "شوهد مؤخرًا" row therefore always renders `SizedBox.shrink()`. Either wire it up on
-    the web (record on profile open) or drop it.
+26. **`RecentlyViewedStore.record` was never called, and the row is gone.** It always rendered
+    `SizedBox.shrink()`; the owner chose to drop it (3 Nov 2026), and API-ONLY (f4894927) removed the
+    row and its store from the app. Nothing to build on the web.
 27. **`ratingCountOf` reads `assessments.length`, not `ratingCount`** (§6.3) — a live
     inconsistency with the profile heading on migrated accounts.
 28. **`whatsapp://` URIs are app-scheme only.** They work on a phone and do nothing in a

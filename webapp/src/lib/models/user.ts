@@ -38,6 +38,11 @@ export function verificationStatusFrom(v: unknown): VerificationStatus {
   return STATUSES.includes(raw) ? raw : "unverified";
 }
 
+/** What a verified contractor is told before renaming, on the new backend: the badge is given for a name and a
+ *  registration checked together, so a rename takes it away (0110, Decision Y) and nothing sends it back to review.
+ *  The app's `kRenameUnverifies` (profile_sheets.dart, rev22's API-ONLY W-2), word for word. */
+export const RENAME_UNVERIFIES = "حسابك موثق، وتغيير الاسم يلغي التوثيق. تحتاج بعده إلى طلب توثيق جديد بالاسم الجديد.";
+
 /** Arabic labels, from `VerificationStatus.label`. */
 export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
   unverified: "غير موثق",
