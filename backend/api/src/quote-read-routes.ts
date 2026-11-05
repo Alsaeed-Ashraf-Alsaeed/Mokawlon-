@@ -13,7 +13,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
+import { approvedQuote, listQuotes, quoteWithRounds, myOffers } from '../../core/src/application-read.ts';
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -110,17 +110,34 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   // D11 — the customer compares every quote on their project. OWNER ONLY: Firebase let anyone
   // read every application (`read: if true`); the plan tightens it, and the policy enforces it
   // — a project that is not the caller's answers 404, the same as one that does not exist.
+  // D11 pages (D11-PAGE; rev11's FR14-a): `cursor` is the one the last page answered, `nextCursor` null after the last;
+  // a cursor this list did not mint is 400 `bad_cursor`, never a first page. A caller that sends no cursor reads the
+  // first page as before, `items` unchanged in shape. `approved` is the accepted quote wherever it sits in the pages,
+  // or null (core's approvedQuote): the app draws the hire's cards — the plan, the completion, the review — from it,
+  // and a quote accepted past the fiftieth is on no first page. It may also be among `items`; it is the same row.
   app.get('/api/v1/requests/:id/applications', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      response: { 200: { type: 'object', properties: { items: { type: 'array', items: LISTED_QUOTE } }, required: ['items'] }, ...REFUSALS },
+      querystring: { type: 'object', additionalProperties: false,
+        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+      response: { 200: { type: 'object', properties: { items: { type: 'array', items: LISTED_QUOTE }, nextCursor: { type: ['string', 'null'] },
+        approved: { ...LISTED_QUOTE, type: ['object', 'null'] } }, required: ['items', 'nextCursor', 'approved'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const items = await withActor(r.tx, r.actor, (tx) => listQuotes(tx, id));
-    if (!items) return fail(reply, 404, 'not_found');
-    return reply.code(200).send({ items });
+    const { cursor, limit } = req.query as { cursor?: string; limit?: number };
+    try {
+      const page = await withActor(r.tx, r.actor, async (tx) => {
+        const quotes = await listQuotes(tx, id, { cursor, limit });
+        return quotes && { ...quotes, approved: await approvedQuote(tx, id) };
+      });
+      if (!page) return fail(reply, 404, 'not_found');
+      return reply.code(200).send(page);
+    } catch (err) {
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   // D18 — one quote with its negotiation, to either party.

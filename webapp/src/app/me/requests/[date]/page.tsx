@@ -14,7 +14,8 @@ import { UUID_PATTERN } from "../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../backend/core/src/me.ts";
 import { placeCatalogue, placeNamesOf, tradeCatalogue } from "../../../../../../backend/core/src/places.ts";
 import { myRequestById } from "../../../../../../backend/core/src/request-write.ts";
-import { listQuotes } from "../../../../../../backend/core/src/application-read.ts";
+import { approvedQuote, listQuotes, QUOTES_PAGE } from "../../../../../../backend/core/src/application-read.ts";
+import { BadCursorError } from "../../../../../../backend/core/src/cursor.ts";
 import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { projectLabelOf } from "@/lib/models/chatOpen";
@@ -38,43 +39,65 @@ export const dynamic = "force-dynamic";
  * read as its owner with its quotes (core's myRequestById and listQuotes, D10
  * and D11): a project that is not the visitor's reads as none.
  */
-type Params = { params: Promise<{ date: string }> };
+type Params = { params: Promise<{ date: string }>; searchParams: Promise<{ cursor?: string | string[] }> };
 
 /** A project's id as the API takes one (core's UUID_PATTERN, which D10 and D11 check before their query). */
 const AN_ID = new RegExp(UUID_PATTERN);
 
-/** The project and its offers, from whichever sign-in this build runs; null for nobody signed in, "none" for no such
- *  project of the visitor's. */
-type Found = null | "none" | { phone: string; request: RequestRow; offers: Application[] };
+/**
+ * The project and a page of its offers, from whichever sign-in this build runs; null for nobody signed in, "none" for no
+ * such project of the visitor's, "again" for a cursor that is not D11's or is past quotes since removed. `next` is the
+ * cursor for the next page (null after the last, and always on Firebase, which pages none); `approved` the accepted
+ * offer wherever it sits in the list; `total` how many the project has, the list's own count, not the page's.
+ */
+type Found = null | "none" | "again" | {
+  phone: string; request: RequestRow; offers: Application[]; next: string | null; approved: Application | null; total: number;
+};
 
 async function firebaseProject(serviceDate: string): Promise<Found> {
   const phone = await currentPhone();
   if (!phone) return null;
   const [request, offers] = await Promise.all([myRequest(phone, serviceDate), requestOffers(phone, serviceDate)]);
-  return request ? { phone, request, offers } : "none";
+  return request
+    ? { phone, request, offers, next: null, approved: offers.find((o) => o.status === "approved") ?? null, total: offers.length }
+    : "none";
 }
 
 /**
  * The same on the new backend (W-2o): one transaction as the signed-in visitor — readMe, core's myRequestById (the
- * project as its owner), core's listQuotes (D11: its quotes, newest first, each with its negotiation) and, for the
- * card's city, the place catalogue — each quote read as the app's API build reads it for the customer's offers
- * (applicationFromQuote), which keeps out of the page the account ids core's row carries and the API drops.
+ * project as its owner), core's listQuotes (D11: its quotes, newest first, each with its negotiation, fifty a page by
+ * D11's own cursor, `?cursor=`: D11-PAGE, rev11's FR14-a), core's approvedQuote (the accepted one, wherever it sits) and,
+ * for the card's city, the place catalogue — each quote read as the app's API build reads it for the customer's offers
+ * (applicationFromQuote), which keeps out of the page the account ids core's row carries and the API drops. The count
+ * is the project's own, `applications_count` (every quote row, as D11 lists them), not the page's.
  */
-async function apiProject(id: string): Promise<Found> {
+async function apiProject(id: string, cursor: string | null): Promise<Found> {
   const found = await asVisitor(async (tx) => {
     const me = await readMe(tx);
     const mine = AN_ID.test(id) ? await myRequestById(tx, id) : null;
     if (!me || !mine) return { me, mine: null };
-    const quotes = (await listQuotes(tx, id)) ?? [];
+    let page;
+    try {
+      page = await listQuotes(tx, id, { cursor, limit: QUOTES_PAGE });
+    } catch (error) {
+      if (error instanceof BadCursorError) return { me, mine, again: true as const };
+      throw error;
+    }
+    const won = await approvedQuote(tx, id);
     const city = placeNamesOf(await placeCatalogue(tx), { cityId: mine.cityId, districtId: null }).city;
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
-    return { me, mine, quotes, city, labels };
+    return { me, mine, page: page ?? { items: [], nextCursor: null }, won, city, labels };
   });
   if (!found?.value.me) return null;
   const v = found.value;
-  if (!v.mine || !("quotes" in v)) return "none";
+  if (!v.mine) return "none";
+  // A cursor that is not D11's, or one past quotes since removed, starts again from the first page.
+  if ("again" in v || (cursor !== null && v.page.items.length === 0)) return "again";
   const phone = v.me.phone ?? "";
-  return { phone, request: requestRowFromMine(v.mine, v.city, v.labels, phone), offers: v.quotes.map(applicationFromQuote) };
+  return {
+    phone, request: requestRowFromMine(v.mine, v.city, v.labels, phone), offers: v.page.items.map(applicationFromQuote),
+    next: v.page.nextCursor, approved: v.won ? applicationFromQuote(v.won) : null, total: v.mine.applicationsCount,
+  };
 }
 
 // A project awaiting review and one turned down reach this page on the new backend, whose list links every state: in the
@@ -89,17 +112,20 @@ const STATUS_LABEL: Record<string, string> = {
   cancelled: "ملغي",
 };
 
-export default async function MyRequestPage({ params }: Params) {
+export default async function MyRequestPage({ params, searchParams }: Params) {
   const serviceDate = decodeSegment((await params).date);
+  const raw = (await searchParams).cursor;
+  const cursor = typeof raw === "string" && raw !== "" ? raw : null;
   const onNewBackend = signInFrom(process.env) === "api";
-  const found = onNewBackend ? await apiProject(serviceDate) : await firebaseProject(serviceDate);
+  const found = onNewBackend ? await apiProject(serviceDate, cursor) : await firebaseProject(serviceDate);
   if (!found) {
     redirect(
       `/login?next=${encodeURIComponent(`/me/requests/${encodeURIComponent(serviceDate)}`)}`,
     );
   }
   if (found === "none") notFound();
-  const { phone, request, offers } = found;
+  if (found === "again") redirect(`/me/requests/${encodeURIComponent(serviceDate)}`);
+  const { phone, request, offers, next, approved, total } = found;
 
   return (
     <MeShell
@@ -109,7 +135,7 @@ export default async function MyRequestPage({ params }: Params) {
         // On the new backend once somebody is hired, as the app draws its plan card on the owner's view («مراحل
         // المشروع والدفعات», applications_section.dart): before that there is no second party to agree with, and E2
         // refuses a draft (`no_hire`). Firebase's site has always offered it.
-        onNewBackend && !offers.some((o) => o.status === "approved") ? undefined : (
+        onNewBackend && !approved ? undefined : (
           <Link
             href={`/me/requests/${encodeURIComponent(serviceDate)}/plan`}
             className="btn btn-primary px-5 py-2.5 text-sm"
@@ -147,11 +173,13 @@ export default async function MyRequestPage({ params }: Params) {
 
       <h2 className="mt-9 text-h3 font-bold">
         العروض{" "}
-        <span className="tabular-nums text-ink-faint">({offers.length})</span>
+        <span className="tabular-nums text-ink-faint">({total})</span>
       </h2>
 
       <div className="mt-5">
+        {/* Keyed by the page: the list holds its own state, which a client navigation to the next page would keep. */}
         <OffersList
+          key={cursor ?? ""}
           offers={offers}
           customerPhone={phone}
           serviceDate={serviceDate}
@@ -159,6 +187,13 @@ export default async function MyRequestPage({ params }: Params) {
           projectSummary={projectLabelOf(request.serviceDetails)}
         />
       </div>
+      {next && (
+        <div className="mt-6 text-center">
+          <Link href={`/me/requests/${encodeURIComponent(serviceDate)}?cursor=${encodeURIComponent(next)}`} className="btn btn-quiet px-5 py-2 text-sm">
+            عروض أقدم
+          </Link>
+        </div>
+      )}
 
       {/* The exit from `inProgress`, which the site did not have. Accepting an
           offer here writes `inProgress`, and until now nothing in `webapp/src`
@@ -173,14 +208,10 @@ export default async function MyRequestPage({ params }: Params) {
           // `RequestRow` is a deliberately narrow projection and does not
           // carry it, and widening that projection to fill in a notification
           // body would cost every row on «طلباتي» the extra bytes.
-          customerName={
-            offers.find((o) => o.status === "approved")?.customerName ?? ""
-          }
+          customerName={approved?.customerName ?? ""}
           serviceDate={serviceDate}
           serviceDetails={request.serviceDetails}
-          contractorPhone={
-            offers.find((o) => o.status === "approved")?.contractorPhone ?? ""
-          }
+          contractorPhone={approved?.contractorPhone ?? ""}
         />
       )}
     </MeShell>

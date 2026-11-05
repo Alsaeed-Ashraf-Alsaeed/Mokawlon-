@@ -1,0 +1,34 @@
+-- منصة مقاولون — the quotes on a project are paged by an index in the order they are read (D11-PAGE).
+-- © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- D11-PAGE (rev11's FEATURE REVIEW 14, FR14-a).
+--
+-- D11 (core's listQuotes: the customer's own project, its quotes newest first) now pages by its own keyset,
+--   WHERE a.request_id = $1 [AND (a.filed_at, a.id) < ($3, $4)] ORDER BY a.filed_at DESC, a.id DESC LIMIT $2,
+-- and no index gave it that order. `applications_for_request` (0040) is (request_id, status, filed_at DESC, id):
+-- with no equality on `status`, its rows for one project come back in status order, so every page read every
+-- quote on the project, computed each one's columns, sorted them, and kept fifty. A project's quotes are not
+-- capped (one a contractor), which is why D11 pages at all.
+--
+-- Measured as mokawlon_app through core's own listQuotes (its D11 SQL under EXPLAIN (ANALYZE, BUFFERS), each case's
+-- second run, on a vacuumed table; harness/d11/plan.mjs), on one project with 2,000 quotes, the oldest 300 at the
+-- loader's stand-in instant (an undated quote is filed at 2000-01-01, LB-3b), among 22,106 quotes. Rows of
+-- `applications` the plan read, then buffers, before → after:
+--   the first page                    4,054 rows, 323,118 buffers, 98.4 ms  →  102 rows,  8,645 buffers, 6.0 ms
+--   page 20 of 40, dated              2,100 rows, 172,364 buffers, 67.1 ms  →  102 rows,  8,645 buffers, 3.3 ms
+--   page 36, inside the stand-in run    500 rows,  60,317 buffers, 17.0 ms  →  102 rows, 12,349 buffers, 3.2 ms
+--   the last page                       100 rows,  12,112 buffers,  7.3 ms  →  100 rows, 12,108 buffers, 4.9 ms
+-- The rows count every scan of `applications` in the plan, a quote's own per-row reads with them. Before, every page
+-- sorted by `a.filed_at DESC, a.id DESC` and computed every remaining quote's columns first, so a page cost what
+-- lay after its cursor; after, no page sorts, and what remains sorts a quote's own stages (`s.ordinal`) inside its
+-- row. The rest of a page's buffers are its quotes' own columns under row security, measured here as they were.
+--
+-- `applications_for_request` stays: the rivals' rejection on a hire (`request_id = … AND status = 'pending'`, 0324)
+-- and a project's notices to its contractors (`status IN ('pending', 'approved')`, 0300, 0301) read it by status.
+-- This index is the second on a project's quotes, and an insert pays for it; the query it serves is named above.
+--
+-- Every database today is built from empty, so the build meets no rows.
+
+-- D11: core's listQuotes, newest first by the keyset's own (filed_at, id), both descending.
+CREATE INDEX applications_by_request ON applications (request_id, filed_at DESC, id DESC);

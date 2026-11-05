@@ -25,7 +25,7 @@ import { UUID_PATTERN } from "../../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../../backend/core/src/me.ts";
 import { tradeCatalogue } from "../../../../../../../backend/core/src/places.ts";
 import { myRequestById } from "../../../../../../../backend/core/src/request-write.ts";
-import { listQuotes } from "../../../../../../../backend/core/src/application-read.ts";
+import { approvedQuote } from "../../../../../../../backend/core/src/application-read.ts";
 import { planFor } from "../../../../../../../backend/core/src/plan.ts";
 
 export const dynamic = "force-dynamic";
@@ -106,7 +106,7 @@ async function firebasePlan(serviceDate: string): Promise<Found> {
  * as the signed-in visitor — readMe, core's myRequestById (D10: the project as its owner, so this page stays the
  * customer's own; a project that is not the visitor's reads as none), and core's planFor (E1, what the API's GET
  * /requests/:id/plan answers), read as the app reads it (planFromView). With no plan yet, the winning quote from core's
- * listQuotes (D11) and the trades' names seed the first draft, as the app's plan card hands its page the accepted
+ * approvedQuote (the accepted one of D11's quotes, wherever it sits in D11's pages) and the trades' names seed the first draft, as the app's plan card hands its page the accepted
  * quote's stages, price and first trade. A plan is drafted only while the project is in progress (the app's
  * `editsFinished` false: E2 refuses every draft otherwise), and a milestone's due date set only before it starts (E2's
  * `stage_started_frozen` otherwise).
@@ -118,7 +118,8 @@ async function apiPlan(id: string): Promise<Found> {
     if (!me || !mine) return { me, mine: null };
     const view = await planFor(tx, id);
     if (view) return { me, mine, view, won: null, trade: "" };
-    const won = ((await listQuotes(tx, id)) ?? []).find((q) => q.status === "approved") ?? null;
+    // The accepted quote wherever it sits: D11 pages (D11-PAGE), and one accepted past the fiftieth is not on page one.
+    const won = await approvedQuote(tx, id);
     if (!won) return { me, mine, view: null, won: null, trade: "" };
     const labels = new Map((await tradeCatalogue(tx)).map((t) => [t.id, t.label] as const));
     return { me, mine, view: null, won, trade: mine.tradeIds.map((t) => labels.get(t)).find((l) => !!l) ?? "" };

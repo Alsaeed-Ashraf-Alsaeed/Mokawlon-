@@ -98,7 +98,8 @@ function database(mine: boolean, quotes: unknown[] = [QUOTE(Q1, "approved"), QUO
     if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
     if (text.includes("SELECT 1 FROM requests")) return mine ? [{ "?column?": 1 }] : [];
     if (text.includes("FROM requests r")) return mine ? [{ ...REQUEST, status }] : [];
-    if (text.includes("FROM applications a")) return quotes;
+    // core's approvedQuote asks for the accepted one alone (D11-PAGE); D11 for a page of all.
+    if (text.includes("FROM applications a")) return text.includes("a.status = 'approved'") ? quotes.filter((q) => (q as { status: string }).status === "approved") : quotes;
     if (text.includes("FROM negotiation_rounds")) {
       return [
         { application_id: Q1, ordinal: 1, by_id: MOVER, by_role: "customer", kind: "counter", price: "14000", duration_days: 12, note: "أقل قليلاً", at: "2026-10-23T09:00:00Z" },
@@ -135,7 +136,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 async function quotes() {
   const { listQuotes } = await import("../../../../backend/core/src/application-read.ts");
   database(true);
-  return (await listQuotes({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, P))!;
+  return (await listQuotes({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, P))!.items;
 }
 
 describe("a quote as the customer's offers show it (applicationFromQuote)", () => {
@@ -197,10 +198,10 @@ describe("the project's page, run with its server reads stood in", () => {
     all(el.props.children, type, out);
     return out;
   }
-  async function run(mode: "api" | "firebase", date: string) {
+  async function run(mode: "api" | "firebase", date: string, cursor?: string) {
     server.mode = mode;
     const { default: MyRequestPage } = await import("@/app/me/requests/[date]/page");
-    return MyRequestPage({ params: Promise.resolve({ date }) });
+    return MyRequestPage({ params: Promise.resolve({ date }), searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
   }
 
   it("on the new backend: the project as its owner with its quotes, in one transaction, and the offers handed on", async () => {
@@ -272,6 +273,49 @@ describe("the project's page, run with its server reads stood in", () => {
     const list = read("app/me/requests/page.tsx");
     expect(list).toContain('  pending: "قيد المراجعة",');
     expect(list).toContain('  rejected: "مرفوض",');
+  });
+
+  // D11-PAGE (rev11's FR14-a): the customer's project read fifty quotes and no more.
+  it("on the new backend a page past the fiftieth by D11's own cursor: «عروض أقدم» while core hands one back, the count the project's own, the plan by the accepted quote wherever it sits; a cursor not D11's, or past quotes since removed, back to page one", async () => {
+    const { OffersList } = await import("@/components/me/OffersList");
+    const { MeShell } = await import("@/components/me/MeShell");
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const { encodeCursor } = await import("../../../../backend/core/src/cursor.ts");
+    const at = "2026-10-23 08:00:00.123456+00";
+    const id = (n: number) => `01a16${String(n).padStart(3, "0")}-aaaa-7e4f-8a9b-0c1d2e3f4a5b`;
+    const pending = Array.from({ length: 51 }, (_, n) => QUOTE(id(n), "pending", { sort_key: at }));
+    // The accepted one is NOT among the page's rows: D11's page holds pending quotes only, as one past the fiftieth.
+    const won = QUOTE(Q1, "approved", { sort_key: at });
+    server.answer = (() => { database(true, [...pending, won]); const inner = server.answer;
+      return (t: string, v?: unknown[]) => (t.includes("FROM applications a") && !t.includes("a.status = 'approved'") ? pending : inner(t, v)); })();
+    const page = await run("api", P);
+    const d11 = () => server.statements.filter((q) => q.text.includes("FROM applications a") && q.text.includes("ORDER BY a.filed_at DESC, a.id DESC"));
+    expect(d11().map((q) => q.values)).toEqual([[P, 51]]);
+    const [list] = all(page, OffersList).map((e) => e.props as { offers: unknown[] });
+    expect(list.offers).toHaveLength(50);
+    const older = all(page, AppLink).filter((e) => e.props.children === "عروض أقدم").map((e) => String(e.props.href));
+    expect(older).toEqual([`/me/requests/${P}?cursor=${encodeURIComponent(encodeCursor("D11", at, id(49)))}`]);
+    // The count is the project's own (applications_count), not the page's fifty; the plan is offered by the accepted quote.
+    const said = JSON.stringify(page);
+    expect(said).toContain(`"children":["(",${REQUEST.applications_count},")"]`);
+    expect(all(page, MeShell).map((e) => (e.props.action as { props: { href: string } }).props.href)).toEqual([`/me/requests/${P}/plan`]);
+    // The next page: the cursor reaches core as its key and id, and each page's list its own.
+    server.statements.length = 0;
+    const two = await run("api", P, encodeCursor("D11", at, id(49)));
+    expect(d11().map((q) => q.values)).toEqual([[P, 51, at, id(49)]]);
+    expect(all(two, OffersList).map((e) => (e as unknown as { key: string }).key)).toEqual([encodeCursor("D11", at, id(49))]);
+    // Not D11's: D19's (`filed`), the bare shape; and an empty page past the first: page one, by one redirect each.
+    for (const c of [encodeCursor("filed", at, id(1)), encodeCursor(null, at, id(1)), "garbage"]) {
+      await expect(run("api", P, c)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+    }
+    server.answer = (() => { database(true, []); return server.answer; })();
+    await expect(run("api", P, encodeCursor("D11", at, id(49)))).rejects.toThrow(`NEXT_REDIRECT /me/requests/${P}`);
+  });
+
+  it("the plan's first draft is seeded from the accepted quote read for itself, not from D11's first page", () => {
+    const plan = read("app/me/requests/[date]/plan/page.tsx");
+    expect(plan).toContain("const won = await approvedQuote(tx, id);");
+    expect(plan).not.toContain("listQuotes(");
   });
 
   it("on the new backend nobody signed in goes to sign in, back to this project", async () => {

@@ -32,13 +32,14 @@ const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 let auth: AuthDeps;
-let headers: Record<string, string> = {}, contractor = '';
+let headers: Record<string, string> = {}, contractor = '', project = '';
 async function clean(): Promise<void> {
   await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
   await owner!.query('BEGIN');
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM requests WHERE customer_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
     await owner!.query('DELETE FROM accounts WHERE phone = ANY($1) OR legacy_phone LIKE $2', [PHONES, `${TAG}%`]);
     await owner!.query('COMMIT');
   } catch (e) { await owner!.query('ROLLBACK'); throw e; }
@@ -74,6 +75,9 @@ before(async () => {
       await owner.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [contractor]);
       await owner.query('COMMIT');
     } catch (e) { await owner.query('ROLLBACK'); throw e; }
+    // A project of the caller's own, for D11, the quotes on one's own project (D11-PAGE), which is nobody else's to page.
+    project = (await owner.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+      VALUES ($1, $2, 'مشروع لصفحات العروض', 'open', now(), now()) RETURNING id`, [id, `${TAG}project`])).rows[0].id as string;
     await first.close();
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
@@ -90,7 +94,7 @@ const paged = routes.filter((r) => [r.method].flat().includes('GET') && cursorOf
 
 /** The route's address with its path filled, or null for a parameter this file has no value for. */
 const address = (url: string): string | null => {
-  const filled = url.replace(':slugOrId', contractor);
+  const filled = url.replace(':slugOrId', contractor).replace('/requests/:id/applications', `/requests/${project}/applications`);
   return filled.includes(':') ? null : filled;
 };
 
@@ -111,7 +115,7 @@ const CRAFTED: Record<string, string> = {
 // already shows, so a page one there repeated the directory from the top.
 
 describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT-2)', () => {
-  test('THE SET: the walk saw exactly the seventeen paged routes, the five that answered `validation_failed` among them', () => {
+  test('THE SET: the walk saw exactly the eighteen paged routes, the five that answered `validation_failed` among them', () => {
     // Written out by route and method, never derived (rev11's N-a): a floor let a route leave the set unseen — its
     // `cursor` renamed, it stopped being walked and nothing failed. A route that leaves or joins changes this list,
     // and whoever changes it reads the new one.
@@ -121,7 +125,7 @@ describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT
       'GET /api/v1/contractors', 'GET /api/v1/contractors/:slugOrId/photos', 'GET /api/v1/contractors/:slugOrId/reviews',
       'GET /api/v1/ideas', 'GET /api/v1/listings', 'GET /api/v1/me/ads', 'GET /api/v1/me/listings', 'GET /api/v1/me/offers',
       'GET /api/v1/me/properties', 'GET /api/v1/me/requests', 'GET /api/v1/notifications', 'GET /api/v1/properties',
-      'GET /api/v1/requests',
+      'GET /api/v1/requests', 'GET /api/v1/requests/:id/applications',
     ]);
     for (const u of ['/api/v1/chats', '/api/v1/notifications', '/api/v1/admin/complaints', '/api/v1/admin/reports', '/api/v1/admin/verification']) {
       assert.ok(urls.includes(u), `${u} is not in the walk`);

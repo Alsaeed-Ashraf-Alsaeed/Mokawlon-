@@ -110,25 +110,65 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
 /** A quote on D11: the row, and its negotiation inline (H5-1d). */
 export interface ListedQuote extends QuoteRow { thread: QuoteRound[] }
 
+/** D11's page: the largest a caller may ask for, and what the site and the app draw. */
+export const QUOTES_PAGE = 50;
+
 /**
- * D11. Every quote on one of the caller's projects, newest first. `null` when the project is
- * not the caller's or does not exist — one answer, so this cannot be walked for project ids.
- * A withdrawn quote is still listed: the customer saw it and may have been about to accept
- * it, and the card says «سحب عرضه» rather than the quote vanishing (Firebase's offerWithdrawn).
+ * D11. The quotes on one of the caller's projects, newest first, a page at a time (`limit`, at most fifty), and the
+ * cursor for the next page, or `null` after the last. `null` when the project is not the caller's or does not exist —
+ * one answer, so this cannot be walked for project ids. A withdrawn quote is still listed: the customer saw it and may
+ * have been about to accept it, and the card says «سحب عرضه» rather than the quote vanishing (Firebase's offerWithdrawn).
+ *
+ * PAGED (D11-PAGE; rev11's FR14-a): it read the fifty newest and no more, though no door caps the quotes on a project
+ * (one a contractor), so a customer could neither see nor accept the fifty-first. The cursor names this list in its
+ * sort slot, `D11`, and is read before any query: another list's — D19's `filed`, the bare shape five lists mint —
+ * throws BadCursorError, which the route answers 400.
  *
  * THE NEGOTIATION COMES WITH IT (H5-1d): the customer answers a counter, or proposes a visit, on
  * the card in the list, so each row carries its rounds — fetched for the whole page in one
  * query, never one per row.
  */
-export async function listQuotes(tx: Queryer, requestId: string): Promise<ListedQuote[] | null> {
+export async function listQuotes(
+  tx: Queryer, requestId: string, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<{ items: ListedQuote[]; nextCursor: string | null } | null> {
+  let after: { key: string | null; id: string } | null = null;
+  if (opts.cursor) {
+    after = decodeCursor(opts.cursor, 'D11', 'instant');
+    if (!after || after.key === null) throw new BadCursorError();
+  }
+  const limit = Math.min(Math.max(opts.limit ?? QUOTES_PAGE, 1), QUOTES_PAGE);
   const { rows: [own] } = await tx.query(
     'SELECT 1 FROM requests WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL', [requestId]);
   if (!own) return null;
+  const params: unknown[] = [requestId, limit + 1];
+  let keyset = '';
+  if (after) { params.push(after.key, after.id); keyset = 'AND (a.filed_at, a.id) < ($3::timestamptz, $4::uuid)'; }
   const { rows } = await tx.query(
-    `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.request_id = $1 ORDER BY a.filed_at DESC, a.id DESC LIMIT 50`,
-    [requestId]);
-  const threads = await threadsOf(tx, rows.map((r) => String(r.id)));
-  return rows.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] }));
+    `SELECT ${QUOTE_COLUMNS}, a.filed_at::text AS sort_key ${QUOTE_FROM}
+      WHERE a.request_id = $1 ${keyset} ORDER BY a.filed_at DESC, a.id DESC LIMIT $2`, params);
+  const page = rows.slice(0, limit);
+  const threads = await threadsOf(tx, page.map((r) => String(r.id)));
+  const last = page[page.length - 1];
+  return {
+    items: page.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] })),
+    nextCursor: rows.length > limit && last ? cursorFor(last, 'D11') : null,
+  };
+}
+
+/**
+ * The approved quote on one of the caller's projects, with its negotiation, or `null` — none approved, or not the
+ * caller's project. The plan's first draft is seeded from it; it was looked for in D11's first page, which a quote
+ * approved past the fiftieth is not on (D11-PAGE). At most one: `applications_one_approved` (0040).
+ */
+export async function approvedQuote(tx: Queryer, requestId: string): Promise<ListedQuote | null> {
+  const { rows: [own] } = await tx.query(
+    'SELECT 1 FROM requests WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL', [requestId]);
+  if (!own) return null;
+  const { rows: [r] } = await tx.query(
+    `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.request_id = $1 AND a.status = 'approved'`, [requestId]);
+  if (!r) return null;
+  const threads = await threadsOf(tx, [String(r.id)]);
+  return { ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] };
 }
 
 /**

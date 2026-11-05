@@ -144,7 +144,8 @@ function database({ mine = true, plan = true, quotes = [QUOTE("approved")], stat
     if (text.includes("FROM plan_stages s")) return plan ? STAGE_ROWS : [];
     if (text.includes("SELECT 1 FROM requests")) return mine ? [{ "?column?": 1 }] : [];
     if (text.includes("FROM requests r")) return mine ? [REQUEST(status)] : [];
-    if (text.includes("FROM applications a")) return quotes;
+    // core's approvedQuote asks for the accepted one alone (D11-PAGE), as the database answers it.
+    if (text.includes("FROM applications a")) return text.includes("a.status = 'approved'") ? quotes.filter((q) => (q as { status: string }).status === "approved") : quotes;
     if (text.includes("FROM trades")) return [{ id: 3, label: "سباك" }, { id: 4, label: "كهربائي" }];
     return [];
   };

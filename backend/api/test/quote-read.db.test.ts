@@ -353,7 +353,7 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     const session = async (who: Who) => ({ role: 'user' as const, accountId: who.id,
       sessionId: (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string });
     const shape = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, v === null ? 'null' : typeof v]));
-    const fromCore = (await withActor(pool!, await session(customer), (tx) => listQuotes(tx, req)))![0];
+    const fromCore = (await withActor(pool!, await session(customer), (tx) => listQuotes(tx, req)))!.items[0];
     const overHttp = (await get(app, customer, `/api/v1/requests/${req}/applications`)).json().items[0];
     assert.deepEqual(shape(overHttp), shape(fromCore as unknown as Record<string, unknown>));
     const one = await withActor(pool!, await session(contractor), (tx) => quoteWithRounds(tx, req, a));
