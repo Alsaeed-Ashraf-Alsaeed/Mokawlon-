@@ -39,18 +39,23 @@ class QuoteLine extends StatelessWidget {
 
   bool get _isExpired => application.isExpiredAt(_at);
 
-  /// Only meaningful once at least two offers carry a price.
+  /// Only meaningful once at least two offers carry a price. Judged as the summary judges: on
+  /// what the customer PAYS (`payablePrice`, the floor's own figure) and only on an offer still
+  /// standing (`isActionableAt`). The raw figure against a payable floor marked nobody when the
+  /// cheapest excluded VAT, and marked a dearer VAT-excluded offer whose raw price happened to equal
+  /// it; a withdrawn or rejected offer at the floor's price was marked beside the live one. The
+  /// site's badge is `payablePrice(o) === floor && actionable`.
   bool get _isCheapest =>
       summary != null &&
       summary!.isComparable &&
-      !_isExpired &&
+      application.isActionableAt(_at) &&
       application.hasPrice &&
-      application.price == summary!.lowestPrice;
+      application.payablePrice == summary!.lowestPrice;
 
   bool get _isFastest =>
       summary != null &&
       summary!.isComparable &&
-      !_isExpired &&
+      application.isActionableAt(_at) &&
       application.hasDuration &&
       application.durationDays == summary!.shortestDurationDays;
 

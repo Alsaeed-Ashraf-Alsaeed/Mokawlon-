@@ -115,19 +115,31 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   // ---- The customer's side (CustomerQuotes): D11 and D16.
 
+  /// D11's page: at most fifty quotes, the most it gives (D11-PAGE, `QUOTES_PAGE`), so a project
+  /// of fifty or fewer is one read, as it was before D11 paged.
+  static const int quotesPageSize = 50;
+
   @override
-  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
-    if (project.apiId.isEmpty) return <ServiceApplication>[];
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
+    if (project.apiId.isEmpty) return QuotesOnPage.none;
     try {
-      final Map<String, dynamic> json =
-          await _client.getJson('/requests/${Uri.encodeComponent(project.apiId)}/applications', auth: true);
-      return <ServiceApplication>[
-        for (final Map<dynamic, dynamic> m in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
-          ServiceApplication.fromJson(quoteRowJsonFromApi(Map<String, dynamic>.from(m))),
-      ];
+      // D11 mints its own cursor and refuses another list's (400 `bad_cursor`); one refused under
+      // an open list is dropped and the first page read, as the owner lists do, and the section
+      // keeps each quote once.
+      final Map<String, dynamic> json = await readOwnerPage(
+          _client, '/requests/${Uri.encodeComponent(project.apiId)}/applications', quotesPageSize, after);
+      final Object? approved = json['approved'];
+      return QuotesOnPage(
+        <ServiceApplication>[
+          for (final Map<dynamic, dynamic> m in (json['items'] is List ? json['items'] as List : const <dynamic>[]).whereType<Map>())
+            ServiceApplication.fromJson(quoteRowJsonFromApi(Map<String, dynamic>.from(m))),
+        ],
+        next: ownerNextCursor(json),
+        approved: approved is Map ? ServiceApplication.fromJson(quoteRowJsonFromApi(Map<String, dynamic>.from(approved))) : null,
+      );
     } on ApiException catch (e) {
       // Not the caller's project, or no such project: ONE answer on the server (D11), one here.
-      if (e.status == 404) return <ServiceApplication>[];
+      if (e.status == 404) return QuotesOnPage.none;
       rethrow;
     }
   }

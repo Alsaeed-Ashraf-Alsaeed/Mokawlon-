@@ -41,6 +41,7 @@ import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
+import 'package:real_state/ui/widgets/quotes/quote_widgets.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -92,16 +93,29 @@ ServiceApplication _namedQuote({String status = 'pending'}) => ServiceApplicatio
 
 /// One quote store, both sides of it, as the API has one.
 class _Quotes implements ContractorQuotes, CustomerQuotes {
-  _Quotes({this.rows = const <ServiceApplication>[], this.refusal});
+  _Quotes({this.rows = const <ServiceApplication>[], this.refusal, this.pages});
   final List<ServiceApplication> rows;
   final ApiException? refusal;
   int asked = 0;
   final List<String> approved = <String>[];
 
+  /// D11's pages by the cursor asked from, '' the first (D11-PAGE); null: [rows] as one page.
+  final Map<String, QuotesOnPage>? pages;
+
+  /// Each cursor asked from, in order ('' the first page).
+  final List<String> from = <String>[];
+
+  /// Thrown for a page past the first while set.
+  Object? olderFailure;
+
   @override
-  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     asked++;
-    return rows;
+    final String key = after == null ? '' : after.token as String;
+    from.add(key);
+    if (pages == null) return QuotesOnPage(rows);
+    if (key.isNotEmpty && olderFailure != null) throw olderFailure!;
+    return pages![key]!;
   }
 
   @override
@@ -217,6 +231,16 @@ class _HoldsTheList implements BlockedRemote {
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
+/// A quote at [price] riyals, filed [hoursAgo] hours ago, before or with VAT as [vat] says.
+ServiceApplication _priced(String id, num price, {int hoursAgo = 1, String vat = 'included', String status = 'pending'}) =>
+    ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': id, 'contractorId': 'c-$id', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': status,
+      'message': 'عرض $id', 'price': price, 'durationDays': 30, 'vat': vat, 'date': _hoursAgo(hoursAgo),
+    });
+
+/// The customer's own project whose row counts [count] quotes (applicationsCount, D9's).
+AskedService _countedRow(int count) => _ownApiRow()..applicationsCount = count;
+
 Future<_PushSpy> _pump(WidgetTester tester, AskedService row, UsersCubit cubit, {ChatCubit? chat}) async {
   final _PushSpy spy = _PushSpy();
   // Unmounted first: the same widget types pumped again would keep the section's State — its
@@ -259,6 +283,13 @@ Future<void> _settle(WidgetTester tester) async {
     await tester.pump(const Duration(milliseconds: 100));
   }
 }
+
+/// The quotes whose line carries «الأقل سعرًا», by address.
+List<String> _cheapestMarked() => <String>[
+      for (final Element e in find.byType(QuoteLine).evaluate())
+        if (find.descendant(of: find.byWidget(e.widget), matching: find.text('الأقل سعرًا')).evaluate().isNotEmpty)
+          (e.widget as QuoteLine).application.apiId,
+    ];
 
 Finder _menuButton() => find.descendant(of: find.byType(ModerationMenu), matching: find.byIcon(Icons.more_vert));
 Finder _inDialog(String text) => find.descendant(of: find.byType(AlertDialog), matching: find.text(text));
@@ -446,5 +477,147 @@ void main() {
     expect(find.text('تم تسجيل إنجاز المشروع مع مقاول a.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);
     expect(api.reviewedAsked, isEmpty);
+  });
+
+  // ---- D11-PAGE: a project's quotes past one page (rev11's FR14-a and FR16, relayed for the app).
+
+  /// Page one: a, b, c (b VAT-excluded); page two: d, the project's cheapest, and e. Five in all.
+  Map<String, QuotesOnPage> twoPages({ServiceApplication? approved}) => <String, QuotesOnPage>{
+        '': QuotesOnPage(<ServiceApplication>[
+          _priced('a', 50000, hoursAgo: 1), _priced('b', 45000, hoursAgo: 2, vat: 'excluded'), _priced('c', 48000, hoursAgo: 3),
+        ], next: const PageCursor('c2'), approved: approved),
+        'c2': QuotesOnPage(<ServiceApplication>[_priced('d', 30000, hoursAgo: 4), _priced('e', 60000, hoursAgo: 5)],
+            approved: approved),
+      };
+
+  testWidgets('D11-PAGE: ONE PAGE OF MORE says the project\'s count and NO REDUCTION — no summary, no sort, no «الأقل سعرًا» — and «عروض أقدم» appends the next; once every page is drawn the summary, the sort and the badge are the whole project\'s', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(pages: twoPages());
+    await _pump(tester, _countedRow(5), _Owner(quotes));
+    expect(quotes.from, <String>['']);
+    expect(find.text('العروض المقدمة (5)'), findsOneWidget, reason: 'the project\'s count, not the three drawn');
+    expect(find.text('قبول'), findsNWidgets(3));
+    expect(find.text('أقل عرض'), findsNothing, reason: 'the summary bar judges the page');
+    expect(find.text('الأسرع تنفيذًا'), findsNothing, reason: 'the sort chips judge the page');
+    expect(find.text('الأقل سعرًا'), findsNothing, reason: 'page one\'s cheapest (a, at 48,000) is not the project\'s (d, 30,000)');
+    expect(find.text('عروض أقدم'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('عروض أقدم'));
+    await tester.tap(find.text('عروض أقدم'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2'], reason: 'from the place page one named, verbatim');
+    expect(find.text('قبول'), findsNWidgets(5));
+    expect(find.text('العروض المقدمة (5)'), findsOneWidget);
+    expect(find.text('عروض أقدم'), findsNothing, reason: 'no page left');
+    expect(find.text('أقل عرض'), findsOneWidget, reason: 'the whole list is in hand');
+    expect(find.text('الأسرع تنفيذًا'), findsOneWidget);
+    // The chip and the one badge: d's, the project's cheapest.
+    expect(find.text('الأقل سعرًا'), findsNWidgets(2));
+    expect(_cheapestMarked(), <String>['d']);
+  });
+
+  testWidgets('D11-PAGE CONTROL: the same five quotes as the project\'s only page draw the summary, the sort and the badge at once, and no «عروض أقدم»', (WidgetTester tester) async {
+    final List<ServiceApplication> all = <ServiceApplication>[
+      ...twoPages()['']!.items, ...twoPages()['c2']!.items,
+    ];
+    final _Quotes quotes = _Quotes(pages: <String, QuotesOnPage>{'': QuotesOnPage(all)});
+    await _pump(tester, _countedRow(5), _Owner(quotes));
+    expect(<Object>[quotes.from, find.text('عروض أقدم').evaluate().length, find.text('أقل عرض').evaluate().length, _cheapestMarked()],
+        <Object>[<String>[''], 0, 1, <String>['d']]);
+  });
+
+  testWidgets('D11-PAGE: THE HIRE PAST THE PAGES DRAWN is the one D11 names on every page — its plan and completion are offered, and no quote on page one offers «قبول»', (WidgetTester tester) async {
+    final ServiceApplication hired = _priced('e', 60000, hoursAgo: 5, status: 'approved');
+    final _Quotes quotes = _Quotes(pages: twoPages(approved: hired));
+    await _pump(tester, _countedRow(5)..status = AskedServiceStatus.inProgress, _Owner(quotes));
+    expect(quotes.from, <String>['']);
+    expect(find.byType(PlanEntryCard), findsOneWidget, reason: 'the hire was looked for among the three drawn');
+    expect(find.text('قبول'), findsNothing, reason: 'a second hire offered on a project with one');
+  });
+
+  testWidgets('D11-PAGE: AN OLDER PAGE THAT FAILED says so and is asked again only from «إعادة المحاولة», never by a frame; a page that repeats a quote draws it once', (WidgetTester tester) async {
+    final Map<String, QuotesOnPage> pages = twoPages();
+    // Page two repeats c, as a refused cursor's first page would.
+    pages['c2'] = QuotesOnPage(<ServiceApplication>[_priced('c', 48000, hoursAgo: 3), ...pages['c2']!.items]);
+    final _Quotes quotes = _Quotes(pages: pages)..olderFailure = const ApiException(503, 'unavailable');
+    await _pump(tester, _countedRow(5), _Owner(quotes));
+    await tester.ensureVisible(find.text('عروض أقدم'));
+    await tester.tap(find.text('عروض أقدم'));
+    await _settle(tester);
+    expect(find.text('تعذر تحميل المزيد من العروض'), findsOneWidget);
+    expect(find.text('إعادة المحاولة'), findsOneWidget);
+    await _settle(tester);
+    await tester.drag(find.byType(SingleChildScrollView).first, const Offset(0, -400));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2'], reason: 'asked again by nothing but the button');
+    quotes.olderFailure = null;
+    await tester.ensureVisible(find.text('إعادة المحاولة'));
+    await tester.tap(find.text('إعادة المحاولة'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', 'c2']);
+    expect(find.text('قبول'), findsNWidgets(5), reason: 'c once, d and e after it');
+    expect(find.text('تعذر تحميل المزيد من العروض'), findsNothing);
+  });
+
+  testWidgets('D11-PAGE: AN ACTION ON A QUOTE PAST PAGE ONE reads the list again TO THE DEPTH DRAWN, so that quote stays in view; and with pages left, the hire\'s dialog says the rest are declined', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(pages: <String, QuotesOnPage>{
+      // Page one holds no other pending quote: only the pages left can hold one.
+      '': QuotesOnPage(<ServiceApplication>[_priced('a', 50000, hoursAgo: 1), _priced('r', 40000, hoursAgo: 2, status: 'rejected')],
+          next: const PageCursor('c2')),
+      'c2': QuotesOnPage(<ServiceApplication>[_priced('d', 30000, hoursAgo: 4)]),
+    }, refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    await _pump(tester, _countedRow(3), _Owner(quotes));
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    expect(find.textContaining('سيتم الاعتذار عن بقية العروض'), findsOneWidget,
+        reason: 'the pages not drawn may hold pending quotes, and the server declines them all with the hire');
+    await tester.tap(find.text('إلغاء'));
+    await _settle(tester);
+    await tester.ensureVisible(find.text('عروض أقدم'));
+    await tester.tap(find.text('عروض أقدم'));
+    await _settle(tester);
+    expect(find.text('مقاول d'), findsOneWidget);
+    // The hire of d, refused by name: the list is read again, both pages of it.
+    await tester.ensureVisible(find.text('قبول').last);
+    await tester.tap(find.text('قبول').last);
+    await _settle(tester);
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', '', 'c2']);
+    expect(find.text('مقاول d'), findsOneWidget, reason: 'the quote acted on is still drawn');
+  });
+
+  testWidgets('D11-PAGE CONTROL: the hire\'s dialog on a whole list with no other pending quote says nothing of declining the rest', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(pages: <String, QuotesOnPage>{
+      '': QuotesOnPage(<ServiceApplication>[_priced('a', 50000, hoursAgo: 1), _priced('r', 40000, hoursAgo: 2, status: 'rejected')]),
+    });
+    await _pump(tester, _countedRow(2), _Owner(quotes));
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    expect(find.textContaining('سيتم الاعتذار عن بقية العروض'), findsNothing);
+    await tester.tap(find.text('إلغاء'));
+    await _settle(tester);
+  });
+
+  testWidgets('D11-PAGE: A WHOLE LIST SORTED BY PRICE that is read again with a page left goes back to the server\'s order, newest first — the cheapest order over one page is the page\'s', (WidgetTester tester) async {
+    final Map<String, QuotesOnPage> pages = <String, QuotesOnPage>{
+      '': QuotesOnPage(<ServiceApplication>[_priced('a', 50000, hoursAgo: 2), _priced('d', 30000, hoursAgo: 3)]),
+    };
+    final _Quotes quotes = _Quotes(pages: pages, refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    await _pump(tester, _countedRow(2), _Owner(quotes));
+    await tester.tap(find.widgetWithText(ChoiceChip, 'الأقل سعرًا'));
+    await _settle(tester);
+    double top(String id) => tester.getTopLeft(find.text('مقاول $id')).dy;
+    expect(top('d') < top('a'), isTrue, reason: 'sorted by price on the whole list (control)');
+    // A quote arrived and the project now runs past a page: the next read has one left.
+    pages[''] = QuotesOnPage(<ServiceApplication>[_priced('n', 70000, hoursAgo: 1), _priced('a', 50000, hoursAgo: 2), _priced('d', 30000, hoursAgo: 3)],
+        next: const PageCursor('c2'));
+    pages['c2'] = QuotesOnPage(<ServiceApplication>[_priced('o', 20000, hoursAgo: 4)]);
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', ''], reason: 'three on page one cover the two drawn');
+    expect(find.text('عروض أقدم'), findsOneWidget);
+    expect(<bool>[top('n') < top('a'), top('a') < top('d')], <bool>[true, true], reason: 'newest first, as D11 pages them');
   });
 }

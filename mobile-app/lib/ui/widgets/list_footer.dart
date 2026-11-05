@@ -20,6 +20,7 @@ class ListEndFooter extends StatelessWidget {
     this.onRetry,
     this.onLoadMore,
     this.endLabel = 'لا توجد عناصر أخرى',
+    this.loadMoreLabel = 'عرض المزيد',
   }) : super(key: key);
 
   /// A page is in flight.
@@ -49,6 +50,9 @@ class ListEndFooter extends StatelessWidget {
   final VoidCallback? onLoadMore;
 
   final String endLabel;
+
+  /// The words on [onLoadMore]'s button: a project's quotes say the site's «عروض أقدم».
+  final String loadMoreLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -131,7 +135,7 @@ class ListEndFooter extends StatelessWidget {
           child: TextButton(
             onPressed: onLoadMore,
             child: Text(
-              'عرض المزيد',
+              loadMoreLabel,
               style: TextStyle(
                 fontSize: 13.r,
                 color: MyStyles.c2,

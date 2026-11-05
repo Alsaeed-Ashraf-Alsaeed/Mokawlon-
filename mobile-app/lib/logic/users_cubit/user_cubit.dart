@@ -1581,10 +1581,10 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
-  /// Every quote on the customer's own [askedService], through the seam (H5-1b-3): D11.
-  Future<List<ServiceApplication>> loadAskedServiceApplications(
-          AskedService askedService) =>
-      _customerQuotes.fetchQuotesOn(askedService);
+  /// One page of the quotes on the customer's own [askedService], from [after]'s place or the first,
+  /// through the seam (H5-1b-3): D11, paged (D11-PAGE).
+  Future<QuotesOnPage> loadAskedServiceApplications(AskedService askedService, {PageCursor? after}) =>
+      _customerQuotes.fetchQuotesOn(askedService, after: after);
 
   /// The signed-in contractor's own application on [askedService], or `null`.
   Future<ServiceApplication?> loadMyApplication(

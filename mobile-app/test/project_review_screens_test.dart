@@ -34,7 +34,7 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   _Quotes(this.rows);
   final List<ServiceApplication> rows;
   @override
-  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async => rows;
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => QuotesOnPage(rows);
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {}
   @override

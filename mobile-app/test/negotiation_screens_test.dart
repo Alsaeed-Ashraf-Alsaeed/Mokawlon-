@@ -56,7 +56,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   }
 
   @override
-  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async => rows;
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => QuotesOnPage(rows);
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {}
   @override

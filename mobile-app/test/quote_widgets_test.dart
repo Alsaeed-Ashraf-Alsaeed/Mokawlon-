@@ -34,6 +34,7 @@ ServiceApplication _offer({
   int durationDays = 0,
   QuoteMaterials materials = QuoteMaterials.unspecified,
   ServiceApplicationStatus status = ServiceApplicationStatus.pending,
+  QuoteVat vat = QuoteVat.unspecified,
 }) {
   return ServiceApplication(
     contractorPhone: '+966500000001',
@@ -45,6 +46,7 @@ ServiceApplication _offer({
     price: price,
     durationDays: durationDays,
     materials: materials,
+    vat: vat,
   );
 }
 
@@ -103,6 +105,29 @@ void main() {
       await _pump(tester, QuoteLine(application: best, summary: summary));
       expect(find.text('الأقل سعرًا'), findsOneWidget);
       expect(find.text('الأسرع'), findsOneWidget);
+    });
+
+    testWidgets('THE CHEAPEST IS WHAT THE CUSTOMER PAYS, on an offer still standing: the badge reads the floor\'s own figure (payable) and no withdrawn or rejected offer, as the site\'s badge does',
+        (WidgetTester tester) async {
+      // 100,000 before VAT is 115,000 paid: the cheapest. 120,000 with VAT is dearer. 115,000 before
+      // VAT is 132,250 paid, though its raw figure is the floor's. A withdrawn and a rejected offer
+      // at the floor's figure, and at the shortest duration, stand no more.
+      final ServiceApplication excl = _offer(price: 100000, durationDays: 30, vat: QuoteVat.excluded);
+      final ServiceApplication incl = _offer(price: 120000, durationDays: 60, vat: QuoteVat.included);
+      final ServiceApplication rawAtFloor = _offer(price: 115000, durationDays: 90, vat: QuoteVat.excluded);
+      final ServiceApplication withdrawn = _offer(price: 115000, durationDays: 30, status: ServiceApplicationStatus.withdrawn);
+      final ServiceApplication rejected = _offer(price: 115000, durationDays: 30, status: ServiceApplicationStatus.rejected);
+      final QuoteSummary summary = QuoteSummary.of(<ServiceApplication>[excl, incl, rawAtFloor, withdrawn, rejected]);
+      expect(<num>[summary.lowestPrice, summary.shortestDurationDays], <num>[115000, 30]);
+      final List<String> marked = <String>[];
+      for (final MapEntry<String, ServiceApplication> e in <String, ServiceApplication>{
+        'excl': excl, 'incl': incl, 'rawAtFloor': rawAtFloor, 'withdrawn': withdrawn, 'rejected': rejected,
+      }.entries) {
+        await _pump(tester, QuoteLine(application: e.value, summary: summary));
+        if (find.text('الأقل سعرًا').evaluate().isNotEmpty) marked.add('${e.key} cheapest');
+        if (find.text('الأسرع').evaluate().isNotEmpty) marked.add('${e.key} fastest');
+      }
+      expect(marked, <String>['excl cheapest', 'excl fastest']);
     });
   });
 

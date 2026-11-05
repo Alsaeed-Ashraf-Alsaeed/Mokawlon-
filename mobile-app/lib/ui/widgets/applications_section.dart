@@ -4,8 +4,11 @@
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
+import '../../data/api/customer_quotes.dart' show QuotesOnPage;
+import '../../data/api/page.dart' show PageCursor;
 import '../../data/api/project_reviews.dart';
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,6 +37,7 @@ import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
 import 'home/remote_image.dart';
+import 'list_footer.dart';
 import 'project_plan/plan_entry_card.dart';
 import 'project_plan/plan_widgets.dart';
 import 'quotes/quote_form.dart';
@@ -128,6 +132,28 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   List<ServiceApplication> _applications = <ServiceApplication>[];
   ServiceApplication? _mine;
 
+  /// Where the project's quotes go on past the pages drawn (D11-PAGE), or null once every one is
+  /// drawn: D11 hands fifty a page, and a project can hold more (rev11's FR14-a on the site).
+  PageCursor? _next;
+
+  /// The project's accepted quote as D11 names it on every page, wherever it sits, so a hire past
+  /// the pages drawn still offers its plan, its completion and its review (D11-PAGE).
+  ServiceApplication? _approvedOnServer;
+
+  /// «عروض أقدم» is in flight, or its last page failed.
+  bool _olderLoading = false;
+  bool _olderFailed = false;
+
+  /// Bumped by every read from the first page, so an older page asked before it is not appended
+  /// to the list it replaced.
+  int _readGeneration = 0;
+
+  /// Whether every quote on the project is drawn: no page is left. A reduction over the quotes —
+  /// the summary's figures, the «الأقل سعرًا» and «الأسرع» marks, the cheapest and fastest
+  /// orders — is a claim about ALL of them, and is drawn only then (rev11's FR16, relayed for the
+  /// app from the site's D11P-a, where each page marked its own cheapest).
+  bool get _wholeList => _next == null;
+
   /// Contractor phone of the offer whose site visit is mid-write, so only that
   /// one card shows a spinner.
   String? _visitBusyFor;
@@ -200,7 +226,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     for (final ServiceApplication application in _applications) {
       if (application.isApproved) return application;
     }
-    return null;
+    // Not among the pages drawn: the one D11 names on every page (D11-PAGE). A hire made here a
+    // moment ago is the drawn quote above, marked by the decision itself.
+    return _approvedOnServer;
+  }
+
+  /// Appends [page] to [list], each quote once (by its address): a refused cursor reads the first
+  /// page again (`readOwnerPage`), and a quote can move between pages while they are read.
+  static void _keepEachOnce(List<ServiceApplication> list, List<ServiceApplication> page) {
+    final Set<String> held = <String>{for (final ServiceApplication a in list) a.quoteKey};
+    for (final ServiceApplication a in page) {
+      if (held.add(a.quoteKey)) list.add(a);
+    }
   }
 
   /// Waits for the signed-in profile when it has not arrived yet.
@@ -237,11 +274,31 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
     try {
       if (_isOwner) {
-        final list =
-            await _usersCubit.loadAskedServiceApplications(widget.askedService);
-        if (!mounted) return;
+        final int generation = ++_readGeneration;
+        // Read on to the depth already drawn: every action on a quote reads the list again, and
+        // one taken on a quote past the first page leaves it in view (D11-PAGE). A page that
+        // brings nothing new ends the walk.
+        final int drawn = _applications.length;
+        QuotesOnPage page = await _usersCubit.loadAskedServiceApplications(widget.askedService);
+        final List<ServiceApplication> list = <ServiceApplication>[];
+        _keepEachOnce(list, page.items);
+        PageCursor? next = page.next;
+        ServiceApplication? approved = page.approved;
+        while (next != null && list.length < drawn) {
+          final int before = list.length;
+          page = await _usersCubit.loadAskedServiceApplications(widget.askedService, after: next);
+          _keepEachOnce(list, page.items);
+          next = page.next;
+          approved = page.approved ?? approved;
+          if (list.length == before) break;
+        }
+        if (!mounted || generation != _readGeneration) return;
         setState(() {
           _applications = list;
+          _next = next;
+          _approvedOnServer = approved;
+          _olderLoading = false;
+          _olderFailed = false;
           _loading = false;
           _error = null;
         });
@@ -251,11 +308,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         // offering the composer, or neither. Finished or not: the review opens
         // with the hire (the owner's decision AI; rev, H6-2 F1). Asked after the
         // quotes are drawn, on its own path: its failure hides the review and
-        // nothing else (rev, H6-1).
-        ServiceApplication? hired;
-        for (final ServiceApplication application in list) {
-          if (application.isApproved) hired = application;
-        }
+        // nothing else (rev, H6-1). The hire wherever it sits (D11-PAGE).
+        final ServiceApplication? hired = _approvedApplication;
         if (hired != null && _canReview(hired)) {
           await _askReviewStanding(hired);
         }
@@ -276,6 +330,37 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل الطلبات، حاول مرة أخرى';
+      });
+    }
+  }
+
+  /// «عروض أقدم»: the next page of the project's quotes, appended (D11-PAGE). Asked by the button
+  /// alone, never by scrolling, so a failed page is asked again only from «إعادة المحاولة».
+  Future<void> _loadOlder() async {
+    final PageCursor? after = _next;
+    if (after == null || _olderLoading) return;
+    final int generation = _readGeneration;
+    setState(() {
+      _olderLoading = true;
+      _olderFailed = false;
+    });
+    try {
+      final QuotesOnPage page =
+          await _usersCubit.loadAskedServiceApplications(widget.askedService, after: after);
+      if (!mounted || generation != _readGeneration) return;
+      setState(() {
+        final List<ServiceApplication> list = List<ServiceApplication>.of(_applications);
+        _keepEachOnce(list, page.items);
+        _applications = list;
+        _next = page.next;
+        _approvedOnServer = page.approved ?? _approvedOnServer;
+        _olderLoading = false;
+      });
+    } catch (_) {
+      if (!mounted || generation != _readGeneration) return;
+      setState(() {
+        _olderLoading = false;
+        _olderFailed = true;
       });
     }
   }
@@ -638,10 +723,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       return;
     }
 
-    final int rivals = <ServiceApplication>[
-      for (final ServiceApplication other in _applications)
-        if (!other.isSameQuoteAs(application) && other.isPending) other,
-    ].length;
+    // The quotes on pages not drawn may be pending too, and the server declines every one with the
+    // hire (D16), so with pages left the sentence is said (D11-PAGE).
+    final bool rivals = !_wholeList ||
+        _applications.any((ServiceApplication other) => !other.isSameQuoteAs(application) && other.isPending);
     // A thread is opened after the decision wherever the chat can address the contractor: the
     // decision's own door opens it (0259) and J2 finds it by account. Where it cannot, the dialog
     // does not promise one.
@@ -665,7 +750,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   ? 'سيتم قبول عرض ${application.contractorName} '
                       'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}.'
                   : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}.',
-              if (rivals > 0)
+              if (rivals)
                 'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.',
               'هل تريد المتابعة؟',
             ].join(' '),
@@ -1422,9 +1507,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   Widget _ownerView() {
-    final QuoteSummary summary = QuoteSummary.of(_applications);
+    // One page of more is not the project: its cheapest is the page's. The summary, the sort and
+    // the marks are drawn only on the whole list (D11-PAGE, rev11's FR16); `empty` is not
+    // comparable, so the bar, the sort chips and the marks hide themselves, and the order is the
+    // server's, newest first.
+    final bool whole = _wholeList;
+    final QuoteSummary summary = whole ? QuoteSummary.of(_applications) : QuoteSummary.empty;
     final List<ServiceApplication> ordered =
-        sortApplications(_applications, _sort);
+        sortApplications(_applications, whole ? _sort : QuoteSort.newest);
+    // The project's own count while pages are left (applicationsCount: every quote row, as D11
+    // lists them; the site's count), the list's once it is whole.
+    final int count = whole
+        ? _applications.length
+        : math.max(widget.askedService.applicationsCount, _applications.length);
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 12.h),
@@ -1435,7 +1530,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             children: [
               Container(width: 3.w, height: 16.h, color: MyStyles.c2),
               SizedBox(width: 8.w),
-              Text('العروض المقدمة (${_applications.length})',
+              Text('العروض المقدمة ($count)',
                   style: MyStyles.textsmall.copyWith(
                       color: MyStyles.c2, fontWeight: FontWeight.bold)),
             ],
@@ -1479,6 +1574,16 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             ),
             for (final ServiceApplication application in ordered)
               _applicationTile(application, summary),
+            // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE).
+            if (!whole)
+              ListEndFooter(
+                loading: _olderLoading,
+                completed: false,
+                error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
+                onRetry: _loadOlder,
+                onLoadMore: _loadOlder,
+                loadMoreLabel: 'عروض أقدم',
+              ),
           ],
           // Appears the moment somebody is hired — the point at which there are
           // two parties with something to agree on.

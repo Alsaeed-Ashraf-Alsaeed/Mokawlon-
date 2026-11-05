@@ -10,6 +10,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -27,9 +28,9 @@ class _Quotes implements CustomerQuotes {
   final List<String> approved = <String>[];
 
   @override
-  Future<List<ServiceApplication>> fetchQuotesOn(AskedService project) async {
-    asked.add('${project.apiId}|${project.customerPhone}');
-    return rows;
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
+    asked.add('${project.apiId}|${project.customerPhone}|${after?.token ?? ''}');
+    return QuotesOnPage(rows, next: after == null ? const PageCursor('c2') : null);
   }
 
   @override
@@ -68,9 +69,12 @@ void main() {
   test('THE QUOTES ON THE CUSTOMER\'S OWN PROJECT are asked of the seam, by the project', () async {
     final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('a')]);
     final _Customer cubit = _Customer(quotes);
-    final List<ServiceApplication> got = await cubit.loadAskedServiceApplications(_ownApiRow());
-    expect(quotes.asked, <String>['$_p1|$_customer']);
-    expect(got.map(_key), <String>['a']);
+    final QuotesOnPage got = await cubit.loadAskedServiceApplications(_ownApiRow());
+    expect(quotes.asked, <String>['$_p1|$_customer|']);
+    expect(got.items.map(_key), <String>['a']);
+    // The next page, from the place the first named (D11-PAGE).
+    expect((await cubit.loadAskedServiceApplications(_ownApiRow(), after: got.next)).next, isNull);
+    expect(quotes.asked.last, '$_p1|$_customer|c2');
   });
 
   test('A HIRE THROUGH THE SEAM finds its rivals by each quote\'s own address — every API quote carries no phone, and a comparison of phones would call every rival the winner', () async {

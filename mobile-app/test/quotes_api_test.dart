@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/api/quotes_api.dart';
@@ -203,9 +204,13 @@ void main() {
           // would not read an account id into the field it holds a phone in.
           row(q2, status: 'withdrawn', visit: <String, dynamic>{'at': '2026-10-01T09:00:00.000Z', 'status': 'proposed', 'proposedBy': 'c-$q2'}),
         ]}), 200, headers: _json));
-    final List<ServiceApplication> quotes = await s.api().fetchQuotesOn(_project());
+    final QuotesOnPage page = await s.api().fetchQuotesOn(_project());
+    final List<ServiceApplication> quotes = page.items;
     final http.Request req = s.requests.single;
     expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/requests/$_p1/applications', 'Bearer acc']);
+    // D11's own page, the most it gives, from the top: a project of fifty or fewer is one read (D11-PAGE).
+    expect(req.url.queryParameters, <String, String>{'limit': '50'});
+    expect(<Object?>[page.next, page.approved], <Object?>[null, null], reason: 'an answer naming no cursor is the last page, and none hired');
     expect(quotes.map((ServiceApplication q) => '${q.apiId}|${q.contractorId}|${q.contractorName}|${q.contractorImageUrl}|${q.status.name}'), <String>[
       '$q1|c-$q1|مقاول $q1|https://x/$q1.webp|pending',
       '$q2|c-$q2|مقاول $q2|https://x/$q2.webp|withdrawn',
@@ -225,12 +230,55 @@ void main() {
 
   test('NOT THE CALLER\'S PROJECT, or none — D11\'s one answer, 404 — is no quotes; a row with no address asks nothing; any other failure is raised', () async {
     final _Server none = _Server();
-    expect(await none.api().fetchQuotesOn(_project()), isEmpty);
-    expect(await none.api().fetchQuotesOn(_project(apiId: '')), isEmpty);
+    for (final QuotesOnPage page in <QuotesOnPage>[await none.api().fetchQuotesOn(_project()), await none.api().fetchQuotesOn(_project(apiId: ''))]) {
+      expect(<Object?>[page.items, page.next, page.approved], <Object?>[isEmpty, null, null], reason: 'no quotes, and no page after');
+    }
     expect(none.requests.length, 1, reason: 'a row the API did not answer has no address to ask by');
     final _Server down = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json));
     await expectLater(down.api().fetchQuotesOn(_project()), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 503)),
         reason: 'a failure read as «لا توجد عروض بعد» tells the customer nobody applied');
+  });
+
+  test('D11-PAGE: a page names where the list goes on, and the next is asked FROM THERE, verbatim; the project\'s hire on every page, wherever it sits, in the shape of a listed quote', () async {
+    const String q3 = '01a0c1d2-0000-7000-8000-00000000ef13';
+    final _Server s = _Server(answer: (http.Request req) {
+      final String? cursor = req.url.queryParameters['cursor'];
+      return http.Response(jsonEncode(<String, dynamic>{
+        'items': cursor == null ? <dynamic>[row(q1), row(q2)] : <dynamic>[row(q3, status: 'approved')],
+        'nextCursor': cursor == null ? 'RDExOnBhZ2Ux+/=' : null,
+        'approved': row(q3, status: 'approved'),
+      }), 200, headers: _json);
+    });
+    final QuotesApi api = s.api();
+    final QuotesOnPage one = await api.fetchQuotesOn(_project());
+    expect(one.items.map((ServiceApplication q) => q.apiId), <String>[q1, q2]);
+    expect(one.next?.token, 'RDExOnBhZ2Ux+/=');
+    expect(<Object?>[one.approved?.apiId, one.approved?.isApproved, one.approved?.contractorId, one.approved?.price], <Object?>[q3, true, 'c-$q3', 42000],
+        reason: 'the hire past page one, read as D11 lists a quote');
+    final QuotesOnPage two = await api.fetchQuotesOn(_project(), after: one.next);
+    expect(s.requests.last.url.queryParameters, <String, String>{'limit': '50', 'cursor': 'RDExOnBhZ2Ux+/='},
+        reason: 'the cursor goes back as it came, never rebuilt');
+    expect(<Object?>[two.items.single.apiId, two.next], <Object?>[q3, null]);
+  });
+
+  test('D11-PAGE: a cursor D11 refuses (400 bad_cursor) is dropped and the FIRST page read, as the owner lists do; any other refusal of a later page is raised', () async {
+    final List<String?> asked = <String?>[];
+    final _Server s = _Server(answer: (http.Request req) {
+      final String? cursor = req.url.queryParameters['cursor'];
+      asked.add(cursor);
+      if (cursor == 'stale') {
+        return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'bad_cursor'}}), 400, headers: _json);
+      }
+      if (cursor == 'down') {
+        return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json);
+      }
+      return http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[row(q1)], 'nextCursor': 'next', 'approved': null}), 200, headers: _json);
+    });
+    final QuotesOnPage page = await s.api().fetchQuotesOn(_project(), after: const PageCursor('stale'));
+    expect(asked, <String?>['stale', null]);
+    expect(<Object?>[page.items.single.apiId, page.next?.token, page.approved], <Object?>[q1, 'next', null]);
+    await expectLater(s.api().fetchQuotesOn(_project(), after: const PageCursor('down')),
+        throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 503)));
   });
 
   ServiceApplication quote(String apiId, {String phone = ''}) =>
@@ -267,7 +315,7 @@ void main() {
       ],
     };
     final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
-    final ServiceApplication q = (await d11.api().fetchQuotesOn(_project())).single;
+    final ServiceApplication q = (await d11.api().fetchQuotesOn(_project())).items.single;
     expect(q.rounds.map((QuoteRound r) => '${r.by.name}|${r.kind.name}|${r.price}|${r.durationDays}|${r.note}|${r.at}'),
         <String>['customer|counter|38000|25|أقل قليلًا|2026-09-27T09:00:00.000Z']);
     expect(q.negotiation, NegotiationStatus.countered);
