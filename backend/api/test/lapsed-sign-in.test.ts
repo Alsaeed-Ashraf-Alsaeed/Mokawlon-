@@ -6,7 +6,7 @@
 // which is why no database is needed to see it; the website then refreshes once and asks again. G1 and G2 joined them
 // when they began to leave out the caller's blocked advertisers (W-8a), C1 when the directory left out the caller's
 // blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), I1 when the sponsored strip left out
-// their blocked publishers' ads (W-8f), and the list is held, below, to
+// their blocked publishers' ads (W-8f), O1b when a report could name content (REPORT-BY-CONTENT), and the list is held, below, to
 // every route of src/ that takes a guest through either guard.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,6 +30,7 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['I7', 'POST', `/api/v1/ads/${ID}/views`, {}],
   ['D8', 'POST', `/api/v1/requests/${ID}/views`, {}],
   ['O1', 'POST', '/api/v1/reports', { reportedUserId: ID, kind: 'profile', reason: 'spam' }],
+  ['O1b', 'POST', '/api/v1/reports/by-content', { propertyId: ID, reason: 'spam' }],
   ['D1', 'GET', '/api/v1/requests', undefined],
   ['D2', 'GET', `/api/v1/requests/${ID}`, undefined],
   ['G1', 'GET', '/api/v1/properties', undefined],

@@ -451,6 +451,14 @@ export interface Blocks {
   at: Generated<Timestamp>;
   blockedId: string;
   blockerId: string;
+  /**
+   * M2b: the kind of content a block was made from (property, listing, sponsoredAd, request); NULL for a block by account. Read by the blocker alone (blocks_own).
+   */
+  viaKind: string | null;
+  /**
+   * M2b: the title of the content a block was made from (a request's details), cut to 200; NULL with via_kind. M1 shows it where no name may be read.
+   */
+  viaTitle: string | null;
 }
 
 export interface ChatThreads {

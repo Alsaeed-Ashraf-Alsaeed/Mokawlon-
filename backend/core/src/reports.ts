@@ -7,6 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Queryer } from './properties.ts';
 import { cutText } from './text.ts';
+import { BY_CONTENT, contentOwner, type ContentRef } from './content-owner.ts';
 
 export const REPORT_KINDS = ['profile', 'good', 'askedService', 'chatMessage', 'comment', 'offer', 'ideaPhoto', 'review', 'sponsoredAd', 'property'] as const;
 export const REPORT_REASONS = ['spam', 'offensive', 'scam', 'prohibitedGoods', 'impersonation', 'other'] as const;
@@ -23,12 +24,41 @@ export type FileOutcome = { outcome: 'filed'; id: string } | { outcome: 'unknown
 /** The filer's share: an address files ten an hour and thirty a day, signed in or not. */
 export const REPORT_FILINGS = { perHour: 10, perDay: 30 } as const;
 
+/** The address's share of filings, taken before anything is looked up, so a refused or unknown filing spends it too. */
+async function reportShare(tx: Queryer, ip: string | null | undefined): Promise<boolean> {
+  if (!ip) return true;
+  const { rows: [m] } = await tx.query(`SELECT rate_limit_take('report_file', $1, $2, interval '1 hour', $3) AS ok`, [ip, REPORT_FILINGS.perHour, REPORT_FILINGS.perDay]);
+  return m?.ok === true;
+}
+
 /** O1. File. `unknown` when the reported account is not one; `self` when it is the caller's own. */
 export async function fileReport(tx: Queryer, draft: ReportDraft, ip: string | null | undefined): Promise<FileOutcome> {
-  if (ip) {
-    const { rows: [m] } = await tx.query(`SELECT rate_limit_take('report_file', $1, $2, interval '1 hour', $3) AS ok`, [ip, REPORT_FILINGS.perHour, REPORT_FILINGS.perDay]);
-    if (m?.ok !== true) return { outcome: 'rate_limited' };
-  }
+  if (!(await reportShare(tx, ip))) return { outcome: 'rate_limited' };
+  return insertReport(tx, draft);
+}
+
+/** What a report filed by content says: the content, and the reporter's reason and words. Nothing names an account. */
+export interface ContentReportDraft { content: ContentRef; reason: ReportReason; details?: string | null }
+
+/**
+ * O1b. File a report on a property, a listing, a sponsored advert or a request by its id alone; the server finds whom it
+ * names (content-owner.ts) and files it as O1 would, under the same share of the address. `unknown` when the content is
+ * not one the caller could open — a hidden advert answers as no advert; `self` when it is the caller's own. The
+ * moderator's summary is the content's own title (a request's details), never the client's, since the client never saw
+ * whom it names; `contentKey` is null, as the site and the app send it.
+ */
+export async function fileReportByContent(tx: Queryer, draft: ContentReportDraft, ip: string | null | undefined): Promise<FileOutcome> {
+  if (!(await reportShare(tx, ip))) return { outcome: 'rate_limited' };
+  const found = await contentOwner(tx, draft.content);
+  if (!found) return { outcome: 'unknown' };
+  return insertReport(tx, {
+    reportedUserId: found.ownerId, kind: BY_CONTENT[draft.content.kind].reportKind, reason: draft.reason,
+    details: draft.details ?? null, contentId: draft.content.id, contentKey: null, contentSummary: found.summary,
+  });
+}
+
+/** The row itself, as O1 and O1b file it. */
+async function insertReport(tx: Queryer, draft: ReportDraft): Promise<FileOutcome> {
   // The id is minted here and NOT returned by the INSERT: a `RETURNING` is a read, and the
   // filer may not read reports (`reports_triage` is the moderator's), so RETURNING refuses the
   // very row it inserted as a row-security violation. The filer learns the id it chose.

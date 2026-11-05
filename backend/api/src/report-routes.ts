@@ -2,7 +2,8 @@
 // queue, O3 the verdict and its undo. Batch 47, migration 0288.
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { REPORT_KINDS, REPORT_REASONS, fileReport, type ReportDraft } from '../../core/src/reports.ts';
+import { REPORT_KINDS, REPORT_REASONS, fileReport, fileReportByContent, type ReportDraft, type ReportReason } from '../../core/src/reports.ts';
+import { CONTENT_FIELDS, CONTENT_ONE_OF, contentOf } from './content-schema.ts';
 import { BadCursorError, reportOf, reportQueue, resolveReport, restoreReport } from '../../core/src/reports-admin.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -46,6 +47,33 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     const actor = await signedInOrGuest(req, reply, r.auth); if (!actor) return reply;
     const b = req.body as ReportDraft;
     const out = await withActor(r.tx, actor, (tx) => fileReport(tx, b, req.ip));
+    switch (out.outcome) {
+      case 'filed': return reply.code(200).send({ id: out.id });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
+      case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+    }
+  });
+
+  // O1b — file by content (REPORT-BY-CONTENT; the owner, 3 and 5 Nov 2026): a property's, a listing's, a sponsored
+  // advert's or a request's page names nobody, so the body names the content and the server finds whom the report is
+  // about (core's content-owner.ts). Anyone may, as O1; the same share of the address, taken first. The answer is the
+  // report's id and nothing of whom it names; a hidden advert is a 404 as no advert is. A NUL in `details`, which
+  // Postgres text cannot hold and which would fail the insert after the share was taken, is refused at the door before
+  // the route runs, as on every route (B-NUL, server.ts).
+  app.post('/api/v1/reports/by-content', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, required: ['reason'],
+        properties: { ...CONTENT_FIELDS, reason: { type: 'string', enum: [...REPORT_REASONS] },
+          details: { type: ['string', 'null'], maxLength: 500 } },
+        oneOf: [...CONTENT_ONE_OF] },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const actor = await signedInOrGuest(req, reply, r.auth); if (!actor) return reply;
+    const b = req.body as Parameters<typeof contentOf>[0] & { reason: ReportReason; details?: string | null };
+    const out = await withActor(r.tx, actor, (tx) => fileReportByContent(tx, { content: contentOf(b), reason: b.reason, details: b.details ?? null }, req.ip));
     switch (out.outcome) {
       case 'filed': return reply.code(200).send({ id: out.id });
       case 'unknown': return fail(reply, 404, 'not_found');

@@ -3,12 +3,13 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  SAVED_KINDS, block, blockedAccounts, contractorContacted, forgetPushToken, registerPushToken, save, savedIds, unblock, unsave,
+  SAVED_KINDS, block, blockByContent, blockedAccounts, contractorContacted, forgetPushToken, registerPushToken, save, savedIds, unblock, unsave,
   type DevicePlatform, type SavedKind,
 } from '../../core/src/social.ts';
 import { deleteIdeabook, ideabook, myIdeabooks, putIdeabook, type IdeabookPhotoDraft } from '../../core/src/ideabooks.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
+import { CONTENT_FIELDS, CONTENT_ONE_OF, contentOf } from './content-schema.ts';
 
 const ERROR_ONLY = {
   type: 'object',
@@ -86,7 +87,11 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
 
   // M1, M2, M3 — whom I blocked.
   app.get('/api/v1/me/blocked', {
-    schema: { response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, name: { type: 'string' }, at: { type: 'string' } }, required: ['id', 'name', 'at'] } } }, required: ['items'] }, ...REFUSALS } },
+    // `via`: the content a block by content was made from (M2b, 0354), the blocker's own; null for a block by account.
+    schema: { response: { 200: { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: {
+      id: { type: 'string' }, name: { type: 'string' }, at: { type: 'string' },
+      via: { type: ['object', 'null'], properties: { kind: { type: 'string' }, title: { type: 'string' } }, required: ['kind', 'title'] },
+    }, required: ['id', 'name', 'at', 'via'] } } }, required: ['items'] }, ...REFUSALS } },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => blockedAccounts(tx)) });
@@ -100,6 +105,26 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     if (out === 'unknown') return fail(reply, 404, 'not_found');
     if (out === 'self') return fail(reply, 409, 'conflict', { reason: 'self' });
     return reply.code(204).send();
+  });
+  // M2b — block whoever posted a property, a listing, a sponsored advert or a request, from its page, which names nobody
+  // (REPORT-BY-CONTENT). Like any block, by the owner's decision of 5 Nov 2026: M2's own row, and the 200 names the
+  // account, which M1 then lists by name and M3 lifts. Metered per account as J2 BY ADVERT is (core's BLOCK_BY_CONTENT),
+  // taken first; the body is uuids only, so nothing the caller chooses fails after the take. A hidden advert is a 404
+  // as no advert is; one's own, 409 `self`.
+  app.post('/api/v1/me/blocked/by-content', {
+    schema: {
+      body: { type: 'object', additionalProperties: false, properties: { ...CONTENT_FIELDS }, oneOf: [...CONTENT_ONE_OF] },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS, 429: ERROR_ONLY },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const out = await withActor(r.tx, r.actor, (tx) => blockByContent(tx, contentOf(req.body as Parameters<typeof contentOf>[0])));
+    switch (out.outcome) {
+      case 'blocked': return reply.code(200).send({ id: out.id });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
+      case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+    }
   });
   app.delete('/api/v1/me/blocked/:userId', {
     schema: { params: { type: 'object', required: ['userId'], properties: { userId: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },

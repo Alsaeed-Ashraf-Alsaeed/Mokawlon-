@@ -8,6 +8,8 @@
 // and doing the same thing twice is the same state (ON CONFLICT DO NOTHING).
 import type { Queryer } from './properties.ts';
 import { UUID_PATTERN } from './ids.ts';
+import { contentOwner, type ContentKind, type ContentRef } from './content-owner.ts';
+import { cutText } from './text.ts';
 
 const UUID = new RegExp(UUID_PATTERN);
 
@@ -51,7 +53,12 @@ export async function unsave(tx: Queryer, kind: SavedKind, id: string): Promise<
   await tx.query(`DELETE FROM ${table} WHERE account_id = app_account_id() AND ${column} = $1`, [id]);
 }
 
-export interface BlockedAccount { id: string; name: string; at: string }
+/** What a block made by content (M2b) remembers: the kind of content, and its title as the blocker saw it (0354). */
+export interface BlockedVia { kind: ContentKind; title: string }
+export interface BlockedAccount { id: string; name: string; at: string; via: BlockedVia | null }
+
+/** The title a block remembers, cut as 0354's CHECK holds it. */
+const VIA_TITLE_MAX = 200;
 
 /**
  * M1. Whom I blocked, newest first, with the name the caller may read by accounts_read (0190, as 0212 and 0214 altered
@@ -60,18 +67,29 @@ export interface BlockedAccount { id: string; name: string; at: string }
  */
 export async function blockedAccounts(tx: Queryer): Promise<BlockedAccount[]> {
   const { rows } = await tx.query(
-    `SELECT b.blocked_id, b.at, a.name FROM blocks b LEFT JOIN accounts a ON a.id = b.blocked_id
+    `SELECT b.blocked_id, b.at, a.name, b.via_kind, b.via_title FROM blocks b LEFT JOIN accounts a ON a.id = b.blocked_id
       WHERE b.blocker_id = app_account_id() ORDER BY b.at DESC, b.blocked_id`);
-  return rows.map((r) => ({ id: String(r.blocked_id), name: String(r.name ?? ''), at: new Date(r.at as string).toISOString() }));
+  return rows.map((r) => ({
+    id: String(r.blocked_id), name: String(r.name ?? ''), at: new Date(r.at as string).toISOString(),
+    // The content the block was made from (M2b, 0354), the blocker's own row: what the list shows where no name may be
+    // read (the owner, 5 Nov 2026). Null for a block by account.
+    via: r.via_kind === null || r.via_kind === undefined ? null : { kind: r.via_kind as ContentKind, title: String(r.via_title ?? '') },
+  }));
 }
 
 export type BlockOutcome = 'blocked' | 'unknown' | 'self';
 
-/** M2. Block one; twice is once. The pair's thread closes and sends refuse by the block's own rules (0150, 0273). */
-export async function block(tx: Queryer, id: string): Promise<BlockOutcome> {
+/**
+ * M2. Block one; twice is once. The pair's thread closes and sends refuse by the block's own rules (0150, 0273). `via`:
+ * the content a block by content (M2b) was made from, remembered in the same row (0354); a block that already stands
+ * keeps what it had.
+ */
+export async function block(tx: Queryer, id: string, via: BlockedVia | null = null): Promise<BlockOutcome> {
   await tx.query('SAVEPOINT block_one');
   try {
-    await tx.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1) ON CONFLICT DO NOTHING', [id]);
+    await tx.query(
+      `INSERT INTO blocks (blocker_id, blocked_id, via_kind, via_title) VALUES (app_account_id(), $1, $2, $3) ON CONFLICT DO NOTHING`,
+      [id, via?.kind ?? null, via?.title ?? null]);
     await tx.query('RELEASE SAVEPOINT block_one');
     return 'blocked';
   } catch (err) {
@@ -81,6 +99,33 @@ export async function block(tx: Queryer, id: string): Promise<BlockOutcome> {
     if (e?.constraint === 'blocks_check') return 'self';
     throw err;
   }
+}
+
+/**
+ * The share of blocks made by content, per caller: J2 BY ADVERT's (core's CHAT_BY_ADVERT), as the owner decided on
+ * 5 Nov 2026 — each block so made hands the caller the owner's account, so it is metered like the door that does the
+ * same, and nobody maps advertisers at scale. Its own scope: a visitor who messaged twenty advertisers can still block.
+ */
+export const BLOCK_BY_CONTENT = { perHour: 20, perDay: 60 } as const;
+
+export type BlockByContentOutcome = { outcome: 'blocked'; id: string } | { outcome: 'unknown' | 'self' | 'rate_limited' };
+
+/**
+ * M2b. Block whoever posted a property, a listing, a sponsored advert or a request, from its page, which names nobody
+ * (content-owner.ts). Like any block (owner, 5 Nov 2026): M2's own row, twice is once, and the answer names the
+ * account, which M1 then lists by name and M3 lifts. The share is taken first, so a refused or unknown call spends it
+ * too; `unknown` for content the caller could not open, a hidden advert's as no advert's; `self` for one's own.
+ */
+export async function blockByContent(tx: Queryer, ref: ContentRef): Promise<BlockByContentOutcome> {
+  const { rows: [m] } = await tx.query(`SELECT rate_limit_take('block_by_content', app_account_id()::text, $1, interval '1 hour', $2) AS ok`,
+    [BLOCK_BY_CONTENT.perHour, BLOCK_BY_CONTENT.perDay]);
+  if (m?.ok !== true) return { outcome: 'rate_limited' };
+  const found = await contentOwner(tx, ref);
+  if (!found) return { outcome: 'unknown' };
+  // The row remembers what it was made from, so «المحظورون» can say which advert where it may not say whom (0354).
+  const title = cutText(found.summary.trim(), VIA_TITLE_MAX);
+  const out = await block(tx, found.ownerId, title === '' ? null : { kind: ref.kind, title });
+  return out === 'blocked' ? { outcome: 'blocked', id: found.ownerId } : { outcome: out };
 }
 
 /** M3. Lift a block; none is the same state. */
