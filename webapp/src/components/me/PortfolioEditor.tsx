@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
+import { projectPhotosLabel } from "@/lib/projectPhotos";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { BusyLabel } from "@/components/Busy";
@@ -13,6 +14,7 @@ import { uploadPhoto } from "@/lib/api/uploads";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import { ladderPhoto } from "@/lib/photoLadder";
 import { safeImageUrl } from "@/lib/safe";
+import { EDIT_PHOTOS_COPY, ProjectPhotosEditor, type GalleryPhoto } from "@/components/me/ProjectPhotosEditor";
 
 /** One project as the page reads it (core's readPortfolio, the API's GET /me/portfolio): hidden rows included. */
 export interface PortfolioRow {
@@ -22,6 +24,8 @@ export interface PortfolioRow {
   imageUrl: string;
   /** How many pictures the project holds, the cover among them (0365). */
   photoCount: number;
+  /** Its pictures in order with the upload behind each, for «تعديل الصور» (GALLERY-EDIT, 0368). */
+  gallery: GalleryPhoto[];
   /** Taken off the public pages by a moderator; still the owner's to see and to remove. */
   isHidden: boolean;
 }
@@ -47,7 +51,8 @@ export const PORTFOLIO_COPY = {
 export const GALLERY_COPY = {
   /** Ten pictures a project, B4's cap. */
   tooMany: `يمكنك إرفاق ${PROJECT_PHOTOS_MAX} صور كحد أقصى للمشروع الواحد`,
-  photos: (n: number) => `${n} صور`,
+  /** One phrase for both pages (lib/projectPhotos.ts). */
+  photos: projectPhotosLabel,
 } as const;
 
 const FIELD =
@@ -73,8 +78,19 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [editing, setEditing] = useState<string | null>(null);
+  // The list a save sent, per project, until the page's refresh brings the server's: reopening the editor before it
+  // arrives starts from what was saved, not from the list before it (REVIEW-GE F7).
+  const [saved, setSaved] = useState<Readonly<Record<string, { from: string; list: GalleryPhoto[] }>>>({});
 
   const rows = initial.filter((r) => !gone.has(r.id));
+  /** What the server read, unless a save since has not come back from the refresh yet. */
+  const keyOf = (g: GalleryPhoto[]) => g.map((x) => x.uploadId ?? `keep:${x.url}`).join("|");
+  const galleryOf = (r: PortfolioRow): GalleryPhoto[] => {
+    const mine = saved[r.id];
+    // Still the list the save replaced: the refresh has not arrived. Anything else is the server's newer word.
+    return mine && mine.from === keyOf(r.gallery) ? mine.list : r.gallery;
+  };
 
   /** The picked files, one after another in the order picked, up to the project's ten. */
   async function pickPhotos(files: File[]) {
@@ -180,7 +196,8 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
       ) : (
         <ul className="flex flex-col gap-3">
           {rows.map((r) => (
-            <li key={r.id} className="card flex items-start gap-4 p-4">
+            <li key={r.id} className="card p-4">
+              <div className="flex items-start gap-4">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={safeImageUrl(r.imageUrl)} alt="" className="size-17 shrink-0 rounded-xl bg-black/5 object-cover" />
               <div className="min-w-0 flex-1">
@@ -197,6 +214,26 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
               >
                 <BusyLabel busy={removing === r.id} busyText="جارٍ الحذف…">حذف</BusyLabel>
               </button>
+              </div>
+              {editing === r.id ? (
+                <ProjectPhotosEditor
+                  projectId={r.id}
+                  initial={galleryOf(r)}
+                  onDone={(list) => {
+                    setEditing(null);
+                    if (list) { setSaved((m) => ({ ...m, [r.id]: { from: keyOf(r.gallery), list } })); setError(null); setNotice(EDIT_PHOTOS_COPY.saved); }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setEditing(r.id); setNotice(null); }}
+                  disabled={editing !== null || removing !== null || busy}
+                  className="mt-3 rounded-xl border border-line px-3 py-2 text-sm disabled:opacity-60"
+                >
+                  {EDIT_PHOTOS_COPY.open}
+                </button>
+              )}
             </li>
           ))}
         </ul>

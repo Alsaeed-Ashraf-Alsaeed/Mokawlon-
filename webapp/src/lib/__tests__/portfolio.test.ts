@@ -69,13 +69,14 @@ describe("every refusal B4 answers has its sentence, read from the routes rather
   it("each fail() in B4's route is a code with a sentence, or a conflict whose reason has one", () => {
     const routes = repo("backend/api/src/me-routes.ts");
     const start = routes.indexOf("app.post('/api/v1/me/portfolio'");
-    const end = routes.indexOf("app.delete('/api/v1/me/portfolio/:id'");
+    // B4 ends where B6 begins (GALLERY-EDIT, 0368).
+    const end = routes.indexOf("app.put('/api/v1/me/portfolio/:id/photos'");
     expect(start).toBeGreaterThan(0);
     expect(end).toBeGreaterThan(start);
     const found = [...routes.slice(start, end).matchAll(/fail\(reply, \d+, '([a-z_]+)'(?:, \{ reason: '([a-z_]+)')?/g)]
       .map((m) => ({ code: m[1], reason: m[2] }));
-    // CONTROL: the scan read B4's six: the two caps and the four conflicts.
-    expect(found).toHaveLength(6);
+    // CONTROL: the scan read B4's seven: the two caps, the repeat (0367) and the four conflicts.
+    expect(found).toHaveLength(7);
     for (const { code, reason } of found) {
       if (code === "conflict") expect(reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, reason), String(reason)).toBe(true);
       else expect(Object.hasOwn(SIGN_IN_MESSAGES, code), code).toBe(true);
@@ -133,6 +134,58 @@ describe("every picture picker that uploads on pick clears itself, so the same f
         const input = text.slice(text.lastIndexOf("<input", at), text.indexOf("/>", at));
         expect(input.includes('e.target.value = ""'), f).toBe(!HOLDS_UNTIL_SENT.has(f));
       }
+    }
+  });
+});
+
+describe("B6: a published project's pictures edited in place (setProjectPhotos; GALLERY-EDIT, 0368)", () => {
+  const OTHER = "0198a1b2-4a7d-4b8e-9c3f-1d2e3f4a5b6d";
+  it("sends ONE ordered list to the project's photos, an uploaded picture by its upload and the migration's by its address", async () => {
+    const { photoToSend, setProjectPhotos } = await import("@/lib/api/portfolio");
+    const read = [{ uploadId: OTHER, url: "https://files.mokawlon.com/public/images/b.webp" },
+      { uploadId: null, url: "https://firebasestorage.googleapis.com/old.jpg" }];
+    api.answers.push({ status: 200, body: { photos: 2 } });
+    expect((await setProjectPhotos(ID, read.map(photoToSend))).ok).toBe(true);
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0].method).toBe("PUT");
+    expect(api.sent[0].url).toMatch(new RegExp(`/api/v1/me/portfolio/${ID}/photos$`));
+    // Never the read entry itself ({uploadId, url}), which the route refuses as ambiguous (photo-schema.ts).
+    expect(api.sent[0].body).toEqual({ photos: [{ uploadId: OTHER }, { keep: "https://firebasestorage.googleapis.com/old.jpg" }] });
+  });
+
+  it("the cover and the order move as the buttons say, inside the list", async () => {
+    const { asCover, moved } = await import("@/components/me/ProjectPhotosEditor");
+    expect(asCover(["a", "b", "c"], 2)).toEqual(["c", "a", "b"]);
+    expect(asCover(["a", "b", "c"], 0)).toEqual(["a", "b", "c"]);
+    expect(moved(["a", "b", "c"], 1, -1)).toEqual(["b", "a", "c"]);
+    expect(moved(["a", "b", "c"], 2, 1)).toEqual(["a", "b", "c"]);
+  });
+
+  it("each fail() in B6's route is a code with a sentence, or a conflict whose reason has one", () => {
+    const routes = repo("backend/api/src/me-routes.ts");
+    const start = routes.indexOf("app.put('/api/v1/me/portfolio/:id/photos'");
+    const end = routes.indexOf("app.delete('/api/v1/me/portfolio/:id'");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const found = [...routes.slice(start, end).matchAll(/fail\(reply, \d+, '([a-z_]+)'(?:, \{ reason: '([a-z_]+)')?/g)]
+      .map((m) => ({ code: m[1], reason: m[2] }));
+    // CONTROL: not found, the cap, the repeat, and the four conflicts.
+    expect(found).toHaveLength(7);
+    for (const { code, reason } of found) {
+      if (code === "conflict") expect(reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, reason), String(reason)).toBe(true);
+      else expect(Object.hasOwn(SIGN_IN_MESSAGES, code), code).toBe(true);
+    }
+  });
+
+  it("and each one is said in words, the two keep refusals included, never the generic sentence", async () => {
+    const { GENERIC_MESSAGE } = await import("@/lib/api/messages");
+    const routes = repo("backend/api/src/me-routes.ts");
+    const b6 = routes.slice(routes.indexOf("app.put('/api/v1/me/portfolio/:id/photos'"), routes.indexOf("app.delete('/api/v1/me/portfolio/:id'"));
+    const found = [...b6.matchAll(/fail\(reply, (\d+), '([a-z_]+)'(?:, \{ reason: '([a-z_]+)')?/g)];
+    expect(found).toHaveLength(7);
+    for (const m of found) {
+      const said = apiMessage({ status: Number(m[1]), code: m[2], ...(m[3] ? { reason: m[3] } : {}) } as never);
+      expect(said, m[3] ?? m[2]).not.toBe(GENERIC_MESSAGE);
     }
   });
 });

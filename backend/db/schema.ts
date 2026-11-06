@@ -827,7 +827,7 @@ export interface ContractorPortfolioPhotos {
   imageUrl: string;
   ordinal: number;
   portfolioId: string;
-  uploadId: string;
+  uploadId: string | null;
 }
 
 export interface ContractorProfiles {

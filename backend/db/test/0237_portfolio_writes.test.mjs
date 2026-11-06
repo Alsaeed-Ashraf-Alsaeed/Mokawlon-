@@ -276,7 +276,7 @@ describe('0237 the portfolio', () => {
     assert.deepEqual([decl.ins, decl.upd, decl.del], [false, false, false]);
     // And the doors answer to the app alone.
     for (const [role, may] of [['mokawlon_app', true], ['mokawlon_worker', false], ['mokawlon_ro', false]]) {
-      for (const fn of ['portfolio_add(uuid[],text,text,smallint,date,bigint)', 'portfolio_remove(uuid)']) {
+      for (const fn of ['portfolio_add(uuid[],text,text,smallint,date,bigint)', 'portfolio_remove(uuid)', 'portfolio_photos_put(uuid,jsonb)']) {
         assert.equal(
           (await db.query('SELECT has_function_privilege($1, $2, $3) AS v', [role, fn, 'EXECUTE'])).rows[0].v,
           may, `${role} EXECUTE on ${fn}`);

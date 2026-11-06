@@ -462,8 +462,9 @@ describe('uploading a file (19a)', () => {
     await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
 
     const a = await uploaded(); const b = await uploaded();
-    const made = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [a.id, b.id], title: 'مجلس', note: 'تشطيب', completedOn: '2026-03-01' }, headers: me.headers });
+    const made = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [b.id, a.id], title: 'مجلس', note: 'تشطيب', completedOn: '2026-03-01' }, headers: me.headers });
     // ONE project of two pictures (PORTFOLIO-GALLERY, 0365), where each picture made a project of its own.
+    // Sent newest first (REVIEW-GAL F3): an order taken from the uploads' age would come back [a, b].
     assert.deepEqual([made.statusCode, made.json()], [200, { added: 1 }]);
     const c = await uploaded();
     const second = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [c.id], title: 'مطبخ', note: 'تركيب' }, headers: me.headers });
@@ -471,13 +472,14 @@ describe('uploading a file (19a)', () => {
     // A picture already in a project, as its cover or as one of its photos, is refused by name.
     for (const used of [a.id, b.id]) {
       const again = await app.inject({ method: 'POST', url: '/api/v1/me/portfolio', payload: { uploadIds: [used] }, headers: me.headers });
-      assert.deepEqual([again.statusCode, again.json()], [409, { error: { code: 'conflict', reason: 'already_used' } }], `reused ${used === a.id ? 'cover' : 'photo'}`);
+      assert.deepEqual([again.statusCode, again.json()], [409, { error: { code: 'conflict', reason: 'already_used' } }], `reused ${used === b.id ? 'cover' : 'photo'}`);
     }
 
     // SOMEBODY ELSE'S WORK, so the list has something to leak. The read policy on this table
-    // is `USING (true)` for the app role — RLS does NOT scope this, the WHERE clause in the
-    // query is the only layer — and a test with one account's rows in it cannot tell the
-    // difference. Measured: dropping that WHERE left this file green until this row existed.
+    // shows the app role every row that is not hidden (0201's `NOT is_hidden`), so RLS does NOT
+    // scope the owner's list to the owner — the WHERE clause in the query is the only layer —
+    // and a test with one account's rows in it cannot tell the difference. Measured (when the
+    // policy was still USING (true)): dropping that WHERE left this file green until this row existed.
     // Made fresh, not upserted: a run that died before its cleanup would otherwise leave the
     // row behind and the insert below would collide on (account_id, image_url).
     await owner!.query("DELETE FROM accounts WHERE phone = '+966552170075'");
@@ -492,11 +494,36 @@ describe('uploading a file (19a)', () => {
     assert.equal(list.statusCode, 200);
     const items = list.json().items as { id: string; imageUrl: string; photos: string[]; title: string; completedOn: string }[];
     assert.ok(!items.some((i) => i.title === 'ليس لي'), 'the list published another account\'s portfolio');
-    assert.deepEqual(items.map((i) => i.imageUrl), [a.url, c.url]);
+    assert.deepEqual(items.map((i) => i.imageUrl), [b.url, c.url]);
     assert.deepEqual(items.map((i) => i.title), ['مجلس', 'مطبخ']);
     // Every picture, the cover first, in the order sent; a one-picture project is [cover].
-    assert.deepEqual(items.map((i) => i.photos), [[a.url, b.url], [c.url]]);
+    assert.deepEqual(items.map((i) => i.photos), [[b.url, a.url], [c.url]]);
     assert.equal(items[0].completedOn, '2026-03-01', 'a date came back as something other than a day');
+
+    // B6 (GALLERY-EDIT, 0368): the owner's list says which upload is behind each picture, and an edit sends it back as
+    // one ordered list. A new picture, a new cover, the old order changed; then back, and the one dropped is let go.
+    type Gallery = { uploadId: string | null; url: string }[];
+    assert.deepEqual((items[0] as unknown as { gallery: Gallery }).gallery, [{ uploadId: b.id, url: b.url }, { uploadId: a.id, url: a.url }]);
+    const d = await uploaded();
+    const edit = (id: string, photos: unknown) => app.inject({ method: 'PUT', url: `/api/v1/me/portfolio/${id}/photos`, payload: { photos }, headers: me.headers });
+    const edited = await edit(items[0].id, [{ uploadId: a.id }, { uploadId: d.id }, { uploadId: b.id }]);
+    assert.deepEqual([edited.statusCode, edited.json()], [200, { photos: 3 }]);
+    const relisted = (await app.inject({ method: 'GET', url: '/api/v1/me/portfolio', headers: me.headers })).json().items as typeof items;
+    assert.deepEqual([relisted[0].imageUrl, relisted[0].photos], [a.url, [a.url, d.url, b.url]]);
+    const back = await edit(items[0].id, [{ uploadId: b.id }, { uploadId: a.id }]);
+    assert.deepEqual([back.statusCode, back.json()], [200, { photos: 2 }]);
+    assert.equal((await owner!.query('SELECT detached_at IS NOT NULL AS gone FROM uploads WHERE id = $1', [d.id])).rows[0].gone, true,
+      'the picture the edit dropped was not let go');
+    // Somebody else's project is 404, as B5; an echoed read entry ({uploadId, url}) is refused, not guessed (photo-schema.ts).
+    const theirs = (await owner!.query('SELECT id FROM contractor_portfolio WHERE account_id = $1', [stranger])).rows[0].id;
+    assert.equal((await edit(theirs, [{ uploadId: a.id }])).statusCode, 404);
+    assert.equal((await edit(items[0].id, [{ uploadId: a.id, url: a.url }])).statusCode, 400);
+    assert.equal((await edit(items[0].id, [])).statusCode, 400, 'a project with no cover');
+    const used = await edit(items[0].id, [{ uploadId: b.id }, { uploadId: c.id }]);
+    assert.deepEqual([used.statusCode, used.json()], [409, { error: { code: 'conflict', reason: 'already_used', field: 'photos' } }]);
+    // One upload in two spellings passes `uniqueItems` (it compares strings) and is the door's to refuse, by name.
+    const caps = await edit(items[0].id, [{ uploadId: b.id }, { uploadId: b.id.toUpperCase() }]);
+    assert.deepEqual([caps.statusCode, caps.json()], [422, { error: { code: 'duplicate_photo', field: 'photos' } }]);
 
     // Removing a project lets EVERY picture of it go; the worker removes the objects an hour later.
     const gone = await app.inject({ method: 'DELETE', url: `/api/v1/me/portfolio/${items[0].id}`, headers: me.headers });

@@ -26,7 +26,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, proofHash, readMe,
-  readPortfolio, removePortfolio, requestDeleteCode,
+  readPortfolio, removePortfolio, requestDeleteCode, setPortfolioPhotos,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
   type ContactKind, type MeView, type PortfolioAdd, type ProfilePatch, type UploadKind,
@@ -35,6 +35,8 @@ import type { ObjectStore } from './object-store.ts';
 import { newCode } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
+import { photosSchema } from './photo-schema.ts';
+import type { DraftPhoto } from '../../core/src/photo-list.ts';
 
 const str = (max: number) => ({ type: 'string', maxLength: max }) as const;
 const nstr = (max: number) => ({ type: ['string', 'null'], maxLength: max }) as const;
@@ -254,11 +256,17 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     properties: {
       id: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' },
       imageUrl: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } },
+      // The owner's own list only: each picture with the upload behind it, for B6 (0368). `uploadId` null is the
+      // migration's picture, which an edit keeps as `{keep: url}`.
+      gallery: {
+        type: 'array',
+        items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
+      },
       cityId: { type: ['integer', 'null'] },
       completedOn: { type: ['string', 'null'] }, projectValue: { type: ['integer', 'null'] },
       isHidden: { type: 'boolean' }, addedAt: { type: 'string' },
     },
-    required: ['id', 'title', 'note', 'imageUrl', 'photos', 'isHidden', 'addedAt'],
+    required: ['id', 'title', 'note', 'imageUrl', 'photos', 'gallery', 'isHidden', 'addedAt'],
   } as const;
   const PORTFOLIO_PAGE = {
     type: 'object', properties: { items: { type: 'array', items: PORTFOLIO_ITEM } }, required: ['items'],
@@ -306,6 +314,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       // The cap is a limit on what may exist, not a malformed request: 422, with the number.
       case 'too_many': return fail(reply, 422, 'too_many_projects', { field: 'uploadIds' });
       case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'uploadIds' });
+      // `uniqueItems` answers a repeat first (400); the door names it too (0367), for any caller the schema misses.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: 'uploadIds' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city' });
       // A picture already in this portfolio. `uniqueItems` covers one call; the second call
       // is the one people make, and it was a 500 until 0238 (mokawlon-a0, 19d).
@@ -313,6 +323,43 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
       // One answer for a picture that is not the caller's and one that was never finished:
       // the id came from this client's own upload, so it knows which of its ids it sent.
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo' });
+    }
+  });
+
+  // B6 (GALLERY-EDIT, owner 6 Nov; 0368) — a published project's pictures, replaced by one ordered list: the first
+  // the cover, each `{uploadId}` or, for the migration's picture, `{keep: url}` (photo-schema.ts, 0302's shape). What
+  // the list drops is let go in the same call. Not the caller's project is 404, as B5.
+  app.put('/api/v1/me/portfolio/:id/photos', {
+    schema: {
+      params: {
+        type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } },
+      },
+      body: {
+        type: 'object', additionalProperties: false, required: ['photos'],
+        properties: { photos: { ...photosSchema(10), minItems: 1 } },
+      },
+      response: {
+        200: { type: 'object', properties: { photos: { type: 'integer' } }, required: ['photos'] },
+        ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 422: ERROR_WITH_FIELD,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { photos } = req.body as { photos: DraftPhoto[] };
+    const out = await withActor(r.tx, r.actor, (tx) => setPortfolioPhotos(tx, id, photos));
+    switch (out.outcome) {
+      case 'set': return reply.code(200).send({ photos: out.photos });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'too_many_photos': return fail(reply, 422, 'too_many_photos', { field: 'photos' });
+      // `uniqueItems` compares spellings; the door compares uuids, so a repeat in capitals lands here.
+      case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: 'photos' });
+      case 'already_used': return fail(reply, 409, 'conflict', { reason: 'already_used', field: 'photos' });
+      // Reopen the form: a keep this project no longer holds that way, or an uploaded picture sent as an address.
+      case 'photo_gone': return fail(reply, 409, 'conflict', { reason: 'photo_gone', field: 'photos' });
+      case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload', field: 'photos' });
+      default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: 'photos' });
     }
   });
 

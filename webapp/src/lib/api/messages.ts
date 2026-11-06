@@ -167,6 +167,10 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // finished, a picture already in the portfolio (0238), and a city the catalogue does not know (the site sends none).
   unknown_photo: "إحدى الصور لم تكتمل، أعد رفعها",
   already_used: "هذه الصورة مضافة مسبقاً إلى أعمالك",
+  // H4i's two, as the edit doors answer them (0302; B6, 0368): a kept address the row no longer holds that way, and an
+  // uploaded picture's address sent as a keep. The app's conflict table holds both already, word for word.
+  photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",
+  photo_has_upload: "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ",
   unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
 };
 

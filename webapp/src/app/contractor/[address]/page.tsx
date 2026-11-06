@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { projectPhotosLabel } from "@/lib/projectPhotos";
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
@@ -348,7 +349,7 @@ export default async function ContractorPage({ params }: Params) {
                         {/* One project, many pictures (PORTFOLIO-GALLERY, 0365): the cover, and how many it holds. */}
                         {w.photoCount > 1 && (
                           <span className="absolute bottom-2 start-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white tabular-nums">
-                            {w.photoCount} صور
+                            {projectPhotosLabel(w.photoCount)}
                           </span>
                         )}
                       </div>

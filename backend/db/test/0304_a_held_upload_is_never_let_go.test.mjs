@@ -169,6 +169,13 @@ describe('0304 every site lets go IN THE SAME CALL once nothing holds the upload
       const row = (await db.query('SELECT id FROM contractor_portfolio WHERE upload_id = $1', [u])).rows[0].id;
       await asApp('SELECT portfolio_remove($1)', [row]);
     }],
+    // GALLERY-EDIT (0368): a picture the edit drops is let go in the same call; the cover stays.
+    ['portfolio_photos_put', async (u) => {
+      const keep = await upload();
+      await asApp("SELECT * FROM portfolio_add(ARRAY[$1, $2]::uuid[], 'مشروع سابق', '', NULL, NULL, NULL)", [keep, u]);
+      const row = (await db.query('SELECT id FROM contractor_portfolio WHERE upload_id = $1', [keep])).rows[0].id;
+      await asApp('SELECT * FROM portfolio_photos_put($1, $2::jsonb)', [row, JSON.stringify([{ upload: keep }])]);
+    }],
   ];
   for (const [site, run] of SITES) {
     test(`${site}`, async () => {
@@ -181,8 +188,8 @@ describe('0304 every site lets go IN THE SAME CALL once nothing holds the upload
     // property_photos_set/put and property_withdraw (0246/0248, and 0302's per-board let-go), plan_stage_photos_set
     // (0268: the dropped picture let go right after the save), verification_withdraw (0110: let go right after the
     // withdrawal) — each asserts `detached_at` straight after its door. The mutation round moves each site's release
-    // before its rows change and watches that assertion turn red.
-    assert.equal(SITES.length + 5, 17);
+    // before its rows change and watches that assertion turn red. 0304's seventeen, and 0368's door after them.
+    assert.equal(SITES.length + 5, 18);
   });
 });
 
@@ -281,7 +288,9 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       property_photos_put: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_put: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
       // 0365 (PORTFOLIO-GALLERY): a project's other pictures, read before the delete and let go after its cover.
-      portfolio_remove: ['0365_a_project_holds_up_to_ten_photos.sql', [' rest uuid[];',
+      // 0368 (REVIEW-GE F4): and the profile, then the project, locked before that read.
+      portfolio_remove: ['0368_a_projects_photos_are_edited_in_place.sql', [' rest uuid[];',
+        'PERFORM 1 FROM contractor_profiles WHERE account_id = me FOR UPDATE; PERFORM 1 FROM contractor_portfolio WHERE id = p_id AND account_id = me FOR UPDATE; ',
         'rest := ARRAY(SELECT x.upload_id FROM contractor_portfolio_photos x JOIN contractor_portfolio p ON p.id = x.portfolio_id WHERE x.portfolio_id = p_id AND p.account_id = me); ',
         ' IF cardinality(rest) > 0 THEN PERFORM uploads_release(rest); END IF;']],
     };

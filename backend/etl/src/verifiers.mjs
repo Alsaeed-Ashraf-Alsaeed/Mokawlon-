@@ -2390,6 +2390,8 @@ export const noPiiForAnalytics = {
       ['contractor_portfolio.title', 'a public portfolio entry'],
       ['contractor_portfolio.note', 'a public portfolio entry'],
       ['contractor_portfolio.image_url', 'a public photo URL'],
+      // A project's other pictures (0365): the same population as its cover. Loaded empty today (the ETL writes none).
+      ['contractor_portfolio_photos.image_url', 'a public photo URL'],
       ['contractor_comments_legacy.body', 'a public comment on a contractor'],
       // `contractor_comments_legacy.author_name` is NOT exempt any more. Once the
       // SQL gate learned Arabic-Indic digits it found seven author names holding

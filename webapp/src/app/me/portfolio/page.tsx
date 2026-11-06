@@ -37,6 +37,7 @@ export default async function PortfolioPage() {
     note: p.note,
     imageUrl: p.imageUrl,
     photoCount: p.photos.length,
+    gallery: p.gallery,
     isHidden: p.isHidden,
   }));
 

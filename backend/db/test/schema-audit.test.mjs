@@ -122,6 +122,9 @@ const APP_DEFINERS = [
   { sig: 'portfolio_add(uuid[],text,text,smallint,date,bigint)',
     call: "portfolio_add(ARRAY[$1]::uuid[], '', '', NULL, NULL, NULL)", open: null },
   { sig: 'portfolio_remove(uuid)', call: 'portfolio_remove($1)', open: null },
+  // GALLERY-EDIT (0368): a project's pictures edited in place, 0302's ordered list. Derives the caller; a
+  // project that is not theirs answers `unknown`.
+  { sig: 'portfolio_photos_put(uuid,jsonb)', call: "portfolio_photos_put($1, '[]'::jsonb)", open: null },
   // 20 (0239): the photographs on a listing, replaced in one call. Derives the caller; a
   // listing that is not theirs answers `unknown`, the same as one that does not exist.
   { sig: 'listing_photos_set(uuid,uuid[])', call: 'listing_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -2983,6 +2986,7 @@ describe('nothing is declared and then forgotten', () => {
       'uploads_release', 'trg_uploads_held_stays',         // H4i-3: the one release door, and a held upload never let go (0304)
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
+      'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       'trg_listing_offer_fits_type',                      // 20: the offer is one the category is listed under (0239)
@@ -3723,6 +3727,9 @@ describe('a grant cannot be talked into anything', () => {
         // 19d: the portfolio writes. Each writes its own rows and answers an outcome and a
         // count the caller acts on once; nothing keeps either answer (0237).
         'portfolio_add', 'portfolio_remove',
+        // GALLERY-EDIT: a project's pictures, on the same terms — its own rows, an outcome and a count the
+        // caller acts on once (0368).
+        'portfolio_photos_put',
         // 20: the listing's pictures. Writes its own rows and answers an outcome and a count
         // the caller acts on once; nothing keeps either answer (0239).
         'listing_photos_set',

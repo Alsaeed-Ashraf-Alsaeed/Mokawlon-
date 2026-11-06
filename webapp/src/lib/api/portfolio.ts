@@ -21,3 +21,19 @@ export async function removeProject(id: string, fetcher?: typeof fetch): Promise
   const done = await apiRequest("DELETE", `/me/portfolio/${encodeURIComponent(id)}`, undefined, fetcher);
   return !done.ok && done.error.code === "not_found" ? { ok: true, status: done.status, data: null } : done;
 }
+
+/** One picture of a project as an edit sends it: an upload, or — the migration's picture, which has none — its address kept. */
+export type ProjectPhoto = { uploadId: string } | { keep: string };
+
+/**
+ * B6 (GALLERY-EDIT, 0368): a published project's pictures, replaced by one ordered list, the first its cover. What the
+ * list drops is let go by the server in the same call. A picture the owner's list read with `uploadId` null is sent as
+ * `{keep: url}`, every other as `{uploadId}` — never the read entry itself, which the route refuses.
+ */
+export function setProjectPhotos(id: string, photos: ProjectPhoto[], fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("PUT", `/me/portfolio/${encodeURIComponent(id)}/photos`, { photos }, fetcher);
+}
+
+/** The owner's read entry as the edit sends it back. */
+export const photoToSend = (g: { uploadId: string | null; url: string }): ProjectPhoto =>
+  g.uploadId === null ? { keep: g.url } : { uploadId: g.uploadId };

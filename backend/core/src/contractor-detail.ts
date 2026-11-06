@@ -400,10 +400,11 @@ export async function contractorById(
             -- public page and is_hidden is the contractor's own switch for a
             -- photograph they no longer want shown; C4 and C7 have written the
             -- clause out from the start and this route never had it, so hidden
-            -- work was published here and counted in the total. RLS does not
-            -- cover for it either: contractor_portfolio_read is USING (true), so
-            -- the app role sees every row and the query is the only filter there
-            -- is. The count needs the clause as much as the strip does -- a total
+            -- work was published here and counted in the total. Since 0201 RLS
+            -- hides a hidden row from everyone but its owner (contractor_portfolio_read
+            -- is NOT is_hidden; contractor_portfolio_own shows the owner their own),
+            -- so this clause is what keeps a contractor's own view of their page
+            -- equal to everyone's. The count needs the clause as much as the strip does -- a total
             -- that includes what the strip may not show sends the reader to a
             -- paged route (C4) that will serve them fewer.
             (SELECT coalesce(json_agg(p), '[]'::json) FROM (

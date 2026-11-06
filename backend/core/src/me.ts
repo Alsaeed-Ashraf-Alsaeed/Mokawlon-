@@ -31,7 +31,8 @@
 
 import { createHmac } from 'node:crypto';
 import type { Tx } from './actor.ts';
-import { projectPhotos, projectPhotosSql } from './portfolio-photos.ts';
+import { projectPhotos } from './portfolio-photos.ts';
+import { putJson, type DraftPhoto } from './photo-list.ts';
 
 export interface MeTrade { id: number; label: string; primary: boolean }
 
@@ -409,6 +410,11 @@ export interface PortfolioItem {
   imageUrl: string;
   /** Every picture of the project in order, the cover first (0365); `[imageUrl]` for a one-picture project. */
   photos: string[];
+  /**
+   * The same pictures with the upload behind each, for the owner's edit (GALLERY-EDIT, 0368): an edit sends an
+   * uploaded one back as `{uploadId}` and one with `uploadId` null — the migration's — as `{keep: url}`.
+   */
+  gallery: { uploadId: string | null; url: string }[];
   cityId: number | null;
   completedOn: string | null;
   projectValue: number | null;
@@ -425,7 +431,11 @@ export async function readPortfolio(tx: Tx): Promise<PortfolioItem[]> {
     // A date is a day, not an instant, so it never becomes a Date at all.
     `SELECT p.id, p.title, p.note, p.image_url, p.city_id,
             to_char(p.completed_on, 'YYYY-MM-DD') AS completed_on,
-            p.project_value, p.is_hidden, p.created_at, ${projectPhotosSql('p')} AS photos
+            p.project_value, p.is_hidden, p.created_at,
+            -- One read of the pictures (REVIEW-GE F8): \`photos\` is this list's addresses, in its order.
+            jsonb_build_array(jsonb_build_object('uploadId', p.upload_id, 'url', p.image_url))
+              || coalesce((SELECT jsonb_agg(jsonb_build_object('uploadId', x.upload_id, 'url', x.image_url) ORDER BY x.ordinal)
+                             FROM contractor_portfolio_photos x WHERE x.portfolio_id = p.id), '[]'::jsonb) AS gallery
        FROM contractor_portfolio p WHERE p.account_id = app_account_id()
       ORDER BY p.ordinal, p.id`);
   return rows.map((r) => ({
@@ -433,7 +443,11 @@ export async function readPortfolio(tx: Tx): Promise<PortfolioItem[]> {
     title: String(r.title ?? ''),
     note: String(r.note ?? ''),
     imageUrl: String(r.image_url),
-    photos: projectPhotos(r.photos, String(r.image_url)),
+    ...((gallery) => ({ photos: projectPhotos(gallery.map((g) => g.url), String(r.image_url)), gallery }))(
+      (Array.isArray(r.gallery) ? r.gallery : []).map((g: { uploadId?: unknown; url?: unknown }) => ({
+        uploadId: g.uploadId === null || g.uploadId === undefined ? null : String(g.uploadId),
+        url: String(g.url),
+      }))),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     completedOn: r.completed_on === null || r.completed_on === undefined ? null : String(r.completed_on),
     projectValue: r.project_value === null || r.project_value === undefined ? null : Number(r.project_value),
@@ -453,7 +467,7 @@ export interface PortfolioAdd {
 export type PortfolioOutcome =
   | { outcome: 'added'; added: number }
   | { outcome: 'not_a_contractor' | 'too_many' | 'too_many_photos' | 'unknown_city' | 'unknown_photo'
-      | 'already_used' };
+      | 'already_used' | 'duplicate_photo' };
 
 /**
  * B4. The pictures are UPLOAD IDS, checked the same way the profile photo is (0235), and
@@ -468,9 +482,31 @@ export async function addPortfolio(tx: Tx, p: PortfolioAdd): Promise<PortfolioOu
   switch (r?.outcome) {
     case 'added': return { outcome: 'added', added: Number(r.added) };
     case 'not_a_contractor': case 'too_many': case 'too_many_photos':
-    case 'unknown_city': case 'unknown_photo': case 'already_used':
+    case 'unknown_city': case 'unknown_photo': case 'already_used': case 'duplicate_photo':
       return { outcome: r.outcome };
     default: throw new Error(`portfolio_add answered '${String(r?.outcome)}'`);
+  }
+}
+
+export type PortfolioPhotosOutcome =
+  | { outcome: 'set'; photos: number }
+  | { outcome: 'unknown' | 'too_many_photos' | 'duplicate_photo' | 'unknown_photo' | 'already_used'
+      | 'photo_has_upload' | 'photo_gone' };
+
+/**
+ * B6 (GALLERY-EDIT, 0368). A published project's pictures, replaced by one ordered list: the first the cover, each an
+ * upload of the caller's or — for the migration's picture, which has none — its address kept (0302's rule). What the
+ * list no longer names is let go in the same call. A project that is not the caller's is `unknown`, as in B5.
+ */
+export async function setPortfolioPhotos(tx: Tx, id: string, list: DraftPhoto[]): Promise<PortfolioPhotosOutcome> {
+  if (list.length === 0) throw new Error('a project keeps at least its cover; B5 removes one');
+  const { rows: [r] } = await tx.query('SELECT outcome, photos FROM portfolio_photos_put($1, $2::jsonb)', [id, putJson(list)]);
+  switch (r?.outcome) {
+    case 'set': return { outcome: 'set', photos: Number(r.photos) };
+    case 'unknown': case 'too_many_photos': case 'duplicate_photo': case 'unknown_photo': case 'already_used':
+    case 'photo_has_upload': case 'photo_gone':
+      return { outcome: r.outcome };
+    default: throw new Error(`portfolio_photos_put answered '${String(r?.outcome)}'`);
   }
 }
 

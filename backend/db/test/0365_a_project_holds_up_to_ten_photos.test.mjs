@@ -63,11 +63,13 @@ const photosOf = async (project) => (await db.query(
 describe('0365 one project, many photos', () => {
   test('three pictures are ONE project: the first its cover, the rest in the order sent, each held', async () => {
     const [a, b, c] = [await picture(ids.me), await picture(ids.me), await picture(ids.me)];
-    assert.deepEqual(await add(ids.me, [a.id, b.id, c.id], 'مجلس'), { outcome: 'added', added: 1 });
+    // Sent in an order that is NOT the order they were made (REVIEW-GAL F3): an ordinal taken from the upload's age,
+    // or a read with no ORDER BY over insertion order, would still pass a list sent oldest first.
+    assert.deepEqual(await add(ids.me, [c.id, a.id, b.id], 'مجلس'), { outcome: 'added', added: 1 });
     const rows = await projects(ids.me);
     assert.equal(rows.length, 1, 'each picture made a project of its own');
-    assert.deepEqual([rows[0].image_url, rows[0].upload_id, rows[0].title], [a.url, a.id, 'مجلس']);
-    assert.deepEqual((await photosOf(rows[0].id)).map((r) => [r.ordinal, r.image_url, r.upload_id]), [[2, b.url, b.id], [3, c.url, c.id]]);
+    assert.deepEqual([rows[0].image_url, rows[0].upload_id, rows[0].title], [c.url, c.id, 'مجلس']);
+    assert.deepEqual((await photosOf(rows[0].id)).map((r) => [r.ordinal, r.image_url, r.upload_id]), [[2, a.url, a.id], [3, b.url, b.id]]);
     const held = (await db.query('SELECT id, held_by FROM uploads WHERE id = ANY($1) ORDER BY id', [[a.id, b.id, c.id]])).rows;
     assert.deepEqual(held.map((r) => Number(r.held_by)), [1, 1, 1]);
     // One picture is a project with no photos rows: what every project before 0365 is.
@@ -81,6 +83,12 @@ describe('0365 one project, many photos', () => {
     const fresh = await picture(ids.me);
     assert.equal((await add(ids.me, [fresh.id, cover])).outcome, 'already_used', 'a cover again');
     assert.equal((await add(ids.me, [fresh.id, photo])).outcome, 'already_used', 'a photo again');
+    // 0367 (REVIEW-GAL F2): one upload twice, as the cover's echo or among the rest, is refused by name, nothing written.
+    const [x, y] = [await picture(ids.me), await picture(ids.me)];
+    const had = (await projects(ids.me)).length;
+    assert.equal((await add(ids.me, [x.id, x.id])).outcome, 'duplicate_photo', 'the cover twice');
+    assert.equal((await add(ids.me, [x.id, y.id, y.id])).outcome, 'duplicate_photo', 'a photo twice');
+    assert.equal((await projects(ids.me)).length, had, 'a refused project was written');
     const eleven = []; for (let i = 0; i < 11; i++) eleven.push((await picture(ids.other)).id);
     assert.equal((await add(ids.other, eleven)).outcome, 'too_many_photos');
     // 199 projects, then one of ten pictures is the two-hundredth; the next is refused.

@@ -222,8 +222,13 @@ lists the caller's own rows, hidden ones included; `POST` takes `{uploadIds[1..1
 note?, cityId?, completedOn?, projectValue?}` and makes ONE project of them, the first its
 cover and the rest its photos in order (`contractor_portfolio_photos`, 0365; until then it made
 one row per picture); `DELETE /api/v1/me/portfolio/:id` removes the project and lets every one
-of its pictures go, for the worker to sweep an hour later. Every read of a project answers
-`photos`, the cover first. The app role writes none of it — `app_write_surface` says ins/upd/del false — and
+of its pictures go, for the worker to sweep an hour later. The reads that show a project — this
+list, the contractor page's strip (C3), C4's pages and the idea's own page (C8) — answer `photos`,
+the cover first; the ideas grid (C7) and the ideabooks show the cover alone. `PUT
+/api/v1/me/portfolio/:id/photos` (B6, GALLERY-EDIT, 0368) replaces a published project's pictures with
+one ordered list, the first its cover, each `{uploadId}` or — the migration's picture, which has no
+upload — `{keep: url}`; the owner's list answers `gallery` (`{uploadId, url}` per picture) to fill it,
+and what the list drops is let go in the same call. The app role writes none of it — `app_write_surface` says ins/upd/del false — and
 `trade_ids` and `city_id` are copied from the ACCOUNT inside the door: they are what the
 `/ideas` gallery filters on, so a contractor who could choose them would be filing work under
 trades they do not have. Two hundred projects is the cap, ten photographs the most in one
