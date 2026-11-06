@@ -1503,14 +1503,16 @@ test('complaints: a closing time on an OPEN case loads without it, the status as
   await asPipeline(async () => {
     const at = '2026-09-04T10:00:00Z';
     const signer = await owner(3);
+    // The earlier closure's record: a reopened case drops it with the closing time, as the تظلم does (FR24 F-1).
+    const verdict = { metSla: true, processingMinutes: 7200, processingLabel: '5 أيام' };
     const DOCS = [
       // A decider and no decision time: the closing time as read still dates the earlier decision (B5).
-      COMPLAINT(0, { status: 'inReview', closedAt: at, resolvedBy: signer }),
+      COMPLAINT(0, { status: 'inReview', closedAt: at, resolvedBy: signer, ...verdict }),
       COMPLAINT(1, { status: 'inReview', closedAt: at }),                                    // reopened by a moderator
       COMPLAINT(2, { status: 'awaitingComplainant', closedAt: at, slaPausedSince: '2026-09-05T10:00:00Z' }),
       COMPLAINT(3, { status: 'appealed', closedAt: at }),
       COMPLAINT(4, { status: ' resolved ', closedAt: at }),                                  // padded: loads received, as the app read it
-      COMPLAINT(5, { status: 'resolved', lastAction: 'adRemoved', closedAt: at }),           // CONTROL: closed keeps it
+      COMPLAINT(5, { status: 'resolved', lastAction: 'adRemoved', closedAt: at, ...verdict }), // CONTROL: closed keeps it
       COMPLAINT(6, { status: 'inReview' }),                                                  // CONTROL: open, none to drop
     ];
     write('complaints', DOCS);
@@ -1520,10 +1522,12 @@ test('complaints: a closing time on an OPEN case loads without it, the status as
     assert.equal(out.flags.get('review_time_assumed') ?? 0, 1, 'the decider with no decision time');
     const { rows } = await db.query(
       `SELECT c.status::text AS status, c.closed_at IS NOT NULL AS closed, c.sla_paused_since IS NOT NULL AS paused, p.overdue,
-              c.resolved_at = $2::timestamptz AS resolved_at_close
+              c.resolved_at = $2::timestamptz AS resolved_at_close, c.met_sla, c.processing_minutes, c.processing_label
          FROM complaints c CROSS JOIN LATERAL complaint_processing(c.closed_at, c.sla_paused_since, c.sla_paused, c.registered_at, c.due_at) p
         WHERE c.case_number = ANY($1) ORDER BY c.case_number`, [DOCS.map((d) => d.id), at]);
     assert.equal(rows[0].resolved_at_close, true, 'the decider\'s time is the closing time as read');
+    assert.deepEqual([rows[0], rows[5]].map((r) => [r.met_sla, r.processing_minutes, r.processing_label]),
+      [[null, 0, ''], [true, 7200, '5 أيام']], 'the reopened case keeps no verdict; the closed one keeps its own');
     assert.deepEqual(rows.map((r) => [r.status, r.closed, r.paused, r.overdue]), [
       ['inReview', false, false, true],
       ['inReview', false, false, true],              // its clock runs: registered 1 Sep, due 15 Sep

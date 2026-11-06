@@ -183,8 +183,10 @@ export async function run({ sql, dir, runId, log }) {
     //   on a closure and never clears it. Firebase then froze the open case's clock at that time (`processingOf`
     //   reads `closedAt` whatever the status), and stamped a new one at the next closure. On this side an open
     //   case holds none: every door that opens one clears it (the تظلم) or refuses (0352), and `complaints_check2`
-    //   refuses the pause a move to «awaitingComplainant» would set beside it. It loads without the closing time,
-    //   its clock running from registration as the next closure would have counted it; the value is in the export.
+    //   refuses the pause a move to «awaitingComplainant» would set beside it. It loads without the closing time and
+    //   without that closure's verdict and frozen duration (`met_sla`, `processing_minutes`, `processing_label`), as
+    //   the تظلم leaves a reopened case; its clock runs from registration as the next closure would have counted it.
+    //   The values are in the export.
     const registered = parseDate(data.createdAt);
     const registeredAt = registered ?? UNDATED_PHOTO_AT;
     if (registered === null) q.flag('registered_time_assumed');
@@ -197,7 +199,11 @@ export async function run({ sql, dir, runId, log }) {
     // The time as read still dates the earlier decision when the decider's own time is missing (below).
     const closedRead = parseDate(data.closedAt);
     let closed = closedRead;
-    if (closed !== null && OPEN.has(status.value)) {
+    // And the earlier closure's record with it (rev11's FEATURE REVIEW 24, F-1): the تظلم, the one door here that
+    // reopens a case, clears `closed_at` and `met_sla` in one write, and only a closure writes them and the frozen
+    // duration. Kept, Q2 and Q7 served the case late (the running clock) and on time (`met_sla`) at once.
+    const reopened = closed !== null && OPEN.has(status.value);
+    if (reopened) {
       q.flag('closed_time_dropped');
       closed = null;
     }
@@ -236,9 +242,9 @@ export async function run({ sql, dir, runId, log }) {
       // count of milliseconds, so the unit is in the type rather than in a name.
       sla_paused: data.slaPausedMs ? `${data.slaPausedMs} milliseconds` : null,
       sla_paused_since: pausedSince,
-      processing_minutes: data.processingMinutes ?? null,
-      processing_label: data.processingLabel || null,
-      met_sla: typeof data.metSla === 'boolean' ? data.metSla : null,
+      processing_minutes: reopened ? null : data.processingMinutes ?? null,
+      processing_label: reopened ? null : data.processingLabel || null,
+      met_sla: !reopened && typeof data.metSla === 'boolean' ? data.metSla : null,
       appeal_count: data.appealCount ?? null,
       last_action: lastAction.value,
       resolution_note: data.resolutionNote || null,
