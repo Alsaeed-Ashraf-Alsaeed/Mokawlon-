@@ -37,9 +37,13 @@ import '../../logic/properties_cubit/properties_cubit.dart';
 /// prominently, its expiry, and the FAL number for brokers — so they are a
 /// bordered block above the fold of the details, not a line buried in text.
 class PropertyPage extends StatefulWidget {
-  const PropertyPage({super.key, required this.property});
+  const PropertyPage({super.key, required this.property, this.reviewBar});
 
   final Property property;
+
+  /// A moderator's approve and reject, when the page is opened from a review queue
+  /// ([ReviewDecisionBar]); it stands where the contact bar would.
+  final Widget? reviewBar;
 
   @override
   State<PropertyPage> createState() => _PropertyPageState();
@@ -198,7 +202,7 @@ class _PropertyPageState extends State<PropertyPage> {
           ],
         ],
       ),
-      bottomNavigationBar: _isMine || _mineOnServer ? null : _contactBar(),
+      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
     );
   }
 

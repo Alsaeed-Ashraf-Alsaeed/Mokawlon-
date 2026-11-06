@@ -32,9 +32,13 @@ import '../widgets/sponsored/sponsored_card.dart';
 /// its own [ReportedContentKind] so a moderator is looking at the placement
 /// rather than at the account behind it.
 class SponsoredAdPage extends StatefulWidget {
-  const SponsoredAdPage({super.key, required this.ad});
+  const SponsoredAdPage({super.key, required this.ad, this.reviewBar});
 
   final SponsoredAd ad;
+
+  /// A moderator's approve and reject, when the page is opened from a review queue
+  /// ([ReviewDecisionBar]); it stands where the contact bar would.
+  final Widget? reviewBar;
 
   @override
   State<SponsoredAdPage> createState() => _SponsoredAdPageState();
@@ -191,7 +195,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: _isMine || _mineOnServer || ad.callablePhone.trim().isEmpty ? null : _contactBar(),
+      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer || ad.callablePhone.trim().isEmpty ? null : _contactBar()),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on

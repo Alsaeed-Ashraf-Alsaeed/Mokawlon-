@@ -31,13 +31,13 @@ import 'chat_room_page.dart';
 /// A free function rather than a method so every caller — the board, «عروضي»,
 /// the review queue, a notification tap — pushes it the same way, with the
 /// same providers. The cubit has to travel: the page counts a view through it.
-void openListingPage(BuildContext context, Listing listing) {
+void openListingPage(BuildContext context, Listing listing, {Widget? reviewBar}) {
   final ListingsCubit cubit = context.read<ListingsCubit>();
   Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (BuildContext ctx) => BlocProvider<ListingsCubit>.value(
         value: cubit,
-        child: ListingPage(listing: listing),
+        child: ListingPage(listing: listing, reviewBar: reviewBar),
       ),
     ),
   );
@@ -63,9 +63,13 @@ void openListingPage(BuildContext context, Listing listing) {
 /// number is shown with its unit, which is the difference between «180» and
 /// «180 م²».
 class ListingPage extends StatefulWidget {
-  const ListingPage({super.key, required this.listing});
+  const ListingPage({super.key, required this.listing, this.reviewBar});
 
   final Listing listing;
+
+  /// A moderator's approve and reject, when the page is opened from a review queue
+  /// ([ReviewDecisionBar]); it stands where the contact bar would.
+  final Widget? reviewBar;
 
   @override
   State<ListingPage> createState() => _ListingPageState();
@@ -205,7 +209,7 @@ class _ListingPageState extends State<ListingPage> {
           ),
         ],
       ),
-      bottomNavigationBar: _isMine || _mineOnServer ? null : _contactBar(),
+      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
     );
   }
 

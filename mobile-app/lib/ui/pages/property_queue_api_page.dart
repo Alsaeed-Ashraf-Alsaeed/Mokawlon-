@@ -14,6 +14,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/moderation/review_decision_bar.dart';
 
 /// «مراجعة العقارات»: the advertisements waiting, oldest first (G13), each
 /// approved for a run or refused with a reason the owner reads (G14), whose
@@ -80,7 +81,13 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     if (_left) return;
     _left = true;
     ModeratorSession.instance.clear();
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    // An advert opened from here, its decision bar the one refused, is closed first: the queue
+    // is what leaves for the gate, not the page above it.
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? queue = ModalRoute.of(context);
+    if (queue != null && !queue.isCurrent) navigator.popUntil((Route<dynamic> r) => r == queue);
+    navigator.maybePop();
   }
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
@@ -108,30 +115,33 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     }
   }
 
-  Future<void> _approve(Property property) async {
+  Future<bool> _approve(Property property) async {
     final int? runDays = await _askForRun();
     // `null` is a dismissed sheet; nothing was decided.
-    if (runDays == null || !mounted) return;
-    await _decide(property, approve: true, runDays: runDays);
+    if (runDays == null || !mounted) return false;
+    return _decide(property, approve: true, runDays: runDays);
   }
 
-  Future<void> _reject(Property property) async {
+  Future<bool> _reject(Property property) async {
     final String? note =
         await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
     // `null` is a cancelled dialog; an empty string is a deliberate refusal
     // with no reason given, which the Firebase page sent and the site sends.
-    if (note == null || !mounted) return;
-    await _decide(property, approve: false, note: note);
+    if (note == null || !mounted) return false;
+    return _decide(property, approve: false, note: note);
   }
 
-  Future<void> _decide(Property property, {required bool approve, int runDays = kPropertyDurationDays, String note = ''}) async {
+  Future<bool> _decide(Property property, {required bool approve, int runDays = kPropertyDurationDays, String note = ''}) async {
     setState(() => _busy.add(property.id));
     try {
       await _queue.decide(property.id, approve: approve, runDays: runDays, note: note);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _busy.remove(property.id));
-      if (_lapsed(e)) return _stepUp();
+      if (_lapsed(e)) {
+        _stepUp();
+        return false;
+      }
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _properties = _without(property));
         showAlertToast(kPropertyQueueGone, context);
@@ -139,9 +149,9 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
       } else {
         showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
       }
-      return;
+      return false;
     }
-    if (!mounted) return;
+    if (!mounted) return true;
     setState(() {
       _busy.remove(property.id);
       _properties = _without(property);
@@ -151,6 +161,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     // Q-1).
     showDoneToast(approve ? 'تم اعتماد الإعلان' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
     _readAgainIfEmptied();
+    return true;
   }
 
 
@@ -239,7 +250,9 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                             final Property property = _properties[index - (_full ? 1 : 0)];
                             return PropertyListTile(
                               property: property,
-                              onTap: () => openPropertyPage(context, property),
+                              onTap: () => openPropertyPage(context, property,
+                                  reviewBar: ReviewDecisionBar(
+                                      onApprove: () => _approve(property), onReject: () => _reject(property))),
                               trailing: _reviewFooter(property),
                             );
                           },

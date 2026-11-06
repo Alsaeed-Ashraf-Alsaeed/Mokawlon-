@@ -17,6 +17,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
 import 'sponsored_ad_page.dart';
+import '../widgets/moderation/review_decision_bar.dart';
 
 /// «إدارة الإعلانات»: the adverts waiting, oldest first (I10), each approved
 /// or refused with a note the publisher reads (I11), whose door tells the
@@ -75,7 +76,13 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
     if (_left) return;
     _left = true;
     ModeratorSession.instance.clear();
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    // An advert opened from here, its decision bar the one refused, is closed first: the queue
+    // is what leaves for the gate, not the page above it.
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? queue = ModalRoute.of(context);
+    if (queue != null && !queue.isCurrent) navigator.popUntil((Route<dynamic> r) => r == queue);
+    navigator.maybePop();
   }
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
@@ -105,27 +112,30 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
     }
   }
 
-  Future<void> _approve(SponsoredAd ad) => _decide(ad, approve: true);
+  Future<bool> _approve(SponsoredAd ad) => _decide(ad, approve: true);
 
   /// Refuses [ad], asking for a reason first. Optional but prompted for, as on
   /// the Firebase page: the note is the only thing the publisher is told about
   /// what to change.
-  Future<void> _reject(SponsoredAd ad) async {
+  Future<bool> _reject(SponsoredAd ad) async {
     final String? note =
         await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
     // `null` is a cancelled dialog; an empty string a refusal with no reason.
-    if (note == null || !mounted) return;
-    await _decide(ad, approve: false, note: note);
+    if (note == null || !mounted) return false;
+    return _decide(ad, approve: false, note: note);
   }
 
-  Future<void> _decide(SponsoredAd ad, {required bool approve, String note = ''}) async {
+  Future<bool> _decide(SponsoredAd ad, {required bool approve, String note = ''}) async {
     setState(() => _busy.add(ad.id));
     try {
       await _queue.decide(ad.id, approve: approve, note: note);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _busy.remove(ad.id));
-      if (_lapsed(e)) return _stepUp();
+      if (_lapsed(e)) {
+        _stepUp();
+        return false;
+      }
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _ads = _without(ad));
         showAlertToast(kAdQueueGone, context);
@@ -133,15 +143,16 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
       } else {
         showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);
       }
-      return;
+      return false;
     }
-    if (!mounted) return;
+    if (!mounted) return true;
     setState(() {
       _busy.remove(ad.id);
       _ads = _without(ad);
     });
     showDoneToast(approve ? 'تم اعتماد الإعلان' : 'تم رفض الإعلان وإبلاغ صاحبه', context);
     _readAgainIfEmptied();
+    return true;
   }
 
 
@@ -162,7 +173,10 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
             BlocProvider<SponsoredCubit>.value(value: sponsored),
             BlocProvider<UsersCubit>.value(value: users),
           ],
-          child: SponsoredAdPage(ad: ad),
+          child: SponsoredAdPage(
+            ad: ad,
+            reviewBar: ReviewDecisionBar(onApprove: () => _approve(ad), onReject: () => _reject(ad)),
+          ),
         ),
       ),
     );

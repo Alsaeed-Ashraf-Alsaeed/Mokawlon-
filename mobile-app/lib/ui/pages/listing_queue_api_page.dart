@@ -14,6 +14,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/marketplace/listing_card.dart';
 import 'listing_page.dart';
+import '../widgets/moderation/review_decision_bar.dart';
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -80,7 +81,13 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
     if (_left) return;
     _left = true;
     ModeratorSession.instance.clear();
-    if (mounted) Navigator.of(context).maybePop();
+    if (!mounted) return;
+    // An advert opened from here, its decision bar the one refused, is closed first: the queue
+    // is what leaves for the gate, not the page above it.
+    final NavigatorState navigator = Navigator.of(context);
+    final ModalRoute<Object?>? queue = ModalRoute.of(context);
+    if (queue != null && !queue.isCurrent) navigator.popUntil((Route<dynamic> r) => r == queue);
+    navigator.maybePop();
   }
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
@@ -108,29 +115,32 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
     }
   }
 
-  Future<void> _approve(Listing listing) async {
+  Future<bool> _approve(Listing listing) async {
     final int? runDays = await _askForRun();
     // `null` is a dismissed sheet; nothing was decided.
-    if (runDays == null || !mounted) return;
-    await _decide(listing, approve: true, runDays: runDays);
+    if (runDays == null || !mounted) return false;
+    return _decide(listing, approve: true, runDays: runDays);
   }
 
-  Future<void> _reject(Listing listing) async {
+  Future<bool> _reject(Listing listing) async {
     final String? note =
         await showDialog<String>(context: context, builder: (BuildContext ctx) => const _ReasonDialog());
     // `null` is a cancelled dialog; the dialog gives no empty reason.
-    if (note == null || !mounted) return;
-    await _decide(listing, approve: false, note: note);
+    if (note == null || !mounted) return false;
+    return _decide(listing, approve: false, note: note);
   }
 
-  Future<void> _decide(Listing listing, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
+  Future<bool> _decide(Listing listing, {required bool approve, int runDays = kListingDurationDays, String note = ''}) async {
     setState(() => _busy.add(listing.id));
     try {
       await _queue.decide(listing.id, approve: approve, runDays: runDays, note: note);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _busy.remove(listing.id));
-      if (_lapsed(e)) return _stepUp();
+      if (_lapsed(e)) {
+        _stepUp();
+        return false;
+      }
       if (e is ApiException && e.code == 'not_found') {
         setState(() => _listings = _without(listing));
         showAlertToast(kListingQueueGone, context);
@@ -138,9 +148,9 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
       } else {
         showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);
       }
-      return;
+      return false;
     }
-    if (!mounted) return;
+    if (!mounted) return true;
     setState(() {
       _busy.remove(listing.id);
       _listings = _without(listing);
@@ -150,6 +160,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
     // (rev22, Q-1).
     showDoneToast(approve ? 'تم اعتماد العرض' : 'تم رفض العرض وإبلاغ صاحبه', context);
     _readAgainIfEmptied();
+    return true;
   }
 
 
@@ -236,7 +247,9 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
                             final Listing listing = _listings[index - (_full ? 1 : 0)];
                             return ListingListTile(
                               listing: listing,
-                              onTap: () => openListingPage(context, listing),
+                              onTap: () => openListingPage(context, listing,
+                                  reviewBar: ReviewDecisionBar(
+                                      onApprove: () => _approve(listing), onReject: () => _reject(listing))),
                               trailing: _reviewFooter(listing),
                             );
                           },
