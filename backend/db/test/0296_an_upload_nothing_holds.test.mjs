@@ -104,15 +104,18 @@ describe('0296 an upload nothing holds', () => {
     const neverFinished = await signedOnly();
     const neverAttached = await finished();
     const chatPicture = await finished('chat_image');   // no door attaches one yet
+    // ORPHAN-UPLOADS (rev11's V-a on VERIFY-API): a private identity document whose request never landed, or was
+    // refused, is held by nothing; it is let go and removed by the same two steps, not kept for ever.
+    const privateDocument = await finished('verification_doc');
     const attached = await finished(); await listingWith(attached);
     const withinTheDay = await finished();
     const cascaded = await finished(); await db.query('DELETE FROM listings WHERE id = $1', [await listingWith(cascaded)]);
-    await aged([neverAttached, chatPicture, attached, cascaded], '2 days');
+    await aged([neverAttached, chatPicture, privateDocument, attached, cascaded], '2 days');
     await aged([withinTheDay], '23 hours');
     await db.query("UPDATE uploads SET created_at = now() - interval '2 days' WHERE id = $1", [neverFinished]);
 
-    assert.ok(await letGo() >= 3, 'the three that nothing held were not let go');
-    for (const [name, id] of Object.entries({ neverAttached, chatPicture, cascaded })) {
+    assert.ok(await letGo() >= 4, 'the four that nothing held were not let go');
+    for (const [name, id] of Object.entries({ neverAttached, chatPicture, privateDocument, cascaded })) {
       assert.notEqual(await letGoneAt(id), null, `${name} was not let go`);
     }
     for (const [name, id] of Object.entries({ attached, withinTheDay, neverFinished })) {
@@ -123,11 +126,11 @@ describe('0296 an upload nothing holds', () => {
 
     // THEN THE MACHINERY THAT WAS ALREADY THERE: an hour on, the store sweep lists them — behind
     // its own guard — and the row is forgotten once the object is gone.
-    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = ANY($1)", [[neverAttached, chatPicture, cascaded]]);
+    await db.query("UPDATE uploads SET detached_at = now() - interval '2 hours' WHERE id = ANY($1)", [[neverAttached, chatPicture, privateDocument, cascaded]]);
     const listed = new Set((await asWorker('SELECT id FROM uploads_detached(200)')).rows.map((r) => r.id));
-    assert.deepEqual([neverAttached, chatPicture, cascaded].map((id) => listed.has(id)), [true, true, true]);
+    assert.deepEqual([neverAttached, chatPicture, privateDocument, cascaded].map((id) => listed.has(id)), [true, true, true, true]);
     assert.equal(listed.has(attached), false);
-    for (const id of [neverAttached, chatPicture, cascaded]) {
+    for (const id of [neverAttached, chatPicture, privateDocument, cascaded]) {
       assert.equal(Number((await asWorker('SELECT upload_forget($1) AS n', [id])).rows[0].n), 1);
     }
   });
