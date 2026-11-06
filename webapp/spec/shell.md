@@ -1,5 +1,9 @@
 # App shell, splash, routing and version gate
 
+> **Paths into the app's Dart below may name its Firebase build,** which left the app with Firebase in API-ONLY
+> (f4894927, owner 2 Nov 2026): such a path is the history this specification was written from, not a file to
+> keep in step with. The app's live code is its API build (`mobile-app/lib/data/api/`).
+
 Reverse-engineered from the Flutter source at `mobile-app/` (build `1.2.2+24`,
 `pubspec.yaml:20`). Every statement below is taken from code that was read in
 full; anything unverified is listed in §11 (open questions) rather than

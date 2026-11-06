@@ -9,7 +9,7 @@ import { parseStamp } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
 
 /**
- * One marketplace listing, matching `lib/ui/widgets/good_card.dart`.
+ * One marketplace listing, as `lib/ui/widgets/good_card.dart` drew it (the app's Firebase build, removed in API-ONLY f4894927).
  *
  * The price is shown as the seller wrote it, not as a parsed number: sellers
  * write "قابل للتفاوض" or "من ٥٠٠ إلى ١٠٠٠", and rewriting that into a figure

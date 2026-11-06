@@ -48,7 +48,7 @@ export const firebaseSaveSheetEngine: SaveSheetEngine = {
   // Capped at MAX_BOOKS, which is also what the sheet enforces on create, so the cap bounds the read without ever
   // truncating a list somebody legitimately built. The cap is client-side on both front ends — nothing in
   // `firestore.rules` bounds the collection — so an unlimited query here is billable without limit.
-  // `ideabooks_firestore.dart:39` caps the same read at `kMaxIdeabooks`, which is the same 20.
+  // `ideabooks_firestore.dart:39` capped the same read at `kMaxIdeabooks`, the same 20 (the app's Firebase build, removed in API-ONLY f4894927).
   async shelf(photo) {
     const phone = (await signedIn())?.uid ?? null;
     if (!phone || photo.from !== "firestore") return [];

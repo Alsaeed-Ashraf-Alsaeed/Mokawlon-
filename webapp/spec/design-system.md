@@ -1,5 +1,9 @@
 # Design system: colour, type, space, motion and the ScreenUtil frame
 
+> **Paths into the app's Dart below may name its Firebase build,** which left the app with Firebase in API-ONLY
+> (f4894927, owner 2 Nov 2026): such a path is the history this specification was written from, not a file to
+> keep in step with. The app's live code is its API build (`mobile-app/lib/data/api/`).
+
 Reverse-engineered from the Flutter source at `mobile-app/` (build `1.2.2+24`,
 `pubspec.yaml:20`; `pubspec.lock` pins `flutter: ">=3.44.0"`, `dart: ">=3.12.0"`,
 `flutter_screenutil: 5.9.3`, `flutter_styled_toast: 2.2.1`). Every statement

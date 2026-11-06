@@ -18,7 +18,7 @@
  * every combination of them landing without the others before it was a batch: a
  * hired contractor on a project still advertised as open, rivals waiting forever
  * on offers that had already lost. `approveApplication` in
- * `users_firestore.dart` is the same batch; the two must move together.
+ * `users_firestore.dart` was the same batch (the app's Firebase build, removed in API-ONLY f4894927); nothing is left to move with it.
  *
  * The hire record that entitles the customer to review this contractor is NOT
  * written here. `users/{customer}/hires` is `allow write: if false` to every

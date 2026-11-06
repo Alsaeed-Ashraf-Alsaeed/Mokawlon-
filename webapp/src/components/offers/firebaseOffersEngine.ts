@@ -15,7 +15,7 @@ const offerDoc = (customerPhone: string, date: string, contractorPhone: string) 
 export const firebaseOffersEngine: OffersEngine = {
   // Accepting is one batch, not three writes: the chosen offer approved, every other live offer rejected, and the
   // project in progress and closed to new offers — three spellings of one decision (`approveApplication` in
-  // users_firestore.dart is the same batch). The hire record is not written here: `onApplicationApproved` writes it.
+  // users_firestore.dart was the same batch, the app's Firebase build, removed in API-ONLY f4894927). The hire record is not written here: `onApplicationApproved` writes it.
   // The winner is told first, the rivals in one batch after, as `approveApplicationFromCubit` does.
   async approve(project, chosen, offers) {
     try {

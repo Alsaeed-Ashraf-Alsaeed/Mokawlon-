@@ -2,7 +2,7 @@
 // word from ReviewFormLive.tsx, with the form's reasons for them.
 //
 // THE ID IS THE DEDUPE. A review is written at `{raterPhone}|{projectDate}`, built the same way here, in
-// `reviews_firestore.dart` and in the `reviewIdIsMine` rule — which reconstructs it from `request.auth.uid` and refuses
+// `reviews_firestore.dart` (the app's Firebase build, removed in API-ONLY f4894927) and in the `reviewIdIsMine` rule — which reconstructs it from `request.auth.uid` and refuses
 // anything else. So authorship is unforgeable without a `split()`, and one review per job is enforced by the database
 // rather than by a scan the client hopes is complete.
 //

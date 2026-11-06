@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 /**
  * The WhatsApp OTP client, ported from
- * `mobile-app/lib/data/web_services/users_firestore/otp_api.dart`.
+ * `mobile-app/lib/data/web_services/users_firestore/otp_api.dart` (the app's Firebase build, removed in API-ONLY f4894927).
  *
  * Identity in Mokawlon does not come from Firebase phone auth. `requestOtp`
  * sends a code over WhatsApp; `verifyOtp` checks it against a peppered hash held
@@ -51,7 +51,7 @@ export interface OtpResult {
 const GENERIC = "حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى";
 
 /**
- * `otp_api.dart:24-47`. Note that `not_configured`, `ip_daily_limit` and
+ * `otp_api.dart:24-47` (removed, above). Note that `not_configured`, `ip_daily_limit` and
  * `ip_hourly_limit` deliberately have no dedicated copy and fall through to the
  * generic message — the user can do nothing about any of them.
  */

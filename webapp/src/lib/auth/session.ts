@@ -5,7 +5,7 @@
 
 /**
  * Sign-in, ported from
- * `mobile-app/lib/data/web_services/users_firestore/session.dart`.
+ * `mobile-app/lib/data/web_services/users_firestore/session.dart` (the app's Firebase build, removed in API-ONLY f4894927).
  *
  * `verifyOtp` mints a custom token whose uid is the phone number. Exchanging it
  * here is what finally gives Firestore an identity its rules can check.

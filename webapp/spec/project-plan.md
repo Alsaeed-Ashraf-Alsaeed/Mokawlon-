@@ -1,5 +1,9 @@
 # مراحل المشروع والدفعات — Project plan and editor
 
+> **Paths into the app's Dart below may name its Firebase build,** which left the app with Firebase in API-ONLY
+> (f4894927, owner 2 Nov 2026): such a path is the history this specification was written from, not a file to
+> keep in step with. The app's live code is its API build (`mobile-app/lib/data/api/`).
+
 Reverse-engineered from the Flutter app at `/Users/elsaid/me/Mokawlon-/mobile-app`.
 Every statement below was read out of the Dart / JS / rules source. Anything not
 verified in code is listed in §11 rather than asserted.

@@ -7,7 +7,7 @@ import "server-only";
  * Server-side reads of the project-requests board.
  *
  * Ported from `paginateAskedServices`
- * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:658`).
+ * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:658`, the app's Firebase build, removed in API-ONLY f4894927).
  *
  * Requests live at `users/{customerPhone}/askedServices/{date}` and are read
  * with a **collection-group** query, authorised by the recursive-wildcard rule
@@ -42,7 +42,7 @@ import {
 import { asString } from "@/lib/models/parse";
 import { cityMatches } from "@/lib/cities";
 
-/** `users_firestore.dart:88` — the same page size the app uses. */
+/** `users_firestore.dart:88` — the page size the app's Firebase build used (removed in API-ONLY f4894927). */
 export const PAGE_SIZE = 15;
 
 /**

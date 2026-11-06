@@ -6,7 +6,7 @@ import "server-only";
 /**
  * Server-side reads of the contractor directory.
  *
- * Ported from `mobile-app/lib/data/web_services/users_firestore/users_firestore.dart`
+ * Ported from `mobile-app/lib/data/web_services/users_firestore/users_firestore.dart` (the app's Firebase build, removed in API-ONLY f4894927)
  * (`paginateAllWorkers`, `getEachWorkerData`).
  *
  * ## Why this file exists at all
@@ -24,7 +24,7 @@ import { withCityFilter } from "@/lib/cities";
 import { cachedListing } from "@/lib/data/cached";
 import { reviewFromJson, type Review } from "@/lib/models/review";
 
-/** `users_firestore.dart:88` — the same page size the app uses. */
+/** `users_firestore.dart:88` — the page size the app's Firebase build used (removed in API-ONLY f4894927). */
 export const PAGE_SIZE = 15;
 
 /**

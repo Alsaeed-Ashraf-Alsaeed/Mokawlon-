@@ -1,5 +1,9 @@
 # Service requests and offers
 
+> **Paths into the app's Dart below may name its Firebase build,** which left the app with Firebase in API-ONLY
+> (f4894927, owner 2 Nov 2026): such a path is the history this specification was written from, not a file to
+> keep in step with. The app's live code is its API build (`mobile-app/lib/data/api/`).
+
 Reverse-engineered from the Flutter app at `mobile-app/`, the Cloud Functions at
 `backend/functions/index.js`, and `firestore.rules` / `firestore.rules.next` /
 `firestore.indexes.json` at the repo root. Every claim below is traceable to a

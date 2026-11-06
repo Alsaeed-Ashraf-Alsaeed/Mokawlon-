@@ -7,7 +7,7 @@ import "server-only";
  * Server-side reads of the materials marketplace.
  *
  * Ported from `paginateAllGoods`
- * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:326-344`).
+ * (`mobile-app/lib/data/web_services/users_firestore/users_firestore.dart:326-344`, the app's Firebase build, removed in API-ONLY f4894927).
  *
  * Listings live at `users/{sellerPhone}/goods/{date}` and are read with a
  * **collection-group** query — the feed is not rooted at any one seller.
@@ -27,7 +27,7 @@ import { goodFromJson, type GoodModel } from "@/lib/models/good";
 import { cachedListing } from "@/lib/data/cached";
 import { withCityFilter } from "@/lib/cities";
 
-/** `users_firestore.dart:88` — the same page size the app uses. */
+/** `users_firestore.dart:88` — the page size the app's Firebase build used (removed in API-ONLY f4894927). */
 export const PAGE_SIZE = 15;
 
 const configured = (): boolean => Boolean(process.env.FIREBASE_SERVICE_ACCOUNT);

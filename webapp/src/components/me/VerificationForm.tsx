@@ -84,7 +84,7 @@ export function VerificationForm({
         status: "pending",
       },
       // Merged, and that is load-bearing for a RESUBMISSION after a rejection
-      // — the same fix as `submitVerification` in `users_firestore.dart`.
+      // — the same fix as `submitVerification` in `users_firestore.dart` (the app's Firebase build, removed in API-ONLY f4894927).
       //
       // The trigger mirrors its findings onto this document, and a moderator's
       // verdict adds `decidedBy`, `decidedAt` and `note`. A non-merging write

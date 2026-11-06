@@ -1,5 +1,9 @@
 # Security rules, roles and the authorisation model
 
+> **Paths into the app's Dart below may name its Firebase build,** which left the app with Firebase in API-ONLY
+> (f4894927, owner 2 Nov 2026): such a path is the history this specification was written from, not a file to
+> keep in step with. The app's live code is its API build (`mobile-app/lib/data/api/`).
+
 **Area owner:** the Firestore/Storage rulesets and everything a web client must
 assume about them.
 

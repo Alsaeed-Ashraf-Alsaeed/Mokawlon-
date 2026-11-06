@@ -32,7 +32,7 @@ worth writing down where, because it is not where you would guess:
 
 Then, specific to the browser:
 
-* `putFile(File)` in `firebase_storage.dart` has no web implementation; uploads
+* `putFile(File)` in `firebase_storage.dart` (the app's Firebase build, removed in API-ONLY f4894927) had no web implementation; uploads
   need `putData(bytes)`. Same for `FlutterImageCompress.compressAndGetFile` and
   `ui.ImmutableBuffer.fromFilePath`.
 * Phone-number sign-in needs reCAPTCHA configured, and the deployed domain
