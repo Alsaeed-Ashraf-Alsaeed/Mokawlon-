@@ -325,25 +325,24 @@ class _HomePageState extends State<HomePage>
   // ==========================================================================
 
   /// The label under the centre destination.
+  //
+  // THE OWNER, 6 Nov 2026 (asked, with 4.2.2 named): «أعلن» is every signed-in account's centre
+  // action, a customer's too; a customer still posts a job from the home feed's «اطلب خدمة».
   String get publishLabel {
     if (isGuestUser) return 'احسب';
-    return isCustomer ? 'اطلب' : 'أعلن';
+    return 'أعلن';
   }
 
   /// The centre destination's glyph. Filled by [_ActionIcon] either way.
   IconData get publishIcon {
     if (isGuestUser) return Icons.calculate_outlined;
-    return isCustomer ? Icons.post_add : Icons.campaign_outlined;
+    return Icons.campaign_outlined;
   }
 
   /// Runs the centre destination.
   void openPrimaryAction() {
     if (isGuestUser) {
       openCostEstimator();
-      return;
-    }
-    if (isCustomer) {
-      openRequestService();
       return;
     }
     openPublishAd();
