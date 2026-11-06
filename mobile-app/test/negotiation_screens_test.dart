@@ -8,8 +8,12 @@
 // and a busy mark that belongs to ONE quote — every API quote carries the same empty phone, which
 // the marks used to key on.
 import 'dart:async';
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -315,6 +319,110 @@ void main() {
     ], <int>[0, 0, 0, 0]);
     expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'the way back in is the re-file (D13, back to pending)');
     expect(rejected.rounds, isEmpty);
+  });
+
+  testWidgets('THE CONTRACTOR\'S TWO ANSWERS AT THE LARGEST TEXT SIZE (rev22\'s TURN O-1): on a 360-wide phone at 2.0, '
+      '«أوافق على …» and «لا أستطيع» stack full width, each on one line inside its button and the screen, where side by side '
+      'the acceptance ran 33px (72000) and 61px (7300000) past the screen; at 1.0 they stay side by side', (WidgetTester tester) async {
+    // The app's own Arabic font, as complaints_intake_api_test.dart loads it: the test font draws every glyph a full square.
+    final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+    for (final String family in <String>['font', 'Roboto']) {
+      await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+    }
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.physicalSize = const Size(1080, 2340);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    userPhone = _contractor;
+    ServiceApplication mine(int price) => ServiceApplication.fromJson(<String, dynamic>{
+          'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': price + 1000, 'message': 'عرض',
+          'date': _hoursAgo(3), 'negotiation': 'countered',
+          'rounds': <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': price, 'at': _hoursAgo(1)}],
+        });
+    Rect paragraph(Finder text, {required String name}) {
+      expect(text, findsOneWidget, reason: name);
+      final RenderParagraph p = tester.renderObject<RenderParagraph>(text);
+      final List<TextBox> boxes = p.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: p.text.toPlainText().length));
+      expect(boxes.map((TextBox b) => b.top.round()).toSet(), hasLength(1), reason: '$name is drawn on one line');
+      expect(p.didExceedMaxLines, isFalse, reason: name);
+      return tester.getRect(text);
+    }
+
+    for (final (double scale, int price, bool stacked) in <(double, int, bool)>[
+      (1.0, 72000, false), (2.0, 72000, true), (2.0, 7300000, true),
+    ]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine(price)), _contractor));
+      final String at = '$scale, $price';
+      expect(tester.takeException(), isNull, reason: 'nothing overflows ($at)');
+      final Finder acceptText = find.text('أوافق على $price ريال');
+      final Finder declineText = find.text('لا أستطيع');
+      final Rect accept = paragraph(acceptText, name: 'the acceptance ($at)');
+      final Rect decline = paragraph(declineText, name: '«لا أستطيع» ($at)');
+      final Rect acceptButton = tester.getRect(find.ancestor(of: acceptText, matching: find.byType(ElevatedButton)));
+      final Rect declineButton = tester.getRect(find.ancestor(of: declineText, matching: find.byType(OutlinedButton)));
+      for (final (String name, Rect label, Rect button) in <(String, Rect, Rect)>[
+        ('the acceptance', accept, acceptButton), ('«لا أستطيع»', decline, declineButton),
+      ]) {
+        expect(<bool>[label.left >= button.left - 0.5, label.right <= button.right + 0.5, button.left >= 0, button.right <= 360],
+            <bool>[true, true, true, true], reason: '$name inside its button and the screen ($at): $label in $button');
+      }
+      // Centres, not tops: the two buttons are not one height (38.h against Material's 40 at the least), and a row centres them.
+      if (stacked) {
+        expect(acceptButton.bottom <= declineButton.top, isTrue, reason: 'stacked, the acceptance first ($at): $acceptButton over $declineButton');
+      } else {
+        expect((acceptButton.center.dy - declineButton.center.dy).abs() < 0.5, isTrue,
+            reason: 'CONTROL: side by side ($at): $acceptButton beside $declineButton');
+      }
+      if (stacked) {
+        expect(<double>[acceptButton.width, declineButton.width], <double>[declineButton.width, acceptButton.width],
+            reason: 'each full width ($at)');
+      }
+    }
+  });
+
+  testWidgets('THE TWO ANSWERS MEASURE EACH LABEL: a short acceptance still stacks when «لا أستطيع» alone outgrows its third, '
+      'and a long one stacks when it alone outgrows its two thirds (on the app\'s font, 304 wide, the section\'s width at 360)',
+      (WidgetTester tester) async {
+    final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+    for (final String family in <String>['font', 'Roboto']) {
+      await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+    }
+    tester.view.devicePixelRatio = 3.0;
+    tester.view.physicalSize = const Size(1080, 2340);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    const String short = 'أوافق';
+    const String long = 'أوافق على 7300000 ريال شاملة الضريبة والتوريد';
+    Future<bool> stacked(double scale, String label) async {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: 304,
+                  child: CounterAnswers(acceptLabel: label, busy: false, onDecline: () {}, onAccept: () {}),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: '$scale, $label');
+      final Rect accept = tester.getRect(find.byType(ElevatedButton));
+      final Rect decline = tester.getRect(find.byType(OutlinedButton));
+      return accept.bottom <= decline.top;
+    }
+
+    expect(await stacked(1.0, short), isFalse, reason: 'CONTROL: both fit at 1.0, side by side');
+    expect(await stacked(2.0, short), isTrue, reason: 'only «لا أستطيع» outgrows its share at 2.0: the short acceptance fits its two thirds');
+    expect(await stacked(1.0, long), isTrue, reason: 'only the long acceptance outgrows its share at 1.0: «لا أستطيع» fits its third');
   });
 
   testWidgets('A PROJECT THE SERVER MAY HAVE COMPLETED ITSELF (rev22, API-ONLY O-5): the customer\'s page reads its state '

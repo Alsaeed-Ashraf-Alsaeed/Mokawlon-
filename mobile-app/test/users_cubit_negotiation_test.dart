@@ -113,7 +113,8 @@ void main() {
     expect(tells.rounds, <String>['$_contractor|contractor|declined|0|declined']);
   });
 
-  test('A DECLINE PAST THE EIGHTH ROUND is refused like any round: the other side\'s counter is last, but no round is left', () async {
+  test('A DECLINE OR AN ACCEPTANCE PAST THE EIGHTH ROUND is refused like any round: the other side\'s counter is last, but no '
+      'round is left (the door\'s rounds_full)', () async {
     final _Negotiation tells = _Negotiation();
     final ServiceApplication full = _phoned();
     for (int i = 0; i < kMaxQuoteRounds; i++) {
@@ -121,17 +122,41 @@ void main() {
           price: 38000 + i, at: '2026-09-24 11:00:00.000000'));
     }
     expect(full.rounds.last.by, RoundBy.customer, reason: 'CONTROL: the customer countered last');
-    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: full, kind: RoundKind.declined),
-        isNull);
+    for (final RoundKind answer in <RoundKind>[RoundKind.declined, RoundKind.accepted]) {
+      expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: full, kind: answer),
+          isNull, reason: answer.name);
+    }
     expect(tells.rounds, isEmpty);
   });
 
-  test('AN ACCEPTANCE ON ROUND ONE still accepts the original terms (0262), on a pending quote; on a REJECTED quote the cubit '
-      'files no round of any kind (rev11\'s FR17 T-a)', () async {
+  test('AN ACCEPTANCE ANSWERS THE OTHER SIDE\'S COUNTER, as the door holds it (0263, 0265; rev22\'s TURN F-1): with no counter, '
+      'under one\'s own, after a decline or after an acceptance it files nothing; under the other side\'s it files; on a REJECTED '
+      'quote the cubit files no round of any kind (rev11\'s FR17 T-a)', () async {
     final _Negotiation tells = _Negotiation();
-    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: _phoned(), kind: RoundKind.accepted),
-        isNotNull, reason: 'CONTROL: nobody countered, and an acceptance is not an answer to one');
-    expect(tells.rounds, <String>['$_contractor|customer|accepted|0|agreed']);
+    ServiceApplication withRound(RoundBy by) => _phoned()
+      ..rounds.add(QuoteRound(by: by, kind: RoundKind.counter, price: 38000, at: '2026-09-24 11:00:00.000000'));
+    for (final String phone in <String>[_customer, _contractor]) {
+      expect(await _Party(phone, tells).fileQuoteRound(askedService: _project(), application: _phoned(), kind: RoundKind.accepted),
+          isNull, reason: 'nobody countered: the door answers 409 nothing_to_accept ($phone)');
+    }
+    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: withRound(RoundBy.customer), kind: RoundKind.accepted),
+        isNull, reason: 'the customer\'s own counter is last: the other side has made none');
+    // The customer's counter answered already: after a decline (0265) or an acceptance (0358, TURN-c) the door refuses another.
+    for (final RoundKind answer in <RoundKind>[RoundKind.declined, RoundKind.accepted]) {
+      final ServiceApplication answered = withRound(RoundBy.customer)
+        ..rounds.add(QuoteRound(by: RoundBy.contractor, kind: answer, at: '2026-09-24 12:00:00.000000'));
+      expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: answered, kind: RoundKind.accepted),
+          isNull, reason: 'after ${answer.name}');
+    }
+    expect(tells.rounds, isEmpty);
+    // CONTROLS, each a case the door takes (backend/api's negotiation-write.db.test.ts at 124f867f: "0263: an acceptance records
+    // the counter it answers" and "0356: a counter out of its maker's turn"): the contractor accepts the customer's counter,
+    // which is what «أوافق على …» files, and the customer accepts the contractor's.
+    expect(await _Party(_contractor, tells).fileQuoteRound(askedService: _project(), application: withRound(RoundBy.customer), kind: RoundKind.accepted),
+        isNotNull, reason: 'CONTROL: the contractor answers the customer\'s counter');
+    expect(await _Party(_customer, tells).fileQuoteRound(askedService: _project(), application: withRound(RoundBy.contractor), kind: RoundKind.accepted),
+        isNotNull, reason: 'CONTROL: the customer answers the contractor\'s counter');
+    expect(tells.rounds, <String>['$_contractor|contractor|accepted|0|agreed', '$_contractor|customer|accepted|0|agreed']);
     tells.rounds.clear();
     ServiceApplication rejected() => _phoned(status: 'rejected')
       ..rounds.add(QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 38000, at: '2026-09-24 11:00:00.000000'));

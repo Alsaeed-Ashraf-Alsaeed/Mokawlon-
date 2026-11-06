@@ -1377,29 +1377,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     if (_mine!.awaitingRoundFrom == RoundBy.contractor &&
                         _mine!.canCounter) ...<Widget>[
                       SizedBox(height: 8.h),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: OutlinedButton(
-                              onPressed: _roundBusyFor == _mine!.quoteKey
-                                  ? null
-                                  : () => _settleRound(RoundKind.declined),
-                              child: Text('لا أستطيع',
-                                  style: TextStyle(fontSize: 12.r)),
-                            ),
-                          ),
-                          SizedBox(width: 8.w),
-                          Expanded(
-                            flex: 2,
-                            child: ProfileActionButton(
-                              text: 'أوافق على '
-                                  '${_mine!.standingPrice.round()} ريال',
-                              icon: Icons.check,
-                              busy: _roundBusyFor == _mine!.quoteKey,
-                              onTap: () => _settleRound(RoundKind.accepted),
-                            ),
-                          ),
-                        ],
+                      CounterAnswers(
+                        acceptLabel: 'أوافق على '
+                            '${_mine!.standingPrice.round()} ريال',
+                        busy: _roundBusyFor == _mine!.quoteKey,
+                        onDecline: () => _settleRound(RoundKind.declined),
+                        onAccept: () => _settleRound(RoundKind.accepted),
                       ),
                       // A negotiation with only two answers is not a
                       // negotiation. The customer can propose a number, so the
@@ -2026,6 +2009,85 @@ class _CounterSheetState extends State<_CounterSheet> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The contractor's two answers to the customer's counter: «لا أستطيع» in a third and «أوافق على …» in two thirds, side by
+/// side where each label fits its share at the text size the phone is set to, and stacked full width where either does not.
+/// Side by side always, at the largest text size on a 360-wide phone, «أوافق على 72000 ريال» ran 33px past the screen
+/// (61px at 7300000) and «لا أستطيع» was cut (rev22's TURN O-1, on Mokawlon_Phone).
+class CounterAnswers extends StatelessWidget {
+  const CounterAnswers({
+    super.key,
+    required this.acceptLabel,
+    required this.busy,
+    required this.onDecline,
+    required this.onAccept,
+  });
+
+  static const String declineLabel = 'لا أستطيع';
+
+  final String acceptLabel;
+  final bool busy;
+  final VoidCallback onDecline;
+  final VoidCallback onAccept;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context);
+    // What a button draws its label in: the theme's labelLarge under the label's own style.
+    final TextStyle base = Theme.of(context).textTheme.labelLarge ?? const TextStyle();
+    final TextStyle declineStyle = TextStyle(fontSize: 12.r);
+    final TextStyle acceptStyle = MyStyles.textsmall.copyWith(fontSize: 12.r);
+    double widthOf(String text, TextStyle style) {
+      final TextPainter painter = TextPainter(
+        text: TextSpan(text: text, style: base.merge(style)),
+        textDirection: TextDirection.rtl,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      final double width = painter.width;
+      painter.dispose();
+      return width;
+    }
+
+    // Material's own padding, 24 a side, taken whole although it narrows as the text grows.
+    const double padding = 48;
+    final double gap = 8.w;
+    final Widget decline = OutlinedButton(
+      onPressed: busy ? null : onDecline,
+      child: Text(declineLabel, style: declineStyle),
+    );
+    final Widget accept = ProfileActionButton(
+      text: acceptLabel,
+      icon: Icons.check,
+      busy: busy,
+      onTap: onAccept,
+    );
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final double third = (constraints.maxWidth - gap) / 3;
+        final bool fits = widthOf(declineLabel, declineStyle) + padding <= third &&
+            widthOf(acceptLabel, acceptStyle) + 6.w + 16.r + padding <= 2 * third;
+        if (fits) {
+          return Row(
+            children: <Widget>[
+              Expanded(child: decline),
+              SizedBox(width: gap),
+              Expanded(flex: 2, child: accept),
+            ],
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            accept,
+            SizedBox(height: 8.h),
+            decline,
+          ],
+        );
+      },
     );
   }
 }

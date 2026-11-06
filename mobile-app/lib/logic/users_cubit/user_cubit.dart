@@ -2195,10 +2195,14 @@ class UsersCubit extends Cubit<UserStates> {
 
     final bool amCustomer = me.phone == askedService.customerPhone;
     if (!amCustomer && me.phone != application.contractorPhone) return null;
-    // A counter is filed only in the filer's turn (O-3); an acceptance while a
-    // round may be filed at all; a decline only as the answer to the OTHER
-    // side's counter, which is what the door now holds it to
-    // (decline_answers_counter, 409 nothing_to_decline: rev11's FR17 T-b).
+    // A counter is filed only in the filer's turn (O-3, the door's
+    // `round_turn`). An acceptance and a decline each answer the OTHER side's
+    // counter, and are filed only while that counter is the latest round. The
+    // door takes an acceptance only of the other side's latest counter (0263,
+    // 0265, and 0358's TURN-c: `accept_answers_counter`, 409
+    // nothing_to_accept; rev22's TURN F-1), and a decline the same way
+    // (0356: `decline_answers_counter`, 409 nothing_to_decline; rev11's FR17
+    // T-b).
     final RoundBy side = amCustomer ? RoundBy.customer : RoundBy.contractor;
     final bool mayFile;
     switch (kind) {
@@ -2206,7 +2210,7 @@ class UsersCubit extends Cubit<UserStates> {
         mayFile = application.canCounterAs(side);
         break;
       case RoundKind.accepted:
-        mayFile = application.canCounter;
+        mayFile = application.canCounter && application.awaitingRoundFrom == side;
         break;
       case RoundKind.declined:
         mayFile = application.canCounter && application.awaitingRoundFrom == side;
