@@ -9,6 +9,7 @@
 // STORE can address the contractor (H6-1): the cubit here carries a store keyed by phone, so on an
 // API quote it cannot; project_review_screens_test drives the store that keys by account. The plan
 // card is drawn once someone is hired, and opens the API's schedule as the customer's side (E-2).
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -37,6 +38,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart' show profileNeedsFetch;
+import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
@@ -108,6 +110,9 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   /// Thrown for a page past the first while set.
   Object? olderFailure;
 
+  /// While set, a read of the first page waits for it: a re-read held in flight.
+  Completer<void>? holdFirst;
+
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     asked++;
@@ -115,6 +120,7 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
     from.add(key);
     if (pages == null) return QuotesOnPage(rows);
     if (key.isNotEmpty && olderFailure != null) throw olderFailure!;
+    if (key.isEmpty && holdFirst != null) await holdFirst!.future;
     return pages![key]!;
   }
 
@@ -584,6 +590,51 @@ void main() {
     await _settle(tester);
     expect(quotes.from, <String>['', 'c2', '', 'c2']);
     expect(find.text('مقاول d'), findsOneWidget, reason: 'the quote acted on is still drawn');
+  });
+
+  testWidgets('D11-b: «عروض أقدم» WHILE THE LIST IS READ AGAIN asks for nothing and is drawn busy; once the re-read lands it '
+      'asks from the re-read\'s own cursor, and the page it brings stays (rev22\'s NIT-1 on D11-PAGE-app)', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(pages: <String, QuotesOnPage>{
+      '': QuotesOnPage(<ServiceApplication>[_priced('a', 50000, hoursAgo: 1), _priced('b', 45000, hoursAgo: 2)],
+          next: const PageCursor('c2')),
+      'c2': QuotesOnPage(<ServiceApplication>[_priced('c', 40000, hoursAgo: 3)], next: const PageCursor('c3')),
+      'c3': QuotesOnPage(<ServiceApplication>[_priced('d', 30000, hoursAgo: 4)]),
+    }, refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    await _pump(tester, _countedRow(4), _Owner(quotes));
+    await tester.ensureVisible(find.text('عروض أقدم'));
+    await tester.tap(find.text('عروض أقدم'));
+    await _settle(tester);
+    expect(find.text('مقاول c'), findsOneWidget, reason: 'CONTROL: page two drawn, a page left');
+    // A refused hire reads the list again; its first page is held in flight.
+    quotes.holdFirst = Completer<void>();
+    await tester.ensureVisible(find.text('قبول').first);
+    await tester.tap(find.text('قبول').first);
+    await _settle(tester);
+    await tester.tap(_inDialog('قبول'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', ''], reason: 'CONTROL: the re-read is out');
+    // The press a person makes then, once the refusal's snackbar has gone from over the footer: on «عروض أقدم» if it is drawn,
+    // else where the footer is.
+    await tester.pump(const Duration(seconds: 6));
+    await _settle(tester);
+    final Finder older = find.text('عروض أقدم');
+    final bool offered = older.evaluate().isNotEmpty;
+    await tester.ensureVisible(find.byType(ListEndFooter));
+    await tester.tap(offered ? older : find.byType(ListEndFooter), warnIfMissed: false);
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', ''], reason: 'nothing asked while the re-read is out');
+    expect(offered, isFalse, reason: 'drawn busy while the re-read is out');
+    quotes.holdFirst!.complete();
+    quotes.holdFirst = null;
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', '', 'c2'], reason: 'the re-read reads to the depth drawn');
+    expect(find.text('مقاول c'), findsOneWidget);
+    await tester.ensureVisible(find.text('عروض أقدم'));
+    await tester.tap(find.text('عروض أقدم'));
+    await _settle(tester);
+    expect(quotes.from, <String>['', 'c2', '', 'c2', 'c3'], reason: 'from the re-read\'s own cursor');
+    expect(<int>[find.text('مقاول c').evaluate().length, find.text('مقاول d').evaluate().length], <int>[1, 1]);
+    expect(find.text('عروض أقدم'), findsNothing, reason: 'the list is whole');
   });
 
   testWidgets('D11-PAGE CONTROL: the hire\'s dialog on a whole list with no other pending quote says nothing of declining the rest', (WidgetTester tester) async {

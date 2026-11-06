@@ -148,6 +148,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// to the list it replaced.
   int _readGeneration = 0;
 
+  /// Reads from the first page still out. While one is, «عروض أقدم» is drawn busy and asks for
+  /// nothing: pressed then, it took the cursor of the list the re-read was about to replace, under
+  /// the re-read's own generation, so the page it brought was dropped when the re-read landed a
+  /// page short (rev22's NIT-1 on D11-PAGE-app).
+  int _rereads = 0;
+
   /// Whether every quote on the project is drawn: no page is left. A reduction over the quotes —
   /// the summary's figures, the «الأقل سعرًا» and «الأسرع» marks, the cheapest and fastest
   /// orders — is a claim about ALL of them, and is drawn only then (rev11's FR16, relayed for the
@@ -279,18 +285,27 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         // one taken on a quote past the first page leaves it in view (D11-PAGE). A page that
         // brings nothing new ends the walk.
         final int drawn = _applications.length;
-        QuotesOnPage page = await _usersCubit.loadAskedServiceApplications(widget.askedService);
         final List<ServiceApplication> list = <ServiceApplication>[];
-        _keepEachOnce(list, page.items);
-        PageCursor? next = page.next;
-        ServiceApplication? approved = page.approved;
-        while (next != null && list.length < drawn) {
-          final int before = list.length;
-          page = await _usersCubit.loadAskedServiceApplications(widget.askedService, after: next);
+        PageCursor? next;
+        ServiceApplication? approved;
+        // Drawn busy only where a footer is drawn: the first read, from initState, draws none yet.
+        _rereads++;
+        if (_applications.isNotEmpty) setState(() {});
+        try {
+          QuotesOnPage page = await _usersCubit.loadAskedServiceApplications(widget.askedService);
           _keepEachOnce(list, page.items);
           next = page.next;
-          approved = page.approved ?? approved;
-          if (list.length == before) break;
+          approved = page.approved;
+          while (next != null && list.length < drawn) {
+            final int before = list.length;
+            page = await _usersCubit.loadAskedServiceApplications(widget.askedService, after: next);
+            _keepEachOnce(list, page.items);
+            next = page.next;
+            approved = page.approved ?? approved;
+            if (list.length == before) break;
+          }
+        } finally {
+          if (mounted) setState(() => _rereads--);
         }
         if (!mounted || generation != _readGeneration) return;
         setState(() {
@@ -338,7 +353,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// alone, never by scrolling, so a failed page is asked again only from «إعادة المحاولة».
   Future<void> _loadOlder() async {
     final PageCursor? after = _next;
-    if (after == null || _olderLoading) return;
+    if (after == null || _olderLoading || _rereads > 0) return;
     final int generation = _readGeneration;
     setState(() {
       _olderLoading = true;
@@ -1560,7 +1575,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // The site's «عروض أقدم»: D11's next page, appended (D11-PAGE).
             if (!whole)
               ListEndFooter(
-                loading: _olderLoading,
+                loading: _olderLoading || _rereads > 0,
                 completed: false,
                 error: _olderFailed ? 'تعذر تحميل المزيد من العروض' : null,
                 onRetry: _loadOlder,
