@@ -41,7 +41,7 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number; done?: boolean } | null>(null);
 
   async function decide(id: string, status: "approved" | "rejected") {
     if (held) return;
@@ -60,6 +60,9 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
       }
       if (out.kind !== "decided") {
         setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
+      } else {
+        // MODERATOR-IN-ADVERT: the app's confirmation, where the decided card stood.
+        setError({ id: "", message: status === "approved" ? COPY.approved : COPY.rejected, done: true, at: rows.findIndex((x) => x.id === id) });
       }
     } finally {
       setBusy(null);
@@ -68,8 +71,8 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
 
   // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
   // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
-  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
-  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message, done: error.done } : null;
+  const above = left ? <p role={left.done ? "status" : "alert"} className={`mb-4 text-sm ${left.done ? "text-emerald-700" : "text-red-700"}`}>{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (

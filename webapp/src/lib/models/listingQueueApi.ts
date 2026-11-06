@@ -73,6 +73,10 @@ export const LISTING_QUEUE_COPY = {
   empty: "لا توجد عروض بانتظار المراجعة",
   approve: "اعتماد",
   reject: "رفض",
+  // MODERATOR-IN-ADVERT (owner, 6 Nov: "when accept or reject show a toast confirmation"): the app's showDoneToast, word
+  // for word, drawn where the decided row stood.
+  approved: "تم اعتماد العرض",
+  rejected: "تم رفض العرض وإبلاغ صاحبه",
   noPhoto: "بدون صورة",
   untitled: "بدون عنوان",
   run: "مدة العرض",

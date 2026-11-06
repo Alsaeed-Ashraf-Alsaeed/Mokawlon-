@@ -37,6 +37,10 @@ export const AD_QUEUE_COPY = {
   empty: "لا توجد إعلانات بانتظار المراجعة",
   approve: "اعتماد",
   reject: "رفض",
+  // MODERATOR-IN-ADVERT (owner, 6 Nov: "when accept or reject show a toast confirmation"): the app's showDoneToast, word
+  // for word, drawn where the decided row stood.
+  approved: "تم اعتماد الإعلان",
+  rejected: "تم رفض الإعلان وإبلاغ صاحبه",
   notePlaceholder: "سبب الرفض (يظهر للمعلن)",
   failed: DECISION_FAILED,
   // This half's own: an ad no longer there for I11 to decide — withdrawn — on its 404. One another moderator

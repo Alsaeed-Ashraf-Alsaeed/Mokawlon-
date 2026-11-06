@@ -35,7 +35,7 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
   // Per row, as the other queues' halves: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number; done?: boolean } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
 
   async function decide(id: string, status: "approved" | "rejected") {
@@ -54,6 +54,9 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
       }
       if (out.kind !== "decided") {
         setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
+      } else {
+        // MODERATOR-IN-ADVERT: the app's confirmation, where the decided card stood.
+        setError({ id: "", message: status === "approved" ? COPY.approved : COPY.rejected, done: true, at: rows.findIndex((x) => x.id === id) });
       }
     } finally {
       setBusy(null);
@@ -62,12 +65,12 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
 
   // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
   // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
-  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message, done: error.done } : null;
 
   if (rows.length === 0) {
     return (
       <>
-        {left && <p role="alert" className="mt-4 text-sm text-red-600">{left.message}</p>}
+        {left && <p role={left.done ? "status" : "alert"} className={`mt-4 text-sm ${left.done ? "text-emerald-700" : "text-red-600"}`}>{left.message}</p>}
         <p className="mt-10 text-center text-ink-faint">{COPY.empty}</p>
       </>
     );

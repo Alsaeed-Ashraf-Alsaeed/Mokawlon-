@@ -90,6 +90,10 @@ export const PROPERTY_QUEUE_COPY = {
   empty: "لا توجد إعلانات عقارية بانتظار المراجعة",
   approve: "اعتماد ونشر",
   reject: "رفض",
+  // MODERATOR-IN-ADVERT (owner, 6 Nov: "when accept or reject show a toast confirmation"): the app's showDoneToast, word
+  // for word, drawn where the decided row stood.
+  approved: "تم اعتماد الإعلان",
+  rejected: "تم رفض الإعلان وإبلاغ صاحبه",
   run: "مدة النشر",
   notePlaceholder: "سبب الرفض (يصل لصاحب الإعلان)",
   noteLabel: "سبب الرفض",

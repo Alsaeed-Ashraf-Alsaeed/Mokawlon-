@@ -9,7 +9,8 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
-import { AccountMenu } from "@/components/auth/AccountMenu";
+import { AccountMenu, useSignedIn } from "@/components/auth/AccountMenu";
+import { headerCta } from "@/lib/headerCta";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
 
@@ -58,11 +59,9 @@ const NAV: NavItem[] = [
 ];
 
 /**
- * The one action that starts something rather than browsing something. It is
- * the property composer now, not the quote request: listing a property is the
- * conversion the board exists to produce.
+ * The one action that starts something rather than browsing something: the app's centre destination (`headerCta`) —
+ * «أعلن» for a signed-in account, «احسب» for a guest. It was the property composer, which stays in «العقارات».
  */
-const CTA = { href: "/me/properties/new", label: "أضف عقارك" };
 const CTA_SECOND = { href: "/request-quote", label: "اطلب عروض أسعار" };
 
 const AccountSlot = () => (
@@ -131,6 +130,7 @@ export function SiteHeader() {
   const closeTimer = useRef<number | null>(null);
 
   const mounted = useHydrated();
+  const CTA = headerCta(useSignedIn());
 
   const isActive = (href: string) => {
     const base = href.split("?")[0];

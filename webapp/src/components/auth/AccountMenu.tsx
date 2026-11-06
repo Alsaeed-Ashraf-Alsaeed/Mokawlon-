@@ -63,6 +63,13 @@ const subscribe = (cb: () => void) => {
   return () => {};
 };
 
+/** Whether this browser holds a sign-in, once it can be read: false on the server and during hydration, so the markup
+ *  matches what the server sent and swaps after. The header's call to action reads it too (`headerCta`). */
+export function useSignedIn(): boolean {
+  const ready = useSyncExternalStore(subscribe, () => clientReady, () => 0);
+  return ready === 1 && readSignedIn();
+}
+
 export function AccountMenu() {
   const router = useRouter();
   const pathname = usePathname();
