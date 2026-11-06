@@ -47,7 +47,8 @@ export function propertyFromMine(
  * page reads them (detailFromProperty over propertyFromMine), and `hidden` saying why (whyPropertyHidden), never null:
  * this read is reached only once the board has declined the address. Nothing the public page on the new backend would
  * not draw, and nothing that writes: no pin (G5 withholds it, so that page shows the maps link and no map), no save,
- * no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null), no count shown — and no call or
+ * no view counted, no report menu, no «مراسلة» (`writeId` and `saveKey` null) — the count is shown, the database's own,
+ * as the public page now shows it (rev11's FEATURE REVIEW 27, F-2) — and no call or
  * WhatsApp button to the owner's own number (`contactPhone` ""), as the app's own page draws no contact bar for its
  * owner (property_page.dart `_isMine`; rev11, PILL-SIBLINGS F3).
  */
@@ -62,7 +63,7 @@ export function ownPropertyDetail(
     saveKey: null,
     lat: null,
     lng: null,
-    views: null,
+    views: mine.views,
     reportedPhone: "",
     contactPhone: "",
     // The day as core gives it (Riyadh's, to_char), as the public Postgres page prints it — not the instant

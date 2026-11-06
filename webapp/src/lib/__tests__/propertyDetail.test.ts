@@ -112,8 +112,8 @@ describe("a Postgres page's values", () => {
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
       contactPhone: "+966500000000",
-      // Frozen at the load until the write flip, so not shown.
-      views: null,
+      // The database's own count, as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
+      views: 7,
       reportedPhone: "",
       hidden: null,
     });
@@ -178,7 +178,7 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
     nationalAddress: "NATIONAL-ADDRESS-SENTINEL-4475", area: 400, price: 2500000, priceNegotiable: true,
     adLicenseNumber: "7200012345", adLicenseExpiry: "2099-01-01", falLicenseNumber: "1100", extraLicenseNumber: "",
     hasDisputes: true, rightsNotes: "رهن لدى البنك", specs: { bathrooms: 4 },
-    photos: [{ uploadId: null, url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.webp" }],
+    photos: [{ uploadId: null, url: "https://firebasestorage.googleapis.com/v0/b/x/o/a.webp" }], views: 7,
   };
   const NOW = Date.UTC(2026, 10, 1, 9, 0, 0);
   const own = (over: Record<string, unknown> = {}) =>
@@ -218,7 +218,7 @@ describe("the owner's own ad off the board, on the new backend (PILL-SIBLINGS c)
       rightsNotes: "رهن لدى البنك",
       // No call or WhatsApp to the owner's own number (rev11, PILL-SIBLINGS F3): the app draws no contact bar for them.
       contactPhone: "",
-      views: null,
+      views: 7,
       reportedPhone: "",
       hidden: { status: "ended", reviewNote: "" },
     });

@@ -278,9 +278,11 @@ Opens on the `قيد المراجعة` filter (`sponsored_admin_page.dart:63`).
 2. `registerAdView` (`sponsored_cubit.dart:696-712`):
    - returns immediately if `phone.isEmpty` (guest) or `ad.id.isEmpty`;
    - returns if `ad.publisherPhone == phone` (the author's own visit never counts);
-   - on the API build (`SponsoredAdsReads.countsViews` false: the new backend has no view
-     counter for an advert yet) returns here: nothing is sent and nothing is marked, so a later
-     build that counts starts clean;
+   - on the API build (`SponsoredAdsReads.countsViews` false) returns here: nothing is sent and
+     nothing is marked, so a later build that counts starts clean. The new backend HAS a counter
+     for an advert (I7, `POST /api/v1/ads/:id/views`), and the site's new-backend build posts to it
+     from the advert's page (`BumpAdvertViews`; rev11's FEATURE REVIEW 27, F-1); the app's half,
+     `countsViews` true, is the phone lane's;
    - reads `SharedPreferences` key `'adViewed|{ad.id}'`; if `true`, returns;
    - `await incrementViews(ad.id)` → `FieldValue.increment(1)` on `views`;
    - **only then** `prefs.setBool(key, true)` and `ad.views++` in memory. A failed write

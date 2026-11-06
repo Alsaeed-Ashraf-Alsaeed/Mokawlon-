@@ -15,7 +15,8 @@
  * ## Absence
  *
  * `null` for "not given", never a stand-in: no «للبيع» for a missing offer group, no
- * 0 views for an unknown count, no map for a listing with no coordinate.
+ * 0 views for an unknown count (a Postgres page shows the database's own count, content_view_counts, as the listing's
+ * page does: rev11's FEATURE REVIEW 27, F-2), no map for a listing with no coordinate.
  *
  * ## Two fields are Firestore's, for the window before the write flip
  *
@@ -47,10 +48,6 @@
  *    the menu hides itself from the owner by comparing it. The Postgres page has no
  *    such number and must not gain one (AR), so the menu is not shown there
  *    (`pageWidgets`) until a report path that needs no phone exists.
- *  - A LIVE VIEW COUNT. A Firebase build still counts views in Firestore, so Postgres
- *    holds the loader's snapshot there; a frozen number is not shown (`views: null`).
- *    A build for the new backend counts them in Postgres (G11, W-2x), and shows none
- *    yet either: showing the live count there is a change of its own.
  *  - The advertiser's name AS POSTED. Firestore stored the name at posting; Postgres
  *    reads the account's current name, so a renamed account shows its new name.
  *
@@ -227,8 +224,8 @@ export function detailFromCore(
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,
     contactPhone: d.contactPhone,
-    // Frozen at the load until the write flip: see the header.
-    views: null,
+    // The database's own count (content_view_counts), as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
+    views: d.views,
     reportedPhone: "",
     hidden: null,
   };

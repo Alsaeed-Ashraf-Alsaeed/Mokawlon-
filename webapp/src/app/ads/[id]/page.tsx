@@ -17,6 +17,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
+import { BumpAdvertViews } from "@/components/BumpAdvertViews";
 
 export const revalidate = 900;
 
@@ -170,6 +171,8 @@ export default async function AdPage({ params }: Params) {
 
             {/* Not to the advert's own publisher (PRE-2): on the new backend the visitor's browser asks whether it
                 is theirs, by its id. */}
+            {/* This open, counted on the new backend (I7; rev11's FEATURE REVIEW 27, F-1). */}
+            {signInFrom(process.env) === "api" && ad.advertKey && <BumpAdvertViews kind="ad" id={ad.advertKey} />}
             {ad.contactPhone && (
               <HiddenFromOwner owned={signInFrom(process.env) === "api" && ad.advertKey ? { adId: ad.advertKey } : null}>
                 <div className="mt-8 space-y-2.5">

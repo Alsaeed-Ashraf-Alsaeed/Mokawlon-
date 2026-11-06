@@ -57,4 +57,8 @@ export const firebaseViewEngine: ViewEngine = {
       // A lost view is not worth an error surface.
     });
   },
+  // The site's Firebase build never counted a listing's or an announcement's view, and the new version only changes
+  // the new backend's (owner, "new version only"): both are no-ops here, called by no Firebase page.
+  async listing() {},
+  async ad() {},
 };

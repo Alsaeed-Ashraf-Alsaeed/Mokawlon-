@@ -10,6 +10,16 @@ export function recordPropertyView(id: string, fetcher?: typeof fetch): Promise<
   return apiRequest<{ counted: boolean }>("POST", `/properties/${encodeURIComponent(id)}/views`, {}, fetcher);
 }
 
+/** POST /listings/:id/views (H8): the same for a marketplace listing (rev11's FEATURE REVIEW 27, F-1). */
+export function recordListingView(id: string, fetcher?: typeof fetch): Promise<ApiResult<{ counted: boolean }>> {
+  return apiRequest<{ counted: boolean }>("POST", `/listings/${encodeURIComponent(id)}/views`, {}, fetcher);
+}
+
+/** POST /ads/:id/views (I7): the same for an announcement. */
+export function recordAdView(id: string, fetcher?: typeof fetch): Promise<ApiResult<{ counted: boolean }>> {
+  return apiRequest<{ counted: boolean }>("POST", `/ads/${encodeURIComponent(id)}/views`, {}, fetcher);
+}
+
 /** POST /requests/:id/views (D8): the same for a project; its own customer is not counted. */
 export function recordRequestView(id: string, fetcher?: typeof fetch): Promise<ApiResult<{ counted: boolean }>> {
   return apiRequest<{ counted: boolean }>("POST", `/requests/${encodeURIComponent(id)}/views`, {}, fetcher);

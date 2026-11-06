@@ -25,6 +25,7 @@ import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
+import { BumpAdvertViews } from "@/components/BumpAdvertViews";
 
 /**
  * One listing, in full.
@@ -322,6 +323,7 @@ export default async function ListingPage({ params }: Params) {
             <div className="mt-6 flex flex-wrap gap-3">
               {/* None of the three to the listing's own seller (PRE-2): on the new backend the visitor's browser asks
                   whether it is theirs, by its id. */}
+              {signInFrom(process.env) === "api" && l.advertKey && <BumpAdvertViews kind="listing" id={l.advertKey} />}
               <HiddenFromOwner owned={signInFrom(process.env) === "api" && l.advertKey ? { listingId: l.advertKey } : null}>
                 {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id,
                     and the conversation is about its title, as the app's API build opens it — with no number, the

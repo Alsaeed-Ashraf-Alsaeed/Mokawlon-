@@ -109,6 +109,24 @@ describe("the new backend's engine: G11 and D8, by the API's id", () => {
     expect(init.credentials).toBe("same-origin");
   });
 
+  it("a listing's open is H8's POST and an announcement's I7's, by the API's id (rev11's FEATURE REVIEW 27, F-1)", async () => {
+    const sent = api(() => ({ status: 200, body: { counted: true } }));
+    const e = await engine();
+    await e.listing(L);
+    await e.ad(P);
+    expect(sent).toEqual([`POST /api/v1/listings/${L}/views {}`, `POST /api/v1/ads/${P}/views {}`]);
+    // An empty id asks nothing.
+    await e.listing(""); await e.ad("");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("the listing's page and the announcement's draw their counter on the new backend's build only, by the advert's API id", () => {
+    for (const [file, kind] of [["app/marketplace/[slug]/page.tsx", "listing"], ["app/ads/[id]/page.tsx", "ad"]] as const) {
+      const page = read(file);
+      expect(page, file).toMatch(new RegExp(`signInFrom\\(process\\.env\\) === "api" && \\w+\\.advertKey && <BumpAdvertViews kind="${kind}" id=\\{\\w+\\.advertKey\\} />`));
+    }
+  });
+
   it("as the app's API build counts a project: D8 by the project's address, signed, with an empty body (requests_api.dart)", () => {
     const dart = repo("mobile-app/lib/data/api/requests_api.dart");
     expect(dart).toMatch(/'\/requests\/\$\{Uri\.encodeComponent\(project\.apiId\)\}\/views', const <String, dynamic>\{\}, auth: true\)/);
@@ -294,9 +312,10 @@ describe("the engine the build's, and what a build for the new backend downloads
     for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/views/viewChoice.ts"])), engine).not.toContain(engine);
   });
 
-  it("the loader is named by the two counters alone, which load it in a mount effect", () => {
+  it("the loader is named by the three counters alone, which load it in a mount effect", () => {
+    // The listing's and the announcement's since rev11's FEATURE REVIEW 27, F-1, drawn on the new backend's build only.
     expect(filesWhere(SRC, (path) => names(path).includes("loadViewEngine")))
-      .toEqual(["components/BumpPropertyViewsLive.tsx", "components/BumpRequestViewsLive.tsx", "components/views/viewChoice.ts"]);
+      .toEqual(["components/BumpAdvertViews.tsx", "components/BumpPropertyViewsLive.tsx", "components/BumpRequestViewsLive.tsx", "components/views/viewChoice.ts"]);
   });
 
   it("the counters and their gates ask only the engine, and reach no Firebase package in a build for the new backend", () => {

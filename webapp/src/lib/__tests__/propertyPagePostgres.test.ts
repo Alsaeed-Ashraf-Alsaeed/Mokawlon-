@@ -78,7 +78,7 @@ describe("which address serves the page", () => {
     if (r.kind !== "page") return;
     expect(r.view).toMatchObject({
       canonicalPath: "/properties/villa-riyadh-7h3k9q", writeId: "FsAutoId", city: "الرياض", district: "العليا",
-      advertiserName: "مؤسسة العقار", views: null, reportedPhone: "",
+      advertiserName: "مؤسسة العقار", views: 3, reportedPhone: "",
     });
     expect(r.similar.map((c) => [c.href, c.city, c.district])).toEqual([["/properties/villa-riyadh-2b", "الخرج", "السلام"]]);
     expect(JSON.stringify(r)).not.toContain(DESCRIPTION_OF_SIMILAR);

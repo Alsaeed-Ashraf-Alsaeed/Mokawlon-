@@ -7,4 +7,8 @@ export interface ViewEngine {
   property(id: string): Promise<void>;
   /** The same for a project: Firebase's `customerPhone|date`, or the API's project id. */
   request(id: string): Promise<void>;
+  /** The same for a marketplace listing and an announcement, by the API's id (H8, I7; rev11's FEATURE REVIEW 27,
+   *  F-1): the counts the owner's /me lists and the listing's page show, which nothing on the site fed. */
+  listing(id: string): Promise<void>;
+  ad(id: string): Promise<void>;
 }
