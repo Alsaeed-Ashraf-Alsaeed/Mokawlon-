@@ -176,6 +176,9 @@ describe('one case, whole, and its files (Q8)', () => {
       assert.deepEqual(v.timeline.map((s: { actor: string; public: boolean; byId: string | null }) => [s.actor, s.public, s.byId]),
         [['platform', true, null], ['complainant', true, null], ['platform', true, moderator.id]]);
       assert.deepEqual(v.evidence.map((e: { ordinal: number; completed: boolean; bytes: number }) => [e.ordinal, e.completed, e.bytes]), [[n1, true, 100], [n2, false, 200]]);
+      // The record counts the files the case holds: the completed one, not the signature still waiting for its bytes (0360).
+      assert.equal(v.evidenceCount, 1, 'the case counts a file that is not there yet');
+      assert.equal((await queue(app, moderator)).json().items.find((x: { caseNumber: string }) => x.caseNumber === c)?.evidenceCount, 1, 'the queue counts a file that is not there yet');
       for (const word of ['national', 'intake', 'digest', 'object_path', 'evidence/']) assert.ok(!res.body.includes(word), `${word} reached the moderator's view`);
       assert.deepEqual(refusal(await one(app, customer, c)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
       assert.deepEqual(refusal(await one(app, moderator, 'MK-2026-999999-ZZZZ')), { status: 404, code: 'not_found' });
