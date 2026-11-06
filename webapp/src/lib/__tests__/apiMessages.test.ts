@@ -42,12 +42,12 @@ describe("the sentences are the app's", () => {
     // CONTROL: both of A3's (a number registered meanwhile; a text no longer the published one, T-1), U2's two (a
     // photo the store does not hold, or not the one signed for; W-2i), the customer's offers' eleven (D16's four, D15's
     // four with 0356's turn and its decline, D17's three; W-2o), a contractor's own quote's four (D13's three, D14's one; W-2s), and one's own account, as
-    // a report and a block refuse it (O1, M2; W-10a), BG's account with no number (W-11a), the renewal door's (I12,
+    // a report and a block refuse it (O1, M2; W-10a), BG's account with no number (W-11a), D3's contractor (NOT-A-CUSTOMER), the renewal door's (I12,
     // R22-W13-2), a verification request's three (P1; VERIFY-API, and FR23's already_verified), B4's three (PORTFOLIO-site), and H4i's two
     // keep refusals (B6, GALLERY-EDIT; the listing edits answer them too), were compared.
     expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual([
       "already_approved", "already_hired", "already_registered", "already_used", "already_verified", "blocked", "duplicate_document", "legal_changed", "no_number",
-      "not_a_contractor", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
+      "not_a_contractor", "not_a_customer", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
       "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone", "photo_has_upload", "quote_not_live",
       "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
     ]);

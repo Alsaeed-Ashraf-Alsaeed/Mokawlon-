@@ -11,8 +11,10 @@ import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 import { GENERIC_MESSAGE } from "@/lib/api/messages";
+import type { AccountRole } from "@/lib/signupRoles";
 import { loadSignInEngine } from "./engine";
 import { wallRefusal } from "./wallChecks";
+import { AccountChoiceCards } from "./AccountChoiceCards";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -49,7 +51,7 @@ export function PhoneOtpFlow({
   const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
   const [ticket, setTicket] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<"customer" | "contractor">("customer");
+  const [role, setRole] = useState<AccountRole>("customer");
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -280,27 +282,9 @@ export function PhoneOtpFlow({
                 onChange={(e) => setName(e.target.value)}
                 className="mt-2 w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
-              <fieldset className="mt-4">
-                <legend className="sr-only">نوع الحساب</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {([["customer", "عميل"], ["contractor", "مقاول"]] as const).map(([value, label]) => (
-                    <label
-                      key={value}
-                      className={`flex cursor-pointer items-center justify-center rounded-xl border px-3 py-3 font-semibold transition-colors duration-fast ${role === value ? "border-accent bg-accent/10 text-accent" : "border-line bg-surface hover:border-accent/50"}`}
-                    >
-                      <input
-                        type="radio"
-                        name="signup-role"
-                        value={value}
-                        checked={role === value}
-                        onChange={() => setRole(value)}
-                        className="sr-only"
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              {/* SIGNUP-ROLES + SIGNUP-GUIDE (6 Nov): who each account is for, what it can and cannot do, and the
+                  two side by side, where the wall offered two bare names. */}
+              <AccountChoiceCards role={role} onChange={setRole} />
               {/* /join's sentence, and the app's row (AuthTermsRow). The texts open in a new tab: the code is
                   already spent here, and leaving the page would take the signup ticket with it. */}
               <label className="mt-4 flex items-start gap-2">

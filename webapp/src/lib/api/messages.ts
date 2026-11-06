@@ -146,6 +146,8 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // A contractor's own quote (W-2s): filed (D13) by an account that is no contractor, on the filer's own project, or
   // re-filed after the customer hired on it; taken back (D14) once the customer has decided.
   not_a_contractor: "هذه الخدمة للمقاولين فقط",
+  // D3 (NOT-A-CUSTOMER, 0369): a project request posted by a contractor's account; the site offers it the board instead.
+  not_a_customer: "طلب المشاريع متاح لحساب صاحب المشروع فقط",
   // A contractor's verification request (P1; VERIFY-API): a document photo already filed once, and the account's
   // cap on documents filed.
   duplicate_document: "سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب",

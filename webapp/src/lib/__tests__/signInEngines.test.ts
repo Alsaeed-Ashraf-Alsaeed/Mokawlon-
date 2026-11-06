@@ -197,14 +197,20 @@ describe("leaving the form while a step waits (the W-1 round-5 review's Z2)", ()
 
 describe("the wall is worded as the app's", () => {
   const wall = repo("mobile-app/lib/ui/pages/signup_wall_page.dart");
-  // The form, and the checks it makes before it asks for an account (T-1 moved them out of the component).
-  const form = webapp("src/components/auth/PhoneOtpFlow.tsx") + webapp("src/components/auth/wallChecks.ts");
+  // The form, the checks it makes before it asks for an account (T-1 moved them out of the component), and the account
+  // choice's cards with their copy (SIGNUP-ROLES, SIGNUP-GUIDE; held line by line by signupRoles.test.ts).
+  const form = webapp("src/components/auth/PhoneOtpFlow.tsx") + webapp("src/components/auth/wallChecks.ts")
+    + webapp("src/components/auth/AccountChoiceCards.tsx") + webapp("src/lib/signupRoles.ts");
 
   it("every string the app's wall shows is in the form", () => {
     const shown = [...wall.matchAll(/(?:Text|labelText:|_nameError = |showAlertToast)\(?'([^']+)'/g)].map((m) => m[1]);
     expect(shown.length).toBeGreaterThanOrEqual(7); // CONTROL: the reading found the wall's strings, the terms' toast with them
     expect(shown).toContain("برجاء الموافقة على الشروط والأحكام");
-    for (const s of shown) {
+    // An interpolation other than the number (the guide's `'• $line'`) is a list drawn line by line, not a sentence: its
+    // lines are compared where they are declared (signupRoles.test.ts).
+    const skipped = shown.filter((s) => /\$/.test(s.replaceAll("${widget.phone}", "")));
+    expect(skipped).toEqual(["• $line"]);
+    for (const s of shown.filter((x) => !skipped.includes(x))) {
       // The app interpolates the number; the form renders it in its own element between the two halves.
       for (const part of s.split("${widget.phone}")) expect(form, part).toContain(part.trim());
     }

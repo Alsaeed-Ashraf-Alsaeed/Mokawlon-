@@ -19,6 +19,7 @@ import {
 import { adminDb } from "@/lib/firebase/admin";
 import { GATE_OFF, badgeFrom, gateFrom, type NafathGate } from "@/lib/nafath";
 import { NafathBanner, NafathPrompt } from "@/components/me/NafathNotice";
+import { roleLabel } from "@/lib/signupRoles";
 
 /**
  * The signed-in hub.
@@ -38,6 +39,8 @@ interface Hub {
   nafathVerified: boolean;
   nafathGate: NafathGate;
   moderator: boolean;
+  /** Which account this is, as the app's profile header names it (`roleLabel`); null where the build cannot say. */
+  wasCustomer: boolean | null;
 }
 
 async function firebaseHub(): Promise<Hub | null> {
@@ -64,6 +67,8 @@ async function firebaseHub(): Promise<Hub | null> {
     // The control is drawn from the list; the rules decide whether it lands.
     // Never the other way round — see moderators.ts.
     moderator: isModerator(phone),
+    // The Firebase document carries no account type this page reads; the new backend's does (below).
+    wasCustomer: null,
   };
 }
 
@@ -87,6 +92,8 @@ async function apiHub(): Promise<Hub | null> {
     nafathVerified: me.nafathVerified,
     nafathGate: gate,
     moderator: standing === "listed" || standing === "elevated",
+    // A contractor is an account with a contractor profile, as /me/profile and B2 read it.
+    wasCustomer: me.contractor === null,
   };
 }
 
@@ -112,8 +119,14 @@ export default async function MePage() {
       {/* `dir="ltr"` on the paragraph made the whole block left-aligned inside
           an RTL page, so the number floated away from the heading above it. The
           direction belongs on the digits alone. */}
-      <p className="text-sm text-ink-faint">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-ink-faint">
         <span dir="ltr">{phone}</span>
+        {/* The app's pill on its profile header (SIGNUP-ROLES' name for the account, 6 Nov). */}
+        {hub.wasCustomer !== null && (
+          <span className="rounded-full bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent">
+            {roleLabel(hub.wasCustomer)}
+          </span>
+        )}
       </p>
 
       <div className="mt-6">

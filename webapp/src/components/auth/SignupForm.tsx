@@ -14,8 +14,9 @@ import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
 import { GENERIC_MESSAGE } from "@/lib/api/messages";
 import { loadSignupEngine } from "./signupChoice";
+import { ACCOUNT_SHEET_LINE, SIGNUP_GUIDE, SIGNUP_ROLES, SIGNUP_SUBTITLES, type AccountRole } from "@/lib/signupRoles";
 
-type Kind = "customer" | "contractor";
+type Kind = AccountRole;
 
 const preferred = PREFERRED_ISO.map((iso) => COUNTRIES.find((c) => c.iso === iso)).filter(
   (c): c is Country => Boolean(c),
@@ -235,24 +236,31 @@ export function SignupForm() {
       }}
       className="flex flex-col gap-4"
     >
-      <div>
-        <span className="mb-2 block font-semibold">نوع الحساب</span>
-        <div className="flex gap-2">
-          {(["customer", "contractor"] as Kind[]).map((k) => (
+      {/* ACCOUNT-SHEET (owner, 6 Nov, on the app: "make it simple the bottom sheet that tells the user what account to
+          pick"): the app's sheet, where «إنشاء حساب» offers the choice — its line, one tile per account with its one
+          line, and what both can do; then the chosen form's subtitle, as the app's two forms head themselves. Who each
+          account is for, and the comparison, are the sign-up wall's (AccountChoiceCards). */}
+      <fieldset>
+        <legend className="mb-2 block font-semibold">{ACCOUNT_SHEET_LINE}</legend>
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {SIGNUP_ROLES.map((r) => (
             <button
-              key={k}
+              key={r.value}
               type="button"
-              onClick={() => setKind(k)}
-              aria-pressed={kind === k}
-              className={`flex-1 rounded-2xl border px-4 py-3.5 text-sm font-semibold transition-colors duration-fast ${
-                kind === k ? "border-accent bg-tint text-accent" : "border-line text-ink-muted"
+              onClick={() => setKind(r.value)}
+              aria-pressed={kind === r.value}
+              className={`flex-1 rounded-2xl border px-4 py-3 text-start transition-colors duration-fast ${
+                kind === r.value ? "border-accent bg-tint" : "border-line"
               }`}
             >
-              {k === "customer" ? "صاحب مشروع" : "مقاول"}
+              <span className={`block text-sm font-bold ${kind === r.value ? "text-accent" : ""}`}>{r.title}</span>
+              <span className="mt-1 block text-xs leading-relaxed text-ink-muted">{r.short}</span>
             </button>
           ))}
         </div>
-      </div>
+        <p className="mt-2 text-center text-xs text-ink-muted">{SIGNUP_GUIDE[SIGNUP_GUIDE.length - 1]}</p>
+        <p className="mt-3 text-sm font-semibold">{SIGNUP_SUBTITLES[kind]}</p>
+      </fieldset>
 
       {contractor && (
         <label className="flex items-center gap-2">
