@@ -129,11 +129,14 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal((await round(ids.contractor, q, 'accepted')).rows[0].n, 'agreed');
     s = await quote(q);
     assert.equal(Number(s.price), 30000, 'the accepted counter\'s number was not recorded'); assert.equal(Number(s.duration_days), 30, 'a counter without a duration moved the duration');
-    // Echoing the counter's number is fine too — the client may repeat what it accepts.
-    await db.query("UPDATE applications SET price = 50000, negotiation = 'countered' WHERE id = $1", [q]);
+    // Echoing the counter's number is fine too — the client may repeat what it accepts. Since 0358 an acceptance
+    // answers the LATEST round, so the echo answers a fresh counter of the customer's, not the one already accepted
+    // (this case once accepted twice in a row, which the door now refuses).
+    await db.query("UPDATE applications SET price = 50000 WHERE id = $1", [q]);
+    await round(ids.customer, q, 'counter', 30000, 0, 'أقل شوي');
     assert.equal((await round(ids.contractor, q, 'accepted', 30000)).rows[0].n, 'agreed');
     assert.equal(Number((await quote(q)).price), 30000);
-    const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted'", [q])).rows[0];
+    const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted' ORDER BY ordinal DESC", [q])).rows[0];
     assert.equal(Number(acc.price), 30000, 'the acceptance row records what was accepted'); assert.equal(Number(acc.duration_days), 0);
     assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على السعر المقترح`);
     // And the engagement — what a plan, a commission and a dispute read — carries 30000.
