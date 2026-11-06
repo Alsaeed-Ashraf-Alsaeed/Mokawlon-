@@ -88,6 +88,12 @@ describe('0322 an incomplete licence moves over switched off', () => {
         ORDER BY attname`);
     assert.deepEqual(rows.map((r) => r.attname), ['licence_retired_at', 'licence_retired_expiry']);
     for (const r of rows) assert.match(r.c ?? '', /\(0226\).*\(0322\)/s, `${r.attname} does not name both writers`);
+    // A third since 0362, the approval of a property paused in an ended run (rev11's FEATURE REVIEW 26, F-1; 0363).
+    for (const r of rows) assert.match(r.c ?? '', /\(0226\).*\(0322\).*\(0362\)/s, `${r.attname} does not name the approval's mark`);
+    // And 0350's own sentences survive the restatement: the switch-on clears both, and the approval brings it back.
+    for (const r of rows) assert.match(r.c ?? '', /switched on again/, `${r.attname} lost 0350's clearing`);
+    assert.match(rows[0].c, /Cleared by trg_properties_publish at any switch-on \(0350\)/);
+    assert.match(rows[0].c, /\(property_review, 0350\)/);
     assert.match(rows[1].c, /not why it is off: property_licence_complete\(\) is/);
   });
 
