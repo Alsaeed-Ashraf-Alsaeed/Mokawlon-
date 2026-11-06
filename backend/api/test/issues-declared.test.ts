@@ -60,6 +60,47 @@ describe('a declared 400 carries the validation failure\'s issues (ISSUES-19)', 
     assert.equal(for400({ 200: withIssues, '5xx': withIssues }), undefined);
   });
 
+  // ISSUES-SWEEP (rev11's stronger arm on FEATURE REVIEW 4, queued then): the lookup above reads what a schema SAYS;
+  // this drives one validation failure through every route that declares a 400 and reads what ARRIVES, so a door no
+  // schema shows (a route's own errorHandler, a serializer of its own, a hook that answers first) is seen too. The
+  // failure is the cheapest the route's own schema refuses: an unknown query key where the query refuses unknowns
+  // (`removeAdditional: false`), else a body of the wrong type, else a NUL (B-NUL's hook, before validation). A path
+  // parameter takes `x`: a route that checks its shape refuses that first, which is the same failure. HEAD is
+  // Fastify's own copy of each GET and answers no body.
+  test('every route that declares a 400 answers a validation failure with its issues, as sent (ISSUES-SWEEP)', async () => {
+    const app = buildServer({ probes: [], keys: [] });
+    const kinds = new Map<string, number>();
+    const wrong: string[] = [];
+    let driven = 0;
+    try {
+      for (const r of declared) {
+        const method = [r.method].flat()[0];
+        if (method === 'HEAD') continue;
+        const s = (r.schema ?? {}) as { querystring?: { additionalProperties?: unknown }; body?: unknown };
+        const url = r.url.replace(/:(\w+)/g, 'x');
+        const hasBody = !['GET', 'DELETE', 'OPTIONS'].includes(method) && s.body !== undefined;
+        const kind = s.querystring?.additionalProperties === false ? 'query' : hasBody ? 'body' : 'nul';
+        kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+        const res = await app.inject({
+          method: method as 'GET', url: kind === 'query' ? `${url}?zz_sweep=1` : kind === 'nul' ? `${url}?zz_sweep=%00` : url,
+          headers: { 'sec-fetch-site': 'same-origin', ...(kind === 'body' ? { 'content-type': 'application/json' } : {}) },
+          ...(kind === 'body' ? { payload: '"sweep"' } : {}),
+        });
+        driven += 1;
+        let error: { code?: unknown; issues?: unknown } | undefined;
+        try { error = res.json().error; } catch { error = undefined; }
+        const ok = res.statusCode === 400 && error?.code === 'validation_failed'
+          && Array.isArray(error.issues) && error.issues.length > 0 && error.issues.every((i) => typeof i === 'string');
+        if (!ok) wrong.push(`${routeName(r)} [${kind}] ${res.statusCode} ${res.body.slice(0, 120)}`);
+      }
+    } finally { await app.close(); }
+    assert.deepEqual(wrong, []);
+    // CONTROL: every route was driven, and each kind of failure was used.
+    assert.equal(driven, declared.filter((r) => [r.method].flat()[0] !== 'HEAD').length);
+    assert.ok(driven > 140, `only ${driven} routes driven`); // 148 at ISSUES-SWEEP, HEAD copies apart
+    for (const k of ['query', 'body', 'nul']) assert.ok((kinds.get(k) ?? 0) > 0, `no route was driven by ${k}: ${JSON.stringify([...kinds])}`);
+  });
+
   test('a validation failure on one route from each file that was fixed arrives with its issues, naming the field', async () => {
     const app = buildServer({ probes: [], keys: [] });
     // server.ts (was ERROR_ONLY): a limit below its minimum.
