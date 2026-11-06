@@ -224,6 +224,10 @@ class ApiPhotoUploads implements PhotoUploads {
   /// camera coordinates should travel. Answers the upload id P1 names.
   Future<String> uploadVerificationDocument(File file) => _private(file, _uploads.uploadVerificationDocument);
 
+  /// A chat photograph (J-3): private, one size, under the evidence's refusals — a photo sent in a
+  /// conversation keeps no camera coordinates either. Answers the upload id J5 takes.
+  Future<String> uploadChatImage(File file) => _private(file, _uploads.uploadChatImage);
+
   Future<String> _private(File file, Future<String> Function({required String contentType, required Uint8List bytes}) send) async {
     final String tag = '${DateTime.now().microsecondsSinceEpoch}_${_random.nextInt(1 << 32).toRadixString(16)}';
     final CompressedImage full = await _compressor.fullOnly(file, workTag: tag);

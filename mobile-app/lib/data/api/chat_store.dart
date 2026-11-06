@@ -72,7 +72,7 @@ abstract class ChatStore {
     required String senderPhone,
     required String recipientPhone,
     required String text,
-    String imageUrl = '',
+    String uploadId = '',
   });
 
   /// Clears my unread count on [chatId].
@@ -99,6 +99,11 @@ abstract class ChatStore {
 }
 
 /// J1–J7 over the wire, all signed: a conversation is only ever its two parties'.
+/// Where J3, J4 and J7 serve a message's photograph (`chatPhotoPath` in core's chat.ts): relative to
+/// the API's origin, read with the bearer as a signed read ([ApiClient.isSignedRead]).
+String chatPhotoPath(String chatId, String messageId) =>
+    '/api/v1/chats/${Uri.encodeComponent(chatId)}/messages/${Uri.encodeComponent(messageId)}/photo';
+
 class ChatApi implements ChatStore {
   ChatApi(this._client, {Duration Function(int failures)? retryDelay, Duration silence = quietLimit})
       : _retryDelay = retryDelay ?? backOff,
@@ -225,17 +230,30 @@ class ChatApi implements ChatStore {
     required String senderPhone,
     required String recipientPhone,
     required String text,
-    String imageUrl = '',
+    String uploadId = '',
   }) async {
-    if (imageUrl.isNotEmpty) throw UnsupportedError('a conversation on the new backend takes words only (J-3)');
     final String body = text.trim();
-    if (body.isEmpty) return;
-    final Map<String, dynamic> json = await _client
-        .postJson('/chats/${Uri.encodeComponent(chatId)}/messages', <String, dynamic>{'text': body}, auth: true);
+    if (body.isEmpty && uploadId.isEmpty) return;
+    // Words, a photograph (an upload id of kind chat_image, J-3), or both. A photo alone sends no
+    // `text`: J5 takes it only when it has a character.
+    final Map<String, dynamic> json;
+    try {
+      json = await _client.postJson('/chats/${Uri.encodeComponent(chatId)}/messages',
+          <String, dynamic>{if (body.isNotEmpty) 'text': body, if (uploadId.isNotEmpty) 'uploadId': uploadId}, auth: true);
+    } on ApiException catch (e) {
+      // Sent already: a retry after an answer that was lost — the first send landed, and J7 brings it.
+      if (uploadId.isNotEmpty && e.status == 409 && e.reason == 'already_used') return;
+      rethrow;
+    }
     final String id = _text(json['id']);
-    // The sender's own message joins the room it was sent from.
+    // The sender's own message joins the room it was sent from, its photo at the address J3 serves.
     if (id.isNotEmpty) {
-      _rooms[chatId]?.add(ChatMessageModel(id: id, senderPhone: senderPhone, text: body, sentAt: _at(json['sentAt'])));
+      _rooms[chatId]?.add(ChatMessageModel(
+          id: id,
+          senderPhone: senderPhone,
+          text: body,
+          sentAt: _at(json['sentAt']),
+          imageUrl: uploadId.isEmpty ? '' : chatPhotoPath(chatId, id)));
     }
   }
 

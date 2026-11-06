@@ -2,10 +2,13 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
+import 'dart:io';
+
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
@@ -52,6 +55,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   /// button can show that it is live, instead of looking identical whether or
   /// not tapping it will do something.
   bool _canSend = false;
+
+  /// A photograph on its way up (J-3): the attach button waits until it has been sent or refused.
+  bool _sendingPhoto = false;
 
   /// Watches the room for messages the other party sends WHILE it is open.
   ///
@@ -157,6 +163,27 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
       // failed is the cubit's to say ([_say]).
       if (_composer.text.trim().isEmpty) _composer.text = text;
     }
+  }
+
+  /// A photograph from the gallery, sent with whatever the composer holds as its words (J-3). The
+  /// words come back if the send fails, as [_send] does.
+  Future<void> _sendPhoto() async {
+    if (_sendingPhoto) return;
+    final XFile? picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
+    if (picked == null || !mounted) return;
+    final String text = _composer.text.trim();
+    _composer.clear();
+    setState(() => _sendingPhoto = true);
+    final bool ok = await _cubit.send(
+      chatId: widget.chatId,
+      senderPhone: widget.myPhone,
+      recipientPhone: widget.otherPhone,
+      text: text,
+      photo: File(picked.path),
+    );
+    if (!mounted) return;
+    setState(() => _sendingPhoto = false);
+    if (!ok && _composer.text.trim().isEmpty) _composer.text = text;
   }
 
   /// What one action in this room failed with — a send, an older page, the content filter's reason — said once, as it happens. The cubit
@@ -432,6 +459,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         top: false,
         child: Row(
           children: [
+            IconButton(
+              tooltip: 'إرسال صورة',
+              onPressed: _sendingPhoto ? null : _sendPhoto,
+              icon: _sendingPhoto
+                  ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
+                  : Icon(Icons.photo_camera_outlined, size: 22.r, color: MyStyles.c2),
+            ),
             Expanded(
               child: TextField(
                 controller: _composer,

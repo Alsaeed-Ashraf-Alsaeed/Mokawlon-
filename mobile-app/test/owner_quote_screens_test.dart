@@ -83,7 +83,7 @@ class _AccountChat implements ChatStore {
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) => throw UnimplementedError();
   @override
   Future<void> sendMessage(
-          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String imageUrl = ''}) =>
+          {required String chatId, required String senderPhone, required String recipientPhone, required String text, String uploadId = ''}) =>
       throw UnimplementedError();
 }
 

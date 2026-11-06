@@ -77,6 +77,12 @@ class UploadsApi {
   Future<String> uploadVerificationDocument({required String contentType, required Uint8List bytes}) =>
       _private('verification_doc', contentType, bytes);
 
+  /// A chat photograph (J-3, 0363): the private `chat_image` kind, one size, as [uploadEvidence] —
+  /// the upload id is what J5 takes, and each party reads it back through the message's own signed
+  /// address.
+  Future<String> uploadChatImage({required String contentType, required Uint8List bytes}) =>
+      _private('chat_image', contentType, bytes);
+
   Future<String> _private(String kind, String contentType, Uint8List bytes) async {
     final Map<String, dynamic> signed = await _labelled(() => _client.postJson('/uploads/sign', <String, dynamic>{
           'kind': kind,

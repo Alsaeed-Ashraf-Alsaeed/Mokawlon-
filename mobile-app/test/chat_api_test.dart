@@ -688,7 +688,7 @@ void main() {
       expect(<Object?>[last.items.single.id, last.hasMore], <Object?>[_m0, false]);
     });
 
-    test('J5: the words, trimmed and signed, join the room they were sent from, once; blank words and a photo send nothing', () async {
+    test('J5: the words, trimmed and signed, join the room they were sent from, once; blank words send nothing', () async {
       final List<List<String>> seen = <List<String>>[];
       final StreamSubscription<List<ChatMessageModel>> sub = api
           .watchRecentMessages(_t1, myPhone: _me)
@@ -705,10 +705,85 @@ void main() {
       ]);
       final int asked = server.requests.length;
       await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '   ');
-      await expectLater(api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', imageUrl: 'https://x/y.jpg'),
-          throwsUnsupportedError);
       expect(server.requests.length, asked);
       await sub.cancel();
+    });
+
+    test('J5 A PHOTO (J-3): a photo alone sends its upload id and no `text`; with words, both; the sent one joins the room '
+        'at the address J3 serves it', () async {
+      const String upload = '01a0c1d2-0000-7000-8000-0000000000e1';
+      final List<List<String>> seen = <List<String>>[];
+      final StreamSubscription<List<ChatMessageModel>> sub = api
+          .watchRecentMessages(_t1, myPhone: _me)
+          .listen((List<ChatMessageModel> w) => seen.add(<String>[for (final ChatMessageModel m in w) m.imageUrl]));
+      await pumpEventQueue();
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '  ', uploadId: upload);
+      expect(jsonDecode(server.requests.last.body), <String, dynamic>{'uploadId': upload});
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: ' الشقوق هنا ', uploadId: upload);
+      expect(jsonDecode(server.requests.last.body), <String, dynamic>{'text': 'الشقوق هنا', 'uploadId': upload});
+      await pumpEventQueue();
+      expect(seen.last.first, '/api/v1/chats/$_t1/messages/$_sent/photo');
+      expect(ApiClient.isSignedRead(seen.last.first), isTrue, reason: 'the room draws it as a signed read, with the bearer');
+      await sub.cancel();
+    });
+
+    test('J5 A PHOTO REFUSED: already_used is the first send having landed, so nothing is thrown; unknown_photo is thrown '
+        'with its sentence; words alone never read already_used as sent', () async {
+      const String upload = '01a0c1d2-0000-7000-8000-0000000000e1';
+      server.refuse['/chats/$_t1/messages'] = (409, 'conflict');
+      server.reason = 'already_used';
+      await api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', uploadId: upload);
+      await expectLater(api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'نص'),
+          throwsA(isA<ApiException>()));
+      server.reason = 'unknown_photo';
+      await expectLater(
+          api.sendMessage(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', uploadId: upload),
+          throwsA(isA<ApiException>().having((ApiException e) => apiMessage(e), 'sentence', 'إحدى الصور لم تكتمل، أعد رفعها')));
+    });
+
+    test('THE CUBIT: a photo goes up first and its id rides in the one J5, with the words; an upload that fails sends '
+        'nothing and the room is told', () async {
+      const String upload = '01a0c1d2-0000-7000-8000-0000000000e1';
+      final List<String> order = <String>[];
+      bool fail = false;
+      final ChatCubit cubit = ChatCubit(store: api, uploadPhoto: (File f) async {
+        order.add('upload ${f.path}');
+        if (fail) throw const ApiException(0, 'upload_failed');
+        return upload;
+      });
+      final int asked = server.requests.length;
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: 'هنا', photo: File('/x/crack.jpg')),
+          isTrue);
+      expect(order, <String>['upload /x/crack.jpg']);
+      expect(<Object?>[server.requests.length - asked, jsonDecode(server.requests.last.body)],
+          <Object?>[1, <String, dynamic>{'text': 'هنا', 'uploadId': upload}]);
+      fail = true;
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '', photo: File('/x/2.jpg')),
+          isFalse);
+      expect(server.requests.length - asked, 1, reason: 'no J5 for a photo that never went up');
+      expect(await cubit.send(chatId: _t1, senderPhone: _me, recipientPhone: _other, text: '  '), isFalse,
+          reason: 'no words and no photo is nothing to send');
+      await cubit.close();
+    });
+
+    test('a chat photo\'s address is a signed read by its exact shape, and nothing that walks out of it is', () {
+      expect(ApiClient.isSignedRead('/api/v1/chats/$_t1/messages/$_m1/photo'), isTrue);
+      for (final String not in <String>[
+        '/api/v1/chats/$_t1/messages/$_m1/photo/x',
+        '/api/v1/chats/$_t1/messages/../../admin/photo',
+        '/api/v1/chats/$_t1/messages/$_m1',
+        '/api/v1/chats/abc/messages/$_m1/photo',
+        'https://elsewhere.test/api/v1/chats/$_t1/messages/$_m1/photo',
+      ]) {
+        expect(ApiClient.isSignedRead(not), isFalse, reason: not);
+      }
+    });
+
+    test('the photo route is the one the API declares', () {
+      expect(File('../backend/api/src/chat-routes.ts').readAsStringSync(),
+          contains("app.get('/api/v1/chats/:id/messages/:messageId/photo'"));
+      expect(File('../backend/core/src/chat.ts').readAsStringSync(),
+          contains(r'`/api/v1/chats/${conversationId}/messages/${messageId}/photo`'));
     });
 
     test("J5 BEFORE J3 ANSWERS: the sent message is kept — newest, when J3's page was read before it landed; once, when "

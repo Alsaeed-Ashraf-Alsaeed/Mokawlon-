@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -10,6 +11,9 @@ import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/chat_store.dart';
 import '../../data/api/page.dart' show PageCursor;
+import '../../data/api/photo_uploads.dart';
+import '../../data/api/secure_token_store.dart';
+import '../../data/api/uploads_api.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../moderation/blocked_users.dart';
@@ -17,7 +21,7 @@ import '../moderation/content_filter.dart';
 import 'chat_states.dart';
 
 class ChatCubit extends Cubit<ChatStates> {
-  ChatCubit({this.store}) : super(ChatInitialState()) {
+  ChatCubit({this.store, this.uploadPhoto}) : super(ChatInitialState()) {
     // Blocking happens inside a conversation, one screen above this list — or
     // several, from a profile, a quote, an advert or a push. The list is
     // already built by then, and kept, so without this the blocked thread stays
@@ -31,6 +35,13 @@ class ChatCubit extends Cubit<ChatStates> {
   final ChatStore? store;
   ChatStore? _storeChosen;
   ChatStore get _store => _storeChosen ??= store ?? ChatApi.fromEnvironment();
+
+  /// A chat photograph up to the store (U1 `chat_image`, the PUT, U2), answering the upload id J5
+  /// takes. Null here means "not injected": the API's own, made on the first photo sent.
+  final Future<String> Function(File file)? uploadPhoto;
+  Future<String> Function(File file)? _uploadChosen;
+  Future<String> Function(File file) get _upload => _uploadChosen ??= uploadPhoto ??
+      ApiPhotoUploads(UploadsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()))).uploadChatImage;
 
   /// The store above, chosen — for the tests that pin each choice (as
   /// `NotificationsCubit.chosenStores`).
@@ -409,8 +420,9 @@ class ChatCubit extends Cubit<ChatStates> {
     required String senderPhone,
     required String recipientPhone,
     required String text,
+    File? photo,
   }) async {
-    if (text.trim().isEmpty) return false;
+    if (text.trim().isEmpty && photo == null) return false;
 
     // Guideline 1.2, applied where abuse is most direct. Surfaced through the
     // room's existing error channel and returning false, so the composer keeps
@@ -423,11 +435,14 @@ class ChatCubit extends Cubit<ChatStates> {
 
     _emitRoom(sending: true);
     try {
+      // A photograph goes up first (J-3); its upload id rides in the one J5, with the words if any.
+      final String uploadId = photo == null ? '' : await _upload(photo);
       await _store.sendMessage(
         chatId: chatId,
         senderPhone: senderPhone,
         recipientPhone: recipientPhone,
         text: text,
+        uploadId: uploadId,
       );
       _emitRoom();
       return true;

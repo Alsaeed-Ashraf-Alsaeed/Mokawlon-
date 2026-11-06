@@ -85,7 +85,7 @@ class _Rooms implements ChatStore {
           required String senderPhone,
           required String recipientPhone,
           required String text,
-          String imageUrl = ''}) async =>
+          String uploadId = ''}) async =>
       said.add('send $chatId to $recipientPhone: $text');
   @override
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async {
