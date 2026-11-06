@@ -121,7 +121,9 @@ describe("the list", () => {
   });
 
   // RBC-b (rev11's FR15): a row's label can be a poster's own text with a long unbroken run (a link in a request's
-  // words), which overflowed the page at 390 by up to 827px. The label shrinks in its row and breaks anywhere.
+  // words), which overflowed the page at 390 by up to 827px. The label shrinks in its row and breaks anywhere. Since
+  // WRAP-SET <body>'s inherited rule does that on its own (rev11's FR21: 0px with this span's classes taken out); the
+  // span's classes are the pin this test holds, against an ancestor that narrows the inherited value.
   //
   // WHAT THE BUILD MAKES OF THE CLASS, NOT ITS SPELLING (FR15's re-run): the first fix wrote the class into a template
   // literal, where it ran into `${`, and Tailwind's scanner never took it, so the stylesheet had no rule and the page

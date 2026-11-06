@@ -32,11 +32,12 @@ export function RequestCard({
 
   return (
     <li className="rise-in" style={{ "--i": index } as React.CSSProperties}>
-      {/* `wrap-anywhere` (overflow-wrap: anywhere, which every line in the card inherits): the card's words are the
-          poster's own, and a pasted link or any long unbroken run in them breaks to the card's width. Without it a
-          request whose details began with one widened the page at 390 (its derived heading) and one later in the
-          details was cut off by the two-line clamp with the words after it. A plain literal, never a template one:
-          Tailwind takes no class that runs into `${`. */}
+      {/* The card's words are the poster's own, and a pasted link or any long unbroken run in them breaks to the
+          card's width. What does that is <body>'s overflow-wrap: anywhere (globals.css, WRAP-SET), which every line
+          inherits: with this class and min-w-0 both taken out and that rule kept, the board overflows 0px at 320, 360
+          and 390 (rev11's FR21). `wrap-anywhere` repeats the rule here as a pin, so an ancestor that narrows the
+          inherited value does not reach the card. A plain literal, never a template one: Tailwind takes no class
+          that runs into `${`. */}
       <CardLink
         href={request.href}
         className="panel lift flex h-full min-w-0 flex-col p-6 wrap-anywhere"

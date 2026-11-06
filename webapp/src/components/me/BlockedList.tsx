@@ -61,8 +61,10 @@ export function BlockedList({
         {rows.map((b) => (
           <li key={b.id} className="card flex items-center justify-between gap-4 p-5">
             {/* The label may be a poster's own text — an advert's title, a request's words, a link among them — up to
-                two hundred characters with no space (rev11's FR15, RBC-b): it shrinks and breaks anywhere, so the row
-                keeps its width and the button its place. Whole string literals: Tailwind takes a class from source
+                two hundred characters with no space (rev11's FR15, RBC-b). <body>'s overflow-wrap: anywhere
+                (globals.css, WRAP-SET) is what breaks it, so the row keeps its width and the button its place: with
+                this span's classes taken out and that rule kept, the list overflows 0px (rev11's FR21). They repeat
+                the rule here as a pin against an ancestor that narrows it. Whole string literals: Tailwind takes a class from source
                 text, and one that runs into a template's `${` is not taken, so its rule is never built (FR15's re-run). */}
             <span dir={b.ltr ? "ltr" : undefined} className={b.ltr ? "min-w-0 wrap-anywhere tabular-nums" : "min-w-0 wrap-anywhere"}>
               {b.label}
