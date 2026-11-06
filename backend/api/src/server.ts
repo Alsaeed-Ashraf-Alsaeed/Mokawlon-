@@ -458,7 +458,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerQuoteReadRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
-  registerChatRoutes(app, { auth: deps.auth, tx: deps.tx });
+  registerChatRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
   registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey, store: deps.store });

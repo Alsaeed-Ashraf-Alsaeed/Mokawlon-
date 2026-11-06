@@ -1,6 +1,6 @@
 // منصة مقاولون — the conversations over HTTP: J1 list, J2 open, J3 read, J4 older, J5 send,
-// J6 read-mark. Batch 40, migration 0273. J7 (the stream) and pictures (J-3) are their own
-// batches.
+// J6 read-mark. Batch 40, migration 0273. J7 (the stream) is its own batch. Pictures (J-3):
+// J5 takes an upload id, and each one is read through its own signed address (0363).
 //
 // Every route is party-only. "Not a party", "no such thread" and "closed by a block" are ONE
 // answer, 404, on every route that names a thread (the block on the send is the exception,
@@ -8,8 +8,9 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
+  BadCursorError, chatPhoto, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
 } from '../../core/src/chat.ts';
+import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
@@ -28,7 +29,7 @@ const ERROR_WITH_FIELD = {
   required: ['error'],
 } as const;
 
-export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & { store?: ObjectStore }): void {
   const { signedIn } = guards(deps);
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const REFUSALS = { ...errorResponses, 400: ERROR_WITH_FIELD, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD };
@@ -154,25 +155,53 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     return reply.code(200).send(out);
   });
 
-  // J5 — send words. The door queues the other side's push and the stream's notify.
+  // J5 — send words, a photograph (an upload id, kind chat_image), or both. The door queues the
+  // other side's push and the stream's notify.
   app.post('/api/v1/chats/:id/messages', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      body: { type: 'object', additionalProperties: false, required: ['text'],
-        properties: { text: { type: 'string', minLength: 1, maxLength: 4000 } } },
+      body: { type: 'object', additionalProperties: false,
+        // Words, a picture, or both: one of the two is required. A picture alone omits `text`.
+        anyOf: [{ required: ['text'] }, { required: ['uploadId'] }],
+        properties: { text: { type: 'string', minLength: 1, maxLength: 4000 }, uploadId: UUID } },
       response: { 200: { type: 'object', properties: { id: { type: 'string' }, sentAt: { type: 'string' } }, required: ['id', 'sentAt'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const { text } = req.body as { text: string };
-    const out = await withActor(r.tx, r.actor, (tx) => sendMessage(tx, id, text));
+    const { text, uploadId } = req.body as { text?: string; uploadId?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => sendMessage(tx, id, text ?? '', uploadId ?? null));
     switch (out.outcome) {
       case 'sent': return reply.code(200).send({ id: out.id, sentAt: out.sentAt });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'blocked': return fail(reply, 403, 'blocked');
       case 'empty': return fail(reply, 400, 'validation_failed', { issues: ['a message has words'] });
+      // Not the caller's, not a chat picture, never finished, or let go: one answer, the id is
+      // this client's own upload. Sent already: a retry after a lost answer (the first landed).
+      case 'unknown_photo': return fail(reply, 409, 'conflict', { reason: 'unknown_photo' });
+      case 'already_used': return fail(reply, 409, 'conflict', { reason: 'already_used' });
     }
+  });
+
+  // A message's photograph, to a party of an open thread, as a short-lived signed address on the
+  // store: a private object is never at a public address (E5's photo route, the same answers). A
+  // store that cannot sign a GET is 503 `not_configured`, never a guess. A migrated picture is
+  // the address the loader kept.
+  app.get('/api/v1/chats/:id/messages/:messageId/photo', {
+    schema: {
+      params: { type: 'object', required: ['id', 'messageId'], properties: { id: UUID, messageId: UUID } },
+      response: { 302: { type: 'null' }, ...REFUSALS, 503: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, messageId } = req.params as { id: string; messageId: string };
+    const hit = await withActor(r.tx, r.actor, (tx) => chatPhoto(tx, id, messageId));
+    if (!hit) return fail(reply, 404, 'not_found');
+    if ('url' in hit) return reply.code(302).header('location', hit.url).header('cache-control', 'private, no-store').send();
+    const store = deps.store;
+    if (!store?.signGet) return fail(reply, 503, 'not_configured');
+    const signed = await store.signGet(hit.key, 300);
+    return reply.code(302).header('location', signed.url).header('cache-control', 'private, no-store').send();
   });
 
   // J6 — I have read it.

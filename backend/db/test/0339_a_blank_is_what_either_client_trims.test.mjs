@@ -109,7 +109,7 @@ describe('0339 the functions that still trim by the space alone', () => {
   const STILL = [
     'account_suspend', 'account_unsuspend', 'ad_review', 'application_decide', 'application_round', 'application_visit',
     'application_withdraw', 'complaint_appeal', 'complaint_attach', 'complaint_decide', 'complaint_open', 'complaint_register',
-    'complaint_respond', 'complaint_withdraw', 'content_view', 'listing_review', 'message_preview', 'message_send',
+    'complaint_respond', 'complaint_withdraw', 'content_view', 'listing_review', 'message_post', 'message_preview',
     'parse_loose_price', 'plan_accept', 'plan_stage_move', 'property_review', 'push_message_job', 'quote_filed_tells_customer',
     'request_complete', 'request_complete_tells_contractor', 'request_edit_tells_applicants', 'request_review',
     'request_set_open', 'request_withdraw_tells_applicants', 'verification_decide', 'verification_submit',

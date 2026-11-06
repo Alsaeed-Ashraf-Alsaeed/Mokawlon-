@@ -269,7 +269,9 @@ clears any error. **It does not delete the Cloud Storage object** — see §9.7.
 ### 2.4 Chat photo journey
 
 `_sendPhoto` (`chat_room_page.dart`) → `ChatCubit.sendImage`, on the Firebase build. On the API
-build no photo is sent (J-3 is not built): the photo button is drawn only `if (_cubit.takesPhotos)`
+build the server takes one since 0364 (CHAT-PHOTOS: a private `chat_image` upload, J5 with its upload
+id, read at `/api/v1/chats/:id/messages/:messageId/photo`), and the site's `ChatRoomApi` sends them; the app's
+API build sends none until the phone lane's half lands: the photo button is drawn only `if (_cubit.takesPhotos)`
 (`_composerBar`), and `sendImage` returns `false` at once on `!_store.takesPhotos`.
 
 1. Sheet: camera or gallery, or dismissed (`source == null` → return).

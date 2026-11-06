@@ -71,9 +71,24 @@ export interface DocumentBytes {
  * and U2's `done` with no address, since a private object is served only where it was signed. Answers the upload id P1
  * names, or the refusal that stopped it, each read by the app's code as `uploadPhoto`'s are.
  */
-export async function uploadVerificationDocument(doc: DocumentBytes, fetcher: typeof fetch = fetch): Promise<ApiResult<{ id: string }>> {
+export function uploadVerificationDocument(doc: DocumentBytes, fetcher: typeof fetch = fetch): Promise<ApiResult<{ id: string }>> {
+  return uploadPrivate("verification_doc", doc, fetcher);
+}
+
+/**
+ * A photograph for a message (J5, CHAT-PHOTOS; 0364): the private `chat_image` kind, one size (`fullOnlyPhoto`), sent
+ * as the verification document is. Answers the upload id J5 takes; the picture is then read only through the API's own
+ * address for the message, which signs a GET for its two parties.
+ */
+export function uploadChatPhoto(photo: DocumentBytes, fetcher: typeof fetch = fetch): Promise<ApiResult<{ id: string }>> {
+  return uploadPrivate("chat_image", photo, fetcher);
+}
+
+async function uploadPrivate(
+  kind: "verification_doc" | "chat_image", doc: DocumentBytes, fetcher: typeof fetch,
+): Promise<ApiResult<{ id: string }>> {
   const signed = await apiPost<{ id?: unknown; upload?: SignedPut }>("/uploads/sign", {
-    kind: "verification_doc",
+    kind,
     contentType: doc.contentType,
     bytes: doc.full.size,
   }, fetcher);

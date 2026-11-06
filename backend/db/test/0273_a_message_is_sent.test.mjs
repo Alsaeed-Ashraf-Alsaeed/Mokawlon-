@@ -56,10 +56,11 @@ describe('0273 names, oracle, grants', () => {
   test('every refusal in the doors and the two triggers is named; none is a real constraint', async () => {
     const { rows } = await db.query(`SELECT proname, count(*) FILTER (WHERE line LIKE '%RAISE EXCEPTION%') AS raises, count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
       FROM pg_proc, regexp_split_to_table(regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
-      WHERE proname IN ('conversation_open', 'conversation_mark_read', 'message_send', 'trg_messages_insert', 'trg_messages_immutable') GROUP BY 1 ORDER BY 1`);
-    assert.equal(rows.length, 5);
+      WHERE proname IN ('conversation_open', 'conversation_mark_read', 'message_post', 'message_send', 'message_send_photo', 'trg_messages_insert', 'trg_messages_immutable') GROUP BY 1 ORDER BY 1`);
+    // Since 0364 `message_send` is a wrapper that checks its caller and writes through `message_post`.
+    assert.equal(rows.length, 7);
     for (const r of rows) { assert.ok(Number(r.raises) >= 1, r.proname); assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`); }
-    for (const name of ['signed_in', 'conversation_pair', 'conversation_other', 'blocked', 'conversation_party', 'message_record', 'message_sender', 'message_withdrawn', 'message_required'])
+    for (const name of ['signed_in', 'conversation_pair', 'conversation_other', 'blocked', 'conversation_party', 'message_record', 'message_sender', 'message_withdrawn', 'message_required', 'unknown_photo', 'already_used'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
   });
   test('a stranger sending into a thread, or into no thread, gets ONE answer; the same for marking read', async () => {

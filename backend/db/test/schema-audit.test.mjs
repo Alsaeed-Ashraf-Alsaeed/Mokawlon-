@@ -163,6 +163,9 @@ const APP_DEFINERS = [
   { sig: 'review_written_by_me(uuid)', call: 'review_written_by_me($1)', open: null },
   // 40 (0273): a message is sent through a door. Not a party and no such thread are one answer.
   { sig: 'message_send(uuid,text,text)', call: "message_send($1, 'x', NULL)", open: null },
+  // 0364 (CHAT-PHOTOS): a message with a photograph. The thread before the picture: not a party and no such thread are
+  // one answer; a picture not the caller's finished chat_image is `unknown_photo`.
+  { sig: 'message_send_photo(uuid,text,uuid)', call: "message_send_photo($1, 'x', $1)", open: null },
   // 22 (0241): withdrawing a listing. Derives the caller; a listing that is not theirs — or is
   // already withdrawn — answers `unknown`, the same as one that never existed.
   { sig: 'listing_withdraw(uuid)', call: 'listing_withdraw($1)', open: null },
@@ -2958,6 +2961,7 @@ describe('nothing is declared and then forgotten', () => {
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
       'a_takedown_names_its_actor', 'a_cancellation_names_its_actor', // S-2: a new takedown or cancellation names who made it (0315)
       'message_send', 'push_message_job',                  // 40: a message, and its push for the worker (0273)
+      'message_send_photo', 'message_post',               // CHAT-PHOTOS: a message with a picture, and the one writer (0364)
       'property_review',                                  // 25: and it tells the owner (0249)
       'property_withdraw',                                // 25: off the board, pictures let go (0248)
       'ad_withdraw',                                      // 27: and the announcement's (0252)
@@ -3831,6 +3835,9 @@ describe('a grant cannot be talked into anything', () => {
         // push event queued, answering its id and moment; the worker's job reads and answers
         // devices, kept nowhere (0273).
         'message_send', 'push_message_job',
+        // CHAT-PHOTOS (0364): the photograph's door and the one writer both doors call, answering the message's id
+        // and moment as message_send did; the row and the outbox event are written, nothing derived is kept.
+        'message_send_photo', 'message_post',
         // 40: marking read writes the reader's own stamp and recounts their counter (a
         // derivation of the messages, the recount's), answering nothing (0273).
         'conversation_mark_read',

@@ -8,18 +8,49 @@
  * the API. The page renders the newest messages (J3, read on the server as the visitor); the room then follows the
  * conversation live (J7, `LiveRoom`), sends (J5), marks it read (J6) and reads older pages (J4, «رسائل أقدم»).
  *
- * Words only: a photo has no door on this backend yet (J-3), so the room offers no attachment, as the app's API
- * build offers none. A photo already in the conversation is drawn. «إبلاغ» and «حظر» name the other party by their
- * account, which only the conversation's two parties are told (J3's `otherId`).
+ * A photograph goes as the Firebase room sends one, with the words typed beside it as its caption (CHAT-PHOTOS,
+ * owner 6 Nov; 0364): one size, private (`uploadChatPhoto`), then J5 with its upload id. A photo the API holds is drawn
+ * from the API's own address for it (`chatPhotoPath`), which answers a party with a signed GET; a migrated one from
+ * the address it kept. «إبلاغ» and «حظر» name the other party by their account, which only the conversation's two
+ * parties are told (J3's `otherId`).
  */
 import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
-import { markChatRead, olderChatMessages, openChatStream, readChat, sendChatMessage } from "@/lib/api/chat";
-import { apiMessage } from "@/lib/api/messages";
+import { refresh } from "@/lib/api/auth";
+import {
+  chatPhotoPath, markChatRead, olderChatMessages, openChatStream, readChat, sendChatMessage, sendChatPhoto,
+} from "@/lib/api/chat";
+import { apiMessage, photoMessage } from "@/lib/api/messages";
+import { uploadChatPhoto } from "@/lib/api/uploads";
+import { ACCEPTED } from "@/lib/imageAccept";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
+import { fullOnlyPhoto } from "@/lib/photoLadder";
+import { photoRetry } from "@/lib/photoRetry";
 import { safeImageUrl } from "@/lib/safe";
 import { LiveRoom, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView } from "./chatRoomEngine";
+
+/** The Firebase room's sentence for a photo that did not go (ChatRoom's sendImage). */
+export const PHOTO_FAILED = "تعذر رفع الصورة";
+
+/**
+ * One photograph in a message. The API's address is the visitor's own, on this origin, with the session's cookie: an
+ * `<img>`, never the image optimizer, which would fetch it from the server with no visitor at all. One that fails is
+ * asked once more after a refresh, as a milestone's evidence is (`photoRetry`). A migrated photo is a public address
+ * and is drawn as before.
+ */
+function MessagePhoto({ url }: { url: string }) {
+  const [src, setSrc] = useState(url);
+  if (!url.startsWith("/api/v1/")) {
+    return <Image src={safeImageUrl(url)} alt="" width={320} height={240} className="mb-2 max-h-64 w-full rounded-xl object-cover" />;
+  }
+  const retry = () => {
+    const again = photoRetry(url, src);
+    if (again) void refresh().then((r) => { if (r.ok) setSrc(again); });
+  };
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={src} alt="صورة مرسلة" loading="lazy" onError={retry} className="mb-2 max-h-64 w-full rounded-xl object-cover" />;
+}
 
 export function ChatRoomApi({
   chatId,
@@ -109,6 +140,50 @@ export function ChatRoomApi({
     }
   }
 
+  /** A photograph, with the words typed so far as its caption, as the Firebase room sends one. */
+  async function sendPhoto(file: File | null) {
+    if (!file || busy || view.ended) return;
+    const body = text.trim();
+    // The caption is checked as words are, before anything is uploaded.
+    const refused = body ? rejectionReason(body) : null;
+    if (refused) {
+      setError(refused);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const photo = await fullOnlyPhoto(file);
+      if (!photo.ok) {
+        setError(photoMessage({ code: photo.code }));
+        return;
+      }
+      const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });
+      if (!up.ok) {
+        setError(photoMessage(up.error));
+        return;
+      }
+      const r = await sendChatPhoto(chatId, up.data.id, body);
+      if (r.ok) {
+        room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: chatPhotoPath(chatId, r.data.id), sentAt: r.data.sentAt }]);
+        setText("");
+      } else if (r.error.code === "not_found" || r.error.code === "blocked") {
+        room.current?.end(apiMessage(r.error));
+      } else if (r.error.code === "conflict" && r.error.reason === "already_used") {
+        // Sent already: the first send landed and its answer was lost. The stream brings the message.
+        setText("");
+      } else if (r.error.code === "conflict" && r.error.reason === "unknown_photo") {
+        setError(PHOTO_FAILED);
+      } else {
+        setError(apiMessage(r.error));
+      }
+    } catch {
+      setError(PHOTO_FAILED);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function loadOlder() {
     const oldest = view.messages[0];
     if (olderBusy || !oldest) return;
@@ -165,15 +240,7 @@ export function ChatRoomApi({
                     : "rounded-2xl rounded-ee-md border border-line bg-surface"
                 }`}
               >
-                {m.imageUrl && (
-                  <Image
-                    src={safeImageUrl(m.imageUrl)}
-                    alt=""
-                    width={320}
-                    height={240}
-                    className="mb-2 max-h-64 w-full rounded-xl object-cover"
-                  />
-                )}
+                {m.imageUrl && <MessagePhoto url={m.imageUrl} />}
                 {m.text && <p className="whitespace-pre-line break-words leading-relaxed">{m.text}</p>}
                 <time
                   dateTime={m.sentAt}
@@ -200,6 +267,24 @@ export function ChatRoomApi({
           }}
           className="flex items-end gap-2.5 border-t border-line/70 bg-ground/60 p-4"
         >
+          {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
+          <label className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
+            </svg>
+            <span className="sr-only">إرفاق صورة</span>
+            <input
+              type="file"
+              accept={ACCEPTED}
+              className="sr-only"
+              disabled={busy || view.ended}
+              onChange={(e) => {
+                sendPhoto(e.target.files?.[0] ?? null);
+                // Cleared so the same file, picked again after a failure, fires `change` again.
+                e.target.value = "";
+              }}
+            />
+          </label>
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}

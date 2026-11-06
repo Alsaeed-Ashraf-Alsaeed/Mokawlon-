@@ -89,14 +89,27 @@ const thread = (r: Record<string, unknown>): Thread => {
   };
 };
 
+/**
+ * A photograph sent through J5 (0363) is a private object: its row holds the store's KEY, which no reader is shown. It
+ * is answered by the API's own address for it, which signs a short-lived GET for a party (chatPhoto). A migrated
+ * picture has no upload and keeps the address the loader kept.
+ */
+export const chatPhotoPath = (conversationId: string, messageId: string): string =>
+  `/api/v1/chats/${conversationId}/messages/${messageId}/photo`;
+
 const message = (r: Record<string, unknown>, me: string): Message => ({
   id: String(r.id),
   senderId: String(r.sender_id),
   mine: String(r.sender_id) === me,
   text: String(r.text ?? ''),
-  imageUrl: r.image_url === null || r.image_url === undefined ? null : String(r.image_url),
+  imageUrl: r.held === true ? chatPhotoPath(String(r.conversation_id), String(r.id))
+    : r.image_url === null || r.image_url === undefined ? null : String(r.image_url),
   sentAt: new Date(r.sent_at as string).toISOString(),
 });
+
+/** The columns `message` reads. `held`: the row carries an upload, so `image_url` is a key, not an address. */
+const MESSAGE_COLUMNS = `m.id, m.conversation_id, m.sender_id, m.text, m.image_url, m.upload_id IS NOT NULL AS held,
+            m.sent_at, app_account_id() AS me`;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -238,7 +251,7 @@ export async function olderMessages(tx: Queryer, conversationId: string, opts: {
   const limit = Math.min(Math.max(opts.limit ?? 25, 1), 50);
   if (opts.before && !UUID.test(opts.before)) throw new BadCursorError();
   const { rows } = await tx.query(
-    `SELECT m.id, m.sender_id, m.text, m.image_url, m.sent_at, app_account_id() AS me
+    `SELECT ${MESSAGE_COLUMNS}
        FROM messages m
       WHERE m.conversation_id = $1 AND m.deleted_at IS NULL AND ($2::uuid IS NULL OR m.id < $2::uuid)
       ORDER BY m.id DESC LIMIT $3`, [conversationId, opts.before ?? null, limit + 1]);
@@ -247,20 +260,30 @@ export async function olderMessages(tx: Queryer, conversationId: string, opts: {
   return { items, nextCursor: rows.length > limit ? String(rows[limit - 1].id) : null };
 }
 
-export type SendOutcome = { outcome: 'sent'; id: string; sentAt: string } | { outcome: 'unknown' | 'blocked' | 'empty' };
+export type SendOutcome =
+  | { outcome: 'sent'; id: string; sentAt: string }
+  | { outcome: 'unknown' | 'blocked' | 'empty' | 'unknown_photo' | 'already_used' };
 
 /**
- * J5. Send words (pictures are J-3's). The door queues the other side's push.
+ * J5. Send words, a photograph, or both. The door queues the other side's push.
+ *
+ * A photograph is an upload id (U1/U2, kind `chat_image`): `message_send_photo` (0363) takes it only if it is the
+ * caller's own, finished and not let go (`unknown_photo`, one answer: the id came from this client's own upload), and
+ * not already in a message (`already_used`: a retry after a lost answer, the first send landed).
  *
  * `message_send`'s own party check is an ECHO of `trg_messages_insert`, which is the
  * enforcing layer: both raise `conversation_party`, so a mutant that drops the door's check
  * alone stays green (mokawlon-c8, batch 40). Do not "simplify" the trigger's check believing
  * the door covers it.
  */
-export async function sendMessage(tx: Queryer, conversationId: string, text: string): Promise<SendOutcome> {
+export async function sendMessage(
+  tx: Queryer, conversationId: string, text: string, uploadId: string | null = null,
+): Promise<SendOutcome> {
   await tx.query('SAVEPOINT chat_send');
   try {
-    const { rows: [r] } = await tx.query('SELECT id, sent_at FROM message_send($1, $2, NULL)', [conversationId, text]);
+    const { rows: [r] } = uploadId === null
+      ? await tx.query('SELECT id, sent_at FROM message_send($1, $2, NULL)', [conversationId, text])
+      : await tx.query('SELECT id, sent_at FROM message_send_photo($1, $2, $3)', [conversationId, text, uploadId]);
     await tx.query('RELEASE SAVEPOINT chat_send');
     return { outcome: 'sent', id: String(r.id), sentAt: new Date(r.sent_at as string).toISOString() };
   } catch (err) {
@@ -270,9 +293,25 @@ export async function sendMessage(tx: Queryer, conversationId: string, text: str
       case 'conversation_party': return { outcome: 'unknown' };
       case 'blocked': return { outcome: 'blocked' };
       case 'message_required': return { outcome: 'empty' };
+      case 'unknown_photo': return { outcome: 'unknown_photo' };
+      case 'already_used': return { outcome: 'already_used' };
       default: throw err;
     }
   }
+}
+
+/**
+ * The photograph of one message, to a party of an OPEN thread: the store's key for one sent through J5, the kept
+ * address for a migrated one, `null` for anything else (no such message, not a party, a closed pair, no picture).
+ */
+export async function chatPhoto(tx: Queryer, conversationId: string, messageId: string): Promise<{ key: string } | { url: string } | null> {
+  const { rows: [r] } = await tx.query(
+    `SELECT m.image_url, m.upload_id IS NOT NULL AS held
+       FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
+      WHERE m.conversation_id = $1 AND m.id = $2 AND m.deleted_at IS NULL AND m.image_url IS NOT NULL`,
+    [conversationId, messageId]);
+  if (!r) return null;
+  return r.held === true ? { key: String(r.image_url) } : { url: String(r.image_url) };
 }
 
 /** J6. The caller has read the thread: their counter goes to zero. `unknown` for a non-party or a closed pair. */
@@ -295,7 +334,7 @@ export async function markRead(tx: Queryer, conversationId: string): Promise<'re
 /** J7. One message of an OPEN thread the caller is a party to, or null: what the stream writes. */
 export async function messageById(tx: Queryer, conversationId: string, id: string): Promise<Message | null> {
   const { rows: [r] } = await tx.query(
-    `SELECT m.id, m.sender_id, m.text, m.image_url, m.sent_at, app_account_id() AS me
+    `SELECT ${MESSAGE_COLUMNS}
        FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
       WHERE m.conversation_id = $1 AND m.id = $2 AND m.deleted_at IS NULL`, [conversationId, id]);
   return r ? message(r, String(r.me)) : null;
@@ -304,7 +343,7 @@ export async function messageById(tx: Queryer, conversationId: string, id: strin
 /** J7. The messages after `afterId` (a replay for `Last-Event-ID`), oldest first, at most `max`. */
 export async function messagesAfter(tx: Queryer, conversationId: string, afterId: string, max: number): Promise<Message[]> {
   const { rows } = await tx.query(
-    `SELECT m.id, m.sender_id, m.text, m.image_url, m.sent_at, app_account_id() AS me
+    `SELECT ${MESSAGE_COLUMNS}
        FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
       WHERE m.conversation_id = $1 AND m.id > $2::uuid AND m.deleted_at IS NULL
       ORDER BY m.id ASC LIMIT $3`, [conversationId, afterId, Math.min(Math.max(max, 1), 200)]);

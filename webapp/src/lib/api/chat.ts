@@ -54,6 +54,20 @@ export function sendChatMessage(
   return apiRequest("POST", `${path(id)}/messages`, { text }, fetcher, { signedOnly: true });
 }
 
+/** POST /chats/:id/messages (J5) with a photograph: its upload id (`uploadChatPhoto`) and the words beside it, if
+ *  any. 409 `unknown_photo` (not the visitor's finished chat picture), 409 `already_used` (sent already: the first send
+ *  landed), and J5's own refusals. */
+export function sendChatPhoto(
+  id: string, uploadId: string, text: string, fetcher?: typeof fetch,
+): Promise<ApiResult<{ id: string; sentAt: string }>> {
+  return apiRequest("POST", `${path(id)}/messages`, text ? { text, uploadId } : { uploadId }, fetcher, { signedOnly: true });
+}
+
+/** The API's address for a message's photograph (core's chatPhotoPath): a party's GET is answered with a short-lived
+ *  signed address on the store. */
+export const chatPhotoPath = (chatId: string, messageId: string): string =>
+  `/api/v1/chats/${encodeURIComponent(chatId)}/messages/${encodeURIComponent(messageId)}/photo`;
+
 /** POST /chats/:id/read (J6): the visitor's unread count on it goes to zero. 204, or 404. */
 export function markChatRead(id: string, fetcher?: typeof fetch): Promise<ApiResult<null>> {
   return apiRequest("POST", `${path(id)}/read`, {}, fetcher, { signedOnly: true });

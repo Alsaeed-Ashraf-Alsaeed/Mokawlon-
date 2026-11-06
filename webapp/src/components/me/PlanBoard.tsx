@@ -25,6 +25,7 @@ import {
 } from "@/lib/models/projectPlan";
 import { keepDigits } from "@/lib/digits";
 import { refresh } from "@/lib/api/auth";
+import { photoRetry } from "@/lib/photoRetry";
 import { loadPlanEngine } from "./planChoice";
 import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
 
@@ -34,10 +35,8 @@ export function paidQuestion(stage: Pick<ProjectStage, "title" | "amount">): str
   return `تأكيد السداد — هل أكملت سداد ${Math.round(stage.amount).toLocaleString("en-US")} ريال عن مرحلة "${stage.title}"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.`;
 }
 
-/** Where to ask once more for a stage photograph that failed to load: an API one not yet asked again; none otherwise. */
-export function photoRetry(url: string, src: string): string | null {
-  return src === url && url.startsWith("/api/v1/") ? `${url}?again=1` : null;
-}
+/** Where to ask once more for a stage photograph that failed to load (`@/lib/photoRetry`, shared with the chat room). */
+export { photoRetry };
 
 /**
  * One stage photograph. An API one (E5) rides on `mk_at`, which lapses at fifteen minutes while the page stays open,

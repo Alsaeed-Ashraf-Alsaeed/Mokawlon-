@@ -8,8 +8,9 @@ import {
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  CHAT_STREAM_IDLE_MS, markChatRead, olderChatMessages, openChatStream, readChat, sendChatMessage,
+  CHAT_STREAM_IDLE_MS, chatPhotoPath, markChatRead, olderChatMessages, openChatStream, readChat, sendChatMessage, sendChatPhoto,
 } from "@/lib/api/chat";
+import { chatPhotoPath as coreChatPhotoPath } from "../../../../backend/core/src/chat.ts";
 import { StreamSilent, type Opened, type SseEvent } from "@/lib/api/sse";
 
 /** A uuidv7-shaped id whose order is `n`'s. */
@@ -502,6 +503,27 @@ describe("the conversation's requests (lib/api/chat.ts)", () => {
     ]);
     expect(sent.map((s) => s.init?.cache)).toEqual(["no-store", "no-store", undefined, undefined]);
     expect(JSON.parse(String(sent[2].init?.body))).toEqual({ text: "مرحبا" });
+  });
+
+  it("J5 with a photograph (CHAT-PHOTOS, 0364): the upload id alone, or with the words; the photo read at core's own address", async () => {
+    await sendChatPhoto(T, id(5), "");
+    await sendChatPhoto(T, id(6), "المطبخ");
+    expect(sent.map((s) => `${s.init?.method} ${s.url}`)).toEqual([`POST /api/v1/chats/${T}/messages`, `POST /api/v1/chats/${T}/messages`]);
+    // A photo alone omits `text`: J5's `text` is 1–4000 when it is there.
+    expect(sent.map((s) => JSON.parse(String(s.init?.body)))).toEqual([{ uploadId: id(5) }, { text: "المطبخ", uploadId: id(6) }]);
+    // The address the room draws a photo just sent at is the one J3 and J7 answer for it afterwards.
+    expect(chatPhotoPath(T, id(9))).toBe(coreChatPhotoPath(T, id(9)));
+  });
+
+  it("the room draws an API photo as an <img> on this origin, never through the image optimizer, and offers the picker", () => {
+    const room = readFileSync(join(__dirname, "..", "..", "components/chat/ChatRoomApi.tsx"), "utf8");
+    // The optimizer fetches from the server with no visitor, and the photo answers only a party.
+    expect(room).toMatch(/if \(!url\.startsWith\("\/api\/v1\/"\)\) \{\s+return <Image /);
+    expect(room).toContain('<img src={src} alt="صورة مرسلة" loading="lazy" onError={retry}');
+    expect(room).toContain("{m.imageUrl && <MessagePhoto url={m.imageUrl} />}");
+    expect(room).toContain("const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });");
+    expect(room).toContain("const r = await sendChatPhoto(chatId, up.data.id, body);");
+    expect(room).toMatch(/type="file"\s+accept=\{ACCEPTED\}\s+className="sr-only"/);
   });
 
   it("nothing is sent once the browser no longer holds the sign-in", async () => {

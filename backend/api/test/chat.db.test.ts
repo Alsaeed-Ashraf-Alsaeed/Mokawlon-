@@ -267,3 +267,101 @@ describe('messages are sent, counted, paged and read (J4, J5, J6)', () => {
     } finally { await app.close(); }
   });
 });
+
+describe('a photograph in a message (J5 with an upload, 0364): checked, private, served to a party by a signed GET', () => {
+  /** A `kind` upload by `who` through U1, and through U2 unless `finish` is false, with the fake store. */
+  async function upload(app: Server, who: Who, kind = 'chat_image', finish = true): Promise<string> {
+    const signed = await app.inject({ method: 'POST', url: '/api/v1/uploads/sign', payload: { kind, contentType: 'image/webp', bytes: 64 }, headers: who.headers });
+    assert.equal(signed.statusCode, 200, JSON.stringify(signed.json()));
+    const id = signed.json().id as string;
+    if (!finish) return id;
+    const row = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [id])).rows[0];
+    objects.set(row.object_key, { bytes: 64, contentType: 'image/webp' });
+    const done = await app.inject({ method: 'POST', url: `/api/v1/uploads/${id}/complete`, headers: who.headers });
+    assert.equal(done.statusCode, 200, done.body);
+    return id;
+  }
+  const sendPhoto = (app: Server, who: Who, id: string, payload: object) =>
+    app.inject({ method: 'POST', url: `/api/v1/chats/${id}/messages`, headers: who.headers, payload });
+  const photo = (app: Server, who: Who, path: string) => app.inject({ method: 'GET', url: path, headers: who.headers });
+  const SIGNER: ObjectStore = { ...store, async signGet(key, seconds) { return { url: `https://store.test/signed/${key}?ttl=${seconds}`, expiresInSeconds: seconds }; } };
+
+  test('a photo alone and a photo with words land; each side reads the API\'s address, never the key; the address answers a party with a signed GET, a stranger 404, and 503 without a signer', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const signing = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store: SIGNER });
+    try {
+      const id = (await open(app, a, b.id)).json().id as string;
+      const [u1, u2] = [await upload(app, a), await upload(app, a)];
+      const alone = await sendPhoto(app, a, id, { uploadId: u1 });
+      assert.equal(alone.statusCode, 200, alone.body);
+      const both = await sendPhoto(app, a, id, { text: 'المطبخ بعد التركيب', uploadId: u2 });
+      assert.equal(both.statusCode, 200, both.body);
+      const [m1, m2] = [alone.json().id as string, both.json().id as string];
+      // The row holds the KEY and the upload; the upload is held (0296), so the sweep never reaches it.
+      const rows = (await owner!.query(
+        `SELECT m.id, m.image_url = u.object_key AS is_key, m.upload_id, u.held_by FROM messages m JOIN uploads u ON u.id = m.upload_id
+          WHERE m.id = ANY($1) ORDER BY m.id`, [[m1, m2]])).rows;
+      assert.deepEqual(rows.map((r) => [r.id, r.is_key, r.upload_id, Number(r.held_by)]), [[m1, true, u1, 1], [m2, true, u2, 1]]);
+      for (const who of [a, b]) {
+        const shown = (await read(app, who, id)).json().messages as Array<{ id: string; text: string; imageUrl: string | null }>;
+        const byId = new Map(shown.map((m) => [m.id, m]));
+        assert.deepEqual([byId.get(m1)?.text, byId.get(m1)?.imageUrl], ['', `/api/v1/chats/${id}/messages/${m1}/photo`]);
+        assert.deepEqual([byId.get(m2)?.text, byId.get(m2)?.imageUrl], ['المطبخ بعد التركيب', `/api/v1/chats/${id}/messages/${m2}/photo`]);
+        // GUARD: the store's key is in no answer (`chat/<account>/…`).
+        assert.ok(!JSON.stringify(shown).includes('chat/'), 'a read carries the object key');
+      }
+      // The thread list says a picture was sent, as the app's preview does.
+      assert.equal((await read(app, b, id)).json().thread.lastMessageText, 'المطبخ بعد التركيب');
+      const key = (await owner!.query('SELECT object_key FROM uploads WHERE id = $1', [u1])).rows[0].object_key as string;
+      for (const who of [a, b]) {
+        const r = await photo(signing, who, `/api/v1/chats/${id}/messages/${m1}/photo`);
+        assert.equal(r.statusCode, 302, r.body);
+        assert.equal(r.headers.location, `https://store.test/signed/${key}?ttl=300`);
+        assert.equal(r.headers['cache-control'], 'private, no-store');
+      }
+      assert.deepEqual(refusal(await photo(signing, stranger, `/api/v1/chats/${id}/messages/${m1}/photo`)), { status: 404, code: 'not_found' });
+      // A message with no picture has no photo; a message of another thread is not this one's.
+      const words = (await send(app, a, id, 'كلام فقط')).json().id as string;
+      assert.deepEqual(refusal(await photo(signing, a, `/api/v1/chats/${id}/messages/${words}/photo`)), { status: 404, code: 'not_found' });
+      const other = (await open(app, a, stranger.id)).json().id as string;
+      assert.deepEqual(refusal(await photo(signing, a, `/api/v1/chats/${other}/messages/${m1}/photo`)), { status: 404, code: 'not_found' });
+      // No signer: not a guess.
+      assert.deepEqual(refusal(await photo(app, b, `/api/v1/chats/${id}/messages/${m1}/photo`)), { status: 503, code: 'not_configured' });
+    } finally { await signing.close(); await app.close(); }
+  });
+
+  test('refused by name: another\'s upload, a public image, an unfinished one, one already sent; a stranger\'s thread is 404 first; a block is 403; nothing is written by a refusal', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const id = (await open(app, a, b.id)).json().id as string;
+      const count = async () => Number((await owner!.query('SELECT count(*) FROM messages WHERE conversation_id = $1', [id])).rows[0].count);
+      const before = await count();
+      const conflict = (reason: string) => ({ status: 409, code: 'conflict', reason });
+      assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: await upload(app, b) })), conflict('unknown_photo'), 'b\'s picture, sent by a');
+      assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: await upload(app, a, 'public_image') })), conflict('unknown_photo'), 'a public image');
+      assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: await upload(app, a, 'chat_image', false) })), conflict('unknown_photo'), 'never finished');
+      assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: NOWHERE })), conflict('unknown_photo'), 'no such upload');
+      const once = await upload(app, a);
+      assert.equal((await sendPhoto(app, a, id, { uploadId: once })).statusCode, 200);
+      assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: once })), conflict('already_used'), 'the same picture twice');
+      assert.equal(await count(), before + 1, 'a refusal wrote a message');
+      // The thread is checked before the picture: a stranger's own good picture on a's thread is 404.
+      assert.deepEqual(refusal(await sendPhoto(app, stranger, id, { uploadId: await upload(app, stranger) })), { status: 404, code: 'not_found' });
+      // Neither words nor a picture; an id that is not one.
+      assert.equal((await sendPhoto(app, a, id, {})).statusCode, 400);
+      assert.equal((await sendPhoto(app, a, id, { uploadId: 'not-a-uuid' })).statusCode, 400);
+      const fresh = await upload(app, a);
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
+      try {
+        assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: fresh })), { status: 403, code: 'blocked' });
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
+      }
+      assert.equal(await count(), before + 1, 'a refused send wrote a message');
+      // The block lifted, the picture refused under it is still the sender's to send.
+      assert.equal((await sendPhoto(app, a, id, { uploadId: fresh })).statusCode, 200);
+    } finally { await app.close(); }
+  });
+});

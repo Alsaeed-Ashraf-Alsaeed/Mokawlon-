@@ -19,9 +19,14 @@ build takes `ChatFirestore` — J1 the list, J2 opening a conversation (by the
 other party's account, or by an advert: a property's or a listing's id, where the
 server finds the owner, `openThreadByAdvert`, metered by `CHAT_BY_ADVERT` — the
 owner's 27 Oct rule), J3 one conversation with its newest messages, J4 its older
-pages, J5 sending words, J6 marking it read (`backend/api/src/chat-routes.ts`),
-and J7 its live stream (`stream-routes.ts`). No photo is sent there
-(`ChatCubit.takesPhotos`: J-3 is not built), so the room offers no photo button.
+pages, J5 sending words, a photograph or both, J6 marking it read
+(`backend/api/src/chat-routes.ts`), and J7 its live stream (`stream-routes.ts`).
+A photograph (CHAT-PHOTOS, owner 6 Nov; 0364) is a private `chat_image` upload
+of one size, sent by its upload id, the words typed so far as its caption; it is
+read at the API's own address for the message
+(`/api/v1/chats/:id/messages/:messageId/photo`), which answers a party with a
+short-lived signed GET. The site's room (`ChatRoomApi`) sends and draws them; the
+app's API build's half is the phone lane's.
 The app's API build opens by account where a page holds one, and by advert from
 its listing and property pages, whose `_publisher` carries the advert's id
 (`ChatApi.canOpen`, the phone lane's J-2a client half). On both arms the room

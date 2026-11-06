@@ -187,8 +187,8 @@ describe('0296 an upload nothing holds', () => {
          JOIN pg_attribute a ON a.attrelid = k.conrelid AND a.attnum = k.conkey[1]
         WHERE k.contype = 'f' AND k.confrelid = 'uploads'::regclass
         ORDER BY c.relname`);
-    // CONTROL: the population is the eight named in the migration, not an empty set passing.
-    assert.equal(rows.length, 8, `columns referencing uploads: ${rows.map((r) => r.relname).join(', ')}`);
+    // CONTROL: the population is the eight named in the migration, and messages since 0364, not an empty set passing.
+    assert.equal(rows.length, 9, `columns referencing uploads: ${rows.map((r) => r.relname).join(', ')}`);
     assert.deepEqual(rows.filter((r) => !r.held).map((r) => `${r.relname}.${r.attname}`), [],
       'these reference uploads without keeping its count: their uploads are let go after a day and '
       + 'deleted an hour later while in use — add the uploads_hold trigger for the column');

@@ -386,8 +386,10 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
     // EVERY EMITTER, by name: the inbox trigger (0160) and the message door (0273), whose
     // push and stream notify are a row and a commit-time `pg_notify` — structural, and this
     // pin is what keeps it so (mokawlon-c8, batch 40). A new emitter joins this list.
-    // The read-mark (0274) notifies the stream and pushes nobody: notify without outbox.
-    const EMITTERS = { trg_notifications_emit: { outbox: true, notify: true }, message_send: { outbox: true, notify: true },
+    // The read-mark (0274) notifies the stream and pushes nobody: notify without outbox. Since 0364 the message's
+    // emit is in `message_post`, the one writer both message doors call; the doors themselves emit nothing.
+    const EMITTERS = { trg_notifications_emit: { outbox: true, notify: true }, message_post: { outbox: true, notify: true },
+                       message_send: { outbox: false, notify: false }, message_send_photo: { outbox: false, notify: false },
                        conversation_mark_read: { outbox: false, notify: true } };
     const { rows: emit } = await db.query(
       `SELECT proname, prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify
