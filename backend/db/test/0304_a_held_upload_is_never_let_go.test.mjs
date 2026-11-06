@@ -289,8 +289,13 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       ad_photos_put: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
       // 0365 (PORTFOLIO-GALLERY): a project's other pictures, read before the delete and let go after its cover.
       // 0368 (REVIEW-GE F4): and the profile, then the project, locked before that read.
-      portfolio_remove: ['0368_a_projects_photos_are_edited_in_place.sql', [' rest uuid[];',
-        'PERFORM 1 FROM contractor_profiles WHERE account_id = me FOR UPDATE; PERFORM 1 FROM contractor_portfolio WHERE id = p_id AND account_id = me FOR UPDATE; ',
+      // 0370 (REPORT-HOLD): the project's open reports share-locked between the two, and every picture held for them
+      // before the release.
+      portfolio_remove: ['0370_a_reported_projects_photos_are_kept.sql', [' rest uuid[];',
+        'PERFORM 1 FROM contractor_profiles WHERE account_id = me FOR UPDATE; ',
+        "PERFORM 1 FROM reports r WHERE r.kind = 'ideaPhoto' AND r.content_id = p_id AND r.status = 'pending' AND EXISTS (SELECT 1 FROM contractor_portfolio p WHERE p.id = p_id AND p.account_id = me) FOR SHARE OF r; ",
+        'PERFORM 1 FROM contractor_portfolio WHERE id = p_id AND account_id = me FOR UPDATE; ',
+        'PERFORM portfolio_report_hold(p_id, array_append(rest, was)); ',
         'rest := ARRAY(SELECT x.upload_id FROM contractor_portfolio_photos x JOIN contractor_portfolio p ON p.id = x.portfolio_id WHERE x.portfolio_id = p_id AND p.account_id = me); ',
         ' IF cardinality(rest) > 0 THEN PERFORM uploads_release(rest); END IF;']],
     };

@@ -2988,6 +2988,9 @@ describe('nothing is declared and then forgotten', () => {
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)
+      'portfolio_report_hold',                            // REPORT-HOLD: a reported project's dropped pictures held (0370)
+      'trg_report_closed_lets_held_photos_go',            // REPORT-HOLD: a report leaving pending lets its holds go (0370)
+      'trg_report_held_photo_let_go',                     // REPORT-HOLD: each hold let go through uploads_release (0370)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       'trg_listing_offer_fits_type',                      // 20: the offer is one the category is listed under (0239)
@@ -3731,6 +3734,9 @@ describe('a grant cannot be talked into anything', () => {
         // GALLERY-EDIT: a project's pictures, on the same terms — its own rows, an outcome and a count the
         // caller acts on once (0368).
         'portfolio_photos_put',
+        // REPORT-HOLD: holds what B5/B6 are about to release for each open report on the project — its own rows,
+        // answering a count both callers discard (0370).
+        'portfolio_report_hold',
         // 20: the listing's pictures. Writes its own rows and answers an outcome and a count
         // the caller acts on once; nothing keeps either answer (0239).
         'listing_photos_set',

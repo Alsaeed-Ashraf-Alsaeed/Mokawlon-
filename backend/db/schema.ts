@@ -1629,6 +1629,13 @@ export interface RejectReasons {
   textAr: string;
 }
 
+export interface ReportHeldPhotos {
+  heldAt: Generated<Timestamp>;
+  imageUrl: Generated<string>;
+  reportId: string;
+  uploadId: string;
+}
+
 export interface ReportQueue {
   contentId: string | null;
   contentKey: string | null;
@@ -2205,6 +2212,7 @@ export interface DB {
   regions: Regions;
   registryDecisions: RegistryDecisions;
   rejectReasons: RejectReasons;
+  reportHeldPhotos: ReportHeldPhotos;
   reportQueue: ReportQueue;
   reportReasons: ReportReasons;
   reports: Reports;

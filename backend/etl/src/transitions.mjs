@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Thirty-eight triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0335. A loader that inserts a row at its final
+// Thirty-nine triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0370. A loader that inserts a row at its final
 // state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-two have nothing to present on load, each declared in
+// and thirty-three have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -146,6 +146,15 @@ export const NO_TRANSITION = {
   properties: {
     properties_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     properties_touch: by('touch_updated_at', STAMPS),
+  },
+  // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by
+  // B5 and B6 dropping a picture under it after cutover (`portfolio_report_hold`); no loader writes
+  // `report_held_photos`, so a report the load inserts at its closed status holds nothing for the close to let go.
+  reports: {
+    report_closed_lets_held_photos_go: by('trg_report_closed_lets_held_photos_go', 'it deletes the rows a report '
+      + 'held pictures by when the report leaves pending (0370), and their uploads go through the release. Those rows '
+      + 'are written only by a contractor dropping a picture from a reported project after cutover; no loader writes '
+      + '`report_held_photos`, so a report inserted at its closed status has none to delete.'),
   },
   requests: { requests_touch: by('touch_updated_at', STAMPS) },
   sponsored_ads: {

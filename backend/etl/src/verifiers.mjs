@@ -856,8 +856,8 @@ export const engagementsWellFormed = {
  * nothing ran it against the trigger list the migrations build (LB-6f).
  *
  * WHAT ITS SET IS. Every trigger that fires on UPDATE and never on INSERT, read
- * from `pg_trigger.tgtype`'s bits, Postgres's own definition: thirty-eight at
- * 0335. It was the ones whose definition reads `UPDATE OF`, seven, which left a
+ * from `pg_trigger.tgtype`'s bits, Postgres's own definition: thirty-nine at
+ * 0370. It was the ones whose definition reads `UPDATE OF`, seven, which left a
  * transition written with `WHEN` alone outside it (LB-6f F2). And it is checked a
  * TRIGGER at a time, as `table.trigger`, where the plan was a table at a time and
  * a second such trigger on a planned table passed (LB-6f F1).
