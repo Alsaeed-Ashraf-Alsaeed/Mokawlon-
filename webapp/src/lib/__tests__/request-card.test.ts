@@ -234,7 +234,8 @@ describe("the card's words break to its width (CARD-WRAP; rev11's note on FR15)"
     // The heading, the brief and the footer inherit it: none of them sets overflow-wrap or word-break of its own.
     expect(card.slice(card.indexOf(">", open))).not.toMatch(/break-normal|break-keep|wrap-normal|wrap-break-word|\[overflow-wrap|\[word-break/);
     // CONTROL: the instrument reads a class it cannot take as absent — the same class run into `${` builds no rule.
-    expect(await built('<a className={`panel wrap-anywhere${x ? " a" : ""}`}>')).not.toMatch(/overflow-wrap: anywhere/);
+    // A rule of its own, as the positive reads it: <body> carries overflow-wrap: anywhere among its other declarations (WRAP-SET).
+    expect(await built('<a className={`panel wrap-anywhere${x ? " a" : ""}`}>')).not.toMatch(/\{ overflow-wrap: anywhere; \}/);
   });
 
   it("the class is on the box the card draws (rendered)", () => {

@@ -69,7 +69,7 @@ export default function TradesPage() {
                 <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-accent-soft text-accent transition-colors duration-medium group-hover:bg-accent group-hover:text-white">
                   <TradeIcon icon={t.icon} size={22} />
                 </span>
-                <span className="text-[15px] font-bold leading-snug">{t.label}</span>
+                <span className="text-[15px] font-bold leading-snug wrap-break-word">{t.label}</span>
               </Link>
             </li>
           ))}

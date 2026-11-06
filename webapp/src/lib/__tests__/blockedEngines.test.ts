@@ -155,7 +155,8 @@ describe("the list", () => {
     // The control: the instrument reads a class it cannot take as absent — the first fix's spelling builds no rule.
     const first = await built("<span className={`min-w-0 [overflow-wrap:anywhere]${b.ltr ? \" tabular-nums\" : \"\"}`}>");
     expect(first).toMatch(/\{ min-width: 0(px)?; \}/);
-    expect(first).not.toMatch(/overflow-wrap: anywhere/);
+    // A rule of its own, as the positive reads it: <body> carries overflow-wrap: anywhere among its other declarations (WRAP-SET).
+    expect(first).not.toMatch(/\{ overflow-wrap: anywhere; \}/);
   });
 
   it("reaches no Firebase package in a build for the new backend, with the page or by what an unblock fetches", () => {
