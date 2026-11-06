@@ -14,6 +14,7 @@ import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { adStrip, STRIP_MAX } from '../../core/src/ads.ts';
+import { stripPass } from './strip-pass.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -76,8 +77,9 @@ before(async () => {
       await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [who.m.id]);
       await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')",
         [who.m.id, who.m.session]);
-      // Live as the strip reads it: approved, active, unexpired, at the top priority and newest, so another file's ads
-      // cannot crowd these off a strip of twelve. Written as the loader writes them (app.role 'etl', as ads.db.test.ts
+      // Live as the strip reads it: approved, active, unexpired. Since 0372 (AD-STRIP) the strip turns through every
+      // live advert an hour's window at a time, so which of these is on it NOW depends on the hour and on every other
+      // file's adverts: who sees what is asked of a whole pass (`passAs`), and the route of the hour. Written as the loader writes them (app.role 'etl', as ads.db.test.ts
       // does), since an author's insert is published for review; COMMITTED, since the API reads them on its own pool.
       const ad = async (key: string, by: Who, city: number | null, active = true, shown = true) => {
         await owner!.query('BEGIN');
@@ -111,12 +113,26 @@ after(async () => { try { if (owner && pool) await clean(); } finally { await po
 function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
 
 type Server = ReturnType<typeof buildServer>;
-/** Which of THIS file's ads [url] shows, as whoever [headers] say. */
-async function seen(app: Server, url: string, headers: Record<string, string>): Promise<string[]> {
-  const res = await app.inject({ method: 'GET', url, headers });
-  assert.equal(res.statusCode, 200, `${url}: ${res.body}`);
-  const ids = new Set((res.json() as { id: string }[]).map((c) => c.id));
+/** Which of THIS file's ads the strip turns through for [w] (a guest when null), over one whole pass. */
+async function passAs(w: Who | null, city?: number): Promise<string[]> {
+  const ids = new Set(await withActor(pool!, w ? { role: 'user', accountId: w.id, sessionId: w.session } : { role: 'anon' },
+    (tx) => stripPass(tx, city ? { city } : {})));
   return Object.keys(AD).filter((k) => ids.has(AD[k])).sort();
+}
+/** What the route answers [headers] this hour, as ids; and core's window for the same caller and hour, read on either
+ *  side of it — retried when an hour turned between them, which would compare two different windows. */
+async function routeAndCore(app: Server, url: string, headers: Record<string, string>, w: Who | null, city?: number) {
+  for (let i = 0; i < 3; i++) {
+    const read = () => withActor(pool!, w ? { role: 'user', accountId: w.id, sessionId: w.session } : { role: 'anon' },
+      async (tx) => ({ hour: Number((await tx.query(`SELECT floor(extract(epoch FROM now()) / 3600)::bigint AS h`)).rows[0].h),
+        ids: (await adStrip(tx, { limit: STRIP_MAX, ...(city ? { city } : {}) })).map((c) => c.id) }));
+    const before = await read();
+    const res = await app.inject({ method: 'GET', url, headers });
+    assert.equal(res.statusCode, 200, `${url}: ${res.body}`);
+    const after = await read();
+    if (before.hour === after.hour) return { route: (res.json() as { id: string }[]).map((c) => c.id), core: after.ids };
+  }
+  throw new Error('the hour kept turning');
 }
 const STRIP = `/api/v1/ads/strip?limit=${STRIP_MAX}`;
 const CITY_STRIP = `${STRIP}&city=${CITY}`;
@@ -125,9 +141,15 @@ describe('W-8f: a publisher the caller blocked is off their sponsored strip', ()
   test('the strip: not to the blocker; to another caller and to a guest, all three', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      assert.deepEqual(await seen(app, STRIP, who.v.headers), ['v', 'y'], "the blocked publisher's ad reached the blocker");
-      assert.deepEqual(await seen(app, STRIP, who.w.headers), ['v', 'x', 'y']);
-      assert.deepEqual(await seen(app, STRIP, APP), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(who.v), ['v', 'y'], "the blocked publisher's ad reached the blocker");
+      assert.deepEqual(await passAs(who.w), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(null), ['v', 'x', 'y']);
+      // And the route answers each caller exactly core's window of the hour, as that caller.
+      for (const [headers, w] of [[who.v.headers, who.v], [who.w.headers, who.w], [APP, null]] as const) {
+        const { route, core } = await routeAndCore(app, STRIP, headers, w);
+        assert.deepEqual(route, core, 'the route is not the caller\'s window of the hour');
+        assert.ok(core.length > 0, 'control: an empty strip compares nothing');
+      }
     } finally { await app.close(); }
   });
 
@@ -135,16 +157,18 @@ describe('W-8f: a publisher the caller blocked is off their sponsored strip', ()
     if (needDb(t)) return; const app = serve();
     try {
       // The control: X's ad is national, and a city's strip serves national ads to everybody else.
-      assert.deepEqual(await seen(app, CITY_STRIP, who.w.headers), ['v', 'x', 'y']);
-      assert.deepEqual(await seen(app, CITY_STRIP, APP), ['v', 'x', 'y']);
-      assert.deepEqual(await seen(app, CITY_STRIP, who.v.headers), ['v', 'y'], "the blocked publisher's national ad passed the city's second arm");
+      assert.deepEqual(await passAs(who.w, CITY), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(null, CITY), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(who.v, CITY), ['v', 'y'], "the blocked publisher's national ad passed the city's second arm");
+      const { route, core } = await routeAndCore(app, CITY_STRIP, who.v.headers, who.v, CITY);
+      assert.deepEqual(route, core, 'the city route is not the caller\'s window of the hour');
     } finally { await app.close(); }
   });
 
   test('ONE DIRECTION: the blocked publisher still sees the blocker\'s ad, so their strip says nothing about who blocked them', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      assert.deepEqual(await seen(app, STRIP, who.x.headers), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(who.x), ['v', 'x', 'y']);
     } finally { await app.close(); }
   });
 
@@ -168,7 +192,7 @@ describe('W-8f: a publisher the caller blocked is off their sponsored strip', ()
       // arm admits an approved ad of a live publisher whatever its other columns, the own arm the caller's, and the
       // moderator arm every one.
       admitted: (await tx.query('SELECT id FROM sponsored_ads WHERE id = ANY($1)', [[AD.xWithdrawn, AD.yHidden]])).rows.map((r) => String(r.id)),
-      strip: new Set((await adStrip(tx, { limit: STRIP_MAX })).map((c) => c.id)),
+      strip: new Set(await stripPass(tx)),
     }));
     const x = await asCaller(who.x);
     assert.ok(x.admitted.includes(AD.xWithdrawn), 'control: the row policy does not admit the publisher to their withdrawn ad, so this proves nothing');
@@ -185,7 +209,7 @@ describe('W-8f: a publisher the caller blocked is off their sponsored strip', ()
     try {
       const u = await app.inject({ method: 'DELETE', url: `/api/v1/me/blocked/${who.x.id}`, headers: who.v.headers });
       assert.ok(u.statusCode < 300, `${u.statusCode} ${u.body}`);
-      assert.deepEqual(await seen(app, STRIP, who.v.headers), ['v', 'x', 'y']);
+      assert.deepEqual(await passAs(who.v), ['v', 'x', 'y']);
     } finally {
       await app.inject({ method: 'PUT', url: `/api/v1/me/blocked/${who.x.id}`, headers: who.v.headers });
       await app.close();

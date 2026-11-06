@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/properties.ts';
 import {
-  adStrip, resolveAd, adById, STRIP_LIMIT, STRIP_MAX,
+  adStrip, resolveAd, adById, STRIP_LIMIT, STRIP_MAX, STRIP_SLOT_SECONDS,
   AD_CARD_SCHEMA, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
 } from '../../core/src/ads.ts';
 
@@ -32,17 +32,23 @@ const ad = (over: Record<string, unknown> = {}) => ({
   trade_ids: [7, 3], ...over,
 });
 
-describe('I1 orders by what the platform sold', () => {
-  test('PRIORITY FIRST, matching sponsored_ads_strip exactly', async () => {
-    // Every other board here is newest-first. A paid placement is not, and an
-    // ordering that misses this index falls to a sort over every live advert on
-    // a strip that sits on pages about something else.
+describe('I1 shows every live advert in turn (AD-STRIP, 0372)', () => {
+  test('THE SET IS NUMBERED BY ID, the window moves by the strip\'s size each hour, and priority decides nothing', async () => {
+    // The owner, 6 Nov: "Rotate all live ads", "Shift every hour". id ascending, as 0372's sponsored_ads_strip is built,
+    // so the numbering walks the index rather than sorting the set; and the window by its place, never by priority.
     const { db, seen } = spy([]);
     await adStrip(db);
-    assert.ok(seen[0].sql.includes('ORDER BY a.priority DESC, a.posted_at DESC, a.id'),
-      'the strip does not order the way the index is built');
-    assert.ok(!/a\.id DESC/.test(seen[0].sql),
-      'the id tiebreak is reversed against the index, which costs a sort');
+    const sql = seen[0].sql;
+    assert.ok(sql.includes('row_number() OVER (ORDER BY a.id) - 1 AS k'), 'the set is not numbered in id order');
+    assert.ok(sql.includes(`floor(extract(epoch FROM now()) / ${STRIP_SLOT_SECONDS})`), 'the hour is not the database clock\'s');
+    assert.ok(/WHERE shown\.pos < \$1::bigint\s+ORDER BY shown\.pos/.test(sql), 'the window is not the limit\'s size, in its order');
+    assert.ok(!/priority/.test(sql), 'priority still reaches the strip\'s statement');
+    assert.ok(!/a\.id DESC/.test(sql), 'the numbering is reversed against the index, which costs a sort');
+    // `at` stands in for now(), as a parameter.
+    const t = spy([]);
+    await adStrip(t.db, { at: 7200 });
+    assert.ok(t.seen[0].sql.includes(`floor($2::bigint / ${STRIP_SLOT_SECONDS})`));
+    assert.deepEqual(t.seen[0].params, [STRIP_LIMIT, 7200]);
   });
 
   test('PRIORITY IS NOT PUBLISHED, on either endpoint', async () => {
@@ -110,7 +116,8 @@ describe('I1 narrows by city, and this strip is right to', () => {
   // OR, and unbracketed a national advert of a blocked publisher would pass on its second arm.
   const where = (sql: string) => {
     const body = sql.slice(sql.indexOf('FROM sponsored_ads_live a'));
-    return body.slice(body.indexOf('WHERE'), body.indexOf('ORDER BY')).replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+    // The window's set ends where its subquery closes (`),` before `shown`).
+    return body.slice(body.indexOf('WHERE'), body.indexOf('),')).replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
   };
   const BLOCKS = 'NOT EXISTS (SELECT 1 FROM blocks bl WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = a.publisher_id)';
   test('with no city the one clause is the caller\'s blocks, and nothing else narrows it', async () => {

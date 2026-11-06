@@ -1,15 +1,17 @@
 // منصة مقاولون — I1 and I2 against rows that exist.
 //
 // The unit suite reads statement text: which columns are named, which clauses
-// are present. It cannot see an ORDER BY run, and for a PAID PLACEMENT the order
-// IS the product — an implementation that ignores `priority` sells position and
-// does not deliver it. That is what this file is for.
+// are present. It cannot see a window run, and for the strip the turn IS the
+// product — since 0372 (AD-STRIP) every live advert in turn, an hour's window at
+// a time; an implementation still ordered by `priority` shows a few adverts
+// forever and the rest never. That is what this file is for.
 //
 // Single connection, owner with `app.role='etl'`, ROLLS BACK.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import pg from 'pg';
-import { adStrip, resolveAd, adById } from '../../core/src/ads.ts';
+import { adStrip, resolveAd, adById, STRIP_MAX, STRIP_SLOT_SECONDS } from '../../core/src/ads.ts';
+import { stripPass } from './strip-pass.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -103,60 +105,90 @@ function needDb(t: { skip(reason: string): void }): boolean {
 const mine = (items: { slug: string | null }[]) =>
   items.map((i) => i.slug).filter((s): s is string => !!s?.startsWith('i1-'));
 
-describe('I1 delivers the position the platform sold', () => {
-  test('PRIORITY BEATS RECENCY, and the fixture disagrees on the two orders', async (t) => {
+describe('I1 shows every live advert in turn (AD-STRIP, 0372)', () => {
+  // The owner, 6 Nov: "Rotate all live ads", "Shift every hour". The set the caller may see, numbered by id; each clock
+  // hour a window of the strip's size, moving on by that size and wrapping. `priority` decides nothing: the fixture's
+  // priorities and ages disagree with id order on purpose, so a strip still ordered by either is visible.
+  const H = STRIP_SLOT_SECONDS;
+  const byId = (slugs: string[]) => [...slugs].sort((a, b) => (ads[a] < ads[b] ? -1 : ads[a] > ads[b] ? 1 : 0));
+  const slugOf = (id: string) => Object.keys(ads).find((k) => ads[k] === id);
+  const mineOf = (ids: string[]) => ids.map(slugOf).filter((s): s is string => !!s);
+
+  test('A CITY\'S PASS IS EVERY LIVE ADVERT OF THE CITY AND THE NATION, IN ID ORDER — not by priority, not by age', async (t) => {
     if (needDb(t)) return;
-    const items = await adStrip(via(client!), { limit: 12, city: CITY_A });
-    const got = mine(items);
-    // By priority: high(9) other(7)? — no, city A only: high(9) national(6) mid(5) low(1).
-    // `i1-other` is city B and excluded; `i1-national` has no city and is served
-    // to every city; `i1-expired` is not live.
-    assert.deepEqual(got, ['i1-high', 'i1-national', 'i1-mid', 'i1-low'],
-      `served ${got.join(' ')} — by posted_at alone it would be low, national/other, mid, high`);
+    const got = mineOf(await stripPass(via(client!), { city: CITY_A }));
+    assert.deepEqual(got, byId(['i1-high', 'i1-mid', 'i1-low', 'i1-national']),
+      `served ${got.join(' ')}; by priority it would be high national mid low, by age low national mid high`);
+    // CONTROL: the fixture can tell the orders apart — id order is neither of them.
+    assert.notDeepEqual(byId(['i1-high', 'i1-mid', 'i1-low', 'i1-national']), ['i1-high', 'i1-national', 'i1-mid', 'i1-low']);
   });
 
-  test('an expired advert is not served, and its row is still there', async (t) => {
+  test('an expired advert is in no window, and its row is still there', async (t) => {
     if (needDb(t)) return;
-    const { rows } = await client!.query(
-      `SELECT count(*)::int AS n FROM sponsored_ads WHERE slug = 'i1-expired'`);
+    const { rows } = await client!.query(`SELECT count(*)::int AS n FROM sponsored_ads WHERE slug = 'i1-expired'`);
     assert.equal(rows[0].n, 1, 'the fixture row is gone, so this proves nothing');
-    assert.ok(!mine(await adStrip(via(client!), { limit: 12 })).includes('i1-expired'),
-      'an expired placement is still on the strip');
+    assert.ok(!mineOf(await stripPass(via(client!))).includes('i1-expired'), 'an expired placement is on the strip');
   });
 
-  test('A NATIONAL ADVERT APPEARS IN EVERY CITY, and a city one does not', async (t) => {
+  test('A NATIONAL ADVERT IS IN EVERY CITY\'S TURN, and a city one only in its own', async (t) => {
     if (needDb(t)) return;
-    const inB = mine(await adStrip(via(client!), { limit: 12, city: CITY_B }));
+    const inB = mineOf(await stripPass(via(client!), { city: CITY_B }));
     assert.ok(inB.includes('i1-national'), 'the advertiser who bought the Kingdom appears nowhere');
     assert.ok(inB.includes('i1-other'), 'the city B advertiser is missing from city B');
     assert.ok(!inB.includes('i1-high'), 'a city A advertiser was served to city B');
   });
 
-  test('the limit is a real limit, and it cuts the tail not the head', async (t) => {
+  test('EVERY HOUR THE WINDOW MOVES ON BY ITS SIZE, the same within the hour, wrapping round the set', async (t) => {
     if (needDb(t)) return;
-    const two = mine(await adStrip(via(client!), { limit: 2, city: CITY_A }));
-    assert.equal(two.length, 2);
-    assert.equal(two[0], 'i1-high', 'the limit dropped the highest-priority advert');
+    const pass = await stripPass(via(client!), { city: CITY_A, limit: 2 });
+    assert.ok(pass.length >= 4, `the set is too small to show a shift: ${pass.length}`);
+    const at = async (sec: number) => (await adStrip(via(client!), { city: CITY_A, limit: 2, at: sec })).map((c) => c.id);
+    const total = pass.length;
+    for (const s of [0, 1, 2, 7]) {
+      const want = [pass[(s * 2) % total], pass[(s * 2 + 1) % total]];
+      assert.deepEqual(await at(s * H), want, `hour ${s}: not the window at ${s * 2}`);
+      assert.deepEqual(await at(s * H + H - 1), want, `hour ${s}: the window changed within the hour`);
+    }
+  });
+
+  test('without `at`, the hour is the database clock\'s', async (t) => {
+    if (needDb(t)) return;
+    const now = Number((await client!.query('SELECT floor(extract(epoch FROM now()))::bigint AS s')).rows[0].s);
+    const ids = (cards: { id: string }[]) => cards.map((c) => c.id);
+    assert.deepEqual(ids(await adStrip(via(client!), { limit: 3 })), ids(await adStrip(via(client!), { limit: 3, at: now })));
+  });
+
+  test('the limit is a real limit, one card per advert', async (t) => {
+    if (needDb(t)) return;
+    for (const limit of [1, 2, 12]) {
+      const cards = await adStrip(via(client!), { limit, city: CITY_A, at: 5 * H });
+      assert.equal(cards.length, Math.min(limit, (await stripPass(via(client!), { city: CITY_A })).length));
+      assert.equal(new Set(cards.map((c) => c.id)).size, cards.length, 'an advert twice in one window');
+    }
   });
 
   test('THE SHARED COLUMN LIST IS VALID SQL, and the card comes back whole', async (t) => {
     if (needDb(t)) return;
-    const items = await adStrip(via(client!), { limit: 12, city: CITY_A });
+    // The window that holds i1-high: its place in the pass, divided by the strip's size.
+    const pass = await stripPass(via(client!), { city: CITY_A });
+    const items = await adStrip(via(client!), { limit: STRIP_MAX, city: CITY_A, at: Math.floor(pass.indexOf(ads['i1-high']) / STRIP_MAX) * H });
     const high = items.find((i) => i.slug === 'i1-high')!;
+    assert.ok(high, 'i1-high is not in the window its place names');
     assert.equal(high.title, 'إعلان i1-high');
     assert.equal(high.kind, 'offering');
     assert.equal(high.cityId, CITY_A);
     assert.deepEqual(high.tradeIds, [], 'the trade aggregate did not come back as an array');
     assert.match(high.coverImage ?? '', /i1-high-1\.webp$/, 'the cover is not the first image');
     // TWO IMAGES AND ONE CARD: the subquery, not a join.
-    assert.equal(items.filter((i) => i.slug === 'i1-high').length, 1,
-      'a second image produced a second card');
+    assert.equal(items.filter((i) => i.slug === 'i1-high').length, 1, 'a second image produced a second card');
   });
 
   test('and no strip card carries a phone', async (t) => {
     if (needDb(t)) return;
-    const body = JSON.stringify(await adStrip(via(client!), { limit: 12 }));
-    assert.ok(!body.includes('96659'), 'a phone reached the strip from a real row');
+    for (let s = 0; s < 3; s++) {
+      const body = JSON.stringify(await adStrip(via(client!), { limit: STRIP_MAX, at: s * H }));
+      assert.ok(!body.includes('96659'), 'a phone reached the strip from a real row');
+    }
   });
 });
 

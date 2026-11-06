@@ -18,8 +18,8 @@
  *    المستخدمين», the Firestore card's own words for a publisher with no name.
  *  - THE PLACE: the catalogue's city name, where Firestore printed the typed location. An
  *    advert whose location never resolved to a city shows none.
- *  - THE ORDER of the home strip: core orders by what the advertiser bought (`priority`),
- *    then newest; Firestore ordered by date alone (`ads.ts`: the platform sells position).
+ *  - THE ORDER of the home strip: core shows every live advert in turn, an hour's window of
+ *    the set in id order (AD-STRIP, 0372); Firestore ordered by date alone.
  */
 import { AD_KIND_LABEL, type AdKind, type SponsoredAd } from "./sponsoredAd";
 import { parseStamp } from "./askedService";

@@ -232,9 +232,10 @@ describe('the strip is one index, not an over-fetch', () => {
     await db.query('SET LOCAL enable_seqscan = off');
     await db.query('SET LOCAL enable_sort = off');
     await db.query('SET LOCAL enable_incremental_sort = off');
+    // Since 0372 (AD-STRIP) the strip numbers the live set by id and shows an hour's window of it, so the order this
+    // index must give is id's — the window's row_number() — and 0372 rebuilt it in that order under the same predicate.
     const plan = (await db.query(
-      `EXPLAIN (FORMAT TEXT) SELECT id FROM sponsored_ads_live
-        ORDER BY priority DESC, posted_at DESC, id LIMIT 20`)).rows.map((r) => r['QUERY PLAN']).join('\n');
+      `EXPLAIN (FORMAT TEXT) SELECT id, row_number() OVER (ORDER BY id) FROM sponsored_ads_live`)).rows.map((r) => r['QUERY PLAN']).join('\n');
     // THE CONTROL: a sort priced out still appears where no index can give the order.
     const unordered = (await db.query(
       'EXPLAIN (FORMAT TEXT) SELECT id FROM sponsored_ads_live ORDER BY md5(id::text) LIMIT 20')).rows.map((r) => r['QUERY PLAN']).join('\n');

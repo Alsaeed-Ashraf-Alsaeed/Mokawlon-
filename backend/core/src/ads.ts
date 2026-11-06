@@ -1,11 +1,11 @@
 // منصة مقاولون — I1 and I2: the sponsored strip, and one sponsored advert.
 //
-// A paid placement. The platform sells position, so unlike every other board on
-// this site the order is not "newest first" — it is `priority DESC, posted_at
-// DESC, id`, which is exactly `sponsored_ads_strip`'s definition, partial on the
-// same four liveness columns the view filters. Written to match the index rather
-// than to read well: an ordering that misses this index falls to a sort over
-// every live ad, and the strip sits on pages that are about something else.
+// A paid placement, and unlike every other board on this site the order is not
+// "newest first". Since 0372 (AD-STRIP, owner 6 Nov) it is every live advert in
+// turn: the set numbered by id — `sponsored_ads_strip`'s key, partial on the same
+// four liveness columns the view filters, so the numbering walks the index and
+// does not sort — and an hour's window of it (adStrip's own note). It was
+// `priority DESC, posted_at DESC, id`, and no door sets a priority.
 //
 // ## I1 TAKES A CITY AND THE OTHER TWO STRIPS DO NOT, deliberately
 //
@@ -133,15 +133,28 @@ function cardOf(r: Record<string, unknown>): AdCard {
   };
 }
 
+/** How long one window of the strip stands (AD-STRIP, owner 6 Nov: "Shift every hour"). */
+export const STRIP_SLOT_SECONDS = 3600;
+
 /**
  * I1. The sponsored strip.
  *
  * `city` narrows to one city's advertisers. An advert with NO city is served to
  * everybody — it is a national placement, and dropping it from every city's
  * strip would mean an advertiser who bought the Kingdom appearing nowhere.
+ *
+ * EVERY LIVE ADVERT IN TURN (AD-STRIP, owner 6 Nov: "Rotate all live ads", "Shift every hour"). The strip was the
+ * four of the highest `priority`, and no door sets one: every advert approved on the new backend was 0 and was never
+ * shown while the migrated ones held 3–10. Now the strip's set is numbered in a fixed order (by id), and each clock
+ * hour (`STRIP_SLOT_SECONDS`, the database's clock) the window moves on by `limit`, wrapping, so every advert of the
+ * set is shown in turn and everyone sees the same ones within an hour. `priority` decides nothing here any more.
+ *
+ * THE COST: the window is taken over the whole live set the caller may see (blocks and city applied first), one row
+ * per live advert per strip — a set of dozens to hundreds, bounded by what moderators approve. `at` is for tests: an
+ * epoch second to stand in for now().
  */
 export async function adStrip(
-  db: Queryer, opts: { limit?: number; city?: number } = {},
+  db: Queryer, opts: { limit?: number; city?: number; at?: number } = {},
 ): Promise<AdCard[]> {
   const limit = Number.isInteger(opts.limit) && (opts.limit as number) > 0
     ? Math.min(opts.limit as number, STRIP_MAX) : STRIP_LIMIT;
@@ -155,15 +168,24 @@ export async function adStrip(
     where.push(`(a.city_id = ${push(opts.city)}::smallint OR a.city_id IS NULL)`);
   }
 
+  const n = push(limit);
+  const slot = Number.isInteger(opts.at)
+    ? `floor(${push(opts.at)}::bigint / ${STRIP_SLOT_SECONDS})`
+    : `floor(extract(epoch FROM now()) / ${STRIP_SLOT_SECONDS})`;
+  // k: the advert's place in the set (0..total-1); pos: its place in this hour's window, which starts at slot * n.
+  // The window is chosen by id alone, and only its rows get the card's columns: CARD_COLUMNS carries two subqueries
+  // a row, which over the whole set would be the strip's cost twice over for cards nobody is shown.
   const { rows } = await db.query(
-    `SELECT ${CARD_COLUMNS}
-       FROM sponsored_ads_live a
-      WHERE ${where.join('\n        AND ')}
-      -- sponsored_ads_strip's own key order. id ASC and not DESC, because that
-      -- is how the index is built and a reversed tiebreak would cost a sort for
-      -- no reader who could tell the difference.
-      ORDER BY a.priority DESC, a.posted_at DESC, a.id
-      LIMIT ${push(limit)}`, params);
+    `WITH w AS (
+       SELECT a.id, row_number() OVER (ORDER BY a.id) - 1 AS k, count(*) OVER () AS total
+         FROM sponsored_ads_live a
+        WHERE ${where.join('\n          AND ')}),
+     shown AS (
+       SELECT w.id, ((w.k - (${slot})::bigint * ${n}::bigint) % w.total + w.total) % w.total AS pos FROM w)
+     SELECT ${CARD_COLUMNS}
+       FROM shown JOIN sponsored_ads_live a ON a.id = shown.id
+      WHERE shown.pos < ${n}::bigint
+      ORDER BY shown.pos`, params);
   return rows.map(cardOf);
 }
 
