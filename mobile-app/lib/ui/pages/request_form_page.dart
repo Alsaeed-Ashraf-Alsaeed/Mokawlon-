@@ -21,6 +21,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
+import '../widgets/properties/location_picker.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
@@ -37,7 +38,6 @@ class _Limits {
   const _Limits._();
 
   static const int details = 4000;
-  static const int locationUrl = 500;
   static const int trades = 5;
   static const num budgetCeiling = 100000000;
 
@@ -139,6 +139,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
   String _city = '';
   late final TextEditingController _locationUrl;
 
+  /// The pin and the pasted link, as the property form's map step holds them
+  /// ([PropertyLocationPicker]); [_locationUrl] mirrors the link for the draft and the checks.
+  late final PropertyLocation _location;
+
   // Step 5 — the money and who it is for.
   late final TextEditingController _budgetMin;
   late final TextEditingController _budgetMax;
@@ -174,6 +178,11 @@ class _RequestFormPageState extends State<RequestFormPage> {
     _details = TextEditingController(
         text: existing?.serviceDetails ?? widget.initialDetails ?? '');
     _locationUrl = TextEditingController(text: existing?.locationUrl ?? '');
+    _location = PropertyLocation(
+      lat: existing?.lat,
+      lng: existing?.lng,
+      locationUrl: existing?.locationUrl ?? '',
+    );
     _budgetMin = TextEditingController(
         text: _money(existing?.budgetMin ?? widget.initialBudgetMin));
     _budgetMax = TextEditingController(
@@ -237,6 +246,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
         'specs': _specs,
         'city': _city,
         'locationUrl': _locationUrl.text,
+        'lat': _location.lat,
+        'lng': _location.lng,
         'budgetMin': _budgetMin.text,
         'budgetMax': _budgetMax.text,
         'services': _services,
@@ -329,6 +340,12 @@ class _RequestFormPageState extends State<RequestFormPage> {
       final String city = (d['city'] ?? '').toString();
       if (AllCities.isPlace(city)) _city = city;
       _locationUrl.text = (d['locationUrl'] ?? '').toString();
+      _location.locationUrl = _locationUrl.text;
+      if (d['lat'] is num && d['lng'] is num) {
+        _location
+          ..lat = (d['lat'] as num).toDouble()
+          ..lng = (d['lng'] as num).toDouble();
+      }
       _budgetMin.text = (d['budgetMin'] ?? '').toString();
       _budgetMax.text = (d['budgetMax'] ?? '').toString();
       _services = _strings(d['services']).take(_Limits.trades).toList();
@@ -518,8 +535,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
       // project the page opened, and the upload behind each photograph.
       apiId: widget.existing?.apiId ?? '',
       districtId: widget.existing?.districtId,
-      lat: widget.existing?.lat,
-      lng: widget.existing?.lng,
+      // The pin the customer dropped on the map, or the one the project already had.
+      lat: _location.lat,
+      lng: _location.lng,
       siteUploadIds: _images.uploadIds,
       inspirationUploadIds: _inspiration.uploadIds,
     );
@@ -1071,17 +1089,20 @@ class _RequestFormPageState extends State<RequestFormPage> {
         ),
       ),
       SizedBox(height: 16.h),
-      _label('رابط الموقع على الخرائط', 'اختياري — المسافة نصف التسعير'),
+      // The property form's own map (the owner, 6 Nov 2026: "make it like publish a property
+      // where they pick the location then mapbox"): search, a pin on the map, and the pasted link
+      // kept as an option below it. The city stays the step's own field above, so the picker's is
+      // hidden; the map's camera follows it.
+      _label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),
       SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.locationUrl,
-        controller: _locationUrl,
+      PropertyLocationPicker(
+        value: _location..city = _city,
         enabled: !_busy,
-        textDirection: TextDirection.ltr,
-        hint: 'https://maps.app.goo.gl/…',
-        onTap: () => adjustCursor(_locationUrl, setState),
+        showPlaceField: false,
+        onChanged: (PropertyLocation next) => setState(() {
+          _locationUrl.text = next.locationUrl;
+          _error = null;
+        }),
       ),
       SizedBox(height: 20.h),
       if (spec != null && scope != null) ...<Widget>[

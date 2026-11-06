@@ -83,9 +83,16 @@ class PropertyLocationPicker extends StatefulWidget {
     required this.onChanged,
     this.enabled = true,
     this.pinRequired = false,
+    this.showPlaceField = true,
   });
 
   final PropertyLocation value;
+
+  /// False where the form asks the place itself (the request form's own city step), so the
+  /// picker brings only the search, the map, the pin and the optional link — the owner, 6 Nov
+  /// 2026: «post a project» asked the customer to paste a link; "make it like publish a property
+  /// where they pick the location then mapbox". The map's camera still follows [value]'s city.
+  final bool showPlaceField;
   final ValueChanged<PropertyLocation> onChanged;
   final bool enabled;
 
@@ -237,6 +244,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
+        if (widget.showPlaceField)
         PlaceField(
           value: PlaceSelection(
             city: widget.value.city,
@@ -254,7 +262,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           },
         ),
         if (MapsConfig.placesConfigured) ...<Widget>[
-          SizedBox(height: 16.h),
+          if (widget.showPlaceField) SizedBox(height: 16.h),
           _label('البحث عن الموقع', 'اكتب العنوان واختر من الاقتراحات لتحديد '
               'الموقع على الخريطة'),
           SizedBox(height: 8.h),
