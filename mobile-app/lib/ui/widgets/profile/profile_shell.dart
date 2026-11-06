@@ -235,7 +235,7 @@ class ProfileHeaderCard extends StatelessWidget {
 
   String get _roleLabel {
     if (isGuest || user == null) return 'زائر';
-    return user!.wasCustomer ? 'عميل' : 'مقاول';
+    return user!.wasCustomer ? 'صاحب مشروع أو عقار' : 'مقاول';
   }
 
   String get _ratingLabel {

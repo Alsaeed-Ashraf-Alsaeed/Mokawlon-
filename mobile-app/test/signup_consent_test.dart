@@ -148,4 +148,35 @@ void main() {
     expect(find.byType(PrivacyPolicyPage), findsOneWidget);
     await cubit.close();
   });
+
+  testWidgets('SIGN-UP ROLES: each account type says what it can do, and the card chosen is the role sent', (WidgetTester tester) async {
+    final _Api api = _Api();
+    final AuthCubit cubit = api.cubit();
+    await _pumpWall(tester, cubit);
+    expect(find.text('صاحب مشروع أو عقار'), findsOneWidget,
+        reason: 'the owner, 6 Nov 2026: a name "more descriptive of their role" than «عميل» or «مستخدم عادي»');
+    expect(find.text('عميل'), findsNothing);
+    for (final String line in <String>['اطلب مشروعك واستقبل عروض أسعار من المقاولين', 'اعرض عقارك للبيع أو الإيجار',
+        'انشر إعلانًا عن نشاطك أو خدماتك']) {
+      expect(find.text(line), findsOneWidget, reason: 'the customer account is told: $line');
+    }
+    await tester.enterText(find.byType(TextField), 'سالم');
+    // The card's title, scrolled into view: a whole card can be taller than the screen above the
+    // terms row and the button, which stay put.
+    await tester.dragUntilVisible(find.text('مقاول'), find.byType(ListView), const Offset(0, -150));
+    await tester.ensureVisible(find.text('مقاول'));
+    await tester.pumpAndSettle();
+    await tester.dragUntilVisible(
+        find.text('تصفّح المشاريع المطلوبة وقدّم عروض أسعارك'), find.byType(ListView), const Offset(0, -150));
+    await tester.ensureVisible(find.text('مقاول'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('مقاول'));
+    await tester.pump();
+    await tester.tap(find.byType(Checkbox));
+    await tester.pump();
+    await tester.tap(find.text('إنشاء الحساب'));
+    await tester.pumpAndSettle();
+    expect(jsonDecode(api.registrations.single.body)['role'], 'contractor');
+    await cubit.close();
+  });
 }
