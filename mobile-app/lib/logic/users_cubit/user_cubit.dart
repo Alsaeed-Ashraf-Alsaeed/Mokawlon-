@@ -2054,13 +2054,19 @@ class UsersCubit extends Cubit<UserStates> {
     return read;
   }
 
-  /// B4: one project from one picture already uploaded ([uploadPublicPhoto]), then the list read
-  /// again — the server answers a count, and B5 needs the new row's id. A refusal is thrown, for
-  /// the sheet to say.
-  Future<void> addProject({required PickedPhoto photo, required String title, required String note}) async {
-    final String? uploadId = photo.uploadId;
-    if (uploadId == null || uploadId.isEmpty) throw StateError('a project takes an uploaded picture');
-    await _portfolio.add(uploadId: uploadId, title: title, note: note);
+  /// B4: one project from its pictures, each already uploaded ([uploadPublicPhoto]), in the order
+  /// picked, then the list read again — the server answers a count, and B5 needs the new rows'
+  /// ids. A picture with no upload id stops the whole project before anything is sent: B4 takes
+  /// upload ids only, never an address. A refusal is thrown, for the sheet to say.
+  Future<void> addProject({required List<PickedPhoto> photos, required String title, required String note}) async {
+    final List<String> uploadIds = <String>[
+      for (final PickedPhoto photo in photos)
+        if (photo.uploadId case final String id when id.isNotEmpty) id,
+    ];
+    if (uploadIds.isEmpty || uploadIds.length != photos.length) {
+      throw StateError('a project takes uploaded pictures only');
+    }
+    await _portfolio.add(uploadIds: uploadIds, title: title, note: note);
     await _rereadPortfolio();
   }
 

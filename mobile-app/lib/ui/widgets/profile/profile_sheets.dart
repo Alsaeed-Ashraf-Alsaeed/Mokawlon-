@@ -2,15 +2,14 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/photo_uploads.dart' show PickedPhoto;
+import 'package:real_state/data/api/portfolio_api.dart' show kMaxPortfolioPhotos;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/verification.dart';
@@ -22,6 +21,7 @@ import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/custom_textformfield.dart';
 import 'package:real_state/ui/widgets/home/profile_section.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
+import 'package:real_state/ui/widgets/request/site_photos.dart';
 
 // Every substantial editing flow of "حسابي", each in its own bottom sheet so
 // the profile itself stays a profile instead of a stack of accordions.
@@ -37,7 +37,6 @@ const String _genericFailure = 'تعذر إتمام العملية, برجاء �
 /// A profile edit's failure: the server's refusal in the app's sentence for its
 /// code (B2 names the field it refused), anything else in [_genericFailure].
 String _failureText(Object e) => e is ApiException ? apiMessage(e) : _genericFailure;
-const String _imageFailure = 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى';
 
 /// Length caps for everything these sheets write.
 ///
@@ -483,9 +482,10 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
   final TextEditingController commentController = TextEditingController();
 
   bool busy = false;
-  bool uploadingImage = false;
-  /// The picture, uploaded as it is picked (U1/U2): B4 takes its upload id, never an address.
-  PickedPhoto? photo;
+  /// The pictures, each uploaded as it is picked (U1/U2), in the order picked: B4 takes their
+  /// upload ids, never an address. Up to [kMaxPortfolioPhotos] (the owner, 6 Nov 2026: "allow
+  /// multiple images and display them when select them").
+  List<PickedPhoto> photos = const <PickedPhoto>[];
   String? error;
 
   @override
@@ -495,35 +495,10 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
     super.dispose();
   }
 
-  Future<void> _pickImage() async {
-    setState(() {
-      uploadingImage = true;
-      error = null;
-    });
-    try {
-      final ImagePicker picker = ImagePicker();
-      final XFile? xFile = await picker.pickImage(source: ImageSource.gallery);
-      if (xFile != null) {
-        final PickedPhoto uploaded = await widget.cubit.uploadPublicPhoto(File(xFile.path));
-        if (!mounted) return;
-        photo = uploaded;
-      }
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        uploadingImage = false;
-        error = _imageFailure;
-      });
-      return;
-    }
-    if (!mounted) return;
-    setState(() => uploadingImage = false);
-  }
-
   Future<void> _save() async {
     if (nameController.text.trim().isEmpty ||
         commentController.text.trim().isEmpty ||
-        photo == null) {
+        photos.isEmpty) {
       setState(
         () => error = 'يجب وضع أسم و وصف للمشروع مع إرفاق صوره له',
       );
@@ -546,7 +521,7 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
     });
     try {
       await widget.cubit.addProject(
-        photo: photo!,
+        photos: photos,
         title: nameController.text.trim(),
         note: commentController.text.trim(),
       );
@@ -591,12 +566,14 @@ class _AddProjectSheetState extends State<_AddProjectSheet> {
           onTap: () => adjustCursor(commentController, setState),
         ),
         SizedBox(height: 12.h),
-        ProfileImagePicker(
-          imageUrl: photo?.url ?? '',
-          busy: uploadingImage,
-          onPick: _pickImage,
-          label: 'قم بأضافه صوره مشروعك',
-          fallbackIcon: Icons.construction,
+        // The request form's picker: several at once from the gallery, each uploaded as it is
+        // picked and drawn as a thumbnail that can be taken out again before «تاكيد».
+        SitePhotoPicker(
+          upload: widget.cubit.uploadPublicPhoto,
+          photos: photos,
+          onChanged: (List<PickedPhoto> next) => setState(() => photos = next),
+          enabled: !busy,
+          maxImages: kMaxPortfolioPhotos,
         ),
         SizedBox(height: 14.h),
         ProfileActionButton(

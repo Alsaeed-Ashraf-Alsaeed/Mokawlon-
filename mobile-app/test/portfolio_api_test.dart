@@ -65,8 +65,8 @@ class _Store implements PortfolioStore {
   }
 
   @override
-  Future<void> add({required String uploadId, required String title, required String note}) async {
-    said.add('add $uploadId $title');
+  Future<void> add({required List<String> uploadIds, required String title, required String note}) async {
+    said.add('add ${uploadIds.join(',')} $title');
     if (refuseWrite != null) throw refuseWrite!;
     rows.add(_entry(_row2, title));
   }
@@ -116,15 +116,29 @@ void main() {
       expect(read.first.imageUrl, 'https://files.example.invalid/a.webp');
     });
 
-    test('B4 sends ONE upload id, the title and the description — no address, no trade, no city: the server copies those from the account', () async {
+    test('B4 sends the upload ids, the title and the description — no address, no trade, no city: the server copies those from the account', () async {
       final List<http.Request> seen = <http.Request>[];
-      await _api(seen, (_) => _json(<String, dynamic>{'added': 1})).add(uploadId: _upload, title: 'فيلا', note: 'تشطيب كامل');
+      await _api(seen, (_) => _json(<String, dynamic>{'added': 1})).add(uploadIds: <String>[_upload], title: 'فيلا', note: 'تشطيب كامل');
       expect(<String>[seen.single.method, seen.single.url.path], <String>['POST', '/api/v1/me/portfolio']);
       expect(jsonDecode(seen.single.body), <String, dynamic>{
         'uploadIds': <String>[_upload],
         'title': 'فيلا',
         'note': 'تشطيب كامل',
       });
+    });
+
+    test('B4 sends every picture of one project in ONE call, in the order picked (the owner, 6 Nov 2026)', () async {
+      final List<http.Request> seen = <http.Request>[];
+      const List<String> three = <String>['01a1b123-0000-7000-8000-00000000000c', '01a1b123-0000-7000-8000-00000000000a', '01a1b123-0000-7000-8000-00000000000b'];
+      await _api(seen, (_) => _json(<String, dynamic>{'added': 3})).add(uploadIds: three, title: 'فيلا', note: 'تشطيب كامل');
+      expect(seen, hasLength(1));
+      expect((jsonDecode(seen.single.body) as Map<String, dynamic>)['uploadIds'], three);
+    });
+
+    test("one project's pictures are capped at B4's own ceiling, ten", () {
+      expect(kMaxPortfolioPhotos, 10);
+      expect(File('../backend/api/src/me-routes.ts').readAsStringSync(),
+          contains("type: 'array', minItems: 1, maxItems: 10, uniqueItems: true,"));
     });
 
     test("B5 removes by the row's id; a row already gone (404) is what was asked for; any other refusal is thrown", () async {
@@ -161,7 +175,7 @@ void main() {
     test('a project is added by the upload id, then the list is read again — B5 needs the new row\'s id', () async {
       final _Store store = _Store(<PortfolioEntry>[_entry(_row1, 'فيلا')]);
       final UsersCubit cubit = _cubit(store);
-      await cubit.addProject(photo: const PickedPhoto(url: 'https://files.example.invalid/n.webp', uploadId: _upload), title: 'مسبح', note: 'وصف');
+      await cubit.addProject(photos: const <PickedPhoto>[PickedPhoto(url: 'https://files.example.invalid/n.webp', uploadId: _upload)], title: 'مسبح', note: 'وصف');
       expect(store.said, <String>['add $_upload مسبح', 'fetch']);
       expect(cubit.myPortfolio!.map((PortfolioEntry p) => p.id), <String>[_row1, _row2]);
     });
@@ -170,8 +184,38 @@ void main() {
       final _Store store = _Store(<PortfolioEntry>[]);
       final UsersCubit cubit = _cubit(store);
       await expectLater(
-          cubit.addProject(photo: const PickedPhoto.fromUrl('https://files.example.invalid/x.webp'), title: 'مسبح', note: 'وصف'),
+          cubit.addProject(photos: const <PickedPhoto>[PickedPhoto.fromUrl('https://files.example.invalid/x.webp')], title: 'مسبح', note: 'وصف'),
           throwsStateError);
+      expect(store.said, isEmpty);
+    });
+
+    test('several pictures go as one project, in the order picked, then the list is read again', () async {
+      final _Store store = _Store(<PortfolioEntry>[]);
+      final UsersCubit cubit = _cubit(store);
+      await cubit.addProject(photos: const <PickedPhoto>[
+        PickedPhoto(url: 'u2', uploadId: 'up-2'),
+        PickedPhoto(url: 'u1', uploadId: 'up-1'),
+        PickedPhoto(url: 'u3', uploadId: 'up-3'),
+      ], title: 'مسبح', note: 'وصف');
+      expect(store.said, <String>['add up-2,up-1,up-3 مسبح', 'fetch']);
+    });
+
+    test('one picture without an upload id among several stops the whole project: nothing is sent', () async {
+      final _Store store = _Store(<PortfolioEntry>[]);
+      final UsersCubit cubit = _cubit(store);
+      await expectLater(
+          cubit.addProject(photos: const <PickedPhoto>[
+            PickedPhoto(url: 'u1', uploadId: 'up-1'),
+            PickedPhoto.fromUrl('https://files.example.invalid/x.webp'),
+          ], title: 'مسبح', note: 'وصف'),
+          throwsStateError);
+      expect(store.said, isEmpty);
+    });
+
+    test('no pictures at all is never sent', () async {
+      final _Store store = _Store(<PortfolioEntry>[]);
+      final UsersCubit cubit = _cubit(store);
+      await expectLater(cubit.addProject(photos: const <PickedPhoto>[], title: 'مسبح', note: 'وصف'), throwsStateError);
       expect(store.said, isEmpty);
     });
 
@@ -179,7 +223,7 @@ void main() {
       final _Store store = _Store(<PortfolioEntry>[])..refuseWrite = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_used'});
       final UsersCubit cubit = _cubit(store);
       await expectLater(
-          cubit.addProject(photo: const PickedPhoto(url: 'u', uploadId: _upload), title: 'مسبح', note: 'وصف'), throwsA(isA<ApiException>()));
+          cubit.addProject(photos: const <PickedPhoto>[PickedPhoto(url: 'u', uploadId: _upload)], title: 'مسبح', note: 'وصف'), throwsA(isA<ApiException>()));
       expect(store.said, <String>['add $_upload مسبح']);
       expect(cubit.myPortfolio, isNull);
     });
@@ -190,7 +234,7 @@ void main() {
       await cubit.loadMyPortfolio();
       expect(cubit.myPortfolio, isEmpty);
       store.refuseRead = const ApiException(0, 'network');
-      await cubit.addProject(photo: const PickedPhoto(url: 'u', uploadId: _upload), title: 'مسبح', note: 'وصف');
+      await cubit.addProject(photos: const <PickedPhoto>[PickedPhoto(url: 'u', uploadId: _upload)], title: 'مسبح', note: 'وصف');
       expect(cubit.myPortfolio, isNull, reason: 'a zero would be wrong now');
     });
 

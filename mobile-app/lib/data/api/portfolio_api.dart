@@ -41,12 +41,15 @@ class PortfolioEntry {
 /// removed under the bearer. A project is one picture, an upload of the caller's own of kind
 /// `public_image` (0237), never an address; the server copies the trades and the city from the
 /// account, so nothing else of the contractor is sent.
+/// B4's own ceiling on one project's pictures (`uploadIds` maxItems 10, and 0237's rule).
+const int kMaxPortfolioPhotos = 10;
+
 abstract class PortfolioStore {
   /// The caller's projects, in the order the server keeps them.
   Future<List<PortfolioEntry>> fetch();
 
-  /// B4, one project from one uploaded picture.
-  Future<void> add({required String uploadId, required String title, required String note});
+  /// B4, one project from its uploaded pictures: 1 to [kMaxPortfolioPhotos], in the order picked.
+  Future<void> add({required List<String> uploadIds, required String title, required String note});
 
   /// B5. A project already gone (404) is what was asked for, and is not an error.
   Future<void> remove(String id);
@@ -71,9 +74,9 @@ class PortfolioApi implements PortfolioStore {
   }
 
   @override
-  Future<void> add({required String uploadId, required String title, required String note}) async {
+  Future<void> add({required List<String> uploadIds, required String title, required String note}) async {
     await _client.postJson('/me/portfolio', <String, dynamic>{
-      'uploadIds': <String>[uploadId],
+      'uploadIds': uploadIds,
       'title': title,
       'note': note,
     }, auth: true);
