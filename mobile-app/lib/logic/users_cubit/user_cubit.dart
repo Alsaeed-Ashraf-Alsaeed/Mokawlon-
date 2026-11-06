@@ -2088,6 +2088,15 @@ class UsersCubit extends Cubit<UserStates> {
     await _rereadPortfolio();
   }
 
+  /// B6 (GALLERY-EDIT): [project]'s pictures set to [photos], in order, the first its cover, then
+  /// the list read again. None at all is never sent — a project keeps one picture at least, and
+  /// B5 removes the whole of it. A refusal is thrown, for the editor to say.
+  Future<void> setProjectPhotos(PortfolioEntry project, List<PickedPhoto> photos) async {
+    if (photos.isEmpty) throw StateError('a project keeps one picture at least');
+    await _portfolio.setPhotos(project.id, photos);
+    await _rereadPortfolio();
+  }
+
   /// B5, then the list read again.
   Future<void> removeProject(PortfolioEntry project) async {
     await _portfolio.remove(project.id);

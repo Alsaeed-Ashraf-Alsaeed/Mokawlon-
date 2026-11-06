@@ -21,6 +21,7 @@ import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/ideas_api.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/photo_uploads.dart' show PickedPhoto;
 import 'package:real_state/data/api/portfolio_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -70,6 +71,8 @@ class _Store implements PortfolioStore {
   Future<void> add({required List<String> uploadIds, required String title, required String note}) async {}
   @override
   Future<void> remove(String id) async {}
+  @override
+  Future<void> setPhotos(String id, List<PickedPhoto> photos) async {}
 }
 
 IdeaPhoto _photo({List<String> album = const <String>[], String portfolioId = ''}) => IdeaPhoto(

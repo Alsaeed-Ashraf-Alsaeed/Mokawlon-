@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../models/project.dart' show albumFrom;
 import 'api_client.dart';
+import 'photo_uploads.dart' show PickedPhoto, editPhotosToApi;
 import 'secure_token_store.dart';
 
 /// One project of the caller's own portfolio, as GET /me/portfolio answers it: hidden rows
@@ -16,6 +17,7 @@ class PortfolioEntry {
     required this.imageUrl,
     this.isHidden = false,
     this.photos = const <String>[],
+    this.gallery = const <PickedPhoto>[],
   });
 
   final String id;
@@ -29,6 +31,11 @@ class PortfolioEntry {
   /// Every picture of the project in order, the cover first (PORTFOLIO-GALLERY, 0365).
   final List<String> photos;
 
+  /// The same pictures with the upload behind each (B-list's `gallery`, GALLERY-EDIT, 0368): what
+  /// «تعديل الصور» starts from and sends back — `uploadId` null is the migration's picture, which
+  /// an edit keeps by its address.
+  final List<PickedPhoto> gallery;
+
   static PortfolioEntry? fromJson(Object? row) {
     if (row is! Map || row['id'] is! String || (row['id'] as String).isEmpty) return null;
     String text(String key) => row[key] is String ? row[key] as String : '';
@@ -39,6 +46,12 @@ class PortfolioEntry {
       imageUrl: text('imageUrl'),
       isHidden: row['isHidden'] == true,
       photos: albumFrom(row['photos']),
+      gallery: <PickedPhoto>[
+        if (row['gallery'] is List)
+          for (final Object? g in row['gallery'] as List)
+            if (g is Map && g['url'] is String && (g['url'] as String).isNotEmpty)
+              PickedPhoto(url: g['url'] as String, uploadId: g['uploadId'] is String && (g['uploadId'] as String).isNotEmpty ? g['uploadId'] as String : null),
+      ],
     );
   }
 }
@@ -59,6 +72,12 @@ abstract class PortfolioStore {
 
   /// B5. A project already gone (404) is what was asked for, and is not an error.
   Future<void> remove(String id);
+
+  /// B6 (GALLERY-EDIT): the project's pictures replaced by [photos] in order, the first its cover;
+  /// what the list drops the server lets go in the same call. Each goes as its upload, or — the
+  /// migration's picture, which has none — kept by its address. A refusal is thrown, for the
+  /// editor to say.
+  Future<void> setPhotos(String id, List<PickedPhoto> photos);
 }
 
 class PortfolioApi implements PortfolioStore {
@@ -85,6 +104,13 @@ class PortfolioApi implements PortfolioStore {
       'uploadIds': uploadIds,
       'title': title,
       'note': note,
+    }, auth: true);
+  }
+
+  @override
+  Future<void> setPhotos(String id, List<PickedPhoto> photos) async {
+    await _client.sendJson('PUT', '/me/portfolio/${Uri.encodeComponent(id)}/photos', <String, dynamic>{
+      'photos': editPhotosToApi(<String>[for (final PickedPhoto p in photos) p.url], <String?>[for (final PickedPhoto p in photos) p.uploadId]),
     }, auth: true);
   }
 

@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/ui/widgets/profile/project_photos_editor.dart';
 import 'package:real_state/data/models/project.dart' show projectPhotosLabel;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
@@ -333,6 +334,13 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
     setState(() => projects = widget.cubit.myPortfolio ?? projects);
   }
 
+  /// «تعديل الصور» (GALLERY-EDIT): the editor sends B6 and reads the list again; the page draws it.
+  Future<void> _editPhotos(PortfolioEntry project) async {
+    final bool saved = await showProjectPhotosEditor(context, cubit: widget.cubit, project: project);
+    if (!mounted || !saved) return;
+    setState(() => projects = widget.cubit.myPortfolio ?? projects);
+  }
+
   Future<void> _remove(PortfolioEntry project) async {
     final bool confirmed = await showConfirmDialog(
       context,
@@ -394,6 +402,7 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
         project: shown[index],
         busy: removing == shown[index].id,
         onDelete: () => _remove(shown[index]),
+        onEditPhotos: shown[index].gallery.isEmpty ? null : () => _editPhotos(shown[index]),
       ),
     );
   }
@@ -425,9 +434,12 @@ class _ProfileProjectsPageState extends State<ProfileProjectsPage> {
 }
 
 class _ProjectCard extends StatelessWidget {
-  const _ProjectCard({required this.project, required this.busy, required this.onDelete});
+  const _ProjectCard({required this.project, required this.busy, required this.onDelete, this.onEditPhotos});
 
   final PortfolioEntry project;
+
+  /// «تعديل الصور»; null where the list carried no pictures to edit.
+  final VoidCallback? onEditPhotos;
 
   /// This project's removal is under way: its button turns into a spinner.
   final bool busy;
@@ -514,14 +526,29 @@ class _ProjectCard extends StatelessWidget {
           ),
           SizedBox(
             width: 40.r,
-            height: 68.r,
+            // As tall as the thumbnail with one button; two take what they need.
+            height: onEditPhotos == null ? 68.r : null,
             child: Center(
               child: busy
                   ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
-                  : IconButton(
-                      tooltip: 'حذف المشروع',
-                      icon: Icon(Icons.delete_outline, color: Colors.redAccent, size: 22.r),
-                      onPressed: onDelete,
+                  : Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        if (onEditPhotos != null)
+                          IconButton(
+                            key: ValueKey<String>('edit-photos-${project.id}'),
+                            tooltip: kEditPhotosCopy['open'],
+                            visualDensity: VisualDensity.compact,
+                            icon: Icon(Icons.photo_library_outlined, color: MyStyles.c2, size: 22.r),
+                            onPressed: onEditPhotos,
+                          ),
+                        IconButton(
+                          tooltip: 'حذف المشروع',
+                          visualDensity: VisualDensity.compact,
+                          icon: Icon(Icons.delete_outline, color: Colors.redAccent, size: 22.r),
+                          onPressed: onDelete,
+                        ),
+                      ],
                     ),
             ),
           ),

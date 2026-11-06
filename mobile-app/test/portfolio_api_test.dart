@@ -77,6 +77,12 @@ class _Store implements PortfolioStore {
     if (refuseWrite != null) throw refuseWrite!;
     rows.removeWhere((PortfolioEntry p) => p.id == id);
   }
+  final List<String> setCalls = <String>[];
+  @override
+  Future<void> setPhotos(String id, List<PickedPhoto> photos) async {
+    setCalls.add('set $id ${photos.map((PickedPhoto p) => p.uploadId ?? 'keep:${p.url}').join(',')}');
+    if (refuseWrite != null) throw refuseWrite!;
+  }
 }
 
 UsersCubit _cubit(_Store store, {String account = _me}) {
