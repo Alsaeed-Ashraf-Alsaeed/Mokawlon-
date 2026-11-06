@@ -87,7 +87,9 @@ const RENAME_UNVERIFIES = 'it clears a verification when the name changes after 
   + 'decision Y, 11 September 2026: re-check on rename). The load inserts each account once, at its '
   + 'current name, and has no rename to present. The name that was checked is loaded beside it, as the '
   + 'request\'s `contractor_name`, and the request\'s own insert sets the badge (`trg_verification_badge`, '
-  + 'which runs for the load). Where the two names fold differently the loader lifts the badge itself, '
+  + 'which runs for the load). Where the two names differ once folded with `ar_fold` and trimmed of every '
+  + 'edge character either client trims (`EDGE`, as this trigger\'s WHEN judges a rename since 0357), the '
+  + 'loader lifts the badge itself, '
   + 'right after that insert, to the state a rename after cutover leaves (`moderation.mjs`, flagged '
   + '`badge_lifted_renamed`): the owner decided on 17 October 2026 that a contractor Firebase let rename '
   + 'after verification verifies again from the beginning.';
