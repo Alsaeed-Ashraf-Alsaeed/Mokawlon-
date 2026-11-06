@@ -125,6 +125,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // page left open since the site changed has to be loaded again.
   'legal_changed': 'تم تحديث الشروط والأحكام أو سياسة الخصوصية، برجاء تحديث التطبيق أو الصفحة ثم المحاولة مرة أخرى',
   'not_a_contractor': 'هذه الخدمة للمقاولين فقط',
+  // D3's (0369, NOT-A-CUSTOMER; the owner, 6 Nov: a contractor does not post a project request):
+  // the site's NOT_A_CUSTOMER, word for word. The app offers «اطلب خدمة» only to an account that
+  // is not a contractor; a role changed since the screen was drawn is how one reaches the door.
+  'not_a_customer': 'طلب المشاريع متاح لحساب صاحب المشروع فقط',
   // D13's other refusals (H5-1b-3): a project that no longer takes quotes, one's own project, and
   // a quote the customer has already hired on — its terms are the agreement now.
   'not_open': 'لم يعد هذا الطلب يستقبل عروضًا',

@@ -118,6 +118,11 @@ void main() {
     expect(said, 'لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.');
   });
 
+  test("a contractor's project request is refused in the site's words (D3, 0369, NOT-A-CUSTOMER)", () {
+    final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_customer'}));
+    expect(said, 'طلب المشاريع متاح لحساب صاحب المشروع فقط');
+  });
+
   test("the renewal door's refusal of an ad sent for review, or one whose run has not ended, reads as its own sentence, agreed with the site (R22-W13-2)", () {
     final String said = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_renewable'}));
     expect(said, 'هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد');
