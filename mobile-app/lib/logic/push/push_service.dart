@@ -17,6 +17,7 @@ import '../../data/models/chat_thread_model.dart';
 import '../../data/models/notification_model.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import '../../ui/pages/chat_room_page.dart';
+import '../../ui/pages/notifications_page.dart' show resolveNotificationTarget;
 import '../../ui/widgets/notifications/notifications_bell.dart';
 import '../../ui/widgets/notifications/push_banner.dart';
 import '../chat_cubit/chat_cubit.dart';
@@ -452,22 +453,51 @@ class PushService {
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;
 
-    // A chat push opens the conversation itself; anything else opens the inbox,
-    // which already knows how to resolve every target type for exactly one
-    // document read (see `NotificationsPage.resolveTarget`). Routing everything
-    // else through the inbox rather than re-implementing that resolution here
-    // keeps one deep-link path instead of two that can disagree.
+    // A chat push opens the conversation itself. Any other push with a target
+    // opens that target's page (the owner, 6 Nov 2026: "notifcation all of them
+    // should work even if the app is on and in the forgruoud"), through the
+    // inbox's own resolver, [resolveNotificationTarget], so the two cannot
+    // disagree. A push with no target, or one whose target is gone, opens the
+    // inbox, where the row still is.
     if (targetType == NotificationTarget.chat && targetId.isNotEmpty) {
       _openChat(context, chatId: targetId, data: data);
       return;
     }
 
-    if (targetType.isEmpty) {
-      debugPrint('Push tap without a target: ${message.messageId}');
-    }
     _tellTheInbox(message);
-    unawaited(openNotificationsPage(context));
+    if (targetType.isEmpty || targetId.isEmpty) {
+      debugPrint('Push tap without a target: ${message.messageId}');
+      unawaited(openNotificationsPage(context));
+      return;
+    }
+    unawaited(_openTarget(context, targetType, targetId));
   }
+
+  /// [_handleTap]'s second half for a target: one read, then its page; the
+  /// inbox when there is nothing to open. The navigator is re-read after the
+  /// read, as [_routeToChat] does: the screen underneath may have changed.
+  Future<void> _openTarget(BuildContext context, String targetType, String targetId) async {
+    Widget? page;
+    try {
+      page = await resolveTarget(context, targetType, targetId);
+    } catch (e, s) {
+      _log('openTarget', e, s);
+    }
+    final BuildContext? now = navigatorKey.currentContext;
+    if (now == null || !now.mounted) return;
+    if (page == null) {
+      unawaited(openNotificationsPage(now));
+      return;
+    }
+    final Widget destination = page;
+    unawaited(Navigator.of(now).push(MaterialPageRoute<void>(builder: (_) => destination)));
+  }
+
+  /// What a target opens: the inbox's [resolveNotificationTarget], replaced by
+  /// the tests that tap a push without the cubits behind it.
+  @visibleForTesting
+  Future<Widget?> Function(BuildContext context, String targetType, String targetId) resolveTarget =
+      resolveNotificationTarget;
 
   /// Tells the inbox a notice landed, so the bell and the list show it
   /// without waiting for the next ask (NotificationsCubit.heardOfArrival; P-32).

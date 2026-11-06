@@ -169,133 +169,10 @@ class _NotificationsPageState extends State<NotificationsPage> {
     }
   }
 
-  /// One document read, then the marketplace detail page wrapped in the cubits
-  /// it needs.
-  ///
-  /// Both cubits are read BEFORE the await, not after: this widget can be
-  /// disposed while the document is in flight, and reading an inherited widget
-  /// off a dead context is what `use_build_context_synchronously` points at.
-  /// Holding the instances is safe — they are app-wide and outlive this screen.
-  ///
-  /// A listing named by the API's id is read as the reader's own first (every
-  /// notice about one is to its seller — a decision, a buyer's interest), then
-  /// as a public one (P-31).
-  Future<Widget?> _openListing({String? byId, String? byLegacySlug}) async {
-    final ListingsCubit listingsCubit = context.read<ListingsCubit>();
-    final String id = byId ?? '';
-    final Listing? listing = byLegacySlug != null
-        ? await listingsCubit.loadByLegacySlug(byLegacySlug)
-        : isApiId(id)
-            ? await listingsCubit.mineDetail(id) ?? await listingsCubit.loadById(id)
-            : await listingsCubit.loadById(id);
-    if (listing == null) return null;
-    return BlocProvider<ListingsCubit>.value(
-      value: listingsCubit,
-      child: ListingPage(listing: listing),
-    );
-  }
-
-  /// One read, only on tap — two for an API id whose first read is not the one
-  /// that holds it. `null` when the target was deleted, cannot be read by this
-  /// account, or the stored `targetType` is not one this build understands.
-  ///
-  /// A row (K1, P-30) names its target by the API's id; each branch reads it
-  /// from the new backend (P-31). Anything else names nothing this app can
-  /// read, and opens nothing.
-  Future<Widget?> resolveTarget(NotificationModel notification) async {
-    final String id = notification.targetId ?? '';
-    switch (notification.targetType) {
-      case NotificationTarget.worker:
-        // C2, by the account's id.
-        final UsersCubit users = context.read<UsersCubit>();
-        final UserModel? worker = isApiId(id) ? await _quietly(() => users.loadProfile(id)) : null;
-        return worker == null ? null : EachWorkerPage(worker: worker);
-      case NotificationTarget.good:
-        // A good named by the API's id is the listing it became, by that id.
-        if (isApiId(id)) return _openListing(byId: id);
-        // Every notification written before the marketplace rebuild carries
-        // the composed `{ownerPhone}/{date}` id of a document under the
-        // seller's account. Those documents were copied into `listings`, which
-        // kept the old identity as `legacySlug` — so an old tap resolves
-        // through that rather than reading a collection that is being retired.
-        // The inbox is not rewritten: a stale row that finds nothing says so,
-        // which is the honest outcome for a listing since deleted.
-        final NotificationTargetPath? path =
-            NotificationTarget.split(notification.targetId);
-        if (path == null) return null;
-        return _openListing(
-          byLegacySlug: '${path.ownerPhone}__${path.date}',
-        );
-      case NotificationTarget.listing:
-        // Top-level collection: the id alone is the whole path, exactly like
-        // the sponsored and property branches below.
-        return _openListing(byId: notification.targetId ?? '');
-      case NotificationTarget.request:
-        // A project by the API's id: D2 first — most notices about a project are to
-        // a contractor — then the customer's own read, for a project of theirs
-        // the board does not serve.
-        final UsersCubit users = context.read<UsersCubit>();
-        final AskedService? request = isApiId(id)
-            ? await _quietly(() => users.loadBoardProject(id)) ?? await users.mineDetailById(id)
-            : null;
-        return request == null
-            ? null
-            : FullAskedServcePoge(askedService: request);
-      case NotificationTarget.sponsoredAd:
-        // Both cubits are read *before* the await, not after: this widget can
-        // be disposed while the document is in flight, and reading an
-        // inherited widget off a dead context is what the
-        // `use_build_context_synchronously` lint is pointing at. Holding the
-        // instances is safe — they are app-wide and outlive this screen.
-        final SponsoredCubit sponsored = context.read<SponsoredCubit>();
-        final UsersCubit users = context.read<UsersCubit>();
-        // The id alone is the whole path — `sponsoredAds` is top-level, so
-        // there is no owner half to split off. See [NotificationTarget].
-        final SponsoredAd? ad =
-            await sponsored.loadNotified(notification.targetId ?? '');
-        if (ad == null) return null;
-        // Both travel with it: the page counts a view through the sponsored
-        // one and resolves the publisher's account through the other.
-        return MultiBlocProvider(
-          providers: [
-            BlocProvider<SponsoredCubit>.value(value: sponsored),
-            BlocProvider<UsersCubit>.value(value: users),
-          ],
-          child: SponsoredAdPage(ad: ad),
-        );
-      case NotificationTarget.property:
-        // Same shape as the sponsored branch: top-level collection, the id
-        // is the whole path, and the cubits are read before the await.
-        final PropertiesCubit propertiesCubit =
-            context.read<PropertiesCubit>();
-        final UsersCubit usersCubit = context.read<UsersCubit>();
-        // A property by the API's id: the reader's own first — every notice about
-        // one is to its owner — then the public read (P-31).
-        final Property? property = isApiId(id)
-            ? await propertiesCubit.mineDetail(id) ?? await propertiesCubit.loadById(id)
-            : await propertiesCubit.loadById(id);
-        if (property == null) return null;
-        return MultiBlocProvider(
-          providers: [
-            BlocProvider<PropertiesCubit>.value(value: propertiesCubit),
-            BlocProvider<UsersCubit>.value(value: usersCubit),
-          ],
-          child: PropertyPage(property: property),
-        );
-      default:
-        return null;
-    }
-  }
-
-  /// A read whose failure is "nothing to open", as the cubits' own loaders take it.
-  static Future<T?> _quietly<T>(Future<T?> Function() read) async {
-    try {
-      return await read();
-    } catch (e) {
-      debugPrint('NotificationsPage: a target read failed: $e');
-      return null;
-    }
-  }
+  /// What a tapped row opens: [resolveNotificationTarget], which a push tap
+  /// reaches too, so the inbox and the tray resolve a target one way.
+  Future<Widget?> resolveTarget(NotificationModel notification) =>
+      resolveNotificationTarget(context, notification.targetType, notification.targetId);
 
   @override
   Widget build(BuildContext context) {
@@ -674,5 +551,136 @@ class _ListFooter extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// One document read, then the marketplace detail page wrapped in the cubits
+/// it needs.
+///
+/// Both cubits are read BEFORE the await, not after: this widget can be
+/// disposed while the document is in flight, and reading an inherited widget
+/// off a dead context is what `use_build_context_synchronously` points at.
+/// Holding the instances is safe — they are app-wide and outlive this screen.
+///
+/// A listing named by the API's id is read as the reader's own first (every
+/// notice about one is to its seller — a decision, a buyer's interest), then
+/// as a public one (P-31).
+Future<Widget?> _openListing(BuildContext context, {String? byId, String? byLegacySlug}) async {
+  final ListingsCubit listingsCubit = context.read<ListingsCubit>();
+  final String id = byId ?? '';
+  final Listing? listing = byLegacySlug != null
+      ? await listingsCubit.loadByLegacySlug(byLegacySlug)
+      : isApiId(id)
+          ? await listingsCubit.mineDetail(id) ?? await listingsCubit.loadById(id)
+          : await listingsCubit.loadById(id);
+  if (listing == null) return null;
+  return BlocProvider<ListingsCubit>.value(
+    value: listingsCubit,
+    child: ListingPage(listing: listing),
+  );
+}
+
+/// What a notification's target opens, from the inbox row or a push tap (the owner,
+/// 6 Nov 2026: a tap opens the page it came from, with the app open or not).
+/// One read, only on tap — two for an API id whose first read is not the one
+/// that holds it. `null` when the target was deleted, cannot be read by this
+/// account, or the stored `targetType` is not one this build understands.
+///
+/// A row (K1, P-30) names its target by the API's id; each branch reads it
+/// from the new backend (P-31). Anything else names nothing this app can
+/// read, and opens nothing.
+Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetType, String? targetId) async {
+  final String id = targetId ?? '';
+  switch (targetType) {
+    case NotificationTarget.worker:
+      // C2, by the account's id.
+      final UsersCubit users = context.read<UsersCubit>();
+      final UserModel? worker = isApiId(id) ? await _quietly(() => users.loadProfile(id)) : null;
+      return worker == null ? null : EachWorkerPage(worker: worker);
+    case NotificationTarget.good:
+      // A good named by the API's id is the listing it became, by that id.
+      if (isApiId(id)) return _openListing(context, byId: id);
+      // Every notification written before the marketplace rebuild carries
+      // the composed `{ownerPhone}/{date}` id of a document under the
+      // seller's account. Those documents were copied into `listings`, which
+      // kept the old identity as `legacySlug` — so an old tap resolves
+      // through that rather than reading a collection that is being retired.
+      // The inbox is not rewritten: a stale row that finds nothing says so,
+      // which is the honest outcome for a listing since deleted.
+      final NotificationTargetPath? path =
+          NotificationTarget.split(targetId);
+      if (path == null) return null;
+      return _openListing(
+        context,
+        byLegacySlug: '${path.ownerPhone}__${path.date}',
+      );
+    case NotificationTarget.listing:
+      // Top-level collection: the id alone is the whole path, exactly like
+      // the sponsored and property branches below.
+      return _openListing(context, byId: targetId ?? '');
+    case NotificationTarget.request:
+      // A project by the API's id: D2 first — most notices about a project are to
+      // a contractor — then the customer's own read, for a project of theirs
+      // the board does not serve.
+      final UsersCubit users = context.read<UsersCubit>();
+      final AskedService? request = isApiId(id)
+          ? await _quietly(() => users.loadBoardProject(id)) ?? await users.mineDetailById(id)
+          : null;
+      return request == null
+          ? null
+          : FullAskedServcePoge(askedService: request);
+    case NotificationTarget.sponsoredAd:
+      // Both cubits are read *before* the await, not after: this widget can
+      // be disposed while the document is in flight, and reading an
+      // inherited widget off a dead context is what the
+      // `use_build_context_synchronously` lint is pointing at. Holding the
+      // instances is safe — they are app-wide and outlive this screen.
+      final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+      final UsersCubit users = context.read<UsersCubit>();
+      // The id alone is the whole path — `sponsoredAds` is top-level, so
+      // there is no owner half to split off. See [NotificationTarget].
+      final SponsoredAd? ad =
+          await sponsored.loadNotified(targetId ?? '');
+      if (ad == null) return null;
+      // Both travel with it: the page counts a view through the sponsored
+      // one and resolves the publisher's account through the other.
+      return MultiBlocProvider(
+        providers: [
+          BlocProvider<SponsoredCubit>.value(value: sponsored),
+          BlocProvider<UsersCubit>.value(value: users),
+        ],
+        child: SponsoredAdPage(ad: ad),
+      );
+    case NotificationTarget.property:
+      // Same shape as the sponsored branch: top-level collection, the id
+      // is the whole path, and the cubits are read before the await.
+      final PropertiesCubit propertiesCubit =
+          context.read<PropertiesCubit>();
+      final UsersCubit usersCubit = context.read<UsersCubit>();
+      // A property by the API's id: the reader's own first — every notice about
+      // one is to its owner — then the public read (P-31).
+      final Property? property = isApiId(id)
+          ? await propertiesCubit.mineDetail(id) ?? await propertiesCubit.loadById(id)
+          : await propertiesCubit.loadById(id);
+      if (property == null) return null;
+      return MultiBlocProvider(
+        providers: [
+          BlocProvider<PropertiesCubit>.value(value: propertiesCubit),
+          BlocProvider<UsersCubit>.value(value: usersCubit),
+        ],
+        child: PropertyPage(property: property),
+      );
+    default:
+      return null;
+  }
+}
+
+/// A read whose failure is "nothing to open", as the cubits' own loaders take it.
+Future<T?> _quietly<T>(Future<T?> Function() read) async {
+  try {
+    return await read();
+  } catch (e) {
+    debugPrint('NotificationsPage: a target read failed: $e');
+    return null;
   }
 }
