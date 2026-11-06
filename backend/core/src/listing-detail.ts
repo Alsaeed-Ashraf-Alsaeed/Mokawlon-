@@ -258,6 +258,8 @@ export interface ListingDetail {
   locationUrl: string;
   specs: Record<string, unknown>;
   images: string[];
+  /** VIEW-COUNTS: the public counter (`content_view_counts`, H8), 0 when nobody has counted one; as G5 serves a property's. */
+  views: number;
   postedAt: string;
 }
 
@@ -288,7 +290,9 @@ export async function listingById(
             l.deal_status, l.contact_phone, l.location_url, l.specs, l.posted_at,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id),
-                     '{}') AS images
+                     '{}') AS images,
+            COALESCE((SELECT v.views FROM content_view_counts v
+                       WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views
        FROM listings_live l
       WHERE l.id = $1::uuid`, [id]);
   if (rows.length === 0) return null;
@@ -339,6 +343,7 @@ export async function listingById(
     specs: filterListingSpecs(cat, families, str(r.category_key),
                               str(r.offer_group), r.specs),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
+    views: Number(r.views ?? 0),
     postedAt: iso(r.posted_at),
   };
 }
@@ -380,7 +385,8 @@ export const LISTING_DETAIL_SCHEMA = {
     locationUrl: { type: 'string' },
     specs: { type: 'object', additionalProperties: true },
     images: { type: 'array', items: { type: 'string' } },
+    views: { type: 'integer' },
     postedAt: { type: 'string' },
   },
-  required: ['id', 'title', 'postedAt', 'specs', 'images'],
+  required: ['id', 'title', 'postedAt', 'specs', 'images', 'views'],
 } as const;

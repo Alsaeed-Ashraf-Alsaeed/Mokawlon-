@@ -339,6 +339,8 @@ export interface MyAd {
   cityId: number | null;
   tradeIds: number[];
   photos: MyAdPhoto[];
+  /** VIEW-COUNTS: the strip's counter (`content_view_counts`, I7), 0 when nobody has counted one. */
+  views: number;
   postedAt: string;
   expiresAt: string | null;
   /**
@@ -356,7 +358,8 @@ const AD_COLUMNS = `a.id, a.slug, a.title, a.details, a.kind::text AS kind, a.pr
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
                         FROM sponsored_ad_images i WHERE i.ad_id = a.id), '[]'::json) AS photos,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
-                        FROM sponsored_ad_trades t WHERE t.ad_id = a.id), '{}') AS trade_ids`;
+                        FROM sponsored_ad_trades t WHERE t.ad_id = a.id), '{}') AS trade_ids,
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'sponsoredAd' AND v.content_id = a.id), 0) AS views`;
 
 const myAd = (r: Record<string, unknown>): MyAd => ({
   id: String(r.id),
@@ -374,6 +377,7 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
   photos: ((r.photos as { uploadId: string | null; url: string }[] | null) ?? [])
     .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
+  views: Number(r.views ?? 0),
   postedAt: new Date(r.posted_at as string).toISOString(),
   expiresAt: r.expires_at === null || r.expires_at === undefined
     ? null : new Date(r.expires_at as string).toISOString(),

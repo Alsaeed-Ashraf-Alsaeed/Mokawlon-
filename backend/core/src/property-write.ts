@@ -505,6 +505,8 @@ export interface MyProperty {
   licenceLapsed: boolean;
   coverImage: string | null;
   photos: number;
+  /** VIEW-COUNTS: the board's counter (`content_view_counts`, G11), 0 when nobody has counted one. */
+  views: number;
   postedAt: string;
   expiresAt: string | null;
 }
@@ -538,6 +540,7 @@ export async function myProperties(
             (SELECT i.url FROM property_images i WHERE i.property_id = p.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos,
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             p.posted_at::text AS sort_key
        FROM properties p
       WHERE p.owner_id = app_account_id() AND p.deleted_at IS NULL
@@ -568,6 +571,7 @@ export async function myProperties(
     licenceLapsed: r.licence_lapsed === true,
     coverImage: r.cover_image === null || r.cover_image === undefined ? null : String(r.cover_image),
     photos: Number(r.photos),
+    views: Number(r.views ?? 0),
     postedAt: new Date(r.posted_at as string).toISOString(),
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
@@ -731,6 +735,8 @@ export interface MyPropertyDetail {
   price: number | null; priceNegotiable: boolean; adLicenseNumber: string; adLicenseExpiry: string | null;
   falLicenseNumber: string; extraLicenseNumber: string; hasDisputes: boolean; rightsNotes: string;
   specs: Record<string, unknown>; photos: MyPropertyPhoto[];
+  /** VIEW-COUNTS: as G12's card. */
+  views: number;
 }
 
 const orNullP = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
@@ -747,7 +753,8 @@ export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDet
             p.ad_license_number, to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
             p.fal_license_number, p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
-                        FROM property_images i WHERE i.property_id = p.id), '[]'::json) AS photos
+                        FROM property_images i WHERE i.property_id = p.id), '[]'::json) AS photos,
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views
        FROM properties p
       WHERE p.id = $1 AND p.owner_id = app_account_id() AND p.deleted_at IS NULL`, [id]);
   if (!r) return null;
@@ -769,5 +776,6 @@ export async function myProperty(tx: Queryer, id: string): Promise<MyPropertyDet
     specs: (r.specs ?? {}) as Record<string, unknown>,
     photos: (r.photos as { uploadId: string | null; url: string }[])
       .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
+    views: Number(r.views ?? 0),
   };
 }

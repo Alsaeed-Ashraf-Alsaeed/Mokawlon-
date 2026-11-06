@@ -130,7 +130,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
       projectTypeKey: { type: ['string', 'null'] }, contractScope: { type: ['string', 'null'] },
       budgetMin: { type: 'number' }, budgetMax: { type: 'number' },
-      isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' },
+      isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' }, views: { type: 'integer' },
       tradeIds: { type: 'array', items: { type: 'integer' } },
       // Each photograph beside its upload (H4g-1): the edit form sends each back as its upload,
       // or — `uploadId` null, one the migration carried over as an address — as `{keep: url}` (H4i). The moderator's queue
@@ -144,7 +144,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       completedAt: { type: ['string', 'null'] },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
-               'inspirationPhotos', 'applicationsCount', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs'],
+               'inspirationPhotos', 'applicationsCount', 'views', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs'],
   } as const;
 
   // D3 — post a project. It is born pending and a moderator opens it.

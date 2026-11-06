@@ -30,6 +30,8 @@ interface Mine {
   /** When its run ends; null for one that never does (and for one waiting with no run held, R22-W13-2). */
   expires: Date | null;
   card: AdCardView;
+  /** How many have seen it (I7's counter on the new backend, VIEW-COUNTS); drawn above none, as the app's «إعلاناتي» draws it. */
+  views: number;
 }
 
 /** How many ads a page draws: I8's largest page. */
@@ -44,7 +46,7 @@ async function firebaseMine(): Promise<Listed | null> {
   return { ads: (await myAds(phone)).map((a) => ({
     id: a.id, title: a.title, status: a.status, reviewNote: a.reviewNote, isActive: a.isActive,
     // A `DateTime.now().toString()` stamp on a Riyadh clock, read as isLive reads it; one that does not parse never ends.
-    expires: parseStamp(a.expiresAt), card: cardFromAd(a),
+    expires: parseStamp(a.expiresAt), card: cardFromAd(a), views: a.views,
   })), next: null };
 }
 
@@ -76,7 +78,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
     return {
       id: m.id, title: m.title, status: statusFrom(m.status), reviewNote: m.reviewNote, isActive: m.isActive,
       expires: m.expiresAt === null ? null : new Date(m.expiresAt),
-      card: adCardFromMine(m, { trades: names, place: place.city }),
+      card: adCardFromMine(m, { trades: names, place: place.city }), views: m.views,
     };
   }));
   return { ads, next: found.value.nextCursor };
@@ -146,6 +148,7 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
                 <MyAdActions
                   ad={{ id: a.id, isActive: a.isActive, approved, ended: standing.ended, renewable: onApi && approved && standing.ended }}
                 />
+                {a.views > 0 && <span className="text-xs text-ink-faint tabular-nums">{a.views} مشاهدة</span>}
               </li>
             );
           })}

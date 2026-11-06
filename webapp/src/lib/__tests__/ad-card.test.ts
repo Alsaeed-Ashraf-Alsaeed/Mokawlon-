@@ -43,7 +43,7 @@ const myAd = (over: Partial<MyAd> = {}): MyAd => ({
   id: "01890a5d-ac96-774b-bcce-b302099e0002", slug: "khasm-al-azl-8j4m", title: "خصم على العزل", details: "تفاصيل",
   kind: "offering", priceText: "٥٠٠ ريال", price: 500, status: "rejected", reviewNote: "الصورة غير واضحة", isActive: true,
   ownerVisible: false, cityId: 1, tradeIds: [7], photos: [{ uploadId: null, url: "https://x/a.webp" }],
-  postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", contactPhone: CONTACT, ...over,
+  postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", contactPhone: CONTACT, views: 0, ...over,
 });
 const coreDetail = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   ...coreCard(), contactPhone: CONTACT, locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,

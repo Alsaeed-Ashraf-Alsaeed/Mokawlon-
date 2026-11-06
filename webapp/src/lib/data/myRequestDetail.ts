@@ -39,7 +39,7 @@ export function requestFromMine(
   const request = askedServiceFromJson({
     customerName: "", customerImageUrl: "", serviceDetails: m.details, location: city ?? "",
     isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote,
-    applicationsCount: m.applicationsCount, views: 0, services, budgetMin: m.budgetMin, budgetMax: m.budgetMax,
+    applicationsCount: m.applicationsCount, views: m.views, services, budgetMin: m.budgetMin, budgetMax: m.budgetMax,
     images: site.map((p) => p.url), inspirationImages: inspiration.map((p) => p.url), isUrgent: m.isUrgent,
     locationUrl: m.locationUrl, projectType: m.projectTypeKey ?? "", contractScope: m.contractScope ?? "",
     specs: m.specs,
@@ -56,7 +56,7 @@ export function requestFromMine(
  * One of the visitor's own projects as «طلباتي» lists it (W-2n): core's myRequests row (D9 — the API's GET
  * /me/requests: every state, the ones no board shows included) read as the app's API build reads its list
  * (requestJsonFromMine), into the list's row — the city and the trades by name, the status as it is, and the
- * readiness scored on the very model the edit draws. No view count: the owner's view carries none.
+ * readiness scored on the very model the edit draws, and D8's view count, which D9 serves its owner (VIEW-COUNTS).
  */
 export function requestRowFromMine(
   m: MyRequest, city: string | null, labels: ReadonlyMap<number, string>, phone: string,
@@ -64,7 +64,7 @@ export function requestRowFromMine(
   const { request } = requestFromMine(m, city, labels, phone);
   return {
     id: m.id, serviceDetails: m.details, location: city ?? "", date: m.postedAt, isOpen: m.status === "open",
-    status: m.status, applicationsCount: m.applicationsCount, views: null, services: request.services,
+    status: m.status, applicationsCount: m.applicationsCount, views: m.views, services: request.services,
     isUrgent: m.isUrgent, reviewNote: m.reviewNote, readiness: requestCompleteness(request).readiness,
     // The public page's own address, the slug (the API's canonicalPath, as /me/properties and /me/goods link theirs):
     // by the id the page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). None where the

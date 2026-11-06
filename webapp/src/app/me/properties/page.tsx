@@ -47,8 +47,8 @@ async function firebaseMine(): Promise<Listed | null> {
 /**
  * The same on the new backend (W-2f): the owner's ads in every status, newest first, read as the signed-in visitor
  * (core's myProperties, the API's GET /me/properties), each read into the site's own model as the app's API build reads
- * it (propertyJsonFromMine): no place, rooms or views come with the owner's list, so the card shows none and the count
- * is left out; a price of none is «على السوم» (0). A card the board shows links by the ad's slug, its public address; any
+ * it (propertyJsonFromMine): no place or rooms come with the owner's list, so the card shows none; the view count comes
+ * with it (VIEW-COUNTS, G11's counter), as the Firebase build's did; a price of none is «على السوم» (0). A card the board shows links by the ad's slug, its public address; any
  * other by its id, which the page answers to its owner alone with the ad and why the board does not show it
  * (propertyPage.ts, PILL-SIBLINGS c) — the board also asks `owner_visible`, which the site's model does not hold. The licence's
  * date comes as the day alone (core's to_char, Riyadh's), which is no stamp parseStamp reads, so a lapsed notice would
@@ -77,7 +77,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
       date: m.postedAt, expiresAt: m.expiresAt ?? "",
     }, m.id);
     const onTheBoard = m.ownerVisible && isLive(property);
-    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: null };
+    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: m.views };
   });
   return { mine, next: found.value.nextCursor };
 }

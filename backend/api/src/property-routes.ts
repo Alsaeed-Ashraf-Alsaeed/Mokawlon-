@@ -281,10 +281,10 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       dealStatus: { type: 'string' }, isActive: { type: 'boolean' }, ownerVisible: { type: 'boolean' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
       licenceLapsed: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
-      photos: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+      photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
     },
     required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'licenceLapsed',
-               'photos', 'postedAt'],
+               'photos', 'views', 'postedAt'],
   } as const;
 
   app.get('/api/v1/me/properties', {
@@ -335,9 +335,10 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
         type: 'array',
         items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
       },
+      views: { type: 'integer' },
     },
     required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'licenceLapsed', 'postedAt', 'title',
-               'propertyType', 'offerType', 'advertiserRole', 'specs', 'photos'],
+               'propertyType', 'offerType', 'advertiserRole', 'specs', 'photos', 'views'],
   } as const;
   app.get('/api/v1/me/properties/:id', {
     schema: {

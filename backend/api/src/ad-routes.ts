@@ -182,12 +182,12 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
         type: 'array',
         items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
       },
-      postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+      views: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
       // The number on the advert (W-5b): the edit form sends it back, so an edit read without it cleared it. I10's queue
       // spreads this view, so a moderator sees the number they approve for publication, as the app's queue shows it.
       contactPhone: { type: ['string', 'null'] },
     },
-    required: ['id', 'slug', 'title', 'kind', 'status', 'isActive', 'tradeIds', 'photos', 'postedAt', 'contactPhone'],
+    required: ['id', 'slug', 'title', 'kind', 'status', 'isActive', 'tradeIds', 'photos', 'views', 'postedAt', 'contactPhone'],
   } as const;
 
   // I5 — pause it, or switch it back on. NOT an edit: `is_active` is exempt from the

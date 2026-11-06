@@ -255,7 +255,7 @@ describe("core's row as the form's ad (adFromMine)", () => {
     const { adFromMine } = await import("@/lib/data/myAdDetail");
     const m = {
       id: "a-1", slug: "s", title: "سباكة", details: "د", kind: "offering", priceText: "٥٠٠", price: 500, status: "rejected", reviewNote: "ن",
-      isActive: true, ownerVisible: true, cityId: 10, tradeIds: [3], postedAt: "2026-10-20T10:00:00.000Z", expiresAt: null, contactPhone: "+966551100001",
+      isActive: true, ownerVisible: true, cityId: 10, tradeIds: [3], postedAt: "2026-10-20T10:00:00.000Z", expiresAt: null, contactPhone: "+966551100001", views: 0,
       photos: [{ uploadId: null, url: "https://old/x.jpg" }, { uploadId: "u-1", url: "https://files/a.webp" }, { uploadId: null, url: "https://old/x.jpg" }],
     };
     const { ad, uploads } = adFromMine(m, { place: "الرياض", trades: ["سباكة"] });

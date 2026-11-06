@@ -374,6 +374,7 @@ export default async function ListingPage({ params }: Params) {
                 المعلن: {l.advertiserName}
               </p>
             )}
+            {l.views > 0 && <p className="mt-2 text-xs text-ink-faint tabular-nums">{l.views} مشاهدة</p>}
           </div>
         </div>
 

@@ -349,6 +349,8 @@ export interface MyRequest {
   budgetMax: number;
   isUrgent: boolean;
   applicationsCount: number;
+  /** VIEW-COUNTS: D8's counter (`content_view_counts`, as the boards read it, 0340), 0 when nobody has counted one. */
+  views: number;
   tradeIds: number[];
   sitePhotos: MyRequestPhoto[];
   inspirationPhotos: MyRequestPhoto[];
@@ -367,7 +369,9 @@ export interface MyRequest {
 /** The app role cannot SELECT `legacy_key`, `legacy_date_text` or `location_raw` (0040). */
 const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_note,
         r.city_id, r.district_id, r.project_type_key, r.contract_scope, r.budget_min,
-        r.budget_max, r.is_urgent, r.applications_count, r.posted_at, r.published_at,
+        r.budget_max, r.is_urgent, r.applications_count,
+        COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
+        r.posted_at, r.published_at,
         r.completed_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
         coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                     FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
@@ -396,6 +400,7 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   budgetMax: Number(r.budget_max ?? 0),
   isUrgent: r.is_urgent === true,
   applicationsCount: Number(r.applications_count ?? 0),
+  views: Number(r.views ?? 0),
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
   sitePhotos: photosOf(r.site_photos),
   inspirationPhotos: photosOf(r.inspiration_photos),

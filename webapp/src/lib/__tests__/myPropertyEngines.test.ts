@@ -183,7 +183,7 @@ describe("the page, run with its server reads stood in", () => {
     cover_image: "https://files.mokawlon.com/public/images/t2_a.webp", photos: "3", posted_at: "2026-10-20T10:00:00Z", expires_at: null,
   };
   const ROWS = [
-    { ...ROW, id: "p-1", slug: "شقة-p1", title: "شقة للبيع" },
+    { ...ROW, id: "p-1", slug: "شقة-p1", title: "شقة للبيع", views: "12" },
     { ...ROW, id: "p-2", slug: "فيلا-p2", title: "فيلا للإيجار", offer_type: "rent", offer_group: "rent", price: null, ad_license_expiry: "2020-01-01", licence_lapsed: true, cover_image: null },
     { ...ROW, id: "p-3", slug: "أرض-p3", title: "أرض", status: "rejected", review_note: "الصور غير واضحة", is_active: false },
     { ...ROW, id: "p-4", slug: "مطلوب-p4", title: "مطلوب شقة", offer_type: "wanted", offer_group: "wanted", ad_license_number: null, ad_license_expiry: null },
@@ -197,7 +197,7 @@ describe("the page, run with its server reads stood in", () => {
     return MyPropertiesPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) });
   }
 
-  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed id, status, the flags and no count; each card linked by its slug when the board shows it and by its id when not; the rejected and the lapsed told; Firebase never asked", async () => {
+  it("on the new backend: core's statement as the visitor, fifty at most; the controls handed id, status, the flags and the board's own count (VIEW-COUNTS); each card linked by its slug when the board shows it and by its id when not; the rejected and the lapsed told; Firebase never asked", async () => {
     const { MyPropertyActions } = await import("@/components/properties/MyPropertyActions");
     const { PropertyCard } = await import("@/components/PropertyCard");
     const { Notice } = await import("@/components/me/Notice");
@@ -207,11 +207,11 @@ describe("the page, run with its server reads stood in", () => {
     // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
     expect(server.statements[0].values).toEqual([51, null, null]);
     expect(all(page, MyPropertyActions).map((e) => e.props.property)).toStrictEqual([
-      { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: false },
+      { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: 12, runOver: false },
       // Its licence lapsed: no «إعادة التشغيل» or «إيقاف مؤقت», which cure nothing (rev11, PILL-SIBLINGS).
-      { id: "p-2", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: true },
-      { id: "p-3", status: "rejected", isActive: false, dealStatus: "available", views: null, runOver: false },
-      { id: "p-4", status: "approved", isActive: true, dealStatus: "available", views: null, runOver: false },
+      { id: "p-2", status: "approved", isActive: true, dealStatus: "available", views: 0, runOver: true },
+      { id: "p-3", status: "rejected", isActive: false, dealStatus: "available", views: 0, runOver: false },
+      { id: "p-4", status: "approved", isActive: true, dealStatus: "available", views: 0, runOver: false },
     ]);
     const cards = all(page, PropertyCard).map((e) => e.props.property as { href: string; image?: string; price?: unknown });
     expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/p-2", "/properties/p-3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);

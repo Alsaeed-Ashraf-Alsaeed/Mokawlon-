@@ -92,17 +92,17 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("a project as the list shows it (requestRowFromMine)", () => {
-  it("its own id, the city and the trades by name, the status as it is, readiness scored, and no view count", async () => {
+  it("its own id, the city and the trades by name, the status as it is, readiness scored, and the board's own view count (VIEW-COUNTS)", async () => {
     const { requestRowFromMine } = await import("@/lib/data/myRequestDetail");
     const { myRequests } = await import("../../../../backend/core/src/request-write.ts");
-    database([ROW(A, "pending", { review_note: "" }), ROW(B, "open")]);
+    database([ROW(A, "pending", { review_note: "" }), ROW(B, "open", { views: "4" })]);
     const { items: rows } = await myRequests({ query: async (t: string, v?: unknown[]) => ({ rows: server.answer(t, v) }) } as never, { limit: 50 });
     const listed = rows.map((m) => requestRowFromMine(m, "الرياض", new Map([[3, "سباك"]]), "+966590008020"));
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
       // review's F1 and N1).
-      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: null, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null },
-      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: null, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}` },
+      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null },
+      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}` },
     ]);
     // The same score the model gives: a project with no type, no budget and no photo is thin.
     expect(listed[1].readiness).toBe("thin");
@@ -161,7 +161,8 @@ describe("the list page, run with its server reads stood in", () => {
     // A project's own page, with its offers, is linked (W-2o); its plan not, for one nobody was hired on (W-2p).
     expect(hrefs).toEqual(expect.arrayContaining([`/me/requests/${A}`, `/me/requests/${B}`]));
     expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([]);
-    expect(words(page).join("")).not.toContain("المشاهدات");
+    // The board's own count (content_view_counts, VIEW-COUNTS), where this page had none on the new backend.
+    expect(words(page).join("")).toContain("المشاهدات");
   });
 
   it("MINE-CURSOR: a page past the fiftieth by D9's own cursor (`?cursor=`), «طلبات أقدم» to the next while core hands one back and none on the last; a cursor that is not D9's, or one past rows since removed, back to the first page", async () => {

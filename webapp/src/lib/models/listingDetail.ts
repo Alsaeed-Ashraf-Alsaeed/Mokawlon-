@@ -60,6 +60,8 @@ export interface ListingDetailView extends Omit<ListingCardView, "href" | "poste
   /** Every spec answer, filtered by the catalogue on Postgres; the page walks the catalogue to show them. */
   specs: Record<string, unknown>;
   postedAt: Date | null;
+  /** How many have seen it (H8's counter, VIEW-COUNTS); the page draws it above none, as the app's listing page does. */
+  views: number;
   /** Why a hidden listing is shown: on Firestore to its seller or a moderator, on the new backend to its seller. */
   hidden: { status: HiddenStatus; reviewNote: string } | null;
   /** Firestore only: what the report menu needs. */
@@ -121,6 +123,7 @@ export function detailFromListing(l: Listing): ListingDetailView {
     contactDigits: l.contactPhone.replace(/\D/g, ""),
     specs: l.specs,
     postedAt: parseStamp(l.date),
+    views: l.views,
     hidden: isLive(l) ? null : { status: whyHidden(l), reviewNote: l.reviewNote },
     report: { reportedPhone: l.ownerPhone, contentId: l.id },
     advertiserName: given(l.ownerName),
@@ -153,6 +156,7 @@ export function listingDetailFromCore(
     contactDigits: d.contactPhone.replace(/\D/g, ""),
     specs: d.specs,
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
+    views: d.views,
     hidden: null,
     report: null,
     advertiserName: null,

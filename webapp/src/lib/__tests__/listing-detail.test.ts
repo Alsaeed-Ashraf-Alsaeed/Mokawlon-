@@ -24,6 +24,7 @@ const DETAIL_KEYS = [
   "advertKey", "advertiserName", "brand", "canonicalPath", "category", "city", "condition", "contactDigits", "dealStatus",
   "deliveryScope", "description", "district", "hidden", "images", "minOrder", "model", "offerType", "postedAt",
   "price", "priceNegotiable", "priceText", "priceUnit", "quantity", "report", "specs", "title", "unit", "vatIncluded",
+  "views",
 ];
 
 const OWNER_LOGIN = "+9665XXXXLOGIN";
@@ -43,7 +44,7 @@ const coreDetail = (over: Partial<ListingDetail> = {}): ListingDetail => ({
   priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: 7, districtRaw: "RAW-SENTINEL",
   deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", contactPhone: "+966500000000",
   locationUrl: "https://maps.example/LOCATION-URL-SENTINEL", specs: { grade: "مقاوم" },
-  images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", ...over,
+  images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", views: 0, ...over,
 });
 
 describe("the page's shape, from either database", () => {
@@ -65,6 +66,10 @@ describe("the page's shape, from either database", () => {
     expect(fs.canonicalPath).toBe("/marketplace/FsDocId0000000000001");
   });
 
+  it("the view count is the database's own, on either (VIEW-COUNTS: H8's counter on Postgres, the document's field on Firestore)", () => {
+    expect(listingDetailFromCore(coreDetail({ views: 7 }), { city: null, district: null }).views).toBe(7);
+    expect(detailFromListing(listing({ views: 4 })).views).toBe(4);
+  });
   it("A POSTGRES PAGE CARRIES NO LOGIN NUMBER, NO REPORT MENU, NO HIDDEN STATE, NO MAPS LINK OR RAW DISTRICT", () => {
     const pg = listingDetailFromCore(coreDetail(), { city: "الرياض", district: null });
     expect([pg.report, pg.hidden, pg.advertiserName]).toEqual([null, null, null]);

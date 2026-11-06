@@ -25,6 +25,7 @@ export function listingFromMine(mine: MyListingDetail, place: { city: string | n
     priceText: mine.priceText, vatIncluded: mine.vatIncluded, city: place.city ?? "", district: place.district ?? "",
     locationUrl: mine.locationUrl, deliveryScope: mine.deliveryScope ?? "", contactPhone: mine.contactPhone ?? "",
     images: photosOnce(mine.photos).map((p) => p.url), specs: mine.specs, dealStatus: mine.dealStatus,
+    views: mine.views,
   }, mine.id);
 }
 

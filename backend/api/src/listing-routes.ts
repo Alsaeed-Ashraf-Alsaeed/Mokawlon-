@@ -50,10 +50,10 @@ const MY_LISTING = {
     status: { type: 'string' }, reviewNote: { type: 'string' },
     dealStatus: { type: 'string' }, isActive: { type: 'boolean' },
     ownerVisible: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
-    photos: { type: 'integer' }, postedAt: { type: 'string' },
+    photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' },
     expiresAt: { type: ['string', 'null'] },
   },
-  required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'postedAt'],
+  required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'views', 'postedAt'],
 } as const;
 
 /** H4a — the seller's own listing, whole: every field the draft takes, and each photograph's upload. */
@@ -79,8 +79,9 @@ const MY_LISTING_DETAIL = {
       type: 'array',
       items: { type: 'object', properties: { uploadId: { type: ['string', 'null'] }, url: { type: 'string' } }, required: ['uploadId', 'url'] },
     },
+    views: { type: 'integer' },
   },
-  required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'postedAt', 'title', 'categoryKey', 'offerType', 'specs', 'photos'],
+  required: ['id', 'slug', 'status', 'dealStatus', 'isActive', 'postedAt', 'title', 'categoryKey', 'offerType', 'specs', 'photos', 'views'],
 } as const;
 
 export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {

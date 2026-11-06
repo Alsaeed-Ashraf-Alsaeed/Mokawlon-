@@ -105,6 +105,25 @@ describe('a view is counted (G11, H8, I7)', () => {
         assert.equal((await view(path, id, { ...APP, authorization: 'Bearer nope' })).statusCode, 401);
         assert.equal(Number((await owner!.query('SELECT views FROM content_view_counts WHERE target = $1::notification_target AND content_id = $2', [target, id])).rows[0]?.views ?? 0), 2, `${path}: the count — the owner's view is not one`);
       }
+      // VIEW-COUNTS (owner, 6 Nov): the owner reads the count on their own lists and their own one-item reads, and
+      // the listing's public page carries it as the property's does. Two each, read from the counter just asserted;
+      // the pending advert nobody can view reads 0 (the CONTROL: a field that is always 2 would pass the rest).
+      const get = async (url: string, headers: Record<string, string>) => {
+        const res = await app.inject({ method: 'GET', url, headers }); assert.equal(res.statusCode, 200, `${url}: ${res.body}`); return res.json();
+      };
+      const itemOf = (page: { items: { id: string; views: number }[] }, id: string) => page.items.find((i) => i.id === id);
+      for (const [path, id] of [['properties', property], ['listings', listing], ['ads', ad]] as [string, string][]) {
+        assert.equal(itemOf(await get(`/api/v1/me/${path}`, contractor.headers), id)?.views, 2, `/me/${path}: the count on the owner's list`);
+        assert.equal((await get(`/api/v1/me/${path}/${id}`, contractor.headers)).views, 2, `/me/${path}/:id: the count on the owner's own read`);
+      }
+      assert.equal(itemOf(await get('/api/v1/me/ads', contractor.headers), pendingAd)?.views, 0, 'an advert nobody viewed reads 0');
+      assert.equal((await get(`/api/v1/me/ads/${pendingAd}`, contractor.headers)).views, 0);
+      assert.equal((await get(`/api/v1/listings/${listing}`, WEB)).views, 2, "the listing's public page carries the count, as a property's does");
+      // A project's count is D8's column: one signed-in view, then the customer reads it on D9 and D9's one row.
+      const project = (await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at) VALUES ($1, $2, 'ترميم حمام', 'inProgress', now(), now()) RETURNING id`, [customer.id, `views-r-${stamp}`])).rows[0].id as string;
+      assert.deepEqual((await view('requests', project, plain.headers)).json(), { counted: true });
+      assert.equal(itemOf(await get('/api/v1/me/requests', customer.headers), project)?.views, 1, "/me/requests: D8's count on the customer's list");
+      assert.equal((await get(`/api/v1/me/requests/${project}`, customer.headers)).views, 1);
       assert.deepEqual(refusal(await view('ads', pendingAd, WEB, `guest-${stamp}`)), { status: 404, code: 'not_found' }, 'a pending announcement was counted');
       assert.deepEqual(refusal(await view('properties', NOWHERE, WEB, `guest-${stamp}`)), { status: 404, code: 'not_found' });
       assert.equal(await withActor(pool!, { role: 'anon' }, (tx) => recordView(tx, 'sponsoredAd', pendingAd, 'x')), null);
@@ -112,7 +131,10 @@ describe('a view is counted (G11, H8, I7)', () => {
       await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.role','etl',true)");
       await owner!.query("DELETE FROM content_view_counts WHERE content_id IN (SELECT id FROM sponsored_ads WHERE slug LIKE 'views-ad-%') OR content_id IN (SELECT id FROM properties WHERE slug LIKE 'views-p-%') OR content_id IN (SELECT id FROM listings WHERE slug LIKE 'views-l-%')");
       await owner!.query("DELETE FROM content_views WHERE content_id IN (SELECT id FROM sponsored_ads WHERE slug LIKE 'views-ad-%') OR content_id IN (SELECT id FROM properties WHERE slug LIKE 'views-p-%') OR content_id IN (SELECT id FROM listings WHERE slug LIKE 'views-l-%')");
+      await owner!.query("DELETE FROM content_view_counts WHERE content_id IN (SELECT id FROM requests WHERE slug LIKE 'views-r-%' AND slug NOT LIKE 'views-r-lapsed-%')");
+      await owner!.query("DELETE FROM content_views WHERE content_id IN (SELECT id FROM requests WHERE slug LIKE 'views-r-%' AND slug NOT LIKE 'views-r-lapsed-%')");
       await owner!.query("DELETE FROM sponsored_ads WHERE slug LIKE 'views-ad-%'"); await owner!.query("DELETE FROM properties WHERE slug LIKE 'views-p-%'"); await owner!.query("DELETE FROM listings WHERE slug LIKE 'views-l-%'");
+      await owner!.query("DELETE FROM requests WHERE slug LIKE 'views-r-%' AND slug NOT LIKE 'views-r-lapsed-%'");
       await owner!.query('COMMIT'); await app.close();
     }
   });

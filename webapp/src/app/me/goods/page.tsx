@@ -40,7 +40,7 @@ async function firebaseMine(): Promise<Listed | null> {
 /**
  * The same on the new backend (W-2g): the seller's listings in every status, newest first, read as the signed-in
  * visitor (core's myListings, the API's GET /me/listings), each read into the site's own model as the app's API build
- * reads it (categoryKey as the category; a price of none as 0, the cover the first photo). A card the board shows links
+ * reads it (categoryKey as the category; a price of none as 0, the cover the first photo, the view count H8's). A card the board shows links
  * by the listing's slug, its public address; any other by its id, which the page answers to its seller alone with the
  * listing and why the board does not show it (listingPage.ts, PILL-SIBLINGS b) — the slug of a listing off the board
  * names nothing anyone may see. The board also asks `owner_visible`, which the site's model does not hold, so it is
@@ -62,7 +62,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
     const listing = listingFromJson({
       title: m.title, category: m.categoryKey, offerType: m.offerType, offerGroup: m.offerGroup, price: m.price ?? 0,
       priceText: m.priceText, status: m.status, dealStatus: m.dealStatus, reviewNote: m.reviewNote, isActive: m.isActive,
-      images: m.coverImage ? [m.coverImage] : [], date: m.postedAt, expiresAt: m.expiresAt ?? "",
+      images: m.coverImage ? [m.coverImage] : [], date: m.postedAt, expiresAt: m.expiresAt ?? "", views: m.views,
     }, m.id);
     const onTheBoard = m.ownerVisible && isLive(listing);
     return { listing, href: `/marketplace/${encodeURIComponent(onTheBoard ? m.slug : m.id)}` };
@@ -114,6 +114,8 @@ export default async function MyListingsPage({ searchParams }: { searchParams: P
                 <ListingCard listing={{ ...cardFromListing(l), href }} index={i} />
               </ul>
               <MyListingActions listing={rowOf(l)} />
+              {/* How many have seen it (H8's counter on the new backend, VIEW-COUNTS), drawn above none as the app's «عروضي» draws it. */}
+              {l.views > 0 && <span className="text-xs text-ink-faint tabular-nums">{l.views} مشاهدة</span>}
             </li>
           ))}
         </ul>

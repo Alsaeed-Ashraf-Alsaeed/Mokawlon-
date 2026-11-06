@@ -413,6 +413,8 @@ export interface MyListing {
   ownerVisible: boolean;
   coverImage: string | null;
   photos: number;
+  /** VIEW-COUNTS: the board's counter (`content_view_counts`, H8), 0 when nobody has counted one. */
+  views: number;
   postedAt: string;
   expiresAt: string | null;
 }
@@ -440,6 +442,7 @@ export async function myListings(
             (SELECT i.url FROM listing_images i WHERE i.listing_id = l.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT count(*) FROM listing_images i WHERE i.listing_id = l.id) AS photos,
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
             l.posted_at::text AS sort_key
        FROM listings l
       WHERE l.owner_id = app_account_id() AND l.deleted_at IS NULL
@@ -464,6 +467,7 @@ export async function myListings(
     ownerVisible: r.owner_visible === true,
     coverImage: r.cover_image === null || r.cover_image === undefined ? null : String(r.cover_image),
     photos: Number(r.photos),
+    views: Number(r.views ?? 0),
     postedAt: new Date(r.posted_at as string).toISOString(),
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
@@ -485,6 +489,8 @@ export interface MyListingDetail {
   price: number | null; priceUnit: string | null; priceNegotiable: boolean; vatIncluded: boolean;
   priceText: string; cityId: number | null; districtId: number | null; locationUrl: string;
   deliveryScope: string | null; specs: Record<string, unknown>; photos: MyListingPhoto[];
+  /** VIEW-COUNTS: as H9's card. */
+  views: number;
 }
 
 const orNull = <T>(v: unknown, f: (x: unknown) => T): T | null => (v === null || v === undefined ? null : f(v));
@@ -509,7 +515,8 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
             l.price_unit::text AS price_unit, l.price_negotiable, l.vat_included, l.price_text,
             l.city_id, l.district_id, l.location_url, l.delivery_scope::text AS delivery_scope, l.specs,
             coalesce((SELECT json_agg(json_build_object('uploadId', i.upload_id, 'url', i.url) ORDER BY i.ordinal)
-                        FROM listing_images i WHERE i.listing_id = l.id), '[]'::json) AS photos
+                        FROM listing_images i WHERE i.listing_id = l.id), '[]'::json) AS photos,
+            COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views
        FROM listings l
       WHERE l.id = $1 AND l.owner_id = app_account_id() AND l.deleted_at IS NULL`, [id]);
   if (!r) return null;
@@ -532,6 +539,7 @@ export async function myListing(tx: Queryer, id: string): Promise<MyListingDetai
     specs: (r.specs ?? {}) as Record<string, unknown>,
     photos: (r.photos as { uploadId: string | null; url: string }[])
       .map((p) => ({ uploadId: p.uploadId === null ? null : String(p.uploadId), url: String(p.url) })),
+    views: Number(r.views ?? 0),
   };
 }
 
