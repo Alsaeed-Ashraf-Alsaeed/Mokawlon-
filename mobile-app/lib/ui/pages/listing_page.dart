@@ -8,6 +8,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/company_model.dart';
+import '../../data/advert_age.dart';
 import '../../data/models/listing_model.dart';
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../logic/chat_cubit/chat_cubit.dart';
@@ -86,6 +87,8 @@ class _ListingPageState extends State<ListingPage> {
   void initState() {
     super.initState();
     final ListingsCubit cubit = context.read<ListingsCubit>();
+    // One opening, counted by H8 (VIEW-COUNTS, the owner, 6 Nov 2026) — see the cubit.
+    cubit.registerListingView(listing);
     // A board's card is not the listing: one read, the listing whole (H2),
     // where the page drew no contact number, which H1 withholds — the property
     // page's gap, found there (rev22, O-2). A card that no longer resolves
@@ -521,7 +524,12 @@ class _ListingPageState extends State<ListingPage> {
         Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
         Text(
-          published == null ? 'عرض في السوق' : 'نُشر ${arabicRelativeTime(published)}',
+          advertAgeLine(
+            approved: listing.status == ListingStatus.approved,
+            pending: listing.status == ListingStatus.pending,
+            ago: published == null ? null : arabicRelativeTime(published),
+            fallback: 'عرض في السوق',
+          ),
           style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
         const Spacer(),

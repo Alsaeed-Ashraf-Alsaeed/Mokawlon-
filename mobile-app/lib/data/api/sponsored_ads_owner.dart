@@ -130,7 +130,8 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     'publisherPhone': phone,
     'publisherName': '',
     'publisherImageUrl': '',
-    'views': 0,
+    // The publisher's own count (I9, VIEW-COUNTS, 6 Nov 2026); the public I2 never serves it.
+    'views': a['views'] is num ? a['views'] : 0,
   };
 }
 

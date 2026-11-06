@@ -46,6 +46,7 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/own_advert.dart';
+import 'package:real_state/data/api/views_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
@@ -224,18 +225,21 @@ void main() {
       'listingsWrites': isA<ListingsWritesApi>(),
       'listingsOwner': isA<ListingsOwnerApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
+      'views': isA<ViewCounter>(),
     });
     _expectStores(PropertiesCubit().chosenStores, <String, Matcher>{
       'propertiesReads': isA<PropertiesApi>(),
       'propertiesWrites': isA<PropertiesWritesApi>(),
       'propertiesOwner': isA<PropertiesOwnerApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
+      'views': isA<ViewCounter>(),
     });
     _expectStores(SponsoredCubit().chosenStores, <String, Matcher>{
       'adsWrites': isA<SponsoredAdsWritesApi>(),
       'adsOwner': isA<SponsoredAdsOwnerApi>(),
       'adsReads': isA<SponsoredAdsApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
+      'views': isA<ViewCounter>(),
     });
     _expectStores(NotificationsCubit().chosenStores, <String, Matcher>{
       'inbox': isA<NotificationsApi>(),

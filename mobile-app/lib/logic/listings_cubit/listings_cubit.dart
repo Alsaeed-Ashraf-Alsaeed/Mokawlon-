@@ -16,6 +16,7 @@ import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/listings_owner.dart';
 import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/api/listings_reads.dart';
+import 'package:real_state/data/api/views_api.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/logic/moderation/blocked_users.dart';
@@ -47,10 +48,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
     ListingsWrites? listingsWrites,
     ListingsOwnerReads? listingsOwner,
     OwnAdvertCheck? ownAdvert,
+    ViewCounter? views,
   })  : _reads = listingsReads ?? ListingsApi.fromEnvironment(),
         _writes = listingsWrites ?? ListingsWritesApi.fromEnvironment(),
         _owner = listingsOwner ?? ListingsOwnerApi.fromEnvironment(),
         _ownAdvert = ownAdvert ?? OwnAdvertCheck.fromEnvironment(),
+        _views = views ?? ViewCounter.fromEnvironment(),
         super(ListingsInitialState());
 
   /// The board, the strip, and one listing.
@@ -66,11 +69,14 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// Whether a listing the board shows is the viewer's own ([ownsOnServer]).
   final OwnAdvertCheck _ownAdvert;
 
+  /// H8, a listing's page opened ([registerListingView]).
+  final ViewCounter _views;
+
   /// The stores above, by the parameter a test hands one in through — for the
   /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{
-        'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner, 'ownAdvert': _ownAdvert,
+        'listingsReads': _reads, 'listingsWrites': _writes, 'listingsOwner': _owner, 'ownAdvert': _ownAdvert, 'views': _views,
       };
 
   /// How long a loaded list is reused before it is re-read. A board this size
@@ -607,6 +613,17 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// 2 Nov 2026), for the detail page's contact bar: the row names no seller, so the page's
   /// own test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
   /// network — is "no", and the bar stays.
+  /// Counts one opening of [listing]'s page (VIEW-COUNTS, the owner, 6 Nov 2026): H8, once per device,
+  /// signed-in viewers only, the owner's own never (the server's answer) — see [countOpening].
+  /// A [Listing] is immutable, so the page's copy keeps the number it was read with. Never throws.
+  Future<void> registerListingView(Listing listing) => countOpening(
+        counter: _views,
+        target: ViewTarget.listing,
+        id: listing.id,
+        signedIn: phone.isNotEmpty,
+        onError: (Object e, StackTrace s) => _logError('registerListingView', e, s),
+      );
+
   Future<bool> ownsOnServer(String id) async {
     if (phone.isEmpty) return false;
     try {

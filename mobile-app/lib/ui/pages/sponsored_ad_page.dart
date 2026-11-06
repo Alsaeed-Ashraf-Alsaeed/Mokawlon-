@@ -57,6 +57,8 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
   void initState() {
     super.initState();
     final SponsoredCubit cubit = context.read<SponsoredCubit>();
+    // One opening, counted by I7 (VIEW-COUNTS, the owner, 6 Nov 2026) — see the cubit.
+    cubit.registerAdView(ad);
     // No call or WhatsApp on your own advert (the owner, 2 Nov 2026). An API advert names no
     // publisher, so the viewer's own door is asked once; only its 200 takes the bar away.
     if (!_isMine) {

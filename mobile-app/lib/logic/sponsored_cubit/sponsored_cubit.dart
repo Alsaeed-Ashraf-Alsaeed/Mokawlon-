@@ -12,6 +12,7 @@ import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
+import 'package:real_state/data/api/views_api.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
@@ -57,11 +58,17 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   OwnAdvertCheck get _ownAdvert => ownAdvert ?? (_ownAdvertBuilt ??= OwnAdvertCheck.fromEnvironment());
   OwnAdvertCheck? _ownAdvertBuilt;
 
+  /// I7, an advert's page opened ([registerAdView]), built as the four above are; null here
+  /// means "not injected".
+  ViewCounter? views;
+  ViewCounter get _views => views ?? (_viewsBuilt ??= ViewCounter.fromEnvironment());
+  ViewCounter? _viewsBuilt;
+
   /// The stores above, chosen, by the field a test hands one in through — for the
   /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores =>
-      <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads, 'ownAdvert': _ownAdvert};
+      <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads, 'ownAdvert': _ownAdvert, 'views': _views};
 
   /// How long a loaded strip is reused before it is re-read.
   ///
@@ -575,6 +582,18 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// 2 Nov 2026), for the page's contact bar: an API advert names no publisher, so the page's own
   /// test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
   /// network — is "no", and the bar stays.
+  /// Counts one opening of [ad]'s page (VIEW-COUNTS, the owner, 6 Nov 2026): I7, once per device,
+  /// signed-in viewers only, the owner's own never (the server's answer) — see [countOpening].
+  /// A counted view adds the one it made to the ad the page holds. Never throws.
+  Future<void> registerAdView(SponsoredAd ad) => countOpening(
+        counter: _views,
+        target: ViewTarget.ad,
+        id: ad.id,
+        signedIn: phone.isNotEmpty,
+        onCounted: () => ad.views++,
+        onError: (Object e, StackTrace s) => _logError('registerAdView', e, s),
+      );
+
   Future<bool> ownsOnServer(String id) async {
     if (phone.isEmpty) return false;
     try {

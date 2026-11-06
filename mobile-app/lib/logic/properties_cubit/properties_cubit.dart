@@ -9,6 +9,7 @@ import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/views_api.dart';
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
@@ -34,10 +35,12 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     PropertiesWrites? propertiesWrites,
     PropertiesOwnerReads? propertiesOwner,
     OwnAdvertCheck? ownAdvert,
+    ViewCounter? views,
   })  : _reads = propertiesReads ?? PropertiesApi.fromEnvironment(),
         _writes = propertiesWrites ?? PropertiesWritesApi.fromEnvironment(),
         _owner = propertiesOwner ?? PropertiesOwnerApi.fromEnvironment(),
         _ownAdvert = ownAdvert ?? OwnAdvertCheck.fromEnvironment(),
+        _views = views ?? ViewCounter.fromEnvironment(),
         super(PropertiesInitialState());
 
   /// The board, the strip, one property, the similar rail and the map's pins.
@@ -51,11 +54,14 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// Whether a property the board shows is the viewer's own ([ownsOnServer]).
   final OwnAdvertCheck _ownAdvert;
 
+  /// G11, a property's page opened ([registerPropertyView]).
+  final ViewCounter _views;
+
   /// The stores above, by the parameter a test hands one in through — for the
   /// tests that pin each choice (as `UsersCubit.chosenStores`).
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{
-        'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner, 'ownAdvert': _ownAdvert,
+        'propertiesReads': _reads, 'propertiesWrites': _writes, 'propertiesOwner': _owner, 'ownAdvert': _ownAdvert, 'views': _views,
       };
 
   /// How long a loaded list is reused before it is re-read. Matches
@@ -719,6 +725,18 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// of 2 Nov 2026), for the detail page's contact bar: the row names no author, so the page's
   /// own test cannot tell. A guest asks nothing; any answer but a 200 — a 404, a refusal, no
   /// network — is "no", and the bar stays.
+  /// Counts one opening of [property]'s page (VIEW-COUNTS, the owner, 6 Nov 2026): G11, once per device,
+  /// signed-in viewers only, the owner's own never (the server's answer) — see [countOpening].
+  /// A counted view adds the one it made to the property the page holds. Never throws.
+  Future<void> registerPropertyView(Property property) => countOpening(
+        counter: _views,
+        target: ViewTarget.property,
+        id: property.id,
+        signedIn: phone.isNotEmpty,
+        onCounted: () => property.views++,
+        onError: (Object e, StackTrace s) => _logError('registerPropertyView', e, s),
+      );
+
   Future<bool> ownsOnServer(String id) async {
     if (phone.isEmpty) return false;
     try {

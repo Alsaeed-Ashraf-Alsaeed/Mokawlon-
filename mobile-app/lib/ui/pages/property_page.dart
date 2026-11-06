@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
+import '../../data/advert_age.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
@@ -63,6 +64,9 @@ class _PropertyPageState extends State<PropertyPage> {
   void initState() {
     super.initState();
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
+    // One opening, counted by G11 (VIEW-COUNTS, the owner, 6 Nov 2026) — once per device, signed in,
+    // the owner's own never; see the cubit.
+    cubit.registerPropertyView(property);
     // A board's card is not the advert: one read, the advert whole (G3), where
     // the page drew the card's one photograph, no contact number, no
     // advertiser and no disputes (rev22, O-2). A card that no longer resolves
@@ -484,7 +488,7 @@ class _PropertyPageState extends State<PropertyPage> {
           ],
           SizedBox(height: 8.h),
           Text(
-            'المحتوى من نشر المعلن وعلى مسؤوليته، وتمت مراجعته قبل النشر.',
+            advertResponsibilityNote(approved: property.status == PropertyStatus.approved),
             style: TextStyle(fontSize: 10.r, height: 1.5, color: AppTheme.textFaint),
           ),
         ],
@@ -649,9 +653,12 @@ class _PropertyPageState extends State<PropertyPage> {
         Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
         Text(
-          published == null
-              ? 'إعلان عقاري'
-              : 'نُشر ${arabicRelativeTime(published)}',
+          advertAgeLine(
+            approved: property.status == PropertyStatus.approved,
+            pending: property.isAwaitingReview,
+            ago: published == null ? null : arabicRelativeTime(published),
+            fallback: 'إعلان عقاري',
+          ),
           style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
         const Spacer(),

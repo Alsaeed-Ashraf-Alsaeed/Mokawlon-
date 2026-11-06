@@ -208,6 +208,7 @@ Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names
     'ownerPhone': '',
     'ownerName': '',
     'ownerImageUrl': '',
-    'views': 0,
+    // H2 (VIEW-COUNTS, 6 Nov 2026) and the owner's H4a serve the count; a board card (H1) does not.
+    'views': a['views'] is num ? a['views'] : 0,
   };
 }
