@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/property_model.dart';
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
+import '../card_text_growth.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 
@@ -30,6 +31,14 @@ import '../home/remote_image.dart';
 /// height comes from four text styles and a font, so it is set from what the
 /// device actually renders, not from adding the styles up.
 const double kPropertyCardHeight = 192;
+
+/// How far [kPropertyCardHeight] grows for each step of text size above the default
+/// ([cardTextGrowth]); measured, with the licence line drawn, as the most the body needs.
+const double kPropertyCardGrowth = 68;
+
+/// The card's height at the phone's text size: the board's card and every carousel of them.
+double propertyCardHeight(BuildContext context) =>
+    kPropertyCardHeight.w + cardTextGrowth(context, kPropertyCardGrowth.w);
 
 /// "٣ غرف · ٢ دورات مياه · ١٨٠ م²" — the two or three facts a scanner reads
 /// before the price. Pulled from the top-level [Property.area] and the
@@ -185,7 +194,7 @@ class PropertyCard extends StatelessWidget {
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: AppTheme.cardDecoration,
-        height: kPropertyCardHeight.w,
+        height: propertyCardHeight(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

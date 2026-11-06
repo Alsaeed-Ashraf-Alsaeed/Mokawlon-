@@ -177,7 +177,7 @@ class _PropertyPageState extends State<PropertyPage> {
             ),
             SizedBox(height: 10.h),
             SizedBox(
-              height: kPropertyCardHeight.w,
+              height: propertyCardHeight(context),
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 padding: EdgeInsets.symmetric(horizontal: 16.w),

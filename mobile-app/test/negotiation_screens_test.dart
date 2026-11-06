@@ -381,6 +381,56 @@ void main() {
     }
   });
 
+  // main2's WRAP-SET: on the site a poster's long unbroken run (a pasted link in a note) widened its page. The
+  // thread's note sits in an Expanded column; its heading row (who, the number, the days) has no Flexible, so it is
+  // checked at the largest number and the longest duration as well.
+  testWidgets('WRAP-SET: A ROUND\'S NOTE OF A 120-LETTER RUN WITH NO SPACE breaks to the thread, and its heading with the largest number and duration fits, at 1.0 and 2.0, in the section\'s 304 at 360',
+      (WidgetTester tester) async {
+    final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+    for (final String family in <String>['font', 'Roboto']) {
+      await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+    }
+    final String run = 'https://example.com/${'a' * 100}';
+    expect(run.length, 120);
+    QuoteRound round(RoundBy by, String note) => QuoteRound(
+        by: by, kind: RoundKind.counter, price: 7300000, durationDays: kMaxQuoteDurationDays, note: note, at: '2026-09-09 10:00:00.000000');
+    final ServiceApplication quote = ServiceApplication(
+      contractorPhone: _contractor, contractorName: 'مقاول', contractorImageUrl: '', message: 'عرضي',
+      date: '2026-09-09 01:00:00.000000', status: ServiceApplicationStatus.pending, price: 7300000,
+      rounds: <QuoteRound>[round(RoundBy.customer, 'للتواصل $run'), round(RoundBy.contractor, run)],
+    );
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final double scale in <double>[1.0, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(body: SingleChildScrollView(child: Center(child: SizedBox(
+              width: 304,
+              child: NegotiationThread(application: quote, viewerIsCustomer: true),
+            )))),
+          ),
+        ),
+      ));
+      await tester.pump();
+      expect(tester.takeException(), isNull, reason: 'at $scale');
+      final Rect box = tester.getRect(find.byType(NegotiationThread));
+      final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText)).toList();
+      expect(drawn.where((RenderParagraph p) => p.text.toPlainText().contains('aaaa')), hasLength(2), reason: 'at $scale: both notes are drawn');
+      for (final RenderParagraph p in drawn) {
+        final Rect r = p.localToGlobal(Offset.zero) & p.size;
+        final String what = p.text.toPlainText();
+        expect(r.left, greaterThanOrEqualTo(box.left - 0.5), reason: 'at $scale: «${what.length > 12 ? what.substring(0, 12) : what}» starts inside the thread');
+        expect(r.right, lessThanOrEqualTo(box.right + 0.5), reason: 'at $scale: «${what.length > 12 ? what.substring(0, 12) : what}» ends inside the thread');
+      }
+    }
+  });
+
   testWidgets('THE TWO ANSWERS MEASURE EACH LABEL: a short acceptance still stacks when «لا أستطيع» alone outgrows its third, '
       'and a long one stacks when it alone outgrows its two thirds (on the app\'s font, 304 wide, the section\'s width at 360)',
       (WidgetTester tester) async {

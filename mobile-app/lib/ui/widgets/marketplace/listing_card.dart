@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/marketplace/listing_schema.dart';
 import '../../../data/models/listing_model.dart';
 import '../../../styles/app_theme.dart';
+import '../card_text_growth.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 
@@ -22,6 +23,14 @@ import '../home/remote_image.dart';
 /// row on this card — a bag of cement needs no REGA number — so the price line
 /// carries the unit instead, which is the fact this domain cannot omit.
 const double kListingCardHeight = 192;
+
+/// How far [kListingCardHeight] grows for each step of text size above the default
+/// ([cardTextGrowth]); measured as the most the body needs.
+const double kListingCardGrowth = 56;
+
+/// The card's height at the phone's text size: the board's card and the home carousel.
+double listingCardHeight(BuildContext context) =>
+    kListingCardHeight.w + cardTextGrowth(context, kListingCardGrowth.w);
 
 /// A chip naming how the item is offered — للبيع، إيجار يومي، مطلوب…
 ///
@@ -144,7 +153,7 @@ class ListingCard extends StatelessWidget {
       child: Container(
         clipBehavior: Clip.antiAlias,
         decoration: AppTheme.cardDecoration,
-        height: kListingCardHeight.w,
+        height: listingCardHeight(context),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

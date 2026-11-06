@@ -11,7 +11,11 @@
 // its skeleton, until the next strip read. rev22 saw «عقارات» stay away after a block was lifted,
 // which reads the strip and the board again (O-1 on REPORT-BY-CONTENT-app, r51/r53); a cold start
 // brought it back.
+import 'dart:io';
+import 'dart:typed_data' show ByteData;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +23,9 @@ import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
@@ -29,6 +36,15 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/logic/users_cubit/users_states.dart';
+import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
+import 'package:real_state/ui/widgets/home/ideas_carousel.dart';
+import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
+import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
+import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
@@ -37,13 +53,46 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _villa = 'فيلا واسعة في حي النرجس';
 const String _steel = 'حديد تسليح';
 const String _ad = 'مقاول تشطيبات';
+const String _brief = 'أحتاج سباك لتمديد مواسير الحمام والمطبخ في فيلا جديدة';
+const String _idea = 'مجلس بتشطيب جبسي';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _contractor = '+966552160054';
+
+/// A request as the home carousel draws it: budget and photographs, so its chip row is full.
+AskedService _request() => AskedService.fromJson(<String, dynamic>{
+      'apiId': '01a0c1d2-0000-7000-8000-00000000aa01', 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
+      'posterFirstName': '', 'serviceDetails': _brief, 'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض',
+      'isOpen': true, 'status': 'open', 'services': <String>['سباكة', 'كهرباء'], 'photoCount': 3,
+      'budgetMin': 5000, 'budgetMax': 15000,
+    });
+
+UserModel _worker() => UserModel.fromJson(<String, dynamic>{
+      'phone': _contractor, 'name': 'مقاول التشطيبات', 'image': '', 'personalImage': '',
+    });
+
+const IdeaPhoto _photo = IdeaPhoto(
+  imageUrl: '', title: _idea, note: '', contractorPhone: _contractor, contractorName: 'مقاول التشطيبات',
+  contractorImageUrl: '', contractorLocation: 'الرياض',
+);
+
+class _Users extends UsersCubit {}
+
+/// The app's own Arabic font, as the size tests load it.
+Future<void> _realFont() async {
+  final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+  for (final String family in <String>['font', 'Roboto']) {
+    await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+  }
+}
 
 Property _row(String id) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'title': _villa, 'description': 'أربع غرف ومجلس',
       'advertiserRole': 'owner', 'propertyType': 'villa', 'offerType': 'sale', 'city': 'الرياض', 'district': 'النرجس',
       'area': 400, 'price': 1800000, 'images': <String>[],
       'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
-      'adLicenseExpiry': '2999-01-01',
+      'adLicenseExpiry': '2999-01-01', 'adLicenseNumber': '7200123456',
+      'specs': <String, dynamic>{'rooms': 3, 'bathrooms': 2},
     }, id: id);
 
 Listing _listing(String id) => Listing.fromJson(<String, dynamic>{
@@ -207,5 +256,83 @@ void main() {
     await listings.loadBoard(reset: true);
     await _pump(tester, listings, const ListingsCarousel(), shown: true);
     expect(find.text(_steel), findsNothing);
+  });
+
+  testWidgets(
+      'THE THREE SECTIONS OF UsersCubit BUILT AGAIN after the cubit emitted something else draw the list held: '
+      'the requests carousel (it drew its skeleton), the ideas carousel (its skeleton) and the rated contractors (nothing)',
+      (WidgetTester tester) async {
+    isGuestUser = true;
+    addTearDown(() => isGuestUser = false);
+    final Map<String, (Widget, UserStates, Finder)> sections = <String, (Widget, UserStates, Finder)>{
+      'requests': (const AskedServicesCarousel(), CustomersAskedServices(<AskedService>[_request()], true), find.textContaining('أحتاج سباك')),
+      'ideas': (const IdeasCarousel(), IdeasStates(const <IdeaPhoto>[_photo], true), find.text(_idea)),
+      'rated': (const RatedWorkersSection(), WorkersByRatingStates(workersByRating: <UserModel>[_worker()], completed: true),
+          find.text('مقاول التشطيبات')),
+    };
+    for (final MapEntry<String, (Widget, UserStates, Finder)> s in sections.entries) {
+      final _Users cubit = _Users();
+      addTearDown(cubit.close);
+      cubit.emit(s.value.$2);
+      await _pump<UsersCubit>(tester, cubit, s.value.$1, shown: true);
+      expect(s.value.$3, findsWidgets, reason: 'CONTROL: ${s.key} is drawn');
+      await _pump<UsersCubit>(tester, cubit, s.value.$1, shown: false);
+      cubit.emit(WorkersLoadingStates());
+      await _pump<UsersCubit>(tester, cubit, s.value.$1, shown: true);
+      expect(s.value.$3, findsWidgets, reason: 'built again, ${s.key} draws the list held');
+    }
+  });
+
+  // At the default text size each card fitted its fixed box; past it the box did not grow, and the
+  // bottom overflowed: the property card from 1.15 (51px at 2.0, with its licence line), the listing
+  // card from 1.5 (24px at 2.0), the requests carousel from 1.5 (77px at 2.0). Measured on the app's
+  // font, 360 wide (phone/strip/ probes).
+  testWidgets(
+      'AT EVERY TEXT SIZE FROM 1.0 TO 2.0 the property and listing cards, on the board and in their home carousels, '
+      'and the home requests carousel, draw without overflowing, at 360 and 411; at 1.0 each keeps its height',
+      (WidgetTester tester) async {
+    await _realFont();
+    isGuestUser = true;
+    addTearDown(() => isGuestUser = false);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final PropertiesCubit properties = PropertiesCubit(propertiesReads: _Properties())..bind('');
+    final ListingsCubit listings = ListingsCubit(listingsReads: _Listings())..bind('');
+    final _Users users = _Users();
+    addTearDown(properties.close);
+    addTearDown(listings.close);
+    addTearDown(users.close);
+    await properties.loadStrip();
+    await listings.loadStrip();
+    users.emit(CustomersAskedServices(<AskedService>[_request()], true));
+    for (final double width in <double>[360, 411]) {
+      tester.view.physicalSize = Size(width * 3, 2340);
+      tester.view.devicePixelRatio = 3;
+      for (final double scale in <double>[1.0, 1.15, 1.3, 1.5, 1.7, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        final String at = 'at $scale, $width wide';
+        await _pump(tester, properties, const PropertiesHomeSection(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the «عقارات» strip $at');
+        expect(find.byType(PropertyCard), findsWidgets);
+        if (scale == 1.0) {
+          expect(tester.getSize(find.byType(PropertyCard).first).height, closeTo(kPropertyCardHeight * width / 400, 0.5),
+              reason: 'the property card keeps its height $at');
+        }
+        await _pump(tester, properties, Column(children: <Widget>[PropertyCard(property: _row('b'), onTap: () {})]), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the property card on the board $at');
+        await _pump(tester, listings, const ListingsCarousel(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the market strip $at');
+        expect(find.byType(ListingCard), findsWidgets);
+        if (scale == 1.0) {
+          expect(tester.getSize(find.byType(ListingCard).first).height, closeTo(kListingCardHeight * width / 400, 0.5),
+              reason: 'the listing card keeps its height $at');
+        }
+        await _pump(tester, listings, Column(children: <Widget>[ListingCard(listing: _listing('b'), onTap: () {})]), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the listing card on the board $at');
+        await _pump<UsersCubit>(tester, users, const AskedServicesCarousel(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the requests carousel $at');
+        expect(find.byType(ProjectCard), findsWidgets);
+      }
+    }
   });
 }

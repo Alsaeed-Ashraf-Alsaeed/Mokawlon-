@@ -45,7 +45,7 @@ class PropertyStrip extends StatelessWidget {
         final PropertiesStripState? state = context.read<PropertiesCubit>().strip;
         if (state == null || state.isEmpty) return const SizedBox.shrink();
         return SizedBox(
-          height: kPropertyCardHeight.w,
+          height: propertyCardHeight(context),
           child: ListView.separated(
             // Not reversed: RTL already lays this out from the right.
             scrollDirection: Axis.horizontal,

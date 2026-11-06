@@ -12,7 +12,12 @@
 // proved contact as the phone, which need not be the number its owner signs in with.
 import 'dart:convert';
 
+import 'dart:io';
+import 'dart:typed_data' show ByteData;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,7 +46,10 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/properties/property_card.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -139,10 +147,13 @@ class _Listings extends ListingsCubit {
   _Listings(OwnAdvertCheck? check) : super(ownAdvert: check);
 }
 
+/// What «عقارات مشابهة» answers; none unless a test says.
+List<Property> _similarRows = const <Property>[];
+
 class _Properties extends PropertiesCubit {
   _Properties(OwnAdvertCheck? check) : super(ownAdvert: check);
   @override
-  Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
+  Future<List<Property>> loadSimilar(Property property) async => _similarRows;
 }
 
 class _Sponsored extends SponsoredCubit {
@@ -153,22 +164,22 @@ class _Sponsored extends SponsoredCubit {
 
 /// An advert as the new backend serves it — no publisher's phone or account, and the number typed —
 /// or, with [owner], as «عروضي» stamps one of the viewer's own.
-Property _property({String owner = ''}) => Property.fromJson(<String, dynamic>{
-      'ownerPhone': owner, 'ownerName': 'معلن', 'contactPhone': _publisher, 'title': 'شقة للبيع', 'description': 'ثلاث غرف',
+Property _property({String owner = '', String title = 'شقة للبيع', String description = 'ثلاث غرف'}) => Property.fromJson(<String, dynamic>{
+      'ownerPhone': owner, 'ownerName': 'معلن', 'contactPhone': _publisher, 'title': title, 'description': description,
       'advertiserRole': 'owner', 'propertyType': 'apartment', 'offerType': 'sale', 'city': 'الرياض', 'area': 150,
       'price': 900000, 'images': <String>[], 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved',
       'isActive': true,
     }, id: _id);
 
-Listing _listing({String owner = '', int views = 0}) => Listing.fromJson(<String, dynamic>{
+Listing _listing({String owner = '', int views = 0, String title = 'حديد تسليح للبيع', String description = 'وصف'}) => Listing.fromJson(<String, dynamic>{
       'views': views,
-      'ownerPhone': owner, 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
+      'ownerPhone': owner, 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': title, 'description': description,
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: _id);
 
-SponsoredAd _ad({String owner = ''}) => SponsoredAd(
-      id: _id, title: 'مؤسسة الإنشاءات', details: 'خدمات صيانة', publisherPhone: owner, publisherName: '',
+SponsoredAd _ad({String owner = '', String title = 'مؤسسة الإنشاءات', String details = 'خدمات صيانة'}) => SponsoredAd(
+      id: _id, title: title, details: details, publisherPhone: owner, publisherName: '',
       date: '2026-10-01T10:00:00.000Z', contactPhone: _publisher, status: SponsoredAdStatus.approved,
       expiresAt: '2099-01-01T00:00:00.000Z');
 
@@ -279,6 +290,66 @@ void main() {
         expect(await owns(doors.check(), ''), isFalse, reason: 'a guest');
         expect(doors.said, isEmpty, reason: 'a guest is asked nothing');
       });
+    }
+  });
+
+  // main2's WRAP-SET (the site: a poster's long unbroken run widened the ad, property, listing and request pages
+  // 802–869px past a 360/390 screen). The app's three advert pages and their cards, on the app's own font, 360 wide,
+  // at the default text size and the largest: a run of 120 letters with no space, in the title and in the
+  // description, breaks to its box. Nothing overflows, and every line of it is drawn inside the screen.
+  testWidgets('WRAP-SET: A 120-LETTER RUN WITH NO SPACE in an advert\'s title and description breaks to its box on the property, listing and sponsored pages and cards, at 1.0 and 2.0',
+      (WidgetTester tester) async {
+    final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+    for (final String family in <String>['font', 'Roboto']) {
+      await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+    }
+    final String run = 'https://example.com/${'a' * 100}';
+    expect(run.length, 120);
+    final String title = 'عرض $run';
+    final String body = 'للتواصل $run شقة';
+    tester.view.physicalSize = const Size(1080, 2340);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    // «عقارات مشابهة» drawn too: its carousel is as tall as the card, at every text size.
+    _similarRows = <Property>[_property(title: title, description: body)];
+    addTearDown(() => _similarRows = const <Property>[]);
+    final Map<String, Widget Function()> screens = <String, Widget Function()>{
+      'PropertyPage': () => PropertyPage(property: _property(title: title, description: body)),
+      'ListingPage': () => ListingPage(listing: _listing(title: title, description: body)),
+      'SponsoredAdPage': () => SponsoredAdPage(ad: _ad(title: title, details: body)),
+      'PropertyCard': () => Scaffold(body: ListView(children: <Widget>[
+            PropertyCard(property: _property(title: title, description: body), onTap: () {}),
+          ])),
+      'ListingCard': () => Scaffold(body: ListView(children: <Widget>[
+            ListingCard(listing: _listing(title: title, description: body), onTap: () {}),
+          ])),
+      'SponsoredAdCard': () => Scaffold(body: ListView(children: <Widget>[
+            SponsoredAdCard(ad: _ad(title: title, details: body), onTap: () {}),
+          ])),
+    };
+    for (final double scale in <double>[1.0, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      for (final MapEntry<String, Widget Function()> screen in screens.entries) {
+        final String at = '${screen.key} at $scale';
+        await _pump(tester, screen.value());
+        expect(tester.takeException(), isNull, reason: at);
+        final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
+            .where((RenderParagraph p) => p.text.toPlainText().contains('aaaa'))
+            .toList();
+        expect(drawn, isNotEmpty, reason: '$at: the run is drawn');
+        if (screen.key == 'PropertyPage') {
+          await tester.scrollUntilVisible(find.text('عقارات مشابهة'), 300, scrollable: find.byType(Scrollable).first);
+          await tester.pump();
+          expect(find.byType(PropertyCard), findsOneWidget, reason: '$at: «عقارات مشابهة» draws its card');
+          expect(tester.takeException(), isNull, reason: '$at: «عقارات مشابهة»');
+        }
+        for (final RenderParagraph p in drawn) {
+          final Rect r = p.localToGlobal(Offset.zero) & p.size;
+          expect(r.left, greaterThanOrEqualTo(-0.5), reason: '$at: «${p.text.toPlainText().substring(0, 12)}…» starts inside the screen');
+          expect(r.right, lessThanOrEqualTo(360.5), reason: '$at: «${p.text.toPlainText().substring(0, 12)}…» ends inside the screen');
+        }
+      }
     }
   });
 

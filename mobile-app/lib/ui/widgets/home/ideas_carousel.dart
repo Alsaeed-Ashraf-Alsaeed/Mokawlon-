@@ -41,8 +41,10 @@ class IdeasCarousel extends StatelessWidget {
     return BlocBuilder<UsersCubit, UserStates>(
       buildWhen: (UserStates previous, UserStates current) =>
           current is IdeasStates,
-      builder: (BuildContext context, UserStates state) {
-        if (state is! IdeasStates) {
+      builder: (BuildContext context, UserStates current) {
+        // The list held, not the cubit's state ([UsersCubit.heldIdeas]).
+        final IdeasStates? state = context.read<UsersCubit>().heldIdeas;
+        if (state == null) {
           return SkeletonCarousel(height: _height, itemWidth: _width);
         }
 

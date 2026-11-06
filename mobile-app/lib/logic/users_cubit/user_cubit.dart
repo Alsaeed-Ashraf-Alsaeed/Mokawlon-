@@ -58,6 +58,31 @@ import '../../main.dart';
 import '../../data/posted_since.dart';
 
 class UsersCubit extends Cubit<UserStates> {
+  /// The home sections' lists as last emitted, whatever this cubit emitted since (STRIP-HELD): the
+  /// requests carousel, the ideas carousel and the rated contractors. This cubit's state is whichever
+  /// of its many reads and actions answered last. The home feed is a plain ListView, so a section
+  /// scrolled away is disposed, and one built again drew from that state: a skeleton, or nothing,
+  /// until its list was read again. Each section draws its list from here instead. Null until the
+  /// first is emitted.
+  CustomersAskedServices? get heldRequests => _heldRequests;
+  CustomersAskedServices? _heldRequests;
+  IdeasStates? get heldIdeas => _heldIdeas;
+  IdeasStates? _heldIdeas;
+  WorkersByRatingStates? get heldRated => _heldRated;
+  WorkersByRatingStates? _heldRated;
+
+  @override
+  void emit(UserStates state) {
+    if (state is CustomersAskedServices) {
+      _heldRequests = state;
+    } else if (state is IdeasStates) {
+      _heldIdeas = state;
+    } else if (state is WorkersByRatingStates) {
+      _heldRated = state;
+    }
+    super.emit(state);
+  }
+
   UsersCubit() : super(UserInitialStates()) {
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
   }

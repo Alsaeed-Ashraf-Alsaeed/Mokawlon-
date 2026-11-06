@@ -47,11 +47,13 @@ class RatedWorkersSection extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<UsersCubit, UserStates>(
       buildWhen: (previous, current) => current is WorkersByRatingStates,
-      builder: (context, states) {
+      builder: (context, current) {
         // Hidden while loading too, not just when empty. Showing a skeleton
         // first would make the heading appear and then vanish on every cold
         // start for as long as there are no ratings, which reads as a bug.
-        if (states is! WorkersByRatingStates) return const SizedBox.shrink();
+        // The list held, not the cubit's state ([UsersCubit.heldRated]).
+        final WorkersByRatingStates? states = context.read<UsersCubit>().heldRated;
+        if (states == null) return const SizedBox.shrink();
         if (states.workersByRating.isEmpty) return const SizedBox.shrink();
 
         return Column(
@@ -105,8 +107,10 @@ class RatedWorkersCarousel extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocBuilder<UsersCubit, UserStates>(
       buildWhen: (previous, current) => current is WorkersByRatingStates,
-      builder: (context, states) {
-        if (states is! WorkersByRatingStates) {
+      builder: (context, current) {
+        // The list held, not the cubit's state ([UsersCubit.heldRated]).
+        final WorkersByRatingStates? states = context.read<UsersCubit>().heldRated;
+        if (states == null) {
           return SkeletonCarousel(height: _cardHeight, itemWidth: cardWidth);
         }
 

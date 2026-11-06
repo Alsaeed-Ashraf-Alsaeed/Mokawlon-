@@ -111,27 +111,28 @@ class NegotiationThread extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Row(
+                // A Wrap, not a Row: at the largest text size the side, the largest number and
+                // the longest duration outgrew the thread and overflowed (WRAP-SET); they now
+                // break onto a second line.
+                Wrap(
+                  spacing: 6.w,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: <Widget>[
                     Text(who,
                         style: TextStyle(
                             fontSize: 11.5.r,
                             fontWeight: FontWeight.bold,
                             color: Colors.black87)),
-                    if (round.hasPrice) ...<Widget>[
-                      SizedBox(width: 6.w),
+                    if (round.hasPrice)
                       Text(formatRiyals(round.price),
                           style: TextStyle(
                               fontSize: 12.r,
                               fontWeight: FontWeight.bold,
                               color: tone)),
-                    ],
-                    if (round.durationDays > 0) ...<Widget>[
-                      SizedBox(width: 6.w),
+                    if (round.durationDays > 0)
                       Text('${round.durationDays} يوم',
                           style: TextStyle(
                               fontSize: 11.r, color: AppTheme.textFaint)),
-                    ],
                   ],
                 ),
                 if (round.note.isNotEmpty) ...<Widget>[

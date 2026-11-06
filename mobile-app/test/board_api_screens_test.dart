@@ -12,6 +12,7 @@ import 'dart:io' show File;
 import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -30,6 +31,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
@@ -197,6 +199,10 @@ void main() {
       for (final String family in <String>['font', 'Roboto']) {
         await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
       }
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      // At the default text size and the largest (main2's WRAP-SET: both).
+      for (final double scale in <double>[1.0, 2.0]) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
       for (final double width in <double>[360, 390, 411]) {
         for (final bool compact in <bool>[false, true]) {
           tester.view.physicalSize = Size(width * 3, 2400);
@@ -207,7 +213,7 @@ void main() {
           // compact card fills the height it is handed and has none in a vertical list.
           await _pump(tester, Scaffold(body: Builder(builder: (BuildContext context) => compact
               ? SizedBox(
-                  height: 190.h,
+                  height: AskedServicesCarousel.cardHeight(context),
                   child: ListView(scrollDirection: Axis.horizontal, children: <Widget>[
                     ProjectCard(askedService: _row(details: details), onTap: () {}, compact: true, width: 250.w),
                   ]),
@@ -222,6 +228,40 @@ void main() {
           final Rect text = tester.getRect(find.text(details));
           expect(text.left, greaterThanOrEqualTo(card.left), reason: 'compact=$compact at $width');
           expect(text.right, lessThanOrEqualTo(card.right), reason: 'compact=$compact at $width');
+        }
+      }
+      }
+    });
+
+    // main2's WRAP-SET (the site's request page stood 802–869px wider than a 360/390 screen with a poster's long run).
+    testWidgets('WRAP-SET: A 120-LETTER RUN WITH NO SPACE in a request\'s details breaks to its box on the request page, at 1.0 and 2.0, 360 wide',
+        (WidgetTester tester) async {
+      final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+      for (final String family in <String>['font', 'Roboto']) {
+        await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+      }
+      final String run = 'https://example.com/${'a' * 100}';
+      expect(run.length, 120);
+      final String details = 'للتواصل $run شقة';
+      isGuestUser = true;
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      for (final double scale in <double>[1.0, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        final _Cubit cubit = _Cubit(whole: _row(details: details));
+        await _pump(tester, FullAskedServcePoge(askedService: _row(details: details)), cubit: cubit);
+        await tester.pump();
+        expect(tester.takeException(), isNull, reason: 'at $scale');
+        final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
+            .where((RenderParagraph p) => p.text.toPlainText().contains('aaaa'))
+            .toList();
+        expect(drawn, isNotEmpty, reason: 'at $scale: the run is drawn');
+        for (final RenderParagraph p in drawn) {
+          final Rect r = p.localToGlobal(Offset.zero) & p.size;
+          expect(r.left, greaterThanOrEqualTo(-0.5), reason: 'at $scale: it starts inside the screen');
+          expect(r.right, lessThanOrEqualTo(360.5), reason: 'at $scale: it ends inside the screen');
         }
       }
     });

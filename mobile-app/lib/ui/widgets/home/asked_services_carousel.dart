@@ -8,6 +8,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
+import 'package:real_state/ui/widgets/card_text_growth.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
@@ -36,21 +37,30 @@ class AskedServicesCarousel extends StatelessWidget {
   ///
   /// Nothing is wasted on a short card: the description is `Expanded`, so it
   /// takes the slack, and the footer stays pinned to the bottom.
-  static double get _cardHeight => 190.h;
+  ///
+  /// It grows with the phone's text size by [kRequestCarouselGrowth] a step ([cardTextGrowth]): at
+  /// 190.h the fullest card overflowed from 1.5, by 77px at 2.0.
+  static double cardHeight(BuildContext context) => 190.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
+
+  /// How far the carousel's height grows for each step of text size above the default; measured as
+  /// the most the fullest card needs.
+  static const double kRequestCarouselGrowth = 104;
 
   @override
   Widget build(BuildContext context) {
     return BlocBuilder<UsersCubit, UserStates>(
       buildWhen: (previous, current) => current is CustomersAskedServices,
-      builder: (context, states) {
-        if (states is! CustomersAskedServices) {
-          return SkeletonCarousel(height: _cardHeight, itemWidth: 250.w);
+      builder: (context, current) {
+        // The list held, not the cubit's state ([UsersCubit.heldRequests]).
+        final CustomersAskedServices? states = context.read<UsersCubit>().heldRequests;
+        if (states == null) {
+          return SkeletonCarousel(height: cardHeight(context), itemWidth: 250.w);
         }
 
         final List<AskedService> askedServices = states.askedServices;
         if (askedServices.isEmpty) {
           return SectionPlaceholder(
-            height: _cardHeight,
+            height: cardHeight(context),
             message: 'لا توجد مشاريع معروضة حاليا',
             icon: Icons.home_repair_service_outlined,
             actionText: onCreateRequest == null ? null : 'أنشر طلبك',
@@ -59,7 +69,7 @@ class AskedServicesCarousel extends StatelessWidget {
         }
 
         return SizedBox(
-          height: _cardHeight,
+          height: cardHeight(context),
           child: ListView.separated(
             // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
             scrollDirection: Axis.horizontal,

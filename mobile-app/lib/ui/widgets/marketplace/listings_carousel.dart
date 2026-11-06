@@ -34,7 +34,7 @@ class ListingsCarousel extends StatelessWidget {
   /// Matches [kListingCardHeight], in the same unit the card measures itself
   /// in. A value in `.h` against a card in `.w` disagrees by the display's
   /// aspect ratio, which is exactly the overflow the goods carousel carried.
-  static double get _cardHeight => kListingCardHeight.w;
+  static double _cardHeight(BuildContext context) => listingCardHeight(context);
 
   @override
   Widget build(BuildContext context) {
@@ -46,11 +46,11 @@ class ListingsCarousel extends StatelessWidget {
         // state is the board's, and this drew its skeleton until the next strip ([ListingsCubit.strip]).
         final ListingsStripState? state = context.read<ListingsCubit>().strip;
         if (state == null || state.loading) {
-          return SkeletonCarousel(height: _cardHeight, itemWidth: 260.w);
+          return SkeletonCarousel(height: _cardHeight(context), itemWidth: 260.w);
         }
         if (state.isEmpty) {
           return SectionPlaceholder(
-            height: _cardHeight,
+            height: _cardHeight(context),
             message: 'لا توجد عروض في السوق حالياً',
             icon: Icons.inventory_2_outlined,
             actionText: onAddListing == null ? null : 'أضف عرضاً للسوق',
@@ -58,7 +58,7 @@ class ListingsCarousel extends StatelessWidget {
           );
         }
         return SizedBox(
-          height: _cardHeight,
+          height: _cardHeight(context),
           child: ListView.separated(
             // Not reversed: RTL already lays this out from the right. See
             // `locale:` in main.dart.
