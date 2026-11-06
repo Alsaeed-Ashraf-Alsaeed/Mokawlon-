@@ -58,13 +58,16 @@ export interface ReportRowApi {
   reportedPhone: string;
   /** The OTHER reports still open against the same account — this one not counted. */
   othersOpenAgainst: number;
+  /** The pictures the contractor dropped from the reported project while this report was open, kept until it closes
+   *  (REPORT-HOLD, 0370/0371), newest first; empty for any other report and on a closed one. */
+  heldPhotos: string[];
 }
 
 /** What core's O2 answers per report, narrowed to the row (`ReportRowApi`). */
 export function reportRow(r: {
   id: string; status: string; kindLabel: string; reasonLabel: string; details: string; contentSummary: string; filedAt: string;
   resolutionNote: string; reportedId: string | null; reportedName: string | null; reportedPhone: string | null;
-  openAgainstReported: number;
+  openAgainstReported: number; heldPhotos: readonly string[];
 }, now = new Date()): ReportRowApi {
   const status = reportTab(r.status);
   return {
@@ -77,6 +80,8 @@ export function reportRow(r: {
     // closed row is the count itself, as the app's QueuedReport.fromJson reads it; a report against no account counts
     // none, itself not among them (W-12 F2).
     othersOpenAgainst: Math.max(0, status === "pending" ? r.openAgainstReported - 1 : r.openAgainstReported),
+    // Closing a report lets its pictures go (0370), so a closed row draws none, whatever a stale read carried.
+    heldPhotos: status === "pending" ? [...r.heldPhotos] : [],
   };
 }
 
@@ -127,6 +132,9 @@ export const REPORT_QUEUE_COPY = {
   gone: "لم يعد هذا البلاغ في الانتظار",
   routed: "لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر",
   openOthers: "بلاغات أخرى مفتوحة ضده:",
+  // REPORT-HOLD (0370/0371): the heading over the pictures a contractor dropped from the reported project after the
+  // report, kept for the moderator until it closes: the app's kReportQueueHeldPhotos (phone's c7993aef), word for word.
+  heldPhotos: "صور حذفها المقاول من المشروع بعد البلاغ",
   // The site's paging, as on its other queues.
   next: "الصفحة التالية",
   first: "أول القائمة",

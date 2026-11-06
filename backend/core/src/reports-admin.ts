@@ -31,6 +31,33 @@ export interface QueuedReport {
   openAgainstReported: number;
   /** Whether this kind has an automatic takedown (a table and a column to hide by). */
   takedownAvailable: boolean;
+  /** The pictures a contractor dropped from the reported project while this report was open, kept for the moderator
+   *  until it closes (REPORT-HOLD, 0370; read under 0371's policy, the moderator's alone): their addresses, the newest
+   *  held first, at most HELD_PHOTOS_MAX. Empty for any other report, and for this one once it closes (closing lets them
+   *  go). */
+  heldPhotos: string[];
+}
+
+/** At most this many held pictures on one report's card: a project shows ten, and edits can drop more over time. */
+export const HELD_PHOTOS_MAX = 10;
+
+/** The held pictures of the reports `ids`, in one query for the whole page (the primary key's leading `report_id`
+ *  serves it). A picture held with no address (an upload that never had one) has nothing to draw and is left out. */
+async function heldPhotosOf(tx: Queryer, ids: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (ids.length === 0) return out;
+  const { rows } = await tx.query(
+    `SELECT s.report_id, s.image_url FROM (
+       SELECT h.report_id, h.image_url, row_number() OVER (PARTITION BY h.report_id ORDER BY h.held_at DESC, h.image_url) AS n
+         FROM report_held_photos h WHERE h.report_id = ANY($1::uuid[]) AND h.image_url <> '') s
+      WHERE s.n <= $2 ORDER BY s.report_id, s.n`, [ids, HELD_PHOTOS_MAX]);
+  for (const r of rows) {
+    const k = String(r.report_id);
+    const list = out.get(k) ?? [];
+    list.push(String(r.image_url));
+    out.set(k, list);
+  }
+  return out;
 }
 
 export interface Page<T> { items: T[]; nextCursor: string | null }
@@ -43,13 +70,14 @@ const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details
         q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
         q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available`;
-const row = (r: Record<string, unknown>): QueuedReport => ({
+const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
   filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
   tookDown: r.took_down === true, tookDownAt: isoOrNull(r.took_down_at),
   reporterId: strOrNull(r.reporter_id), reporterPhone: strOrNull(r.reporter_phone), reportedId: strOrNull(r.reported_id), reportedPhone: strOrNull(r.reported_phone), reportedName: strOrNull(r.reported_name),
   openAgainstReported: Number(r.open_against_reported ?? 0), takedownAvailable: r.takedown_available === true,
+  heldPhotos: held.get(String(r.id)) ?? [],
 });
 
 /**
@@ -70,7 +98,8 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
   const ids = page.slice(0, limit).map((r) => String(r.id));
   const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = ANY($1::uuid[])`, [ids]);
   const byId = new Map(rows.map((r) => [String(r.id), r]));
-  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map(row);
+  const held = await heldPhotosOf(tx, ids);
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held));
   const last = page[limit - 1];
   return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
 }
@@ -78,7 +107,7 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
 /** O2's one row. */
 export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
   const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
-  return r ? row(r) : null;
+  return r ? row(r, await heldPhotosOf(tx, [id])) : null;
 }
 
 export type ResolveOutcome =

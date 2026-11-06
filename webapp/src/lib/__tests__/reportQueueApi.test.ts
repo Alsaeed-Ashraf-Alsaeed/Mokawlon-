@@ -45,7 +45,9 @@ const QUEUED = vi.hoisted(() => ({
   reporterId: "01890a5d-ac96-774b-bcce-b302099d0002", reporterPhone: "+966590008011",
   reportedId: "01890a5d-ac96-774b-bcce-b302099d0003", reportedPhone: "+966590008012", reportedName: "مؤسسة البناء",
   openAgainstReported: 2, takedownAvailable: true,
+  heldPhotos: ["https://files.mokawlon.com/public/held-b.webp", "https://files.mokawlon.com/public/held-a.webp"],
 }));
+const HELD = QUEUED.heldPhotos;
 const NOW = new Date("2026-10-30T12:00:00.000Z");
 beforeEach(() => { Object.assign(core, { asked: [], visitor: true, badCursor: false }); });
 
@@ -55,7 +57,7 @@ describe("what a row carries to the browser", () => {
   it("only what it draws, and the reported account's id: never the reporter, the content's keys, the takedown or who decided", () => {
     const r = reportRow(QUEUED, NOW);
     expect(Object.keys(r).sort()).toEqual([
-      "contentSummary", "details", "filedLabel", "id", "kindLabel", "othersOpenAgainst", "reasonLabel", "reportedId", "reportedName",
+      "contentSummary", "details", "filedLabel", "heldPhotos", "id", "kindLabel", "othersOpenAgainst", "reasonLabel", "reportedId", "reportedName",
       "reportedPhone", "resolutionNote", "status"]);
     for (const hidden of [QUEUED.reporterPhone, QUEUED.reporterId, QUEUED.contentKey, QUEUED.resolvedBy]) expect(JSON.stringify(r)).not.toContain(hidden);
     expect(reportRow({ ...QUEUED, reportedId: null, reportedName: null, reportedPhone: null }, NOW))
@@ -82,6 +84,14 @@ describe("what a row carries to the browser", () => {
     // The app reads the count the same way (QueuedReport.fromJson), and core now says what the count is.
     expect(repo("mobile-app/lib/data/api/report_queue_api.dart")).toContain("othersOpen: max(0, status == ReportStatus.pending ? open - 1 : open),");
     expect(repo("backend/core/src/reports-admin.ts")).toContain("THIS one included while it is pending");
+  });
+});
+
+describe("the pictures a report holds (REPORT-HOLD, 0370/0371)", () => {
+  it("a pending row carries O2's held pictures in O2's order; a closed row none, as closing lets them go", () => {
+    expect(reportRow(QUEUED, NOW).heldPhotos).toEqual(HELD);
+    expect(reportRow({ ...QUEUED, heldPhotos: [] }, NOW).heldPhotos).toEqual([]);
+    for (const status of ["resolved", "dismissed"]) expect(reportRow({ ...QUEUED, status }, NOW).heldPhotos).toEqual([]);
   });
 });
 
@@ -173,7 +183,9 @@ describe("a decision: O3, in the app's words", () => {
     const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const whole = (t: string) => new RegExp(`'${escaped(t)}'`);
     for (const k of ["emptyPending", "emptyClosed", "resolve", "dismiss", "noteTitle", "noteHint", "noteCancel", "noteConfirm",
-      "resolved", "dismissed", "failed", "viewAccount", "noPage", "gone", "routed", "openOthers"] as const) {
+      "resolved", "dismissed", "failed", "viewAccount", "noPage", "gone", "routed", "openOthers",
+      // REPORT-HOLD batch 2: the site's heading first, the app's kReportQueueHeldPhotos since phone's c7993aef.
+      "heldPhotos"] as const) {
       expect(app, k).toMatch(whole(REPORT_QUEUE_COPY[k]));
     }
     // Each the head of a line that goes on with what it names.
@@ -217,6 +229,19 @@ describe("the half, as it draws", () => {
     expect(out).toContain(">منذ 3 أيام<");
     for (const t of [REPORT_QUEUE_COPY.noteTitle, REPORT_QUEUE_COPY.noteConfirm, REPORT_QUEUE_COPY.decision]) expect(out).not.toContain(t);
     expect(out).not.toContain(QUEUED.reporterPhone);
+  });
+
+  it("a report holding pictures: the heading and each picture, through the image door, in O2's order; none, no heading", () => {
+    const out = html([row()]);
+    expect(out).toContain(`>${REPORT_QUEUE_COPY.heldPhotos}<`);
+    const at = HELD.map((u) => out.indexOf(encodeURIComponent(u)));
+    expect(at.every((i) => i > 0)).toBe(true);
+    expect(at[0]).toBeLessThan(at[1]);
+    // An address that is not our store's is never drawn (safeImageUrl), as on the project queue.
+    const foreign = html([row({ heldPhotos: ["https://evil.example/x.webp"] })]);
+    expect(foreign).not.toContain("evil.example");
+    expect(foreign).toContain(`>${REPORT_QUEUE_COPY.heldPhotos}<`);
+    expect(html([row({ heldPhotos: [] })])).not.toContain(REPORT_QUEUE_COPY.heldPhotos);
   });
 
   it("a closed report: its tab's chip and its note, no verdicts, and no others-open line at none", () => {

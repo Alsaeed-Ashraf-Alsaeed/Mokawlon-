@@ -15,6 +15,7 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { withActor } from '../../core/src/actor.ts';
 import { reportQueue } from '../../core/src/reports-admin.ts';
+import type { Queryer } from '../../core/src/properties.ts';
 import { fileReport } from '../../core/src/reports.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -175,6 +176,38 @@ describe('the queue, the verdict and its undo (O2, O3)', () => {
       // Core control: nothing for an un-elevated actor.
       const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [reporter.id])).rows[0].id as string;
       assert.equal((await withActor(pool!, { role: 'user', accountId: reporter.id, sessionId: session }, (tx) => reportQueue(tx, {}))).items.length, 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('the pictures a report holds (REPORT-HOLD, 0370/0371)', () => {
+  test('a project edited under an open report: O2\'s row and its one row carry the dropped picture; another report none; closed, none', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [reported.id])).rows[0].id as string;
+      const asReported = <T>(fn: (tx: Queryer) => Promise<T>) => withActor(pool!, { role: 'user', accountId: reported.id, sessionId: session }, fn);
+      // A picture through U1 and U2, as 0233 makes one.
+      const picture = async (): Promise<{ id: string; url: string }> => {
+        const s = (await asReported((tx) => tx.query("SELECT * FROM upload_sign('public_image', 'image/webp', 512)"))).rows[0];
+        const key = (await owner!.query('SELECT public_key FROM uploads WHERE id = $1', [s.id])).rows[0].public_key as string;
+        const done = (await asReported((tx) => tx.query('SELECT * FROM upload_complete($1, 512, $2, $3)', [s.id, 'image/webp', `https://files.mokawlon.com/${key}`]))).rows[0];
+        assert.equal(done.outcome, 'done');
+        return { id: String(s.id), url: String(done.url) };
+      };
+      const [a, b] = [await picture(), await picture()];
+      assert.equal((await asReported((tx) => tx.query("SELECT * FROM portfolio_add($1::uuid[], 'مشروع مبلغ عنه', 'تفاصيل')", [[a.id, b.id]]))).rows[0].outcome, 'added');
+      const project = (await owner!.query("SELECT id FROM contractor_portfolio WHERE account_id = $1 AND title = 'مشروع مبلغ عنه'", [reported.id])).rows[0].id as string;
+      const about = (await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'ideaPhoto', reason: 'offensive', contentId: project })).json().id as string;
+      const other = (await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'profile', reason: 'scam' })).json().id as string;
+      assert.equal((await asReported((tx) => tx.query('SELECT * FROM portfolio_photos_put($1, $2::jsonb)', [project, JSON.stringify([{ upload: a.id }])]))).rows[0].outcome, 'set');
+      const items = (await queue(app, moderator, '?status=pending&limit=50')).json().items as { id: string; heldPhotos: string[] }[];
+      assert.deepEqual(items.find((x) => x.id === about)?.heldPhotos, [b.url], 'the queue row does not carry the held picture');
+      assert.deepEqual(items.find((x) => x.id === other)?.heldPhotos, [], 'a report on something else carries one');
+      assert.deepEqual((await one(app, moderator, about)).json().heldPhotos, [b.url]);
+      const closed = await resolve(app, moderator, about, { status: 'dismissed' });
+      assert.equal(closed.statusCode, 200, closed.body);
+      assert.deepEqual(closed.json().report.heldPhotos, [], 'a closed report still carries its pictures');
+      assert.deepEqual((await one(app, moderator, about)).json().heldPhotos, []);
     } finally { await app.close(); }
   });
 });

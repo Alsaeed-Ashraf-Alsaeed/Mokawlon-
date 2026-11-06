@@ -10,6 +10,8 @@
  */
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import Image from "next/image";
+import { safeImageUrl } from "@/lib/safe";
 import { apiGet, apiPost } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
 import {
@@ -142,6 +144,20 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
               {r.contentSummary && (
                 // The reported words themselves, kept apart from the reporter's: captured when it was filed.
                 <p className="mt-2 line-clamp-4 whitespace-pre-line rounded-2xl bg-ground p-4 text-sm leading-relaxed">{r.contentSummary}</p>
+              )}
+              {r.heldPhotos.length > 0 && (
+                // REPORT-HOLD: what the contractor took off the reported project after the report, kept until it closes,
+                // drawn as the project queue draws a project's pictures (safeImageUrl: our store's addresses only).
+                <div className="mt-3">
+                  <p className="text-xs font-semibold text-ink-muted">{COPY.heldPhotos}</p>
+                  <ul className="mt-2 flex gap-2 overflow-x-auto">
+                    {r.heldPhotos.map((src) => (
+                      <li key={src}>
+                        <Image src={safeImageUrl(src)} alt="" width={120} height={120} className="size-24 shrink-0 rounded-lg bg-tint object-cover" />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
 
               {party && (
