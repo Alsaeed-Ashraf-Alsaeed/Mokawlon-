@@ -15,6 +15,7 @@ import 'dart:io';
 import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -47,6 +48,8 @@ import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
+import 'package:real_state/ui/widgets/request/budget_chip.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -60,15 +63,15 @@ const String _idea = 'مجلس بتشطيب جبسي';
 const String _contractor = '+966552160054';
 
 /// A request as the home carousel draws it: budget and photographs, so its chip row is full.
-AskedService _request() => AskedService.fromJson(<String, dynamic>{
+AskedService _request([Map<String, dynamic> more = const <String, dynamic>{}]) => AskedService.fromJson(<String, dynamic>{
       'apiId': '01a0c1d2-0000-7000-8000-00000000aa01', 'customerName': '', 'customerImageUrl': '', 'customerPhone': '',
       'posterFirstName': '', 'serviceDetails': _brief, 'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض',
       'isOpen': true, 'status': 'open', 'services': <String>['سباكة', 'كهرباء'], 'photoCount': 3,
-      'budgetMin': 5000, 'budgetMax': 15000,
+      'budgetMin': 5000, 'budgetMax': 15000, ...more,
     });
 
-UserModel _worker() => UserModel.fromJson(<String, dynamic>{
-      'phone': _contractor, 'name': 'مقاول التشطيبات', 'image': '', 'personalImage': '',
+UserModel _worker([Map<String, dynamic> more = const <String, dynamic>{}]) => UserModel.fromJson(<String, dynamic>{
+      'phone': _contractor, 'name': 'مقاول التشطيبات', 'image': '', 'personalImage': '', ...more,
     });
 
 const IdeaPhoto _photo = IdeaPhoto(
@@ -86,19 +89,20 @@ Future<void> _realFont() async {
   }
 }
 
-Property _row(String id) => Property.fromJson(<String, dynamic>{
+Property _row(String id, [Map<String, dynamic> more = const <String, dynamic>{}]) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'title': _villa, 'description': 'أربع غرف ومجلس',
       'advertiserRole': 'owner', 'propertyType': 'villa', 'offerType': 'sale', 'city': 'الرياض', 'district': 'النرجس',
       'area': 400, 'price': 1800000, 'images': <String>[],
       'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
       'adLicenseExpiry': '2999-01-01', 'adLicenseNumber': '7200123456',
-      'specs': <String, dynamic>{'rooms': 3, 'bathrooms': 2},
+      'specs': <String, dynamic>{'rooms': 3, 'bathrooms': 2}, ...more,
     }, id: id);
 
-Listing _listing(String id) => Listing.fromJson(<String, dynamic>{
+Listing _listing(String id, [Map<String, dynamic> more = const <String, dynamic>{}]) => Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': '', 'title': _steel, 'description': 'وصف',
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+      ...more,
     }, id: id);
 
 /// G2 answers one row; G1 answers one.
@@ -126,11 +130,14 @@ class _Properties implements PropertiesReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// H2 answers one row; H1 answers one.
+/// H2 answers one row ([strip], or the steel); H1 answers one.
 class _Listings implements ListingsReads {
+  _Listings([this.strip]);
+  final Listing? strip;
+
   @override
   Future<ListingsPage> fetchStrip({int? limit}) async =>
-      ListingsPage(listings: <Listing>[_listing('s')], cursor: null, exhausted: true);
+      ListingsPage(listings: <Listing>[strip ?? _listing('s')], cursor: null, exhausted: true);
 
   @override
   Future<ListingsPage> fetchBoard({
@@ -151,7 +158,7 @@ class _Listings implements ListingsReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-SponsoredAd _sponsored() => SponsoredAd(
+SponsoredAd _sponsored({String price = '5000'}) => SponsoredAd(
       id: 'ad1',
       title: _ad,
       details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
@@ -160,7 +167,7 @@ SponsoredAd _sponsored() => SponsoredAd(
       publisherPhone: '',
       publisherName: 'السعيد',
       location: 'الرياض',
-      price: '5000',
+      price: price,
       status: SponsoredAdStatus.approved,
       isActive: true,
       expiresAt: '2999-01-01 00:00:00.000000',
@@ -332,6 +339,117 @@ void main() {
         await _pump<UsersCubit>(tester, users, const AskedServicesCarousel(), shown: true);
         expect(tester.takeException(), isNull, reason: 'the requests carousel $at');
         expect(find.byType(ProjectCard), findsWidgets);
+      }
+    }
+  });
+
+  // rev22's review of HOME-LARGE-TEXT, on Mokawlon_Phone: the cards were measured with typical values
+  // and outside the box that bounds them. The sponsored card overflowed its pager from 1.15 (27px at
+  // 2.0, F-1); the requests card ran 20px right in its budget chip and 8.8px in its footer at 2.0
+  // (F-2); a price was cut to «…2,500,0» at the default size, which no overflow sees (F-3); and the
+  // rated-contractor card overflowed 16px at 2.0, its name's second line clipped from 1.5 (O-1).
+  testWidgets(
+      'THE WIDEST VALUES EACH FORM TAKES, every card in the strip that bounds it, at every text size from 1.0 to 2.0, '
+      'at 360 and 411: nothing overflows, every price and budget is drawn whole, and the name\'s two lines fit',
+      (WidgetTester tester) async {
+    await _realFont();
+    isGuestUser = true;
+    addTearDown(() => isGuestUser = false);
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+    // The forms' ceilings: 100,000,000,000 for a property or a listing, 100,000,000 for a budget,
+    // 40 letters for a sponsored price.
+    final Property villa =
+        _row('w', <String, dynamic>{'price': 100000000000, 'offerType': 'yearlyRent', 'district': 'حي الملك عبدالله الشمالي'});
+    expect(villa.offerType, PropertyOfferType.yearlyRent, reason: 'CONTROL: the widest unit, «ريال / سنويًا»');
+    final Listing steel =
+        _listing('w', <String, dynamic>{'price': 100000000000, 'priceUnit': 'perWeek', 'district': 'حي الملك عبدالله الشمالي'});
+    expect(steel.priceLabel, '100000000000 ريال / أسبوع', reason: 'CONTROL');
+    final AskedService request = _request(<String, dynamic>{
+      'budgetMin': 100000000, 'budgetMax': 100000000, 'applicationsCount': 12, 'views': 1234, 'date': '2026-01-01T10:00:00.000Z',
+    });
+    expect(BudgetChip.describe(request), 'من 100,000,000 إلى 100,000,000 ريال', reason: 'CONTROL');
+    expect(request.views, 1234, reason: 'CONTROL: the views chip is drawn');
+    final SponsoredAd ad = _sponsored(price: '1000000 ريال شامل التوريد والتركيب كاملا');
+    expect(ad.price.length, 40, reason: 'CONTROL: the form\'s 40');
+    final UserModel worker =
+        _worker(<String, dynamic>{'name': 'شركة المقاولات المتحدة للتشطيبات والديكور الحديث', 'location': 'الرياض', 'stars': '4.6',
+          // Trades, so the footer's chip draws: without them the card's last row is empty and a card
+          // two thirds as tall passed (R16 of the review round).
+          'services': <String>['التشطيبات الداخلية والديكورات', 'السباكة', 'الكهرباء']});
+
+    final PropertiesCubit properties = PropertiesCubit(propertiesReads: _Properties())..bind('');
+    final ListingsCubit listings = ListingsCubit(listingsReads: _Listings(steel))..bind('');
+    final SponsoredCubit sponsored = SponsoredCubit();
+    final _Users users = _Users();
+    for (final dynamic c in <dynamic>[properties, listings, sponsored, users]) {
+      addTearDown(() => c.close());
+    }
+    properties.emit(PropertiesStripState(properties: <Property>[villa]));
+    await listings.loadStrip();
+    sponsored.emit(SponsoredStripState(ads: <SponsoredAd>[ad]));
+
+    // Drawn whole: a paragraph cut with an ellipsis says it exceeded its lines, and an overflow
+    // does not.
+    void whole(String text, String at) {
+      final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
+          .where((RenderParagraph p) => p.text.toPlainText() == text)
+          .toList();
+      expect(drawn, isNotEmpty, reason: '«$text» is drawn $at');
+      for (final RenderParagraph p in drawn) {
+        expect(p.didExceedMaxLines, isFalse, reason: '«$text» is drawn whole $at');
+      }
+    }
+
+    for (final double width in <double>[360, 411]) {
+      tester.view.physicalSize = Size(width * 3, 2340);
+      tester.view.devicePixelRatio = 3;
+      for (final double scale in <double>[1.0, 1.15, 1.3, 1.5, 1.7, 2.0]) {
+        tester.platformDispatcher.textScaleFactorTestValue = scale;
+        final String at = 'at $scale, $width wide';
+
+        await _pump(tester, properties, const PropertiesHomeSection(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the «عقارات» strip $at');
+        whole('100,000,000,000', at);
+
+        await _pump(tester, listings, const ListingsCarousel(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the market strip $at');
+        whole(steel.priceLabel, at);
+
+        await _pump(tester, sponsored, const SponsoredStrip(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the sponsored strip $at');
+        whole(ad.price, at);
+        if (scale == 1.0) {
+          expect(tester.getSize(find.byType(PageView)).height, closeTo((kSponsoredCardHeight + 2) * 780 / 800, 0.5),
+              reason: 'the sponsored pager keeps its height $at');
+        }
+
+        users.emit(CustomersAskedServices(<AskedService>[request], true));
+        await _pump<UsersCubit>(tester, users, const AskedServicesCarousel(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the requests carousel $at');
+        whole(BudgetChip.describe(request), at);
+        expect(find.text('12 متقدم'), findsOneWidget, reason: 'the footer\'s widest row is drawn $at');
+        expect(find.text('طلب قديم'), findsOneWidget, reason: 'the footer\'s widest row is drawn $at');
+        expect(find.text('1234 مشاهدة'), findsNothing, reason: 'the carousel\'s card leaves the views to the page $at');
+        await _pump<UsersCubit>(tester, users, Column(children: <Widget>[ProjectCard(askedService: request, onTap: () {})]),
+            shown: true);
+        expect(tester.takeException(), isNull, reason: 'the request card on the board $at');
+        whole(BudgetChip.describe(request), at);
+        expect(find.text('1234 مشاهدة'), findsOneWidget, reason: 'the board\'s card keeps the views $at');
+
+        users.emit(WorkersByRatingStates(workersByRating: <UserModel>[worker], completed: true));
+        await _pump<UsersCubit>(tester, users, const RatedWorkersSection(), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the rated-contractor card $at');
+        expect(find.text('التشطيبات الداخلية والديكورات'), findsOneWidget, reason: 'CONTROL: the footer\'s trade chip is drawn $at');
+        final RenderParagraph name = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
+            .firstWhere((RenderParagraph p) => p.text.toPlainText().startsWith('شركة المقاولات'));
+        expect(name.getMinIntrinsicHeight(name.size.width), lessThanOrEqualTo(name.size.height + 0.5),
+            reason: 'the name\'s two lines fit their box $at');
+        if (scale == 1.0) {
+          expect(tester.getSize(find.byType(RatedWorkersCarousel)).height, closeTo(200 * 780 / 800, 0.5),
+              reason: 'the rated carousel keeps its height $at');
+        }
       }
     }
   });

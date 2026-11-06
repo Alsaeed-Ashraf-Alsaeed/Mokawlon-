@@ -39,12 +39,15 @@ class AskedServicesCarousel extends StatelessWidget {
   /// takes the slack, and the footer stays pinned to the bottom.
   ///
   /// It grows with the phone's text size by [kRequestCarouselGrowth] a step ([cardTextGrowth]): at
-  /// 190.h the fullest card overflowed from 1.5, by 77px at 2.0.
-  static double cardHeight(BuildContext context) => 190.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
+  /// 190.h the fullest card overflowed from 1.5, by 77px at 2.0. Fullest is the widest value each
+  /// field takes, not a typical one: a budget of 100,000,000 to 100,000,000, the stale chip, two
+  /// trades and the photos. That card ran 2px past 190.h at the default size, 11px at 411 wide, and
+  /// 78px at 2.0 (rev22's F-2 on HOME-LARGE-TEXT), so the default is 202.h and the step is 204.
+  static double cardHeight(BuildContext context) => 202.h + cardTextGrowth(context, kRequestCarouselGrowth.h);
 
   /// How far the carousel's height grows for each step of text size above the default; measured as
   /// the most the fullest card needs.
-  static const double kRequestCarouselGrowth = 104;
+  static const double kRequestCarouselGrowth = 204;
 
   @override
   Widget build(BuildContext context) {

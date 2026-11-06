@@ -55,13 +55,19 @@ class BudgetChip extends StatelessWidget {
           Icon(Icons.account_balance_wallet_outlined,
               size: compact ? 10.r : 12.r, color: AppTheme.accent),
           SizedBox(width: 4.w),
-          Text(
-            describe(askedService),
-            textDirection: TextDirection.rtl,
-            style: TextStyle(
-              fontSize: compact ? 9.r : 10.r,
-              color: AppTheme.accent,
-              fontWeight: FontWeight.bold,
+          // Flexible, so a range wider than its row breaks between its words rather than running
+          // past the card: «من 80,000 إلى 120,000 ريال» overflowed the home carousel's card by 20px at
+          // the largest text size (rev22's F-2 on HOME-LARGE-TEXT). Never an ellipsis: a cut budget
+          // reads as another budget.
+          Flexible(
+            child: Text(
+              describe(askedService),
+              textDirection: TextDirection.rtl,
+              style: TextStyle(
+                fontSize: compact ? 9.r : 10.r,
+                color: AppTheme.accent,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],

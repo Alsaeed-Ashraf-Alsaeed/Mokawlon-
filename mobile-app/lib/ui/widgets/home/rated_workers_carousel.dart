@@ -10,6 +10,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/ui/widgets/card_text_growth.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
@@ -91,6 +92,10 @@ class RatedWorkersSection extends StatelessWidget {
 /// then says who they are, how they are rated, and where — and it prints
 /// *where in the ranking* the card sits, which is the one thing this section is
 /// about and the old card never showed.
+/// How much the rated-contractor card grows for each whole step of text size above the default,
+/// in design units: measured on the app's own font, at 360 and 411.
+const double kRatedCardGrowth = 60;
+
 class RatedWorkersCarousel extends StatelessWidget {
   const RatedWorkersCarousel({super.key, this.onBrowse});
 
@@ -101,7 +106,10 @@ class RatedWorkersCarousel extends StatelessWidget {
   /// someone the row scrolls. The old 250dp card showed one and a half.
   static double get cardWidth => 170.w;
 
-  static double get _cardHeight => 200.h;
+  /// Grows with the phone's text size, by [kRatedCardGrowth] a step: fixed at 200, the card
+  /// overflowed 16px at the largest size, and the name's second line was clipped from 1.5 (rev22's
+  /// O-1 on HOME-LARGE-TEXT, on Mokawlon_Phone).
+  static double cardHeight(BuildContext context) => 200.h + cardTextGrowth(context, kRatedCardGrowth.h);
 
   @override
   Widget build(BuildContext context) {
@@ -111,13 +119,13 @@ class RatedWorkersCarousel extends StatelessWidget {
         // The list held, not the cubit's state ([UsersCubit.heldRated]).
         final WorkersByRatingStates? states = context.read<UsersCubit>().heldRated;
         if (states == null) {
-          return SkeletonCarousel(height: _cardHeight, itemWidth: cardWidth);
+          return SkeletonCarousel(height: cardHeight(context), itemWidth: cardWidth);
         }
 
         final List<UserModel> workers = states.workersByRating;
         if (workers.isEmpty) {
           return SectionPlaceholder(
-            height: _cardHeight,
+            height: cardHeight(context),
             message: 'لا يوجد مقاولون لعرضهم حاليا',
             icon: Icons.engineering_outlined,
             actionText: onBrowse == null ? null : 'تصفح الخدمات',
@@ -126,7 +134,7 @@ class RatedWorkersCarousel extends StatelessWidget {
         }
 
         return SizedBox(
-          height: _cardHeight,
+          height: cardHeight(context),
           child: ListView.separated(
             // Not reversed: RTL already lays this out from the right. See `locale:` in main.dart.
             scrollDirection: Axis.horizontal,
@@ -200,7 +208,7 @@ class _RatedWorkerCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        _identity(),
+                        _identity(context),
                         SizedBox(height: 5.h),
                         _stars(rating, ratingCountOf(worker)),
                         if (worker.location.trim().isNotEmpty) ...<Widget>[
@@ -426,22 +434,23 @@ class _RatedWorkerCard extends StatelessWidget {
   /// three photographs completely — the newest one, since RTL lays the row out
   /// from that edge. The work is the point of the strip; covering a third of it
   /// with a face is the wrong trade.
-  Widget _identity() {
+  Widget _identity(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: <Widget>[
         _avatar(),
         SizedBox(width: 7.w),
-        Expanded(child: _name()),
+        Expanded(child: _name(context)),
       ],
     );
   }
 
   /// Two lines, always — a fixed block, so the rows under it line up from card
   /// to card whether the name ran to one line or two.
-  Widget _name() {
+  Widget _name(BuildContext context) {
     return SizedBox(
-      height: 31.h,
+      // Two lines at the phone's text size, not at the default's.
+      height: 31.h + cardTextGrowth(context, 40.h),
       width: double.infinity,
       child: Text.rich(
         TextSpan(

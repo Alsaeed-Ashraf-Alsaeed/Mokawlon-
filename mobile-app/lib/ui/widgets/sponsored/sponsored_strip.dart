@@ -14,6 +14,7 @@ import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/sponsored_ad_page.dart';
+import '../card_text_growth.dart';
 import '../home/animations.dart';
 import 'sponsored_card.dart';
 
@@ -206,7 +207,11 @@ class _StripState extends State<_Strip> {
           // real density the card lands a fraction of a point either side of
           // it and a pager sized to the nose overflows by 0.143px on a Pixel 6.
           // The slack is the two points, and it is deliberately small.
-          height: (kSponsoredCardHeight + 2).h,
+          //
+          // It grows with the phone's text size, by [kSponsoredCardGrowth] a step: held at the
+          // default's height, the card overflowed from 1.15, by 27px at the largest size (rev22's F-1
+          // on HOME-LARGE-TEXT, on Mokawlon_Phone).
+          height: (kSponsoredCardHeight + 2).h + cardTextGrowth(context, kSponsoredCardGrowth.h),
           child: PageView.builder(
             controller: _controller,
             itemCount: widget.ads.length,

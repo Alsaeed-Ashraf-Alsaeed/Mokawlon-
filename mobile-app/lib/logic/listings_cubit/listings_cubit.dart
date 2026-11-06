@@ -718,8 +718,6 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  /// `emit` that survives a screen closing mid-fetch. Every await above can
-  /// outlive the widget that started it.
   /// The home strip as last emitted, whatever this cubit pushed since. The cubit's state is
   /// whichever of its lists it read last: after a block or an unblock reads the strip and the board
   /// again, it is the board's. The home feed is a plain ListView, so a strip scrolled away is
@@ -729,6 +727,8 @@ class ListingsCubit extends Cubit<ListingsStates> {
   ListingsStripState? get strip => _strip;
   ListingsStripState? _strip;
 
+  /// `emit` that survives a screen closing mid-fetch. Every await above can
+  /// outlive the widget that started it.
   void _push(ListingsStates state) {
     if (isClosed) return;
     if (state is MyListingsState) _mineFailed = state.error != null;

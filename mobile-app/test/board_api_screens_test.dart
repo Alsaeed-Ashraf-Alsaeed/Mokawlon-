@@ -34,6 +34,7 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-00000000dd01';
@@ -44,12 +45,12 @@ const String _guestLine = 'سجّل دخولك كمقاول لقراءة وصف 
 const String _customerLine = 'وصف المشروع يظهر للمقاولين فقط';
 
 /// A row as `RequestsApi` builds one from D1: no customer, the API's address, the description.
-AskedService _row({String details = _brief, List<String> services = const <String>['سباكة', 'كهرباء'], String poster = ''}) =>
+AskedService _row({String details = _brief, List<String> services = const <String>['سباكة', 'كهرباء'], String poster = '', num budgetMin = 5000, num budgetMax = 15000}) =>
     AskedService.fromJson(<String, dynamic>{
       'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '', 'posterFirstName': poster,
       'serviceDetails': details,
       'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': true, 'status': 'open',
-      'services': services, 'photoCount': 3, 'budgetMin': 5000, 'budgetMax': 15000,
+      'services': services, 'photoCount': 3, 'budgetMin': budgetMin, 'budgetMax': budgetMax,
     });
 
 /// The cubit, with the one read the page makes and the one write it would make stubbed.
@@ -262,6 +263,41 @@ void main() {
           final Rect r = p.localToGlobal(Offset.zero) & p.size;
           expect(r.left, greaterThanOrEqualTo(-0.5), reason: 'at $scale: it starts inside the screen');
           expect(r.right, lessThanOrEqualTo(360.5), reason: 'at $scale: it ends inside the screen');
+        }
+      }
+    });
+
+    // rev22's F-3 on HOME-LARGE-TEXT: cut to one line, the budget tile read «من 80,000 إلى 12…» at the
+    // default size and «من 80,0…» at 2.0, which no overflow sees.
+    testWidgets('THE WIDEST BUDGET THE FORM TAKES is drawn whole in the request page\'s facts, at 1.0 and 2.0, 360 and 411',
+        (WidgetTester tester) async {
+      final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+      for (final String family in <String>['font', 'Roboto']) {
+        await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+      }
+      isGuestUser = true;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final AskedService wide = _row(budgetMin: 100000000, budgetMax: 100000000);
+      const String budget = 'من 100,000,000 إلى 100,000,000 ريال';
+      expect(BudgetChip.describe(wide), budget, reason: 'CONTROL: the form\'s ceiling, both ends');
+      for (final double width in <double>[360, 411]) {
+        tester.view.physicalSize = Size(width * 3, 2340);
+        tester.view.devicePixelRatio = 3;
+        for (final double scale in <double>[1.0, 2.0]) {
+          tester.platformDispatcher.textScaleFactorTestValue = scale;
+          final String at = 'at $scale, $width wide';
+          final _Cubit cubit = _Cubit(whole: wide);
+          await _pump(tester, FullAskedServcePoge(askedService: wide), cubit: cubit);
+          await tester.pump();
+          expect(tester.takeException(), isNull, reason: at);
+          final List<RenderParagraph> drawn = tester.renderObjectList<RenderParagraph>(find.byType(RichText))
+              .where((RenderParagraph p) => p.text.toPlainText() == budget)
+              .toList();
+          expect(drawn, isNotEmpty, reason: 'the budget is drawn $at');
+          for (final RenderParagraph p in drawn) {
+            expect(p.didExceedMaxLines, isFalse, reason: 'the budget is drawn whole $at');
+          }
         }
       }
     });

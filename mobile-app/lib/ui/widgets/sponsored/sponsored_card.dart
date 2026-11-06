@@ -128,6 +128,11 @@ class SponsoredKindChip extends StatelessWidget {
 /// of text silently breaks it.
 const double kSponsoredCardHeight = 127;
 
+/// How much the home strip's pager grows for each whole step of text size above the default, in
+/// design units: measured on the app's own font, at 360 and 411. The card itself takes the height
+/// its text needs; only the pager is a fixed box.
+const double kSponsoredCardGrowth = 36;
+
 /// One announcement, laid out as a post.
 ///
 /// ## Why a post rather than a tile
@@ -415,14 +420,19 @@ class SponsoredAdCard extends StatelessWidget {
                         color: AppTheme.tint,
                         borderRadius: BorderRadius.circular(20.r),
                       ),
-                      child: Text(
-                        ad.price,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.r,
-                          fontWeight: FontWeight.bold,
-                          color: AppTheme.accent,
+                      // Whole, scaled down to the chip and never cut: an ellipsis on a price
+                      // reads as another price (rev22's F-3 on HOME-LARGE-TEXT).
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          ad.price,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 12.r,
+                            fontWeight: FontWeight.bold,
+                            color: AppTheme.accent,
+                          ),
                         ),
                       ),
                     ),

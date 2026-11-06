@@ -284,38 +284,53 @@ class ListingCard extends StatelessWidget {
             style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
           ),
           const Spacer(),
+          // The price whole, never cut: up to two thirds of the row, scaled down past that. An
+          // ellipsis on a number reads as another number, «…1200» for 12000 (rev22's F-3 on
+          // HOME-LARGE-TEXT).
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Flexible(
-                child: Text(
-                  listing.priceLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    fontWeight: FontWeight.bold,
-                    color: onRequest ? AppTheme.textSecondary : AppTheme.accent,
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Text(
+                    listing.priceLabel,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 14.r,
+                      fontWeight: FontWeight.bold,
+                      color: onRequest ? AppTheme.textSecondary : AppTheme.accent,
+                    ),
                   ),
                 ),
               ),
-              const Spacer(),
               // 21% of the migrated listings name no city at all. Drawn
               // unconditionally, the pin appeared on its own with nothing
               // beside it, which reads as a label that failed to load rather
               // than as an absent one.
               if (listing.city.trim().isNotEmpty) ...<Widget>[
-                Icon(Icons.place_outlined,
-                    size: 13.r, color: AppTheme.textFaint),
-                SizedBox(width: 2.w),
+                SizedBox(width: 6.w),
                 Flexible(
-                  child: Text(
-                    listing.district.trim().isEmpty
-                        ? listing.city
-                        : '${listing.city} · ${listing.district}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 10.5.r, color: AppTheme.textSecondary),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.place_outlined,
+                          size: 13.r, color: AppTheme.textFaint),
+                      SizedBox(width: 2.w),
+                      Flexible(
+                        child: Text(
+                          listing.district.trim().isEmpty
+                              ? listing.city
+                              : '${listing.city} · ${listing.district}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 10.5.r, color: AppTheme.textSecondary),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],

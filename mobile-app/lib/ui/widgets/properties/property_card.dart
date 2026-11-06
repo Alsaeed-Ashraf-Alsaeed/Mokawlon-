@@ -323,38 +323,59 @@ class PropertyCard extends StatelessWidget {
             style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
           ),
           const Spacer(),
+          // The price whole, never cut: up to two thirds of the row, scaled down past that. An
+          // ellipsis on a number reads as another number, «…2,500,0» for 2,500,000, and the place
+          // took a third of the row ahead of it (rev22's F-3 on HOME-LARGE-TEXT).
           Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
               Flexible(
-                child: Text(
-                  propertyPriceLabel(property),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 14.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.accent,
+                flex: 2,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Text(
+                        propertyPriceLabel(property),
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 14.r,
+                          fontWeight: FontWeight.bold,
+                          color: AppTheme.accent,
+                        ),
+                      ),
+                      if (!property.priceOnRequest) ...<Widget>[
+                        SizedBox(width: 4.w),
+                        Text(
+                          property.offerType.priceUnitLabel,
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ),
-              if (!property.priceOnRequest) ...<Widget>[
-                SizedBox(width: 4.w),
-                Text(
-                  property.offerType.priceUnitLabel,
-                  style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
-                ),
-              ],
-              const Spacer(),
-              Icon(Icons.place_outlined, size: 13.r, color: AppTheme.textFaint),
-              SizedBox(width: 2.w),
+              SizedBox(width: 6.w),
               Flexible(
-                child: Text(
-                  property.district.trim().isEmpty
-                      ? property.city
-                      : '${property.city} · ${property.district}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Icon(Icons.place_outlined, size: 13.r, color: AppTheme.textFaint),
+                    SizedBox(width: 2.w),
+                    Flexible(
+                      child: Text(
+                        property.district.trim().isEmpty
+                            ? property.city
+                            : '${property.city} · ${property.district}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 10.5.r, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

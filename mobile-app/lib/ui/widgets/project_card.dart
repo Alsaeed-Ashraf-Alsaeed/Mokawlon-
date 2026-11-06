@@ -102,12 +102,15 @@ class ProjectCard extends StatelessWidget {
                       label: '${askedService.photoTotal} صور',
                       icon: Icons.photo_camera_outlined,
                     ),
-                  BudgetChip(askedService: askedService, compact: compact),
+                  // The trades before the budget, the order the reader asks in: a range is the
+                  // widest chip and takes a row of its own, and after the trades it no longer
+                  // pushes them onto a third (rev22's F-2 on HOME-LARGE-TEXT).
                   TradeChips(
                     services: askedService.services,
                     compact: compact,
                     max: compact ? 2 : 3,
                   ),
+                  BudgetChip(askedService: askedService, compact: compact),
                 ],
               ),
             ],
@@ -298,39 +301,51 @@ class ProjectCard extends StatelessWidget {
     return DateTime.now().difference(posted).inDays >= 90;
   }
 
+  /// The counters, and when it was posted.
+  ///
+  /// Wraps, the time onto its own line when the chips leave it no room: as one row, «1 متقدم» and
+  /// «1 مشاهدة» with the date ran 8.8px past the home carousel's card at the largest text size
+  /// (rev22's F-2 on HOME-LARGE-TEXT). On one line the chips stay together at the start and the time
+  /// at the end, as they were. The carousel's card leaves out the views.
   Widget _footer() {
-    return Row(
+    return Wrap(
+      alignment: WrapAlignment.spaceBetween,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      runSpacing: 4.h,
       children: [
-        if (askedService.applicationsCount > 0)
-          AppChip(
-            label: '${askedService.applicationsCount} متقدم',
-            icon: Icons.how_to_reg,
-          ),
-        if (askedService.applicationsCount > 0 && askedService.views > 0)
-          SizedBox(width: 6.w),
-        if (_isStale) ...[
-          const AppChip(
-            label: 'طلب قديم',
-            icon: Icons.history,
-            color: Color(0xFFB07A05),
-            background: Color(0x14B07A05),
-          ),
-          SizedBox(width: 6.w),
-        ],
-        if (askedService.views > 0)
-          AppChip(
-            label: '${askedService.views} مشاهدة',
-            icon: Icons.visibility_outlined,
-            color: AppTheme.textSecondary,
-            background: Colors.grey.shade100,
-          ),
-        SizedBox(width: 6.w),
-        // Flexible, not a Spacer plus fixed text: in the narrow carousel card
-        // the chips and a full timestamp together overflowed the row. The
-        // compact form also drops the clock time and keeps just the date.
-        Flexible(
+        Wrap(
+          spacing: 6.w,
+          runSpacing: 4.h,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (askedService.applicationsCount > 0)
+              AppChip(
+                label: '${askedService.applicationsCount} متقدم',
+                icon: Icons.how_to_reg,
+              ),
+            if (_isStale)
+              const AppChip(
+                label: 'طلب قديم',
+                icon: Icons.history,
+                color: Color(0xFFB07A05),
+                background: Color(0x14B07A05),
+              ),
+            // Not on the carousel's card: the request's page shows the views among its facts,
+            // and on this card they took the row the date needs.
+            if (askedService.views > 0 && !compact)
+              AppChip(
+                label: '${askedService.views} مشاهدة',
+                icon: Icons.visibility_outlined,
+                color: AppTheme.textSecondary,
+                background: Colors.grey.shade100,
+              ),
+          ],
+        ),
+        // The compact form drops the clock time and keeps just the date.
+        Padding(
+          padding: EdgeInsetsDirectional.only(start: 6.w),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.schedule, size: 12.r, color: AppTheme.textFaint),
               SizedBox(width: 4.w),

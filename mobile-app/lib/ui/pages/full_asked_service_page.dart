@@ -405,40 +405,44 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     final bool hasBudget = widget.askedService.hasBudget;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: _factTile(
-              icon: Icons.payments_outlined,
-              label: 'الميزانية',
-              value: hasBudget
-                  ? BudgetChip.describe(widget.askedService)
-                  : 'غير محددة',
-              muted: !hasBudget,
+      // The three tiles one height: the budget's range breaks onto more lines than a count does.
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Expanded(
+              child: _factTile(
+                icon: Icons.payments_outlined,
+                label: 'الميزانية',
+                value: hasBudget
+                    ? BudgetChip.describe(widget.askedService)
+                    : 'غير محددة',
+                muted: !hasBudget,
+              ),
             ),
-          ),
-          SizedBox(width: 9.w),
-          Expanded(
-            child: _factTile(
-              icon: Icons.groups_outlined,
-              label: 'العروض',
-              value: '${widget.askedService.applicationsCount}',
+            SizedBox(width: 9.w),
+            Expanded(
+              child: _factTile(
+                icon: Icons.groups_outlined,
+                label: 'العروض',
+                value: '${widget.askedService.applicationsCount}',
+              ),
             ),
-          ),
-          SizedBox(width: 9.w),
-          Expanded(
-            child: _factTile(
-              icon: Icons.visibility_outlined,
-              label: 'المشاهدات',
-              // Legacy requests predate the counter and read as 0; an em dash
-              // says "not counted" where a zero would say "ignored".
-              value: widget.askedService.views > 0
-                  ? '${widget.askedService.views}'
-                  : '—',
-              muted: widget.askedService.views == 0,
+            SizedBox(width: 9.w),
+            Expanded(
+              child: _factTile(
+                icon: Icons.visibility_outlined,
+                label: 'المشاهدات',
+                // Legacy requests predate the counter and read as 0; an em dash
+                // says "not counted" where a zero would say "ignored".
+                value: widget.askedService.views > 0
+                    ? '${widget.askedService.views}'
+                    : '—',
+                muted: widget.askedService.views == 0,
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -458,14 +462,15 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: <Widget>[
           Icon(icon, size: 17.r, color: AppTheme.accent),
           SizedBox(height: 6.h),
+          // Whole, breaking between its words: cut to one line, a range read «من 80,000 إلى 12…»
+          // at the default text size (rev22's F-3 on HOME-LARGE-TEXT).
           Text(
             value,
-            maxLines: 1,
             textAlign: TextAlign.center,
-            overflow: TextOverflow.ellipsis,
             textDirection: TextDirection.rtl,
             style: TextStyle(
               fontSize: 12.5.r,
