@@ -194,3 +194,47 @@ describe('a property retired for its licence comes back by the remedy its notice
     });
   });
 });
+
+// PAUSED-RENEW (0361; rev11's WP5 on SWITCH-RUN). A property's run ends in `properties_live`'s filter and no sweep
+// switches it off, so the pause that outlives a run is the OWNER's: before 0361 the approval kept it, where the same
+// steps on a goods listing (above) put it back on the board.
+/** An approved property with a current licence, its run still going (a month ahead). */
+async function approvedProperty(t: string): Promise<string> {
+  await owner!.query('BEGIN');
+  const id = (await owner!.query(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id,
+      price, area, ad_license_number, ad_license_expiry)
+    VALUES ($1, $2, 'فيلا للبيع', 'villa', 'sale', 'sale', $3, $4, 2500000, 400, '7200012345', (now() AT TIME ZONE 'Asia/Riyadh')::date + 365)
+    RETURNING id`, [A.id, t, CITY, REGION])).rows[0].id as string;
+  await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, 1, $2), ($1, 2, $3), ($1, 3, $4)`,
+    [id, `https://x/${t}1.webp`, `https://x/${t}2.webp`, `https://x/${t}3.webp`]);
+  await owner!.query('COMMIT');
+  await owner!.query(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days' WHERE id = $1`, [id]);
+  return id;
+}
+
+describe('a property paused in a run that has since ended comes back with the next approval (PAUSED-RENEW)', () => {
+  test('paused by its owner, the run over, an edit, an approval → on the board, and told so', async (t) => {
+    if (needDb(t)) return;
+    const k = tag(), id = await approvedProperty(k);
+    await asSeller((tx) => setPropertyFlags(tx, id, { isActive: false }));
+    await owner!.query(`UPDATE properties SET expires_at = now() - interval '1 minute' WHERE id = $1`, [id]);
+    await runSweeps(worker!);
+    assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: false, retired: false, retired_expiry: false, on_board: false },
+      'CONTROL: paused, run over, nothing retired it');
+    await editAndApproveProperty(id, k);
+    assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: true, retired: false, retired_expiry: false, on_board: true });
+    assert.deepEqual(await told(id), LIVE_PROPERTY);
+  });
+
+  test('CONTROL: a pause in a run still going stays a pause, and the notice says so', async (t) => {
+    if (needDb(t)) return;
+    const k = tag(), id = await approvedProperty(k);
+    await asSeller((tx) => setPropertyFlags(tx, id, { isActive: false }));
+    await editAndApproveProperty(id, k);
+    assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: false, retired: false, retired_expiry: false, on_board: false });
+    assert.deepEqual(await told(id), {
+      title: 'تم اعتماد إعلانك العقاري',
+      body: 'إعلانك "فيلا للبيع محدثة" اعتُمد، وهو متوقف مؤقتًا. أعد تشغيله ليظهر في قسم العقارات',
+    });
+  });
+});
