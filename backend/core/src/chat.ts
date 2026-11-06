@@ -90,7 +90,7 @@ const thread = (r: Record<string, unknown>): Thread => {
 };
 
 /**
- * A photograph sent through J5 (0363) is a private object: its row holds the store's KEY, which no reader is shown. It
+ * A photograph sent through J5 (0364) is a private object: its row holds the store's KEY, which no reader is shown. It
  * is answered by the API's own address for it, which signs a short-lived GET for a party (chatPhoto). A migrated
  * picture has no upload and keeps the address the loader kept.
  */
@@ -267,7 +267,7 @@ export type SendOutcome =
 /**
  * J5. Send words, a photograph, or both. The door queues the other side's push.
  *
- * A photograph is an upload id (U1/U2, kind `chat_image`): `message_send_photo` (0363) takes it only if it is the
+ * A photograph is an upload id (U1/U2, kind `chat_image`): `message_send_photo` (0364) takes it only if it is the
  * caller's own, finished and not let go (`unknown_photo`, one answer: the id came from this client's own upload), and
  * not already in a message (`already_used`: a retry after a lost answer, the first send landed).
  *
@@ -301,17 +301,18 @@ export async function sendMessage(
 }
 
 /**
- * The photograph of one message, to a party of an OPEN thread: the store's key for one sent through J5, the kept
- * address for a migrated one, `null` for anything else (no such message, not a party, a closed pair, no picture).
+ * The photograph of one message sent through J5, to a party of an OPEN thread: the store's key, or `null` for anything
+ * else (no such message, not a party, a closed pair, no picture, or a MIGRATED picture). A migrated one is never at
+ * this address — the reads answer its own (`message`) — and redirecting to the stored string would make the API's own
+ * address an open redirect to whatever a Firestore client once wrote there (REVIEW-CP, finding 1).
  */
-export async function chatPhoto(tx: Queryer, conversationId: string, messageId: string): Promise<{ key: string } | { url: string } | null> {
+export async function chatPhoto(tx: Queryer, conversationId: string, messageId: string): Promise<{ key: string } | null> {
   const { rows: [r] } = await tx.query(
-    `SELECT m.image_url, m.upload_id IS NOT NULL AS held
+    `SELECT m.image_url
        FROM messages m JOIN chat_threads_open t ON t.id = m.conversation_id
-      WHERE m.conversation_id = $1 AND m.id = $2 AND m.deleted_at IS NULL AND m.image_url IS NOT NULL`,
+      WHERE m.conversation_id = $1 AND m.id = $2 AND m.deleted_at IS NULL AND m.upload_id IS NOT NULL`,
     [conversationId, messageId]);
-  if (!r) return null;
-  return r.held === true ? { key: String(r.image_url) } : { url: String(r.image_url) };
+  return r ? { key: String(r.image_url) } : null;
 }
 
 /** J6. The caller has read the thread: their counter goes to zero. `unknown` for a non-party or a closed pair. */

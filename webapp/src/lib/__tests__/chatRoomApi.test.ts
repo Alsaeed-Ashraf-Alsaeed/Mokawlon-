@@ -518,12 +518,18 @@ describe("the conversation's requests (lib/api/chat.ts)", () => {
   it("the room draws an API photo as an <img> on this origin, never through the image optimizer, and offers the picker", () => {
     const room = readFileSync(join(__dirname, "..", "..", "components/chat/ChatRoomApi.tsx"), "utf8");
     // The optimizer fetches from the server with no visitor, and the photo answers only a party.
-    expect(room).toMatch(/if \(!url\.startsWith\("\/api\/v1\/"\)\) \{\s+return <Image /);
+    // Only THIS message's own address is drawn raw; anything else, a migrated picture's string included, through the
+    // allowlist (REVIEW-CP, finding 1).
+    expect(room).toMatch(/if \(url !== chatPhotoPath\(chatId, messageId\)\) \{\s+return <Image src=\{safeImageUrl\(url\)\}/);
+    expect(room).not.toContain('startsWith("/api/v1/")');
     expect(room).toContain('<img src={src} alt="صورة مرسلة" loading="lazy" onError={retry}');
-    expect(room).toContain("{m.imageUrl && <MessagePhoto url={m.imageUrl} />}");
+    expect(room).toContain("{m.imageUrl && <MessagePhoto url={m.imageUrl} chatId={chatId} messageId={m.id} />}");
+    // Words typed while the picture went up are kept (finding 4); no GIF is offered (finding 6).
+    expect(room).toContain("setText((now) => (now.trim() === body ? \"\" : now))");
+    expect(room).toContain('const CHAT_PHOTO_TYPES = "image/jpeg,image/png,image/webp";');
     expect(room).toContain("const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });");
     expect(room).toContain("const r = await sendChatPhoto(chatId, up.data.id, body);");
-    expect(room).toMatch(/type="file"\s+accept=\{ACCEPTED\}\s+className="sr-only"/);
+    expect(room).toMatch(/type="file"\s+accept=\{CHAT_PHOTO_TYPES\}\s+className="sr-only"/);
   });
 
   it("nothing is sent once the browser no longer holds the sign-in", async () => {

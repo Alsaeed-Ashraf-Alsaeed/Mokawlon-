@@ -1,6 +1,6 @@
 // منصة مقاولون — the conversations over HTTP: J1 list, J2 open, J3 read, J4 older, J5 send,
 // J6 read-mark. Batch 40, migration 0273. J7 (the stream) is its own batch. Pictures (J-3):
-// J5 takes an upload id, and each one is read through its own signed address (0363).
+// J5 takes an upload id, and each one is read through its own signed address (0364).
 //
 // Every route is party-only. "Not a party", "no such thread" and "closed by a block" are ONE
 // answer, 404, on every route that names a thread (the block on the send is the exception,
@@ -186,7 +186,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   // A message's photograph, to a party of an open thread, as a short-lived signed address on the
   // store: a private object is never at a public address (E5's photo route, the same answers). A
   // store that cannot sign a GET is 503 `not_configured`, never a guess. A migrated picture is
-  // the address the loader kept.
+  // never at this address (404): the reads answer the address the loader kept (REVIEW-CP).
   app.get('/api/v1/chats/:id/messages/:messageId/photo', {
     schema: {
       params: { type: 'object', required: ['id', 'messageId'], properties: { id: UUID, messageId: UUID } },
@@ -197,7 +197,6 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     const { id, messageId } = req.params as { id: string; messageId: string };
     const hit = await withActor(r.tx, r.actor, (tx) => chatPhoto(tx, id, messageId));
     if (!hit) return fail(reply, 404, 'not_found');
-    if ('url' in hit) return reply.code(302).header('location', hit.url).header('cache-control', 'private, no-store').send();
     const store = deps.store;
     if (!store?.signGet) return fail(reply, 503, 'not_configured');
     const signed = await store.signGet(hit.key, 300);

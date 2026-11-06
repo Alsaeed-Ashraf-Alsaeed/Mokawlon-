@@ -327,6 +327,40 @@ describe('a photograph in a message (J5 with an upload, 0364): checked, private,
       assert.deepEqual(refusal(await photo(signing, a, `/api/v1/chats/${other}/messages/${m1}/photo`)), { status: 404, code: 'not_found' });
       // No signer: not a guess.
       assert.deepEqual(refusal(await photo(app, b, `/api/v1/chats/${id}/messages/${m1}/photo`)), { status: 503, code: 'not_configured' });
+
+      // REVIEW-CP, finding 3: A BLOCKED PAIR fetches no photo, either party, and gets them back when it is lifted. Row
+      // security already answers a stranger; the open-thread join is what answers a blocked pair, and this is its test.
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+      await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
+      try {
+        for (const who of [a, b]) {
+          assert.deepEqual(refusal(await photo(signing, who, `/api/v1/chats/${id}/messages/${m1}/photo`)), { status: 404, code: 'not_found' }, 'a blocked pair fetched a photo');
+        }
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
+        await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
+      }
+      assert.equal((await photo(signing, b, `/api/v1/chats/${id}/messages/${m1}/photo`)).statusCode, 302, 'CONTROL: the block lifted, the photo is back');
+
+      // A MIGRATED picture: no upload, any string a Firestore client wrote. The reads answer it as kept; the photo
+      // address is 404 for it, never a redirect to that string (finding 1, the open redirect).
+      await owner!.query('BEGIN');
+      let migrated = '';
+      try {
+        await owner!.query("SELECT set_config('app.role','etl',true)");
+        migrated = (await owner!.query(
+          "INSERT INTO messages (conversation_id, sender_id, text, image_url) VALUES ($1, $2, '', 'https://elsewhere.example/x.webp') RETURNING id",
+          [id, a.id])).rows[0].id;
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      assert.deepEqual(refusal(await photo(signing, b, `/api/v1/chats/${id}/messages/${migrated}/photo`)), { status: 404, code: 'not_found' }, 'the photo address redirected to a migrated string');
+      const kept = ((await read(app, b, id)).json().messages as Array<{ id: string; imageUrl: string | null }>).find((m) => m.id === migrated);
+      assert.equal(kept?.imageUrl, 'https://elsewhere.example/x.webp', 'a migrated picture lost the address it kept');
+
+      // A WITHDRAWN message's photo is gone with it (a moderator's takedown sets deleted_at).
+      await owner!.query('UPDATE messages SET deleted_at = now() WHERE id = $1', [m2]);
+      assert.deepEqual(refusal(await photo(signing, a, `/api/v1/chats/${id}/messages/${m2}/photo`)), { status: 404, code: 'not_found' }, 'a withdrawn message\'s photo is still served');
+      assert.equal((await photo(signing, a, `/api/v1/chats/${id}/messages/${m1}/photo`)).statusCode, 302, 'CONTROL: the other photo still is');
     } finally { await signing.close(); await app.close(); }
   });
 
@@ -355,6 +389,8 @@ describe('a photograph in a message (J5 with an upload, 0364): checked, private,
       await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
       try {
         assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: fresh })), { status: 403, code: 'blocked' });
+        // A bad picture in a blocked thread is still `blocked`, the block asked first (0366; REVIEW-CP, finding 6).
+        assert.deepEqual(refusal(await sendPhoto(app, a, id, { uploadId: await upload(app, a, 'public_image') })), { status: 403, code: 'blocked' });
       } finally {
         await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [b.id]);
         await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');

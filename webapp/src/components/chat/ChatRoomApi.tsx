@@ -23,7 +23,6 @@ import {
 } from "@/lib/api/chat";
 import { apiMessage, photoMessage } from "@/lib/api/messages";
 import { uploadChatPhoto } from "@/lib/api/uploads";
-import { ACCEPTED } from "@/lib/imageAccept";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
 import { fullOnlyPhoto } from "@/lib/photoLadder";
 import { photoRetry } from "@/lib/photoRetry";
@@ -33,15 +32,21 @@ import { LiveRoom, messageTime, roomMessages, sleepFor, type RoomMessage, type R
 /** The Firebase room's sentence for a photo that did not go (ChatRoom's sendImage). */
 export const PHOTO_FAILED = "تعذر رفع الصورة";
 
+/** The photo picker's types: the ones `fullOnlyPhoto` turns into a photo. A GIF is refused there, so it is not
+ *  offered here (REVIEW-CP, finding 6). */
+const CHAT_PHOTO_TYPES = "image/jpeg,image/png,image/webp";
+
 /**
- * One photograph in a message. The API's address is the visitor's own, on this origin, with the session's cookie: an
- * `<img>`, never the image optimizer, which would fetch it from the server with no visitor at all. One that fails is
- * asked once more after a refresh, as a milestone's evidence is (`photoRetry`). A migrated photo is a public address
- * and is drawn as before.
+ * One photograph in a message. The API's address for THIS message (`chatPhotoPath`) is the visitor's own, on this
+ * origin, with the session's cookie: an `<img>`, never the image optimizer, which would fetch it from the server with
+ * no visitor at all. One that fails is asked once more after a refresh, as a milestone's evidence is (`photoRetry`).
+ * Anything else is a migrated picture, any string a Firestore client once wrote, and goes through the allowlist
+ * (`safeImageUrl`) as before: a bare `/api/v1/` prefix would let one party make the other's browser send a signed-in
+ * GET to any route of the API (REVIEW-CP, finding 1).
  */
-function MessagePhoto({ url }: { url: string }) {
+function MessagePhoto({ url, chatId, messageId }: { url: string; chatId: string; messageId: string }) {
   const [src, setSrc] = useState(url);
-  if (!url.startsWith("/api/v1/")) {
+  if (url !== chatPhotoPath(chatId, messageId)) {
     return <Image src={safeImageUrl(url)} alt="" width={320} height={240} className="mb-2 max-h-64 w-full rounded-xl object-cover" />;
   }
   const retry = () => {
@@ -164,14 +169,18 @@ export function ChatRoomApi({
         return;
       }
       const r = await sendChatPhoto(chatId, up.data.id, body);
+      // The caption is what was typed when the picture was picked; words typed while it went up are kept, not cleared
+      // with it (REVIEW-CP, finding 4).
+      const sentWords = () => setText((now) => (now.trim() === body ? "" : now));
       if (r.ok) {
         room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: chatPhotoPath(chatId, r.data.id), sentAt: r.data.sentAt }]);
-        setText("");
+        sentWords();
       } else if (r.error.code === "not_found" || r.error.code === "blocked") {
         room.current?.end(apiMessage(r.error));
       } else if (r.error.code === "conflict" && r.error.reason === "already_used") {
-        // Sent already: the first send landed and its answer was lost. The stream brings the message.
-        setText("");
+        // Sent already. Each pick uploads anew, so the room never sends one upload twice itself; this is J5's answer
+        // for a retry the door below it made (apiRequest after a refresh). The stream brings the message.
+        sentWords();
       } else if (r.error.code === "conflict" && r.error.reason === "unknown_photo") {
         setError(PHOTO_FAILED);
       } else {
@@ -240,7 +249,7 @@ export function ChatRoomApi({
                     : "rounded-2xl rounded-ee-md border border-line bg-surface"
                 }`}
               >
-                {m.imageUrl && <MessagePhoto url={m.imageUrl} />}
+                {m.imageUrl && <MessagePhoto url={m.imageUrl} chatId={chatId} messageId={m.id} />}
                 {m.text && <p className="whitespace-pre-line break-words leading-relaxed">{m.text}</p>}
                 <time
                   dateTime={m.sentAt}
@@ -275,7 +284,7 @@ export function ChatRoomApi({
             <span className="sr-only">إرفاق صورة</span>
             <input
               type="file"
-              accept={ACCEPTED}
+              accept={CHAT_PHOTO_TYPES}
               className="sr-only"
               disabled={busy || view.ended}
               onChange={(e) => {

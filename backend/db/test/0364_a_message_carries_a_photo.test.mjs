@@ -100,6 +100,22 @@ describe('0364 a message carries a checked photo', () => {
     assert.equal(await count(), before + 1, 'a refusal wrote a message');
   });
 
+  test('0366: a blocked pair is refused as blocked before the picture is looked at, and nothing is written', async () => {
+    const conv = await open(ids.a, ids.b);
+    const before = Number((await db.query('SELECT count(*) FROM messages WHERE conversation_id = $1', [conv])).rows[0].count);
+    // A block belongs to the person who set it (trg_blocks_own): set and lifted as b, or it outlives this test.
+    await asApp(ids.b, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [ids.b, ids.a]);
+    try {
+      // A picture that would fail its own check (a public image) is still `blocked`: the block is asked first.
+      assert.equal((await refusalOf(async () => sendPhoto(ids.a, conv, null, await upload(ids.a, 'public_image')))).constraint, 'blocked');
+      assert.equal((await refusalOf(async () => sendPhoto(ids.a, conv, null, await upload(ids.a)))).constraint, 'blocked');
+    } finally {
+      const lifted = await asApp(ids.b, 'DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [ids.b, ids.a]);
+      assert.equal(lifted.rowCount, 1, 'the block was not lifted');
+    }
+    assert.equal(Number((await db.query('SELECT count(*) FROM messages WHERE conversation_id = $1', [conv])).rows[0].count), before);
+  });
+
   test('THE GUARD: a message\'s upload is never let go, and the sweep would not list it even if it were (the ninth member)', async () => {
     const conv = await open(ids.a, ids.b);
     const up = await upload(ids.a);
