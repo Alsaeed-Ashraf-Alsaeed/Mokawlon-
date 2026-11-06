@@ -176,6 +176,15 @@ async function openProject(app: Server, owner_: Who = customer): Promise<string>
     `UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1`, [id]);
   return id as string;
 }
+/** An open project a CONTRACTOR's account holds. Since 0369 (NOT-A-CUSTOMER) no contractor posts one through
+ *  the API, but the loader brings over the ones Firebase let them post, so the state is still real: posted by the
+ *  customer, then handed over by the owner connection, the way a loaded row arrives with its poster already set. */
+async function contractorsProject(app: Server, holder: Who): Promise<string> {
+  const id = await openProject(app);
+  const moved = await owner!.query('UPDATE requests SET customer_id = $2 WHERE id = $1', [id, holder.id]);
+  assert.equal(moved.rowCount, 1, 'the project was not handed over');
+  return id;
+}
 const quote = (app: Server, who: Who, requestId: string, body: object = {}) =>
   app.inject({ method: 'PUT', url: `/api/v1/requests/${requestId}/applications/me`,
                headers: who.headers, payload: { message: 'عرض سعر', price: 15000, ...body } });
@@ -349,9 +358,10 @@ describe('filing a quote (D13)', () => {
   test('a contractor cannot quote on a project they posted', async (t) => {
     if (needDb(t)) return;
     const app = serve();
-    // A contractor may post a project too; quoting on it is the own-project refusal. (Before 0306
-    // this was the customer's case; a customer is now refused first, as not a contractor — below.)
-    const id = await openProject(app, contractor);
+    // A contractor's account may hold a project (one Firebase let it post, loaded as it was); quoting on it is the
+    // own-project refusal. (Before 0306 this was the customer's case; a customer is now refused first, as not a
+    // contractor — below.)
+    const id = await contractorsProject(app, contractor);
     assert.deepEqual(refusal(await quote(app, contractor, id)),
       { status: 409, code: 'conflict', reason: 'own_project' });
     assert.equal(Number((await owner!.query(
@@ -362,7 +372,7 @@ describe('filing a quote (D13)', () => {
   test('a customer — no contractor profile — cannot quote at all, on their own project or anyone\'s (rev, H5-0a F2)', async (t) => {
     if (needDb(t)) return;
     const app = serve();
-    for (const id of [await openProject(app), await openProject(app, rival)]) {
+    for (const id of [await openProject(app), await contractorsProject(app, rival)]) {
       assert.deepEqual(refusal(await quote(app, customer, id)),
         { status: 409, code: 'conflict', reason: 'not_a_contractor' });
       assert.equal(Number((await owner!.query(

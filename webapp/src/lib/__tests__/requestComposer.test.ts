@@ -374,9 +374,18 @@ describe("the page, run with its server reads stood in", () => {
 
   it("on the new backend: the account as the visitor; the form with the visitor's number and no snapshot; Firebase never asked", async () => {
     const { RequestForm } = await import("@/components/me/RequestForm");
-    const page = await run("api", { me: { phone: "+966590008020" }, gate: { requiredForPublishers: false } });
+    const page = await run("api", { me: { phone: "+966590008020", contractor: null }, gate: { requiredForPublishers: false } });
     expect(all(page, RequestForm).map((e) => e.props)).toEqual([{ phone: "+966590008020", owner: null }]);
     expect(server.asked).toEqual(["currentMe"]);
+  });
+
+  it("NOT-A-CUSTOMER (owner, 6 Nov; 0369): a contractor's account gets the sentence and the board, never the form", async () => {
+    const { RequestForm } = await import("@/components/me/RequestForm");
+    const { Empty } = await import("@/components/me/MeShell");
+    const { NOT_A_CUSTOMER } = await import("@/lib/requestPoster");
+    const page = await run("api", { me: { phone: "+966590008020", contractor: { isAvailable: true } }, gate: { requiredForPublishers: false } });
+    expect(all(page, RequestForm)).toHaveLength(0);
+    expect(all(page, Empty).map((e) => e.props.text)).toEqual([NOT_A_CUSTOMER]);
   });
 
   it("on the new backend nobody signed in goes to sign in; a Firebase build asks Firebase's sign-in and never the new backend", async () => {

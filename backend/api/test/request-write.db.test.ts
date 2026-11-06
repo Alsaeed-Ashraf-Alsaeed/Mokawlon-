@@ -229,6 +229,36 @@ describe('posting a project (D3)', () => {
       2, 'setTrades writes nothing, so the assertion above measured nothing');
     await app.close();
   });
+
+  test('NOT-A-CUSTOMER (owner, 6 Nov; 0369): a contractor\'s account posts no project, refused by name, nothing written', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const mine = async () => Number((await owner!.query('SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count);
+    const before = await mine();
+    await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    try {
+      assert.deepEqual(refusal(await post(app, draft({ details: 'ترميم واجهة فيلا مع دهان خارجي كامل' }))),
+        { status: 409, code: 'conflict', reason: 'not_a_customer' });
+      assert.equal(await mine(), before, 'a contractor\'s refused project was written');
+      // THE FLOOR (0369): the same insert, past core's question, as the app role with the caller set, is refused too.
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [me.id]);
+        const err = await c.query(
+          `INSERT INTO requests (customer_id, slug, details, city_id) VALUES ($1, 'floor-' || gen_random_uuid(), 'تجربة الطبقة', $2)`,
+          [me.id, city]).then(() => null, (e: { code?: string; constraint?: string }) => e);
+        assert.deepEqual([err?.code, err?.constraint], ['42501', 'not_a_customer'], 'the table took a contractor\'s request');
+      } finally { await c.query('ROLLBACK'); c.release(); }
+    } finally {
+      await owner!.query('DELETE FROM contractor_profiles WHERE account_id = $1', [me.id]);
+    }
+    // CONTROL: the same account, no longer a contractor's, posts.
+    const good = await post(app, draft({ details: 'ترميم واجهة فيلا مع دهان خارجي كامل' }));
+    assert.equal(good.statusCode, 200);
+    assert.equal(await mine(), before + 1);
+    await app.close();
+  });
 });
 
 describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {

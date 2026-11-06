@@ -34,10 +34,11 @@ export interface PortfolioRow {
 export const PROJECT_TITLE_MAX = 100;
 export const PROJECT_NOTE_MAX = 600;
 
-/** The app's sentences, word for word (profile_sheets.dart, profile_sub_pages.dart). */
+/** The app's sentences, word for word (profile_sheets.dart, profile_sub_pages.dart; and site_photos.dart, the photo
+ *  row the app's add sheet draws since its gallery, whose sentence for an upload that failed outright is this one). */
 export const PORTFOLIO_COPY = {
   required: "يجب وضع أسم و وصف للمشروع مع إرفاق صوره له",
-  imageFailure: "تعذر رفع الصورة، برجاء المحاولة مرة أخرى",
+  imageFailure: "تعذر رفع الصور، تحقق من الاتصال وحاول مرة أخرى",
   added: "تم إضافة المشروع",
   removed: "تم حذف المشروع",
   removeFailure: "تعذر حذف المشروع, برجاء المحاولة مرة أخرى",

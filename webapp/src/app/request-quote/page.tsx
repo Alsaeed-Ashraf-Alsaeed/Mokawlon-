@@ -3,11 +3,12 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { currentPhone } from "@/lib/auth/server";
-import { currentAccount } from "@/lib/auth/account";
+import { currentMe } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { QuoteRequestForm } from "@/components/QuoteRequestForm";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { Container } from "@/components/layout/Container";
+import { CONTRACTOR_INSTEAD, NOT_A_CUSTOMER } from "@/lib/requestPoster";
 
 /*
  * There is nothing to revalidate here, which is why there is no `revalidate`
@@ -20,7 +21,7 @@ import { Container } from "@/components/layout/Container";
  * Firebase's `currentPhone()` is a cookie decode, not a document read, so a
  * visitor who opens this page and leaves still costs nothing. On the new
  * backend a signed-in visitor costs one transaction — the token checked, then
- * the sign-in's liveness and the account by its key (`currentAccount()`) — and
+ * the sign-in's liveness and the account by its key (`currentMe()`, which also says whether it is a contractor's) — and
  * one with no sign-in nothing. Who they are decides how long the form is; WHAT
  * is on their account is read by the form itself, once, and only if they get
  * as far as publishing.
@@ -63,7 +64,12 @@ export default async function RequestQuotePage({
   // The number on the session, from whichever sign-in this build runs: Firebase's cookie, or the new backend's account
   // read as the signed-in visitor (W-2l) — null for a visitor neither recognises, and for an account with no number.
   const onNewBackend = signInFrom(process.env) === "api";
-  const sessionPhone = onNewBackend ? ((await currentAccount())?.phone ?? null) : await currentPhone();
+  const found = onNewBackend ? await currentMe() : null;
+  const sessionPhone = onNewBackend ? (found?.me.phone ?? null) : await currentPhone();
+  // A contractor's account posts no request (NOT-A-CUSTOMER, 0369): the form is not offered, the board is. A
+  // contractor is an account with a contractor profile — the server's own test (core's createRequest, 0369), never
+  // the sign-up's choice, so the offer and the refusal cannot disagree.
+  const contractor = found !== null && found.me.contractor !== null;
 
   return (
     <main>
@@ -89,13 +95,20 @@ export default async function RequestQuotePage({
             </p>
 
             <div className="mt-9">
-              <QuoteRequestForm
-                initialService={service}
-                initialCity={city}
-                budgetMin={backwards ? 0 : low}
-                budgetMax={backwards ? 0 : high}
-                sessionPhone={sessionPhone}
-              />
+              {contractor ? (
+                <div className="card p-6 text-center">
+                  <p className="font-bold">{NOT_A_CUSTOMER}</p>
+                  <Link href={CONTRACTOR_INSTEAD.href} className="mt-3 inline-block font-semibold text-accent">{CONTRACTOR_INSTEAD.label}</Link>
+                </div>
+              ) : (
+                <QuoteRequestForm
+                  initialService={service}
+                  initialCity={city}
+                  budgetMin={backwards ? 0 : low}
+                  budgetMax={backwards ? 0 : high}
+                  sessionPhone={sessionPhone}
+                />
+              )}
             </div>
           </div>
 

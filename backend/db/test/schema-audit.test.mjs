@@ -2987,6 +2987,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
+      'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)
       'parse_loose_price',                                // the free-text price, at last
       'trg_listings_publish', 'trg_listing_photo_floor',
       'trg_listing_offer_fits_type',                      // 20: the offer is one the category is listed under (0239)

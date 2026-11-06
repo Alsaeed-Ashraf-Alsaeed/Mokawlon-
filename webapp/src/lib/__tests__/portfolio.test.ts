@@ -84,16 +84,19 @@ describe("every refusal B4 answers has its sentence, read from the routes rather
   });
 });
 
-describe("the page's words and caps are the app's (profile_sheets.dart, profile_sub_pages.dart)", () => {
+describe("the page's words and caps are the app's (profile_sheets.dart, profile_sub_pages.dart, site_photos.dart)", () => {
   const sheets = repo("mobile-app/lib/ui/widgets/profile/profile_sheets.dart");
   const page = repo("mobile-app/lib/ui/widgets/profile/profile_sub_pages.dart");
+  // The app's add sheet draws this photo row since its gallery, and an upload's failure is its sentence.
+  const photoRow = repo("mobile-app/lib/ui/widgets/request/site_photos.dart");
 
   it("each sentence is in the app's source, word for word", async () => {
     const { PORTFOLIO_COPY } = await import("@/components/me/PortfolioEditor");
     for (const [key, sentence] of Object.entries(PORTFOLIO_COPY)) {
       if (typeof sentence !== "string") continue;
-      expect(sheets.includes(`'${sentence}'`) || page.includes(`'${sentence}'`), key).toBe(true);
+      expect([sheets, page, photoRow].some((src) => src.includes(`'${sentence}'`)), key).toBe(true);
     }
+    expect(photoRow).toContain(`'${PORTFOLIO_COPY.imageFailure}'`);
     // The confirm's sentence, with the title where the app interpolates it.
     expect(page).toContain(`'${PORTFOLIO_COPY.confirm("${project.title}")}'`);
   });

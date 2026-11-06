@@ -94,6 +94,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
+      // D3 only: a contractor's account posts no request (NOT-A-CUSTOMER, owner 6 Nov; 0369).
+      case 'not_a_customer': return fail(reply, 409, 'conflict', { reason: 'not_a_customer' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
       case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });

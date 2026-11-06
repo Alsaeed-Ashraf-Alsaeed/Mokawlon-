@@ -63,7 +63,8 @@ vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async () => (pipe.n += 1, pip
 // The page's server reads.
 const server = vi.hoisted(() => ({ mode: "api" as "api" | "firebase", account: null as unknown, asked: [] as string[] }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
-vi.mock("@/lib/auth/account", () => ({ currentAccount: async () => (server.asked.push("currentAccount"), server.account) }));
+// The page reads the account through currentMe (NOT-A-CUSTOMER: it needs the contractor profile, the server's own test).
+vi.mock("@/lib/auth/account", () => ({ currentMe: async () => (server.asked.push("currentMe"), server.account) }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008020") }));
 vi.mock("@/components/QuoteRequestForm", () => ({ QuoteRequestForm: function QuoteRequestForm() { return null; } }));
 
@@ -359,11 +360,23 @@ describe("the page, run with its server reads stood in", () => {
 
   it("on the new backend the session's number is the signed-in account's, none for nobody; Firebase never asked", async () => {
     const { QuoteRequestForm } = await import("@/components/QuoteRequestForm");
-    const page = await run("api", { id: "a", phone: "+966590008019", name: "x", role: "customer", sessionId: "s" });
+    const page = await run("api", { me: { phone: "+966590008019", contractor: null } });
     expect(all(page, QuoteRequestForm).map((e) => e.props.sessionPhone)).toEqual(["+966590008019"]);
     const nobody = await run("api", null);
     expect(all(nobody, QuoteRequestForm).map((e) => e.props.sessionPhone)).toEqual([null]);
-    expect(server.asked).toEqual(["currentAccount", "currentAccount"]);
+    expect(server.asked).toEqual(["currentMe", "currentMe"]);
+  });
+
+  it("NOT-A-CUSTOMER (owner, 6 Nov; 0369): a contractor's account is offered the board, not the form", async () => {
+    const { QuoteRequestForm } = await import("@/components/QuoteRequestForm");
+    const { NOT_A_CUSTOMER } = await import("@/lib/requestPoster");
+    const text = (node: unknown): string => typeof node === "string" ? node : Array.isArray(node) ? node.map(text).join(" ")
+      : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+    const contractor = await run("api", { me: { phone: "+966590008019", contractor: { isAvailable: true } } });
+    expect(all(contractor, QuoteRequestForm)).toHaveLength(0);
+    expect(text(contractor)).toContain(NOT_A_CUSTOMER);
+    // CONTROL: the same account with no contractor profile gets the form.
+    expect(all(await run("api", { me: { phone: "+966590008019", contractor: null } }), QuoteRequestForm)).toHaveLength(1);
   });
 
   it("the rail says when contractors see the request: after review on the new backend, at once on Firebase (the W-2l review's F1)", async () => {

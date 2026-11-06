@@ -8,7 +8,9 @@ import { signInFrom } from "@/lib/auth/signInMode";
 import { adminDb } from "@/lib/firebase/admin";
 import { RequestForm } from "@/components/me/RequestForm";
 import type { RequestOwner } from "@/components/me/requestEngine";
-import { MeShell } from "@/components/me/MeShell";
+import { Empty, MeShell } from "@/components/me/MeShell";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import { CONTRACTOR_INSTEAD, NOT_A_CUSTOMER } from "@/lib/requestPoster";
 
 export const dynamic = "force-dynamic";
 
@@ -16,6 +18,8 @@ export const dynamic = "force-dynamic";
 interface Customer {
   /** The customer's own number: whose draft the browser keeps. */
   phone: string;
+  /** A contractor's account posts no request (NOT-A-CUSTOMER, 0369): known on the new backend only. */
+  contractor?: boolean;
   /** Firebase's snapshot of the customer, written into the project; none on the new backend. */
   owner: RequestOwner | null;
 }
@@ -43,7 +47,7 @@ async function apiCustomer(): Promise<Customer | null> {
   const found = await currentMe();
   if (!found) return null;
   // An account need not hold a number (readMe's phone may be none): the draft is then kept under none.
-  return { phone: found.me.phone ?? "", owner: null };
+  return { phone: found.me.phone ?? "", owner: null, contractor: found.me.contractor !== null };
 }
 
 /**
@@ -57,6 +61,16 @@ async function apiCustomer(): Promise<Customer | null> {
 export default async function NewRequestPage() {
   const customer = signInFrom(process.env) === "api" ? await apiCustomer() : await firebaseCustomer();
   if (!customer) redirect("/login?next=%2Fme%2Frequests%2Fnew");
+  if (customer.contractor) {
+    return (
+      <MeShell title="مشروع جديد">
+        <Empty text={NOT_A_CUSTOMER} />
+        <p className="mt-4 text-center">
+          <Link href={CONTRACTOR_INSTEAD.href} className="font-semibold text-accent">{CONTRACTOR_INSTEAD.label}</Link>
+        </p>
+      </MeShell>
+    );
+  }
 
   return (
     <MeShell

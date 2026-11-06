@@ -69,7 +69,7 @@ export type Refusal =
   | 'unknown_project_type' | 'unknown_scope' | 'budget_backwards'
   | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request' | KeepRefusal;
 
-export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
+export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal | 'not_a_customer' };
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
 
 const SLUG_ATTEMPTS = 3;
@@ -216,6 +216,11 @@ async function setPhotos(tx: Queryer, id: string, draft: RequestDraft): Promise<
 export async function createRequest(
   tx: Queryer, draft: RequestDraft, mint: () => string = () => crypto.randomUUID(),
 ): Promise<CreateOutcome> {
+  // A CONTRACTOR'S ACCOUNT POSTS NO REQUEST (NOT-A-CUSTOMER, owner 6 Nov; 0369 is the floor under this). Asked first,
+  // before anything else is read or written: a contractor is an account with a contractor profile, as /me reads it.
+  const { rows: [who] } = await tx.query(
+    'SELECT EXISTS (SELECT 1 FROM contractor_profiles WHERE account_id = app_account_id()) AS contractor');
+  if (who?.contractor === true) return { outcome: 'not_a_customer' };
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
 
