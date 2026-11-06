@@ -1498,6 +1498,44 @@ test('complaints: a pause beside a close loads without the pause, as Firebase re
   });
 });
 
+test('complaints: a closing time on an OPEN case loads without it, the status as loaded deciding, flagged once; a closed case keeps its own, and an open one keeps its pause (ETL-CLOSEDAT)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const at = '2026-09-04T10:00:00Z';
+    const signer = await owner(3);
+    const DOCS = [
+      // A decider and no decision time: the closing time as read still dates the earlier decision (B5).
+      COMPLAINT(0, { status: 'inReview', closedAt: at, resolvedBy: signer }),
+      COMPLAINT(1, { status: 'inReview', closedAt: at }),                                    // reopened by a moderator
+      COMPLAINT(2, { status: 'awaitingComplainant', closedAt: at, slaPausedSince: '2026-09-05T10:00:00Z' }),
+      COMPLAINT(3, { status: 'appealed', closedAt: at }),
+      COMPLAINT(4, { status: ' resolved ', closedAt: at }),                                  // padded: loads received, as the app read it
+      COMPLAINT(5, { status: 'resolved', lastAction: 'adRemoved', closedAt: at }),           // CONTROL: closed keeps it
+      COMPLAINT(6, { status: 'inReview' }),                                                  // CONTROL: open, none to drop
+    ];
+    write('complaints', DOCS);
+    const out = await complaints.run({ sql: db, dir, runId: await newRun('complaints'), log: () => {} });
+    assert.equal(out.loaded, DOCS.length, 'every complaint loaded, and none stopped the load: ' + JSON.stringify(out));
+    assert.deepEqual(['closed_time_dropped', 'sla_pause_dropped'].map((f) => out.flags.get(f) ?? 0), [5, 0], 'the five open cases with a closing time; no pause dropped');
+    assert.equal(out.flags.get('review_time_assumed') ?? 0, 1, 'the decider with no decision time');
+    const { rows } = await db.query(
+      `SELECT c.status::text AS status, c.closed_at IS NOT NULL AS closed, c.sla_paused_since IS NOT NULL AS paused, p.overdue,
+              c.resolved_at = $2::timestamptz AS resolved_at_close
+         FROM complaints c CROSS JOIN LATERAL complaint_processing(c.closed_at, c.sla_paused_since, c.sla_paused, c.registered_at, c.due_at) p
+        WHERE c.case_number = ANY($1) ORDER BY c.case_number`, [DOCS.map((d) => d.id), at]);
+    assert.equal(rows[0].resolved_at_close, true, 'the decider\'s time is the closing time as read');
+    assert.deepEqual(rows.map((r) => [r.status, r.closed, r.paused, r.overdue]), [
+      ['inReview', false, false, true],
+      ['inReview', false, false, true],              // its clock runs: registered 1 Sep, due 15 Sep
+      ['awaitingComplainant', false, true, false],   // paused, as its status says
+      ['appealed', false, false, true],
+      ['received', false, false, true],
+      ['resolved', true, false, false],
+      ['inReview', false, false, true],
+    ]);
+  });
+});
+
 // ## A flag counts the unit its text names: once per document (LB-4)
 //
 // enum_value_unknown was counted once per document by the properties, advert, moderation,

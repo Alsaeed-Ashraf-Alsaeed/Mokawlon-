@@ -67,7 +67,7 @@ export const REASONS_HERE = ['bad_element'];
 
 export const FLAGS_HERE = ['case_number_unparseable', 'enum_value_unknown', 'partial_document', 'stage_time_assumed',
                            'stage_signer_dropped', 'evidence_time_assumed', 'registered_time_assumed', 'due_time_assumed',
-                           'review_time_assumed', 'sla_pause_dropped'];
+                           'review_time_assumed', 'sla_pause_dropped', 'closed_time_dropped'];
 
 /**
  * THE CATEGORY STAYS AS FILED (LB-2d, rev). Only `complaints.js` writes it, after
@@ -113,6 +113,10 @@ export async function run({ sql, dir, runId, log }) {
   const { rows: accs } = await sql.query(
     'SELECT legacy_phone, id FROM accounts WHERE legacy_phone IS NOT NULL');
   const byPhone = new Map(accs.map((a) => [a.legacy_phone, a.id]));
+  // Which statuses are open, from the table that defines them (ETL-CLOSEDAT): an open case holds no closing time.
+  const { rows: openRows } = await sql.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open');
+  const OPEN = new Set(openRows.map((r) => r.s));
+  if (OPEN.size === 0) throw new Error('complaint_statuses names no open status; the closing time of an open case cannot be told');
 
   let loaded = 0, timeline = 0, evidence = 0;
   const maxSeq = new Map();          // reg_year → the highest sequence loaded
@@ -174,6 +178,13 @@ export async function run({ sql, dir, runId, log }) {
     // - A pause beside a close: `complaints_check2` refuses the pair, and every server close clears the
     //   pause in the same write. It loads without the pause, as `processingOf` read it: a closed case is
     //   never paused.
+    // - A closing time on an OPEN case (ETL-CLOSEDAT; rev11's CD-a on CLOSED-DECIDE): a moderator moved a closed
+    //   case back to an open status, which Firebase's rule allows, and `onComplaintDecided` stamps `closedAt` only
+    //   on a closure and never clears it. Firebase then froze the open case's clock at that time (`processingOf`
+    //   reads `closedAt` whatever the status), and stamped a new one at the next closure. On this side an open
+    //   case holds none: every door that opens one clears it (the تظلم) or refuses (0352), and `complaints_check2`
+    //   refuses the pause a move to «awaitingComplainant» would set beside it. It loads without the closing time,
+    //   its clock running from registration as the next closure would have counted it; the value is in the export.
     const registered = parseDate(data.createdAt);
     const registeredAt = registered ?? UNDATED_PHOTO_AT;
     if (registered === null) q.flag('registered_time_assumed');
@@ -183,12 +194,18 @@ export async function run({ sql, dir, runId, log }) {
       dueAt = registered === null ? UNDATED_PHOTO_AT : (await sql.query(
         'SELECT add_business_days($1::timestamptz, complaint_sla_days())::text AS v', [registered])).rows[0].v;
     }
-    const closed = parseDate(data.closedAt);
+    // The time as read still dates the earlier decision when the decider's own time is missing (below).
+    const closedRead = parseDate(data.closedAt);
+    let closed = closedRead;
+    if (closed !== null && OPEN.has(status.value)) {
+      q.flag('closed_time_dropped');
+      closed = null;
+    }
     const resolver = byPhone.get(data.resolvedBy) ?? null;
     let resolvedAt = parseDate(data.resolvedAt);
     if (resolvedAt === null && resolver) {
       q.flag('review_time_assumed');
-      resolvedAt = closed ?? registeredAt;
+      resolvedAt = closedRead ?? registeredAt;
     }
     let pausedSince = parseDate(data.slaPausedSince);
     if (pausedSince !== null && closed !== null) {
