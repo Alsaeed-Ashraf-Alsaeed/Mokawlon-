@@ -638,14 +638,18 @@ class UsersCubit extends Cubit<UserStates> {
       return;
     }
 
-    if (wantsFirstPage) workersByRating = [];
+    // A re-read of the first page fills a new list and swaps it in when it lands, so the carousel
+    // keeps what it shows meanwhile: the home feed re-reads every 30 seconds (the owner, 6 Nov
+    // 2026), and an emptied list drawn by any rebuild in between flashed blank.
+    final List<UserModel> next = wantsFirstPage ? <UserModel>[] : workersByRating;
 
     await _runGuarded(key, () async {
       try {
         final QueryPage page = await _reads.paginateAllWorkers(
             byRating: true, reset: wantsFirstPage);
 
-        workersByRating.addAll(page.wellFormed.map((PageRow row) => UserModel.fromJson(row.data)));
+        next.addAll(page.wellFormed.map((PageRow row) => UserModel.fromJson(row.data)));
+        workersByRating = next;
         _markLoaded(key, completed: page.exhausted);
         _safeEmit(WorkersByRatingStates(
             workersByRating: workersByRating, completed: page.exhausted));
@@ -753,7 +757,10 @@ class UsersCubit extends Cubit<UserStates> {
 
     // A new filter reuses the same underlying query, so the list and the
     // cursor have to be dropped together.
-    if (wantsFirstPage) ideas = <IdeaPhoto>[];
+    // Another filter drops the list at once; the same one read again fills a new list and swaps it
+    // in when it lands (the home feed's 30-second re-read, the owner, 6 Nov 2026).
+    if (filterChanged) ideas = <IdeaPhoto>[];
+    final List<IdeaPhoto> next = wantsFirstPage ? <IdeaPhoto>[] : ideas;
     ideasTrade = wantedTrade;
     ideasCity = wantedCity;
 
@@ -767,7 +774,7 @@ class UsersCubit extends Cubit<UserStates> {
         // cursor cannot rule out when documents are being written underneath
         // it — does not put the same picture on the grid twice.
         final Set<String> seen =
-            ideas.map((IdeaPhoto photo) => photo.id).toSet();
+            next.map((IdeaPhoto photo) => photo.id).toSet();
 
         // Keep going until this call has produced [minPhotos], not merely
         // until it has produced *something*.
@@ -782,7 +789,7 @@ class UsersCubit extends Cubit<UserStates> {
         // genuinely has two photos on it costs the same five pages it always
         // did and then stops — the floor is what the caller wants, not a
         // promise.
-        final int shortfall = minPhotos - (wantsFirstPage ? 0 : ideas.length);
+        final int shortfall = minPhotos - (wantsFirstPage ? 0 : next.length);
         final int wanted = shortfall < 1 ? 1 : shortfall;
         for (int round = 0;
             round < _ideasMaxRoundsPerCall && added < wanted;
@@ -796,7 +803,7 @@ class UsersCubit extends Cubit<UserStates> {
 
           for (final IdeaPhoto photo in page.photos) {
             if (!seen.add(photo.id)) continue;
-            ideas.add(photo);
+            next.add(photo);
             added++;
           }
 
@@ -809,10 +816,14 @@ class UsersCubit extends Cubit<UserStates> {
         }
 
         _markLoaded(key, completed: completed);
+        ideas = next;
         _safeEmit(IdeasStates(ideas, completed,
             trade: wantedTrade, city: wantedCity));
       } catch (e, s) {
         _logError('paginateIdeas', e, s);
+        // What the rounds before the failure brought is the newest first page; nothing brought
+        // keeps what was on screen.
+        if (next.isNotEmpty) ideas = next;
         // Do not cache a failure: the retry row must hit the network again.
         _loadedAt.remove(key);
         _safeEmit(IdeasStates(ideas, true,
@@ -946,7 +957,11 @@ class UsersCubit extends Cubit<UserStates> {
     // A new filter reuses the same underlying query, so the list and the
     // cursor have to be dropped together — paging on with a stale
     // cursor would skip straight past the newest matching requests.
-    if (wantsFirstPage) askedServices = [];
+    // Another slice drops the list at once; the same slice read again fills a new one and swaps it
+    // in when it lands, so the board keeps what it shows meanwhile (the home feed's 30-second
+    // re-read, the owner, 6 Nov 2026).
+    if (filterChanged) askedServices = [];
+    final List<AskedService> next = wantsFirstPage ? <AskedService>[] : askedServices;
     askedServicesFilter = wanted;
     askedServicesTrades = wantedTrades;
     askedServicesSince = wantedSince;
@@ -985,7 +1000,7 @@ class UsersCubit extends Cubit<UserStates> {
                       service.matchesServices(wantedTrades)))
               .toList();
 
-          askedServices.addAll(visible);
+          next.addAll(visible);
           added += visible.length;
 
           // Checked after the rows are taken, so the last page's contents are
@@ -996,10 +1011,13 @@ class UsersCubit extends Cubit<UserStates> {
           }
         }
 
+        askedServices = next;
         _markLoaded(key, completed: completed);
         _safeEmit(CustomersAskedServices(askedServices, completed, filter: wanted));
       } catch (e, s) {
         _logError('paginateAllAskedServices', e, s);
+        // As the gallery: rounds that landed before the failure are kept, none keeps the old rows.
+        if (next.isNotEmpty) askedServices = next;
         // Do not cache a failure: the retry row must hit the network again.
         _loadedAt.remove(key);
         _safeEmit(CustomersAskedServices(askedServices, true,

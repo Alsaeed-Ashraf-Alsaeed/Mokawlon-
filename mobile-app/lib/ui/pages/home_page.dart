@@ -194,6 +194,11 @@ class _HomePageState extends State<HomePage>
         icon: Icons.home_outlined,
         selectedIcon: Icons.home,
         builder: (context) => HomeFeedView(
+          // The 30-second refresh runs only while this tab is the one drawn and nothing is pushed
+          // over the shell (the owner, 6 Nov 2026).
+          isShown: () =>
+              mounted && currentIndex == indexOf(_TabId.home) &&
+              (ModalRoute.of(this.context)?.isCurrent ?? true),
           onOpenProfile: () => selectTab(profileTabIndex),
           onRequestService: openRequestService,
           onBrowseServices: () => selectTab(indexOf(_TabId.services)),

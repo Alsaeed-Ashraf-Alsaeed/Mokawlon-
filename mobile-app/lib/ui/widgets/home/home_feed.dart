@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -33,7 +35,15 @@ class HomeFeedView extends StatefulWidget {
     required this.onRequestService,
     required this.onBrowseServices,
     required this.onBrowseRequests,
+    this.isShown,
+    this.pollEvery = const Duration(seconds: 30),
   });
+
+  /// Whether the feed is on screen now: its tab chosen and no page over it. Null, always.
+  final bool Function()? isShown;
+
+  /// How often the feed re-reads itself while it is on screen and the app is open.
+  final Duration pollEvery;
 
   final VoidCallback onOpenProfile;
   final VoidCallback onRequestService;
@@ -44,8 +54,21 @@ class HomeFeedView extends StatefulWidget {
   State<HomeFeedView> createState() => _HomeFeedViewState();
 }
 
-class _HomeFeedViewState extends State<HomeFeedView> {
-  // There is deliberately no background poll here.
+/// Whether one tick of the home feed's 30-second re-read runs: only in the foreground (an unknown
+/// state, before the first lifecycle event, counts as the foreground), only while the feed is the
+/// screen drawn, and never while the last one is still out.
+@visibleForTesting
+bool homePollMayRun({required AppLifecycleState? life, required bool shown, required bool busy}) =>
+    !busy && shown && (life == null || life == AppLifecycleState.resumed);
+
+class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver {
+  // THE OWNER, 6 Nov 2026: "add polling to the home page every 30 seconds to refresh the page".
+  // The poll below is that, bound by both causes the old one was removed for (kept next): it ticks
+  // only while the app is in the foreground ([AppLifecycleState.resumed]) and the feed is the
+  // screen drawn ([HomeFeedView.isShown]), never two at once, and its reads are the API's now,
+  // not billed Firestore documents.
+  //
+  // Before: there was deliberately no background poll here.
   //
   // This used to be a `Timer.periodic` on a three-minute interval firing
   // [_refresh], which is three `reset: true` paginations. Two things made that
@@ -66,6 +89,40 @@ class _HomeFeedViewState extends State<HomeFeedView> {
   // `RefreshIndicator` below calls [_refresh] on a pull, and the cubit's
   // 5-minute TTL already re-reads the first page when the tab is re-entered
   // after going stale.
+
+  Timer? _poll;
+  bool _polling = false;
+  AppLifecycleState? _life = WidgetsBinding.instance.lifecycleState;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _poll = Timer.periodic(widget.pollEvery, (_) => _tick());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => _life = state;
+
+  @override
+  void dispose() {
+    _poll?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  /// One poll: skipped in the background, off screen, or while the last one is still out.
+  Future<void> _tick() async {
+    if (!mounted || !homePollMayRun(life: _life, shown: widget.isShown?.call() ?? true, busy: _polling)) return;
+    _polling = true;
+    try {
+      await _refresh();
+    } catch (_) {
+      // Quiet: each list keeps what it showed, and the next tick asks again.
+    } finally {
+      _polling = false;
+    }
+  }
 
   Future<void> _refresh() async {
     final UsersCubit usersCubit = context.read<UsersCubit>();
