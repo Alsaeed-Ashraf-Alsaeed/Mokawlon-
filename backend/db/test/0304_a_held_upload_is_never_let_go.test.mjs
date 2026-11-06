@@ -280,8 +280,12 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       listing_photos_put: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
       property_photos_put: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_put: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
+      // 0365 (PORTFOLIO-GALLERY): a project's other pictures, read before the delete and let go after its cover.
+      portfolio_remove: ['0365_a_project_holds_up_to_ten_photos.sql', [' rest uuid[];',
+        'rest := ARRAY(SELECT x.upload_id FROM contractor_portfolio_photos x JOIN contractor_portfolio p ON p.id = x.portfolio_id WHERE x.portfolio_id = p_id AND p.account_id = me); ',
+        ' IF cardinality(rest) > 0 THEN PERFORM uploads_release(rest); END IF;']],
     };
-    assert.equal(Object.keys(LATER).length, 7);
+    assert.equal(Object.keys(LATER).length, 8);
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);

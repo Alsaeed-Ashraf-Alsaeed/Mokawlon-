@@ -328,18 +328,30 @@ export default async function ContractorPage({ params }: Params) {
                 {portfolio.map((w, i) => (
                   <li
                     key={`${w.imageUrl}-${i}`}
-                    className="panel lift overflow-hidden"
+                    className="panel lift relative overflow-hidden"
                   >
+                    {/* The project's page draws its album (C8). A stretched link, so the tile stays one target. */}
+                    {w.href && (
+                      <Link href={w.href} spinner={false} className="absolute inset-0 z-10" aria-label={w.title || "عمل سابق"} />
+                    )}
                     {w.imageUrl && (
-                      /* Storage URLs live outside next/image's remotePatterns —
-                         same trade-off as the chat photos. */
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={safeImageUrl(w.imageUrl)}
-                        alt={w.title || "عمل سابق"}
-                        loading="lazy"
-                        className="aspect-[4/3] w-full bg-tint object-cover"
-                      />
+                      <div className="relative">
+                        {/* Storage URLs live outside next/image's remotePatterns —
+                            same trade-off as the chat photos. */}
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={safeImageUrl(w.imageUrl)}
+                          alt={w.title || "عمل سابق"}
+                          loading="lazy"
+                          className="aspect-[4/3] w-full bg-tint object-cover"
+                        />
+                        {/* One project, many pictures (PORTFOLIO-GALLERY, 0365): the cover, and how many it holds. */}
+                        {w.photoCount > 1 && (
+                          <span className="absolute bottom-2 start-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white tabular-nums">
+                            {w.photoCount} صور
+                          </span>
+                        )}
+                      </div>
                     )}
                     <div className="p-4">
                       {w.title && (

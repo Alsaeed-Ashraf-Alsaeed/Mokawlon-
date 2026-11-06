@@ -62,6 +62,9 @@ export interface IdeaTileView {
 export interface IdeaDetailView {
   canonicalPath: string;
   imageUrl: string;
+  /** The project's every picture, the cover first (PORTFOLIO-GALLERY, 0365): `[imageUrl]` on Firestore, where a
+   *  project is one picture, and for a one-picture project on Postgres. */
+  photos: string[];
   title: string;
   note: string;
   maker: { name: string; imageUrl: string; verified: boolean; href: string; place: string | null };
@@ -108,6 +111,7 @@ export function detailFromIdea(p: IdeaPhoto): IdeaDetailView {
   return {
     canonicalPath: `/ideas/${p.id}`,
     imageUrl: p.imageUrl,
+    photos: [p.imageUrl],
     title: p.title,
     note: p.note,
     maker: {
@@ -152,11 +156,13 @@ export function workTileFromCore(w: CoreWork, maker: { name: string; verified: b
 
 /** A Postgres photo (core's C8), as its page: with its trade labels and its place. */
 export function ideaDetailFromCore(
-  p: CorePhoto, names: { trades: string[]; place: string | null },
+  p: CorePhoto & { photos?: string[] }, names: { trades: string[]; place: string | null },
 ): IdeaDetailView {
   return {
     canonicalPath: `/ideas/${encodeURIComponent(p.id)}`,
     imageUrl: p.imageUrl,
+    // C8 answers the album (0365); the cover alone when it is not there.
+    photos: p.photos && p.photos.length > 0 ? p.photos : [p.imageUrl],
     title: p.title,
     note: p.note,
     maker: {

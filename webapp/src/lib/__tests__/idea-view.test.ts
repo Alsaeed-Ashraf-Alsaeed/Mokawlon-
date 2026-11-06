@@ -16,7 +16,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE IDEAS SURFACES (10), written out: editing either changes what the gallery and the page publish. */
 const TILE_KEYS = ["href", "imageUrl", "maker", "title", "verified"];
-const DETAIL_KEYS = ["apiReportKey", "bookKey", "canonicalPath", "imageUrl", "maker", "note", "reportKey", "saveKey", "title", "trades"];
+const DETAIL_KEYS = ["apiReportKey", "bookKey", "canonicalPath", "imageUrl", "maker", "note", "photos", "reportKey", "saveKey", "title", "trades"];
 /** What the save sheet sends N3 for a Postgres photo (W-4c): N3's item, no maker id. */
 const BOOK_KEYS = ["contractorImageUrl", "contractorLocation", "contractorName", "contractorVerified", "imageUrl", "photoNote", "portfolioId", "title", "trades"];
 const MAKER_KEYS = ["href", "imageUrl", "name", "place", "verified"];
@@ -140,10 +140,13 @@ describe("a Postgres photo names its maker by name and address, never by number"
 
   it("a nameless maker reads «مقاول»; one with no page links the directory", () => {
     expect(ideaTileFromCore(corePhoto({ contractorName: " " })).maker).toBe(NO_MAKER);
+    // C8 answers the album (0365): the page draws every picture after the cover; no album is the cover alone.
+    expect(ideaDetailFromCore({ ...corePhoto(), photos: ["a", "b", "c"] }, { trades: [], place: null }).photos).toEqual(["a", "b", "c"]);
+    expect(ideaDetailFromCore(corePhoto(), { trades: [], place: null }).photos).toEqual([corePhoto().imageUrl]);
     expect(ideaDetailFromCore(corePhoto({ contractorSlug: null }), { trades: [], place: null }).maker.href)
       .toBe("/contractors");
     expect(workTileFromCore(
-      { id: "w1", title: "t", note: "", imageUrl: "u", tradeIds: [], cityId: null, completedOn: null, createdAt: "" },
+      { id: "w1", title: "t", note: "", imageUrl: "u", photos: ["u"], tradeIds: [], cityId: null, completedOn: null, createdAt: "" },
       { name: "", verified: false }).maker).toBe(NO_MAKER);
   });
 });

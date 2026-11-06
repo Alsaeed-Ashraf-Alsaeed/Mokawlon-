@@ -219,13 +219,15 @@ the charge is per ask, whether or not the row was already done.
 
 **The portfolio is published the moment it lands** (19d, 0237). `GET /api/v1/me/portfolio`
 lists the caller's own rows, hidden ones included; `POST` takes `{uploadIds[1..10], title?,
-note?, cityId?, completedOn?, projectValue?}` and makes one row per picture; `DELETE
-/api/v1/me/portfolio/:id` removes one and lets its picture go, for the worker to sweep an
-hour later. The app role writes none of it — `app_write_surface` says ins/upd/del false — and
+note?, cityId?, completedOn?, projectValue?}` and makes ONE project of them, the first its
+cover and the rest its photos in order (`contractor_portfolio_photos`, 0365; until then it made
+one row per picture); `DELETE /api/v1/me/portfolio/:id` removes the project and lets every one
+of its pictures go, for the worker to sweep an hour later. Every read of a project answers
+`photos`, the cover first. The app role writes none of it — `app_write_surface` says ins/upd/del false — and
 `trade_ids` and `city_id` are copied from the ACCOUNT inside the door: they are what the
 `/ideas` gallery filters on, so a contractor who could choose them would be filing work under
-trades they do not have. Two hundred rows is the cap, ten photographs the most in one call,
-and a call with one bad picture publishes none of them.
+trades they do not have. Two hundred projects is the cap, ten photographs the most in one
+project, and a call with one bad picture publishes none of them.
 
 **A listing is published for review, never approved** (batch 20, 0239). `POST /api/v1/listings`
 takes what a seller chooses and answers `{id, slug, status: 'pending'}`; `GET

@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   contractorDetailFromCore, detailFromUser, pageActions, tradeOrder, type ContractorDetailView,
@@ -25,7 +27,7 @@ const DETAIL_KEYS = [
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
 const REVIEW_KEYS = ["body", "id", "rate", "raterImageUrl", "raterKey", "raterName", "reply", "when"];
-const PORTFOLIO_KEYS = ["imageUrl", "note", "title", "when"];
+const PORTFOLIO_KEYS = ["href", "imageUrl", "note", "photoCount", "title", "when"];
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PHONE = "+966552170006";
@@ -53,6 +55,7 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   trades: [{ tradeId: 9, ordinal: 1, isPrimary: false }, { tradeId: 7, ordinal: 2, isPrimary: true }],
   serviceAreas: [{ cityId: 1, isPrimary: true }],
   portfolio: [{ id: "p1", ordinal: 1, title: "فيلا", note: "تشطيب", imageUrl: "https://x/p.webp",
+    photos: ["https://x/p.webp", "https://x/p2.webp", "https://x/p3.webp"],
     tradeIds: [7], cityId: 1, completedOn: "2025-03-04" }],
   portfolioTotal: 14, jobsDoneCount: 2, ...over,
 });
@@ -88,6 +91,27 @@ describe("a Firestore contractor's page says what the live page said", () => {
   it("in a build for the new backend it has no id to save by, so no save (W-2u)", () => {
     const fsInApi = pageActions(detailFromUser(user({}), [fsReview]), "api");
     expect([fsInApi.save, fsInApi.review, fsInApi.reply, fsInApi.invite]).toEqual([false, false, false, false]);
+  });
+});
+
+describe("a past project holds its pictures (PORTFOLIO-GALLERY, 0365)", () => {
+  it("a Postgres project's tile counts its pictures and links its own page, where the album is drawn", () => {
+    const [w] = contractorDetailFromCore(core(), [], names).portfolio;
+    expect([w.imageUrl, w.photoCount, w.href]).toEqual(["https://x/p.webp", 3, "/ideas/p1"]);
+    // One picture is one: no badge is drawn under two.
+    const one = contractorDetailFromCore(core({ portfolio: [{ ...core().portfolio[0], photos: ["https://x/p.webp"] }] }), [], names);
+    expect(one.portfolio[0].photoCount).toBe(1);
+  });
+
+  it("a Firestore project is one picture with no page of its own", () => {
+    const fs = detailFromUser(user(), [fsReview]).portfolio;
+    expect(fs.every((w) => w.photoCount === 1 && w.href === null)).toBe(true);
+  });
+
+  it("the page draws the badge only past one picture, and the tile's link only where there is a page", () => {
+    const page = readFileSync(join(__dirname, "..", "..", "app/contractor/[address]/page.tsx"), "utf8");
+    expect(page).toContain("{w.photoCount > 1 && (");
+    expect(page).toContain("{w.href && (");
   });
 });
 

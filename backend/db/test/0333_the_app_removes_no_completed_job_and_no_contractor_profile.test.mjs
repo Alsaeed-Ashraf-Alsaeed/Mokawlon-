@@ -13,7 +13,7 @@ const CONTRACTOR = '+966552180165';
 // catalogue it is checked against: the owner was told the six tables it erases (LB-6g F4), and the
 // portfolio's deletion unlinks saved photos in other accounts' ideabooks.
 const CLOSURE = [
-  'contractor_portfolio > ideabook_items SET NULL',
+  'contractor_portfolio > contractor_portfolio_photos CASCADE', 'contractor_portfolio > ideabook_items SET NULL',
   'contractor_profiles > contact_proofs CASCADE',
   'contractor_profiles > contractor_criteria_avg CASCADE',
   'contractor_profiles > contractor_jobs_done CASCADE',

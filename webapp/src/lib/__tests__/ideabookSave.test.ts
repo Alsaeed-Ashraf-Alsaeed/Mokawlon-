@@ -137,7 +137,7 @@ const put = (id: string, body: unknown) => `PUT /api/v1/me/ideabooks/${id} ${JSO
 
 describe("the photo page hands the sheet the photo the build's sign-in saves", () => {
   async function sheetOf(view: Record<string, unknown>) {
-    page.view = { canonicalPath: "/ideas/x", imageUrl: IMG("x"), title: "t", note: "", trades: [], reportKey: null,
+    page.view = { canonicalPath: "/ideas/x", imageUrl: IMG("x"), photos: [IMG("x")], title: "t", note: "", trades: [], reportKey: null,
       maker: { name: "m", imageUrl: "", verified: false, href: "/contractors", place: null }, saveKey: null, bookKey: null, ...view };
     const { default: IdeaPhotoPage } = await import("@/app/ideas/[id]/page");
     return all(await IdeaPhotoPage({ params: Promise.resolve({ id: "x" }) }), named("SaveToIdeabook")).map((e) => e.props.photo);

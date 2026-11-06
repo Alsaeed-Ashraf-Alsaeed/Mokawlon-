@@ -21,16 +21,17 @@ afterEach(() => { vi.unstubAllGlobals(); });
 const refusal = (status: number, code: string, reason?: string) => ({ status, body: { error: { code, ...(reason ? { reason } : {}) } } });
 const ID = "6f1c2b0e-4a7d-4b8e-9c3f-1d2e3f4a5b6c";
 
-describe("B4: one project from one uploaded picture (addProject)", () => {
-  it("sends the upload's id, never an address, with the name and the details, and nothing of the contractor", async () => {
+describe("B4: one project from its uploaded pictures (addProject; PORTFOLIO-GALLERY, 0365)", () => {
+  it("sends every upload id in the order picked, never an address, with the name and the details, and nothing of the contractor", async () => {
     const { addProject } = await import("@/lib/api/portfolio");
     api.answers.push({ status: 200, body: { added: 1 } });
-    const done = await addProject({ uploadId: ID, title: "فيلا", note: "تشطيب كامل" });
+    const done = await addProject({ uploadIds: [ID, "0198a1b2-4a7d-4b8e-9c3f-1d2e3f4a5b6d"], title: "فيلا", note: "تشطيب كامل" });
     expect(done.ok).toBe(true);
     expect(api.sent).toHaveLength(1);
     expect(api.sent[0].method).toBe("POST");
     expect(api.sent[0].url).toMatch(/\/api\/v1\/me\/portfolio$/);
-    expect(api.sent[0].body).toEqual({ uploadIds: [ID], title: "فيلا", note: "تشطيب كامل" });
+    // ONE call for the project, the cover first: B4 makes one project of them (0365), where each id made its own.
+    expect(api.sent[0].body).toEqual({ uploadIds: [ID, "0198a1b2-4a7d-4b8e-9c3f-1d2e3f4a5b6d"], title: "فيلا", note: "تشطيب كامل" });
   });
 
   it("a refusal reads as the app's sentence for it: the cap, a picture already there, one never finished, a customer", async () => {
@@ -43,7 +44,7 @@ describe("B4: one project from one uploaded picture (addProject)", () => {
     ];
     for (const [answer, sentence] of cases) {
       api.answers.push(answer);
-      const done = await addProject({ uploadId: ID, title: "t", note: "n" });
+      const done = await addProject({ uploadIds: [ID], title: "t", note: "n" });
       expect(done.ok).toBe(false);
       if (!done.ok) expect(apiMessage(done.error)).toBe(sentence);
     }

@@ -823,6 +823,13 @@ export interface ContractorPortfolio {
   uploadId: string | null;
 }
 
+export interface ContractorPortfolioPhotos {
+  imageUrl: string;
+  ordinal: number;
+  portfolioId: string;
+  uploadId: string;
+}
+
 export interface ContractorProfiles {
   accountId: string;
   avgResponseMinutes: Generated<Numeric | null>;
@@ -2137,6 +2144,7 @@ export interface DB {
   contractorJobsDone: ContractorJobsDone;
   contractorLegacyAssessments: ContractorLegacyAssessments;
   contractorPortfolio: ContractorPortfolio;
+  contractorPortfolioPhotos: ContractorPortfolioPhotos;
   contractorProfiles: ContractorProfiles;
   contractorServiceAreas: ContractorServiceAreas;
   contractorTrades: ContractorTrades;

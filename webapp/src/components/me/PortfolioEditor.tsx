@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { BusyLabel } from "@/components/Busy";
 import { ACCEPTED } from "@/lib/imageAccept";
 import { apiMessage, photoMessage } from "@/lib/api/messages";
-import { addProject, removeProject } from "@/lib/api/portfolio";
+import { addProject, PROJECT_PHOTOS_MAX, removeProject } from "@/lib/api/portfolio";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import { ladderPhoto } from "@/lib/photoLadder";
@@ -20,6 +20,8 @@ export interface PortfolioRow {
   title: string;
   note: string;
   imageUrl: string;
+  /** How many pictures the project holds, the cover among them (0365). */
+  photoCount: number;
   /** Taken off the public pages by a moderator; still the owner's to see and to remove. */
   isHidden: boolean;
 }
@@ -41,13 +43,22 @@ export const PORTFOLIO_COPY = {
   confirm: (title: string) => `هل تريد حذف "${title}" من أعمالك السابقة ؟`,
 } as const;
 
+/** The site's own words for the gallery (PORTFOLIO-GALLERY, 0365), not the app's: the app's sheet has its own. */
+export const GALLERY_COPY = {
+  /** Ten pictures a project, B4's cap. */
+  tooMany: `يمكنك إرفاق ${PROJECT_PHOTOS_MAX} صور كحد أقصى للمشروع الواحد`,
+  photos: (n: number) => `${n} صور`,
+} as const;
+
 const FIELD =
   "w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
 
 /**
  * «أعمالي السابقة» on the new backend (PORTFOLIO-site; owner, 3 Nov): the contractor's own projects, and the add form —
- * a name, details and one picture, all three asked for, as the app's add sheet asks. The picture goes up as it is
- * picked, at the app's three sizes (`@/lib/photoLadder`), through U1, the store and U2; B4 takes its upload id. After an
+ * a name, details and pictures, all three asked for, as the app's add sheet asks. ONE project holds up to ten pictures,
+ * in the order they were picked, the first its cover (PORTFOLIO-GALLERY, owner 6 Nov; 0365), where each picture made a
+ * project of its own. Each goes up as it is picked, at the app's three sizes (`@/lib/photoLadder`), through U1, the
+ * store and U2; B4 takes their upload ids in one call. After an
  * add or a removal the page is read again (`router.refresh()`), so the list is the server's, as the app reads it every
  * visit; a removed row leaves the list at once, before that read lands.
  */
@@ -55,7 +66,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [note, setNote] = useState("");
-  const [photo, setPhoto] = useState<{ url: string; upload: string } | null>(null);
+  const [photos, setPhotos] = useState<Array<{ url: string; upload: string }>>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,23 +76,31 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
 
   const rows = initial.filter((r) => !gone.has(r.id));
 
-  async function pickPhoto(file: File | null) {
-    if (!file) return;
-    setPhotoBusy(true);
+  /** The picked files, one after another in the order picked, up to the project's ten. */
+  async function pickPhotos(files: File[]) {
+    if (files.length === 0) return;
     setError(null);
     setNotice(null);
+    const room = PROJECT_PHOTOS_MAX - photos.length;
+    if (room <= 0 || files.length > room) setError(GALLERY_COPY.tooMany);
+    const take = files.slice(0, Math.max(0, room));
+    if (take.length === 0) return;
+    setPhotoBusy(true);
     try {
-      const laddered = await ladderPhoto(file);
-      if (!laddered.ok) {
-        setError(photoMessage({ code: laddered.code }));
-        return;
+      for (const file of take) {
+        const laddered = await ladderPhoto(file);
+        if (!laddered.ok) {
+          setError(photoMessage({ code: laddered.code }));
+          return;
+        }
+        const up = await uploadPhoto({ contentType: laddered.contentType, full: laddered.full, rungs: laddered.rungs });
+        if (!up.ok) {
+          setError(photoMessage(up.error));
+          return;
+        }
+        const done = { url: up.data.url, upload: up.data.id };
+        setPhotos((now) => (now.length < PROJECT_PHOTOS_MAX ? [...now, done] : now));
       }
-      const up = await uploadPhoto({ contentType: laddered.contentType, full: laddered.full, rungs: laddered.rungs });
-      if (!up.ok) {
-        setError(photoMessage(up.error));
-        return;
-      }
-      setPhoto({ url: up.data.url, upload: up.data.id });
     } catch {
       setError(PORTFOLIO_COPY.imageFailure);
     } finally {
@@ -91,7 +110,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
 
   async function add() {
     setNotice(null);
-    if (!title.trim() || !note.trim() || !photo) {
+    if (!title.trim() || !note.trim() || photos.length === 0) {
       setError(PORTFOLIO_COPY.required);
       return;
     }
@@ -104,15 +123,16 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
     setBusy(true);
     setError(null);
     try {
-      const done = await addProject({ uploadId: photo.upload, title: title.trim(), note: note.trim() });
+      const done = await addProject({ uploadIds: photos.map((p) => p.upload), title: title.trim(), note: note.trim() });
       if (!done.ok) {
-        // B4 refuses by name: the two hundredth project, a picture already in the portfolio, one never finished.
+        // B4 refuses by name: the two hundred and first project, a picture already in the portfolio, one never
+        // finished, an eleventh picture.
         setError(apiMessage(done.error));
         return;
       }
       setTitle("");
       setNote("");
-      setPhoto(null);
+      setPhotos([]);
       setNotice(PORTFOLIO_COPY.added);
       router.refresh();
     } finally {
@@ -165,6 +185,7 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
               <img src={safeImageUrl(r.imageUrl)} alt="" className="size-17 shrink-0 rounded-xl bg-black/5 object-cover" />
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{r.title}</p>
+                {r.photoCount > 1 && <p className="mt-1 text-xs text-ink-faint tabular-nums">{GALLERY_COPY.photos(r.photoCount)}</p>}
                 {r.isHidden && <p className="mt-1 text-xs text-red-600">{PORTFOLIO_COPY.hidden}</p>}
                 <p className="mt-1 line-clamp-3 text-sm text-ink-muted">{r.note}</p>
               </div>
@@ -206,22 +227,36 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
           />
         </label>
 
-        <div className="mt-4 flex items-center gap-3">
-          {photo ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={safeImageUrl(photo.url)} alt="" className="size-17 rounded-xl object-cover" />
-          ) : (
-            <div className="size-17 rounded-xl bg-black/5" />
-          )}
-          <label className="cursor-pointer rounded-xl border border-line px-3.5 py-2 text-sm">
-            {photoBusy ? "جارٍ الرفع…" : photo ? "تغيير الصورة" : "صورة المشروع"}
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          {photos.length === 0 && <div className="size-17 rounded-xl bg-black/5" />}
+          {photos.map((p, i) => (
+            <div key={p.upload} className="relative">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={safeImageUrl(p.url)} alt="" className="size-17 rounded-xl object-cover" />
+              {i === 0 && (
+                <span className="absolute bottom-1 start-1 rounded bg-black/60 px-1 text-[10px] text-white">الغلاف</span>
+              )}
+              <button
+                type="button"
+                onClick={() => setPhotos((now) => now.filter((x) => x.upload !== p.upload))}
+                disabled={photoBusy || busy}
+                aria-label="إزالة الصورة"
+                className="absolute -top-2 -end-2 grid size-6 place-items-center rounded-full bg-surface text-sm shadow-soft disabled:opacity-60"
+              >
+                ×
+              </button>
+            </div>
+          ))}
+          <label className={`cursor-pointer rounded-xl border border-line px-3.5 py-2 text-sm ${photos.length >= PROJECT_PHOTOS_MAX ? "pointer-events-none opacity-60" : ""}`}>
+            {photoBusy ? "جارٍ الرفع…" : photos.length > 0 ? "إضافة صور" : "صور المشروع"}
             <input
               type="file"
               accept={ACCEPTED}
+              multiple
               className="hidden"
-              disabled={photoBusy || busy}
+              disabled={photoBusy || busy || photos.length >= PROJECT_PHOTOS_MAX}
               onChange={(e) => {
-                pickPhoto(e.target.files?.[0] ?? null);
+                pickPhotos(Array.from(e.target.files ?? []));
                 // Cleared so re-picking the same file fires `change` again: a picture whose upload failed is picked
                 // again as it is (rev11's FEATURE REVIEW 22, F-2; ImagePicker and EvidenceUploader clear theirs too).
                 e.target.value = "";

@@ -253,11 +253,12 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     type: 'object',
     properties: {
       id: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' },
-      imageUrl: { type: 'string' }, cityId: { type: ['integer', 'null'] },
+      imageUrl: { type: 'string' }, photos: { type: 'array', items: { type: 'string' } },
+      cityId: { type: ['integer', 'null'] },
       completedOn: { type: ['string', 'null'] }, projectValue: { type: ['integer', 'null'] },
       isHidden: { type: 'boolean' }, addedAt: { type: 'string' },
     },
-    required: ['id', 'title', 'note', 'imageUrl', 'isHidden', 'addedAt'],
+    required: ['id', 'title', 'note', 'imageUrl', 'photos', 'isHidden', 'addedAt'],
   } as const;
   const PORTFOLIO_PAGE = {
     type: 'object', properties: { items: { type: 'array', items: PORTFOLIO_ITEM } }, required: ['items'],

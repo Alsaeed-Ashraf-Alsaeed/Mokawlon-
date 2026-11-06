@@ -1139,8 +1139,11 @@ describe('every table can be addressed and secured', () => {
     // the reads that could return no row. The app's `app_write_surface`, `complaint_counters` and
     // `outbox`, and analytics' first two, were table grants; the app's `moderators` and analytics'
     // six were column grants, which this count never saw (GR-1).
+    // `mokawlon_app` 103 -> 104 and `mokawlon_ro` 75 -> 76: `contractor_portfolio_photos` (0365), a project's pictures
+    // after its cover, read as the project is read (its policy asks the parent), by the two roles that read the
+    // portfolio; the worker reads neither.
     const EXPECTED_READABLE = {
-      mokawlon_app: 103, mokawlon_worker: 0, mokawlon_ro: 75,
+      mokawlon_app: 104, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};

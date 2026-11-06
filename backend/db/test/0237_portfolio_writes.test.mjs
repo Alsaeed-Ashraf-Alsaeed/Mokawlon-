@@ -74,21 +74,21 @@ const mine = async (who) => (await db.query(
   'SELECT * FROM contractor_portfolio WHERE account_id = $1 ORDER BY ordinal', [who])).rows;
 
 describe('0237 the portfolio', () => {
-  test('a project lands as one row per picture, sharing the title, numbered in order', async () => {
+  test('a project lands as ONE row, its first picture the cover, the rest its photos (0365), numbered in order', async () => {
     const a = await picture(me); const b = await picture(me);
     const out = await add(me, [a.id, b.id], { title: 'مجلس', note: 'تشطيب كامل', projectValue: 50000 });
-    assert.deepEqual([out.outcome, out.added], ['added', 2]);
+    assert.deepEqual([out.outcome, out.added], ['added', 1]);
     const rows = await mine(me);
-    assert.equal(rows.length, 2);
-    assert.deepEqual(rows.map((r) => r.image_url), [a.url, b.url], 'the pictures, in the order they were sent');
-    assert.deepEqual(rows.map((r) => r.ordinal), [1, 2]);
-    assert.deepEqual(rows.map((r) => r.title), ['مجلس', 'مجلس']);
-    assert.deepEqual(rows.map((r) => r.upload_id), [a.id, b.id], 'the row must remember which upload it came from');
+    assert.equal(rows.length, 1, 'each picture made a project of its own (before 0365)');
+    assert.deepEqual([rows[0].image_url, rows[0].upload_id], [a.url, a.id], 'the cover, and which upload it came from');
+    assert.deepEqual((await db.query('SELECT upload_id FROM contractor_portfolio_photos WHERE portfolio_id = $1 ORDER BY ordinal', [rows[0].id])).rows.map((r) => r.upload_id), [b.id]);
+    assert.deepEqual(rows.map((r) => r.ordinal), [1]);
+    assert.equal(rows[0].title, 'مجلس');
     assert.equal(Number(rows[0].project_value), 50000);
     // The next project continues the numbering rather than starting again.
     const c = await picture(me);
     assert.equal((await add(me, [c.id], { title: 'مطبخ' })).added, 1);
-    assert.deepEqual((await mine(me)).map((r) => r.ordinal), [1, 2, 3]);
+    assert.deepEqual((await mine(me)).map((r) => r.ordinal), [1, 2]);
   });
 
   test('the filter columns are copies of the ACCOUNT, not of what the caller sent', async () => {
@@ -220,10 +220,11 @@ describe('0237 the portfolio', () => {
     const rows = await mine(other);
     assert.equal(rows.length, 200);
     assert.equal(rows.find((r) => r.upload_id === pic.id).ordinal, 1, 'the freed number was not reused');
-    // Two at once take the next two free numbers, in the order they were sent.
+    // Two projects, one after the other, take the next two free numbers (each call is one project since 0365).
     await remove(other, rows[1].id); await remove(other, rows[2].id);
     const a = await picture(other); const b = await picture(other);
-    assert.equal((await add(other, [a.id, b.id])).added, 2);
+    assert.equal((await add(other, [a.id])).added, 1);
+    assert.equal((await add(other, [b.id])).added, 1);
     const after = await mine(other);
     assert.deepEqual(
       [after.find((r) => r.upload_id === a.id).ordinal, after.find((r) => r.upload_id === b.id).ordinal],

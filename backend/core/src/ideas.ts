@@ -236,6 +236,7 @@
 // column is an addition, not a break.
 import { type Queryer } from './properties.ts';
 import { BadCursorError, encodeCursor, decodeCursor } from './cursor.ts';
+import { projectPhotos, projectPhotosSql } from './portfolio-photos.ts';
 
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 24;
@@ -437,16 +438,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  */
 export async function ideaByAddress(
   db: Queryer, address: string,
-): Promise<{ item: IdeaPhoto; matchedBy: MatchedBy } | null> {
+): Promise<{ item: IdeaPhoto & { photos: string[] }; matchedBy: MatchedBy } | null> {
   const run = async (clause: string, values: unknown[]) => {
     const { rows } = await db.query(
-      `SELECT ${IDEA_COLUMNS}
+      `SELECT ${IDEA_COLUMNS}, ${projectPhotosSql('p')} AS photos
          FROM contractor_portfolio p
          JOIN contractor_directory d ON d.id = p.account_id
         WHERE NOT p.is_hidden AND ${clause}
         ORDER BY p.created_at DESC, p.id DESC
         LIMIT 1`, values);
-    return rows.length > 0 ? idea(rows[0]) : null;
+    // The detail opens the project's album (0365); the grid (C7) shows covers and reads none of it.
+    return rows.length > 0 ? { ...idea(rows[0]), photos: projectPhotos(rows[0].photos, String(rows[0].image_url ?? '')) } : null;
   };
 
   if (UUID.test(address)) {
@@ -487,4 +489,9 @@ export const IDEA_PAGE_SCHEMA = {
   required: ['items'],
 } as const;
 
-export const IDEA_ITEM_SCHEMA = IDEA_ITEM;
+/** C8, one idea: the grid's item and the project's every picture, the cover first (0365). The grid's items carry none. */
+export const IDEA_ITEM_SCHEMA = {
+  ...IDEA_ITEM,
+  properties: { ...IDEA_ITEM.properties, photos: { type: 'array', items: { type: 'string' } } },
+  required: [...IDEA_ITEM.required, 'photos'],
+} as const;

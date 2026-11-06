@@ -38,6 +38,7 @@
 // db suite rather than silently published.
 import { type Queryer } from './properties.ts';
 import { BadCursorError, encodeCursor, decodeCursor } from './cursor.ts';
+import { projectPhotos, projectPhotosSql } from './portfolio-photos.ts';
 
 export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
@@ -81,6 +82,8 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
+  /** Every picture of the project in order, the cover first (0365); `[imageUrl]` for a one-picture project. */
+  photos: string[];
   /**
    * The photograph's own trades and city, falling back to the contractor's.
    * See `contractorPhotos`.
@@ -229,6 +232,7 @@ export async function contractorPhotos(
             -- here, for the same family of reason.
             p.completed_on::text AS completed_on,
             p.created_at::text AS sort_key,
+            ${projectPhotosSql('p')} AS photos,
             -- The photograph's own, falling back to the account's. See 0203 and
             -- the note above: an override, not a copy.
             CASE WHEN p.trade_ids <> '{}' THEN p.trade_ids
@@ -251,6 +255,8 @@ export async function contractorPhotos(
       title: String(p.title ?? ''),
       note: String(p.note ?? ''),
       imageUrl: String(p.image_url ?? ''),
+      // Every picture of the project, the cover first (0365).
+      photos: projectPhotos(p.photos, String(p.image_url ?? '')),
       tradeIds: Array.isArray(p.trade_ids) ? p.trade_ids.map((t) => Number(t)) : [],
       cityId: p.city_id === null || p.city_id === undefined ? null : Number(p.city_id),
       // A date, not a timestamp — a contractor states a month, not an instant.
@@ -320,12 +326,14 @@ export const PHOTO_PAGE_SCHEMA = {
         properties: {
           id: { type: 'string' }, title: { type: 'string' }, note: { type: 'string' },
           imageUrl: { type: 'string' },
+          // Every picture of the project, the cover first (0365).
+          photos: { type: 'array', items: { type: 'string' } },
           tradeIds: { type: 'array', items: { type: 'integer' } },
           cityId: { type: ['integer', 'null'] },
           completedOn: { type: ['string', 'null'] },
           createdAt: { type: 'string' },
         },
-        required: ['id', 'imageUrl', 'createdAt'],
+        required: ['id', 'imageUrl', 'photos', 'createdAt'],
       },
     },
     nextCursor: { type: ['string', 'null'] },

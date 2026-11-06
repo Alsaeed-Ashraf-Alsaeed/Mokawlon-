@@ -98,6 +98,11 @@ export interface PortfolioView {
   title: string;
   note: string;
   when: Date | null;
+  /** How many pictures the project holds (PORTFOLIO-GALLERY, 0365): 1 on Firestore, where a project is one picture. */
+  photoCount: number;
+  /** Postgres only: the project's own page (C8, `/ideas/<id>`), which draws its album. Firestore's projects have no
+   *  id to address one by. */
+  href: string | null;
 }
 
 export interface ReviewView {
@@ -168,7 +173,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
     phone: u.phone,
     whatsapp: u.phone,
     portfolio: portfolioOf(u.projects).map((p) => ({
-      imageUrl: p.imageUrl, title: p.name, note: p.comment, when: parseStamp(p.date),
+      imageUrl: p.imageUrl, title: p.name, note: p.comment, when: parseStamp(p.date), photoCount: 1, href: null,
     })),
     portfolioTotal: portfolioOf(u.projects).length,
     jobsDone: u.jobsDone.length,
@@ -214,6 +219,7 @@ export function contractorDetailFromCore(
     whatsapp: d.whatsapp,
     portfolio: d.portfolio.map((p) => ({
       imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
+      photoCount: Math.max(1, p.photos?.length ?? 1), href: `/ideas/${encodeURIComponent(p.id)}`,
     })),
     portfolioTotal: d.portfolioTotal,
     jobsDone: d.jobsDoneCount,

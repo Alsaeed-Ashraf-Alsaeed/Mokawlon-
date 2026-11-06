@@ -31,6 +31,7 @@
 
 import { createHmac } from 'node:crypto';
 import type { Tx } from './actor.ts';
+import { projectPhotos, projectPhotosSql } from './portfolio-photos.ts';
 
 export interface MeTrade { id: number; label: string; primary: boolean }
 
@@ -406,6 +407,8 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
+  /** Every picture of the project in order, the cover first (0365); `[imageUrl]` for a one-picture project. */
+  photos: string[];
   cityId: number | null;
   completedOn: string | null;
   projectValue: number | null;
@@ -420,16 +423,17 @@ export async function readPortfolio(tx: Tx): Promise<PortfolioItem[]> {
     // `toISOString()` then converts it to UTC — which in Riyadh (+03) moves it to the
     // previous day. Measured: a project finished on 2026-03-01 came back as 2026-02-28.
     // A date is a day, not an instant, so it never becomes a Date at all.
-    `SELECT id, title, note, image_url, city_id,
-            to_char(completed_on, 'YYYY-MM-DD') AS completed_on,
-            project_value, is_hidden, created_at
-       FROM contractor_portfolio WHERE account_id = app_account_id()
-      ORDER BY ordinal, id`);
+    `SELECT p.id, p.title, p.note, p.image_url, p.city_id,
+            to_char(p.completed_on, 'YYYY-MM-DD') AS completed_on,
+            p.project_value, p.is_hidden, p.created_at, ${projectPhotosSql('p')} AS photos
+       FROM contractor_portfolio p WHERE p.account_id = app_account_id()
+      ORDER BY p.ordinal, p.id`);
   return rows.map((r) => ({
     id: String(r.id),
     title: String(r.title ?? ''),
     note: String(r.note ?? ''),
     imageUrl: String(r.image_url),
+    photos: projectPhotos(r.photos, String(r.image_url)),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     completedOn: r.completed_on === null || r.completed_on === undefined ? null : String(r.completed_on),
     projectValue: r.project_value === null || r.project_value === undefined ? null : Number(r.project_value),

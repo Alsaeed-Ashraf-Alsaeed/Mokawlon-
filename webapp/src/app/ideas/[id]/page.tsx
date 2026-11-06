@@ -103,14 +103,35 @@ export default async function IdeaPhotoPage({ params }: Params) {
             beside it on a wide viewport rather than stacked underneath, which
             is where the phone had to put it. */}
         <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
-          <Image
-            src={safeImageUrl(photo.imageUrl)}
-            alt={photo.title || "صورة عمل"}
-            width={1400}
-            height={1050}
-            className="w-full rounded-panel bg-tint object-cover shadow-lift"
-            priority
-          />
+          <div>
+            <Image
+              src={safeImageUrl(photo.imageUrl)}
+              alt={photo.title || "صورة عمل"}
+              width={1400}
+              height={1050}
+              className="w-full rounded-panel bg-tint object-cover shadow-lift"
+              priority
+            />
+            {/* The project's other pictures, in the order the contractor sent them (PORTFOLIO-GALLERY, 0365): the
+                album is the page, so they are drawn under the cover, each opening at its full size. */}
+            {photo.photos.length > 1 && (
+              <ul className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3" aria-label="صور المشروع">
+                {photo.photos.slice(1).map((url, i) => (
+                  <li key={`${url}-${i}`}>
+                    <a href={safeImageUrl(url)} target="_blank" rel="noopener noreferrer">
+                      <Image
+                        src={safeImageUrl(url)}
+                        alt={`${photo.title || "صورة عمل"} — ${i + 2}`}
+                        width={480}
+                        height={360}
+                        className="aspect-[4/3] w-full rounded-xl bg-tint object-cover"
+                      />
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
 
           <div className="lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
             {photo.title && (

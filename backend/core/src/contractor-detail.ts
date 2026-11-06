@@ -58,6 +58,7 @@
 // has consequences the canonical path does not have. They are set out at
 // `resolveContractor` rather than here, because that is where they bite.
 import { type Queryer } from './contractors.ts';
+import { projectPhotosSql } from './portfolio-photos.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -102,6 +103,8 @@ export interface PortfolioItem {
   title: string;
   note: string;
   imageUrl: string;
+  /** Every picture of the project in order, the cover first (0365); `[imageUrl]` for a one-picture project. */
+  photos: string[];
   /** The photograph's own trades and city, falling back to the contractor's. */
   tradeIds: number[];
   cityId: number | null;
@@ -405,6 +408,9 @@ export async function contractorById(
             -- paged route (C4) that will serve them fewer.
             (SELECT coalesce(json_agg(p), '[]'::json) FROM (
                SELECT c.id, c.ordinal, c.title, c.note, c.image_url AS "imageUrl",
+                      -- Every picture of the project, the cover first (0365): the strip shows the cover, a tile opens
+                      -- the album.
+                      ${projectPhotosSql('c')} AS photos,
                       -- ::text, AND THIS ONE WAS NEVER AT RISK, which is worth
                       -- a line because C4 and C7 were and the three look alike.
                       -- This column is inside json_agg, so POSTGRES serialises
@@ -499,12 +505,14 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
           id: { type: 'string' }, ordinal: { type: 'integer' },
           title: { type: 'string' }, note: { type: 'string' },
           imageUrl: { type: 'string' },
+          // Every picture of the project, the cover first (0365).
+          photos: { type: 'array', items: { type: 'string' } },
           tradeIds: { type: 'array', items: { type: 'integer' } },
           cityId: { type: ['integer', 'null'] },
           completedOn: { type: ['string', 'null'] },
 
         },
-        required: ['id', 'imageUrl'],
+        required: ['id', 'imageUrl', 'photos'],
       },
     },
     portfolioTotal: { type: 'integer' },
