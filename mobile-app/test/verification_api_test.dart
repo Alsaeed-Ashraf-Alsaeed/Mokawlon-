@@ -9,15 +9,16 @@
 // carry, is read from P2 — only for a rejected contractor.
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/photo_uploads.dart';
 import 'package:real_state/data/api/tokens.dart';
@@ -250,6 +251,45 @@ void main() {
     });
   });
 
+  group('verified meanwhile (rev11\'s FR23 F-1)', () {
+    http.Response meAs(String status) => http.Response(
+        jsonEncode(<String, dynamic>{'id': 'a', 'phone': _phone, 'name': 'مقاول', 'role': 'contractor', 'verificationStatus': status}), 200,
+        headers: _json);
+    const String said = 'حسابك موثق بالفعل، لا حاجة لإرسال طلب جديد';
+
+    test('P1\'S already_verified is the site\'s sentence, and the card takes /me — verified, the old note gone — so the form is not offered again', () async {
+      final _Rig r = _Rig(dir)
+        ..ask = (() => _refusal(409, 'conflict', 'already_verified'))
+        ..me = () => meAs('verified');
+      final c = cubitOn(r, me: _contractor(status: 'rejected')..verificationNote = 'رقم السجل التجاري يتكون من 10 أرقام');
+      c.cubit.meApi = MeApi(r.client);
+      expect(await c.cubit.submitVerificationFromCubit(document: VerificationDocument.commercialRegistration, documentNumber: '1010101010', documentPhoto: picked()),
+          said);
+      expect(r.heard, contains('GET /me'));
+      expect(c.cubit.currentUserModel!.verificationStatus, VerificationStatus.verified);
+      expect(c.cubit.currentUserModel!.verificationNote, '');
+      await Future<void>.delayed(Duration.zero);
+      expect(c.states, isNotEmpty);
+    });
+
+    test('A /me THAT FAILS, or that does not say verified, still leaves the card verified, on P1\'s word', () async {
+      for (final http.Response Function() me in <http.Response Function()>[() => _refusal(500, 'internal'), () => meAs('rejected')]) {
+        final _Rig r = _Rig(dir)
+          ..ask = (() => _refusal(409, 'conflict', 'already_verified'))
+          ..me = me;
+        final c = cubitOn(r, me: _contractor(status: 'rejected')..verificationNote = 'ملاحظة');
+        c.cubit.meApi = MeApi(r.client);
+        expect(await c.cubit.submitVerificationFromCubit(document: VerificationDocument.commercialRegistration, documentNumber: '1010101010', documentPhoto: picked()),
+            said);
+        expect(r.heard, contains('GET /me'));
+        expect(c.cubit.currentUserModel!.verificationStatus, VerificationStatus.verified);
+        expect(c.cubit.currentUserModel!.verificationNote, '');
+        await Future<void>.delayed(Duration.zero);
+        expect(c.states, isNotEmpty);
+      }
+    });
+  });
+
   group('the note, at the profile\'s load', () {
     Future<UserModel> load(_Rig r, String status, {String role = 'contractor'}) async {
       r.me = () => http.Response(
@@ -320,5 +360,73 @@ void main() {
       expect(find.text('برجاء إرفاق صورة الوثيقة'), findsOneWidget);
       expect(r.heard, isEmpty);
     });
+
+    // rev11's FR23 F-1: the form was opened on a rejection and the account is verified since. The
+    // form closes on the sentence, and the page under it is back; any other refusal keeps the form
+    // open with the sentence under it — the CONTROL, through the same steps.
+    for (final ({String reason, bool closes}) arm in <({String reason, bool closes})>[
+      (reason: 'already_verified', closes: true),
+      (reason: 'duplicate_document', closes: false),
+    ]) {
+      testWidgets('A REFUSAL OF ${arm.reason}: the form ${arm.closes ? 'closes on the sentence' : 'stays open with the sentence'}', (WidgetTester tester) async {
+        final File photo = picked();
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('plugins.flutter.io/image_picker'), (MethodCall call) async => photo.path);
+        addTearDown(() => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(const MethodChannel('plugins.flutter.io/image_picker'), null));
+        final _Rig r = _Rig(dir)
+          ..ask = (() => _refusal(409, 'conflict', arm.reason))
+          ..me = () => http.Response(
+              jsonEncode(<String, dynamic>{'id': 'a', 'phone': _phone, 'name': 'مقاول', 'role': 'contractor', 'verificationStatus': 'verified'}), 200,
+              headers: _json);
+        final UsersCubit cubit = UsersCubit()
+          ..verificationApi = r.api
+          ..meApi = MeApi(r.client)
+          ..currentUserModel = _contractor(status: 'rejected');
+        addTearDown(cubit.close);
+        tester.view.physicalSize = const Size(1200, 2400);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            home: BlocProvider<UsersCubit>.value(
+              value: cubit,
+              child: Builder(
+                builder: (BuildContext ctx) => Scaffold(
+                  body: TextButton(
+                    onPressed: () => Navigator.of(ctx).push(MaterialPageRoute<void>(
+                        builder: (_) => BlocProvider<UsersCubit>.value(value: cubit, child: const VerificationPage()))),
+                    child: const Text('الملف'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ));
+        await tester.tap(find.text('الملف'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('إرفاق صورة الوثيقة'));
+        await tester.pumpAndSettle();
+        expect(find.text('تغيير الصورة'), findsOneWidget, reason: 'the photograph is attached');
+        await tester.enterText(find.byType(TextField), '1010101010');
+        await tester.ensureVisible(find.text('إرسال الطلب'));
+        await tester.runAsync(() async {
+          await tester.tap(find.text('إرسال الطلب'));
+          for (int i = 0; i < 50 && !r.heard.contains('PUT /me/verification'); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+        });
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(r.heard, contains('PUT /me/verification'));
+        final String said = kApiConflictMessages[arm.reason]!;
+        expect(find.byType(VerificationPage), arm.closes ? findsNothing : findsOneWidget);
+        expect(find.text('الملف'), arm.closes ? findsOneWidget : findsNothing);
+        expect(find.text(said), findsOneWidget);
+        await tester.pump(const Duration(seconds: 6));
+      });
+    }
   });
 }

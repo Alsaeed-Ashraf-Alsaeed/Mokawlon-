@@ -58,6 +58,15 @@ class _VerificationPageState extends State<VerificationPage> {
             );
 
     if (!mounted) return;
+    // P1's already_verified (rev11's FR23 F-1): verified since this form opened, so there is
+    // nothing to ask; the form closes on the sentence and the card underneath shows the badge.
+    if (problem != null &&
+        context.read<UsersCubit>().currentUserModel?.verificationStatus ==
+            VerificationStatus.verified) {
+      Navigator.of(context).maybePop();
+      showDoneToast(problem, context);
+      return;
+    }
     setState(() {
       _sending = false;
       _error = problem;

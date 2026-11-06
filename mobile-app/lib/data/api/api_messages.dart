@@ -172,6 +172,10 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // account may file in all.
   'duplicate_document': 'سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب',
   'too_many_documents': 'بلغت الحد الأقصى لعدد الوثائق المرسلة. تواصل مع الدعم.',
+  // P1's (VERIFY-RESUBMIT, rev11's FR23 F-1): the account is verified already. The form was drawn
+  // from the status read when it opened, so a contractor verified meanwhile (a moderator, another
+  // device) reaches the door; the site's sentence, word for word.
+  'already_verified': 'حسابك موثق بالفعل، لا حاجة لإرسال طلب جديد',
   'not_what_was_signed': 'تعذر رفع الصورة، برجاء المحاولة مرة أخرى',
   // H4i (0302): the same two sentences as kApiMessages, which a test holds them to.
   'photo_gone': 'إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ',

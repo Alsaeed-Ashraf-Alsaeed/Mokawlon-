@@ -1992,12 +1992,30 @@ class UsersCubit extends Cubit<UserStates> {
       // A 403, which apiMessage reads by its code alone; the sentence is this
       // method's own for a customer, said before anything is sent.
       if (e.reason == 'not_a_contractor') return 'التوثيق متاح للمقاولين فقط';
+      // Verified meanwhile (rev11's FR23 F-1): the form was drawn from the status read when it
+      // opened. The card takes the account as /me now has it, with when it was verified; a /me that
+      // fails still leaves it verified, on P1's word, so the form is not offered again. The page
+      // reads the status to close the form.
+      if (e.code == 'conflict' && e.reason == 'already_verified') await _adoptVerified(me);
       return apiMessage(e);
     }
     me.verificationStatus = answer.status;
     me.verificationNote = answer.note;
     _safeEmit(UserDataStates(userModel: me));
     return answer.status == VerificationStatus.rejected ? answer.note : null;
+  }
+
+  Future<void> _adoptVerified(UserModel me) async {
+    try {
+      final UserModel answer = await _meApi.me();
+      if (answer.verificationStatus == VerificationStatus.verified) return _adopt(answer);
+    } catch (e, s) {
+      _logError('submitVerificationFromCubit already_verified /me', e, s);
+    }
+    me
+      ..verificationStatus = VerificationStatus.verified
+      ..verificationNote = '';
+    _safeEmit(UserDataStates(userModel: me));
   }
 
   /// Marks the signed-in contractor as taking on work, or not.

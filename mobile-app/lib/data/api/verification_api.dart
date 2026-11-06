@@ -47,7 +47,7 @@ class VerificationApi {
   /// now stands — pending with its note, or refused at once for a malformed
   /// number. Refused by name: 403 `forbidden` (reason `not_a_contractor`), 409
   /// `conflict` (reasons `nothing_uploaded`, `duplicate_document`,
-  /// `too_many_documents`).
+  /// `too_many_documents`, `already_verified`).
   Future<MyVerification> submit({
     required VerificationDocument document,
     required String documentNumber,
