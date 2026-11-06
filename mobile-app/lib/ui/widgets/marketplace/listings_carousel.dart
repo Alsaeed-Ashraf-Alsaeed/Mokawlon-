@@ -41,8 +41,11 @@ class ListingsCarousel extends StatelessWidget {
     return BlocBuilder<ListingsCubit, ListingsStates>(
       buildWhen: (ListingsStates previous, ListingsStates current) =>
           current is ListingsStripState,
-      builder: (BuildContext context, ListingsStates state) {
-        if (state is! ListingsStripState || state.loading) {
+      builder: (BuildContext context, ListingsStates current) {
+        // The strip held, not the cubit's state: built again after the market board was read, the
+        // state is the board's, and this drew its skeleton until the next strip ([ListingsCubit.strip]).
+        final ListingsStripState? state = context.read<ListingsCubit>().strip;
+        if (state == null || state.loading) {
           return SkeletonCarousel(height: _cardHeight, itemWidth: 260.w);
         }
         if (state.isEmpty) {

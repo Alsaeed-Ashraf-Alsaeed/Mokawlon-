@@ -102,9 +102,19 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   bool get mineFailed => _mineFailed;
   bool _mineFailed = false;
 
+  /// The home strip as last emitted, whatever this cubit emitted since. The cubit's state is
+  /// whichever of its lists it read last: after a block or an unblock reads the strip and the board
+  /// again, it is the board's. The home feed is a plain ListView, so a strip scrolled away is
+  /// disposed, and one built again drew from that state: the section stayed away until the next
+  /// strip read (rev22's O-1 on REPORT-BY-CONTENT-app, «عقارات» gone after a lift). The strip
+  /// widget draws this instead. Null until the first strip is emitted.
+  SponsoredStripState? get strip => _strip;
+  SponsoredStripState? _strip;
+
   @override
   void emit(SponsoredStates state) {
     if (state is SponsoredMineState) _mineFailed = state.error != null;
+    if (state is SponsoredStripState) _strip = state;
     super.emit(state);
   }
 

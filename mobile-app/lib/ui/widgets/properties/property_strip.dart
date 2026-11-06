@@ -39,9 +39,11 @@ class PropertyStrip extends StatelessWidget {
     return BlocBuilder<PropertiesCubit, PropertiesStates>(
       buildWhen: (PropertiesStates previous, PropertiesStates current) =>
           current is PropertiesStripState,
-      builder: (BuildContext context, PropertiesStates state) {
-        if (state is! PropertiesStripState) return const SizedBox.shrink();
-        if (state.isEmpty) return const SizedBox.shrink();
+      builder: (BuildContext context, PropertiesStates current) {
+        // The strip held, not the cubit's state: built again after the board was read, the state is
+        // the board's ([PropertiesCubit.strip]).
+        final PropertiesStripState? state = context.read<PropertiesCubit>().strip;
+        if (state == null || state.isEmpty) return const SizedBox.shrink();
         return SizedBox(
           height: kPropertyCardHeight.w,
           child: ListView.separated(
@@ -97,10 +99,10 @@ class PropertiesHomeSection extends StatelessWidget {
     return BlocBuilder<PropertiesCubit, PropertiesStates>(
       buildWhen: (PropertiesStates previous, PropertiesStates current) =>
           current is PropertiesStripState,
-      builder: (BuildContext context, PropertiesStates state) {
-        if (state is! PropertiesStripState || state.isEmpty) {
-          return const SizedBox.shrink();
-        }
+      builder: (BuildContext context, PropertiesStates current) {
+        // The strip held, not the cubit's state ([PropertiesCubit.strip]).
+        final PropertiesStripState? state = context.read<PropertiesCubit>().strip;
+        if (state == null || state.isEmpty) return const SizedBox.shrink();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,

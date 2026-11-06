@@ -42,8 +42,11 @@ class SponsoredStrip extends StatelessWidget {
       // Without this the home screen rebuilds on an admin's every keystroke.
       buildWhen: (SponsoredStates previous, SponsoredStates current) =>
           current is SponsoredStripState,
-      builder: (BuildContext context, SponsoredStates state) {
-        if (state is! SponsoredStripState) return const SizedBox.shrink();
+      builder: (BuildContext context, SponsoredStates current) {
+        // The strip held, not the cubit's state: built again after «إعلاناتي» or a queue was read,
+        // the state is theirs ([SponsoredCubit.strip]).
+        final SponsoredStripState? state = context.read<SponsoredCubit>().strip;
+        if (state == null) return const SizedBox.shrink();
         // Loading and failure both render as nothing. See the class doc.
         if (state.isEmpty) return const SizedBox.shrink();
         return _Strip(ads: state.ads);
