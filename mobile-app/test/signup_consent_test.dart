@@ -153,24 +153,31 @@ void main() {
     final _Api api = _Api();
     final AuthCubit cubit = api.cubit();
     await _pumpWall(tester, cubit);
-    expect(find.text('صاحب مشروع أو عقار'), findsOneWidget,
+    // The name first: the field sits above the guide, and the list builds lazily, so once the cards are
+    // scrolled to it is no longer built.
+    await tester.enterText(find.byType(TextField), 'سالم');
+    final Finder customerCard = find.byKey(const ValueKey<String>('signup-role-customer'));
+    final Finder contractorCard = find.byKey(const ValueKey<String>('signup-role-contractor'));
+    await tester.dragUntilVisible(
+        find.descendant(of: customerCard, matching: find.text('صاحب مشروع أو عقار')), find.byType(ListView), const Offset(0, -150));
+    expect(find.descendant(of: customerCard, matching: find.text('صاحب مشروع أو عقار')), findsOneWidget,
         reason: 'the owner, 6 Nov 2026: a name "more descriptive of their role" than «عميل» or «مستخدم عادي»');
     expect(find.text('عميل'), findsNothing);
     for (final String line in <String>['اطلب مشروعك واستقبل عروض أسعار من المقاولين', 'اعرض عقارك للبيع أو الإيجار',
         'انشر إعلانًا عن نشاطك أو خدماتك']) {
       expect(find.text(line), findsOneWidget, reason: 'the customer account is told: $line');
     }
-    await tester.enterText(find.byType(TextField), 'سالم');
     // The card's title, scrolled into view: a whole card can be taller than the screen above the
     // terms row and the button, which stay put.
-    await tester.dragUntilVisible(find.text('مقاول'), find.byType(ListView), const Offset(0, -150));
-    await tester.ensureVisible(find.text('مقاول'));
+    final Finder contractorTitle = find.descendant(of: contractorCard, matching: find.text('مقاول'));
+    await tester.dragUntilVisible(contractorTitle, find.byType(ListView), const Offset(0, -150));
+    await tester.ensureVisible(contractorTitle);
     await tester.pumpAndSettle();
     await tester.dragUntilVisible(
         find.text('تصفّح المشاريع المطلوبة وقدّم عروض أسعارك'), find.byType(ListView), const Offset(0, -150));
-    await tester.ensureVisible(find.text('مقاول'));
+    await tester.ensureVisible(contractorTitle);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('مقاول'));
+    await tester.tap(contractorTitle);
     await tester.pump();
     await tester.tap(find.byType(Checkbox));
     await tester.pump();
@@ -178,5 +185,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(jsonDecode(api.registrations.single.body)['role'], 'contractor');
     await cubit.close();
+  });
+
+  testWidgets('SIGN-UP GUIDE (the owner, 6 Nov): who each account is for, what it cannot do, and the two side by side',
+      (WidgetTester tester) async {
+    final _Api api = _Api();
+    final AuthCubit cubit = api.cubit();
+    await _pumpWall(tester, cubit);
+    expect(find.text('أيّ حساب يناسبك؟'), findsOneWidget);
+    expect(find.text('• تبحث عن مقاول ينفّذ لك عملًا؟ اختر «صاحب مشروع أو عقار»'), findsOneWidget);
+    expect(find.text('• تنفّذ أعمال المقاولات وتريد مشاريع جديدة؟ اختر «مقاول»'), findsOneWidget);
+    final Finder customerCard = find.byKey(const ValueKey<String>('signup-role-customer'));
+    final Finder contractorCard = find.byKey(const ValueKey<String>('signup-role-contractor'));
+    await tester.dragUntilVisible(find.descendant(of: customerCard, matching: find.text('لا يقدّم عروض أسعار على المشاريع، فهذا لحساب المقاول')),
+        find.byType(ListView), const Offset(0, -150));
+    expect(find.descendant(of: customerCard, matching: find.text('لا يقدّم عروض أسعار على المشاريع، فهذا لحساب المقاول')),
+        findsOneWidget);
+    await tester.dragUntilVisible(find.descendant(of: contractorCard, matching: find.text('لا ينشر طلب مشروع لاستقبال العروض، فهذا لحساب صاحب المشروع')),
+        find.byType(ListView), const Offset(0, -150));
+    expect(find.descendant(of: contractorCard, matching: find.text('لا ينشر طلب مشروع لاستقبال العروض، فهذا لحساب صاحب المشروع')),
+        findsOneWidget);
+    expect(find.descendant(of: contractorCard, matching: find.textContaining('سجّل بهذا الحساب إذا كنت مقاولًا')), findsOneWidget);
+    await cubit.close();
+  });
+
+  test('the comparison tells the truth the server and the app enforce, row by row', () {
+    // Stated here, not read back from the table: a quote, a portfolio and verification answer
+    // `not_a_contractor` to any other account; «اطلب خدمة» is offered only to a non-contractor;
+    // a property, an advert and a market listing are open to every signed-in account.
+    const Map<String, List<bool>> truth = <String, List<bool>>{
+      'نشر طلب مشروع واستقبال عروض الأسعار': <bool>[true, false],
+      'تقديم عروض أسعار على المشاريع': <bool>[false, true],
+      'ملف تجاري بالأعمال السابقة والتقييمات': <bool>[false, true],
+      'توثيق الحساب كمقاول': <bool>[false, true],
+      'عرض عقار للبيع أو الإيجار': <bool>[true, true],
+      'نشر إعلان': <bool>[true, true],
+      'عرض منتجات ومعدات في السوق': <bool>[true, true],
+      'المحادثة': <bool>[true, true],
+    };
+    expect(<String, List<bool>>{for (final SignupDifference d in signupComparison) d.label: <bool>[d.customer, d.contractor]},
+        truth);
   });
 }

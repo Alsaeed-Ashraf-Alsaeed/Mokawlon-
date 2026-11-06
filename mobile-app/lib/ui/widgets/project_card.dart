@@ -99,7 +99,7 @@ class ProjectCard extends StatelessWidget {
                   // whether it is worth opening.
                   if (_countsPhotos)
                     AppChip(
-                      label: '${askedService.photoTotal} صور',
+                      label: photoCountLabel(askedService.photoTotal),
                       icon: Icons.photo_camera_outlined,
                     ),
                   // The trades before the budget, the order the reader asks in: a range is the
@@ -365,3 +365,13 @@ class ProjectCard extends StatelessWidget {
     );
   }
 }
+
+/// A count of pictures in Arabic, the site's words (main2, 6 Nov 2026): «صورة واحدة», «صورتان»,
+/// «N صور» for three to ten, and «N صورة» above ten — where the chip said «2 صور» for two.
+String photoCountLabel(int n) {
+  if (n == 1) return 'صورة واحدة';
+  if (n == 2) return 'صورتان';
+  if (n >= 3 && n <= 10) return '$n صور';
+  return '$n صورة';
+}
+
