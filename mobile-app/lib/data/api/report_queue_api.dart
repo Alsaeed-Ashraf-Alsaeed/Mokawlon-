@@ -27,6 +27,7 @@ class QueuedReport {
     required this.reportedName,
     required this.reportedPhone,
     required this.othersOpen,
+    this.heldPhotos = const <String>[],
   });
 
   /// Tolerant of missing and wrong-typed fields, as [ContentReport.fromJson]
@@ -52,8 +53,20 @@ class QueuedReport {
       // PENDING report against the account, so a pending row counts itself and
       // a closed one does not (the site's reportRow, which lists pending only).
       othersOpen: max(0, status == ReportStatus.pending ? open - 1 : open),
+      // REPORT-HOLD (main2's O2 field): the pictures held while an open report
+      // stands; a closed row draws none even if a stale read carried some, as
+      // the site does.
+      heldPhotos: status == ReportStatus.pending && j['heldPhotos'] is List
+          ? <String>[
+              for (final Object? u in j['heldPhotos'] as List)
+                if (u is String && u.trim().isNotEmpty) u.trim(),
+            ].take(maxHeldPhotos).toList()
+          : const <String>[],
     );
   }
+
+  /// O2's cap on [heldPhotos].
+  static const int maxHeldPhotos = 10;
 
   final String id;
   final String kindLabel;
@@ -80,6 +93,11 @@ class QueuedReport {
   /// counted.
   final int othersOpen;
 
+  /// The pictures the contractor dropped from the reported project while this
+  /// report was open (B6 edit or B5 removal), newest first, at most ten. Empty
+  /// for any other report, and once the report closes.
+  final List<String> heldPhotos;
+
   /// This row once another open report against the same account is decided:
   /// one fewer besides itself, never below none.
   QueuedReport oneFewerOpen() => QueuedReport(
@@ -96,6 +114,7 @@ class QueuedReport {
         reportedName: reportedName,
         reportedPhone: reportedPhone,
         othersOpen: max(0, othersOpen - 1),
+        heldPhotos: heldPhotos,
       );
 }
 

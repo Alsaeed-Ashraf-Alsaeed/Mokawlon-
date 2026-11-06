@@ -27,6 +27,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart' show AppChip;
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/data/api/page.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -44,7 +45,8 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 /// O2's row (report-routes.ts's REPORT), every field it requires.
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
-        String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z'}) =>
+        String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
+        Object heldPhotos = const <String>[]}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
@@ -53,6 +55,7 @@ Map<String, dynamic> _row(String id,
       'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
       'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
       'reportedName': reportedId == null ? null : 'مقاول التجربة', 'openAgainstReported': open, 'takedownAvailable': false,
+      'heldPhotos': heldPhotos,
     };
 
 class _Server {
@@ -152,6 +155,21 @@ void main() {
       expect(others, <List<int>>[<int>[1, 0], <int>[2, 0], <int>[2, 0]]);
     });
 
+    test('REPORT-HOLD: O2\'s heldPhotos — the addresses in O2\'s order, the blank and the malformed left out, at most ten; none on a closed row even if a stale read carried some; a missing field is none; a count kept after a verdict keeps them', () {
+      List<String> held(Map<String, dynamic> row) => QueuedReport.fromJson(row).heldPhotos;
+      final List<String> eleven = <String>[for (int i = 0; i < 11; i++) 'https://img.mokawlon.test/p$i.webp'];
+      expect(held(_row(_r1, heldPhotos: <Object?>['https://img.mokawlon.test/b.webp', '', '  ', null, 7, 'https://img.mokawlon.test/a.webp'])),
+          <String>['https://img.mokawlon.test/b.webp', 'https://img.mokawlon.test/a.webp']);
+      expect(held(_row(_r1, heldPhotos: eleven)), eleven.take(10).toList());
+      for (final String closed in <String>['resolved', 'dismissed']) {
+        expect(held(_row(_r1, status: closed, heldPhotos: eleven)), isEmpty, reason: closed);
+      }
+      expect(held(_row(_r1)..remove('heldPhotos')), isEmpty);
+      expect(held(_row(_r1, heldPhotos: 'https://img.mokawlon.test/a.webp')), isEmpty);
+      final QueuedReport kept = QueuedReport.fromJson(_row(_r1, open: 3, heldPhotos: eleven.take(2).toList())).oneFewerOpen();
+      expect(<Object>[kept.othersOpen, kept.heldPhotos], <Object>[1, eleven.take(2).toList()]);
+    });
+
     test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       await s.api.decide(_r1, resolved: true, note: '  تم حذف الرسالة  ');
@@ -230,6 +248,30 @@ void main() {
       expect(find.text('الكل'), findsNothing, reason: 'O2 serves one status at a time');
       expect(find.widgetWithText(AppChip, 'بانتظار المراجعة'), findsNothing, reason: 'a waiting row names no verdict');
       expect(find.text('تحميل المزيد'), findsNothing, reason: 'O2 named no next page');
+    });
+
+    testWidgets('REPORT-HOLD: an open row\'s held pictures under the site\'s heading, one 96 thumbnail each, below the reported words and above «المُبلَّغ عنه:»; a row with none, and a closed row, draw no heading', (WidgetTester tester) async {
+      const List<String> two = <String>['https://img.mokawlon.test/b.webp', 'https://img.mokawlon.test/a.webp'];
+      await pump(tester, _Server(<Map<String, dynamic>>[
+        _row(_r1, heldPhotos: two),
+        _row(_r2, open: 0, heldPhotos: const <String>[]),
+      ]));
+      expect(find.text(kReportQueueHeldPhotos), findsOneWidget);
+      final Finder strip = find.byKey(const ValueKey<String>('report-held-photos-$_r1'));
+      expect(<String>[for (final RemoteImage i in tester.widgetList<RemoteImage>(find.descendant(of: strip, matching: find.byType(RemoteImage)))) i.url], two);
+      expect(find.byKey(const ValueKey<String>('report-held-photos-$_r2')), findsNothing);
+      expect(tester.getSize(find.descendant(of: strip, matching: find.byType(RemoteImage)).first).width,
+          moreOrLessEquals(tester.getSize(strip).height));
+      final double summary = tester.getTopLeft(find.text('حوّل العربون على هذا الحساب').first).dy;
+      final double heading = tester.getTopLeft(find.text(kReportQueueHeldPhotos)).dy;
+      final double parties = tester.getTopLeft(find.textContaining('المُبلَّغ عنه:').first).dy;
+      expect(<bool>[summary < heading, heading < tester.getTopLeft(strip).dy, tester.getBottomLeft(strip).dy < parties], <bool>[true, true, true]);
+    });
+
+    testWidgets('REPORT-HOLD: a closed row draws no held pictures even if the read carried some', (WidgetTester tester) async {
+      await pump(tester, _Server(<Map<String, dynamic>>[_row(_r1, status: 'resolved', heldPhotos: const <String>['https://img.mokawlon.test/a.webp'])]));
+      expect(find.text('حوّل العربون على هذا الحساب'), findsOneWidget, reason: 'the row is drawn');
+      expect(<int>[find.text(kReportQueueHeldPhotos).evaluate().length, find.byType(RemoteImage).evaluate().length], <int>[0, 0]);
     });
 
     testWidgets('A ROW with no other report open, against no account, by a guest, reopened with an old note: no count, no «عرض الحساب», no reporter, and no verdict', (WidgetTester tester) async {

@@ -14,6 +14,7 @@ import '../../data/models/content_report_model.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/home/remote_image.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'each_worker_page.dart';
 
@@ -43,6 +44,10 @@ class ReportQueueApiPage extends StatefulWidget {
 const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
 const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
 const String kReportQueueOthersOpen = 'بلاغات أخرى مفتوحة ضده:';
+
+/// The heading over the pictures dropped while the report was open — the site's
+/// copy, word for word (REPORT-HOLD).
+const String kReportQueueHeldPhotos = 'صور حذفها المقاول من المشروع بعد البلاغ';
 
 /// «عرض الحساب» on an account C2 does not answer: a customer, a suspended
 /// contractor or a deleted account have no public page, and C2 says the same
@@ -428,6 +433,36 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
                 maxLines: 4,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.r, height: 1.5, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+          // Below the reported words and above «المُبلَّغ عنه:», as the site draws them;
+          // only an open report carries any (QueuedReport.fromJson).
+          if (report.heldPhotos.isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            Text(
+              kReportQueueHeldPhotos,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+            ),
+            SizedBox(height: 6.h),
+            SizedBox(
+              key: ValueKey<String>('report-held-photos-${report.id}'),
+              height: 96.r,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount: report.heldPhotos.length,
+                separatorBuilder: (_, __) => SizedBox(width: 6.w),
+                itemBuilder: (BuildContext _, int i) => ClipRRect(
+                  borderRadius: BorderRadius.circular(10.r),
+                  child: RemoteImage(
+                    url: report.heldPhotos[i],
+                    width: 96.r,
+                    height: 96.r,
+                    fallbackIcon: Icons.image_outlined,
+                    backgroundColor: Colors.grey.shade100,
+                  ),
+                ),
               ),
             ),
           ],
