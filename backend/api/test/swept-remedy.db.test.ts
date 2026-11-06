@@ -226,6 +226,27 @@ describe('a property paused in a run that has since ended comes back with the ne
     assert.deepEqual(await told(id), LIVE_PROPERTY);
   });
 
+  // 0362 (rev11's FEATURE REVIEW 25, F-1, their P3b): the licence had lapsed too, so the approval that replaces the
+  // ended run cannot switch it on; it marks the property retired for its licence, and the approval after the licence is
+  // fixed switches it on by 0350's path, where the old pause carried into the new run.
+  test('paused, run over, licence lapsed: the approval leaves it off and marks it retired; the licence fixed, the next approval puts it on the board', async (t) => {
+    if (needDb(t)) return;
+    const k = tag(), id = await approvedProperty(k);
+    await asSeller((tx) => setPropertyFlags(tx, id, { isActive: false }));
+    // The run ends and the licence lapses (a content change: back to pending, as an edit would send it).
+    await owner!.query(`UPDATE properties SET expires_at = now() - interval '1 minute', ad_license_expiry = '2019-06-01' WHERE id = $1`, [id]);
+    assert.equal(await asModerator((tx) => decideProperty(tx, id, 'approved', null, 60)), 'decided');
+    assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: false, retired: true, retired_expiry: true, on_board: false },
+      'the blocked switch-on was not owed');
+    assert.deepEqual(await told(id), {
+      title: 'تم اعتماد إعلانك العقاري',
+      body: 'إعلانك "فيلا للبيع" اعتُمد، لكن ترخيص الإعلان ناقص أو منتهي الصلاحية. حدّث رقم الترخيص وتاريخه في الإعلان ليعود للنشر',
+    });
+    await editAndApproveProperty(id, k);
+    assert.deepEqual(await propertyRow(id), { status: 'approved', is_active: true, retired: false, retired_expiry: false, on_board: true });
+    assert.deepEqual(await told(id), LIVE_PROPERTY);
+  });
+
   test('CONTROL: a pause in a run still going stays a pause, and the notice says so', async (t) => {
     if (needDb(t)) return;
     const k = tag(), id = await approvedProperty(k);

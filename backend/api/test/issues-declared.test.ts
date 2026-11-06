@@ -62,7 +62,8 @@ describe('a declared 400 carries the validation failure\'s issues (ISSUES-19)', 
 
   // ISSUES-SWEEP (rev11's stronger arm on FEATURE REVIEW 4, queued then): the lookup above reads what a schema SAYS;
   // this drives one validation failure through every route that declares a 400 and reads what ARRIVES, so a door no
-  // schema shows (a route's own errorHandler, a serializer of its own, a hook that answers first) is seen too. The
+  // schema shows (a route's own errorHandler, a serializer of its own, B-NUL's hook) is seen too; a route hook that
+  // answers by design before validation (PATCH /me's `isAvailable: null`, 400 `invalid`) is not driven (rev11, FR25). The
   // failure is the cheapest the route's own schema refuses: an unknown query key where the query refuses unknowns
   // (`removeAdditional: false`), else a body of the wrong type, else a NUL (B-NUL's hook, before validation). A path
   // parameter takes `x`: a route that checks its shape refuses that first, which is the same failure. HEAD is
