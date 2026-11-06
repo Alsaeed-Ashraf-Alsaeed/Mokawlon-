@@ -302,7 +302,9 @@ class SponsoredAd {
   /// The author's own list and page read it from `/me/ads` (`adJsonFromMine`); the public
   /// advert serves none (`adJsonFromPublic` sets 0), so a page draws it only when it is above 0.
   /// An opening is recorded through I7 (`countOpening` in views_api.dart): signed in, once per
-  /// device, and the server's `content_view` counts each viewer once a day (0160).
+  /// device, and the server's `content_view` counts each viewer once a day (0160). The Firebase
+  /// build's count, as [AskedService.views] was: Deduplicated per device in `shared_preferences`
+  /// and incremented with `FieldValue.increment`.
   int views;
 
   /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).

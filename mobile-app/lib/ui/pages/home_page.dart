@@ -324,10 +324,9 @@ class _HomePageState extends State<HomePage>
   // account.
   // ==========================================================================
 
-  /// The label under the centre destination.
-  //
   // THE OWNER, 6 Nov 2026 (asked, with 4.2.2 named): «أعلن» is every signed-in account's centre
   // action, a customer's too; a customer still posts a job from the home feed's «اطلب خدمة».
+  /// The label under the centre destination.
   String get publishLabel {
     if (isGuestUser) return 'احسب';
     return 'أعلن';
