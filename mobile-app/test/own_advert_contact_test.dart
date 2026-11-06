@@ -160,7 +160,8 @@ Property _property({String owner = ''}) => Property.fromJson(<String, dynamic>{
       'isActive': true,
     }, id: _id);
 
-Listing _listing({String owner = ''}) => Listing.fromJson(<String, dynamic>{
+Listing _listing({String owner = '', int views = 0}) => Listing.fromJson(<String, dynamic>{
+      'views': views,
       'ownerPhone': owner, 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': 'حديد تسليح للبيع', 'description': 'وصف',
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
@@ -377,6 +378,16 @@ void main() {
         expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 1, 1]);
       });
     }
+
+    testWidgets('A LISTING\'S VIEWS: the API serves no count (listingJsonFromApi reads 0), so no eye and no «0 مشاهدة»; a count '
+        'there is, drawn (the control)', (WidgetTester tester) async {
+      for (final int views in <int>[0, 7]) {
+        await _pump(tester, ListingPage(listing: _listing(owner: _publisher, views: views)));
+        await _settle(tester);
+        expect(<int>[find.text('$views مشاهدة').evaluate().length, find.byIcon(Icons.visibility_outlined).evaluate().length],
+            views > 0 ? <int>[1, 1] : <int>[0, 0], reason: '$views');
+      }
+    });
 
     testWidgets("A CONTRACTOR'S PROFILE seen by a guest: the bar, whole", (WidgetTester tester) async {
       await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{

@@ -46,8 +46,9 @@ const String _pause = 'إيقاف مؤقت', _resume = 'إعادة التشغي�
 final String _past = DateTime.now().subtract(const Duration(minutes: 1)).toString();
 final String _future = DateTime.now().add(const Duration(days: 30)).toString();
 
-Listing _listing({String status = 'approved', String deal = 'available', bool isActive = true, required String expiresAt}) =>
+Listing _listing({String status = 'approved', String deal = 'available', bool isActive = true, required String expiresAt, int views = 0}) =>
     Listing.fromJson(<String, dynamic>{
+      'views': views,
       'ownerPhone': _seller, 'ownerName': 'مورد', 'title': 'عرض للاختبار', 'description': 'وصف كافٍ للاختبار',
       'category': 'cement', 'offerType': 'sell', 'city': 'الرياض', 'placeTags': <String>['الرياض'],
       'images': <String>[], 'date': DateTime.now().toString(), 'expiresAt': expiresAt, 'status': status,
@@ -185,6 +186,23 @@ void main() {
       });
     }
   });
+
+  for (final int views in <int>[0, 7]) {
+    testWidgets('«عروضي» VIEWS ($views): the API serves no listing count (listingJsonFromApi reads 0), so the row draws no eye '
+        'and no «0»; a count there is, drawn (the control)', (WidgetTester tester) async {
+      userPhone = _seller;
+      isGuestUser = false;
+      final ListingsCubit cubit =
+          ListingsCubit(listingsWrites: _Api(), listingsOwner: _Owner(_listing(expiresAt: _future, views: views)));
+      cubit.bind(_seller);
+      addTearDown(cubit.close);
+      await _pump(tester, BlocProvider<ListingsCubit>.value(value: cubit, child: MyListingsPage(user: _user())));
+      await tester.pumpAndSettle();
+      expect(find.text('عرض للاختبار'), findsOneWidget, reason: 'CONTROL: the row is drawn');
+      expect(<int>[find.text('$views').evaluate().length, find.byIcon(Icons.visibility_outlined).evaluate().length],
+          views > 0 ? <int>[1, 1] : <int>[0, 0]);
+    });
+  }
 
   group('PropertyStatusPill reads a lapsed licence or an ended run before the pause, as ownerStatusOf does', () {
     final Map<String, (Property, String)> arms = <String, (Property, String)>{

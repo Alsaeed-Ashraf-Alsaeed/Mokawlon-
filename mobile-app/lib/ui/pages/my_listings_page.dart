@@ -236,14 +236,18 @@ class _MyListingsPageState extends State<MyListingsPage> {
         Row(
           children: <Widget>[
             ListingStatusPill(listing: listing),
-            SizedBox(width: 6.w),
-            Icon(Icons.visibility_outlined,
-                size: 13.r, color: AppTheme.textFaint),
-            SizedBox(width: 2.w),
-            Text(
-              '${listing.views}',
-              style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-            ),
+            // The API serves no listing view count (listingJsonFromApi reads it as 0), so the eye is
+            // drawn only for a count there is, as «إعلاناتي» draws an advert's.
+            if (listing.views > 0) ...<Widget>[
+              SizedBox(width: 6.w),
+              Icon(Icons.visibility_outlined,
+                  size: 13.r, color: AppTheme.textFaint),
+              SizedBox(width: 2.w),
+              Text(
+                '${listing.views}',
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+              ),
+            ],
             const Spacer(),
             if (busy)
               SizedBox(
