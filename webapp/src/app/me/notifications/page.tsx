@@ -10,7 +10,8 @@ import { myNotifications } from "@/lib/data/me";
 import { viewFromCore, viewFromFirestoreRow, type NotificationView } from "@/lib/models/notification";
 import { NotificationList } from "@/components/me/NotificationList";
 import { MeShell, Empty } from "@/components/me/MeShell";
-import { BadCursorError, myNotifications as inbox } from "../../../../../backend/core/src/notifications.ts";
+import { BadCursorError, myNotifications as inbox, standingOf, targetStandings } from "../../../../../backend/core/src/notifications.ts";
+import { moderatorStanding } from "../../../../../backend/core/src/me.ts";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +36,10 @@ async function firebaseNotifications(): Promise<Listed | null> {
 async function apiNotifications(cursor: string | null): Promise<Listed | "again" | null> {
   const found = await asVisitor(async (tx) => {
     try {
-      return await inbox(tx, { cursor, limit: SHOWN });
+      const page = await inbox(tx, { cursor, limit: SHOWN });
+      // Where each row's target stands for this visitor, in one more read for the page (NOTIFICATION TAPS), and whether
+      // they are a listed moderator, whose queue opens a target they cannot read here.
+      return { ...page, standings: await targetStandings(tx, page.items), moderator: (await moderatorStanding(tx)) !== "none" };
     } catch (error) {
       if (error instanceof BadCursorError) return null;
       throw error;
@@ -44,7 +48,8 @@ async function apiNotifications(cursor: string | null): Promise<Listed | "again"
   if (!found) return null;
   // A cursor that is not the inbox's, or one past rows since removed, starts again from the first page.
   if (!found.value || (cursor !== null && found.value.items.length === 0)) return "again";
-  return { rows: found.value.items.map(viewFromCore), next: found.value.nextCursor };
+  const { standings, moderator } = found.value;
+  return { rows: found.value.items.map((n) => viewFromCore(n, { standing: standingOf(standings, n), moderator })), next: found.value.nextCursor };
 }
 
 export default async function NotificationsPage({ searchParams }: { searchParams: Promise<{ cursor?: string | string[] }> }) {

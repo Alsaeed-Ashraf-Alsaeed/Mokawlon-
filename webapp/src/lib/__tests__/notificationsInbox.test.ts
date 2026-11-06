@@ -25,6 +25,8 @@ const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[], visitor: true,
   tx: [] as Array<{ text: string; values?: unknown[] }>,
   rows: [] as Record<string, unknown>[],
+  // NOTIFICATION TAPS: what core's targetStandings read answers per target id — shown unless named here.
+  own: [] as string[],
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -35,7 +37,14 @@ vi.mock("@/lib/auth/account", () => ({
     const tx = {
       query: async (text: string, values?: unknown[]) => {
         server.tx.push({ text, values });
-        return { rows: text.includes("FROM notifications") ? server.rows.slice(0, Number(values?.[1] ?? 0)) : [] };
+        if (text.includes("FROM notifications")) return { rows: server.rows.slice(0, Number(values?.[1] ?? 0)) };
+        // targetStandings: one row per asked id of each kind (its parameters in KINDS order), shown unless listed own.
+        if (text.includes(" AS shown")) {
+          const kinds = ["request", "property", "listing", "sponsoredAd"];
+          return { rows: ((values ?? []) as string[][]).flatMap((ids, i) =>
+            ids.map((id) => ({ t: kinds[i], id, shown: !server.own.includes(id), own: server.own.includes(id) }))) };
+        }
+        return { rows: [] };
       },
     };
     return { value: await read(tx) };
@@ -95,7 +104,7 @@ const coreRow = (n: number, target: [string, string] | null, read = false) => ({
 });
 
 beforeEach(() => {
-  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.rows = [];
+  server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0; server.rows = []; server.own = [];
   fb.user = { uid: "+966590008011" }; fb.writes = []; fb.fail = null;
   hooks.states = [];
 });
@@ -128,6 +137,16 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     const [list] = listOf(await page());
     expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
       .toEqual([`/requests/${ID(91)}`, `/marketplace/${ID(92)}`, `/contractor/${ID(93)}`, `/ads/${ID(94)}`]);
+  });
+
+  it("a target that is the visitor's own and not shown opens their own page, in the same transaction (NOTIFICATION TAPS)", async () => {
+    server.rows = [coreRow(6, ["request", ID(91)]), coreRow(5, ["sponsoredAd", ID(94)]), coreRow(4, ["request", ID(95)])];
+    server.own = [ID(91), ID(94)];
+    const [list] = listOf(await page());
+    expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
+      .toEqual([`/me/requests/${ID(91)}`, "/me/ads", `/requests/${ID(95)}`]);
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
   });
 
   it("nobody signed in goes to the sign-in page", async () => {

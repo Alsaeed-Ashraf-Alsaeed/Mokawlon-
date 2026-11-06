@@ -156,6 +156,43 @@ describe("a notification from the new backend (W-2y): every target a row id, eac
   });
 });
 
+describe("a target not shown to everyone opens the page that will answer (NOTIFICATION TAPS, 6 Nov)", () => {
+  const ID = "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b";
+  it.each([
+    // The caller's own, not shown (pending, rejected, withdrawn, paused): their own page for it.
+    ["request", "own", false, `/me/requests/${ID}`],
+    ["property", "own", false, "/me/properties"],
+    ["listing", "own", false, "/me/goods"],
+    ["good", "own", false, "/me/goods"],
+    ["sponsoredAd", "own", false, "/me/ads"],
+    // Not the caller's and not shown: a listed moderator's queue for it, or nothing for anyone else.
+    ["request", "unseen", true, "/admin/projects"],
+    ["property", "unseen", true, "/admin/properties"],
+    ["listing", "unseen", true, "/admin/listings"],
+    ["sponsoredAd", "unseen", true, "/admin/ads"],
+    ["request", "unseen", false, null],
+    ["sponsoredAd", "unseen", false, null],
+    // Shown to everyone: its public page, the caller's own included, as the app opens the board's first.
+    ["request", "public", false, `/requests/${ID}`],
+    ["sponsoredAd", "public", true, `/ads/${ID}`],
+  ] as const)("%s, %s, moderator %s -> %s", (type, standing, moderator, href) => {
+    expect(apiNotificationHref(row(type, ID), { standing, moderator })).toBe(href);
+  });
+
+  it("a type the standing does not concern keeps its page whatever it is told", () => {
+    expect(apiNotificationHref(row("worker", ID), { standing: "unseen", moderator: false })).toBe(`/contractor/${ID}`);
+    expect(apiNotificationHref(row("chat", ID), { standing: "own" })).toBeNull();
+  });
+
+  it("the inbox reads the standings in its own transaction, once for the page, with the moderator's listing", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/notifications/page.tsx"), "utf8");
+    expect(page).toContain("standings: await targetStandings(tx, page.items), moderator: (await moderatorStanding(tx)) !== \"none\"");
+    expect(page).toContain("viewFromCore(n, { standing: standingOf(standings, n), moderator })");
+  });
+});
+
 describe("the list draws one shape from either database, its link decided by the page", () => {
   it("a Firestore row: its fields, and the Firestore link", () => {
     expect(viewFromFirestoreRow({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,

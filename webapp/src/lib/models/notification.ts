@@ -86,6 +86,7 @@ function splitComposed(targetId: string): { owner: string; date: string } | null
  * so tightening that bound would have hidden the symptom and left the phone in
  * the URL.
  */
+import type { TargetStanding } from "../../../../backend/core/src/notifications.ts";
 export function notificationHref(
   n: { targetType: string | null; targetId: string | null },
 ): string | null {
@@ -145,9 +146,26 @@ export function notificationHref(
  */
 export function apiNotificationHref(
   n: { targetType: string | null; targetId: string | null },
+  at: { standing?: TargetStanding; moderator?: boolean } = {},
 ): string | null {
   if (!n.targetId) return null;
   const id = encodeURIComponent(n.targetId);
+  // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the
+  // caller's own page for it, a listed moderator's queue for it, or nothing — never a public page that 404s.
+  if (at.standing === "own" || at.standing === "unseen") {
+    const kind = n.targetType === "good" ? "listing" : n.targetType;
+    const own: Record<string, string> = {
+      request: `/me/requests/${id}`, property: "/me/properties", listing: "/me/goods", sponsoredAd: "/me/ads",
+    };
+    const queue: Record<string, string> = {
+      request: "/admin/projects", property: "/admin/properties", listing: "/admin/listings", sponsoredAd: "/admin/ads",
+    };
+    // Only the four kinds a standing is read for; any other keeps its page below.
+    if (kind && kind in own) {
+      if (at.standing === "own") return own[kind];
+      return at.moderator ? queue[kind] : null;
+    }
+  }
   switch (n.targetType) {
     case "worker":
       return `/contractor/${id}`;
@@ -183,10 +201,12 @@ export function viewFromFirestoreRow(
   return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n) };
 }
 
-/** A row of the new backend's inbox (core's K1), pointed by `apiNotificationHref`. */
+/** A row of the new backend's inbox (core's K1), pointed by `apiNotificationHref` — with where its target stands for the
+ *  caller (core's targetStandings) and whether the caller is a listed moderator, when the inbox read them. */
 export function viewFromCore(
   n: { id: string; title: string; body: string; type: string; read: boolean; createdAt: string; targetType: string | null; targetId: string | null },
+  at: { standing?: TargetStanding; moderator?: boolean } = {},
 ): NotificationView {
-  const at = Date.parse(n.createdAt);
-  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(at) ? null : at, href: apiNotificationHref(n) };
+  const when = Date.parse(n.createdAt);
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(when) ? null : when, href: apiNotificationHref(n, at) };
 }

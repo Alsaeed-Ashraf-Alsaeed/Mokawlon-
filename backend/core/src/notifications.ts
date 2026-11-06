@@ -151,3 +151,50 @@ export async function notificationById(tx: Queryer, id: string): Promise<Notific
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)`, [id]);
   return r ? row(r) : null;
 }
+
+/** Where a target stands for the caller: shown to anyone, the caller's own and not shown (pending, rejected, withdrawn,
+ *  paused), or neither — gone, or someone else's that is not shown, which row security does not let the caller read. */
+export type TargetStanding = 'public' | 'own' | 'unseen';
+
+/** The four kinds a tap can find not shown, each with its owner column and the view that shows it. */
+const KINDS = [
+  { type: 'request', table: 'requests', owner: 'customer_id', shown: 'request_shown' },
+  { type: 'property', table: 'properties', owner: 'owner_id', shown: 'properties_live' },
+  { type: 'listing', table: 'listings', owner: 'owner_id', shown: 'listings_live' },
+  { type: 'sponsoredAd', table: 'sponsored_ads', owner: 'publisher_id', shown: 'sponsored_ads_live' },
+] as const;
+const kindOf = (t: string | null) => (t === 'good' ? 'listing' : t);
+
+/**
+ * NOTIFICATION TAPS (owner, 6 Nov: a tap opens what it is about; phone's resolveNotificationTarget "never does
+ * nothing"): for one inbox page, where each request, property, listing and advert target stands for the caller — one
+ * query for the page, run as the caller, so row security decides what can be read. The app opens the public page
+ * first and the caller's own second; the site's inbox, which links each row, asks this to pick the page that will
+ * answer, so a «your request was rejected» row no longer links a public page that 404s. Keyed `${type}:${id}`; other
+ * types (`worker`) and ids that are not uuids are not asked about.
+ */
+export async function targetStandings(
+  tx: Queryer, rows: readonly { targetType: string | null; targetId: string | null }[],
+): Promise<Map<string, TargetStanding>> {
+  const out = new Map<string, TargetStanding>();
+  const params: string[][] = KINDS.map((k) => [...new Set(rows
+    .filter((r) => kindOf(r.targetType) === k.type && r.targetId !== null && UUID.test(r.targetId))
+    .map((r) => (r.targetId as string).toLowerCase()))]);
+  if (params.every((p) => p.length === 0)) return out;
+  const sql = KINDS.map((k, i) =>
+    `SELECT '${k.type}' AS t, x.id::text AS id, EXISTS (SELECT 1 FROM ${k.shown} s WHERE s.id = x.id) AS shown,
+            x.${k.owner} IS NOT DISTINCT FROM app_account_id() AS own
+       FROM ${k.table} x WHERE x.id = ANY($${i + 1}::uuid[])`).join('\n     UNION ALL\n     ');
+  const { rows: found } = await tx.query(sql, params);
+  for (const r of found) out.set(`${r.t}:${r.id}`, r.shown === true ? 'public' : r.own === true ? 'own' : 'unseen');
+  return out;
+}
+
+/** The standing of one row's target in a map `targetStandings` made: `public` for a target it does not ask about. */
+export function standingOf(
+  map: ReadonlyMap<string, TargetStanding>, r: { targetType: string | null; targetId: string | null },
+): TargetStanding {
+  const t = kindOf(r.targetType);
+  if (!KINDS.some((k) => k.type === t) || !r.targetId || !UUID.test(r.targetId)) return 'public';
+  return map.get(`${t}:${r.targetId.toLowerCase()}`) ?? 'unseen';
+}
