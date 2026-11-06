@@ -401,8 +401,10 @@ async function seed() {
     await db.query("SELECT set_config('app.role', 'etl', true)");
     const contractor = async ({ phone, name, slug, rated = false, suspended = false }) => {
       const id = (await db.query(
-        `INSERT INTO accounts (phone, name, slug, city_id, region_id, about_me, suspended_at, suspended_until)
-         VALUES ($1,$2,$3,$4,$5,$6, CASE WHEN $7 THEN now() END, CASE WHEN $7 THEN now() + interval '30 days' END)
+        // Signed up as a contractor, as every account with a contractor profile is (A3; the ETL's loader): the
+        // column's default is `customer`, and a customer holding a profile is a shape no door makes (SEED-ROLE).
+        `INSERT INTO accounts (phone, name, slug, signed_up_as, city_id, region_id, about_me, suspended_at, suspended_until)
+         VALUES ($1,$2,$3,'contractor',$4,$5,$6, CASE WHEN $7 THEN now() END, CASE WHEN $7 THEN now() + interval '30 days' END)
          RETURNING id`,
         [phone, name, slug, riyadh.id, riyadh.region_id, C.aboutMe, suspended])).rows[0].id;
       await db.query(
