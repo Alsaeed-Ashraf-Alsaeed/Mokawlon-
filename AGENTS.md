@@ -142,6 +142,13 @@ So when you add or alter a feature:
   write down in the commit message what the other side is still missing, and
   treat it as outstanding work rather than a finished feature.
 
+**The owner's standing rule, 6 November 2026: "any thing in the phone you have
+to add it to the site".** When the app's lane ships a feature, the site's lane
+builds the same feature without asking the owner again whether the site should
+have it. The same copy, word for word, and the same rules. Only a request that
+reaches the site's lane second-hand and is new still needs the owner to confirm
+it is theirs. The parity itself is already decided.
+
 ## Every read is money: design the feature around that first
 
 Firestore bills per document read, write and delete. A feature that fetches a
