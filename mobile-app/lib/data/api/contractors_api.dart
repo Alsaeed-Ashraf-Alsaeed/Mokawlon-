@@ -214,6 +214,8 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
             'comment': p['note'] ?? '',
             'imageUrl': p['imageUrl'] ?? '',
             'date': p['completedOn'] ?? '',
+            'id': p['id'] ?? '',
+            'photos': p['photos'] is List ? p['photos'] : const <String>[],
           }).toList()
       : <Map<String, dynamic>>[];
   return <String, dynamic>{

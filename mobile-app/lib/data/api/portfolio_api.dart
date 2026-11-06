@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../models/project.dart' show albumFrom;
 import 'api_client.dart';
 import 'secure_token_store.dart';
 
@@ -14,6 +15,7 @@ class PortfolioEntry {
     required this.note,
     required this.imageUrl,
     this.isHidden = false,
+    this.photos = const <String>[],
   });
 
   final String id;
@@ -24,6 +26,9 @@ class PortfolioEntry {
   /// Taken off the public pages by a moderator; still the owner's to see and to remove.
   final bool isHidden;
 
+  /// Every picture of the project in order, the cover first (PORTFOLIO-GALLERY, 0365).
+  final List<String> photos;
+
   static PortfolioEntry? fromJson(Object? row) {
     if (row is! Map || row['id'] is! String || (row['id'] as String).isEmpty) return null;
     String text(String key) => row[key] is String ? row[key] as String : '';
@@ -33,6 +38,7 @@ class PortfolioEntry {
       note: text('note'),
       imageUrl: text('imageUrl'),
       isHidden: row['isHidden'] == true,
+      photos: albumFrom(row['photos']),
     );
   }
 }

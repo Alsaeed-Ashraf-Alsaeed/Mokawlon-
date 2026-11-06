@@ -70,6 +70,7 @@ class IdeaPhoto {
     this.contractorSlug = '',
     this.portfolioId = '',
     this.contractorId = '',
+    this.album = const <String>[],
   });
 
   /// Full-size download URL, so `RemoteImage` can walk the resolution ladder
@@ -119,6 +120,12 @@ class IdeaPhoto {
   /// photograph saved from a Firestore projection, and on a book's photograph
   /// whose contractor is gone.
   final String contractorId;
+
+  /// Every picture of the project in order, the cover first, where the reader that made this
+  /// photograph carried them (C2's `photos`, PORTFOLIO-GALLERY); empty where it did not — the
+  /// ideas grid reads none, and the page asks C8 for them (`readIdeaAlbum`). Never saved into a
+  /// book: a book keeps the one picture.
+  final List<String> album;
 
   /// What the profile is opened by: the slug where C7 served this photograph,
   /// else the account a book's copy names, else the phone — the address each
@@ -289,6 +296,8 @@ class IdeaPhoto {
         contractorVerified: user.isVerified,
         trades: trades,
         date: project.date,
+        // Not its portfolioId: a book saved from here keeps sending what it sent (N3).
+        album: project.photos,
       ));
     }
 

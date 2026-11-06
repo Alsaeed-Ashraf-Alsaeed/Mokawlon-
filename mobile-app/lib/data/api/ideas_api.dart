@@ -4,6 +4,7 @@
 import '../../data.dart';
 import '../models/idea_model.dart';
 import '../models/json_parsing.dart';
+import '../models/project.dart' show albumFrom;
 import 'api_client.dart';
 import 'ideas_reads.dart';
 import 'places_api.dart';
@@ -106,5 +107,19 @@ class _Position {
   void reset() {
     cursor = null;
     exhausted = false;
+  }
+}
+
+/// C8 (`GET /ideas/:id`): the project's pictures in order, the cover first (PORTFOLIO-GALLERY,
+/// 0365) — one read, made when a photograph is opened from a reader that carried none (the ideas
+/// grid). A project gone (404) has no album to show; every other failure is the caller's.
+Future<List<String>> readIdeaAlbum(String id, {ApiClient? client}) async {
+  final ApiClient api = client ?? ApiClient.fromEnvironment(tokens: SecureTokenStore());
+  try {
+    final Map<String, dynamic> json = await api.getJson('/ideas/${Uri.encodeComponent(id)}', authIfSignedIn: true);
+    return albumFrom(json['photos']);
+  } on ApiException catch (e) {
+    if (e.status == 404) return const <String>[];
+    rethrow;
   }
 }

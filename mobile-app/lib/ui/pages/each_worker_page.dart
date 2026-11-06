@@ -1104,6 +1104,17 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                     backgroundColor: Colors.grey.shade200,
                   ),
                 ),
+                // «صورتان» / «N صور», as the site's tile says; the page it opens swipes through them.
+                if (projectPhotosLabel(project.photos.length) case final String count when count.isNotEmpty)
+                  PositionedDirectional(
+                    bottom: 5.h,
+                    start: 5.w,
+                    child: Container(
+                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
+                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8.r)),
+                      child: Text(count, style: TextStyle(fontSize: 10.r, color: Colors.white, fontWeight: FontWeight.w600)),
+                    ),
+                  ),
                 if (idea != null)
                   PositionedDirectional(
                     top: 5.h,

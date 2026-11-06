@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/models/project.dart' show projectPhotosLabel;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/api_messages.dart';
@@ -486,6 +487,16 @@ class _ProjectCard extends StatelessWidget {
                       fontSize: 11.r,
                     ),
                   ),
+                  // «صورتان» / «N صور», the site's card's words; one picture says nothing.
+                  if (projectPhotosLabel(project.photos.length) case final String count when count.isNotEmpty) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    Text(
+                      count,
+                      key: ValueKey<String>('portfolio-count-${project.id}'),
+                      textDirection: TextDirection.rtl,
+                      style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontSize: 11.r, fontWeight: FontWeight.w600),
+                    ),
+                  ],
                 ],
               ),
             ),

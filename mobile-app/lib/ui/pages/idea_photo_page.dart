@@ -7,6 +7,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
+import '../../data/api/ideas_api.dart' show readIdeaAlbum;
+import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/idea_model.dart';
 import '../../logic/ideas/ideabooks_store.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -30,9 +32,13 @@ import 'each_worker_page.dart';
 /// target instead of guessing at it — which is the difference between an offer
 /// with a price on it and "السعر بعد المعاينة".
 class IdeaPhotoPage extends StatefulWidget {
-  const IdeaPhotoPage({super.key, required this.photo});
+  const IdeaPhotoPage({super.key, required this.photo, this.loadAlbum});
 
   final IdeaPhoto photo;
+
+  /// C8's album read, the app's own when none is handed in (`readIdeaAlbum`). Asked only when
+  /// the photograph came without its album and names its row on the API.
+  final Future<List<String>> Function(String id)? loadAlbum;
 
   @override
   State<IdeaPhotoPage> createState() => _IdeaPhotoPageState();
@@ -44,10 +50,26 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
   bool _openingProfile = false;
   bool _requesting = false;
 
+  /// The project's pictures, the cover first (PORTFOLIO-GALLERY): what the photograph carried,
+  /// else what C8 answers. Fewer than two is the one picture, drawn as before.
+  List<String> _album = const <String>[];
+  int _page = 0;
+
   @override
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<UsersCubit>(context);
+    _album = _photo.album;
+    if (_album.isEmpty && isApiId(_photo.portfolioId)) _readAlbum();
+  }
+
+  /// One read, on open. A failure keeps the cover alone: the album is more of the same work,
+  /// and the page is whole without it.
+  Future<void> _readAlbum() async {
+    try {
+      final List<String> album = await (widget.loadAlbum ?? readIdeaAlbum)(_photo.portfolioId);
+      if (mounted) setState(() => _album = album);
+    } catch (_) {}
   }
 
   IdeaPhoto get _photo => widget.photo;
@@ -232,6 +254,37 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
   /// construction photo — a joint, a grout line, a finish — is exactly the
   /// thing a phone-sized render throws away.
   Widget _viewer() {
+    if (_album.length < 2) return _picture(_photo.imageUrl);
+    return Stack(
+      children: <Widget>[
+        PageView.builder(
+          key: const ValueKey<String>('idea-album'),
+          itemCount: _album.length,
+          onPageChanged: (int i) => setState(() => _page = i),
+          itemBuilder: (BuildContext _, int i) => _picture(_album[i]),
+        ),
+        PositionedDirectional(
+          bottom: 10.h,
+          start: 0,
+          end: 0,
+          child: Center(
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.h),
+              decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(12.r)),
+              child: Text(
+                // Left to right, so «2 / 5» reads as a count in a right-to-left page.
+                '\u2066${_page + 1} / ${_album.length}\u2069',
+                key: const ValueKey<String>('idea-album-count'),
+                style: TextStyle(fontSize: 12.r, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _picture(String url) {
     return InteractiveViewer(
       minScale: 1,
       maxScale: 4,
@@ -239,7 +292,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
         child: LayoutBuilder(
           builder: (BuildContext context, BoxConstraints constraints) =>
               RemoteImage(
-            url: _photo.imageUrl,
+            url: url,
             width: constraints.maxWidth,
             height: constraints.maxHeight,
             fit: BoxFit.contain,
