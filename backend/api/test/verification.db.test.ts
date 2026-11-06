@@ -154,3 +154,54 @@ describe('a pending ask is mine to take back; a verdict is not (P3)', () => {
     } finally { await app.close(); }
   });
 });
+
+describe('a verified contractor is not asked again (0359; VERIFY-RESUBMIT)', () => {
+  test('verified → 409 already_verified and nothing moves; renamed (the badge gone, the request still verified) → asks again', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const state = async () => (await owner!.query(
+      `SELECT r.status::text AS status, r.submissions, a.verification_status::text AS badge,
+              (SELECT count(*)::int FROM verification_documents d WHERE d.account_id = r.account_id) AS docs
+         FROM verification_requests r JOIN accounts a ON a.id = r.account_id WHERE r.account_id = $1`, [contractor.id])).rows[0];
+    try {
+      // The last test left a rejected request: a verdict of verified, as a moderator's would land.
+      await owner!.query(`UPDATE verification_requests SET status = 'verified', note = 'تم التوثيق', decided_at = now() WHERE account_id = $1`, [contractor.id]);
+      const before = await state();
+      assert.deepEqual([before.status, before.badge], ['verified', 'verified']);
+      const u = await uploaded(app, contractor, 500);
+      assert.deepEqual(refusal(await ask(app, contractor, { document: 'commercialRegistration', documentNumber: '1010101010', uploadId: u })), { status: 409, code: 'conflict', reason: 'already_verified' });
+      assert.deepEqual(await state(), before, 'a refused ask moved the request, the badge or the documents');
+      assert.equal((await read(app, contractor)).json().status, 'verified');
+      // A rename takes the badge (0110 decision Y) and leaves the request verified: the rename's sentence tells the
+      // contractor to ask again, so the door reads the badge, not the request.
+      await owner!.query(`UPDATE accounts SET name = name || ' الجديد' WHERE id = $1`, [contractor.id]);
+      assert.deepEqual([(await state()).status, (await state()).badge], ['verified', 'unverified']);
+      const again = await ask(app, contractor, { document: 'commercialRegistration', documentNumber: '1010101010', uploadId: u });
+      assert.equal(again.statusCode, 200, again.body);
+      assert.equal(again.json().status, 'pending');
+      assert.equal((await state()).submissions, before.submissions + 1);
+
+      // THE RACE. A verdict of verified is landing (its transaction holds the request row, its trigger has moved the
+      // badge, not committed) when the contractor asks. The ask waits for the row, then reads the badge the verdict
+      // left: refused. Without the lock it read the badge before the verdict, waited only at its upsert, and wrote
+      // the verified request back to pending.
+      const hold = new pg.Client({ connectionString: CONN }); await hold.connect();
+      try {
+        await hold.query('BEGIN');
+        await hold.query(`UPDATE verification_requests SET status = 'verified', note = 'تم التوثيق', decided_at = now() WHERE account_id = $1`, [contractor.id]);
+        const xid = String((await hold.query('SELECT pg_current_xact_id()::text AS x')).rows[0].x);
+        const u3 = await uploaded(app, contractor, 600);
+        const racing = ask(app, contractor, { document: 'commercialRegistration', documentNumber: '1010101010', uploadId: u3 });
+        // Inside the window: the ask is seen waiting on the verdict's own transaction (pg_locks, readable by any role).
+        let waited = false;
+        for (let i = 0; i < 100 && !waited; i++) {
+          waited = Number((await owner!.query(`SELECT count(*) FROM pg_locks WHERE locktype = 'transactionid' AND NOT granted AND transactionid::text = $1`, [xid])).rows[0].count) > 0;
+          if (!waited) await new Promise((r) => setTimeout(r, 50));
+        }
+        assert.ok(waited, 'CONTROL: the ask never waited on the verdict, so the race was not run');
+        await hold.query('COMMIT');
+        assert.deepEqual(refusal(await racing), { status: 409, code: 'conflict', reason: 'already_verified' });
+        assert.deepEqual([(await state()).status, (await state()).badge], ['verified', 'verified']);
+      } finally { await hold.query('ROLLBACK').catch(() => {}); await hold.end(); }
+    } finally { await app.close(); }
+  });
+});

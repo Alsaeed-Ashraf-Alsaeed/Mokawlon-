@@ -636,13 +636,13 @@ describe('the badge answers to the worker, not to a caller', () => {
     });
   });
 
-  test('and a contractor who swaps the number that was checked is back in review, badge and all', async () => {
+  test('and a verified contractor cannot swap the number that was checked: refused by the door, badge and number kept', async () => {
     // `mokawlon-90`, as the app role: the number is the contractor's to edit,
     // and editing it without moving `submitted_at` kept a verified badge on a
     // number nobody had checked. `asApp` rolls back, so the outcome is read
     // inside its transaction.
     const was = (await owner.query(
-      'SELECT status::text, note, decided_at FROM verification_requests WHERE account_id=$1',
+      'SELECT status::text, note, decided_at, document_number FROM verification_requests WHERE account_id=$1',
       [pending])).rows[0];
     await owner.query(
       `UPDATE verification_requests SET status='verified', note='تم التوثيق', decided_at=now()
@@ -661,14 +661,17 @@ describe('the badge answers to the worker, not to a caller', () => {
         await assert.rejects(() => q(
           `UPDATE verification_requests SET document_number='1010101011' WHERE account_id=$1`, [pending]),
           refused(['42501']), 'the app role still edits the number without the door');
+        // Since 0359 a verified ACCOUNT is not asked again (VERIFY-RESUBMIT): the swap that 0284 sent back to review
+        // is refused, so a badge never stands on a number nobody checked by either path.
         const { rows: [door] } = await q(
           `SELECT outcome FROM verification_submit('commercialRegistration', '1010101011', $1)`, [upload]);
-        assert.equal(door.outcome, 'submitted', 'the contractor could not resubmit their own number');
+        assert.equal(door.outcome, 'already_verified', 'a verified contractor swapped the checked number through the door');
         const { rows } = await q(
-          `SELECT r.status::text AS status, a.verification_status::text AS badge
+          `SELECT r.status::text AS status, a.verification_status::text AS badge, r.document_number
              FROM verification_requests r JOIN accounts a ON a.id = r.account_id
             WHERE r.account_id=$1`, [pending]);
-        assert.deepEqual({ ...rows[0] }, { status: 'pending', badge: 'pending' });
+        assert.deepEqual({ ...rows[0] }, { status: 'verified', badge: 'verified', document_number: was.document_number });
+        assert.notEqual(was.document_number, '1010101011', 'CONTROL: the swap would have changed the number');
       });
     } finally {
       await owner.query(

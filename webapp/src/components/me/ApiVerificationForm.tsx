@@ -8,8 +8,8 @@
  * card (verified_badge.dart's VerificationStatusCard) and, from its button, the form (verification_page.dart), in the
  * app's words (`@/lib/models/verification`). The request goes as `sendVerification` sends it.
  *
- * Offered only while a request may be sent — none yet, or the last refused — since P1 itself refuses neither a pending
- * nor a verified account. A rejected answer from P1 (the server's own number check) is a sent request: its note is the
+ * Offered only while a request may be sent — none yet, or the last refused. P1 refuses a verified account too (0359),
+ * and would replace a pending request, which this form does not offer. A rejected answer from P1 (the server's own number check) is a sent request: its note is the
  * form's error and the card turns to it. Anything else sent is pending, and the card says so.
  *
  * The picked photo is previewed from the browser's own copy; what goes is the full size re-encoded, never the file.

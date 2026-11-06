@@ -36,8 +36,8 @@ export const STATUS_LABEL: Readonly<Record<VerificationStatus, string>> = {
   rejected: "مرفوض",
 };
 
-/** Whether a request may be sent: none yet, or the last refused (the Dart's `canSubmit`). P1 itself refuses neither
- *  a pending nor a verified account, so this is the only thing that keeps a verified contractor from resubmitting. */
+/** Whether a request may be sent: none yet, or the last refused (the Dart's `canSubmit`). P1 refuses a verified
+ *  account too (`already_verified`, 0359), and replaces a pending request, which this does not offer either. */
 export function canSubmit(status: VerificationStatus): boolean {
   return status === "unverified" || status === "rejected";
 }

@@ -41,9 +41,10 @@ export async function myVerification(tx: Queryer): Promise<MyVerification | null
 
 export type SubmitOutcome =
   | { outcome: 'submitted'; verification: MyVerification }
-  | { outcome: 'not_a_contractor' | 'document_required' | 'unknown_document' | 'duplicate_document' | 'too_many_documents' };
+  | { outcome: 'not_a_contractor' | 'already_verified' | 'document_required' | 'unknown_document' | 'duplicate_document' | 'too_many_documents' };
 
-/** P1. Ask, or ask again: a resubmission is counted and every mirror reset (0110's trigger). */
+/** P1. Ask, or ask again: a resubmission is counted and every mirror reset (0110's trigger). A verified account is
+ *  refused, `already_verified` (0359); a pending request is replaced, as before. */
 export async function submitVerification(tx: Queryer, document: VerificationDocument, documentNumber: string, uploadId: string): Promise<SubmitOutcome> {
   const { rows: [r] } = await tx.query('SELECT outcome FROM verification_submit($1::verification_document, $2, $3)', [document, documentNumber, uploadId]);
   const outcome = String(r.outcome) as SubmitOutcome['outcome'];
