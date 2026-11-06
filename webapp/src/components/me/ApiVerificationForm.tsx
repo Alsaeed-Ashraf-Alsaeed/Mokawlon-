@@ -9,7 +9,8 @@
  * app's words (`@/lib/models/verification`). The request goes as `sendVerification` sends it.
  *
  * Offered only while a request may be sent — none yet, or the last refused. P1 refuses a verified account too (0359),
- * and would replace a pending request, which this form does not offer. A rejected answer from P1 (the server's own number check) is a sent request: its note is the
+ * and would replace a pending request, which this form does not offer. A form loaded before a verdict landed elsewhere
+ * still reaches that refusal: the card turns to verified and says so. A rejected answer from P1 (the server's own number check) is a sent request: its note is the
  * form's error and the card turns to it. Anything else sent is pending, and the card says so.
  *
  * The picked photo is previewed from the browser's own copy; what goes is the full size re-encoded, never the file.
@@ -26,7 +27,7 @@ export function ApiVerificationForm({ status: initial, note: initialNote }: { st
   const [status, setStatus] = useState(initial);
   const [note, setNote] = useState(initialNote);
   const [open, setOpen] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [told, setTold] = useState<string | null>(null);
   const [kind, setKind] = useState<VerificationDocument>("commercialRegistration");
   const [number, setNumber] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
@@ -55,7 +56,7 @@ export function ApiVerificationForm({ status: initial, note: initialNote }: { st
       return;
     }
     setOpen(false);
-    setSent(true);
+    setTold(r.notice ?? COPY.sent);
   }
 
   const offered = canSubmit(status);
@@ -67,9 +68,9 @@ export function ApiVerificationForm({ status: initial, note: initialNote }: { st
         {status === "rejected" && note && (
           <p className="mt-3 rounded-xl border border-red-200 bg-red-50/70 p-3 text-sm">{note}</p>
         )}
-        {sent && (
+        {told && (
           <p role="status" className="mt-3 text-sm font-semibold text-accent">
-            {COPY.sent}
+            {told}
           </p>
         )}
         {offered && !open && (

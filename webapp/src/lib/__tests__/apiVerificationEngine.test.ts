@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { ApiResult } from "../api/client";
-import { apiMessage } from "../api/messages";
+import { SIGN_IN_CONFLICTS, apiMessage } from "../api/messages";
 import {
   NOT_A_CONTRACTOR, NO_PHOTO, SEND_BROKE, UPLOAD_BROKE, sendVerification, type VerificationSteps,
 } from "../../components/me/apiVerificationEngine";
@@ -74,6 +74,10 @@ describe("sendVerification, in the app's order", () => {
     expect(await send({ ok: false, status: 409, error: { code: "conflict", reason: "duplicate_document" } }))
       .toEqual({ ok: false, message: "سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب" });
     expect(await send({ ok: false, status: 0, error: { code: "network" } })).toEqual({ ok: false, message: apiMessage({ code: "network" }) });
+    // A form loaded while refused, the account verified since (FR23 F-1): the card takes verified, in the table's words.
+    expect(await send({ ok: false, status: 409, error: { code: "conflict", reason: "already_verified" } }))
+      .toEqual({ ok: true, status: "verified", note: "", notice: SIGN_IN_CONFLICTS.already_verified });
+    expect(SIGN_IN_CONFLICTS.already_verified).toBeTruthy();
     expect(await send("throws")).toEqual({ ok: false, message: SEND_BROKE });
   });
 
@@ -91,6 +95,12 @@ describe("sendVerification, in the app's order", () => {
 
 describe("the page on the new backend", () => {
   const page = readFileSync(join(__dirname, "..", "..", "app", "me", "verification", "page.tsx"), "utf8");
+  const form = readFileSync(join(__dirname, "..", "..", "components", "me", "ApiVerificationForm.tsx"), "utf8");
+  it("an answer that the account is verified already turns the card and says so, in place of the sent line (FR23 F-1)", () => {
+    expect(form).toContain("setStatus(r.status);");
+    expect(form).toContain("setTold(r.notice ?? COPY.sent);");
+    expect(form).toMatch(/\{told && \(\s*<p role="status"[^>]*>\s*\{told\}/);
+  });
   it("reads B1 and P2 in one read as the visitor, and draws the form for a contractor alone, in the cubit's words otherwise", () => {
     expect(page).toContain('if (signInFrom(process.env) === "api") return ApiVerificationPage();');
     expect(page).toContain("currentMe((tx) => myVerification(tx))");

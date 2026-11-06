@@ -19,8 +19,10 @@ export interface VerificationInput {
   photo: Blob | null;
 }
 
-/** What came of it: the request as P1 left it (pending, or rejected with the server's note), or the sentence to show. */
-export type Sent = { ok: true; status: VerificationStatus; note: string } | { ok: false; message: string };
+/** What came of it: the request as P1 left it (pending, or rejected with the server's note), or the sentence to show.
+ *  `notice`: the account is verified already (P1's 409 `already_verified`, 0359), so the card turns to verified and
+ *  says so in place of «تم إرسال طلب التوثيق». */
+export type Sent = { ok: true; status: VerificationStatus; note: string; notice?: string } | { ok: false; message: string };
 
 export interface VerificationSteps {
   encode: (photo: Blob) => Promise<FullOnly>;
@@ -60,6 +62,11 @@ export async function sendVerification(input: VerificationInput, steps: Verifica
   try {
     const filed = await steps.file({ document: input.document, documentNumber: normaliseNumber(input.number), uploadId });
     if (!filed.ok) {
+      // A form loaded while the request stood refused, and the account verified since from another device (rev11's
+      // FEATURE REVIEW 23, F-1): the badge stands, so the page takes the state P1 names, as a 404 on a removal is done.
+      if (filed.error.code === "conflict" && filed.error.reason === "already_verified") {
+        return { ok: true, status: "verified", note: "", notice: apiMessage(filed.error) };
+      }
       return { ok: false, message: filed.error.reason === "not_a_contractor" ? NOT_A_CONTRACTOR : apiMessage(filed.error) };
     }
     const status = filed.data.status === "rejected" ? "rejected" : "pending";

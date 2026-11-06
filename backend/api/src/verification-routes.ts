@@ -47,7 +47,8 @@ export function registerVerificationRoutes(app: FastifyInstance, deps: AuthRoute
     switch (out.outcome) {
       case 'submitted': return reply.code(200).send(out.verification);
       case 'not_a_contractor': return fail(reply, 403, 'forbidden', { reason: 'not_a_contractor' });
-      // 0359: the badge stands; neither client offers the form to a verified account (canSubmit).
+      // 0359: the badge stands. Neither client offers the form to a verified account AS LOADED (canSubmit), but a page
+      // loaded before a verdict landed elsewhere still asks; both clients name this reason (rev11's FR23, F-1).
       case 'already_verified': return fail(reply, 409, 'conflict', { reason: 'already_verified' });
       case 'unknown_document': return fail(reply, 409, 'conflict', { reason: 'nothing_uploaded' });
       case 'duplicate_document': return fail(reply, 409, 'conflict', { reason: 'duplicate_document' });

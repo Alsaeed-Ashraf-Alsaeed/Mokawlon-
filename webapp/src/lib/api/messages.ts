@@ -150,6 +150,9 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   // cap on documents filed.
   duplicate_document: "سبق إرسال هذه الصورة، أرفقها من جديد ثم أرسل الطلب",
   too_many_documents: "بلغت الحد الأقصى لعدد الوثائق المرسلة. تواصل مع الدعم.",
+  // P1 (0359): the account is verified already. A form loaded while the request stood refused reaches it once a
+  // verdict lands elsewhere (rev11's FEATURE REVIEW 23, F-1); the card then turns to verified.
+  already_verified: "حسابك موثق بالفعل، لا حاجة لإرسال طلب جديد",
   own_project: "لا يمكنك تقديم عرض على مشروعك",
   already_approved: "قبل العميل عرضك، ولا يُعدَّل العرض بعد قبوله",
   not_undecided: "لا يُسحب عرض بعد أن قرّر العميل فيه",
