@@ -24,6 +24,7 @@
  * `owned` null draws the contact as before: a build for Firebase, or a page with no id on the new backend.
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
+import type { ApiResult } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { isOwnersAnswer, ownerReadPath, type Owned } from "@/lib/models/ownAdvert";
@@ -43,12 +44,20 @@ export function subscribeHere(listener: () => void, tab: Tab = document): () => 
 
 /** Asks now, and again each time the tab comes back into view; tells only the latest answer. Returns the stop. */
 export function askNowAndOnReturn(owned: Owned, tell: (mine: boolean) => void, tab: Tab = document): () => void {
+  return askAndReadOnReturn(owned, (r) => isOwnersAnswer(r, owned), tell, tab);
+}
+
+/** The same asking, with what is read from the answer chosen by the caller (PARITY-INVITE reads the visitor's role from
+ *  the same `/me` answer, shared while it is in flight). */
+export function askAndReadOnReturn<T>(
+  owned: Owned, read: (r: ApiResult<unknown>) => T, tell: (value: T) => void, tab: Tab = document,
+): () => void {
   let live = true;
   let latest = 0;
   const ask = () => {
     const n = ++latest;
     void askIfMine(owned).then((r) => {
-      if (live && n === latest) tell(isOwnersAnswer(r, owned));
+      if (live && n === latest) tell(read(r));
     });
   };
   const back = () => {

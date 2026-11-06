@@ -14,7 +14,8 @@ vi.mock("@/lib/api/ownAdvert", () => ({
   },
 }));
 
-import { askNowAndOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
+import { askAndReadOnReturn, askNowAndOnReturn, subscribeHere } from "@/components/HiddenFromOwner";
+import { isCustomersAnswer } from "@/lib/models/inviteToBid";
 import { markMayHaveChanged } from "@/lib/auth/signedInMark";
 
 const MINE = { ok: true, status: 200, data: {} };
@@ -95,5 +96,20 @@ describe("the mark is read again on the same two signals", () => {
     const src = readFileSync(join(__dirname, "..", "..", "components", "HiddenFromOwner.tsx"), "utf8");
     expect(src).toContain("useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false)");
     expect(src).toContain("useEffect(() => askNowAndOnReturn(owned, setMine), [owned]);");
+  });
+});
+
+// PARITY-INVITE: the invitation's gate asks the same way and reads the role from the same answer.
+describe("the invitation reads the visitor's role from the same asking", () => {
+  const ME = { accountId: "01890a5d-ac96-774b-bcce-b302099e0002" };
+  it("a customer's answer draws it, a contractor's does not, and the tab's return asks again", async () => {
+    fresh();
+    const t = tab(), told: boolean[] = [];
+    askAndReadOnReturn(ME, isCustomersAnswer, (v) => told.push(v), t as never);
+    expect(read.asked).toBe(1);
+    read.pending[0]({ ok: true, status: 200, data: { id: "x", role: "customer" } }); await settle();
+    t.show("visible");
+    read.pending[1]({ ok: true, status: 200, data: { id: "y", role: "contractor" } }); await settle();
+    expect(told).toEqual([true, false]);
   });
 });

@@ -138,8 +138,12 @@ describe("the gate", () => {
     const InviteToBid = await gate("api");
     mark.held = true;
     const el = InviteToBid({ contractorId: ID, contractorName: "مؤسسة البناء" }) as unknown as El;
-    expect(el?.type.loads).toBe("api");
-    expect(el?.props).toMatchObject({ contractorId: ID, contractorName: "مؤسسة البناء" });
+    // Inside the customer check (PARITY-INVITE), which is asked for this contractor's id.
+    expect((el?.type as unknown as { name?: string }).name).toBe("ForCustomers");
+    expect(el?.props).toMatchObject({ contractorId: ID });
+    const api = el?.props.children as El;
+    expect(api?.type.loads).toBe("api");
+    expect(api?.props).toMatchObject({ contractorId: ID, contractorName: "مؤسسة البناء" });
   });
 
   it("signed out, or a Firebase build even signed in: nothing at all", async () => {

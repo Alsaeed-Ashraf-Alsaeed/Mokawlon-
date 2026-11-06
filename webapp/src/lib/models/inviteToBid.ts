@@ -6,6 +6,13 @@ import type { OpenProject } from "@/lib/api/invitations";
 
 export { budgetLabel as projectBudget } from "./askedService";
 
+/** Whether the visitor's own account (B1, `/me`) is a customer's: the app offers the invitation to a signed-in customer
+ *  only (each_worker_page.dart `canAssess`: `me.wasCustomer`, which me_api.dart reads as `role == 'customer'`), never
+ *  to a contractor and never to a guest (PARITY-INVITE). Anything but that answer, a failure included, is not. */
+export function isCustomersAnswer(r: ApiResult<unknown>): boolean {
+  return r.ok && r.status === 200 && (r.data as { role?: unknown } | null)?.role === "customer";
+}
+
 export const INVITE_COPY = {
   open: "ادعُ للتقديم على مشروع",
   title: (name: string) => `دعوة ${name} للتقديم`,

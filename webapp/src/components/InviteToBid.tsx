@@ -10,14 +10,21 @@
  * to as every gate that draws by it is.
  *
  * A signed-out visitor, and a Firebase build, render nothing: the site never had
- * this action on Firebase, and a new Firestore writer is not added now. The half
- * that lists the customer's projects is loaded only for a signed-in visitor.
+ * this action on Firebase, and a new Firestore writer is not added now. Nor does a
+ * signed-in CONTRACTOR (PARITY-INVITE): the app offers it to customers only
+ * (`canAssess`), so the visitor's own account is asked first — the same `/me` read
+ * HiddenFromOwner asks on this page, shared while in flight, and asked again when
+ * the tab comes back into view — and the button is drawn on a customer's answer
+ * alone, hidden until it. The half that lists the customer's projects is loaded
+ * only then.
  */
-import { useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
+import { isCustomersAnswer } from "@/lib/models/inviteToBid";
+import { askAndReadOnReturn } from "./HiddenFromOwner";
 
 const Api = dynamic(
   () => import("./InviteToBidApi").then((m) => m.InviteToBidApi),
@@ -31,5 +38,15 @@ export function InviteToBid({ contractorId, contractorName, className }: {
 }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   if (builtSignIn !== "api" || !marked) return null;
-  return <Api contractorId={contractorId} contractorName={contractorName} className={className} />;
+  return (
+    <ForCustomers contractorId={contractorId}>
+      <Api contractorId={contractorId} contractorName={contractorName} className={className} />
+    </ForCustomers>
+  );
+}
+
+function ForCustomers({ contractorId, children }: { contractorId: string; children: React.ReactNode }) {
+  const [customer, setCustomer] = useState(false);
+  useEffect(() => askAndReadOnReturn({ accountId: contractorId }, isCustomersAnswer, setCustomer), [contractorId]);
+  return customer ? <>{children}</> : null;
 }
