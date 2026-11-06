@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/ui/pages/signup_wall_page.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -350,6 +351,11 @@ class _WelcomePageState extends State<WelcomePage> {
 
   /// Account type is a choice made on the way to registration, so it belongs in
   /// a sheet on top of the login screen rather than replacing the login form.
+  /// The owner, 6 Nov 2026: "when creating a new account … a card opens a bottom sheet with old
+  /// details there, you have to tell the user the roles of each account before creating", then
+  /// "make it simple the bottom sheet that tells the user what account to pick". So the sheet
+  /// names the two accounts as the sign-up page does ([signupRoles]), one line each, and says
+  /// what both can do; the full cards and the comparison stay on the sign-up page.
   Future<void> _openAccountTypeSheet() async {
     FocusScope.of(context).unfocus();
     await showModalBottomSheet<void>(
@@ -387,29 +393,29 @@ class _WelcomePageState extends State<WelcomePage> {
               ),
               SizedBox(height: 4.h),
               Text(
-                'اختر كيف تريد استخدام التطبيق',
+                'اختر الحساب المناسب لك',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13.r, color: Colors.black54),
               ),
               SizedBox(height: 18.h),
-              _AccountTypeTile(
-                title: 'مقدم خدمة (مقاول)',
-                subtitle: 'أعرض خدماتي وأتقدم على المشاريع',
-                asset: 'assets/images/const.png',
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  Navigator.of(context).pushNamed('constructor_login_page');
-                },
-              ),
-              SizedBox(height: 12.h),
-              _AccountTypeTile(
-                title: 'طالب خدمة',
-                subtitle: 'أنشر مشروعي وأختار المقاول المناسب',
-                asset: 'assets/images/owner1.png',
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  Navigator.of(context).pushNamed('customer_login_page');
-                },
+              for (final SignupRole r in signupRoles) ...[
+                _AccountTypeTile(
+                  key: ValueKey<String>('account-type-${r.value}'),
+                  title: r.title,
+                  subtitle: r.short,
+                  asset: r.value == 'contractor' ? 'assets/images/const.png' : 'assets/images/owner1.png',
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    Navigator.of(context).pushNamed(
+                        r.value == 'contractor' ? 'constructor_login_page' : 'customer_login_page');
+                  },
+                ),
+                SizedBox(height: 12.h),
+              ],
+              Text(
+                signupGuide.last,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.r, color: Colors.black54),
               ),
             ],
           ),
@@ -461,6 +467,7 @@ class _WelcomePageState extends State<WelcomePage> {
 /// One row in the account-type sheet.
 class _AccountTypeTile extends StatelessWidget {
   const _AccountTypeTile({
+    super.key,
     required this.title,
     required this.subtitle,
     required this.asset,

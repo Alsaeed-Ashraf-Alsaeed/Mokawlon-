@@ -115,7 +115,7 @@ class _CustomerLoginPageState extends State<CustomerLoginPage> {
       },
       child: AuthScaffold(
         title: 'إنشاء حساب',
-        subtitle: 'حساب طالب خدمة — انشر مشروعك واختر المقاول المناسب',
+        subtitle: 'حساب صاحب مشروع أو عقار — انشر مشروعك واختر المقاول المناسب',
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

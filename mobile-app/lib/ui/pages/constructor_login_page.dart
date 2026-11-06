@@ -145,7 +145,7 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
   Widget build(BuildContext context) {
     return AuthScaffold(
       title: 'إنشاء حساب',
-      subtitle: 'حساب مقدم خدمة — اعرض خدماتك وتقدّم على المشاريع',
+      subtitle: 'حساب مقاول — اعرض خدماتك وتقدّم على المشاريع',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

@@ -148,6 +148,7 @@ class SignupRole {
     required this.title,
     required this.icon,
     required this.forWhom,
+    required this.short,
     required this.abilities,
     required this.notFor,
   });
@@ -159,6 +160,11 @@ class SignupRole {
 
   /// «سجّل بهذا الحساب إذا…»: who should choose it.
   final String forWhom;
+
+  /// The account in one line, for the sign-in screen's «إنشاء حساب» sheet. The owner, 6 Nov 2026:
+  /// "make it simple the bottom sheet that tells the user what account to pick"; the full cards
+  /// stay on this page.
+  final String short;
   final List<String> abilities;
 
   /// What this account cannot do, and which account can.
@@ -196,6 +202,7 @@ const List<SignupRole> signupRoles = <SignupRole>[
     title: 'صاحب مشروع أو عقار',
     icon: Icons.person_outline,
     forWhom: 'سجّل بهذا الحساب إذا كنت تريد تنفيذ مشروع (بناء، ترميم، تشطيب…) وتبحث عن مقاول، أو تريد عرض عقارك أو الإعلان عن نشاطك.',
+    short: 'تطلب مشروعك وتستقبل عروض أسعار المقاولين',
     abilities: <String>[
       'اطلب مشروعك واستقبل عروض أسعار من المقاولين',
       'تواصل مع المقاولين بالمحادثة واطلب مساعدتهم',
@@ -215,6 +222,7 @@ const List<SignupRole> signupRoles = <SignupRole>[
     title: 'مقاول',
     icon: Icons.engineering_outlined,
     forWhom: 'سجّل بهذا الحساب إذا كنت مقاولًا أو مؤسسة مقاولات أو حرفيًا، وتريد الحصول على مشاريع وتقديم عروض أسعارك عليها.',
+    short: 'تتقدّم على المشاريع بعروض أسعارك وتعرض أعمالك',
     abilities: <String>[
       'ملف تجاري يعرض أعمالك السابقة وتقييمات عملائك',
       'تصفّح المشاريع المطلوبة وقدّم عروض أسعارك',
