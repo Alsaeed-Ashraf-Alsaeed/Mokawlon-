@@ -533,7 +533,7 @@ class _ListingPageState extends State<ListingPage> {
           style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
         const Spacer(),
-        // No count from the API (listingJsonFromApi reads it as 0): «0 مشاهدة» on every listing said nothing true.
+        // The public listing and /me/listings serve `views` (listingJsonFromApi); none yet is not drawn as «0 مشاهدة».
         if (listing.views > 0) ...<Widget>[
           Icon(Icons.visibility_outlined, size: 13.r, color: AppTheme.textFaint),
           SizedBox(width: 4.w),

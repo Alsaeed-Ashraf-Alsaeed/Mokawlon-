@@ -299,12 +299,10 @@ class SponsoredAd {
 
   /// How many people have opened the detail page.
   ///
-  /// The API serves no view count for an advert (`adJsonFromPublic` and
-  /// `adJsonFromMine` set 0), so this is 0 on every ad and the author's pages
-  /// draw it only when it is above 0. The Firebase build's count, as
-  /// [AskedService.views] was: Deduplicated per device in `shared_preferences`
-  /// and incremented with `FieldValue.increment`. The server's `content_view`
-  /// counts each viewer once instead (0160).
+  /// The author's own list and page read it from `/me/ads` (`adJsonFromMine`); the public
+  /// advert serves none (`adJsonFromPublic` sets 0), so a page draws it only when it is above 0.
+  /// An opening is recorded through I7 (`countOpening` in views_api.dart): signed in, once per
+  /// device, and the server's `content_view` counts each viewer once a day (0160).
   int views;
 
   /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).
