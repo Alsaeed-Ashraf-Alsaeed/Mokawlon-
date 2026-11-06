@@ -115,6 +115,8 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   // A review of a contractor (F1, W-6a), as the app's page reads its refusal (apiMessage over the code): no hire for
   // that job, whatever the reason. Already written is the page's own sentence, not the table's.
   not_hired: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة",
+  // B4's cap (0237): two hundred projects in a portfolio (PORTFOLIO-site, as the app's add sheet reads it).
+  too_many_projects: "بلغت الحد الأقصى لعدد المشاريع في أعمالك السابقة",
 };
 
 /** The reasons a `conflict` carries on these routes. */
@@ -158,6 +160,11 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   no_number: "لا يوجد رقم جوال مسجّل لحسابك لنرسل إليه رمز التأكيد. تواصل مع الدعم.",
   // The renewal door (I12, R22-W13-2): an ad already sent for review, or one whose run has not ended, is not renewed.
   not_renewable: "هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد",
+  // B4's conflicts (PORTFOLIO-site), as the app's add sheet reads them: a picture that is not the caller's or was never
+  // finished, a picture already in the portfolio (0238), and a city the catalogue does not know (the site sends none).
+  unknown_photo: "إحدى الصور لم تكتمل، أعد رفعها",
+  already_used: "هذه الصورة مضافة مسبقاً إلى أعمالك",
+  unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
 };
 
 /**

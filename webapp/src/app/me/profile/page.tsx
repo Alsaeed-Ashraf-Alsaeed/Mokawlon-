@@ -30,6 +30,8 @@ interface Profile {
   phone: string;
   nafathVerified: boolean;
   nafathGate: NafathGate;
+  /** The new backend's contractor, whose «أعمالي السابقة» (/me/portfolio, B4/B5) the page links to. */
+  portfolio?: boolean;
 }
 
 async function firebaseProfile(): Promise<Profile | "no-account" | null> {
@@ -84,7 +86,7 @@ async function apiProfile(): Promise<Profile | null> {
     // What the rename warning reads (W-2's parity): a verified account is told a rename takes the badge away.
     verificationStatus: me.verificationStatus,
   };
-  return { data, phone: me.phone ?? "", nafathVerified: me.nafathVerified, nafathGate: gate };
+  return { data, phone: me.phone ?? "", nafathVerified: me.nafathVerified, nafathGate: gate, portfolio: me.contractor !== null };
 }
 
 export default async function ProfilePage() {
@@ -106,7 +108,7 @@ export default async function ProfilePage() {
     );
   }
 
-  const { data, phone, nafathVerified, nafathGate } = profile;
+  const { data, phone, nafathVerified, nafathGate, portfolio } = profile;
   // The new backend un-verifies an account on a rename (0110, Decision Y), and the editor says so first.
   const renameUnverifies = signInFrom(process.env) === "api";
 
@@ -118,6 +120,13 @@ export default async function ProfilePage() {
       <NafathBanner verified={nafathVerified} gate={nafathGate} />
       <NafathPrompt phone={phone} verified={nafathVerified} gate={nafathGate} />
       <ProfileEditor initial={data} renameUnverifies={renameUnverifies} />
+      {/* The app's tile «أعمالي و مشاريعي السابقة» under «خدماتي و أعمالي» (profile_page.dart), a contractor's only. */}
+      {portfolio && (
+        <Link href="/me/portfolio" className="panel lift mt-6 flex items-center justify-between gap-4 p-5">
+          <span className="font-bold">أعمالي و مشاريعي السابقة</span>
+          <span aria-hidden className="text-ink-faint">←</span>
+        </Link>
+      )}
     </MeShell>
   );
 }

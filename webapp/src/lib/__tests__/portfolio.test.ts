@@ -1,0 +1,109 @@
+// PORTFOLIO-site (B4/B5; owner, 3 Nov: the portfolio is on the API, and the site owes it). What the site sends for a
+// contractor's own past work, held to the routes and to the app's add sheet and list, never to a copy of either.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { SIGN_IN_CONFLICTS, SIGN_IN_MESSAGES, apiMessage } from "@/lib/api/messages";
+
+const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
+
+// The API, stood in: each request recorded as the browser sends it, each answered from the queue.
+const api = vi.hoisted(() => ({ sent: [] as Array<{ method: string; url: string; body: unknown }>, answers: [] as Array<{ status: number; body?: unknown }> }));
+beforeEach(() => {
+  api.sent.length = 0; api.answers.length = 0;
+  vi.stubGlobal("fetch", async (url: string, init: { method: string; body?: string }) => {
+    api.sent.push({ method: init.method, url, body: init.body === undefined ? undefined : JSON.parse(init.body) });
+    const a = api.answers.shift() ?? { status: 500, body: { error: { code: "internal" } } };
+    return new Response(a.status === 204 ? null : JSON.stringify(a.body ?? {}), { status: a.status });
+  });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+const refusal = (status: number, code: string, reason?: string) => ({ status, body: { error: { code, ...(reason ? { reason } : {}) } } });
+const ID = "6f1c2b0e-4a7d-4b8e-9c3f-1d2e3f4a5b6c";
+
+describe("B4: one project from one uploaded picture (addProject)", () => {
+  it("sends the upload's id, never an address, with the name and the details, and nothing of the contractor", async () => {
+    const { addProject } = await import("@/lib/api/portfolio");
+    api.answers.push({ status: 200, body: { added: 1 } });
+    const done = await addProject({ uploadId: ID, title: "فيلا", note: "تشطيب كامل" });
+    expect(done.ok).toBe(true);
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0].method).toBe("POST");
+    expect(api.sent[0].url).toMatch(/\/api\/v1\/me\/portfolio$/);
+    expect(api.sent[0].body).toEqual({ uploadIds: [ID], title: "فيلا", note: "تشطيب كامل" });
+  });
+
+  it("a refusal reads as the app's sentence for it: the cap, a picture already there, one never finished, a customer", async () => {
+    const { addProject } = await import("@/lib/api/portfolio");
+    const cases: Array<[ReturnType<typeof refusal>, string]> = [
+      [refusal(422, "too_many_projects"), "بلغت الحد الأقصى لعدد المشاريع في أعمالك السابقة"],
+      [refusal(409, "conflict", "already_used"), "هذه الصورة مضافة مسبقاً إلى أعمالك"],
+      [refusal(409, "conflict", "unknown_photo"), "إحدى الصور لم تكتمل، أعد رفعها"],
+      [refusal(409, "conflict", "not_a_contractor"), "هذه الخدمة للمقاولين فقط"],
+    ];
+    for (const [answer, sentence] of cases) {
+      api.answers.push(answer);
+      const done = await addProject({ uploadId: ID, title: "t", note: "n" });
+      expect(done.ok).toBe(false);
+      if (!done.ok) expect(apiMessage(done.error)).toBe(sentence);
+    }
+  });
+});
+
+describe("B5: a project taken off (removeProject)", () => {
+  it("deletes by the row's id, and a project already gone (404) is what was asked for", async () => {
+    const { removeProject } = await import("@/lib/api/portfolio");
+    api.answers.push({ status: 204 }, refusal(404, "not_found"), refusal(500, "internal"));
+    expect((await removeProject(ID)).ok).toBe(true);
+    expect((await removeProject(ID)).ok).toBe(true);
+    // CONTROL: any other refusal is one.
+    expect((await removeProject(ID)).ok).toBe(false);
+    expect(api.sent.map((s) => [s.method, s.url.replace(/^.*\/api\/v1/, "")])).toEqual([
+      ["DELETE", `/me/portfolio/${ID}`], ["DELETE", `/me/portfolio/${ID}`], ["DELETE", `/me/portfolio/${ID}`],
+    ]);
+  });
+});
+
+describe("every refusal B4 answers has its sentence, read from the routes rather than from the table", () => {
+  it("each fail() in B4's route is a code with a sentence, or a conflict whose reason has one", () => {
+    const routes = repo("backend/api/src/me-routes.ts");
+    const start = routes.indexOf("app.post('/api/v1/me/portfolio'");
+    const end = routes.indexOf("app.delete('/api/v1/me/portfolio/:id'");
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    const found = [...routes.slice(start, end).matchAll(/fail\(reply, \d+, '([a-z_]+)'(?:, \{ reason: '([a-z_]+)')?/g)]
+      .map((m) => ({ code: m[1], reason: m[2] }));
+    // CONTROL: the scan read B4's six: the two caps and the four conflicts.
+    expect(found).toHaveLength(6);
+    for (const { code, reason } of found) {
+      if (code === "conflict") expect(reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, reason), String(reason)).toBe(true);
+      else expect(Object.hasOwn(SIGN_IN_MESSAGES, code), code).toBe(true);
+    }
+  });
+});
+
+describe("the page's words and caps are the app's (profile_sheets.dart, profile_sub_pages.dart)", () => {
+  const sheets = repo("mobile-app/lib/ui/widgets/profile/profile_sheets.dart");
+  const page = repo("mobile-app/lib/ui/widgets/profile/profile_sub_pages.dart");
+
+  it("each sentence is in the app's source, word for word", async () => {
+    const { PORTFOLIO_COPY } = await import("@/components/me/PortfolioEditor");
+    for (const [key, sentence] of Object.entries(PORTFOLIO_COPY)) {
+      if (typeof sentence !== "string") continue;
+      expect(sheets.includes(`'${sentence}'`) || page.includes(`'${sentence}'`), key).toBe(true);
+    }
+    // The confirm's sentence, with the title where the app interpolates it.
+    expect(page).toContain(`'${PORTFOLIO_COPY.confirm("${project.title}")}'`);
+  });
+
+  it("the name and the details are capped where the app caps them", async () => {
+    const { PROJECT_NOTE_MAX, PROJECT_TITLE_MAX } = await import("@/components/me/PortfolioEditor");
+    expect(PROJECT_TITLE_MAX).toBe(Number(/static const int goodName = (\d+);/.exec(sheets)?.[1]));
+    expect(PROJECT_NOTE_MAX).toBe(Number(/static const int projectComment = (\d+);/.exec(sheets)?.[1]));
+    // And within what B4 takes (its schema: title str(200), note str(2000)).
+    const routes = repo("backend/api/src/me-routes.ts");
+    const b4 = routes.slice(routes.indexOf("app.post('/api/v1/me/portfolio'"));
+    expect(PROJECT_TITLE_MAX).toBeLessThanOrEqual(Number(/title: str\((\d+)\)/.exec(b4)?.[1]));
+    expect(PROJECT_NOTE_MAX).toBeLessThanOrEqual(Number(/note: str\((\d+)\)/.exec(b4)?.[1]));
+  });
+});
