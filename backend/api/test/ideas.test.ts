@@ -380,8 +380,14 @@ describe('the routes serve the schema and nothing else', () => {
     await app.close();
   });
 
-  test('the two schemas name the same item shape', async () => {
-    assert.deepEqual(IDEA_PAGE_SCHEMA.properties.items.items, IDEA_ITEM_SCHEMA,
+  test('the two schemas name the same item shape, and the detail adds the album and nothing else (0365)', async () => {
+    const grid = IDEA_PAGE_SCHEMA.properties.items.items;
+    const { photos, ...rest } = IDEA_ITEM_SCHEMA.properties;
+    assert.deepEqual({ ...IDEA_ITEM_SCHEMA, properties: rest, required: IDEA_ITEM_SCHEMA.required.filter((k) => k !== 'photos') }, grid,
       'the gallery and the detail page can disagree about what a photo is');
+    // The project's pictures, the cover first: on the detail, required; the grid shows covers and carries none.
+    assert.deepEqual(photos, { type: 'array', items: { type: 'string' } });
+    assert.ok((IDEA_ITEM_SCHEMA.required as readonly string[]).includes('photos'));
+    assert.ok(!('photos' in grid.properties));
   });
 });
