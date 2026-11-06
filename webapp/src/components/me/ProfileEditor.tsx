@@ -237,7 +237,11 @@ export function ProfileEditor({
                   // Not while a save is in flight either: its «تم الحفظ» would show over a photo it did not send
                   // (the W-2d review's second Low), as the save waits for an upload.
                   disabled={photoBusy || busy}
-                  onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
+                  onChange={(e) => {
+                    pickPhoto(e.target.files?.[0] ?? null);
+                    // Cleared so re-picking the same file fires `change` again (rev11's FEATURE REVIEW 22, F-2).
+                    e.target.value = "";
+                  }}
                 />
               </label>
               {imageUrl && (

@@ -274,9 +274,11 @@ page only rebuilds for profile-shaped states, never for feed pagination states.
 ### J8 — Past projects (contractor)
 
 1. Row → push `ProfileProjectsPage`. App bar `أعمالي السابقة`.
-2. Projects are read from `user.projects` (a raw `List` of maps on the user document),
-   mapped through `ProjectModel.fromJson`, sorted by `date` descending (string compare on
-   `DateTime.toString()` output, which is ISO-ordered).
+2. On the new backend (both stacks: the app since API-ONLY f4894927, the site since PORTFOLIO-site fc05faa8) the
+   list is read from `GET /me/portfolio` (core's `readPortfolio`), in the portfolio's own order (`ordinal, id`),
+   **hidden rows included**: a project a moderator took off the public pages is still the owner's to see and to
+   remove, and carries the badge `مخفي عن الزوار`. A failed read shows its sentence with `إعادة المحاولة`.
+   (The Firebase app read `user.projects`, a raw `List` of maps on the user document, sorted by `date` descending.)
 3. Empty → `AppEmptyState(icon: construction, title: 'لم تضف أي مشروع بعد',
    message: 'صور أعمالك السابقة تعطي العميل سبباً لاختيارك.')`.
 4. Each card: name (13.r bold, green `#306543`), description (11.r black54, max 3 lines,
@@ -290,8 +292,13 @@ page only rebuilds for profile-shaped states, never for feed pagination states.
    - Validation: any of name/description/image empty → `يجب وضع أسم و وصف للمشروع مع إرفاق صوره له`;
      then `ContentFilter.rejectionReasonForAll([name, comment])`.
    - Success → green toast `تم إضافة المشروع`, pop `true`.
-7. **There is no way to edit or delete a project.** `arrayUnion` is the only project write
-   in the codebase (verified: no `arrayRemove` on `projects` anywhere).
+7. **A project is removed, never edited.** Each card has `حذف` behind the confirm
+   `هل تريد حذف "<title>" من أعمالك السابقة ؟`; B5 `DELETE /me/portfolio/:id`, where a 404 (already gone) counts as
+   done. Success → `تم حذف المشروع` and the list is read again; failure → the API's sentence, or
+   `تعذر حذف المشروع, برجاء المحاولة مرة أخرى`, and the row stays. An add is B4 `POST /me/portfolio`
+   (`{uploadIds: [one upload], title, note}`), refused by name: `too_many_projects` (the 200th), and the conflicts
+   `already_used`, `unknown_photo`, `not_a_contractor`, each with its sentence. (The Firebase app had no removal:
+   `arrayUnion` was its only project write.)
 
 ### J9 — Availability toggle (contractor)
 
@@ -482,7 +489,7 @@ removing one does neither.
 | `_AddGoodSheetState` | `busy`, `uploadingImage`, `wasLargeEquipment`, `imageUrl`, `error?` | |
 | `_AskServiceSheetState` | `busy`, `error?`, `isUrgent`, `services`, `images`, `inspiration`, `_restoredDraft`, `_draftTimer` | draft debounce 600 ms |
 | `_ProfileServicesPageState` | `_picked`, `adding`, `removing?` (the trade being deleted), `error?` | |
-| `_ProfileProjectsPageState` | none beyond `setState` after a successful add | |
+| `_ProfileProjectsPageState` | `projects` (null while loading), `loadError`, `removing` (the id in flight); the list is read again after an add or a removal | |
 
 Shared sheet contract (`profile_sheets.dart:29-33` (doc comment)): controllers are disposed; the write is
 awaited before anything is called success; a failure keeps the sheet open and shows
@@ -1031,6 +1038,8 @@ caller can write any user document that satisfies the shape checks. Do not port 
 6. **`user.projects` is an array on the user document**, not a subcollection. Adding a
    project is an `arrayUnion`; there is no edit and no delete. If the web adds either, it
    must read-modify-write the whole array (and `arrayRemove` needs a byte-identical map).
+   On the new backend this note no longer applies: a project is a row of its own, added by B4 and removed by B5
+   on both stacks (J8, points 2 and 7), and the site's `/me/portfolio` is that page.
 7. **Firestore array limits**: `services` and `projects` are unbounded by rules. A web
    client should enforce the same 10-service cap and should consider bounding `projects`,
    since the document also carries `jobsDone` (≤2000) and must stay under 1 MiB.

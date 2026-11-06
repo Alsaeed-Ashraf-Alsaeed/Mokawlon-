@@ -1,7 +1,7 @@
 // PORTFOLIO-site (B4/B5; owner, 3 Nov: the portfolio is on the API, and the site owes it). What the site sends for a
 // contractor's own past work, held to the routes and to the app's add sheet and list, never to a copy of either.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { SIGN_IN_CONFLICTS, SIGN_IN_MESSAGES, apiMessage } from "@/lib/api/messages";
 
@@ -105,5 +105,33 @@ describe("the page's words and caps are the app's (profile_sheets.dart, profile_
     const b4 = routes.slice(routes.indexOf("app.post('/api/v1/me/portfolio'"));
     expect(PROJECT_TITLE_MAX).toBeLessThanOrEqual(Number(/title: str\((\d+)\)/.exec(b4)?.[1]));
     expect(PROJECT_NOTE_MAX).toBeLessThanOrEqual(Number(/note: str\((\d+)\)/.exec(b4)?.[1]));
+  });
+});
+
+describe("every picture picker that uploads on pick clears itself, so the same file picked again is sent again", () => {
+  // rev11's FEATURE REVIEW 22, F-2: the browser fires no `change` when the selection is the same file, so a picker
+  // whose upload failed sent nothing on the second pick. Read from the whole tree, not a list of the known pickers.
+  // The one exception holds its file until the form is sent and shows its name: VerificationForm (Firebase build).
+  const HOLDS_UNTIL_SENT = new Set(["components/me/VerificationForm.tsx"]);
+  const src = join(__dirname, "..", "..");
+  const files = (readdirSync(src, { recursive: true }) as string[])
+    .filter((f) => /\.tsx$/.test(f) && !f.includes("__tests__"))
+    .map((f) => f.split("\\").join("/"));
+  const pickers = files.filter((f) => readFileSync(join(src, f), "utf8").includes('type="file"'));
+
+  it("finds the pickers (control: the eight there are)", () => {
+    expect(pickers.length).toBeGreaterThanOrEqual(8);
+    expect(pickers).toContain("components/me/PortfolioEditor.tsx");
+    expect(pickers).toContain("components/me/ProfileEditor.tsx");
+  });
+
+  it("each one's input clears its value after a change, but the one that holds its file", () => {
+    for (const f of pickers) {
+      const text = readFileSync(join(src, f), "utf8");
+      for (const at of [...text.matchAll(/type="file"/g)].map((m) => m.index ?? 0)) {
+        const input = text.slice(text.lastIndexOf("<input", at), text.indexOf("/>", at));
+        expect(input.includes('e.target.value = ""'), f).toBe(!HOLDS_UNTIL_SENT.has(f));
+      }
+    }
   });
 });

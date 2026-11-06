@@ -220,7 +220,12 @@ export function PortfolioEditor({ initial }: { initial: PortfolioRow[] }) {
               accept={ACCEPTED}
               className="hidden"
               disabled={photoBusy || busy}
-              onChange={(e) => pickPhoto(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                pickPhoto(e.target.files?.[0] ?? null);
+                // Cleared so re-picking the same file fires `change` again: a picture whose upload failed is picked
+                // again as it is (rev11's FEATURE REVIEW 22, F-2; ImagePicker and EvidenceUploader clear theirs too).
+                e.target.value = "";
+              }}
             />
           </label>
         </div>

@@ -40,7 +40,7 @@ export default async function PortfolioPage() {
   }));
 
   return (
-    <MeShell title="أعمالي السابقة" lede="صور أعمالك السابقة تعطي العميل سبباً لاختيارك.">
+    <MeShell title="أعمالي السابقة">
       <PortfolioEditor initial={rows} />
     </MeShell>
   );
