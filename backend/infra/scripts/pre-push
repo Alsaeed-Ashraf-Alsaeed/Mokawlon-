@@ -67,10 +67,18 @@ echo "pre-push:"
 run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
 run "webapp tests"        sh -c 'cd webapp && npm test --silent'
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
+# THE APP'S TESTS, BOTH BUILDS (owner, 6 November 2026: one full run per push, this one). The root AGENTS.md
+# has always asked for `flutter test` and the API build's own run before a push; until now only an agent's own
+# gate ran them, so a push could pass here with neither. `--no-pub`: the lockfile is the checked-out one, and a
+# fetch from here would test packages nobody pinned. The API build's file is not loaded by the plain run, which
+# is why it is its own line. The goldens are rendered on macOS and run here, as on every push machine so far;
+# Linux CI excludes them by tag (ci.yml).
+run "flutter tests"       sh -c 'cd mobile-app && flutter test --no-pub'
+run "flutter tests (API build)" sh -c 'cd mobile-app && flutter test --no-pub --dart-define=API_URL=http://api.invalid test/api_build/store_choices.dart'
 # MAIN'S LAYOUT. `main` predates the move of everything but the front ends under `backend/` (e82f8bcd, 13
 # September 2026), and it is what mokawlon.com is built from. In its tree every check below names a path
 # that is not there, so a push of it was refused for that alone, and nothing was pushed to main after this
-# file was linked. Such a push gets the three checks above, which are its front ends, and the scan of the
+# file was linked. Such a push gets the five checks above, which are its front ends, and the scan of the
 # pushed range for numbers, run from this file's tree, and it says which checks did not run.
 #
 # DECIDED FROM WHAT IS PUSHED, NOT FROM THE TREE THIS RUNS IN. The first version asked whether the working

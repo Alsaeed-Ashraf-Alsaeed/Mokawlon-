@@ -319,10 +319,11 @@ backend/api        npm test                 everything; the db and store ones sk
 ```
 
 **What actually runs before every push**, and it is not everything above: the
-webapp typecheck and tests, `flutter analyze`, the workflow files, the legacy
+webapp typecheck and tests, `flutter analyze`, the app's tests in both builds
+(`flutter test`, and the API build's own run), the workflow files, the legacy
 JavaScript, the ETL suite including the scan for real phone numbers, the API
 tests and typecheck, a scan of the commits being pushed, and two backup-drill
-checks. Eleven in all.
+checks. Thirteen in all.
 
 The database suite runs too, and it builds and destroys a container of its own
 for the purpose — reusing whichever database happened to be running would make
