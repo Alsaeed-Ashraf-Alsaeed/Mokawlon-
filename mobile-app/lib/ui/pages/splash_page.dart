@@ -45,19 +45,31 @@ import 'welcome_screen.dart';
 /// arrive underneath.
 ///
 /// That reproduction is exact on iOS and on Android before 12, which both draw
-/// the image themselves at [_lockupBox]. Android 12 and up do not: the system
-/// splash screen renders `windowSplashScreenAnimatedIcon` at a size of its own
-/// choosing (~288dp, measured) and dissolves it out on its own. The artwork
-/// therefore shrinks slightly at the handoff there — but it happens under the
-/// OS's own cross-fade, and the ground colour still matches exactly, so what
-/// is left is a soft resettle rather than the flash a colour mismatch gives.
+/// the image themselves at [_lockupBox]. Android 12 and up draw the icon at
+/// 288dp, so `res/drawable/splash_animated.xml` assembles the lockup at that
+/// size and then eases it down by 160/288 as the last part of its own
+/// animation. Once it has finished (1000 ms; a slow start always outlasts it)
+/// its final frame IS this route's first frame — measured on a 1080×2400
+/// device, 197×192 px in the same place to within 0.3 px, against 196.9×191.6
+/// expected. If Flutter is ready before it finishes, the OS cuts it where it
+/// stands and the lockup resettles under the OS's own fade, as it always did.
+///
+/// There is deliberately no `setOnExitAnimationListener` to close that gap. It
+/// makes removing the splash wait on the Android main thread, and measured on a
+/// busy debug build the callback arrived 1.6 s after this route's first build —
+/// 87% of the timeline below, which had run under it (an earlier recording had
+/// the login screen already up). The same exit has a one-to-three-frame dip in brightness with or
+/// without the animation (the OS removes the splash a beat before Flutter's
+/// first frame is composited); that is not new and not this file's to fix.
 ///
 /// That reproduction is why the artwork is split into [_markAsset] and
-/// [_wordmarkAsset]: they are the two halves of `splash.png` with the green
-/// keyed out to alpha, so they can be laid on a *gradient* ground without the
-/// hard square edge a 640×640 opaque PNG would show. Their placement constants
-/// are the measured bounding boxes from the original, expressed as fractions
-/// of it — see [_markRect] and [_wordmarkRect].
+/// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with
+/// transparency from the vectors in `tool/native_splash/lockup.json`, so they
+/// can be laid on a *gradient* ground without the hard square edge a 640×640
+/// opaque PNG would show. The wordmark is the letters alone — the grey drop
+/// shadow the first artwork carried is gone, from here and from the launch
+/// image. Their placement constants are the bounding boxes of the original,
+/// expressed as fractions of it — see [_markRect] and [_wordmarkRect].
 ///
 /// ## Sizing
 ///

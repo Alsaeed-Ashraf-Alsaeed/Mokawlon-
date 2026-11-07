@@ -112,6 +112,12 @@ dependency_overrides:
 # handoff. #0D854D is the green baked into `splash.png` itself, so the artwork
 # now sits on a ground it matches instead of on the slightly different #1b844c
 # it used to, which drew the image as a visible square.
+#
+# Android 12+ does NOT show `android_12.image`: it shows the animation in
+# `res/drawable/splash_animated.xml`, which this tool cannot express and which
+# `dart run flutter_native_splash:create` quietly un-wires. Read
+# `tool/native_splash/README.md` before running it — and the artwork, the
+# animation and `splash.png` are all built by `tool/native_splash/build.py`.
 flutter_native_splash:
   color: "#0D854D"
   image: assets/images/splash.png

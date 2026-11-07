@@ -1,0 +1,75 @@
+# Native launch screen
+
+What the phone shows between the tap and the first Flutter frame.
+
+| Platform | What it shows | Where it comes from |
+|---|---|---|
+| Android 12+ | **Animated**: the mark assembles, the wordmark is written in from the right, the lockup eases down to its resting size (1000 ms) | `android/app/src/main/res/drawable/splash_animated.xml`, named in `values-v31/styles.xml` and `values-night-v31/styles.xml` |
+| Android 8–11 | The still | `drawable-*/splash.png` (`flutter_native_splash`) |
+| iOS | The still. **iOS cannot animate its launch screen** — it is a storyboard, drawn before any code runs — so the animation continues in `SplashPage` | `Assets.xcassets/LaunchImage.imageset` (`flutter_native_splash`) |
+
+Everything is drawn from one set of vectors, `lockup.json`, so the still and the animation cannot drift apart.
+
+## Change the artwork or the timing
+
+```bash
+# from mobile-app/ — needs Pillow only
+python3 tool/native_splash/build.py            # writes splash.png, splash_wordmark.png, splash_animated.xml
+python3 tool/native_splash/build.py --check    # writes nothing; exit 1 if a file differs from what it would write
+dart run flutter_native_splash:create          # cuts the still launch images from splash.png — then do the next section
+flutter test test/native_splash_test.dart
+```
+
+`splash_animated.xml` is generated. Edit `build.py` (the timeline `T`, the choreography) or `lockup.json`
+(the vectors), never the XML.
+
+## After `dart run flutter_native_splash:create` — always
+
+It does three things you do not want:
+
+1. **It writes `@drawable/android12splash` back into both `values*-v31/styles.xml`**, so Android 12+ silently goes
+   back to a still. `test/native_splash_test.dart` fails when it happens. Fix:
+   ```bash
+   sed -i '' 's#@drawable/android12splash</item>#@drawable/splash_animated</item>#' \
+       android/app/src/main/res/values-v31/styles.xml android/app/src/main/res/values-night-v31/styles.xml
+   ```
+   and check `windowSplashScreenAnimationDuration` is still `1000`.
+2. It re-encodes three 1×1 ground images and re-indents one line of `ios/Runner/Info.plist`, with no change in
+   what they show: `git checkout -- ios/Runner/Info.plist android/app/src/main/res/drawable/background.png android/app/src/main/res/drawable-v21/background.png ios/Runner/Assets.xcassets/LaunchBackground.imageset/background.png`.
+3. It rewrites `android12splash.png` (now only a fallback nothing references).
+
+## Why it is built the way it is
+
+* **The animation ends at the size `SplashPage` starts at.** The system draws the icon at 288 dp;
+  `SplashPage._lockupBox` is 160 dp. So the last 650 ms of the animation eases the whole lockup down by 160/288, and
+  its final frame is the splash route's first frame — measured on a 1080×2400 device, 197×192 px against 196.9×191.6
+  expected, in the same place to 0.3 px. If Flutter is ready before the animation ends the OS cuts it where it stands
+  (as it always cut the old still).
+* **There is no `setOnExitAnimationListener`.** It would let the lockup fade into `SplashPage` smoothly, and it was
+  built and measured: the callback runs on the Android main thread, and on a busy debug build it arrived 1.6 s after
+  `SplashPage` first built — 87% of the splash's own 1.85 s timeline, which had run underneath it (an earlier recording
+  had the login screen already up). A hook that makes *removing* the splash wait on the main thread is the wrong trade
+  on a mid-range phone. The OS's own exit also dips for one to three frames, with or without the animation; not new.
+* **Every element starts hidden, through its animator's own start value.** An `<objectAnimator>`'s `valueFrom` is on
+  screen from the first frame whatever its `startOffset` — the ring was a visible faint circle for as long as the
+  process took to start, because its alpha began at 0.45 and only animated after 380 ms. The ring now uses a keyframe
+  that starts at 0. If animations are switched off in the phone's settings the drawable jumps to its end state
+  (checked: the finished lockup, not a blank screen).
+* **Nothing may leave the 192 dp circle.** Android 12 masks the icon to a circle two-thirds of its 288 dp box. The
+  lockup, and the ring at its largest, are inside it.
+* **The wordmark is the letters alone.** The first artwork had a grey, blurred drop shadow offset to the left that
+  read as a smudge on a flat green ground; it is not in `lockup.json`.
+
+## Where `lockup.json` came from
+
+Traced once with potrace (`pip install potracer`): the six pieces of the mark from `assets/images/icon_logo.png`
+(it is crisp; the mark in the old `splash.png` is 194 px wide), the wordmark from the old `splash.png` thresholded
+to its white letters at 4× — both placed into the 640×640 space of the old `splash.png`, measured against it
+(IoU 0.93–0.94 on the mark and the letters; the difference is the old artwork's soft edges). The old image is in git
+history at the commit before this folder appeared.
+
+## Looking at it on a device
+
+Record a cold start on an Android 12+ emulator — `adb shell screenrecord`, `am force-stop`, then `am start` — and read
+the frames back with ffmpeg. A **debug** build is slow to its first frame (seconds), so the animation completes and the
+last frame holds; a release build may cut it. Never point a build at a real API to do this.
