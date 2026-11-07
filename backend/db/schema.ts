@@ -1893,6 +1893,13 @@ export interface SavedRequests {
   requestId: string;
 }
 
+export interface SaveNotices {
+  accountId: string;
+  at: Generated<Timestamp>;
+  kind: SavedKind;
+  targetId: string;
+}
+
 export interface Sessions {
   accountId: string;
   appBuild: number | null;
@@ -2253,6 +2260,7 @@ export interface DB {
   savedListings: SavedListings;
   savedProperties: SavedProperties;
   savedRequests: SavedRequests;
+  saveNotices: SaveNotices;
   sessions: Sessions;
   signupTickets: SignupTickets;
   specFields: SpecFields;

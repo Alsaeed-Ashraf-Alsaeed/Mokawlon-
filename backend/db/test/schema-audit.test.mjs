@@ -2992,6 +2992,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'trg_complaint_step_tells',                         // NOTIFY-ALL D: every public complaint step tells its parties (0373)
       'report_tells_owner',                               // NOTIFY-ALL C2/C3: a takedown and its undoing tell the owner (0377)
+      'trg_saved_advert_tells_owner',                     // NOTIFY-ALL E: an advert's first save by an account tells its owner (0378)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)
