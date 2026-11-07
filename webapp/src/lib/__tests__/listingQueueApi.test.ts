@@ -131,6 +131,7 @@ describe("the half and the page", () => {
     // Fifty and unpaged: a full page says there may be more, as the Firebase half's does.
     expect(api).toContain("truncatedAt={rows.length >= LISTING_PAGE ? LISTING_PAGE : undefined}");
     expect(api).not.toMatch(/listingsByStatus|ListingQueue initial/);
-    expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(2);
+    // The Firebase half, the queue, and G5's history tabs: the same guidance above each.
+    expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(3);
   });
 });

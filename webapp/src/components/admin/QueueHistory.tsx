@@ -1,0 +1,69 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import {
+  HISTORY_COPY, QUEUE_TABS, queueHref, type HistoryRow, type QueueKind, type QueueTab,
+} from "@/lib/models/queueHistory";
+
+/** G5: the four tabs above a moderator's queue, the report queue's shape; a document load, so Back is a fresh read. */
+export function QueueTabs({ kind, active }: { kind: QueueKind; active: QueueTab }) {
+  return (
+    <nav aria-label="حالة المراجعة" className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5">
+      {QUEUE_TABS.map((t) => (
+        <a
+          key={t.key}
+          href={queueHref(kind, t.key)}
+          aria-current={t.key === active ? "page" : undefined}
+          className={`rounded-full px-4 py-2 text-sm font-semibold transition-colors duration-fast ${
+            t.key === active ? "bg-accent text-white" : "border border-line text-ink-muted hover:border-accent/50 hover:text-accent"
+          }`}
+        >
+          {t.label}
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * G5's history tab: newest changed first, a page at a time. G4: a published row carries G3's «إخفاء المحتوى» and a
+ * link to its page; a rejected row its reason; a pending row its badge alone — decisions stay on «قيد المراجعة».
+ */
+export function QueueHistory({ kind, tab, rows, next, paged }: {
+  kind: QueueKind; tab: QueueTab; rows: HistoryRow[]; next: string | null; paged: boolean;
+}) {
+  return (
+    <div>
+      {rows.length === 0 && !next ? (
+        <p className="mt-10 text-center text-ink-faint">{HISTORY_COPY.empty}</p>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {rows.map((r) => (
+            <li key={r.id} className="rounded-2xl border border-line bg-card p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <p className="font-semibold text-ink">{r.title}</p>
+                <span className="rounded-full bg-tint px-3 py-1 text-xs font-semibold text-ink-muted">{r.badge}</span>
+              </div>
+              {r.reason !== "" && (
+                <p className="mt-2 text-sm text-ink-muted"><span className="font-medium">{HISTORY_COPY.reason}</span> {r.reason}</p>
+              )}
+              {(r.href || r.hide) && (
+                <div className="mt-3 flex flex-wrap items-start gap-4">
+                  {r.href && <a href={r.href} className="text-sm text-accent underline underline-offset-4">{HISTORY_COPY.view}</a>}
+                  {r.hide && <ModeratorTakedown kind={kind} id={r.id} />}
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {(paged || next) && (
+        <div className="mt-6 flex gap-5 text-sm">
+          {paged && <a href={queueHref(kind, tab)} className="text-accent">{HISTORY_COPY.first}</a>}
+          {next && <a href={queueHref(kind, tab, next)} className="text-accent">{HISTORY_COPY.next}</a>}
+        </div>
+      )}
+    </div>
+  );
+}

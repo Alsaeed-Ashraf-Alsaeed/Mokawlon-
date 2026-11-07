@@ -3,6 +3,9 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { QueueHistory, QueueTabs } from "@/components/admin/QueueHistory";
+import { queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
+import { queueHref, queueTab } from "@/lib/models/queueHistory";
 import { adminGate } from "@/lib/auth/adminGate";
 import { projectsForReview, REVIEW_QUEUE_LIMIT } from "@/lib/data/requests";
 import { ProjectQueue } from "@/components/admin/ProjectQueue";
@@ -26,7 +29,7 @@ const LEDE = "قبل الاعتماد: الوصف يشرح العمل فعلاً
  * necessary (rules do not apply to them), and the client's own decision write
  * is still refused by the rules for anyone else.
  */
-export default async function AdminProjectsPage() {
+export default async function AdminProjectsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[] }> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Fprojects");
   if (gate.state === "notAllowed") return <NotAllowed />;
@@ -36,10 +39,27 @@ export default async function AdminProjectsPage() {
   // On the new backend (W-12f): core's D20 as the moderator; the decision is the API's D21, from the browser. Nothing
   // of Firebase's is read. Unpaged at fifty (0327): a full page says there may be more.
   if (gate.state === "api") {
+    // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
+    // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
+    const { tab: asked, cursor } = await searchParams;
+    const tab = queueTab(asked);
+    if (tab !== "pending") {
+      const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
+      const page = await queueHistoryPostgres("request", tab, after);
+      if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("request", tab))}`);
+      return (
+        <AdminShell title="مراجعة المشاريع" lede={LEDE}>
+          <QueueTabs kind="request" active={tab} />
+          {/* Keyed by what was read: a tab or a page is a new list. */}
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="request" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} />
+        </AdminShell>
+      );
+    }
     const rows = await projectQueuePostgres();
     if (!rows) redirect("/login?next=%2Fadmin%2Fprojects");
     return (
       <AdminShell title="مراجعة المشاريع" lede={LEDE} truncatedAt={rows.length >= PROJECT_PAGE ? PROJECT_PAGE : undefined} unit="مشروعاً">
+        <QueueTabs kind="request" active="pending" />
         <ProjectQueueApi initial={rows} />
       </AdminShell>
     );

@@ -1,0 +1,102 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// G5 (owner, 6 Nov: "do all of them"): the four moderator queues' tabs — «الكل» «قيد المراجعة» «المنشورة» «المرفوضة»,
+// opening on «قيد المراجعة» — and a history row as the site draws it. The words are agreed with phone (7 Nov); the
+// requests' badges are the app's AskedServiceStatus.label (askedService.ts's STATUS_LABEL). G4: a published row
+// carries G3's «إخفاء المحتوى»; a rejected row its reason; no decision outside «قيد المراجعة».
+import { STATUS_LABEL } from "./askedService";
+import type { TakedownKind } from "./moderatorTakedown";
+
+export type QueueTab = "all" | "pending" | "published" | "rejected";
+export type HistoryTab = Exclude<QueueTab, "pending">;
+export type QueueKind = TakedownKind;
+
+export const QUEUE_TABS: readonly { key: QueueTab; label: string }[] = [
+  { key: "all", label: "الكل" },
+  { key: "pending", label: "قيد المراجعة" },
+  { key: "published", label: "المنشورة" },
+  { key: "rejected", label: "المرفوضة" },
+];
+
+export const HISTORY_COPY = {
+  empty: "لا يوجد شيء في هذا التبويب",
+  next: "الصفحة التالية",
+  first: "أول القائمة",
+  reason: "سبب الرفض:",
+  view: "عرض",
+} as const;
+
+/** The tab a query names, «قيد المراجعة» for anything else (the queue the page always opened on). */
+export function queueTab(raw: string | string[] | undefined): QueueTab {
+  return raw === "all" || raw === "published" || raw === "rejected" ? raw : "pending";
+}
+
+/** Each queue's own page on the site. */
+export const QUEUE_PAGE: Record<QueueKind, string> = {
+  listing: "/admin/listings", property: "/admin/properties", ad: "/admin/ads", request: "/admin/projects",
+};
+
+/** A tab's address, and a page of it after `cursor`; «قيد المراجعة» is the page itself. */
+export function queueHref(kind: QueueKind, tab: QueueTab, cursor: string | null = null): string {
+  const q = new URLSearchParams();
+  if (tab !== "pending") q.set("tab", tab);
+  if (cursor) q.set("cursor", cursor);
+  const query = q.toString();
+  return query === "" ? QUEUE_PAGE[kind] : `${QUEUE_PAGE[kind]}?${query}`;
+}
+
+const MODERATION_LABEL: Record<string, string> = { pending: "قيد المراجعة", approved: "منشور", rejected: "مرفوض" };
+
+/** A row's badge: the moderation words for an advert, the app's request words for a project. */
+export function statusBadge(kind: QueueKind, status: string): string {
+  if (kind === "request") return (STATUS_LABEL as Record<string, string>)[status] ?? status;
+  return MODERATION_LABEL[status] ?? status;
+}
+
+/** Whether the row is live, so G3's hide applies: approved, or an open project. */
+export function isPublished(kind: QueueKind, status: string): boolean {
+  return kind === "request" ? status === "open" : status === "approved";
+}
+
+export interface HistoryRow {
+  id: string;
+  title: string;
+  status: string;
+  badge: string;
+  /** The reason the owner was given, shown on a rejected row; empty otherwise. */
+  reason: string;
+  /** The public page, for a published row; null otherwise. */
+  href: string | null;
+  /** G3's hide, on a published row only. */
+  hide: boolean;
+}
+
+const PUBLIC: Record<QueueKind, (id: string) => string> = {
+  listing: (id) => `/marketplace/${encodeURIComponent(id)}`, property: (id) => `/properties/${encodeURIComponent(id)}`,
+  ad: (id) => `/ads/${encodeURIComponent(id)}`, request: (id) => `/requests/${encodeURIComponent(id)}`,
+};
+
+/** A project has no title: its first line, cut at seventy, as the site's request cards title one. */
+function projectTitle(details: string): string {
+  const first = details.split("\n")[0]?.trim() ?? "";
+  return first.length > 70 ? `${first.slice(0, 70)}…` : first;
+}
+
+/** One row of core's history (listingHistory, propertyHistory, adHistory, requestHistory) as the list draws it. */
+export function historyRow(
+  kind: QueueKind,
+  r: { id: string; status: string; reviewNote: string; title?: string; details?: string },
+): HistoryRow {
+  const live = isPublished(kind, r.status);
+  return {
+    id: r.id,
+    title: kind === "request" ? projectTitle(r.details ?? "") : (r.title ?? ""),
+    status: r.status,
+    badge: statusBadge(kind, r.status),
+    reason: r.status === "rejected" ? r.reviewNote.trim() : "",
+    href: live ? PUBLIC[kind](r.id) : null,
+    hide: live,
+  };
+}

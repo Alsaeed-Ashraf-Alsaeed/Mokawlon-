@@ -3,6 +3,9 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { QueueHistory, QueueTabs } from "@/components/admin/QueueHistory";
+import { queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
+import { queueHref, queueTab } from "@/lib/models/queueHistory";
 import { adminGate } from "@/lib/auth/adminGate";
 import { listingsByStatus } from "@/lib/data/listings";
 import { ListingQueue } from "@/components/admin/ListingQueue";
@@ -30,7 +33,7 @@ const LEDE = "قبل الاعتماد: الصور تطابق الوصف، الك
  * them — and the client's own writes are still refused by the rules for
  * anyone else.
  */
-export default async function AdminListingsPage() {
+export default async function AdminListingsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[] }> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Flistings");
   if (gate.state === "notAllowed") return <NotAllowed />;
@@ -40,11 +43,28 @@ export default async function AdminListingsPage() {
   // On the new backend (W-12d): core's H10 as the moderator; the decision is the API's H11, from the browser. Nothing
   // of Firebase's is read.
   if (gate.state === "api") {
+    // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
+    // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
+    const { tab: asked, cursor } = await searchParams;
+    const tab = queueTab(asked);
+    if (tab !== "pending") {
+      const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
+      const page = await queueHistoryPostgres("listing", tab, after);
+      if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("listing", tab))}`);
+      return (
+        <AdminShell title="مراجعة السوق" lede={LEDE}>
+          <QueueTabs kind="listing" active={tab} />
+          {/* Keyed by what was read: a tab or a page is a new list. */}
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="listing" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} />
+        </AdminShell>
+      );
+    }
     const rows = await listingQueuePostgres();
     if (!rows) redirect("/login?next=%2Fadmin%2Flistings");
     // Unpaged at fifty (H10, 0327): a full page says there may be more, as the Firebase half's does at its hundred.
     return (
       <AdminShell title="مراجعة السوق" lede={LEDE} truncatedAt={rows.length >= LISTING_PAGE ? LISTING_PAGE : undefined} unit="عرضاً">
+        <QueueTabs kind="listing" active="pending" />
         <ListingQueueApi initial={rows} />
       </AdminShell>
     );

@@ -168,7 +168,8 @@ describe("the half and the page", () => {
     expect(api).toContain("truncatedAt={rows.length >= PROPERTY_PAGE ? PROPERTY_PAGE : undefined}");
     expect(api).toContain("<PropertyQueueApi initial={rows} />");
     expect(api).not.toMatch(/propertiesByStatus|PropertyQueue initial/);
-    expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(2);
+    // The Firebase half, the queue, and G5's history tabs: the same guidance above each.
+    expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(3);
     expect(page).toContain('const pending = await propertiesByStatus(phone, "pending");');
   });
 });

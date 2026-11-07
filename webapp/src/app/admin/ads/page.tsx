@@ -3,6 +3,9 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { QueueHistory, QueueTabs } from "@/components/admin/QueueHistory";
+import { queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
+import { queueHref, queueTab } from "@/lib/models/queueHistory";
 import { adminGate } from "@/lib/auth/adminGate";
 import { adsByStatus } from "@/lib/data/ads";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
@@ -16,7 +19,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AdsAdminPage() {
+export default async function AdsAdminPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[] }> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Fads");
   // `sponsoredAds` is world-readable, so unlike reports and verification there
@@ -29,11 +32,28 @@ export default async function AdsAdminPage() {
   // On the new backend (W-12c): core's I10 as the moderator; the decision is the API's I11, from the browser. Nothing
   // of Firebase's is read.
   if (gate.state === "api") {
+    // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
+    // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
+    const { tab: asked, cursor } = await searchParams;
+    const tab = queueTab(asked);
+    if (tab !== "pending") {
+      const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
+      const page = await queueHistoryPostgres("ad", tab, after);
+      if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("ad", tab))}`);
+      return (
+        <AdminShell title="مراجعة الإعلانات">
+          <QueueTabs kind="ad" active={tab} />
+          {/* Keyed by what was read: a tab or a page is a new list. */}
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="ad" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} />
+        </AdminShell>
+      );
+    }
     const rows = await adQueuePostgres();
     if (!rows) redirect("/login?next=%2Fadmin%2Fads");
     // Unpaged at fifty (I10, 0327): a full page says there may be more, as the shell says for a full Firebase queue.
     return (
       <AdminShell title="مراجعة الإعلانات" truncatedAt={rows.length >= AD_PAGE ? AD_PAGE : undefined} unit="إعلاناً">
+        <QueueTabs kind="ad" active="pending" />
         <AdQueueApi initial={rows} />
       </AdminShell>
     );
