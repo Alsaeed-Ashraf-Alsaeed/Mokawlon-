@@ -26,6 +26,7 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { ShareButton } from "@/components/ShareButton";
 import { SaveToggle } from "@/components/SaveToggle";
 import { StartChatApi } from "@/components/chat/StartChatApi";
@@ -489,6 +490,8 @@ export default async function PropertyPage({ params }: Params) {
                 <ReportOrBlock subject={{ content: { kind: "property", id: p.saveKey } }} />
               </HiddenFromOwner>
             )}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
+            {signIn === "api" && p.saveKey && <ModeratorTakedown kind="property" id={p.saveKey} />}
 
           </aside>
         </div>

@@ -22,6 +22,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
@@ -374,6 +375,8 @@ export default async function ListingPage({ params }: Params) {
                   <ReportOrBlock subject={{ content: { kind: "listing", id: l.advertKey } }} />
                 </HiddenFromOwner>
               )}
+              {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
+              {signInFrom(process.env) === "api" && l.advertKey && <ModeratorTakedown kind="listing" id={l.advertKey} />}
             </div>
 
             {l.advertiserName !== null && (

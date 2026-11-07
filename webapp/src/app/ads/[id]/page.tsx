@@ -15,6 +15,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
@@ -234,6 +235,8 @@ export default async function AdPage({ params }: Params) {
                 <ReportOrBlock subject={{ content: { kind: "sponsoredAd", id: ad.advertKey } }} />
               </HiddenFromOwner>
             )}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). */}
+            {signInFrom(process.env) === "api" && ad.advertKey && <ModeratorTakedown kind="ad" id={ad.advertKey} />}
           </div>
         </div>
       </Container>

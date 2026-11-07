@@ -22,6 +22,7 @@ import { SaveToggle } from "@/components/SaveToggle";
 import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
+import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 
@@ -348,6 +349,8 @@ export default async function RequestPage({ params }: Params) {
               <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
             </HiddenFromOwner>
           )}
+          {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). */}
+          {signIn === "api" && request.quoteKey && request.status === "open" && <ModeratorTakedown kind="request" id={request.quoteKey} />}
 
         </aside>
       </Container>
