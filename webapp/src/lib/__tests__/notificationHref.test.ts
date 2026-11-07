@@ -215,14 +215,23 @@ describe("the list draws one shape from either database, its link decided by the
 describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: every tap opens the linked page)", () => {
   it("every place core reports has its page here, and every queue's page exists", async () => {
     const { NOTIFICATION_PLACES } = await import("../../../../backend/core/src/notifications.ts");
-    const { PLACE_QUEUES } = await import("@/lib/models/notification");
+    const { PLACE_QUEUES, PLACE_MINE } = await import("@/lib/models/notification");
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
     // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); the rest open a queue or the reader's profile.
-    expect([...Object.keys(PLACE_QUEUES), "account", "complaint"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
-    for (const path of Object.values(PLACE_QUEUES)) {
+    expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
+    for (const path of [...Object.values(PLACE_QUEUES), ...Object.values(PLACE_MINE)]) {
       expect(existsSync(join(__dirname, "..", "..", "app", ...path.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
     }
+  });
+
+  it.each([
+    ["myProperties", "/me/properties"], ["myListings", "/me/goods"], ["myAds", "/me/ads"], ["myRequests", "/me/requests"],
+    ["myPortfolio", "/me/portfolio"], ["myChats", "/me/chats"],
+  ] as const)("%s (0377: a takedown's notice) opens the reader's own %s, moderator or not", (place, href) => {
+    expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: false })).toBe(href);
+    expect(apiNotificationHref({ targetType: place, targetId: null })).toBe(href);
+    expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: true })).toBe(href);
   });
 
   it.each([

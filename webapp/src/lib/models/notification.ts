@@ -133,6 +133,13 @@ export function notificationHref(
   }
 }
 
+/** Each of the reader's own lists a place opens (0377): where a notice about their content taken down goes, the
+ *  content's own page answering 404 while it is hidden. */
+export const PLACE_MINE: Readonly<Record<string, string>> = {
+  myProperties: "/me/properties", myListings: "/me/goods", myAds: "/me/ads", myRequests: "/me/requests",
+  myPortfolio: "/me/portfolio", myChats: "/me/chats",
+};
+
 /** Each moderator queue a place opens (0374), and the site's page for it. */
 export const PLACE_QUEUES: Readonly<Record<string, string>> = {
   propertyQueue: "/admin/properties", listingQueue: "/admin/listings", adQueue: "/admin/ads", reportQueue: "/admin/reports",
@@ -160,6 +167,7 @@ export function apiNotificationHref(
   // for a listed moderator, and for anyone else nothing, as phone's toast; the welcome opens the reader's own profile.
   // `complaint` is one case, by its id: its page answers a party to it and nobody else (TAP GAP part 2).
   if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
+  if (n.targetType !== null && Object.hasOwn(PLACE_MINE, n.targetType)) return PLACE_MINE[n.targetType];
   if (n.targetType === "account") return "/me/profile";
   if (n.targetType === "complaint") return n.targetId ? `/me/complaints/${encodeURIComponent(n.targetId)}` : null;
   if (!n.targetId) return null;

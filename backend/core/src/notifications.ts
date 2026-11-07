@@ -27,7 +27,7 @@ export interface Notification {
    * opens. BOTH null when the target did not resolve during the ETL: the row is still one
    * the person received, and a tap on it goes nowhere rather than to H12 with a string
    * the app role cannot read. Or a place (`NOTIFICATION_PLACES`, 0374) for a notice about no
-   * content row — a moderator queue, the reader's profile — with `targetId` null.
+   * content row — a moderator queue, the reader's profile, one of the reader's own lists — with `targetId` null.
    */
   targetType: string | null;
   targetId: string | null;
@@ -69,6 +69,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const NOTIFICATION_PLACES = [
   'propertyQueue', 'listingQueue', 'adQueue', 'reportQueue', 'projectQueue', 'verificationQueue', 'complaintQueue',
   'account', 'complaint',
+  // 0377: one of the reader's own lists — where a notice about their content taken down opens, its own page being gone.
+  'myProperties', 'myListings', 'myAds', 'myRequests', 'myPortfolio', 'myChats',
 ] as const;
 
 const row = (r: Record<string, unknown>): Notification => {

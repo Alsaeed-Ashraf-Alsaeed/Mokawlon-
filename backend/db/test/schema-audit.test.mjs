@@ -2991,6 +2991,7 @@ describe('nothing is declared and then forgotten', () => {
       'uploads_release', 'trg_uploads_held_stays',         // H4i-3: the one release door, and a held upload never let go (0304)
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'trg_complaint_step_tells',                         // NOTIFY-ALL D: every public complaint step tells its parties (0373)
+      'report_tells_owner',                               // NOTIFY-ALL C2/C3: a takedown and its undoing tell the owner (0377)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)
@@ -3826,6 +3827,9 @@ describe('a grant cannot be talked into anything', () => {
         'quote_filed_tells_customer',
         // NOTIFY-ALL B1: the re-file's door, the same — a count nothing keeps (0376).
         'quote_refiled_tells_customer',
+        // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
+        // it returns nothing (0377).
+        'report_tells_owner',
         // W-8i: A3's welcome writes the new account's first inbox row in A3's transaction and answers 0 or 1 —
         // a count nothing keeps (0343).
         'account_welcome',
