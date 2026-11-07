@@ -337,18 +337,21 @@ describe("the engine the build's, and what a build for the new backend downloads
   });
 });
 
-describe("the three pages hand the toggle the build's key", () => {
+describe("the four pages hand the toggle the build's key", () => {
   const page = { mode: "api" as "api" | "firebase", found: null as unknown };
   beforeEach(() => {
     vi.doMock("@/lib/auth/signInMode", () => ({ signInFrom: () => page.mode }));
     vi.doMock("@/lib/data/requestPage", () => ({ loadRequestPage: async () => page.found }));
     vi.doMock("@/lib/data/contractorPage", () => ({ loadContractorPage: async () => page.found, relatedContractors: async () => [] }));
     vi.doMock("@/lib/data/propertyPage", () => ({ loadPropertyPage: async () => page.found }));
+    vi.doMock("@/lib/data/listingPage", () => ({ loadListingPage: async () => page.found }));
+    // The marketplace page reads the visitor's number (server-only) for its Firestore half.
+    vi.doMock("@/lib/auth/server", () => ({ currentPhone: async () => null }));
   });
   afterEach(() => {
-    for (const m of ["@/lib/auth/signInMode", "@/lib/data/requestPage", "@/lib/data/contractorPage", "@/lib/data/propertyPage"]) vi.doUnmock(m);
+    for (const m of ["@/lib/auth/signInMode", "@/lib/data/requestPage", "@/lib/data/contractorPage", "@/lib/data/propertyPage", "@/lib/data/listingPage", "@/lib/auth/server"]) vi.doUnmock(m);
   });
-  async function toggles(mode: "api" | "firebase", view: unknown, at: "requests" | "contractor" | "properties") {
+  async function toggles(mode: "api" | "firebase", view: unknown, at: "requests" | "contractor" | "properties" | "marketplace") {
     page.mode = mode;
     page.found = { kind: "page", view, similar: [] };
     const { SaveToggle } = await import("@/components/SaveToggle");
@@ -356,7 +359,9 @@ describe("the three pages hand the toggle the build's key", () => {
       ? await (await import("@/app/requests/[slug]/page")).default({ params: Promise.resolve({ slug: "sabaka-riyadh" }) } as never)
       : at === "contractor"
         ? await (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never)
-        : await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: "villa-sale-riyadh-7h3k9q" }) } as never);
+        : at === "marketplace"
+          ? await (await import("@/app/marketplace/[slug]/page")).default({ params: Promise.resolve({ slug: "asmant-riyadh-7h3k9q" }) } as never)
+          : await (await import("@/app/properties/[id]/page")).default({ params: Promise.resolve({ id: "villa-sale-riyadh-7h3k9q" }) } as never);
     return all(tree, (e) => e.type === SaveToggle).map((e) => e.props);
   }
   const project = async (status: string) => (await import("@/lib/models/requestDetail")).requestDetailFromCore({
@@ -413,6 +418,33 @@ describe("the three pages hand the toggle the build's key", () => {
     expect(await toggles("firebase", await firestoreListing(), "properties")).toEqual([{ kind: "savedProperties", itemId: "prop-4488" }]);
     expect(await toggles("firebase", await listing("FsAutoId"), "properties")).toEqual([{ kind: "savedProperties", itemId: "FsAutoId" }]);
     expect(await toggles("firebase", await listing(null), "properties")).toEqual([]);
+  });
+
+  const G = "01890a5d-ac96-774b-bcce-b302099b0001";
+  const good = async () => (await import("@/lib/models/listingDetail")).listingDetailFromCore({
+    id: G, slug: "asmant-riyadh-7h3k9q", title: "أسمنت مقاوم", description: "وصف", categoryKey: "cement", offerType: "sale",
+    offerGroup: "sale", condition: "used", brand: "", model: "", quantity: 50, minOrder: 5, unitKey: "طن", unitRaw: null, price: 22,
+    priceText: "", priceUnit: "perUnit", priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: null,
+    districtRaw: "", deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", contactPhone: "", locationUrl: "",
+    specs: {}, images: [], postedAt: "2026-03-04T09:00:00.000Z", views: 0,
+  } as never, { city: "الرياض", district: null });
+  const firestoreGood = async () => {
+    const { detailFromListing } = await import("@/lib/models/listingDetail");
+    const { listingFromJson } = await import("@/lib/models/listing");
+    return detailFromListing(listingFromJson({ title: "أسمنت مقاوم", ownerPhone: "+966590008012", status: "approved", isActive: true,
+      dealStatus: "available", date: "2026-07-15 19:33:53.661033" }, "FsDocId0000000000001"));
+  };
+  it("the marketplace page (SITE-SAVE-LISTING): the listing's id in a build for the new backend; none on a Firestore page or in a Firebase build", async () => {
+    expect(await toggles("api", await good(), "marketplace")).toEqual([{ kind: "savedGoods", itemId: G }]);
+    expect(await toggles("api", await firestoreGood(), "marketplace")).toEqual([]);
+    expect(await toggles("firebase", await good(), "marketplace")).toEqual([]);
+  });
+  it("the listing's words are the app's SaveListingButton tooltip (save_listing_button.dart)", () => {
+    const dart = repo("mobile-app/lib/ui/widgets/marketplace/save_listing_button.dart");
+    const site = read("components/SaveToggleLive.tsx");
+    const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
+    expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
+    expect(site).toContain(`savedGoods: { on: "${on}", off: "${off}" }`);
   });
 
   it("the contractor page: the account id in a build for the new backend, the phone in a Firebase build, each on its own page alone", async () => {

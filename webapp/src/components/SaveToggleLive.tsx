@@ -42,7 +42,8 @@ export type { SavedKind } from "@/lib/models/saved";
 const TITLE: Record<SavedKind, { on: string; off: string }> = {
   saved: { on: "إزالة من المقاولين المحفوظين", off: "حفظ هذا المقاول" },
   savedProperties: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
-  savedGoods: { on: "إزالة من الإعلانات المحفوظة", off: "حفظ هذا الإعلان" },
+  // The app's SaveListingButton tooltip, word for word (SITE-SAVE-LISTING).
+  savedGoods: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
   savedRequests: { on: "إزالة من المشاريع المحفوظة", off: "حفظ هذا المشروع" },
 };
 
