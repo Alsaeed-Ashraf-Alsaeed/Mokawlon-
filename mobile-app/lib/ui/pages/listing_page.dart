@@ -25,6 +25,8 @@ import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'chat_room_page.dart';
+import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/data/api/listing_queue_api.dart';
 
 /// Opens the detail page, carrying the marketplace's cubit onto the route.
 ///
@@ -130,6 +132,11 @@ class _ListingPageState extends State<ListingPage> {
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
+          ),
+          // G3: a listed moderator takes a live listing down from here (the review door's rejection).
+          ModeratorTakedownButton(
+            live: listingIsLive(listing),
+            hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
           ),
           // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).

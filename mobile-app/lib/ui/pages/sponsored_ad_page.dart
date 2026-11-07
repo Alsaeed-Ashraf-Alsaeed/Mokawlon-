@@ -19,6 +19,8 @@ import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/sponsored/sponsored_card.dart';
+import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/data/api/ad_queue_api.dart';
 
 /// One sponsored announcement in full.
 ///
@@ -160,6 +162,11 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
             onPressed: _share,
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
+          ),
+          // G3: a listed moderator takes a live ad down from here (the review door's rejection).
+          ModeratorTakedownButton(
+            live: adIsLive(ad),
+            hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),
           ),
           if (_canDelete)
             IconButton(

@@ -27,6 +27,8 @@ import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/save_property_button.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/data/api/property_queue_api.dart';
 
 /// One listing, in full: gallery, price, the answered specs, the description,
 /// the REGA disclosure strip, the map link, similar listings, and the
@@ -111,6 +113,11 @@ class _PropertyPageState extends State<PropertyPage> {
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
+          ),
+          // G3: a listed moderator takes a live property down from here (the review door's rejection).
+          ModeratorTakedownButton(
+            live: propertyIsLive(property),
+            hide: (String note) => PropertyQueueApi.fromEnvironment().decide(property.id, approve: false, note: note),
           ),
           // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).

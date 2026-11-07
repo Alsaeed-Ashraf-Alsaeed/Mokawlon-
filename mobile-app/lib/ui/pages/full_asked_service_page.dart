@@ -27,6 +27,8 @@ import '../widgets/asked_service_status.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/data/api/request_queue_api.dart';
 
 /// One published service request.
 ///
@@ -151,6 +153,12 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
         context,
         'تفاصيل المشروع',
         actions: [
+          // G3: a listed moderator takes an open request down from here (the review door's rejection);
+          // a hired one is past it, and the door refuses it.
+          ModeratorTakedownButton(
+            live: requestIsLive(widget.askedService),
+            hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
+          ),
           // Bookmarking your own request is nonsense — you already have
           // "طلباتي"; for everyone else this is how the job gets kept for
           // tomorrow's quoting session.
