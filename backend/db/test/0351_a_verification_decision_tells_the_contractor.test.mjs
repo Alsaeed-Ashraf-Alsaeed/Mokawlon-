@@ -64,9 +64,16 @@ async function ask(who) {
   await db.query('DELETE FROM notifications WHERE account_id = $1', [who]);
   await db.query(`INSERT INTO verification_documents (account_id, ordinal, object_path) VALUES ($1, 1, $2)`,
     [who, `verification/${who}/cr.jpg`]);
-  await db.query(
-    `INSERT INTO verification_requests (account_id, contractor_name, document, document_number, document_ordinal)
-     VALUES ($1, 'مؤسسة البناء الحديث', 'commercialRegistration', '1010101010', 1)`, [who]);
+  // As the contractor, as verification_submit runs (0373): the moderators' digest leaves out the one who asked, so
+  // a moderator's own ask, which this file decides as "routed", writes nothing to their inbox.
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.account_id', $1, true)", [who]);
+    await db.query(
+      `INSERT INTO verification_requests (account_id, contractor_name, document, document_number, document_ordinal)
+       VALUES ($1, 'مؤسسة البناء الحديث', 'commercialRegistration', '1010101010', 1)`, [who]);
+    await db.query('COMMIT');
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
 }
 const submissionsOf = async (who) => (await db.query(
   'SELECT submissions FROM verification_requests WHERE account_id = $1', [who])).rows[0].submissions;

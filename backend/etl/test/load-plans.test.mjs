@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 39, planned: 6, excused: 33 },
-    'the thirty-nine, six planned and thirty-three excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 41, planned: 6, excused: 35 },
+    'the forty-one, six planned and thirty-five excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 39, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 41, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -301,7 +301,7 @@ const BODIES = {
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
-  trg_submission_tells_moderators: 'c029e182c37a0eb6c8a228284dc43c25',
+  trg_submission_tells_moderators: '14c7d02ae7db345dc1a4daa2355eadfc',
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
   // photograph's own insert, which the move excuse says reads the account's city (0335).
@@ -315,7 +315,9 @@ const RESTS_ON = [
   'CREATE TRIGGER listings_tell_moderators AFTER INSERT ON public.listings FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER properties_tell_moderators AFTER INSERT ON public.properties FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER requests_set_poster_first_name BEFORE INSERT OR UPDATE OF customer_id, poster_first_name ON public.requests FOR EACH ROW EXECUTE FUNCTION trg_set_poster_first_name()',
+  'CREATE TRIGGER requests_tell_moderators AFTER INSERT ON public.requests FOR EACH ROW WHEN (((new.status = \'pending\'::request_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER sponsored_ads_tell_moderators AFTER INSERT ON public.sponsored_ads FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
+  'CREATE TRIGGER verification_requests_tell_moderators AFTER INSERT ON public.verification_requests FOR EACH ROW WHEN ((new.status = \'pending\'::verification_status)) EXECUTE FUNCTION trg_submission_tells_moderators()',
 ];
 
 test('every function an excuse reads, and every INSERT trigger one rests on, is what it was read from', async (t) => {
@@ -335,7 +337,8 @@ test('every function an excuse reads, and every INSERT trigger one rests on, is 
     `SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
       WHERE c.relnamespace = 'public'::regnamespace
         AND t.tgname IN ('contractor_portfolio_effective_city', 'listings_tell_moderators', 'properties_tell_moderators',
-                         'requests_set_poster_first_name', 'sponsored_ads_tell_moderators')
+                         'requests_set_poster_first_name', 'requests_tell_moderators', 'sponsored_ads_tell_moderators',
+                         'verification_requests_tell_moderators')
       ORDER BY 1`)).rows.map((r) => r.d);
   assert.deepEqual(defs, RESTS_ON, 'an INSERT trigger an excuse in src/transitions.mjs rests on has changed');
 });

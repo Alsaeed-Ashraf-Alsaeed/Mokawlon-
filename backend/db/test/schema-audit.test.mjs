@@ -2985,6 +2985,7 @@ describe('nothing is declared and then forgotten', () => {
       'uploads_hold', 'uploads_let_go',                   // 59d-1: what holds an upload, and letting go what nothing does (0296)
       'uploads_release', 'trg_uploads_held_stays',         // H4i-3: the one release door, and a held upload never let go (0304)
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
+      'trg_complaint_step_tells',                         // NOTIFY-ALL D: every public complaint step tells its parties (0373)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)

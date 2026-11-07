@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-three have nothing to present on load, each declared in
+// and thirty-five have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -156,12 +156,19 @@ export const NO_TRANSITION = {
       + 'are written only by a contractor dropping a picture from a reported project after cutover; no loader writes '
       + '`report_held_photos`, so a report inserted at its closed status has none to delete.'),
   },
-  requests: { requests_touch: by('touch_updated_at', STAMPS) },
+  // 0373: a project put back in the queue by a moderator, and a verification resubmitted, tell the moderators too.
+  requests: {
+    requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
+    requests_touch: by('touch_updated_at', STAMPS),
+  },
   sponsored_ads: {
     sponsored_ads_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     sponsored_ads_touch: by('touch_updated_at', STAMPS),
   },
-  verification_requests: { verification_requests_touch: by('touch_updated_at', STAMPS) },
+  verification_requests: {
+    verification_requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
+    verification_requests_touch: by('touch_updated_at', STAMPS),
+  },
 };
 
 // Per trigger, like the rest: the reason is what a loader of that table will have to do for THAT trigger.

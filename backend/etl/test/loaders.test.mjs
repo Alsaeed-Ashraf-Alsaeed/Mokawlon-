@@ -562,11 +562,11 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
   const updateOnlyTriggers = () => [...scanMigrations(MIGRATIONS).values()];
   const hasOwn2 = (o, a, b) => Object.hasOwn(o, a) && Object.hasOwn(o[a], b);
 
-  test('the migrations declare exactly the thirty-nine this package knows about', () => {
+  test('the migrations declare exactly the forty-one this package knows about', () => {
     // Pinned so the next one arrives as a failure rather than as a surprise in a
     // loader six weeks from now. The sixth planned one, `uploads`, arrived that
     // way (0304), and `accounts_poster_first_name` (0318) and
-    // `accounts_city_reaches_portfolio` (0335) and `report_closed_lets_held_photos_go` (0370), which have no transition to present. Written out, never read from transitions.mjs, and a
+    // `accounts_city_reaches_portfolio` (0335) and `report_closed_lets_held_photos_go` (0370), and the moderators' notices again of a project and a verification (0373), which have no transition to present. Written out, never read from transitions.mjs, and a
     // trigger at a time with its function: the set was seven tables when it was
     // the triggers written `UPDATE OF`, a second on one table invisible
     // (LB-6f F1), and a transition written with `WHEN` outside it (F2).
@@ -604,12 +604,14 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       'properties.properties_tell_moderators_again trg_submission_tells_moderators',
       'properties.properties_touch touch_updated_at',
       'reports.report_closed_lets_held_photos_go trg_report_closed_lets_held_photos_go',
+      'requests.requests_tell_moderators_again trg_submission_tells_moderators',
       'requests.requests_touch touch_updated_at',
       'reviews.reviews_reply trg_reviews_reply',
       'sessions.sessions_revoke_elevations trg_sessions_revoke_elevations',
       'sponsored_ads.sponsored_ads_tell_moderators_again trg_submission_tells_moderators',
       'sponsored_ads.sponsored_ads_touch touch_updated_at',
       'uploads.uploads_held_stays trg_uploads_held_stays',
+      'verification_requests.verification_requests_tell_moderators_again trg_submission_tells_moderators',
       'verification_requests.verification_requests_touch touch_updated_at',
     ], 'the set of triggers that fire on UPDATE and never on INSERT changed; src/transitions.mjs needs to '
       + 'say what to do about the new one before a loader touches that table');
