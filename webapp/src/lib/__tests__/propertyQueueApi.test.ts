@@ -74,7 +74,8 @@ describe("what a row carries to the browser", () => {
 
   it("core's queue serves what the row reads, each from the advertisement's own row, and the route serves it", () => {
     const src = readFileSync(join(REPO, "backend/core/src/property-write.ts"), "utf8");
-    const queue = src.slice(src.indexOf("export async function propertyQueue("), src.indexOf("export async function decideProperty("));
+    // The queue's row is one constant both the pending queue and its history read (G5): from it to the decision.
+    const queue = src.slice(src.indexOf("const PROPERTY_QUEUE_SELECT"), src.indexOf("export async function decideProperty("));
     expect(queue).toContain("p.offer_group, p.price,");
     expect(queue).toContain("p.district_id, p.contact_phone,\n            p.has_disputes, p.rights_notes,");
     expect(queue).toContain("${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,");

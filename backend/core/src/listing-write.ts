@@ -23,6 +23,7 @@
 //     detail page uses to decide which keys are legal for a category and group; if the write
 //     side had its own idea, a seller could store a key no page would ever show.
 
+import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
@@ -577,36 +578,16 @@ export interface QueuedListing {
   updatedAt: string;
 }
 
-/**
- * H10. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
- * board: the newest-first ordering every public surface uses would leave the first advert
- * somebody posted at the bottom for ever.
- *
- * Only a moderator sees it, and that is the ROUTE's guard plus the `listings_board` policy's
- * `OR app_is_moderator()` arm; this query adds no owner filter because it is the one reader
- * that is meant to see everybody's.
- *
- * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
- * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
- * show their history newest first and paged. A history view comes back in that shape, with its own
- * index, when those screens move to the API.
- */
-export async function listingQueue(
-  tx: Queryer, opts: { limit?: number } = {},
-): Promise<QueuedListing[]> {
-  const { rows } = await tx.query(
-    `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
+/** The row every view of the queue reads (listingQueue, listingHistory): its columns and joins, before the WHERE. */
+const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
             l.condition::text AS condition, l.status::text AS status, l.review_note, l.city_id,
             l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
-       FROM listings l JOIN accounts a ON a.id = l.owner_id
-      WHERE l.deleted_at IS NULL AND l.status = 'pending'
-      ORDER BY l.updated_at, l.id
-      LIMIT $1`,
-    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map((r) => ({
+       FROM listings l JOIN accounts a ON a.id = l.owner_id`;
+/** One queue row as the routes answer it. */
+const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
@@ -629,7 +610,45 @@ export async function listingQueue(
     sellerName: String(r.seller_name ?? ''),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
-  }));
+  });
+
+/**
+ * H10. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
+ * board: the newest-first ordering every public surface uses would leave the first advert
+ * somebody posted at the bottom for ever.
+ *
+ * Only a moderator sees it, and that is the ROUTE's guard plus the `listings_board` policy's
+ * `OR app_is_moderator()` arm; this query adds no owner filter because it is the one reader
+ * that is meant to see everybody's.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
+ * an approved list in it could only ever show the fifty oldest approvals. The history — «المنشورة», «المرفوضة»,
+ * «الكل», newest first and paged, as the app's admin screens show it — is `listingHistory` below (G5, 0379).
+ */
+export async function listingQueue(
+  tx: Queryer, opts: { limit?: number } = {},
+): Promise<QueuedListing[]> {
+  const { rows } = await tx.query(
+    `${LISTING_QUEUE_SELECT}
+      WHERE l.deleted_at IS NULL AND l.status = 'pending'
+      ORDER BY l.updated_at, l.id
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map(queuedListing);
+}
+
+/**
+ * G5: listingQueue's history — «المنشورة», «المرفوضة» or «الكل», newest changed first, keyset-paged (queue-history.ts, 0379) —
+ * the same row, so a moderator reads one card in every tab.
+ */
+export async function listingHistory(
+  tx: Queryer, tab: HistoryTab, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<{ items: QueuedListing[]; nextCursor: string | null }> {
+  const page = await historyPage(tx, 'listings', tab, opts);
+  if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
+  const { rows } = await tx.query(`${LISTING_QUEUE_SELECT}
+      WHERE l.id = ANY($1::uuid[])`, [page.ids]);
+  return { items: inOrder(page.ids, rows).map(queuedListing), nextCursor: page.nextCursor };
 }
 
 /**

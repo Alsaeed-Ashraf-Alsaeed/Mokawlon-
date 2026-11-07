@@ -26,6 +26,7 @@
 // licence has lapsed» is something the person filling in the form needs to be told, in the
 // field it belongs to.
 
+import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import { type Queryer, publishedCount } from './properties.ts';
 import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
@@ -615,30 +616,8 @@ export interface QueuedProperty {
   updatedAt: string;
 }
 
-/**
- * G13. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
- * board: the newest-first ordering every public surface uses would leave the first
- * advertisement somebody posted at the bottom for ever.
- *
- * THE LICENCE COLUMNS ARE IN THE QUEUE because they are what a moderator is checking. This is
- * the REGA review: the advertisement number, whether it is still live, the advertiser's role
- * and their فال number if they are not the owner. A queue that showed the title and the price
- * would be asking a moderator to approve an advertisement without its licence in front of them.
- *
- * WHAT ELSE AN APPROVAL VOUCHES FOR rides on the same row (W-12e): the counts as the card and the detail will publish
- * them, the district, the contact number the detail serves, and what the owner disclosed of a dispute — the website's
- * queue showed each of them on Firebase. No other table: the counts' rule reads `spec_fields`, as the card's does.
- *
- * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
- * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
- * show their history newest first and paged. A history view comes back in that shape, with its own
- * index, when those screens move to the API.
- */
-export async function propertyQueue(
-  tx: Queryer, opts: { limit?: number } = {},
-): Promise<QueuedProperty[]> {
-  const { rows } = await tx.query(
-    `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.offer_group, p.price,
+/** The row every view of the queue reads (propertyQueue, propertyHistory): its columns and joins, before the WHERE. */
+const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.offer_group, p.price,
             p.area, p.status::text AS status, p.review_note, p.city_id, p.district_id, p.contact_phone,
             p.has_disputes, p.rights_notes, p.ad_license_number,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
@@ -649,12 +628,9 @@ export async function propertyQueue(
             ${LICENCE_LAPSED_SQL} AS licence_lapsed,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
-       FROM properties p JOIN accounts a ON a.id = p.owner_id
-      WHERE p.deleted_at IS NULL AND p.status = 'pending'
-      ORDER BY p.updated_at, p.id
-      LIMIT $1`,
-    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map((r) => ({
+       FROM properties p JOIN accounts a ON a.id = p.owner_id`;
+/** One queue row as the routes answer it. */
+const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
@@ -686,7 +662,50 @@ export async function propertyQueue(
     ownerName: String(r.owner_name ?? ''),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
-  }));
+  });
+
+/**
+ * G13. What is waiting. Ordered OLDEST FIRST — a queue a moderator works through, not a
+ * board: the newest-first ordering every public surface uses would leave the first
+ * advertisement somebody posted at the bottom for ever.
+ *
+ * THE LICENCE COLUMNS ARE IN THE QUEUE because they are what a moderator is checking. This is
+ * the REGA review: the advertisement number, whether it is still live, the advertiser's role
+ * and their فال number if they are not the owner. A queue that showed the title and the price
+ * would be asking a moderator to approve an advertisement without its licence in front of them.
+ *
+ * WHAT ELSE AN APPROVAL VOUCHES FOR rides on the same row (W-12e): the counts as the card and the detail will publish
+ * them, the district, the contact number the detail serves, and what the owner disclosed of a dispute — the website's
+ * queue showed each of them on Firebase. No other table: the counts' rule reads `spec_fields`, as the card's does.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
+ * an approved list in it could only ever show the fifty oldest approvals. The history — «المنشورة», «المرفوضة»,
+ * «الكل», newest first and paged, as the app's admin screens show it — is `propertyHistory` below (G5, 0379).
+ */
+export async function propertyQueue(
+  tx: Queryer, opts: { limit?: number } = {},
+): Promise<QueuedProperty[]> {
+  const { rows } = await tx.query(
+    `${PROPERTY_QUEUE_SELECT}
+      WHERE p.deleted_at IS NULL AND p.status = 'pending'
+      ORDER BY p.updated_at, p.id
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map(queuedProperty);
+}
+
+/**
+ * G5: propertyQueue's history — «المنشورة», «المرفوضة» or «الكل», newest changed first, keyset-paged (queue-history.ts, 0379) —
+ * the same row, so a moderator reads one card in every tab.
+ */
+export async function propertyHistory(
+  tx: Queryer, tab: HistoryTab, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<{ items: QueuedProperty[]; nextCursor: string | null }> {
+  const page = await historyPage(tx, 'properties', tab, opts);
+  if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
+  const { rows } = await tx.query(`${PROPERTY_QUEUE_SELECT}
+      WHERE p.id = ANY($1::uuid[])`, [page.ids]);
+  return { items: inOrder(page.ids, rows).map(queuedProperty), nextCursor: page.nextCursor };
 }
 
 /**

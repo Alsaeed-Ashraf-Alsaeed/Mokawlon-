@@ -12,10 +12,11 @@
 // A new listing is `pending` and shows nowhere until a moderator approves it. That is the
 // database's doing, not this file's: `trg_listings_publish` forces it on every insert.
 
+import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, createListing, decideListing, editListing, listingQueue, myListings, myListing, setAvailability,
+  BadCursorError, createListing, decideListing, editListing, listingQueue, listingHistory, myListings, myListing, setAvailability,
   withdrawListing, type ListingDraft,
 } from '../../core/src/listing-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -117,22 +118,34 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       querystring: {
         type: 'object', additionalProperties: false,
         properties: {
-          // Pending only (0327): this queue's order, oldest first and unpaged, is no history, so it
-          // offers no other status. A history view comes with its own shape and index.
-          status: { type: 'string', enum: ['pending'] },
+          // G5: «قيد المراجعة» (pending, the default) keeps the queue's order, oldest first and unpaged (0327); the
+          // history tabs «المنشورة», «المرفوضة» and «الكل» are newest changed first, keyset-paged (queue-history.ts, 0379).
+          status: { type: 'string', enum: ['pending', 'published', 'rejected', 'all'] },
+          cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },
       },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED } }, required: ['items'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses, 403: ERROR_WITH_FIELD,
       },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
-    const { limit } = req.query as { status?: 'pending'; limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => listingQueue(tx, { limit }));
-    return reply.code(200).send({ items });
+    const { status, cursor, limit } = req.query as { status?: 'pending' | HistoryTab; cursor?: string; limit?: number };
+    // The pending order is unpaged: a cursor there is one this route never minted. nextCursor null, so one reader
+    // serves every tab (phone, 7 Nov).
+    if (status === undefined || status === 'pending') {
+      if (cursor !== undefined) return fail(reply, 400, 'bad_cursor');
+      const items = await withActor(r.tx, r.actor, (tx) => listingQueue(tx, { limit }));
+      return reply.code(200).send({ items, nextCursor: null });
+    }
+    try {
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => listingHistory(tx, status, { cursor, limit })));
+    } catch (err) {
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   app.post('/api/v1/admin/listings/:id/decision', {

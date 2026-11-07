@@ -6,6 +6,7 @@
 // own transaction. Neither function here adds an owner filter — the queue is the one reader
 // meant to see everybody's — so a caller who is not elevated sees nothing through the
 // policy and is refused by the door, in that order.
+import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './properties.ts';
 
 export interface QueuedRequest {
@@ -30,25 +31,8 @@ export interface QueuedRequest {
   updatedAt: string;
 }
 
-/**
- * D20. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board
- * (H10). Withdrawn projects are in no queue: the door acts only on what the queue shows
- * (0243's lesson), and the same predicate is written in both.
- *
- * PENDING ONLY (0327). The app's screen also lists the rejected projects, so a moderator can
- * revisit a refusal, newest first and paged; this order, oldest first and at most fifty rows,
- * could not serve that. The website's page asks for pending alone. A rejected view comes back
- * in the app's shape, with its own index, when the admin screens move to the API.
- *
- * What the card carries is what the two admin screens show — the project as the customer
- * wrote it, the customer's name, and the previous rejection note. NOT the customer's phone:
- * neither screen needs a number to decide whether a project may be published.
- */
-export async function requestQueue(
-  tx: Queryer, opts: { limit?: number } = {},
-): Promise<QueuedRequest[]> {
-  const { rows } = await tx.query(
-    `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
+/** The row every view of the queue reads (requestQueue, requestHistory): its columns and joins, before the WHERE. */
+const REQUEST_QUEUE_SELECT = `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
             r.district_id, r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
             r.is_urgent, r.posted_at, r.updated_at, a.id AS customer_id, a.name AS customer_name,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
@@ -57,12 +41,9 @@ export async function requestQueue(
                        WHERE p.request_id = r.id AND p.kind = 'site'), '{}') AS site_photos,
             coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
                        WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos
-       FROM requests r JOIN accounts a ON a.id = r.customer_id
-      WHERE r.deleted_at IS NULL AND r.status = 'pending'
-      ORDER BY r.posted_at, r.id
-      LIMIT $1`,
-    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map((r) => ({
+       FROM requests r JOIN accounts a ON a.id = r.customer_id`;
+/** One queue row as the routes answer it. */
+const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
     id: String(r.id),
     slug: String(r.slug),
     details: String(r.details ?? ''),
@@ -82,7 +63,45 @@ export async function requestQueue(
     customerName: String(r.customer_name ?? ''),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
-  }));
+  });
+
+/**
+ * D20. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board
+ * (H10). Withdrawn projects are in no queue: the door acts only on what the queue shows
+ * (0243's lesson), and the same predicate is written in both.
+ *
+ * PENDING ONLY (0327). This order, oldest first and at most fifty rows, could not serve a history. The app's screen
+ * also lists the rejected projects, so a moderator can revisit a refusal; that, and «المنشورة» and «الكل», newest first
+ * and paged, is `requestHistory` below (G5, 0379).
+ *
+ * What the card carries is what the two admin screens show — the project as the customer
+ * wrote it, the customer's name, and the previous rejection note. NOT the customer's phone:
+ * neither screen needs a number to decide whether a project may be published.
+ */
+export async function requestQueue(
+  tx: Queryer, opts: { limit?: number } = {},
+): Promise<QueuedRequest[]> {
+  const { rows } = await tx.query(
+    `${REQUEST_QUEUE_SELECT}
+      WHERE r.deleted_at IS NULL AND r.status = 'pending'
+      ORDER BY r.posted_at, r.id
+      LIMIT $1`,
+    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
+  return rows.map(queuedRequest);
+}
+
+/**
+ * G5: requestQueue's history — «المنشورة», «المرفوضة» or «الكل», newest changed first, keyset-paged (queue-history.ts, 0379) —
+ * the same row, so a moderator reads one card in every tab.
+ */
+export async function requestHistory(
+  tx: Queryer, tab: HistoryTab, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<{ items: QueuedRequest[]; nextCursor: string | null }> {
+  const page = await historyPage(tx, 'requests', tab, opts);
+  if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
+  const { rows } = await tx.query(`${REQUEST_QUEUE_SELECT}
+      WHERE r.id = ANY($1::uuid[])`, [page.ids]);
+  return { items: inOrder(page.ids, rows).map(queuedRequest), nextCursor: page.nextCursor };
 }
 
 export type RequestDecision = 'open' | 'rejected';

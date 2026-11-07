@@ -20,10 +20,11 @@ import type { Queryer } from '../../core/src/properties.ts';
 import { reportQueue } from '../../core/src/reports-admin.ts';
 import { verificationQueue } from '../../core/src/verification-admin.ts';
 import { complaintQueue } from '../../core/src/complaints-admin.ts';
-import { propertyQueue } from '../../core/src/property-write.ts';
-import { listingQueue } from '../../core/src/listing-write.ts';
-import { adQueue } from '../../core/src/ad-write.ts';
-import { requestQueue } from '../../core/src/request-admin.ts';
+import { propertyHistory, propertyQueue } from '../../core/src/property-write.ts';
+import { listingHistory, listingQueue } from '../../core/src/listing-write.ts';
+import { adHistory, adQueue } from '../../core/src/ad-write.ts';
+import { requestHistory, requestQueue } from '../../core/src/request-admin.ts';
+import type { HistoryTab } from '../../core/src/queue-history.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -46,11 +47,17 @@ type List = {
   call: (q: Queryer, v: Value) => Promise<unknown>;
   /** What the view naming neither a status nor `open` lists: the queue core defaults to, or every row. */
   neither: 'pending' | 'every';
+  /** G5's tabs, where a route's `status` names a tab rather than a status: the statuses each lists, null for every row. */
+  tabs?: Record<string, string[] | null>;
 };
+// G5 (0379): the four queues' `status` is a tab. «المنشورة» is a status of its own on each table, «الكل» every row.
+const tabsOf = (published: string): Record<string, string[] | null> => ({ pending: ['pending'], published: [published], rejected: ['rejected'], all: null });
+/** Pending through the queue's own read (0327's order), any other tab through its history (queue-history.ts). */
+const queueOrHistory = <T>(queue: (q: Queryer) => Promise<T>, history: (q: Queryer, tab: HistoryTab) => Promise<unknown>) =>
+  (q: Queryer, v: Value) => (v === undefined || v === 'pending' ? queue(q) : history(q, v as HistoryTab));
 
-// Each moderator list, by its route, and the core function that route calls. The four advert and project queues
-// take no status in core (0327): the route's value is not passed, so a route that accepted another status would
-// be planned reading pending, and named here as unserved.
+// Each moderator list, by its route, and the core function that route calls. The four advert and project queues read
+// pending through the queue (0327) and every other tab through its history (G5, 0379), each by the route's value.
 const LISTS: Record<string, List> = {
   '/api/v1/admin/reports': { table: 'reports', target: /FROM reports r\b/, neither: 'pending',
     call: (q, v) => reportQueue(q, { status: v as 'pending' | 'resolved' | 'dismissed' | undefined }) },
@@ -58,10 +65,15 @@ const LISTS: Record<string, List> = {
     call: (q, v) => verificationQueue(q, { status: v as 'pending' | 'verified' | 'rejected' | undefined }) },
   '/api/v1/admin/complaints': { table: 'complaints', target: /FROM complaints c\b/, neither: 'every',
     call: (q, v) => complaintQueue(q, { open: v as boolean | undefined }) },
-  '/api/v1/admin/properties': { table: 'properties', target: /FROM properties p\b/, neither: 'pending', call: (q) => propertyQueue(q, {}) },
-  '/api/v1/admin/listings': { table: 'listings', target: /FROM listings l\b/, neither: 'pending', call: (q) => listingQueue(q, {}) },
-  '/api/v1/admin/ads': { table: 'sponsored_ads', target: /FROM sponsored_ads a\b/, neither: 'pending', call: (q) => adQueue(q, {}) },
-  '/api/v1/admin/requests': { table: 'requests', target: /FROM requests r\b/, neither: 'pending', call: (q) => requestQueue(q, {}) },
+  // The history's page reads its table as `x` (queue-history.ts); the queue's as its own alias.
+  '/api/v1/admin/properties': { table: 'properties', target: /FROM properties [px]\b/, neither: 'pending', tabs: tabsOf('approved'),
+    call: queueOrHistory((q) => propertyQueue(q, {}), (q, tab) => propertyHistory(q, tab)) },
+  '/api/v1/admin/listings': { table: 'listings', target: /FROM listings [lx]\b/, neither: 'pending', tabs: tabsOf('approved'),
+    call: queueOrHistory((q) => listingQueue(q, {}), (q, tab) => listingHistory(q, tab)) },
+  '/api/v1/admin/ads': { table: 'sponsored_ads', target: /FROM sponsored_ads [ax]\b/, neither: 'pending', tabs: tabsOf('approved'),
+    call: queueOrHistory((q) => adQueue(q, {}), (q, tab) => adHistory(q, tab)) },
+  '/api/v1/admin/requests': { table: 'requests', target: /FROM requests [rx]\b/, neither: 'pending', tabs: tabsOf('open'),
+    call: queueOrHistory((q) => requestQueue(q, {}), (q, tab) => requestHistory(q, tab)) },
 };
 
 // The one view that reads through an index whose predicate does not name it, and why that is the design.
@@ -243,6 +255,10 @@ async function namedBy(index: string, table: string): Promise<string[] | null> {
 
 /** What a view must be read by: the statuses it lists, or null for every row. */
 async function statusesOf(list: List, value: Value): Promise<string[] | null> {
+  if (typeof value === 'string' && list.tabs) {
+    if (!(value in list.tabs)) throw new Error(`a tab this file does not know: ${value}`);
+    return list.tabs[value];
+  }
   if (typeof value === 'string') return [value];
   if (typeof value === 'boolean') {
     return (await owner!.query('SELECT status::text AS s FROM complaint_statuses WHERE is_open = $1 ORDER BY 1', [value])).rows.map((r) => String(r.s)).sort();
@@ -278,7 +294,7 @@ describe('every view a moderator\'s list accepts is read through an index that n
     assert.ok(routes.length >= 200, `the walk saw only ${routes.length} routes`);
     assert.deepEqual(lists.map((r) => r.url).sort(), Object.keys(LISTS).sort(),
       'a moderator list the server registers and this file does not plan, or one planned here the server no longer has');
-    // Measured when written: O2 and P4 take three statuses, Q7 `open` both ways, the four queues pending alone.
+    // Measured when written: O2 and P4 take three statuses, Q7 `open` both ways, the four queues four tabs each (G5).
     const counts = Object.fromEntries(lists.map((r) => [r.url, viewsOf(r).length]));
     assert.ok(Object.values(counts).every((n) => n >= 2), `a list with no view besides neither: ${JSON.stringify(counts)}`);
     assert.ok(Object.keys(FILTERED).every((k) => lists.some((r) => viewsOf(r).some((v) => `${r.url} ${v.label}` === k))),

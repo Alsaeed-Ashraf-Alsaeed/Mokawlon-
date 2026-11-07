@@ -27,6 +27,7 @@
 //     sends an approved announcement back for review, as a changed word does, and that is a
 //     write to `status`, which this role does not hold and must not.
 
+import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './properties.ts';
 import { slugFor } from './auth.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
@@ -418,6 +419,17 @@ export async function myAd_(tx: Queryer, id: string): Promise<MyAd | null> {
 
 export interface QueuedAd extends MyAd { publisherId: string; publisherName: string; updatedAt: string }
 
+/** The row every view of the queue reads (adQueue, adHistory): its columns and joins, before the WHERE. */
+const AD_QUEUE_SELECT = `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name
+       FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id`;
+/** One queue row as the routes answer it. */
+const queuedAd = (r: Record<string, unknown>): QueuedAd => ({
+    ...myAd(r),
+    publisherId: String(r.publisher_id),
+    publisherName: String(r.publisher_name ?? ''),
+    updatedAt: new Date(r.updated_at as string).toISOString(),
+  });
+
 /**
  * I10. What is waiting. OLDEST FIRST — a queue a moderator works through, not a board.
  *
@@ -426,26 +438,33 @@ export interface QueuedAd extends MyAd { publisherId: string; publisherName: str
  * is meant to see everybody's.
  *
  * PENDING ONLY (0327). This order, oldest first and at most fifty rows, is a queue's and no history's:
- * an approved list in it could only ever show the fifty oldest approvals, and the app's admin screens
- * show their history newest first and paged. A history view comes back in that shape, with its own
- * index, when those screens move to the API.
+ * an approved list in it could only ever show the fifty oldest approvals. The history — «المنشورة», «المرفوضة»,
+ * «الكل», newest first and paged, as the app's admin screens show it — is `adHistory` below (G5, 0379).
  */
 export async function adQueue(
   tx: Queryer, opts: { limit?: number } = {},
 ): Promise<QueuedAd[]> {
   const { rows } = await tx.query(
-    `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name
-       FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id
+    `${AD_QUEUE_SELECT}
       WHERE a.deleted_at IS NULL AND a.status = 'pending'
       ORDER BY a.updated_at, a.id
       LIMIT $1`,
     [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map((r) => ({
-    ...myAd(r),
-    publisherId: String(r.publisher_id),
-    publisherName: String(r.publisher_name ?? ''),
-    updatedAt: new Date(r.updated_at as string).toISOString(),
-  }));
+  return rows.map(queuedAd);
+}
+
+/**
+ * G5: adQueue's history — «المنشورة», «المرفوضة» or «الكل», newest changed first, keyset-paged (queue-history.ts, 0379) —
+ * the same row, so a moderator reads one card in every tab.
+ */
+export async function adHistory(
+  tx: Queryer, tab: HistoryTab, opts: { cursor?: string | null; limit?: number } = {},
+): Promise<{ items: QueuedAd[]; nextCursor: string | null }> {
+  const page = await historyPage(tx, 'sponsored_ads', tab, opts);
+  if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
+  const { rows } = await tx.query(`${AD_QUEUE_SELECT}
+      WHERE a.id = ANY($1::uuid[])`, [page.ids]);
+  return { items: inOrder(page.ids, rows).map(queuedAd), nextCursor: page.nextCursor };
 }
 
 /**

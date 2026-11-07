@@ -14,10 +14,11 @@
 // board gets 1250.00 without anybody parsing it. Adding `price` here would be a field the
 // app role has no grant to write.
 
+import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, adQueue, createAd, decideAd, editAd, myAd_, myAds, renewAd, setAdActive, withdrawAd,
+  BadCursorError, adQueue, adHistory, createAd, decideAd, editAd, myAd_, myAds, renewAd, setAdActive, withdrawAd,
   type AdDraft,
 } from '../../core/src/ad-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -323,21 +324,33 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: {
-          // Pending only (0327): this queue's order, oldest first and unpaged, is no history, so it
-          // offers no other status. A history view comes with its own shape and index.
-          status: { type: 'string', enum: ['pending'] },
+          // G5: «قيد المراجعة» (pending, the default) keeps the queue's order, oldest first and unpaged (0327); the
+          // history tabs «المنشورة», «المرفوضة» and «الكل» are newest changed first, keyset-paged (queue-history.ts, 0379).
+          status: { type: 'string', enum: ['pending', 'published', 'rejected', 'all'] },
+          cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED_AD } }, required: ['items'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED_AD }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...REFUSALS,
       },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
-    const { limit } = req.query as { status?: 'pending'; limit?: number };
-    const items = await withActor(r.tx, r.actor, (tx) => adQueue(tx, { limit }));
-    return reply.code(200).send({ items });
+    const { status, cursor, limit } = req.query as { status?: 'pending' | HistoryTab; cursor?: string; limit?: number };
+    // The pending order is unpaged: a cursor there is one this route never minted. nextCursor null, so one reader
+    // serves every tab (phone, 7 Nov).
+    if (status === undefined || status === 'pending') {
+      if (cursor !== undefined) return fail(reply, 400, 'bad_cursor');
+      const items = await withActor(r.tx, r.actor, (tx) => adQueue(tx, { limit }));
+      return reply.code(200).send({ items, nextCursor: null });
+    }
+    try {
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => adHistory(tx, status, { cursor, limit })));
+    } catch (err) {
+      if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
+      throw err;
+    }
   });
 
   app.post('/api/v1/admin/ads/:id/decision', {

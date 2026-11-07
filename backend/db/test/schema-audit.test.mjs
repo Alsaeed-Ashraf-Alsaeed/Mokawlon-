@@ -4678,8 +4678,12 @@ describe('a partial index a route cannot prove it stays inside is not an index',
 
   const A_QUEUE = 'the moderation queue; the admin route filters status verbatim (unbuilt)';
   // 0326 built the four moderators' queues; 0327 narrowed each to pending, which it now writes verbatim.
-  const A_BUILT_QUEUE = "the moderators' queue (G13, H10, I10, D20), for pending only: it writes `status = 'pending'` "
-    + "verbatim and its route refuses any other status (0327); 0326's test EXPLAINs it through core as an elevated moderator";
+  const A_BUILT_QUEUE = "the moderators' queue (G13, H10, I10, D20), its pending tab: it writes `status = 'pending'` "
+    + "verbatim (0327), and its route's other tabs read the history indexes (G5, 0379); 0326's test EXPLAINs it through core "
+    + 'as an elevated moderator';
+  const A_HISTORY = "the moderators' queue's «المرفوضة» tab (G5, 0379): core queue-history.ts writes `status = 'rejected'` "
+    + "as a literal beside `deleted_at IS NULL`, and api/test/admin-lists.db.test.ts EXPLAINs every tab through core as an "
+    + 'elevated moderator on the app login';
   const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
   const AN_ETL = 'an ETL worklist: no route reads it, verifiers and humans do';
 
@@ -4732,6 +4736,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // and measured as well — 0326's test reads each through core as the app role.
     ['listings_queue', A_BUILT_QUEUE], ['properties_queue', A_BUILT_QUEUE],
     ['requests_queue', A_BUILT_QUEUE], ['sponsored_ads_queue', A_BUILT_QUEUE],
+    // G5 (0379): the history's «المرفوضة» tab. «المنشورة» and «الكل» are implied by views, so they need no entry.
+    ['listings_history_rejected', A_HISTORY], ['properties_history_rejected', A_HISTORY],
+    ['requests_history_rejected', A_HISTORY], ['sponsored_ads_history_rejected', A_HISTORY],
     // Admin and cron surfaces not built yet. Each will have to carry its predicate when it is,
     // which is what these entries are here to say.
     ['listings_reviewer', A_QUEUE], ['properties_reviewer', A_QUEUE],

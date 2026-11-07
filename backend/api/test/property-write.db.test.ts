@@ -782,11 +782,11 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
         [stated.offerGroup, stated.contactPhone, stated.districtId, stated.hasDisputes, stated.rightsNotes,
          stated.rooms, stated.bedrooms, stated.bathrooms, stated.floors],
         ['sale', '+966552170093', place.district, true, 'نزاع على حد الأرض مع الجار', 5, null, 4, 2]);
-      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
-      // no other status; approved and rejected come back with a history's shape and its own index.
-      for (const s of ['approved', 'rejected'])
+      // PENDING ONLY in this order (0327): oldest first and unpaged. A decision's status is no tab; the history's tabs
+      // («المنشورة», «المرفوضة», «الكل», G5) are admin-history.db.test.ts's.
+      for (const s of ['approved', 'pending,approved'])
         assert.equal((await app.inject({ method: 'GET', url: `/api/v1/admin/properties?status=${s}`, headers: me.headers })).statusCode,
-          400, `the queue offers ${s}`);
+          400, `the queue accepted the status ${s}, not a tab`);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/properties?status=pending', headers: me.headers })).statusCode,
         200, 'pending, asked by name, is refused');
 

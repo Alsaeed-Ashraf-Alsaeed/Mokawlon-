@@ -647,11 +647,11 @@ describe('the moderator\'s queue and decision (I10, I11)', () => {
       // The number the moderator approves for publication (I2 dials it once the ad is live), as the app's queue
       // opens the ad's page with it (W-5b).
       assert.equal(row.contactPhone, '+966552170098');
-      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
-      // no other status; approved and rejected come back with a history's shape and its own index.
-      for (const s of ['approved', 'rejected'])
+      // PENDING ONLY in this order (0327): oldest first and unpaged. A decision's status is no tab; the history's tabs
+      // («المنشورة», «المرفوضة», «الكل», G5) are admin-history.db.test.ts's.
+      for (const s of ['approved', 'pending,approved'])
         assert.equal((await app.inject({ method: 'GET', url: `/api/v1/admin/ads?status=${s}`, headers: me.headers })).statusCode,
-          400, `the queue offers ${s}`);
+          400, `the queue accepted the status ${s}, not a tab`);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/ads?status=pending', headers: me.headers })).statusCode,
         200, 'pending, asked by name, is refused');
 

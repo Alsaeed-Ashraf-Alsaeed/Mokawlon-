@@ -139,10 +139,10 @@ describe('the review queue (D20)', () => {
       assert.equal(card.status, 'pending'); assert.equal(card.budgetMax, 45000); assert.equal(card.reviewNote, 'صور غير واضحة');
       // THE CARD CARRIES NO PHONE — asserted on the raw body, not the shaped object.
       assert.doesNotMatch(r.body, /phone|\+9665/i, 'a phone reached the moderator\'s queue');
-      // PENDING ONLY (0327): this order, oldest first and unpaged, is no history, so the queue offers
-      // no other status; the app's rejected view comes back with a history's shape and its own index.
-      for (const s of ['rejected', 'open'])
-        assert.equal((await queue(app, moderator, `?status=${s}`)).statusCode, 400, `the queue offers ${s}`);
+      // PENDING ONLY in this order (0327): oldest first and unpaged. A status is no tab; the history's tabs
+      // («المنشورة», «المرفوضة», «الكل», G5) are admin-history.db.test.ts's.
+      for (const s of ['open', 'closed'])
+        assert.equal((await queue(app, moderator, `?status=${s}`)).statusCode, 400, `the queue accepted the status ${s}, not a tab`);
       assert.equal((await queue(app, moderator, '?status=pending')).statusCode, 200, 'pending, asked by name, is refused');
     } finally { await app.close(); }
   });
