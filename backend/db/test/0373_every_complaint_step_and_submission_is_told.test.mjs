@@ -97,7 +97,9 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     const c = await file();
     const box = await inboxes();
     assert.deepEqual(box.respondent.map((r) => [r.title, r.body]), [['قُدّمت شكوى بحقك', `سُجّلت الشكوى رقم ${ISO(c)} بحقك وهي قيد المراجعة.`]]);
-    assert.deepEqual(box.respondent.map((r) => [r.type, r.by_system, r.actor_id, r.target_type, r.target_id]), [['system', true, null, null, null]]);
+    // No actor and no content target; since 0375 it opens its case (the case's id, `opens = 'complaint'`).
+    const caseId = (await db.query('SELECT id FROM complaints WHERE case_number = $1', [c])).rows[0].id;
+    assert.deepEqual(box.respondent.map((r) => [r.type, r.by_system, r.actor_id, r.target_type, r.target_id]), [['system', true, null, null, caseId]]);
     assert.deepEqual([box.complainant.length, box.modA.map((r) => r.title), box.modB.map((r) => r.title), box.customer.length],
       [0, [DIGEST.complaints], [DIGEST.complaints], 0]);
   });

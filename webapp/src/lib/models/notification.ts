@@ -158,10 +158,10 @@ export function apiNotificationHref(
   // TAP GAP (owner, 7 Nov, first-hand, app and site: "pressing any notification … should redirect the user to the
   // linked page"): a notice about no one row names a place (core's NOTIFICATION_PLACES, 0374) and no id. A queue opens
   // for a listed moderator, and for anyone else nothing, as phone's toast; the welcome opens the reader's own profile.
-  // `complaint` (one case) has its page in TAP GAP part 2 and links nothing until then.
+  // `complaint` is one case, by its id: its page answers a party to it and nobody else (TAP GAP part 2).
   if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
   if (n.targetType === "account") return "/me/profile";
-  if (n.targetType === "complaint") return null;
+  if (n.targetType === "complaint") return n.targetId ? `/me/complaints/${encodeURIComponent(n.targetId)}` : null;
   if (!n.targetId) return null;
   const id = encodeURIComponent(n.targetId);
   // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the

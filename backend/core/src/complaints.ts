@@ -229,3 +229,32 @@ export async function completeEvidence(tx: Queryer, caseNumber: string, phone: s
   const { rows: [r] } = await tx.query('SELECT complaint_evidence_complete($1, $2, $3, $4, $5) AS outcome', [caseNumber, phone, ordinal, seenBytes, seenType]);
   return r.outcome === null || r.outcome === undefined ? 'unknown' : (String(r.outcome) as 'completed' | 'done' | 'mismatch');
 }
+
+/** A case as one of its parties sees it from a notice (TAP GAP, 0375): no name, phone, detail or file, by the door's columns. */
+export interface MyComplaintCase {
+  caseNumber: string;
+  /** The caller's part in it: the account whose phone filed it, or the account it is against. */
+  role: 'complainant' | 'respondent';
+  status: string;
+  /** The status in the caller's words (the respondent's two are said of the complainant). */
+  statusLabel: string;
+  registeredAt: string;
+  dueAt: string;
+  closedAt: string | null;
+}
+
+const CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * TAP GAP part 2 (owner, 7 Nov: every tap opens the linked page; the respondent: "The case's status only"): one case,
+ * to a party to it, or null — a stranger, an id that is no case and a malformed id all answer the same.
+ */
+export async function myComplaintCase(tx: Queryer, id: string): Promise<MyComplaintCase | null> {
+  if (!CASE_ID.test(id)) return null;
+  const { rows: [r] } = await tx.query('SELECT * FROM complaint_case_for_me($1::uuid)', [id]);
+  if (!r) return null;
+  return {
+    caseNumber: String(r.case_number), role: r.role === 'respondent' ? 'respondent' : 'complainant', status: String(r.status),
+    statusLabel: String(r.status_label), registeredAt: iso(r.registered_at), dueAt: iso(r.due_at), closedAt: isoOrNull(r.closed_at),
+  };
+}

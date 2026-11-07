@@ -117,11 +117,11 @@ describe('0374 a notice about no one row still opens a page', () => {
     await db.query('SELECT account_welcome()');
     await db.query('COMMIT');
     assert.deepEqual((await placesOf(f)).map((r) => [r.title, r.opens, r.target_type, r.target_id]), [['أهلًا بك في مقاولون، جديد', 'account', null, null]]);
-    // The complaint's parties are told with no place yet (TAP GAP part 2 gives them their case).
+    // The complaint's parties are told with their case (0375, TAP GAP part 2).
     await as(null, `SELECT * FROM complaint_register(p_name => 'سعد العتيبي', p_phone => '0552183674', p_category => 'ad',
       p_subject => 'إعلان عقاري بسعر غير صحيح', p_details => 'الإعلان يعرض شقة بسعر مختلف تمامًا عن السعر الحقيقي عند الاتصال.',
       p_against_phone => '0552183676')`);
-    assert.deepEqual((await placesOf(id.reader)).map((r) => [r.title, r.opens]), [['قُدّمت شكوى بحقك', null]]);
+    assert.deepEqual((await placesOf(id.reader)).map((r) => [r.title, r.opens]), [['قُدّمت شكوى بحقك', 'complaint']]);
     await asEtl("DELETE FROM complaint_timeline WHERE complaint_id IN (SELECT id FROM complaints WHERE complainant_phone = '+966552183674')");
     await asEtl("DELETE FROM complaints WHERE complainant_phone = '+966552183674'");
   });

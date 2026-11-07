@@ -218,7 +218,7 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     const { PLACE_QUEUES } = await import("@/lib/models/notification");
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
-    // `complaint` is a case (TAP GAP part 2); the rest open a queue or the reader's profile.
+    // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); the rest open a queue or the reader's profile.
     expect([...Object.keys(PLACE_QUEUES), "account", "complaint"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
     for (const path of Object.values(PLACE_QUEUES)) {
       expect(existsSync(join(__dirname, "..", "..", "app", ...path.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
@@ -235,9 +235,11 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     expect(apiNotificationHref({ targetType: place, targetId: null })).toBeNull();
   });
 
-  it("the welcome opens the reader's own profile; a case links nothing until its page; a prototype key is no place", () => {
+  it("the welcome opens the reader's own profile; a case opens its page (a party's, by id); a prototype key is no place", () => {
     expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me/profile");
-    expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }, { moderator: true })).toBeNull();
+    expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }))
+      .toBe("/me/complaints/01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b");
+    expect(apiNotificationHref({ targetType: "complaint", targetId: null })).toBeNull();
     expect(apiNotificationHref({ targetType: "toString", targetId: null }, { moderator: true })).toBeNull();
     expect(apiNotificationHref({ targetType: "constructor", targetId: null }, { moderator: true })).toBeNull();
   });

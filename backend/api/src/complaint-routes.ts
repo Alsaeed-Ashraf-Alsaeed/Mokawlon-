@@ -14,7 +14,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   EVIDENCE_MAX_BYTES, EVIDENCE_TYPES, appealComplaint, completeEvidence, deadEvidence, evidenceCompleting, evidenceSignAllowed,
-  registerComplaint, releaseEvidence, respondToComplaint, signEvidence, trackAllowed, trackComplaint, withdrawComplaint,
+  myComplaintCase, registerComplaint, releaseEvidence, respondToComplaint, signEvidence, trackAllowed, trackComplaint, withdrawComplaint,
   type ComplaintCategory, type ComplaintDraft,
 } from '../../core/src/complaints.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -41,7 +41,7 @@ const ERROR_ONLY = {
 } as const;
 
 export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRouteDeps): void {
-  const { ready } = guards(deps);
+  const { ready, signedIn } = guards(deps);
   const anon = { role: 'anon' as const };
   const REFUSALS = { ...errorResponses, 400: ERROR_ONLY, 404: ERROR_ONLY, 409: ERROR_ONLY, 429: ERROR_ONLY };
   const STAGE = { type: 'object', properties: { status: { type: 'string' }, statusLabel: { type: 'string' }, action: { type: 'string' }, actionLabel: { type: 'string' }, actor: { type: 'string' }, at: { type: 'string' }, note: { type: 'string' } }, required: ['status', 'statusLabel', 'action', 'actionLabel', 'actor', 'at', 'note'] } as const;
@@ -212,6 +212,30 @@ export function registerComplaintRoutes(app: FastifyInstance, deps: ComplaintRou
       if (done === 'mismatch') return fail(reply, 409, 'conflict', { reason: 'not_what_was_signed' });
     }
     const complaint = await withActor(r.tx, anon, (tx) => trackComplaint(tx, b.caseNumber, b.phone));
+    if (!complaint) return fail(reply, 404, 'not_found');
+    return reply.code(200).send({ complaint });
+  });
+
+  // TAP GAP part 2 (owner, 7 Nov): the case a complaint's notice opens, to a party to it. The response's properties ARE
+  // the disclosure ("The case's status only"): no name, phone, detail or file can be serialised, whatever core returns.
+  const MY_CASE = {
+    type: 'object', additionalProperties: false,
+    properties: {
+      caseNumber: { type: 'string' }, role: { type: 'string', enum: ['complainant', 'respondent'] }, status: { type: 'string' },
+      statusLabel: { type: 'string' }, registeredAt: { type: 'string' }, dueAt: { type: 'string' }, closedAt: { type: ['string', 'null'] },
+    },
+    required: ['caseNumber', 'role', 'status', 'statusLabel', 'registeredAt', 'dueAt', 'closedAt'],
+  } as const;
+  app.get('/api/v1/me/complaints/:id', {
+    schema: {
+      params: { type: 'object', additionalProperties: false, required: ['id'], properties: { id: { type: 'string', maxLength: 36 } } },
+      response: { 200: { type: 'object', properties: { complaint: MY_CASE }, required: ['complaint'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const complaint = await withActor(r.tx, r.actor, (tx) => myComplaintCase(tx, id));
+    // Not a party, no such case, or no id at all: one answer, so it says nothing of whether a case exists.
     if (!complaint) return fail(reply, 404, 'not_found');
     return reply.code(200).send({ complaint });
   });

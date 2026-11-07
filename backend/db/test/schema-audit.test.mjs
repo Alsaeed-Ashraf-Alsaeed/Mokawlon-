@@ -294,6 +294,8 @@ const APP_DEFINERS = [
   // 43: the actions taken and the files attached, for the same pair (0275) — never `by_id`.
   { sig: 'complaint_track_timeline(text,text)', call: "complaint_track_timeline('x','x')", open: null },
   { sig: 'complaint_track_evidence(text,text)', call: "complaint_track_evidence('x','x')", open: null },
+  // TAP GAP part 2: the case a complaint's notice opens, to a party to it (0375) — no row for anyone else.
+  { sig: 'complaint_case_for_me(uuid)', call: "complaint_case_for_me('01890a5d-ac96-774b-bcce-b30209a00999')", open: null },
   // 44: a file's two moments (0277) — what was signed, and the store's numbers against it.
   { sig: 'complaint_evidence_completing(text,text,integer)', call: "complaint_evidence_completing('x','x',1)", open: null },
   { sig: 'complaint_evidence_complete(text,text,integer,bigint,text)', call: "complaint_evidence_complete('x','x',1,1,'x')", open: null },
@@ -3025,6 +3027,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_register', 'complaint_decide', 'complaint_respond',
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
+      'complaint_case_for_me',                             // TAP GAP: a party's case from its notice (0375)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
       'complaint_evidence_signature_life', 'complaint_evidence_dead', 'complaint_evidence_release',
@@ -3870,6 +3873,9 @@ describe('a grant cannot be talked into anything', () => {
         // its two readers answer the pair's own case, computed from the rows and kept nowhere.
         'complaint_register', 'complaint_respond', 'complaint_appeal', 'complaint_withdraw',
         'complaint_track', 'complaint_track_timeline', 'complaint_track_evidence',
+        // TAP GAP (0375): a party's case from its notice — its number, the caller's role, the status and the dates,
+        // read from the rows and kept nowhere.
+        'complaint_case_for_me',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.
