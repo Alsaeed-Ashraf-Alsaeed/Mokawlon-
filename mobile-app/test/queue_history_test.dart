@@ -1,0 +1,356 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// G4 + G5 (owner, 6 Nov: the old app's queue filters, and "Hide it, keep the record"; server
+// 73c95a0d by main2): the four review queues read by status. Decisions stay on «قيد المراجعة»; the
+// other tabs are the history, newest changed first, paged by a cursor of their own. A rejected row
+// shows its reason; a published one can be opened or hidden; a waiting one under «الكل» shows its
+// badge only. The words are the site's.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data.dart' show ModeratorSession;
+import 'package:real_state/data/api/ad_queue_api.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/listing_queue_api.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/property_queue_api.dart';
+import 'package:real_state/data/api/queue_tabs.dart';
+import 'package:real_state/data/api/request_queue_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/ui/pages/property_queue_api_page.dart';
+import 'package:real_state/ui/widgets/moderation/queue_history.dart';
+
+const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
+
+/// The site's words, written out so a word that drifts fails here.
+const Map<String, String> _siteCopy = <String, String>{
+  'empty': 'لا يوجد شيء في هذا التبويب',
+  'next': 'الصفحة التالية',
+  'first': 'أول القائمة',
+  'reason': 'سبب الرفض:',
+  'view': 'عرض',
+  'loadFailed': 'تعذر تحميل القائمة، تحقق من الاتصال',
+  'retry': 'إعادة المحاولة',
+};
+
+http.Response _ok(Object body) => http.Response(jsonEncode(body), 200, headers: _json);
+
+/// A server that records every read but the catalogues, and answers [rows] for the queue reads.
+class _Server {
+  _Server(this.rows);
+
+  http.Response Function(Uri url) rows;
+  http.Response Function() decision = () => _ok(<String, dynamic>{'status': 'rejected'});
+  final List<String> said = <String>[];
+  final List<String> bodies = <String>[];
+
+  late final ApiClient client = ApiClient(
+    baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    client: MockClient((http.Request req) async {
+      final String path = req.url.path.replaceFirst('/api/v1', '');
+      if (path == '/places') {
+        return _ok(<String, dynamic>{
+          'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+          'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+          'districts': <Map<String, dynamic>>[],
+        });
+      }
+      if (path == '/trades') return _ok(<String, dynamic>{'items': <Map<String, dynamic>>[]});
+      said.add('${req.method} $path${req.url.hasQuery ? '?${req.url.query}' : ''}');
+      if (path.endsWith('/decision')) {
+        bodies.add(req.body);
+        return decision();
+      }
+      return rows(req.url);
+    }),
+  );
+}
+
+Map<String, dynamic> _property(String id, String title, {String status = 'approved', String reviewNote = ''}) => <String, dynamic>{
+      'id': id, 'slug': 'villa-$id', 'title': title, 'description': 'فيلا دورين', 'propertyType': 'villa',
+      'offerType': 'sale', 'offerGroup': 'sale', 'price': 1500000, 'area': 400, 'rooms': 6, 'bedrooms': 5,
+      'bathrooms': 4, 'floors': 2, 'status': status, 'reviewNote': reviewNote, 'cityId': 7, 'districtId': null,
+      'contactPhone': '+966552160050', 'hasDisputes': false, 'rightsNotes': '', 'adLicenseNumber': '7200000001',
+      'adLicenseExpiry': '2099-12-31', 'licenceLapsed': false, 'advertiserRole': 'owner', 'falLicenseNumber': '',
+      'photos': <String>[], 'ownerId': '01a0c1d2-0000-7000-8000-00000000c001', 'ownerName': 'مالك',
+      'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-02T10:00:00.000Z',
+    };
+
+/// A row of the generic list's own: a title, a status and a note.
+typedef _Row = ({String title, String status, String note});
+
+const String _p1 = '01a0c1d2-0000-7000-8000-0000000ac001';
+const String _p2 = '01a0c1d2-0000-7000-8000-0000000ac002';
+
+Future<void> _settle(WidgetTester tester) async {
+  for (int i = 0; i < 8; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> _host(WidgetTester tester, Widget child) => tester.pumpWidget(ScreenUtilInit(
+      key: UniqueKey(),
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(home: Scaffold(body: child)),
+    ));
+
+void main() {
+  setUp(() => ModeratorSession.instance.forget());
+  tearDown(() => ModeratorSession.instance.forget());
+
+  test('the tabs, their order and words, and the query each is read with', () {
+    expect(<String>[for (final QueueTab t in QueueTab.values) t.label], <String>['الكل', 'قيد المراجعة', 'المنشورة', 'المرفوضة']);
+    expect(<String>[for (final QueueTab t in QueueTab.values) t.wire], <String>['all', 'pending', 'published', 'rejected']);
+    expect(QueueTab.first, QueueTab.pending);
+    expect(queueQuery(QueueTab.pending, 50, cursor: 'c1'), <String, Object?>{'status': 'pending', 'limit': '50'});
+    expect(queueQuery(QueueTab.rejected, 50), <String, Object?>{'status': 'rejected', 'limit': '50'});
+    expect(queueQuery(QueueTab.all, 50, cursor: ''), <String, Object?>{'status': 'all', 'limit': '50'});
+    expect(queueQuery(QueueTab.published, 50, cursor: 'c1'), <String, Object?>{'status': 'published', 'limit': '50', 'cursor': 'c1'});
+    expect(kQueueHistoryCopy, _siteCopy);
+  });
+
+  test('a page: its rows, and a next cursor only where one is a non-empty string', () {
+    String row(Map<String, dynamic> m) => '${m['id']}';
+    final QueuePage<String> p = queuePageFrom<String>(<String, dynamic>{'items': <Object>[<String, dynamic>{'id': 'a'}, 'junk'], 'nextCursor': 'n1'}, row);
+    expect(p.items, <String>['a']);
+    expect(p.nextCursor, 'n1');
+    for (final Object? next in <Object?>[null, '', 7]) {
+      expect(queuePageFrom<String>(<String, dynamic>{'items': <Object>[], 'nextCursor': next}, row).nextCursor, isNull);
+    }
+    expect(queuePageFrom<String>(<String, dynamic>{}, row).items, isEmpty);
+  });
+
+  test('each kind reads its own route, by tab, with the cursor only past the first page', () async {
+    final _Server s = _Server((Uri u) => _ok(<String, dynamic>{'items': <Object>[], 'nextCursor': 'n2'}));
+    final PropertyQueueApi properties = PropertyQueueApi(s.client, PlacesApi(s.client));
+    final ListingQueueApi listings = ListingQueueApi(s.client, PlacesApi(s.client));
+    final AdQueueApi ads = AdQueueApi(s.client, PlacesApi(s.client), TradesApi(s.client));
+    final RequestQueueApi requests = RequestQueueApi(s.client, PlacesApi(s.client), TradesApi(s.client));
+    expect((await properties.byTab(QueueTab.rejected)).nextCursor, 'n2');
+    await listings.byTab(QueueTab.published, cursor: 'c1');
+    await ads.byTab(QueueTab.all);
+    await requests.byTab(QueueTab.published, cursor: 'c9');
+    await requests.byTab(QueueTab.pending, cursor: 'ignored');
+    expect(s.said, <String>[
+      'GET /admin/properties?status=rejected&limit=50',
+      'GET /admin/listings?status=published&limit=50&cursor=c1',
+      'GET /admin/ads?status=all&limit=50',
+      'GET /admin/requests?status=published&limit=50&cursor=c9',
+      'GET /admin/requests?status=pending&limit=50',
+    ]);
+  });
+
+  group('a history tab', () {
+    late List<String?> asked;
+    late List<String> hidden;
+    late int lapsed;
+    late List<String> opened;
+
+    Widget list(
+      QueueTab tab,
+      Future<QueuePage<_Row>> Function(String? cursor) read, {
+      Future<void> Function(_Row, String)? hide,
+    }) =>
+        QueueHistoryList<_Row>(
+          tab: tab,
+          read: (QueueTab t, String? cursor) {
+            asked.add(cursor);
+            return read(cursor);
+          },
+          tile: (BuildContext ctx, _Row r, Widget footer) => Column(children: <Widget>[Text(r.title), footer]),
+          badgeOf: (_Row r) => '«${r.status}»',
+          isPublished: (_Row r) => r.status == 'approved',
+          isRejected: (_Row r) => r.status == 'rejected',
+          noteOf: (_Row r) => r.note,
+          open: (_Row r) => opened.add(r.title),
+          hide: hide ?? (_Row r, String note) async => hidden.add('${r.title}|$note'),
+          onLapsed: () => lapsed++,
+        );
+
+    setUp(() {
+      asked = <String?>[];
+      hidden = <String>[];
+      lapsed = 0;
+      opened = <String>[];
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+    });
+
+    testWidgets('nothing in it: the site\'s words', (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.rejected, (_) async => const QueuePage<_Row>(<_Row>[], null)));
+      await _settle(tester);
+      expect(find.text('لا يوجد شيء في هذا التبويب'), findsOneWidget);
+      expect(find.text('الصفحة التالية'), findsNothing);
+      expect(find.text('أول القائمة'), findsNothing);
+    });
+
+    testWidgets('each row its badge; a rejected one its reason and no action; a waiting one its badge only',
+        (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.all, (_) async => const QueuePage<_Row>(<_Row>[
+            (title: 'مرفوض بسبب', status: 'rejected', note: '  صور غير واضحة '),
+            (title: 'مرفوض بلا سبب', status: 'rejected', note: '  '),
+            (title: 'بانتظار', status: 'pending', note: ''),
+            (title: 'منشور', status: 'approved', note: 'قديم'),
+          ], null)));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey<String>('queue-row-badge')), findsNWidgets(4));
+      expect(find.text('«rejected»'), findsNWidgets(2));
+      expect(find.text('سبب الرفض: صور غير واضحة'), findsOneWidget);
+      expect(find.textContaining('سبب الرفض'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('queue-row-hide')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('queue-row-view')), findsOneWidget);
+      expect(find.text('إخفاء المحتوى'), findsOneWidget);
+      // A published row's old note is not a reason to show.
+      expect(find.textContaining('قديم'), findsNothing);
+      await tester.tap(find.text('عرض'));
+      expect(opened, <String>['منشور']);
+    });
+
+    testWidgets('paging: «الصفحة التالية» reads the next page, «أول القائمة» the first again', (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.published, (String? c) async => c == null
+          ? const QueuePage<_Row>(<_Row>[(title: 'صفحة 1', status: 'approved', note: '')], 'c1')
+          : const QueuePage<_Row>(<_Row>[(title: 'صفحة 2', status: 'approved', note: '')], null)));
+      await _settle(tester);
+      expect(find.text('أول القائمة'), findsNothing);
+      await tester.tap(find.text('الصفحة التالية'));
+      await _settle(tester);
+      expect(find.text('صفحة 2'), findsOneWidget);
+      expect(find.text('صفحة 1'), findsNothing);
+      expect(find.text('الصفحة التالية'), findsNothing);
+      await tester.tap(find.text('أول القائمة'));
+      await _settle(tester);
+      expect(find.text('صفحة 1'), findsOneWidget);
+      expect(asked, <String?>[null, 'c1', null]);
+    });
+
+    testWidgets('a hide sends the trimmed reason and reads the same page again', (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.published, (String? c) async => c == null
+          ? const QueuePage<_Row>(<_Row>[], 'c1')
+          : const QueuePage<_Row>(<_Row>[(title: 'منشور', status: 'approved', note: '')], null)));
+      await _settle(tester);
+      await tester.tap(find.text('الصفحة التالية'));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), '  مخالف  ');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+      await _settle(tester);
+      expect(hidden, <String>['منشور|مخالف']);
+      expect(find.text('تم إخفاء المحتوى'), findsOneWidget);
+      expect(asked, <String?>[null, 'c1', 'c1']);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a hide refused as no longer stepped up leaves for the gate; any other says it failed', (WidgetTester tester) async {
+      Future<QueuePage<_Row>> one(String? c) async => const QueuePage<_Row>(<_Row>[(title: 'منشور', status: 'approved', note: '')], null);
+      Future<void> hideOnce() async {
+        await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), 'سبب كاف');
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+        await _settle(tester);
+      }
+
+      await _host(tester, list(QueueTab.published, one, hide: (_, __) async => throw const ApiException(403, 'forbidden')));
+      await _settle(tester);
+      await hideOnce();
+      expect(lapsed, 1);
+      expect(find.text('تم إخفاء المحتوى'), findsNothing);
+
+      await _host(tester, list(QueueTab.published, one, hide: (_, __) async => throw const ApiException(409, 'conflict')));
+      await _settle(tester);
+      await hideOnce();
+      expect(lapsed, 1);
+      expect(find.text('تعذر إخفاء المحتوى'), findsOneWidget);
+      expect(asked, <String?>[null, null], reason: 'a failed hide reads nothing again');
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('a read refused as no longer stepped up leaves for the gate; a stale cursor starts the tab again',
+        (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.rejected, (_) async => throw const ApiException(403, 'forbidden')));
+      await _settle(tester);
+      expect(lapsed, 1);
+
+      await _host(tester, list(QueueTab.rejected, (String? c) async {
+        if (c == 'stale') throw const ApiException(400, 'bad_cursor');
+        return QueuePage<_Row>(<_Row>[(title: c == null ? 'أول' : 'x', status: 'rejected', note: '')], 'stale');
+      }));
+      await _settle(tester);
+      await tester.tap(find.text('الصفحة التالية'));
+      await _settle(tester);
+      expect(find.text('أول'), findsOneWidget);
+      expect(asked.sublist(1), <String?>[null, 'stale', null]);
+
+      await _host(tester, list(QueueTab.rejected, (_) async => throw const ApiException(500, 'internal')));
+      await _settle(tester);
+      expect(find.text('تعذر تحميل القائمة، تحقق من الاتصال'), findsOneWidget);
+      expect(find.text('إعادة المحاولة'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the properties queue: opens on «قيد المراجعة», each tab reads its own, and hides from history',
+      (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    ModeratorSession.instance.standing(listed: true, elevated: true);
+    final _Server s = _Server((Uri u) {
+      switch (u.queryParameters['status']) {
+        case 'rejected':
+          return _ok(<String, dynamic>{'items': <Object>[_property(_p1, 'فيلا مرفوضة', status: 'rejected', reviewNote: 'صور غير واضحة')], 'nextCursor': null});
+        case 'published':
+          return _ok(<String, dynamic>{'items': <Object>[_property(_p2, 'فيلا منشورة')], 'nextCursor': null});
+        default:
+          return _ok(<String, dynamic>{'items': <Object>[], 'nextCursor': null});
+      }
+    });
+    await _host(tester, PropertyQueueApiPage(queue: PropertyQueueApi(s.client, PlacesApi(s.client))));
+    await _settle(tester);
+    expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('queue-tab-pending'))).selected, isTrue);
+    expect(find.text('لا توجد إعلانات عقارية بانتظار المراجعة'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey<String>('queue-tab-rejected')));
+    await _settle(tester);
+    expect(find.text('فيلا مرفوضة'), findsOneWidget);
+    expect(find.text('مرفوض'), findsOneWidget);
+    expect(find.text('سبب الرفض: صور غير واضحة'), findsOneWidget);
+    expect(find.text('إخفاء المحتوى'), findsNothing);
+    expect(find.text('اعتماد ونشر'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey<String>('queue-tab-published')));
+    await _settle(tester);
+    expect(find.text('فيلا منشورة'), findsOneWidget);
+    expect(find.text('منشور'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), ' مخالف لشروط النشر ');
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+    await _settle(tester);
+    expect(s.bodies, <String>[jsonEncode(<String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر'})]);
+    // Past the toast, which lies over the tabs while it shows.
+    await tester.pump(const Duration(seconds: 6));
+
+    await tester.tap(find.byKey(const ValueKey<String>('queue-tab-pending')));
+    await _settle(tester);
+    expect(s.said, <String>[
+      'GET /admin/properties?status=pending&limit=50',
+      'GET /admin/properties?status=rejected&limit=50',
+      'GET /admin/properties?status=published&limit=50',
+      'POST /admin/properties/$_p2/decision',
+      'GET /admin/properties?status=published&limit=50',
+      'GET /admin/properties?status=pending&limit=50',
+    ]);
+    await tester.pump(const Duration(seconds: 6));
+  });
+}

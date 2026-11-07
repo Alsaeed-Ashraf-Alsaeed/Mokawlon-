@@ -163,9 +163,11 @@ void main() {
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[1, 1]);
       expect(find.text('مؤسسة التجربة'), findsNWidgets(2), reason: 'the card names its publisher, and so does the row under it, as on the Firebase page');
       expect(find.text('+966552160050'), findsWidgets, reason: 'a row whose publisher is unnamed shows the number it publishes');
-      expect(find.text('قيد المراجعة'), findsNWidgets(2));
+      // Two rows' badges and the «قيد المراجعة» tab (G5).
+      expect(find.text('قيد المراجعة'), findsNWidgets(3));
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
-      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 0]);
+      // G5 (owner, 6 Nov): the old app's filters are back, as four tabs over the same queue; still no delete.
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 4]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two rows are not a full page');
     });
 

@@ -4,6 +4,7 @@
 import '../models/sponsored_ad_model.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
+import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
 import 'sponsored_ads_owner.dart' show AdPhoto, adJsonFromMine, adPhotosFromView;
@@ -41,6 +42,16 @@ class AdQueueApi {
       for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
         if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names, trades),
     ];
+  }
+
+  /// G5: one tab, by status. «قيد المراجعة» is [pending]'s read with a null cursor; the others are
+  /// the history, newest changed first, [pageSize] a page, [cursor] the previous page's.
+  Future<QueuePage<SponsoredAd>> byTab(QueueTab tab, {String? cursor}) async {
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json =
+        await _client.getJson('/admin/ads', query: queueQuery(tab, pageSize, cursor: cursor), auth: true);
+    return queuePageFrom<SponsoredAd>(json, (Map<String, dynamic> m) => _fromQueue(m, names, trades));
   }
 
   static SponsoredAd _fromQueue(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {

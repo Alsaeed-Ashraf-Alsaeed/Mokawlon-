@@ -16,6 +16,9 @@ import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/project_card.dart';
 import 'full_asked_service_page.dart';
+import '../../data/api/queue_tabs.dart';
+import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderator_takedown.dart';
 
 /// Preset refusal reasons for a project.
 ///
@@ -63,6 +66,9 @@ String requestQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
+  /// G5: the tab showing; the queue opens on «قيد المراجعة».
+  QueueTab _tab = QueueTab.first;
+
   late final RequestQueueApi _queue = widget.queue ?? RequestQueueApi.fromEnvironment();
 
   List<AskedService> _projects = <AskedService>[];
@@ -162,12 +168,17 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
   List<AskedService> _without(AskedService project) =>
       <AskedService>[for (final AskedService p in _projects) if (p.apiId != project.apiId) p];
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'مراجعة المشاريع'),
-      body: _loading
+  /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
+  /// history, or by another moderator meanwhile, is not left standing on a list read earlier.
+  void _selectTab(QueueTab t) {
+    if (t == _tab) return;
+    setState(() => _tab = t);
+    if (t == QueueTab.pending) _load();
+  }
+
+  /// «قيد المراجعة»: the queue as it was.
+  Widget _pendingBody() {
+    return _loading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _load,
@@ -201,7 +212,52 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
                         return _row(_projects[index - (_full ? 1 : 0)]);
                       },
                     ),
-            ),
+            );
+  }
+
+  void _openRequest(AskedService project) {
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
+          value: users,
+          child: FullAskedServcePoge(askedService: project),
+        ),
+      ),
+    );
+  }
+
+  Widget _history() => QueueHistoryList<AskedService>(
+        key: ValueKey<QueueTab>(_tab),
+        tab: _tab,
+        read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        tile: (BuildContext ctx, AskedService r, Widget footer) => Padding(
+          padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[ProjectCard(askedService: r, onTap: () => _openRequest(r)), footer],
+          ),
+        ),
+        badgeOf: (AskedService r) => r.status.label,
+        isPublished: requestIsLive,
+        isRejected: (AskedService r) => r.status == AskedServiceStatus.rejected,
+        noteOf: (AskedService r) => r.reviewNote,
+        open: _openRequest,
+        hide: (AskedService r, String note) => _queue.decide(r.apiId, publish: false, note: note),
+        onLapsed: _stepUp,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'مراجعة المشاريع'),
+      body: Column(
+        children: <Widget>[
+          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
+        ],
+      ),
     );
   }
 

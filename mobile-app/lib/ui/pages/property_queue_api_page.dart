@@ -15,6 +15,9 @@ import '../../styles/app_theme.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/moderation/review_decision_bar.dart';
+import '../../data/api/queue_tabs.dart';
+import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderator_takedown.dart';
 
 /// «مراجعة العقارات»: the advertisements waiting, oldest first (G13), each
 /// approved for a run or refused with a reason the owner reads (G14), whose
@@ -49,6 +52,9 @@ String propertyQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
+  /// G5: the tab showing; the queue opens on «قيد المراجعة».
+  QueueTab _tab = QueueTab.first;
+
   late final PropertyQueueApi _queue = widget.queue ?? PropertyQueueApi.fromEnvironment();
 
   List<Property> _properties = <Property>[];
@@ -221,12 +227,17 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'مراجعة العقارات'),
-      body: _loading
+  /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
+  /// history, or by another moderator meanwhile, is not left standing on a list read earlier.
+  void _selectTab(QueueTab t) {
+    if (t == _tab) return;
+    setState(() => _tab = t);
+    if (t == QueueTab.pending) _load();
+  }
+
+  /// «قيد المراجعة»: the queue as it was.
+  Widget _pendingBody() {
+    return _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? _errorView()
@@ -257,7 +268,35 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                             );
                           },
                         ),
-                ),
+                );
+  }
+
+  Widget _history() => QueueHistoryList<Property>(
+        key: ValueKey<QueueTab>(_tab),
+        tab: _tab,
+        read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        tile: (BuildContext ctx, Property p, Widget footer) =>
+            PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), trailing: footer),
+        badgeOf: (Property p) => p.status.label,
+        isPublished: propertyIsLive,
+        isRejected: (Property p) => p.status == PropertyStatus.rejected,
+        noteOf: (Property p) => p.reviewNote,
+        open: (Property p) => openPropertyPage(context, p),
+        hide: (Property p, String note) => _queue.decide(p.id, approve: false, note: note),
+        onLapsed: _stepUp,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'مراجعة العقارات'),
+      body: Column(
+        children: <Widget>[
+          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
+        ],
+      ),
     );
   }
 

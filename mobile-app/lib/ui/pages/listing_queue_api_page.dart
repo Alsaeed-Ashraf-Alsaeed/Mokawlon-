@@ -15,6 +15,9 @@ import '../../styles/app_theme.dart';
 import '../widgets/marketplace/listing_card.dart';
 import 'listing_page.dart';
 import '../widgets/moderation/review_decision_bar.dart';
+import '../../data/api/queue_tabs.dart';
+import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderator_takedown.dart';
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -48,6 +51,9 @@ String listingQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown عرضاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
+  /// G5: the tab showing; the queue opens on «قيد المراجعة».
+  QueueTab _tab = QueueTab.first;
+
   late final ListingQueueApi _queue = widget.queue ?? ListingQueueApi.fromEnvironment();
 
   List<Listing> _listings = <Listing>[];
@@ -220,12 +226,17 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'مراجعة عروض السوق'),
-      body: _loading
+  /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
+  /// history, or by another moderator meanwhile, is not left standing on a list read earlier.
+  void _selectTab(QueueTab t) {
+    if (t == _tab) return;
+    setState(() => _tab = t);
+    if (t == QueueTab.pending) _load();
+  }
+
+  /// «قيد المراجعة»: the queue as it was.
+  Widget _pendingBody() {
+    return _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
               ? _errorView()
@@ -254,7 +265,35 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
                             );
                           },
                         ),
-                ),
+                );
+  }
+
+  Widget _history() => QueueHistoryList<Listing>(
+        key: ValueKey<QueueTab>(_tab),
+        tab: _tab,
+        read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        tile: (BuildContext ctx, Listing l, Widget footer) =>
+            ListingListTile(listing: l, onTap: () => openListingPage(context, l), trailing: footer),
+        badgeOf: (Listing l) => l.status.label,
+        isPublished: listingIsLive,
+        isRejected: (Listing l) => l.status == ListingStatus.rejected,
+        noteOf: (Listing l) => l.reviewNote,
+        open: (Listing l) => openListingPage(context, l),
+        hide: (Listing l, String note) => _queue.decide(l.id, approve: false, note: note),
+        onLapsed: _stepUp,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'مراجعة عروض السوق'),
+      body: Column(
+        children: <Widget>[
+          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
+        ],
+      ),
     );
   }
 

@@ -170,7 +170,8 @@ void main() {
       expect(<int>[find.text('عميل التجربة').evaluate().length, find.text('بدون اسم').evaluate().length], <int>[2, 1]);
       expect(find.textContaining('+966'), findsNothing, reason: 'no customer\'s phone is drawn, as D20 sends none');
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
-      expect(<int>[find.text('المرفوضة').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 0]);
+      // G5 (owner, 6 Nov): «المرفوضة» is back, as one of four tabs over the same queue.
+      expect(<int>[find.text('المرفوضة').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[1, 4]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
     });
 

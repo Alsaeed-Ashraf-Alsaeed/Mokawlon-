@@ -5,6 +5,7 @@ import '../marketplace/listing_schema.dart';
 import '../models/listing_model.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
+import 'queue_tabs.dart';
 import 'listings_api.dart' show listingJsonFromApi;
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -41,6 +42,15 @@ class ListingQueueApi {
       for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
         if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names),
     ];
+  }
+
+  /// G5: one tab, by status. «قيد المراجعة» is [pending]'s read with a null cursor; the others are
+  /// the history, newest changed first, [pageSize] a page, [cursor] the previous page's.
+  Future<QueuePage<Listing>> byTab(QueueTab tab, {String? cursor}) async {
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json =
+        await _client.getJson('/admin/listings', query: queueQuery(tab, pageSize, cursor: cursor), auth: true);
+    return queuePageFrom<Listing>(json, (Map<String, dynamic> m) => _fromQueue(m, names));
   }
 
   static Listing _fromQueue(Map<String, dynamic> a, PlaceNames names) {

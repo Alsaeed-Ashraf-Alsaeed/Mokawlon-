@@ -18,6 +18,9 @@ import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
 import 'sponsored_ad_page.dart';
 import '../widgets/moderation/review_decision_bar.dart';
+import '../../data/api/queue_tabs.dart';
+import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderator_takedown.dart';
 
 /// «إدارة الإعلانات»: the adverts waiting, oldest first (I10), each approved
 /// or refused with a note the publisher reads (I11), whose door tells the
@@ -48,6 +51,9 @@ String adQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
 class _AdQueueApiPageState extends State<AdQueueApiPage> {
+  /// G5: the tab showing; the queue opens on «قيد المراجعة».
+  QueueTab _tab = QueueTab.first;
+
   late final AdQueueApi _queue = widget.queue ?? AdQueueApi.fromEnvironment();
 
   List<SponsoredAd> _ads = <SponsoredAd>[];
@@ -182,12 +188,17 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'إدارة الإعلانات'),
-      body: SafeArea(
+  /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
+  /// history, or by another moderator meanwhile, is not left standing on a list read earlier.
+  void _selectTab(QueueTab t) {
+    if (t == _tab) return;
+    setState(() => _tab = t);
+    if (t == QueueTab.pending) _load();
+  }
+
+  /// «قيد المراجعة»: the queue as it was.
+  Widget _pendingBody() {
+    return SafeArea(
         child: _loading
             ? const Center(child: CircularProgressIndicator())
             : _error != null
@@ -216,6 +227,51 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
                             },
                           ),
                   ),
+      );
+  }
+
+  /// A history row's ad, as anyone sees it: no decision bar, decisions stay on «قيد المراجعة».
+  void _openPublished(SponsoredAd ad) {
+    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+    final UsersCubit users = context.read<UsersCubit>();
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => MultiBlocProvider(
+          providers: [
+            BlocProvider<SponsoredCubit>.value(value: sponsored),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: SponsoredAdPage(ad: ad),
+        ),
+      ),
+    );
+  }
+
+  Widget _history() => QueueHistoryList<SponsoredAd>(
+        key: ValueKey<QueueTab>(_tab),
+        tab: _tab,
+        read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        tile: (BuildContext ctx, SponsoredAd a, Widget footer) =>
+            SponsoredAdListTile(ad: a, onTap: () => _openPublished(a), trailing: footer),
+        badgeOf: (SponsoredAd a) => a.status.label,
+        isPublished: adIsLive,
+        isRejected: (SponsoredAd a) => a.status == SponsoredAdStatus.rejected,
+        noteOf: (SponsoredAd a) => a.reviewNote,
+        open: _openPublished,
+        hide: (SponsoredAd a, String note) => _queue.decide(a.id, approve: false, note: note),
+        onLapsed: _stepUp,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'إدارة الإعلانات'),
+      body: Column(
+        children: <Widget>[
+          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
+        ],
       ),
     );
   }

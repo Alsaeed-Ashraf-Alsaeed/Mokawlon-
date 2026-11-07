@@ -4,6 +4,7 @@
 import '../models/asked_service_model.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
+import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'requests_api.dart' show requestJsonFromBoard;
 import 'secure_token_store.dart';
@@ -45,6 +46,16 @@ class RequestQueueApi {
       for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
         if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names, trades),
     ];
+  }
+
+  /// G5: one tab, by status. «قيد المراجعة» is [pending]'s read with a null cursor; the others are
+  /// the history, newest changed first, [pageSize] a page, [cursor] the previous page's.
+  Future<QueuePage<AskedService>> byTab(QueueTab tab, {String? cursor}) async {
+    final PlaceNames names = await _places.catalogue();
+    final TradeNames trades = await _trades.catalogue();
+    final Map<String, dynamic> json =
+        await _client.getJson('/admin/requests', query: queueQuery(tab, pageSize, cursor: cursor), auth: true);
+    return queuePageFrom<AskedService>(json, (Map<String, dynamic> m) => _fromQueue(m, names, trades));
   }
 
   static AskedService _fromQueue(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {

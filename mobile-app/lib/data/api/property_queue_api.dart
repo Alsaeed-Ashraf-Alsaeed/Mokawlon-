@@ -5,6 +5,7 @@ import '../models/property_model.dart';
 import '../properties/property_schema.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
+import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
 import 'secure_token_store.dart';
@@ -43,6 +44,15 @@ class PropertyQueueApi {
       for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
         if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names),
     ];
+  }
+
+  /// G5: one tab, by status. «قيد المراجعة» is [pending]'s read with a null cursor; the others are
+  /// the history, newest changed first, [pageSize] a page, [cursor] the previous page's.
+  Future<QueuePage<Property>> byTab(QueueTab tab, {String? cursor}) async {
+    final PlaceNames names = await _places.catalogue();
+    final Map<String, dynamic> json =
+        await _client.getJson('/admin/properties', query: queueQuery(tab, pageSize, cursor: cursor), auth: true);
+    return queuePageFrom<Property>(json, (Map<String, dynamic> m) => _fromQueue(m, names));
   }
 
   static Property _fromQueue(Map<String, dynamic> a, PlaceNames names) {

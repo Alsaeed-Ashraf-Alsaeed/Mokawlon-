@@ -191,7 +191,8 @@ void main() {
       expect(find.textContaining('⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'), findsOneWidget);
       expect(find.textContaining('⚠ أفصح عن نزاع: نزاع على الحد الشمالي'), findsOneWidget);
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
-      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 0]);
+      // G5 (owner, 6 Nov): the old app's filters are back, as four tabs over the same queue; still no delete.
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 4]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
     });
 
