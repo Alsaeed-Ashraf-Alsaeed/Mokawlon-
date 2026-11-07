@@ -244,6 +244,30 @@ describe('filing a quote (D13)', () => {
     await app.close();
   });
 
+  test('A RE-FILE TELLS THE CUSTOMER the quote changed (NOTIFY-ALL B1, 0376): once a quarter hour, the contractor named, the project its target', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const id = await openProject(app);
+    const changed = async () => (await owner!.query(
+      `SELECT title, body, actor_id, target_type FROM notifications
+        WHERE account_id = $1 AND target_id = $2 AND type = 'applicationUpdate' AND title = 'تم تحديث عرض سعر على مشروعك'`, [customer.id, id])).rows;
+    await quote(app, contractor, id, { price: 42000 });
+    assert.deepEqual(await changed(), [], 'a new quote was announced as a change');
+    await quote(app, contractor, id, { price: 39000 });
+    assert.deepEqual(await changed(), [{ title: 'تم تحديث عرض سعر على مشروعك', body: 'حدّث مقاول عرضه على مشروعك.', actor_id: contractor.id, target_type: 'request' }]);
+    await quote(app, contractor, id, { price: 38000 });
+    assert.equal((await changed()).length, 1, 'two saves inside a quarter hour told twice');
+    await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [customer.id, id]);
+    await quote(app, contractor, id, { price: 37000 });
+    assert.equal((await changed()).length, 2, 'a save a quarter hour later told nobody');
+    // A save the milestones refuse is rolled back with its notice.
+    await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [customer.id, id]);
+    const dup = [{ stageKey: 'a', title: 'أ' }, { stageKey: 'a', title: 'ب' }];
+    assert.notEqual((await quote(app, contractor, id, { price: 36000, proposedStages: dup })).statusCode, 200);
+    assert.equal((await changed()).length, 2, 'a refused save told the customer');
+    await app.close();
+  });
+
   test('A QUOTE VALID FOR UP TO TEN YEARS FILES — the column\'s, Firebase\'s and both forms\' bound — and a day more is refused by the schema (H5-1b-3a)', async (t) => {
     if (needDb(t)) return;
     const app = serve();

@@ -370,6 +370,8 @@ const APP_DEFINERS = [
   // H5-1b-1 (0307): a new quote tells its customer. Derives the caller; "not yours" and "not there"
   // are one answer, so the probe's account id names no quote and is refused by name.
   { sig: 'quote_filed_tells_customer(uuid)', call: 'quote_filed_tells_customer($1)', open: null },
+  // NOTIFY-ALL B1 (0376): a re-filed quote tells its customer. The same caller and the same one answer.
+  { sig: 'quote_refiled_tells_customer(uuid)', call: 'quote_refiled_tells_customer($1)', open: null },
   // W-8i (0343): A3 welcomes the account it made. No argument; the caller's own, and only in the transaction that
   // created it, so a probe with no session writes nothing and answers 0.
   // W-8i (0344): C9's notice to a contractor. It derives the caller (the actor) and takes the contractor; with no
@@ -2931,6 +2933,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
+      'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
       'contractor_contacted',                             // W-8i: C9, a contact tells the contractor (0344)
       'request_invite',                                   // W-8i: a customer invites a contractor to quote (0345)
@@ -3821,6 +3824,8 @@ describe('a grant cannot be talked into anything', () => {
         // H5-1b-1: a new quote's door writes the customer's notice in the save's transaction and
         // answers how many were told — a count nothing keeps (0307).
         'quote_filed_tells_customer',
+        // NOTIFY-ALL B1: the re-file's door, the same — a count nothing keeps (0376).
+        'quote_refiled_tells_customer',
         // W-8i: A3's welcome writes the new account's first inbox row in A3's transaction and answers 0 or 1 —
         // a count nothing keeps (0343).
         'account_welcome',

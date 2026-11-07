@@ -223,9 +223,12 @@ export async function fileQuote(
     default: throw new Error(`quote_stages_set answered '${String(st?.outcome)}' for a quote just filed`);
   }
   // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
-  // refused above has told nobody. Never of a re-file: the phone announced a new quote only, and
-  // the answer the quote keeps (`customer_told_at`, 0308) holds that for any other caller too.
+  // refused above has told nobody — and, since NOTIFY-ALL B1 (0376; owner, 6 Nov: every action tells
+  // everyone it affects), of a re-file: the terms, the milestones, or a rejected or withdrawn quote put
+  // back, once per save and once a quarter hour per quote. The phone announced a new quote only; the
+  // new quote's own answer (`customer_told_at`, 0308) still holds that one to once for ever.
   if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
+  else await tx.query('SELECT quote_refiled_tells_customer($1) AS told', [filed.id]);
   await tx.query('RELEASE SAVEPOINT quote_file');
   return { outcome: 'filed', ...filed };
 }

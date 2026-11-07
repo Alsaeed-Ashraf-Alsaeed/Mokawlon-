@@ -214,9 +214,10 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     const code = (s) => s.split('\n').map((l) => l.replace(/--.*$/, '').trimEnd()).filter((l) => l.trim() !== '').join('\n').replace(/\s+/g, ' ');
     const body = (file, name) => {
       const t = readFileSync(join(MIGRATIONS, file), 'utf8');
-      const m = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(t);
+      // Either quoting: a body restated from pg_get_functiondef is dollar-quoted with $function$ (0376).
+      const m = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${name}\\(([\\s\\S]*?)\\$(\\w*)\\$([\\s\\S]*?)\\$\\2\\$;`).exec(t);
       assert.ok(m, `${name} not found in ${file}`);
-      return code(m[2]);
+      return code(m[3]);
     };
     const WAS = 'was uuid[];';
     // [name, predecessor, [the new text, the old text] pairs undone in order].
@@ -279,8 +280,11 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     const W13C = '0347_a_changed_gallery_goes_back_for_review.sql';
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
-      plan_stage_photos_set: ['0314_a_milestones_evidence_is_the_record_once_approved.sql',
+      // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. A chain: each step's body,
+      // its declared additions taken out, is the step before's.
+      plan_stage_photos_set: [['0314_a_milestones_evidence_is_the_record_once_approved.sql',
         "IF s.status IN ('approved', 'paid') THEN outcome := 'evidence_frozen'; RETURN; END IF; "],
+        ['0376_the_other_side_of_a_quote_or_schedule_is_told.sql', "IF photos IS NOT NULL AND photos > 0 THEN INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system) SELECT r.customer_id, 'serviceRequested', 'صور جديدة لمرحلة في مشروعك', t.body, 'request', s.plan_id, me, false FROM requests r, (SELECT 'أضاف المقاول صورًا لمرحلة \"' || CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END || '\".' AS body) t WHERE r.id = s.plan_id AND r.customer_id <> me AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.account_id = r.customer_id AND n.actor_id = me AND n.title = 'صور جديدة لمرحلة في مشروعك' AND n.body = t.body AND n.target_id = s.plan_id AND n.created_at > now() - interval '15 minutes'); END IF; "]],
       listing_photos_set: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
       property_photos_set: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_set: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],
@@ -311,8 +315,8 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       }
       assert.equal(s, body(file, name), `${name}: undoing the reorder does not give back ${file} — something else changed`);
       let latest = code(m[2]);
-      if (LATER[name]) {
-        const [later, added] = LATER[name];
+      const steps = !LATER[name] ? [] : Array.isArray(LATER[name][0]) ? LATER[name] : [LATER[name]];
+      for (const [later, added] of steps) {
         const b = body(later, name);
         let less = b;
         for (const a of [added].flat()) {
