@@ -34,13 +34,17 @@ import '../../styles/app_theme.dart';
 /// up from. The gate is here instead, which is also what `/admin` does on the
 /// site.
 class ModeratorGate extends StatefulWidget {
-  const ModeratorGate({super.key, required this.child, this.elevator});
+  const ModeratorGate({super.key, required this.child, this.elevator, this.showBack = false});
 
   /// The hub, shown once the code is accepted.
   final Widget child;
 
   /// Where the code goes; the build's own when none is given.
   final ModeratorElevator? elevator;
+
+  /// A back arrow on the code screen: the hub is a tab and has none, a queue opened from a
+  /// notification is a pushed page and does.
+  final bool showBack;
 
   @override
   State<ModeratorGate> createState() => _ModeratorGateState();
@@ -87,7 +91,7 @@ class _ModeratorGateState extends State<ModeratorGate> {
 
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'الإدارة', showBack: false),
+      appBar: AppTheme.appBar(context, 'الإدارة', showBack: widget.showBack),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

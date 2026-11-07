@@ -169,6 +169,39 @@ class NotificationTarget {
   /// resolves them through `legacySlug` rather than rewriting the inbox.
   static const String listing = 'listing';
 
+  // TAP GAP (the owner, 7 Nov 2026: "pressing any notification on the bell inside the app should
+  // redirect the user to the linked page"): a notice about a place rather than one item names it
+  // with no id. A moderator's digest or «بلاغ جديد» opens that queue; the welcome opens the reader's
+  // own account. The server's names (main2's notification_target values).
+  static const String propertyQueue = 'propertyQueue';
+  static const String listingQueue = 'listingQueue';
+  static const String adQueue = 'adQueue';
+  static const String reportQueue = 'reportQueue';
+  static const String projectQueue = 'projectQueue';
+  static const String verificationQueue = 'verificationQueue';
+  static const String complaintQueue = 'complaintQueue';
+  static const String account = 'account';
+
+  /// The moderator's queues among the targets: each opens only for a listed moderator.
+  static const Set<String> queues = <String>{
+    propertyQueue,
+    listingQueue,
+    adQueue,
+    reportQueue,
+    projectQueue,
+    verificationQueue,
+    complaintQueue,
+  };
+
+  /// The targets that need no id: the page is the place itself.
+  static const Set<String> withoutId = <String>{...queues, account};
+
+  /// Whether [targetType] with [targetId] names something a tap can open.
+  static bool opens(String? targetType, String? targetId) =>
+      targetType != null &&
+      targetType.isNotEmpty &&
+      (withoutId.contains(targetType) || (targetId != null && targetId.isNotEmpty));
+
   /// Builds the `'{ownerPhone}/{date}'` id used by [good] and [request].
   static String compose(String ownerPhone, String date) => '$ownerPhone/$date';
 
@@ -254,11 +287,7 @@ class NotificationModel {
   });
 
   /// Whether tapping this entry can open anything.
-  bool get hasTarget =>
-      targetType != null &&
-      targetType!.isNotEmpty &&
-      targetId != null &&
-      targetId!.isNotEmpty;
+  bool get hasTarget => NotificationTarget.opens(targetType, targetId);
 
   /// [id] is passed apart from the body, so it cannot drift from the row the
   /// writes target.

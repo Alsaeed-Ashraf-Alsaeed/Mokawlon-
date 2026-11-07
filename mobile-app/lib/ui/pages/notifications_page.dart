@@ -26,6 +26,17 @@ import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
+import 'package:real_state/data.dart' show Moderators;
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/pages/ad_queue_api_page.dart';
+import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
+import 'package:real_state/ui/pages/listing_queue_api_page.dart';
+import 'package:real_state/ui/pages/profile_page.dart';
+import 'package:real_state/ui/pages/property_queue_api_page.dart';
+import 'package:real_state/ui/pages/report_queue_api_page.dart';
+import 'package:real_state/ui/pages/request_queue_api_page.dart';
+import 'package:real_state/ui/pages/verification_queue_api_page.dart';
+import 'package:real_state/ui/widgets/moderator_elevation.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
@@ -670,6 +681,53 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
         ],
         child: PropertyPage(property: property),
       );
+    case NotificationTarget.account:
+      // The welcome: the reader's own account, «حسابي», as a page of its own.
+      final String phone = context.read<NotificationsCubit>().phone;
+      if (phone.isEmpty || phone == 'guest') return null;
+      return Scaffold(
+        backgroundColor: AppTheme.surface,
+        appBar: AppTheme.appBar(context, 'حسابي'),
+        body: ProfilePage(phone: phone),
+      );
+    default:
+      final Widget? queue = moderatorQueueFor(targetType);
+      if (queue == null) return null;
+      // A queue opens only for a listed moderator, behind the same second factor as the الإدارة
+      // tab; anyone else is told it is not available, as the site does.
+      if (!Moderators.drawsTab()) return null;
+      final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+      final PropertiesCubit properties = context.read<PropertiesCubit>();
+      final UsersCubit users = context.read<UsersCubit>();
+      return MultiBlocProvider(
+        providers: [
+          BlocProvider<SponsoredCubit>.value(value: sponsored),
+          BlocProvider<PropertiesCubit>.value(value: properties),
+          BlocProvider<UsersCubit>.value(value: users),
+        ],
+        child: ModeratorGate(showBack: true, child: queue),
+      );
+  }
+}
+
+/// The moderation queue a no-id target names — the الإدارة hub's own screens — or `null` for
+/// anything that is not a queue.
+Widget? moderatorQueueFor(String? targetType) {
+  switch (targetType) {
+    case NotificationTarget.propertyQueue:
+      return const PropertyQueueApiPage();
+    case NotificationTarget.listingQueue:
+      return const ListingQueueApiPage();
+    case NotificationTarget.adQueue:
+      return const AdQueueApiPage();
+    case NotificationTarget.reportQueue:
+      return const ReportQueueApiPage();
+    case NotificationTarget.projectQueue:
+      return const RequestQueueApiPage();
+    case NotificationTarget.verificationQueue:
+      return const VerificationQueueApiPage();
+    case NotificationTarget.complaintQueue:
+      return const ComplaintQueueApiPage();
     default:
       return null;
   }

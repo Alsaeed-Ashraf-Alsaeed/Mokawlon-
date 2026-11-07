@@ -465,7 +465,7 @@ class PushService {
     }
 
     _tellTheInbox(message);
-    if (targetType.isEmpty || targetId.isEmpty) {
+    if (!NotificationTarget.opens(targetType, targetId)) {
       debugPrint('Push tap without a target: ${message.messageId}');
       unawaited(openNotificationsPage(context));
       return;
