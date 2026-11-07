@@ -133,6 +133,12 @@ export function notificationHref(
   }
 }
 
+/** Each moderator queue a place opens (0374), and the site's page for it. */
+export const PLACE_QUEUES: Readonly<Record<string, string>> = {
+  propertyQueue: "/admin/properties", listingQueue: "/admin/listings", adQueue: "/admin/ads", reportQueue: "/admin/reports",
+  projectQueue: "/admin/projects", verificationQueue: "/admin/verification", complaintQueue: "/admin/complaints",
+};
+
 /**
  * Where a notification from the new backend points (W-2y): its target in the
  * API's vocabulary (`notification_target`) and the row's id, a uuid for every
@@ -142,12 +148,20 @@ export function notificationHref(
  * answers the canonical one: a slug where there is one, by a permanent redirect
  * (requestPagePostgres.ts, propertyPagePostgres.ts, listingPagePostgres.ts, the
  * advert's and the contractor's pages likewise). So no href here carries a
- * phone: the rows hold none (core's K1 withholds `legacy_target`).
+ * phone: the rows hold none (core's K1 withholds `legacy_target`). A place (0374) — a queue, the profile, a case —
+ * comes with no id, or a case's, and is answered first, below.
  */
 export function apiNotificationHref(
   n: { targetType: string | null; targetId: string | null },
   at: { standing?: TargetStanding; moderator?: boolean } = {},
 ): string | null {
+  // TAP GAP (owner, 7 Nov, first-hand, app and site: "pressing any notification … should redirect the user to the
+  // linked page"): a notice about no one row names a place (core's NOTIFICATION_PLACES, 0374) and no id. A queue opens
+  // for a listed moderator, and for anyone else nothing, as phone's toast; the welcome opens the reader's own profile.
+  // `complaint` (one case) has its page in TAP GAP part 2 and links nothing until then.
+  if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
+  if (n.targetType === "account") return "/me/profile";
+  if (n.targetType === "complaint") return null;
   if (!n.targetId) return null;
   const id = encodeURIComponent(n.targetId);
   // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the

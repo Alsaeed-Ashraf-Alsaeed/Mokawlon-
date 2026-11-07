@@ -8,7 +8,7 @@ import pg from 'pg';
 import { withActor } from '../../core/src/actor.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import type { Queryer } from '../../core/src/properties.ts';
-import { standingOf, targetStandings } from '../../core/src/notifications.ts';
+import { myNotifications, notificationById, standingOf, targetStandings } from '../../core/src/notifications.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -110,5 +110,26 @@ describe('where an inbox target stands for its reader (NOTIFICATION TAPS)', () =
     const map = await targetStandings({ query: async () => { calls++; return { rows: [] }; } } as unknown as Queryer,
       [{ targetType: 'worker', targetId: NOWHERE }, { targetType: null, targetId: null }]);
     assert.deepEqual([map.size, calls], [0, 0]);
+  });
+});
+
+describe('a notice about no one row reports its place (TAP GAP, 0374)', () => {
+  test('K1 and K3, as the app reads them: a queue or the profile as targetType with no id, a case with its id; asked no standing', async (t) => {
+    if (needDb(t)) return;
+    const put = async (opens: string, targetId: string | null) => (await owner!.query(
+      'INSERT INTO notifications (account_id, type, title, by_system, opens, target_id) VALUES ($1, \'system\', $2, true, $3::notification_place, $4) RETURNING id',
+      [who.a.id, `مكان ${opens}`, opens, targetId])).rows[0].id as string;
+    const q = await put('adQueue', null);
+    await put('account', null);
+    await put('complaint', NOWHERE);
+    const { items, one } = await withActor(pool!, { role: 'user', accountId: who.a.id, sessionId: who.a.session }, async (tx) => ({
+      items: (await myNotifications(tx, { limit: 50 })).items.filter((n) => n.title.startsWith('مكان ')),
+      one: await notificationById(tx, q),
+    }));
+    assert.deepEqual(items.map((n) => [n.targetType, n.targetId]).sort(),
+      [['account', null], ['adQueue', null], ['complaint', NOWHERE]]);
+    assert.deepEqual([one?.targetType, one?.targetId], ['adQueue', null]);
+    assert.deepEqual(items.map((n) => standingOf(new Map(), n)), ['public', 'public', 'public'], 'a place was asked a standing');
+    await owner!.query("DELETE FROM notifications WHERE account_id = $1 AND title LIKE 'مكان %'", [who.a.id]);
   });
 });

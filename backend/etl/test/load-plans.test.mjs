@@ -301,7 +301,7 @@ const BODIES = {
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
-  trg_submission_tells_moderators: '14c7d02ae7db345dc1a4daa2355eadfc',
+  trg_submission_tells_moderators: 'ca92ad1748562f3ee09d6f1bcab9953b',
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
   // photograph's own insert, which the move excuse says reads the account's city (0335).

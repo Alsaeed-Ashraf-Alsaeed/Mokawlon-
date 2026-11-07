@@ -109,6 +109,17 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.equal(await outboxLeft(), 0, 'the event was not finished');
   });
 
+  test('a notice about no one row pushes its place as the target, with no id (TAP GAP, 0374)', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    await owner!.query(`INSERT INTO notifications (account_id, type, title, body, by_system, opens)
+      VALUES ($1, 'system', 'بلاغ جديد', 'وردت بلاغات جديدة بانتظار المراجعة في قائمة البلاغات.', true, 'reportQueue')`, [reader]);
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {});
+    assert.equal(out.sent, 1);
+    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId], ['reportQueue', null]);
+  });
+
   test('the database decides: a block, a read notification, a deleted recipient and no device each send nothing', async (t) => {
     if (needDb(t)) return;
     await emptyQueue();

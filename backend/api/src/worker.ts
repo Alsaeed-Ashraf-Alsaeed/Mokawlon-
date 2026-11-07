@@ -198,7 +198,9 @@ export async function deliverPushes(
     const targets: PushTarget[] = job.map((r) => ({ token: String(r.token), platform: String(r.platform) }));
     const message = {
       title: String(job[0].title ?? ''), body: String(job[0].body ?? ''),
-      targetType: job[0].target_type === null || job[0].target_type === undefined ? null : String(job[0].target_type),
+      // A place (0374) when the notice is about no content row: the clients open a push as they open a tap.
+      targetType: job[0].opens !== null && job[0].opens !== undefined ? String(job[0].opens)
+        : job[0].target_type === null || job[0].target_type === undefined ? null : String(job[0].target_type),
       targetId: job[0].target_id === null || job[0].target_id === undefined ? null : String(job[0].target_id),
     };
     let results;

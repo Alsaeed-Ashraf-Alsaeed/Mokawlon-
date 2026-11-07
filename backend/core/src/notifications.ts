@@ -26,7 +26,8 @@ export interface Notification {
    * What a tap opens, in this API's vocabulary (`notification_target`), and the row it
    * opens. BOTH null when the target did not resolve during the ETL: the row is still one
    * the person received, and a tap on it goes nowhere rather than to H12 with a string
-   * the app role cannot read.
+   * the app role cannot read. Or a place (`NOTIFICATION_PLACES`, 0374) for a notice about no
+   * content row — a moderator queue, the reader's profile — with `targetId` null.
    */
   targetType: string | null;
   targetId: string | null;
@@ -58,8 +59,27 @@ export type NotificationType = typeof NOTIFICATION_TYPES[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * TAP GAP (owner, 7 Nov: "pressing any notification … should redirect the user to the linked page"): the places a
+ * notice opens when it is about no content row — `notifications.opens` (0374), a type of its own because
+ * `notification_target` is also the content kinds' (content_view, slug_resolve). Reported as `targetType`, with
+ * `targetId` null, or a case's id for `complaint`, so a client reads one field. Held equal to the enum by the
+ * database suite.
+ */
+export const NOTIFICATION_PLACES = [
+  'propertyQueue', 'listingQueue', 'adQueue', 'reportQueue', 'projectQueue', 'verificationQueue', 'complaintQueue',
+  'account', 'complaint',
+] as const;
+
 const row = (r: Record<string, unknown>): Notification => {
   const resolved = r.target_id !== null && r.target_id !== undefined;
+  if (r.opens !== null && r.opens !== undefined) {
+    return {
+      id: String(r.id), type: String(r.type), title: String(r.title ?? ''), body: String(r.body ?? ''), read: r.read === true,
+      createdAt: new Date(r.created_at as string).toISOString(),
+      targetType: String(r.opens), targetId: resolved ? String(r.target_id) : null,
+    };
+  }
   return {
     id: String(r.id),
     type: String(r.type),
@@ -99,7 +119,7 @@ export async function myNotifications(tx: Queryer, opts: { cursor?: string | nul
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   if (opts.cursor && !UUID.test(opts.cursor)) throw new BadCursorError();
   const { rows } = await tx.query(
-    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens
        FROM notifications n
       WHERE ($1::uuid IS NULL OR n.id < $1::uuid)
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)
@@ -146,7 +166,7 @@ export async function deleteNotification(tx: Queryer, id: string): Promise<void>
  * whose actor the caller has blocked, as K1 leaves it out (0337): the stream then writes only the badge. */
 export async function notificationById(tx: Queryer, id: string): Promise<Notification | null> {
   const { rows: [r] } = await tx.query(
-    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id FROM notifications n
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens FROM notifications n
       WHERE n.id = $1
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)`, [id]);
   return r ? row(r) : null;

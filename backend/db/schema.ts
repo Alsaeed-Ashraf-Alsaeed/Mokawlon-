@@ -107,6 +107,18 @@ export enum NegotiationStatus {
   NONE = "none",
 }
 
+export enum NotificationPlace {
+  ACCOUNT = "account",
+  AD_QUEUE = "adQueue",
+  COMPLAINT = "complaint",
+  COMPLAINT_QUEUE = "complaintQueue",
+  LISTING_QUEUE = "listingQueue",
+  PROJECT_QUEUE = "projectQueue",
+  PROPERTY_QUEUE = "propertyQueue",
+  REPORT_QUEUE = "reportQueue",
+  VERIFICATION_QUEUE = "verificationQueue",
+}
+
 export enum NotificationTarget {
   GOOD = "good",
   LISTING = "listing",
@@ -1272,6 +1284,10 @@ export interface Notifications {
   id: Generated<string>;
   legacyDateText: string | null;
   legacyTarget: string | null;
+  /**
+   * The page a tap opens when the notice is about no content row (0374); NULL for a content target or none.
+   */
+  opens: NotificationPlace | null;
   read: Generated<boolean>;
   targetId: string | null;
   targetType: NotificationTarget | null;

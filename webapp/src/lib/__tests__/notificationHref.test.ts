@@ -211,3 +211,34 @@ describe("the list draws one shape from either database, its link decided by the
       targetType: null, targetId: null })).toMatchObject({ createdAtMs: null, href: null });
   });
 });
+
+describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: every tap opens the linked page)", () => {
+  it("every place core reports has its page here, and every queue's page exists", async () => {
+    const { NOTIFICATION_PLACES } = await import("../../../../backend/core/src/notifications.ts");
+    const { PLACE_QUEUES } = await import("@/lib/models/notification");
+    const { existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    // `complaint` is a case (TAP GAP part 2); the rest open a queue or the reader's profile.
+    expect([...Object.keys(PLACE_QUEUES), "account", "complaint"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
+    for (const path of Object.values(PLACE_QUEUES)) {
+      expect(existsSync(join(__dirname, "..", "..", "app", ...path.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
+    }
+  });
+
+  it.each([
+    ["propertyQueue", "/admin/properties"], ["listingQueue", "/admin/listings"], ["adQueue", "/admin/ads"],
+    ["reportQueue", "/admin/reports"], ["projectQueue", "/admin/projects"], ["verificationQueue", "/admin/verification"],
+    ["complaintQueue", "/admin/complaints"],
+  ] as const)("%s opens %s for a listed moderator, and nothing for anyone else", (place, href) => {
+    expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: true })).toBe(href);
+    expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: false })).toBeNull();
+    expect(apiNotificationHref({ targetType: place, targetId: null })).toBeNull();
+  });
+
+  it("the welcome opens the reader's own profile; a case links nothing until its page; a prototype key is no place", () => {
+    expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me/profile");
+    expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }, { moderator: true })).toBeNull();
+    expect(apiNotificationHref({ targetType: "toString", targetId: null }, { moderator: true })).toBeNull();
+    expect(apiNotificationHref({ targetType: "constructor", targetId: null }, { moderator: true })).toBeNull();
+  });
+});
