@@ -1,0 +1,156 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// NOTIFY-ALL C (main2's 0377): a takedown hides the row, and a hidden row's own page answers nothing,
+// so «تم إخفاء محتوى لك بعد مراجعة بلاغ» names the owner's own list, with no id. Each opens the
+// reader's own screen, as «حسابي» opens it, for anyone signed in — and nothing for a guest or for an
+// account not yet loaded.
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/notification_model.dart';
+import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
+import 'package:real_state/logic/push/push_service.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/my_properties_page.dart';
+import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
+import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart' show ProfileProjectsPage;
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// The server's names (main2's NOTIFICATION_PLACES), written out here so a renamed constant fails.
+const Map<String, Type> _lists = <String, Type>{
+  'myProperties': MyPropertiesPage,
+  'myListings': MyListingsPage,
+  'myAds': MySponsoredAdsPage,
+  'myRequests': MyRequestsPage,
+  'myPortfolio': ProfileProjectsPage,
+  'myChats': ChatsPage,
+};
+
+const String _me = '+966552160052';
+
+class _Inbox extends NotificationsCubit {
+  @override
+  void heardOfArrival() {}
+}
+
+UserModel _user() => UserModel(
+      name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
+      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+
+/// The page a resolved widget stands for: the requests page arrives inside its own bar.
+Type _pageOf(Widget w) => w is Builder ? MyRequestsPage : w.runtimeType;
+
+Future<BuildContext> _pump(WidgetTester tester, {required String phone, UserModel? user}) async {
+  late BuildContext ctx;
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+      providers: [
+        BlocProvider<NotificationsCubit>.value(value: _Inbox()..phone = phone),
+        BlocProvider<UsersCubit>.value(value: UsersCubit()..currentUserModel = user),
+      ],
+      child: MaterialApp(
+        navigatorKey: PushService.instance.navigatorKey,
+        home: Builder(builder: (BuildContext c) {
+          ctx = c;
+          return const Scaffold(body: SizedBox());
+        }),
+      ),
+    ),
+  ));
+  return ctx;
+}
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  test('each own list opens with no id, and is no moderator\'s queue', () {
+    expect(NotificationTarget.mine, _lists.keys.toSet());
+    for (final String type in _lists.keys) {
+      expect(NotificationTarget.opens(type, null), isTrue, reason: type);
+      expect(NotificationTarget.opens(type, ''), isTrue, reason: type);
+      expect(NotificationTarget.queues, isNot(contains(type)), reason: type);
+    }
+  });
+
+  test('each names its own screen, and nothing else is an own list', () {
+    final UsersCubit users = UsersCubit()..currentUserModel = _user();
+    _lists.forEach((String type, Type page) {
+      expect(_pageOf(ownListFor(type, _user(), users, _me)!), page, reason: type);
+    });
+    for (final String type in <String>['account', 'propertyQueue', 'property', 'complaint', 'nonsense']) {
+      expect(ownListFor(type, _user(), users, _me), isNull, reason: type);
+    }
+  });
+
+  testWidgets('a signed-in reader\'s tap opens their own list', (WidgetTester tester) async {
+    final BuildContext ctx = await _pump(tester, phone: _me, user: _user());
+    for (final MapEntry<String, Type> e in _lists.entries) {
+      final Widget? page = await resolveNotificationTarget(ctx, e.key, null);
+      expect(page, isNotNull, reason: e.key);
+      expect(_pageOf(page!), e.value, reason: e.key);
+    }
+    final Widget chats = (await resolveNotificationTarget(ctx, 'myChats', null))!;
+    expect((chats as ChatsPage).myPhone, _me);
+    expect(chats.asTab, isFalse);
+  });
+
+  testWidgets('the requests list, pushed, has a bar with a way back', (WidgetTester tester) async {
+    final BuildContext ctx = await _pump(tester, phone: _me, user: _user());
+    final Widget page = (await resolveNotificationTarget(ctx, 'myRequests', null))!;
+    Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => page));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MyRequestsPage), findsOneWidget);
+    expect(find.text('طلباتي'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
+    expect(tester.widget<MyRequestsPage>(find.byType(MyRequestsPage)).onlyMine, isTrue);
+  });
+
+  testWidgets('a guest, or an account not yet loaded, opens nothing', (WidgetTester tester) async {
+    for (final ({String phone, UserModel? user}) who in <({String phone, UserModel? user})>[
+      (phone: 'guest', user: _user()),
+      (phone: '', user: _user()),
+      (phone: _me, user: null),
+    ]) {
+      final BuildContext ctx = await _pump(tester, phone: who.phone, user: who.user);
+      for (final String type in _lists.keys) {
+        expect(await resolveNotificationTarget(ctx, type, null), isNull, reason: '$type ${who.phone} ${who.user}');
+      }
+    }
+  });
+
+  testWidgets('a push naming an own list reaches the resolver, not the inbox', (WidgetTester tester) async {
+    final List<String> asked = <String>[];
+    PushService.instance.resolveTarget = (BuildContext context, String type, String id) async {
+      asked.add(type);
+      return const Scaffold(body: Text('opened'));
+    };
+    addTearDown(() => PushService.instance.resolveTarget = resolveNotificationTarget);
+    await _pump(tester, phone: _me, user: _user());
+    for (final String type in _lists.keys) {
+      PushService.instance.tapForTesting(RemoteMessage(
+        data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
+        notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
+      ));
+      for (int i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(NotificationsPage), findsNothing, reason: type);
+      PushService.instance.navigatorKey.currentState!.popUntil((Route<dynamic> r) => r.isFirst);
+      await tester.pump();
+    }
+    expect(asked, _lists.keys.toList());
+  });
+}

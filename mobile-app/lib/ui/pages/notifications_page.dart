@@ -33,6 +33,12 @@ import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
 import 'package:real_state/data/api/my_complaint_case_api.dart';
 import 'package:real_state/ui/pages/my_complaint_case_page.dart';
+import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart' show ProfileProjectsPage;
+import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
+import 'package:real_state/ui/pages/my_listings_page.dart';
+import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
@@ -698,6 +704,19 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
         appBar: AppTheme.appBar(context, 'حسابي'),
         body: ProfilePage(phone: phone),
       );
+    case NotificationTarget.myProperties:
+    case NotificationTarget.myListings:
+    case NotificationTarget.myAds:
+    case NotificationTarget.myRequests:
+    case NotificationTarget.myPortfolio:
+    case NotificationTarget.myChats:
+      // The reader's own list (NOTIFY-ALL C): a guest has none, and an account not yet loaded is
+      // told it is not available rather than shown someone's empty list.
+      final String phone = context.read<NotificationsCubit>().phone;
+      final UsersCubit users = context.read<UsersCubit>();
+      final UserModel? me = users.currentUserModel;
+      if (phone.isEmpty || phone == 'guest' || me == null) return null;
+      return ownListFor(targetType, me, users, phone);
     default:
       final Widget? queue = moderatorQueueFor(targetType);
       if (queue == null) return null;
@@ -742,6 +761,33 @@ Widget? moderatorQueueFor(String? targetType) {
 }
 
 /// A read whose failure is "nothing to open", as the cubits' own loaders take it.
+/// The reader's own list a NOTIFY-ALL C notice names, as «حسابي» opens it; null for anything else.
+Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String phone) {
+  switch (targetType) {
+    case NotificationTarget.myProperties:
+      return MyPropertiesPage(user: me);
+    case NotificationTarget.myListings:
+      return MyListingsPage(user: me);
+    case NotificationTarget.myAds:
+      return MySponsoredAdsPage(user: me);
+    case NotificationTarget.myRequests:
+      // The tab's page has no bar of its own, only its «طلباتي» header: pushed, it needs a way back,
+      // and the bar stays untitled so the header is not said twice.
+      return Builder(
+        builder: (BuildContext context) => Scaffold(
+          backgroundColor: AppTheme.surface,
+          appBar: AppTheme.appBar(context, ''),
+          body: const MyRequestsPage(onlyMine: true),
+        ),
+      );
+    case NotificationTarget.myPortfolio:
+      return ProfileProjectsPage(cubit: users);
+    case NotificationTarget.myChats:
+      return ChatsPage(myPhone: phone);
+  }
+  return null;
+}
+
 Future<T?> _quietly<T>(Future<T?> Function() read) async {
   try {
     return await read();

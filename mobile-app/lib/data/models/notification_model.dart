@@ -197,8 +197,21 @@ class NotificationTarget {
     complaintQueue,
   };
 
+  // NOTIFY-ALL C (main2's 0377): a takedown hides the row, and a hidden row's own page answers
+  // nothing, so its notice opens the owner's own list instead. Unlike the queues these open for
+  // anyone signed in: each is the reader's own.
+  static const String myProperties = 'myProperties';
+  static const String myListings = 'myListings';
+  static const String myAds = 'myAds';
+  static const String myRequests = 'myRequests';
+  static const String myPortfolio = 'myPortfolio';
+  static const String myChats = 'myChats';
+
+  /// The reader's own lists among the targets.
+  static const Set<String> mine = <String>{myProperties, myListings, myAds, myRequests, myPortfolio, myChats};
+
   /// The targets that need no id: the page is the place itself.
-  static const Set<String> withoutId = <String>{...queues, account};
+  static const Set<String> withoutId = <String>{...queues, account, ...mine};
 
   /// Whether [targetType] with [targetId] names something a tap can open.
   static bool opens(String? targetType, String? targetId) =>
