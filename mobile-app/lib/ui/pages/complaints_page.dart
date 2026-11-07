@@ -38,7 +38,10 @@ import 'complaints_policy_page.dart';
 /// filter on it. A signed-in user gets their number prefilled; nothing else
 /// differs.
 class ComplaintsPage extends StatefulWidget {
-  const ComplaintsPage({Key? key, this.phone = '', this.api, this.pickImage}) : super(key: key);
+  const ComplaintsPage({Key? key, this.phone = '', this.api, this.pickImage, this.track = false}) : super(key: key);
+
+  /// Opens on «متابعة شكوى» rather than the form: a party's case page sends the complainant here.
+  final bool track;
 
   /// The signed-in phone, when there is one. Prefills the contact field and
   /// the lookup; empty for a guest, which is a supported case, not a fallback.
@@ -103,7 +106,7 @@ class ComplaintsPage extends StatefulWidget {
 class _ComplaintsPageState extends State<ComplaintsPage> {
   /// Which half of the screen is showing. One page rather than two, because on
   /// a phone the two are the same errand a day apart.
-  bool _tracking = false;
+  late bool _tracking = widget.track;
 
   late final ComplaintsApi _api = widget.api ?? ComplaintsApi.fromEnvironment();
 

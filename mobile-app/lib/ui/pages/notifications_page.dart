@@ -31,6 +31,8 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/ad_queue_api_page.dart';
 import 'package:real_state/ui/pages/complaint_queue_api_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
+import 'package:real_state/data/api/my_complaint_case_api.dart';
+import 'package:real_state/ui/pages/my_complaint_case_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
@@ -681,6 +683,12 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
         ],
         child: PropertyPage(property: property),
       );
+    case NotificationTarget.complaint:
+      // A party's own case, by its id (TAP GAP part 2): the door answers the complainant and the
+      // account it is against, and 404s anyone else, so a stranger is told it is not available.
+      final String phone = context.read<NotificationsCubit>().phone;
+      final MyComplaintCase? found = isApiId(id) ? await _quietly(() => MyComplaintCaseApi.shared.read(id)) : null;
+      return found == null ? null : MyComplaintCasePage(complaint: found, phone: phone == 'guest' ? '' : phone);
     case NotificationTarget.account:
       // The welcome: the reader's own account, «حسابي», as a page of its own.
       final String phone = context.read<NotificationsCubit>().phone;

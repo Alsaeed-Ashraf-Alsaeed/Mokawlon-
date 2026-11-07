@@ -182,6 +182,10 @@ class NotificationTarget {
   static const String complaintQueue = 'complaintQueue';
   static const String account = 'account';
 
+  /// One complaint, by its case id: its page shows a party the case's number, status and dates
+  /// (TAP GAP part 2). An item target: it opens nothing without its id.
+  static const String complaint = 'complaint';
+
   /// The moderator's queues among the targets: each opens only for a listed moderator.
   static const Set<String> queues = <String>{
     propertyQueue,
