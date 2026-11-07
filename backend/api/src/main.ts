@@ -30,7 +30,8 @@ try {
     onFailure: (probe, detail) => console.error('probe failed', { probe, detail }),
   },
   // Where the DEVELOPMENT code sender writes (`OTP_SENDER=log`, refused in production by
-  // auth-config.ts): the console, so a developer can sign in on their own machine.
+  // auth-config.ts): the console, so a developer can sign in on their own machine. The same console
+  // carries the Appsenders sender's refusal reasons (`appsender.ts`), which hold no code.
   (line) => console.error(line));
 } catch (err) {
   if (!(err instanceof StartupRefused)) throw err;

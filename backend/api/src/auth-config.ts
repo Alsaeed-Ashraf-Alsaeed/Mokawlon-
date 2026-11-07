@@ -14,6 +14,7 @@ import { makeSigner, makeVerifier, SignerInvalidError, type TokenSigner, type To
 import { jwkSet, keysFromEnv } from './jwks.ts';
 import { readKek } from './totp.ts';
 import { logSender, type OtpSender } from './otp-sender.ts';
+import { APPSENDER_DEFAULT_URL, appsenderSender } from './appsender.ts';
 
 export interface AuthDeps {
   cfg: AuthConfig;
@@ -98,8 +99,24 @@ async function read(
   const totpKey = env.TOTP_KEK === undefined || env.TOTP_KEK === '' ? null : readKek(env.TOTP_KEK);
   if (env.TOTP_KEK && totpKey === null) return { ok: false, reason: 'TOTP_KEK is not 32 bytes of base64' };
 
+  const codeTtlSeconds = 300;
   let sender: OtpSender;
-  if (env.OTP_SENDER === 'log') {
+  if (env.OTP_SENDER === 'appsenders') {
+    // The old backend's gateway (owner, 7 Nov). Its two keys are the owner's, set on the server and never committed;
+    // a reason names them and never holds them. A key still the deploy-time placeholder is the old sender's
+    // `assertConfigured`: Appsenders would answer it with an error that reads like an expired key.
+    const appKey = env.APPSENDER_APP_KEY, authKey = env.APPSENDER_AUTH_KEY;
+    if (!appKey || !authKey) return { ok: false, reason: 'OTP_SENDER=appsenders needs APPSENDER_APP_KEY and APPSENDER_AUTH_KEY' };
+    if (appKey.startsWith('PLACEHOLDER') || authKey.startsWith('PLACEHOLDER')) {
+      return { ok: false, reason: 'APPSENDER_APP_KEY or APPSENDER_AUTH_KEY is still the placeholder' };
+    }
+    let url: URL;
+    try { url = new URL(env.APPSENDER_URL || APPSENDER_DEFAULT_URL); } catch { return { ok: false, reason: 'APPSENDER_URL is not an address' }; }
+    // The keys travel in the body, so in production they travel over TLS only.
+    if (production && url.protocol !== 'https:') return { ok: false, reason: 'APPSENDER_URL must be https in production' };
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, reason: 'APPSENDER_URL is not an address' };
+    sender = appsenderSender({ url: url.href, appKey, authKey, codeTtlSeconds, report: devSink });
+  } else if (env.OTP_SENDER === 'log') {
     if (production) return { ok: false, reason: 'OTP_SENDER=log writes codes to the log and is refused in production' };
     sender = logSender(devSink);
   } else if (!env.OTP_SENDER) {
@@ -121,7 +138,7 @@ async function read(
   return {
     ok: true,
     auth: {
-      cfg: { pepper: Buffer.from(pepper, 'utf8'), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: demo },
+      cfg: { pepper: Buffer.from(pepper, 'utf8'), codeTtlSeconds, cooldownSeconds: 60, demoCodes: demo },
       signer, verifier, totpKey, sender, siteOrigin,
       secureCookies: new URL(siteOrigin).protocol === 'https:',
     },

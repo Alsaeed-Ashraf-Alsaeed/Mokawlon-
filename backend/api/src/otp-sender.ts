@@ -1,9 +1,10 @@
 // منصة مقاولون — how a sign-in code reaches a phone.
 //
-// A seam, because the only real sender is a paid WhatsApp gateway (functions/index.js,
-// Appsender) whose secret lives on the server, and servers come last (owner, 13 September
-// 2026). Until it is ported:
+// A seam. The real sender is the paid WhatsApp gateway the old backend used (functions/index.js,
+// Appsenders), ported as `appsender.ts` (owner, 7 Nov: OTP_SENDER=appsenders, its two keys on the
+// server). SMS is not a sender here: it is Firebase's (owner, 7 Nov), and A1 refuses it. Beside it:
 //
+//  - `appsenders` posts each code to the gateway with its purpose's own words (`appsender.ts`).
 //  - `log` hands the code to a sink the entrypoint names — the development console — so a
 //    developer can sign in on their own machine. REFUSED in production by `authFromEnv`:
 //    a code in a production log is a code anyone reading the log can sign in with.
