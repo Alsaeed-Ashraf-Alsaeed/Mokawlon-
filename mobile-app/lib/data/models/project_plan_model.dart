@@ -273,6 +273,7 @@ class ProjectPlan {
     this.ratedByContractor = false,
     this.jobRecorded = false,
     this.acceptedAt = '',
+    this.acceptedTotal,
     this.createdAt = '',
     this.updatedAt = '',
     this.apiRequestId = '',
@@ -348,6 +349,12 @@ class ProjectPlan {
   bool jobRecorded;
 
   String acceptedAt;
+
+  /// E1's `acceptedTotal`: the total the contractor agreed to, or null while they never have. A
+  /// redraft clears [acceptedAt] and keeps this (the agreed floor, 0306), and plan_close refuses
+  /// any schedule that has one (found on the phones, 8 Nov: a redrafted plan offered «حذف الخطة»
+  /// and was refused every time).
+  final num? acceptedTotal;
   final String createdAt;
   String updatedAt;
 
@@ -579,8 +586,10 @@ class ProjectPlan {
   bool get isComplete => apiRequestId.isNotEmpty ? jobRecorded : allPaid;
 
   /// E6: whether the customer may still drop this schedule, «حذف الخطة». plan_close's own rule:
-  /// the contractor has not accepted it and no milestone has left pending.
-  bool get closable => !acceptedByContractor && stages.every((ProjectStage s) => s.status == StageStatus.pending);
+  /// the contractor has never agreed to it ([acceptedTotal], which a redraft keeps), and no
+  /// milestone has left pending.
+  bool get closable =>
+      acceptedTotal == null && !acceptedByContractor && stages.every((ProjectStage s) => s.status == StageStatus.pending);
 
   /// Whether now is the moment to ask this viewer for a rating.
   ///

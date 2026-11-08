@@ -251,6 +251,16 @@ void main() {
           'لم يوافق المقاول على الخطة بعد');
     });
 
+    test('E6: E1\'s acceptedTotal is read, and a schedule the contractor ever agreed to is not closable, though a redraft cleared its acceptedAt (found on the phones, 8 Nov); never agreed, with every milestone pending, it is', () {
+      final Map<String, dynamic> redrafted = _wirePlan(statuses: const <String>['pending', 'pending'])
+        ..['acceptedAt'] = null
+        ..['acceptedTotal'] = 300000;
+      final ProjectPlan agreed = planFromApi(redrafted);
+      expect(<Object?>[agreed.acceptedByContractor, agreed.acceptedTotal, agreed.closable], <Object?>[false, 300000, false]);
+      final ProjectPlan never = planFromApi(_wirePlan(statuses: const <String>['pending', 'pending']));
+      expect(<Object?>[never.acceptedTotal, never.closable], <Object?>[null, true]);
+    });
+
     test('E6 «حذف الخطة» is a signed DELETE at the project\'s own address; its two refusals are the plan\'s words; anyone but the customer is the forbidden line; a schedule already gone is no refusal', () async {
       final _Server server = _Server(answer: (_) => http.Response('', 204));
       await server.store().close();

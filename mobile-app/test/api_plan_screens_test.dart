@@ -92,9 +92,10 @@ class _Store implements PlanStore {
 /// A schedule as E1 answers it (or as Firestore holds it, with no side): two milestones.
 /// A schedule: on the API when [role] names a side. [completed] is the server's completion (E1's
 /// `completedAt`), which on the API alone makes a schedule finished — all paid does not (E-1 fix).
-ProjectPlan _plan({String role = '', bool accepted = true, bool completed = false,
+ProjectPlan _plan({String role = '', bool accepted = true, bool completed = false, num? agreed,
         List<StageStatus> statuses = const <StageStatus>[StageStatus.inProgress, StageStatus.pending]}) =>
     ProjectPlan(
+      acceptedTotal: agreed,
       apiRequestId: role.isEmpty ? '' : _p1, structureVersion: role.isEmpty ? '' : '5', myRole: role,
       contractorPhone: role.isEmpty ? _contractor : '', contractorName: 'مقاول', acceptedByContractor: accepted,
       jobRecorded: completed,
@@ -411,9 +412,9 @@ void main() {
 
   group('E6, «حذف الخطة» (owner, 8 Nov, first-hand to main2: "Add «حذف الخطة»")', () {
     // plan_close's rule: nobody accepted it, and every milestone is pending.
-    ProjectPlan open({String role = 'customer', bool accepted = false,
+    ProjectPlan open({String role = 'customer', bool accepted = false, num? agreed,
             List<StageStatus> statuses = const <StageStatus>[StageStatus.pending, StageStatus.pending]}) =>
-        _plan(role: role, accepted: accepted, statuses: statuses);
+        _plan(role: role, accepted: accepted, agreed: agreed, statuses: statuses);
     final Finder button = find.widgetWithText(OutlinedButton, 'حذف الخطة');
     final Finder confirm = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'حذف الخطة'));
 
@@ -451,6 +452,7 @@ void main() {
 
       await offered(open(), 'customer', findsOneWidget, 'CONTROL: open, and the customer');
       await offered(open(accepted: true), 'customer', findsNothing, 'accepted');
+      await offered(open(agreed: 31900), 'customer', findsNothing, 'agreed once, then redrafted: acceptedAt is gone, the agreed total stays, and plan_close refuses (found on the phones)');
       await offered(open(statuses: const <StageStatus>[StageStatus.inProgress, StageStatus.pending]), 'customer', findsNothing, 'the first started');
       await offered(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.submitted]), 'customer', findsNothing, 'the last submitted');
       await offered(open(role: 'contractor'), 'contractor', findsNothing, 'the contractor');
@@ -489,6 +491,7 @@ void main() {
       }
 
       expect((await tried(open(accepted: true), 'customer', false)).calls, isNot(contains('close')));
+      expect((await tried(open(agreed: 31900), 'customer', false)).calls, isNot(contains('close')), reason: 'agreed once, then redrafted');
       expect((await tried(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.paid]), 'customer', false)).calls, isNot(contains('close')));
       expect((await tried(open(role: 'contractor'), 'contractor', false)).calls, isNot(contains('close')));
       expect((await tried(open(), 'customer', true)).calls, <String>['fetch', 'close', 'fetch']);

@@ -203,6 +203,7 @@ ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
       contractorName: asNonEmptyString(json['contractorName'], fallback: 'المقاول'),
       acceptedByContractor: json['acceptedAt'] != null,
       acceptedAt: asString(json['acceptedAt']),
+      acceptedTotal: json['acceptedTotal'] is num ? json['acceptedTotal'] as num : null,
       // The caller's own side of the completion ratings, from E1's `canReview` (0070's
       // `can_review`): once they cannot review, their say is on record — a finished schedule's
       // hire cannot have been cancelled. The other side's is not the caller's to know.
