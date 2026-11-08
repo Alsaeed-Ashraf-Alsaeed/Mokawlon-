@@ -1,4 +1,4 @@
-// منصة مقاولون — the payment schedule (E1–E4, E6). Batch 37, migration 0267.
+// منصة مقاولون — the payment schedule (E1–E4, E6, E7). Batch 37, migration 0267; E7 0385.
 //
 // The doors are 0060's, named in 0267; every rule about who may open, draft, accept, move
 // and close a schedule is theirs, and this file only maps their names to outcomes. The read
@@ -41,6 +41,11 @@ export interface PlanView {
   structureVersion: string;
   acceptedAt: string | null;
   acceptedTotal: number | null;
+  /**
+   * E7 (0385): when the customer asked to delete this agreed schedule, null when nobody asks. While it stands the
+   * contractor answers it (`answerPlanClose`) and no milestone moves.
+   */
+  closeAskedAt: string | null;
   totalAmount: number;
   paidAmount: number;
   completedAt: string | null;
@@ -61,7 +66,7 @@ export interface PlanView {
 export async function planFor(tx: Queryer, requestId: string): Promise<PlanView | null> {
   const { rows: [p] } = await tx.query(
     `SELECT p.request_id, p.contractor_id, a.name AS contractor_name, p.structure_version,
-            p.accepted_by_contractor_at, p.accepted_total, p.total_amount, p.paid_amount,
+            p.accepted_by_contractor_at, p.accepted_total, p.close_asked_at, p.total_amount, p.paid_amount,
             p.completed_at, p.created_at, p.updated_at, plan_role_of(p.request_id)::text AS my_role,
             (SELECT can_review(app_account_id(), ep.counterparty_id, p.request_id)
                FROM engagement_parties ep
@@ -83,6 +88,7 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
     structureVersion: String(p.structure_version),
     acceptedAt: p.accepted_by_contractor_at ? new Date(p.accepted_by_contractor_at as string).toISOString() : null,
     acceptedTotal: p.accepted_total === null || p.accepted_total === undefined ? null : Number(p.accepted_total),
+    closeAskedAt: p.close_asked_at ? new Date(p.close_asked_at as string).toISOString() : null,
     totalAmount: Number(p.total_amount ?? 0),
     paidAmount: Number(p.paid_amount ?? 0),
     completedAt: p.completed_at ? new Date(p.completed_at as string).toISOString() : null,
@@ -173,7 +179,7 @@ export async function acceptPlan(tx: Queryer, requestId: string, structureVersio
 export type StageMove = 'inProgress' | 'submitted' | 'approved' | 'paid';
 export type MoveOutcome =
   | { outcome: 'moved'; status: string }
-  | { outcome: 'unknown' | 'move_not_allowed' | 'unaccepted' | 'finished' };
+  | { outcome: 'unknown' | 'move_not_allowed' | 'unaccepted' | 'finished' | 'close_asked' };
 
 /**
  * E4. One move on the matrix (`stage_transitions`): the contractor starts and submits, the
@@ -199,6 +205,8 @@ export async function moveStage(
       case 'stage_move_forbidden': return { outcome: 'move_not_allowed' };
       case 'plan_unaccepted': return { outcome: 'unaccepted' };
       case 'plan_finished': return { outcome: 'finished' };
+      // E7 (0385): the customer asked to delete the schedule; the contractor answers that first.
+      case 'plan_close_asked': return { outcome: 'close_asked' };
       default: throw err;
     }
   }
@@ -221,6 +229,80 @@ export async function closePlan(tx: Queryer, requestId: string): Promise<CloseOu
       case 'plan_missing': return 'unknown';
       case 'plan_accepted': return 'accepted';
       case 'stage_started': return 'stage_started';
+      default: throw err;
+    }
+  }
+}
+
+export type CloseAskOutcome =
+  | { outcome: 'asked'; closeAskedAt: string }
+  | { outcome: 'unknown' | 'not_the_customer' | 'never_accepted' | 'stage_started' };
+
+/**
+ * E7 (0385). The customer asks to delete a schedule the contractor agreed to, every milestone pending; the contractor is
+ * told. A second ask is the first one (its time, nobody told again). A never-accepted schedule is `closePlan`'s.
+ */
+export async function askPlanClose(tx: Queryer, requestId: string): Promise<CloseAskOutcome> {
+  await tx.query('SAVEPOINT plan_close_ask');
+  try {
+    const { rows: [r] } = await tx.query('SELECT plan_close_ask($1) AS at', [requestId]);
+    await tx.query('RELEASE SAVEPOINT plan_close_ask');
+    return { outcome: 'asked', closeAskedAt: new Date(r.at as string).toISOString() };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_close_ask');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_missing': return { outcome: 'unknown' };
+      case 'plan_customer': return { outcome: 'not_the_customer' };
+      case 'plan_never_accepted': return { outcome: 'never_accepted' };
+      case 'stage_started': return { outcome: 'stage_started' };
+      default: throw err;
+    }
+  }
+}
+
+export type CloseWithdrawOutcome = 'withdrawn' | 'unknown' | 'not_the_customer';
+
+/** E7 (0385). The customer takes the ask back; the contractor is told when there was one. Nothing asked is a no-op. */
+export async function withdrawPlanClose(tx: Queryer, requestId: string): Promise<CloseWithdrawOutcome> {
+  await tx.query('SAVEPOINT plan_close_withdraw');
+  try {
+    await tx.query('SELECT plan_close_withdraw($1)', [requestId]);
+    await tx.query('RELEASE SAVEPOINT plan_close_withdraw');
+    return 'withdrawn';
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_close_withdraw');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_missing': return 'unknown';
+      case 'plan_customer': return 'not_the_customer';
+      default: throw err;
+    }
+  }
+}
+
+export type CloseAnswerOutcome =
+  | { outcome: 'answered'; closed: boolean }
+  | { outcome: 'unknown' | 'not_the_contractor' | 'not_asked' | 'stage_started' };
+
+/**
+ * E7 (0385). The contractor answers the customer's ask: yes deletes the schedule as `closePlan` does, no clears the ask
+ * and changes nothing else ("otherwise it should be the same"). The customer is told either way.
+ */
+export async function answerPlanClose(tx: Queryer, requestId: string, agree: boolean): Promise<CloseAnswerOutcome> {
+  await tx.query('SAVEPOINT plan_close_answer');
+  try {
+    const { rows: [r] } = await tx.query('SELECT plan_close_answer($1, $2) AS closed', [requestId, agree]);
+    await tx.query('RELEASE SAVEPOINT plan_close_answer');
+    return { outcome: 'answered', closed: r.closed === true };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT plan_close_answer');
+    const e = err as { constraint?: string } | null;
+    switch (e?.constraint) {
+      case 'plan_missing': return { outcome: 'unknown' };
+      case 'plan_contractor': return { outcome: 'not_the_contractor' };
+      case 'close_not_asked': return { outcome: 'not_asked' };
+      case 'stage_started': return { outcome: 'stage_started' };
       default: throw err;
     }
   }

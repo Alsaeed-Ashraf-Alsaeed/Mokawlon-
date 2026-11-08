@@ -363,6 +363,10 @@ const APP_DEFINERS = [
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
   { sig: 'plan_accept(uuid,bigint)', call: 'plan_accept($1, 0)', open: null },
   { sig: 'plan_close(uuid)', call: 'plan_close($1)', open: null },
+  // E7 (0385): an agreed schedule's deletion, asked by the customer and answered by the contractor.
+  { sig: 'plan_close_ask(uuid)', call: 'plan_close_ask($1)', open: null },
+  { sig: 'plan_close_withdraw(uuid)', call: 'plan_close_withdraw($1)', open: null },
+  { sig: 'plan_close_answer(uuid,boolean)', call: 'plan_close_answer($1, false)', open: null },
   // The moderator's doors and sign-in steps, reached through the API as the app
   // role. Every one asks `app_is_moderator()` or the `moderators` table first,
   // and `moderator_step_down` refuses a caller with no session like the other
@@ -2968,6 +2972,7 @@ describe('nothing is declared and then forgotten', () => {
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
+      'plan_close_ask', 'plan_close_withdraw', 'plan_close_answer',  // E7: an agreed schedule closed by both (0385)
       'trg_project_plans_version', 'trg_plan_stages_structure',
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
@@ -3875,6 +3880,10 @@ describe('a grant cannot be talked into anything', () => {
         // notice, and answers the status it was handed; closing deletes the schedule and
         // answers nothing.
         'plan_stage_move', 'plan_close',
+        // E7 (0385): the ask writes its moment and the contractor's notice and answers the moment; the
+        // withdrawal clears it and answers whether there was one; the answer deletes the schedule or
+        // clears the ask, writes the customer's notice, and answers which. Nothing keeps any answer.
+        'plan_close_ask', 'plan_close_withdraw', 'plan_close_answer',
         // 39: a review is written with its scores and the subject's notice in one transaction
         // and answers its id; the reply writes the text, its moment and the rater's notice and
         // answers the moment. The aggregate that follows is the trigger's (0271).

@@ -1419,6 +1419,10 @@ export interface ProjectFamilies {
 export interface ProjectPlans {
   acceptedByContractorAt: Timestamp | null;
   acceptedTotal: Numeric | null;
+  /**
+   * E7 (0385): when the customer asked to delete this agreed schedule; NULL when nobody asks. Only plan_close_ask sets it; plan_close_withdraw and a refusing plan_close_answer clear it; an agreeing answer deletes the row.
+   */
+  closeAskedAt: Timestamp | null;
   completedAt: Timestamp | null;
   contractorId: string;
   createdAt: Generated<Timestamp>;

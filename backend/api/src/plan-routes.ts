@@ -1,5 +1,6 @@
 // منصة مقاولون — the payment schedule over HTTP: E1 read, E2 draft, E3 accept, E4 move,
-// E6 close (batch 37, 0267); E5 the evidence photographs as checked uploads (batch 38, 0268).
+// E6 close (batch 37, 0267); E5 the evidence photographs as checked uploads (batch 38, 0268); E7 an agreed schedule
+// deleted by both (0385).
 //
 // Every rule is the door's (0060, named in 0267); a route here only says who is asking and
 // maps the door's names to answers. "Not a party" and "not there" are ONE answer, 404, on
@@ -7,7 +8,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  acceptPlan, closePlan, moveStage, planFor, savePlan, setStagePhotos, stagePhoto,
+  acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, planFor, savePlan, setStagePhotos, stagePhoto,
+  withdrawPlanClose,
   type PlanView, type StageDraft, type StageMove,
 } from '../../core/src/plan.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -52,12 +54,14 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       requestId: { type: 'string' }, contractorId: { type: 'string' }, contractorName: { type: 'string' },
       structureVersion: { type: 'string' }, acceptedAt: { type: ['string', 'null'] },
       acceptedTotal: { type: ['number', 'null'] }, totalAmount: { type: 'number' }, paidAmount: { type: 'number' },
+      // E7 (0385): the customer's standing ask to delete the agreed schedule, null when none.
+      closeAskedAt: { type: ['string', 'null'] },
       completedAt: { type: ['string', 'null'] }, createdAt: { type: 'string' }, updatedAt: { type: 'string' },
       myRole: { type: 'string', enum: ['customer', 'contractor'] },
       canReview: { type: 'boolean' },
       stages: { type: 'array', items: STAGE },
     },
-    required: ['requestId', 'contractorId', 'contractorName', 'structureVersion', 'acceptedAt', 'acceptedTotal',
+    required: ['requestId', 'contractorId', 'contractorName', 'structureVersion', 'acceptedAt', 'acceptedTotal', 'closeAskedAt',
       'totalAmount', 'paidAmount', 'completedAt', 'createdAt', 'updatedAt', 'myRole', 'canReview', 'stages'],
   } as const;
 
@@ -222,7 +226,8 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     return reply.code(302).header('location', signed.url).header('cache-control', 'private, no-store').send();
   });
 
-  // E6 — the customer drops a schedule nobody has accepted and nothing has started on.
+  // E6 — the customer drops a schedule nobody has accepted and nothing has started on. One the contractor agreed to is
+  // refused (`accepted`): that one goes by E7's ask, below.
   app.delete('/api/v1/requests/:id/plan', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
@@ -237,6 +242,70 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_the_customer': return fail(reply, 403, 'forbidden', { reason: 'not_the_customer' });
       default: return fail(reply, 409, 'conflict', { reason: out });
+    }
+  });
+
+  // E7 — the customer asks to delete a schedule the contractor agreed to (every milestone pending). A second ask is the
+  // first one. A never-accepted schedule is refused here (`never_accepted`): DELETE /plan deletes it alone.
+  app.post('/api/v1/requests/:id/plan/closing', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      response: { 200: { type: 'object', properties: { closeAskedAt: { type: 'string' } }, required: ['closeAskedAt'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => askPlanClose(tx, id));
+    switch (out.outcome) {
+      case 'asked': return reply.code(200).send({ closeAskedAt: out.closeAskedAt });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_customer': return fail(reply, 403, 'forbidden', { reason: 'not_the_customer' });
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // E7 — the customer takes the ask back. Nothing asked is the same 204.
+  app.delete('/api/v1/requests/:id/plan/closing', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      response: { 204: { type: 'null' }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawPlanClose(tx, id));
+    switch (out) {
+      case 'withdrawn': return reply.code(204).send();
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_customer': return fail(reply, 403, 'forbidden', { reason: 'not_the_customer' });
+    }
+  });
+
+  // E7 — the contractor answers: `agree` true deletes the schedule, false leaves it exactly as it is.
+  app.post('/api/v1/requests/:id/plan/closing/answer', {
+    // BEFORE validation, because validation coerces (me-routes' `isAvailable`, mokawlon-a0): `"agree": "true"` became
+    // true and `null` became false. A yes deletes the schedule for good, so only a JSON boolean is an answer.
+    preValidation: async (req, reply) => {
+      const b = req.body as { agree?: unknown } | undefined;
+      if (b && typeof b === 'object' && 'agree' in b && typeof b.agree !== 'boolean') {
+        return fail(reply, 400, 'invalid', { field: 'agree' });
+      }
+    },
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['agree'], properties: { agree: { type: 'boolean' } } },
+      response: { 200: { type: 'object', properties: { closed: { type: 'boolean' } }, required: ['closed'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { agree } = req.body as { agree: boolean };
+    const out = await withActor(r.tx, r.actor, (tx) => answerPlanClose(tx, id, agree));
+    switch (out.outcome) {
+      case 'answered': return reply.code(200).send({ closed: out.closed });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_contractor': return fail(reply, 403, 'forbidden', { reason: 'not_the_contractor' });
+      default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
   });
 }
