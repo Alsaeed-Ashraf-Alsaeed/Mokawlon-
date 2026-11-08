@@ -281,6 +281,7 @@ void main() {
     expect(find.text(_hidden), findsOneWidget);
     expect(find.text('حذف'), findsOneWidget, reason: 'the ordinary ad\'s alone');
     expect(find.text('تعديل'), findsOneWidget);
+    expect(find.text('عرض التفاصيل'), findsOneWidget, reason: 'the hidden ad offers no link to open (found on the phones)');
     expect(find.text('معروض · متبقٍ 30 يوم').evaluate().length + find.text('معروض · متبقٍ 29 يوم').evaluate().length, 1,
         reason: 'one status line, the ordinary ad\'s');
     await _tapNothing(tester, 'إعلان مخفي');

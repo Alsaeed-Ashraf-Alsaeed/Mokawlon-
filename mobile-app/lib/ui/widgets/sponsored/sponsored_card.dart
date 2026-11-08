@@ -438,15 +438,19 @@ class SponsoredAdCard extends StatelessWidget {
                     ),
                   ),
                 const Spacer(),
-                Text(
-                  'عرض التفاصيل',
-                  style: TextStyle(
-                    fontSize: 12.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.accent,
+                // An ad hidden after a report opens nothing (its owner's list draws it read-only),
+                // so it offers no «عرض التفاصيل» to tap (found on the phones, 8 Nov).
+                if (!ad.takenDown) ...<Widget>[
+                  Text(
+                    'عرض التفاصيل',
+                    style: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: FontWeight.bold,
+                      color: AppTheme.accent,
+                    ),
                   ),
-                ),
-                Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
+                  Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
+                ],
               ],
             ),
           ),
