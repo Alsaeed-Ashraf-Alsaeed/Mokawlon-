@@ -73,13 +73,14 @@ export const firebasePlanEngine: PlanEngine = {
   },
 
   // The callable re-checks the move on the server's copy; the board's matrix only decides which button to draw.
-  async move(project, plan, stage, next) {
+  // The note goes as the app's Firestore store sent it, empty or not (moveProjectStage takes `note`).
+  async move(project, plan, stage, next, step) {
     const call = httpsCallable<
-      { customerPhone: string; serviceDate: string; stageId: string; next: StageStatus },
+      { customerPhone: string; serviceDate: string; stageId: string; next: StageStatus; note: string },
       { status: StageStatus }
     >(fns(), "moveProjectStage");
     const moved = await callable(() =>
-      call({ customerPhone: project.customerPhone, serviceDate: project.id, stageId: stage.id, next }),
+      call({ customerPhone: project.customerPhone, serviceDate: project.id, stageId: stage.id, next, note: step?.note ?? "" }),
     );
     if (!moved.ok) return moved;
     // Every move here is news for the other party — same events, same copy, as `project_plan_cubit.dart`. `inProgress`

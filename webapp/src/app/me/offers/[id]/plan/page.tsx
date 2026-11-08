@@ -39,8 +39,11 @@ type Found = null | "none" | { phone: string; plan: ProjectPlan | null };
  * THE NEW BACKEND ALONE: a Firebase build has no contractor's address for a schedule (it lives under the customer's
  * account), and its board was only ever reached from the customer's page.
  *
- * NOT HERE YET, each its own batch: E5's photographs (`evidence` false: the board would send Firebase's addresses, and
- * E5 takes checked uploads), the note the app asks for with a submission, and the completion card's rating.
+ * A submission carries what the app's two dialogs ask for — «ماذا أنجزت؟», then «صور الإنجاز» — its note, and its
+ * photographs as checked `stage_evidence` uploads (`uploads`), attached by E5 before the move; never Firebase's inline
+ * picker (`evidence` false), which sends addresses E5 does not take.
+ *
+ * NOT HERE YET, its own batch: the completion card's rating.
  */
 async function contractorPlan(id: string): Promise<Found> {
   const found = await asVisitor(async (tx) => {
@@ -81,6 +84,7 @@ export default async function ContractorPlanPage({ params }: Params) {
         dueWhile={DATABLE_PENDING}
         side="contractor"
         evidence={false}
+        uploads
       />
     </MeShell>
   );

@@ -39,7 +39,8 @@ export const STAGE_STATUS_LABEL: Record<StageStatus, string> = {
  * and stored in full, and the shortened copy is what gets written back on the
  * next stage move. Reading a document must never quietly destroy part of it.
  */
-const MAX_NOTE = 280;
+/** A milestone's note at most (ProjectStage.maxNoteLength): what a move's note is cut to, and the field's own cap. */
+export const MAX_NOTE = 280;
 const clampNote = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, MAX_NOTE);
 
 export interface ProjectStage {

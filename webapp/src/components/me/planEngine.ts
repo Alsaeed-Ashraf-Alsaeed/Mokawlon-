@@ -21,14 +21,22 @@ export interface StageDraft {
 
 export type PlanStep = { ok: true } | { ok: false; message: string };
 
+/** What a move carries besides its status: the note, and a submission's evidence as E5's upload ids. */
+export interface MoveStep {
+  note: string;
+  uploads?: string[];
+}
+
 export interface PlanEngine {
   /**
    * The plan drafted, or redrafted with its milestones as given (each matched by its key). `first` is the plan the board
    * creates, with the contractor it is stamped with on Firebase (the new backend knows the hire).
    */
   save(project: PlanProject, stages: StageDraft[], first: { contractorPhone: string; contractorName: string } | null): Promise<PlanStep>;
-  /** One milestone moved to `next`, by the reader; the other party is told. */
-  move(project: PlanProject, plan: ProjectPlan, stage: ProjectStage, next: StageStatus): Promise<PlanStep>;
+  /** One milestone moved to `next`, by the reader, with the note the move carries (the app asks for one on a submission
+   *  and on a send-back; '' otherwise) and, on the new backend, the photographs a submission attaches first (E5 upload
+   *  ids, the whole set); the other party is told. */
+  move(project: PlanProject, plan: ProjectPlan, stage: ProjectStage, next: StageStatus, step?: MoveStep): Promise<PlanStep>;
   /** The contractor's photographs on a milestone they are submitting. */
   setPhotos(project: PlanProject, stage: ProjectStage, photos: string[]): Promise<PlanStep>;
   /** E6 (owner, 8 Nov: "Add «حذف الخطة»"): the customer's schedule deleted, before the contractor accepts it and while

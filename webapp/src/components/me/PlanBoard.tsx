@@ -32,7 +32,8 @@ import { keepDigits } from "@/lib/digits";
 import { refresh } from "@/lib/api/auth";
 import { photoRetry } from "@/lib/photoRetry";
 import { loadPlanEngine } from "./planChoice";
-import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
+import type { MoveStep, PlanEngine, PlanStep, StageDraft } from "./planEngine";
+import { StageStepForm } from "./StageStepForm";
 
 /** The app's question before a payment is confirmed (project_plan_page.dart's «تأكيد السداد»): the one move that cannot
  *  be walked back, so the one that asks first. */
@@ -107,6 +108,7 @@ export function PlanBoard({
   dueWhile = DATABLE_UNPAID,
   side = "customer",
   evidence = true,
+  uploads = false,
 }: {
   customerPhone: string;
   /** Where the plan is addressed: the project's date on Firebase, its id on the new backend. */
@@ -137,6 +139,9 @@ export function PlanBoard({
   /** Whether the contractor may attach photographs here: on Firebase; not yet on the new backend, whose E5 takes checked
    *  uploads this board does not send yet — a picker there would be refused on every change. */
   evidence?: boolean;
+  /** Whether a submission attaches its photographs as it is filed (the new backend's E5: checked `stage_evidence`
+   *  uploads, as the app's evidence dialog does) — the contractor's page there. */
+  uploads?: boolean;
 }) {
   const router = useRouter();
   const plan = initial;
@@ -145,6 +150,9 @@ export function PlanBoard({
   const [error, setError] = useState<string | null>(null);
   // The due dates being typed, by milestone, until the customer commits one; what the page read otherwise.
   const [drafts, setDrafts] = useState<Record<string, string>>({});
+  // The move being asked about — the contractor's «تم إنجاز المرحلة» or the customer's «لم تكتمل بعد» — whose note
+  // (and a submission's photographs) the app asks for before it is made; null while none is.
+  const [stepping, setStepping] = useState<{ stageId: string; next: StageStatus } | null>(null);
 
   // Each side confirms only its own half — that is what makes the plan a record
   // of two parties agreeing rather than one party asserting. The side the plan
@@ -209,7 +217,12 @@ export function PlanBoard({
     );
   }
 
-  async function move(stage: ProjectStage, next: StageStatus) {
+  /// The two moves that make a claim the other side may dispute get a note first — the app's rule — and a submission its
+  /// photographs: asked in the stage's own form, which then makes the move with them.
+  const asksFirst = (stage: ProjectStage, next: StageStatus) =>
+    next === "submitted" || (next === "inProgress" && stage.status === "submitted");
+
+  async function move(stage: ProjectStage, next: StageStatus, step?: MoveStep): Promise<boolean> {
     // Re-checked here, not only in the render: the buttons are drawn from the
     // same matrix, but a state that changed under an open page must not let a
     // stale button through. The server re-checks all of it; this is not what
@@ -217,11 +230,17 @@ export function PlanBoard({
     const allowed =
       moveFor(role, stage.status)?.next === next ||
       (canReject(role, stage.status) && next === "inProgress");
-    if (!plan || !allowed) return;
+    if (!plan || !allowed) return false;
     // E7: the contractor's moves wait on their answer to the customer's ask, as the render draws them.
-    if (role === "contractor" && closeAskStands(plan)) return;
-    if (next === "paid" && !window.confirm(paidQuestion(stage))) return;
-    await run((engine) => engine.move(project, plan, stage, next));
+    if (role === "contractor" && closeAskStands(plan)) return false;
+    if (asksFirst(stage, next) && !step) {
+      setStepping({ stageId: stage.id, next });
+      return false;
+    }
+    if (next === "paid" && !window.confirm(paidQuestion(stage))) return false;
+    const done = await run((engine) => engine.move(project, plan, stage, next, step ?? { note: "" }));
+    if (done) setStepping(null);
+    return done;
   }
 
   /// The customer setting a deadline on a stage, through the structural save,
@@ -563,7 +582,17 @@ export function PlanBoard({
                   </div>
                 )}
 
-              {(forward || reject) && (
+              {stepping?.stageId === s.id && (
+                <StageStepForm
+                  submitting={stepping.next === "submitted"}
+                  uploads={uploads}
+                  busy={busy}
+                  onCancel={() => setStepping(null)}
+                  onConfirm={(step) => void move(s, stepping.next, step)}
+                />
+              )}
+
+              {(forward || reject) && stepping?.stageId !== s.id && (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {forward && (
                     <button

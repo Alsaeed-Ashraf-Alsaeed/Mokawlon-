@@ -4,7 +4,7 @@
 // its last milestone is paid (0060), so nothing here rings anyone or records anything. A refusal reads as the app's
 // planRefusal reads it.
 import { PLAN_REFUSALS, PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planMessage } from "@/lib/api/planMessages";
-import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, savePlan, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
+import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, savePlan, setStagePhotos, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
 export const apiPlanEngine: PlanEngine = {
@@ -17,15 +17,25 @@ export const apiPlanEngine: PlanEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 
-  async move(project, _plan, stage, next) {
+  // As the app's ApiPlanStore.move: the evidence first, then the move — a submission is a claim, and its photographs go
+  // with it. E5 sets the whole set; a move with none leaves the set the milestone has. Refused there, nothing moves; the
+  // move refused after it, the photographs stay on a milestone not submitted, and a retry sends the whole set again.
+  // The note always goes, '' included (E4 keeps the previous note only when it gets none).
+  async move(project, _plan, stage, next, step) {
     // A milestone this build did not read from the API has no address to move by: said before a byte, as the app says it.
     if (!stage.apiId) return { ok: false, message: "لم تعد هذه المرحلة موجودة" };
-    const sent = await moveStage(project.id, stage.apiId, next, "");
+    const uploads = step?.uploads ?? [];
+    if (uploads.length > 0) {
+      const attached = await setStagePhotos(project.id, stage.apiId, uploads);
+      if (!attached.ok) return { ok: false, message: planMessage(attached.error) };
+    }
+    const sent = await moveStage(project.id, stage.apiId, next, step?.note ?? "");
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 
-  // The contractor's evidence goes through E5 as checked uploads of their own (`stage_evidence`) — a later batch. Until
-  // then the contractor's page on the new backend draws no picker (the board's `evidence`), so nothing reaches this.
+  // The contractor's evidence goes with the submission on the new backend (`move`'s uploads, E5's checked uploads), as
+  // the app sends it — never by address. The board draws Firebase's picker only where `evidence` says, which the
+  // contractor's page on the new backend does not, so nothing reaches this.
   async setPhotos() {
     return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
   },

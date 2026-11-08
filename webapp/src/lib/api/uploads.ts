@@ -84,8 +84,17 @@ export function uploadChatPhoto(photo: DocumentBytes, fetcher: typeof fetch = fe
   return uploadPrivate("chat_image", photo, fetcher);
 }
 
+/**
+ * A milestone's evidence photograph (E5; the app's UploadsApi.uploadEvidence): the private `stage_evidence` kind, one
+ * size, sent as the chat's photograph is. Answers the upload id E5 attaches; the picture is then read only through the
+ * schedule's own address, which signs a GET for its two parties.
+ */
+export function uploadStageEvidence(photo: DocumentBytes, fetcher: typeof fetch = fetch): Promise<ApiResult<{ id: string }>> {
+  return uploadPrivate("stage_evidence", photo, fetcher);
+}
+
 async function uploadPrivate(
-  kind: "verification_doc" | "chat_image", doc: DocumentBytes, fetcher: typeof fetch,
+  kind: "verification_doc" | "chat_image" | "stage_evidence", doc: DocumentBytes, fetcher: typeof fetch,
 ): Promise<ApiResult<{ id: string }>> {
   const signed = await apiPost<{ id?: unknown; upload?: SignedPut }>("/uploads/sign", {
     kind,

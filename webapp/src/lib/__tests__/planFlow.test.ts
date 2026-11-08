@@ -368,7 +368,7 @@ describe("the hired contractor's plan page (/me/offers/[id]/plan), run with its 
     expect(server.statements.find((s) => s.text.includes("FROM project_plans p"))?.values).toEqual([P]);
     // The contractor drafts nothing, dates nothing, adds nothing, and attaches no photograph here yet (E5's batch).
     expect(board).toMatchObject({ serviceDate: P, viewer: "+966590008001", customerPhone: "", seed: null, editable: false,
-      additions: false, side: "contractor", evidence: false });
+      additions: false, side: "contractor", evidence: false, uploads: true });
     expect(board.initial).toMatchObject({ myRole: "contractor", structureVersion: "3" });
     expect(board.initial?.stages).toHaveLength(2);
     expect(JSON.stringify(board)).not.toContain(CONTRACTOR);
@@ -473,10 +473,43 @@ describe("the new backend's plan, as the app's API build sends it", () => {
       api({ [`POST /api/v1/requests/${P}/plan/stages/${ST2}/move`]: answer as unknown as Answer });
       expect(await apiPlanEngine.move(project, plan, stage(ST2), "approved"), words).toEqual({ ok: false, message: words });
     }
+    // The note the board asked for goes with the move.
+    calls = api({ [`POST /api/v1/requests/${P}/plan/stages/${ST2}/move`]: [200, { status: "inProgress" }] });
+    expect(await apiPlanEngine.move(project, plan, stage(ST2), "inProgress", { note: "  الصب غير مطابق " })).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/stages/${ST2}/move`, body: { next: "inProgress", note: "الصب غير مطابق" } }]);
     calls = api({});
     expect(await apiPlanEngine.move(project, plan, stage(undefined), "approved")).toEqual({ ok: false, message: "لم تعد هذه المرحلة موجودة" });
     expect(await apiPlanEngine.setPhotos(project, stage(ST2), ["https://x/a.webp"])).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
     expect(calls).toEqual([]);
+  });
+
+  it("E5 with the submission, as the app's store sends it: the photographs' upload ids first, the whole set, then the move with its note; refused there, nothing moves", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const PHOTOS = `PUT /api/v1/requests/${P}/plan/stages/${ST2}/photos`, MOVE = `POST /api/v1/requests/${P}/plan/stages/${ST2}/move`;
+    const U1 = "01a16830-0001-7e4f-8a9b-0c1d2e3f4a5b", U2 = "01a16830-0002-7e4f-8a9b-0c1d2e3f4a5b";
+    let calls = api({ [PHOTOS]: [200, { photos: 2 }], [MOVE]: [200, { status: "submitted" }] });
+    expect(await apiPlanEngine.move(project, plan, stage(ST2), "submitted", { note: "تم التمديد", uploads: [U1, U2] })).toEqual({ ok: true });
+    expect(calls).toEqual([
+      { call: PHOTOS, body: { uploadIds: [U1, U2] } },
+      { call: MOVE, body: { next: "submitted", note: "تم التمديد" } },
+    ]);
+    // None picked: the set the milestone has is left as it is — no PUT.
+    calls = api({ [MOVE]: [200, { status: "submitted" }] });
+    expect(await apiPlanEngine.move(project, plan, stage(ST2), "submitted", { note: "", uploads: [] })).toEqual({ ok: true });
+    expect(calls.map((c) => c.call)).toEqual([MOVE]);
+    // E5 refused: its words, and the milestone is not submitted.
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "too_many_photos" } }], "يمكن إرفاق ست صور بالمرحلة كحد أقصى"],
+      [[409, { error: { code: "conflict", reason: "unknown_photo" } }], "تعذر إرفاق إحدى الصور، أعد رفعها"],
+      [[409, { error: { code: "conflict", reason: "evidence_frozen" } }], "لا يمكن تغيير صور مرحلة بعد اعتمادها"],
+    ] as const) {
+      calls = api({ [PHOTOS]: answer as unknown as Answer, [MOVE]: [200, { status: "submitted" }] });
+      expect(await apiPlanEngine.move(project, plan, stage(ST2), "submitted", { note: "", uploads: [U1] }), words).toEqual({ ok: false, message: words });
+      expect(calls.map((c) => c.call)).toEqual([PHOTOS]);
+    }
+    // The route's body: upload ids, six at most, nothing else.
+    expect(repo("backend/api/src/plan-routes.ts")).toContain("properties: { uploadIds: { type: 'array', maxItems: 6, items: UUID } } },");
+    expect(repo("mobile-app/lib/data/api/plans_api.dart")).toContain("await _client.sendJson('PUT', '$milestone/photos', <String, dynamic>{'uploadIds': uploads}, auth: true);");
   });
 
   it("E6, the customer's delete: DELETE to the plan's own address with no body; refused in the plan's words", async () => {
@@ -661,11 +694,16 @@ describe("Firebase's plan, the board's writes moved", () => {
       expect(await firebasePlanEngine.move(project, plan, stage(from), next)).toEqual({ ok: true });
     }
     expect(fb.calls.map((c) => c.data)).toEqual(["submitted", "approved", "paid", "inProgress"].map((next) => (
-      { customerPhone: "+966590008020", serviceDate: project.id, stageId: "s2", next })));
+      { customerPhone: "+966590008020", serviceDate: project.id, stageId: "s2", next, note: "" })));
     // A stage sent back is followed by a conversation, not a notice — as in the app.
     expect(fb.notified.map((n) => [n[1], (n[2] as { title: string }).title])).toEqual([
       ["+966590008020", "مرحلة بانتظار الاعتماد"], ["+966590008001", "تم اعتماد المرحلة"], ["+966590008001", "تم تأكيد السداد"],
     ]);
+    // The note the board asked for goes with the move, as the app's Firestore store sent it (moveProjectStage takes it).
+    fb.calls.length = 0;
+    expect(await firebasePlanEngine.move(project, plan, stage("inProgress"), "submitted", { note: "تم الصب" })).toEqual({ ok: true });
+    expect(fb.calls.map((c) => (c.data as { note: string }).note)).toEqual(["تم الصب"]);
+    expect(repo("backend/functions/index.js")).toContain("const note = typeof data.note === 'string' ? data.note.slice(0, 500) : null;");
   });
 
   it("the contractor's photographs: attachStagePhotos, three at most", async () => {
@@ -927,7 +965,7 @@ describe("the board", () => {
     const refuseButton = panel.slice(panel.indexOf("{AGREE_CLOSE_LABEL}"), panel.indexOf("{REFUSE_CLOSE_LABEL}"));
     expect(agreeButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(true)"]);
     expect(refuseButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(false)"]);
-    expect(board).toContain('if (role === "contractor" && closeAskStands(plan)) return;');
+    expect(board).toContain('if (role === "contractor" && closeAskStands(plan)) return false;');
   });
 
   it("with no schedule yet, the contractor's sentences and no draft; the customer's as before", async () => {
@@ -951,6 +989,84 @@ describe("the board", () => {
     expect(await draw({ initial: working, evidence: false })).not.toContain("صور الإنجاز");
   });
 
+  it("a submission and a send-back ask first, in the stage's own form; the form is the app's two dialogs, word for word", async () => {
+    const f = await vi.importActual<typeof import("@/components/me/StageStepForm")>("@/components/me/StageStepForm");
+    const form = (props: Record<string, unknown>) =>
+      renderToStaticMarkup(createElement(f.StageStepForm, { submitting: true, uploads: true, busy: false, onCancel: () => {}, onConfirm: () => {}, ...props } as never));
+    const submit = form({});
+    for (const words of [f.SUBMIT_TITLE, f.SUBMIT_LEDE, f.EVIDENCE_TITLE, f.EVIDENCE_LEDE, f.ADD_PHOTO, f.SUBMIT_LABEL, "إلغاء"]) expect(submit, words).toContain(words);
+    expect(submit).toContain(`maxLength="280"`);
+    expect(submit).toContain(`placeholder="${f.NOTE_HINT}"`);
+    expect(submit).toContain('accept="image/jpeg,image/png,image/webp"');
+    // A submission where the build attaches no photographs here (Firebase's page): the note alone.
+    const bare = form({ uploads: false });
+    expect(bare).toContain(f.SUBMIT_TITLE);
+    expect(bare).not.toContain(f.EVIDENCE_TITLE);
+    const back = form({ submitting: false });
+    for (const words of [f.SEND_BACK_TITLE, f.SEND_BACK_LEDE, f.SEND_BACK_LABEL]) expect(back, words).toContain(words);
+    expect(back).not.toContain(f.EVIDENCE_TITLE);
+    expect(back).not.toContain(f.SUBMIT_TITLE);
+    // The app's words (project_plan_page.dart's _StageNotePrompt and _StageEvidencePrompt), adjacent literals joined.
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart").replace(/'\s*\n\s*'/g, "");
+    expect(page).toContain(`submitting ? '${f.SUBMIT_TITLE}' : '${f.SEND_BACK_TITLE}',`);
+    expect(page).toContain(`? '${f.SUBMIT_LEDE}'`);
+    expect(page).toContain(`: '${f.SEND_BACK_LEDE}',`);
+    expect(page).toContain(`hintText: '${f.NOTE_HINT}',`);
+    expect(page).toContain(`child: Text('${f.SEND_BACK_LABEL}', style:`);
+    expect(page).toContain(`title: Text('${f.EVIDENCE_TITLE}',`);
+    expect(page).toContain(`'${f.EVIDENCE_LEDE}',`);
+    expect(page).toContain(`child: Text('${f.SUBMIT_LABEL}',`);
+    expect(repo("mobile-app/lib/ui/widgets/request/site_photos.dart")).toContain(`'${f.ADD_PHOTO}'`);
+    const model = repo("mobile-app/lib/data/models/project_plan_model.dart");
+    const { MAX_NOTE, MAX_STAGE_PHOTOS } = await import("@/lib/models/projectPlan");
+    expect(MAX_NOTE).toBe(Number(/static const int maxNoteLength = (\d+);/.exec(model)![1]));
+    expect(MAX_STAGE_PHOTOS).toBe(Number(/static const int maxStagePhotos = (\d+);/.exec(model)![1]));
+    // Which moves ask: the app's `next == submitted || (next == inProgress && stage.status == submitted)`; asked once,
+    // the move goes with the form's answer, and the form closes when it lands.
+    const board = read("components/me/PlanBoard.tsx");
+    expect(board).toContain('next === "submitted" || (next === "inProgress" && stage.status === "submitted");');
+    expect(board).toMatch(/if \(asksFirst\(stage, next\) && !step\) \{\s*setStepping\(\{ stageId: stage\.id, next \}\);\s*return false;/);
+    expect(board).toContain("const done = await run((engine) => engine.move(project, plan, stage, next, step ?? { note: \"\" }));");
+    expect(board).toContain("onConfirm={(step) => void move(s, stepping.next, step)}");
+    expect(board).toContain("uploads={uploads}");
+    expect(page).toContain("if (next == StageStatus.submitted ||\n        (next == StageStatus.inProgress &&\n            stage.status == StageStatus.submitted)) {");
+  });
+
+  it("a submission's photographs: each made one size and uploaded as evidence, in order, up to the room left; the first refusal stops the rest, in the photo's words", async () => {
+    const { uploadEvidence } = await vi.importActual<typeof import("@/components/me/StageStepForm")>("@/components/me/StageStepForm");
+    const files = ["a", "b", "c"].map((n) => new Blob([n], { type: "image/jpeg" }));
+    const sent: string[] = [];
+    const shrink = (async (f: Blob) => ({ ok: true, contentType: "image/webp", full: new Blob([`small-${await f.text()}`]) })) as never;
+    const upload = async (p: { full: Blob }) => { const t = await p.full.text(); sent.push(t); return { ok: true, status: 200, data: { id: `id-${t}` } } as never; };
+    const all = await uploadEvidence(files, 3, upload, shrink);
+    expect(all.error).toBeNull();
+    expect(all.added.map((e) => e.id)).toEqual(["id-small-a", "id-small-b", "id-small-c"]);
+    sent.length = 0;
+    expect((await uploadEvidence(files, 2, upload, shrink)).added).toHaveLength(2);
+    expect(sent).toEqual(["small-a", "small-b"]);
+    expect((await uploadEvidence(files, 0, upload, shrink)).added).toEqual([]);
+    // A file that is no photo: refused before it is sent, and nothing after it.
+    sent.length = 0;
+    let n = 0;
+    const second = (async (f: Blob) => (++n === 2 ? { ok: false, code: "unsupported_type" } : { ok: true, contentType: "image/webp", full: f })) as never;
+    const half = await uploadEvidence(files, 3, upload, second);
+    expect([half.added.length, sent.length]).toEqual([1, 1]);
+    const { photoMessage } = await import("@/lib/api/messages");
+    expect(half.error).toBe(photoMessage({ code: "unsupported_type" }));
+    // The store refusing: its words, and nothing after.
+    sent.length = 0;
+    const refusing = async () => ({ ok: false, status: 429, error: { code: "upload_daily_limit" } }) as never;
+    const none = await uploadEvidence(files, 3, refusing, shrink);
+    expect(none).toEqual({ added: [], error: photoMessage({ code: "upload_daily_limit" }) });
+    // The real pieces by default: the private evidence kind, one size.
+    const form = read("components/me/StageStepForm.tsx");
+    expect(form).toContain("upload: (photo: DocumentBytes) => Promise<ApiResult<{ id: string }>> = uploadStageEvidence,");
+    expect(form).toContain("shrink: typeof fullOnlyPhoto = fullOnlyPhoto,");
+    // What the form files: the uploads only for a submission that attaches them, the note trimmed.
+    expect(form).toContain("onConfirm({ note: note.trim(), uploads: submitting && uploads ? evidence.map((x) => x.id) : [] });");
+    expect(form).toContain("if (busy || sending) return;");
+  });
+
   it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {
     const { paidQuestion } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
     expect(paidQuestion({ title: "الهدم", amount: 12000 })).toBe('تأكيد السداد — هل أكملت سداد 12,000 ريال عن مرحلة "الهدم"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.');
@@ -959,7 +1075,7 @@ describe("the board", () => {
     expect(page).toContain("'هل أكملت سداد ${formatRiyals(stage.amount)} عن مرحلة '\n              '\"${stage.title}\"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.'");
     expect(repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart")).toContain("String formatRiyals(num amount) => '${formatAmount(amount)} ريال';");
     const board = read("components/me/PlanBoard.tsx");
-    expect(board).toContain('if (next === "paid" && !window.confirm(paidQuestion(stage))) return;');
+    expect(board).toContain('if (next === "paid" && !window.confirm(paidQuestion(stage))) return false;');
     // A plan kept in state ignored the page's next read: a move showed its old state, a created plan did not show.
     expect(board).toContain("  const plan = initial;\n");
     expect(board).not.toMatch(/useState<ProjectPlan/);

@@ -2,7 +2,7 @@
 // straight to the store with the headers the signature fixed and no cookies, U2's address; and each refusal by the
 // app's code (mobile-app/lib/data/api/uploads_api.dart).
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { uploadChatPhoto, uploadPhoto, uploadVerificationDocument } from "../api/uploads";
+import { uploadChatPhoto, uploadPhoto, uploadStageEvidence, uploadVerificationDocument } from "../api/uploads";
 
 const STORE = "https://files.mokawlon.com";
 const ID = "0f6c2d6e-1b1a-4c55-9a51-3f7d7f5b9c10";
@@ -109,6 +109,14 @@ describe("uploadVerificationDocument: U1 without sizes, one PUT, U2 with no addr
     expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/uploads/sign", `PUT ${PRIVATE.upload.url}`, `POST /api/v1/uploads/${ID}/complete`]);
     // U1 refuses sizes for any kind but a public image (0295): none is sent.
     expect(calls[0].body).toEqual({ kind: "chat_image", contentType: "image/webp", bytes: 4 });
+    expect(calls[1]).toMatchObject({ body: "4 bytes", credentials: "omit" });
+  });
+
+  it("a milestone's evidence (E5; the app's uploadEvidence) goes the same way as the private stage_evidence kind: one size, no address", async () => {
+    const calls = stub(routes);
+    expect(await uploadStageEvidence(doc)).toEqual({ ok: true, status: 200, data: { id: ID } });
+    expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/uploads/sign", `PUT ${PRIVATE.upload.url}`, `POST /api/v1/uploads/${ID}/complete`]);
+    expect(calls[0].body).toEqual({ kind: "stage_evidence", contentType: "image/webp", bytes: 4 });
     expect(calls[1]).toMatchObject({ body: "4 bytes", credentials: "omit" });
   });
 

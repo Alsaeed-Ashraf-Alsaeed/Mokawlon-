@@ -58,6 +58,11 @@ export function answerPlanClose(project: string, agree: boolean, fetcher?: typeo
   return apiPost<{ closed: boolean }>(`${plan(project)}/closing/answer`, { agree }, fetcher);
 }
 
+/** PUT …/stages/:stageId/photos (E5): the milestone's photographs, the whole set, as `stage_evidence` upload ids. */
+export function setStagePhotos(project: string, stageId: string, uploadIds: string[], fetcher?: typeof fetch): Promise<ApiResult<{ photos: number }>> {
+  return apiRequest<{ photos: number }>("PUT", `${plan(project)}/stages/${encodeURIComponent(stageId)}/photos`, { uploadIds }, fetcher);
+}
+
 /** POST …/stages/:stageId/move (E4): one move, and its note — always sent, empty included: E4 keeps the milestone's
  *  previous note when it gets none, which carried the last party's words into this move (the app's finder E-1 L2). */
 export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
