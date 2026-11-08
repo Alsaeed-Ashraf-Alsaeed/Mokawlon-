@@ -14,6 +14,8 @@ import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { withActor } from '../../core/src/actor.ts';
+import { answerPlanClose } from '../../core/src/plan.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -75,7 +77,8 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
-  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب'];
+  'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب',
+  'بناء سور خارجي للفيلا مع بوابة حديد'];
 let n = 0;
 /** A hired project, through the doors: posted, opened by the owner, quoted, and the quote approved (D16). */
 async function hired(app: Server): Promise<string> {
@@ -201,6 +204,45 @@ describe('an agreed schedule is deleted by both (E7)', () => {
       // CONTROL: the ask is still standing, and a real answer is taken.
       assert.ok((await get(app, customer, req)).json().closeAskedAt);
       assert.deepEqual((await answer(app, contractor, req, { agree: false })).json(), { closed: false });
+    } finally { await app.close(); }
+  });
+
+  test('a refusal may say why (0386): the customer\'s notice carries it; a reason with a yes, or not a string, or over 300, is a 400 and changes nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await agreed(app);
+      await closing(app, customer, req, 'POST');
+      const why = 'تم شراء مواد المرحلة الأولى، ونتفاهم على تعديلها بدل حذفها';
+      for (const [payload, label] of [[{ agree: true, reason: why }, 'a reason with a yes'], [{ agree: false, reason: 7 }, 'a number'],
+        [{ agree: false, reason: null }, 'null'], [{ agree: false, reason: 'س'.repeat(301) }, 'over 300']] as const) {
+        const r = await answer(app, contractor, req, payload);
+        assert.equal(r.statusCode, 400, `${label} answered ${r.statusCode}`);
+        assert.equal(r.json().error.field, 'reason', label);
+      }
+      // Nothing above deleted it, or cleared the ask.
+      assert.ok((await get(app, customer, req)).json().closeAskedAt, 'a refused answer touched the ask');
+      const r = await answer(app, contractor, req, { agree: false, reason: `  ${why}\n` });
+      assert.equal(r.statusCode, 200, JSON.stringify(r.json())); assert.deepEqual(r.json(), { closed: false });
+      const told = (await owner!.query(
+        `SELECT title, body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'رُفض طلب حذف الخطة'`, [customer.id, req])).rows;
+      assert.deepEqual(told, [{ title: 'رُفض طلب حذف الخطة', body: `رفض المقاول حذف خطة المراحل والدفعات، فبقيت كما هي. السبب: ${why}` }]);
+      // Exactly 300 is a reason.
+      await closing(app, customer, req, 'POST');
+      assert.deepEqual((await answer(app, contractor, req, { agree: false, reason: 'س'.repeat(300) })).json(), { closed: false });
+      // A reason with a yes is refused at the wire before anything is read: with nothing asked it is still the reason's
+      // 400, never the door's not_asked — and to a stranger the same, never a 404.
+      assert.equal((await get(app, customer, req)).json().closeAskedAt, null);
+      for (const who of [contractor, rival]) {
+        const r = await answer(app, who, req, { agree: true, reason: why });
+        assert.deepEqual({ status: r.statusCode, field: r.json().error.field }, { status: 400, field: 'reason' });
+      }
+      // Behind the wire, the door refuses it too, and core names it: reached directly, as a live session.
+      await closing(app, customer, req, 'POST');
+      const sessionId = (await owner!.query(
+        `SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1`, [contractor.id])).rows[0].id as string;
+      const out = await withActor(pool!, { role: 'user', accountId: contractor.id, sessionId }, (tx) => answerPlanClose(tx, req, true, why));
+      assert.deepEqual(out, { outcome: 'reason_on_refusal' });
+      assert.ok((await get(app, customer, req)).json().closeAskedAt, 'the refused yes deleted the schedule or took the ask');
     } finally { await app.close(); }
   });
 });

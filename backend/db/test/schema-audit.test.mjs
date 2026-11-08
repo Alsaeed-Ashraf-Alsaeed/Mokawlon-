@@ -366,7 +366,7 @@ const APP_DEFINERS = [
   // E7 (0385): an agreed schedule's deletion, asked by the customer and answered by the contractor.
   { sig: 'plan_close_ask(uuid)', call: 'plan_close_ask($1)', open: null },
   { sig: 'plan_close_withdraw(uuid)', call: 'plan_close_withdraw($1)', open: null },
-  { sig: 'plan_close_answer(uuid,boolean)', call: 'plan_close_answer($1, false)', open: null },
+  { sig: 'plan_close_answer(uuid,boolean,text)', call: 'plan_close_answer($1, false)', open: null },
   // The moderator's doors and sign-in steps, reached through the API as the app
   // role. Every one asks `app_is_moderator()` or the `moderators` table first,
   // and `moderator_step_down` refuses a caller with no session like the other

@@ -283,16 +283,17 @@ export async function withdrawPlanClose(tx: Queryer, requestId: string): Promise
 
 export type CloseAnswerOutcome =
   | { outcome: 'answered'; closed: boolean }
-  | { outcome: 'unknown' | 'not_the_contractor' | 'not_asked' | 'stage_started' };
+  | { outcome: 'unknown' | 'not_the_contractor' | 'not_asked' | 'stage_started' | 'reason_on_refusal' };
 
 /**
  * E7 (0385). The contractor answers the customer's ask: yes deletes the schedule as `closePlan` does, no clears the ask
- * and changes nothing else ("otherwise it should be the same"). The customer is told either way.
+ * and changes nothing else ("otherwise it should be the same"). The customer is told either way — a refusal's `reason`,
+ * when there is one, in that notice (0386); an agreement takes none (`reason_on_refusal`).
  */
-export async function answerPlanClose(tx: Queryer, requestId: string, agree: boolean): Promise<CloseAnswerOutcome> {
+export async function answerPlanClose(tx: Queryer, requestId: string, agree: boolean, reason: string | null = null): Promise<CloseAnswerOutcome> {
   await tx.query('SAVEPOINT plan_close_answer');
   try {
-    const { rows: [r] } = await tx.query('SELECT plan_close_answer($1, $2) AS closed', [requestId, agree]);
+    const { rows: [r] } = await tx.query('SELECT plan_close_answer($1, $2, $3) AS closed', [requestId, agree, reason]);
     await tx.query('RELEASE SAVEPOINT plan_close_answer');
     return { outcome: 'answered', closed: r.closed === true };
   } catch (err) {
@@ -303,6 +304,7 @@ export async function answerPlanClose(tx: Queryer, requestId: string, agree: boo
       case 'plan_contractor': return { outcome: 'not_the_contractor' };
       case 'close_not_asked': return { outcome: 'not_asked' };
       case 'stage_started': return { outcome: 'stage_started' };
+      case 'reason_on_refusal': return { outcome: 'reason_on_refusal' };
       default: throw err;
     }
   }

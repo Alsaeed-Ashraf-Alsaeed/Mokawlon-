@@ -61,7 +61,8 @@ const state = async (req) => (await db.query(
           (SELECT jsonb_agg(jsonb_build_array(s.stage_key, s.title, s.amount::text, s.status::text) ORDER BY s.ordinal)
              FROM plan_stages s WHERE s.plan_id = p.request_id) AS stages
      FROM project_plans p WHERE p.request_id = $1`, [req])).rows[0] ?? null;
-const TITLES = ['طلب حذف خطة الدفعات', 'سُحب طلب حذف الخطة', 'أُغلق جدول الدفعات', 'رُفض طلب حذف الخطة'];
+// 0386 renamed the agreement's notice («أُغلق جدول الدفعات» before it): the schedule is «خطة الدفعات» on every screen.
+const TITLES = ['طلب حذف خطة الدفعات', 'سُحب طلب حذف الخطة', 'حُذفت خطة الدفعات', 'رُفض طلب حذف الخطة'];
 const told = async (who, req) => (await db.query(
   `SELECT type::text, title, body, target_type::text, actor_id, by_system FROM notifications
     WHERE account_id = $1 AND target_id = $2 AND title = ANY($3) ORDER BY id`, [who, req, TITLES])).rows;
@@ -86,8 +87,8 @@ describe('0385 an agreed schedule is deleted by both', () => {
     assert.equal((await answer(ids.contractor, req, true)).rows[0].closed, true);
     assert.equal(await state(req), null, 'the schedule is still there');
     assert.equal((await db.query('SELECT count(*)::int AS c FROM plan_stages WHERE plan_id = $1', [req])).rows[0].c, 0);
-    assert.deepEqual(await told(ids.customer, req), [{ type: 'serviceRequested', title: 'أُغلق جدول الدفعات',
-      body: 'وافق المقاول على حذف جدول الدفعات.', target_type: 'request', actor_id: ids.contractor, by_system: false }]);
+    assert.deepEqual(await told(ids.customer, req), [{ type: 'serviceRequested', title: 'حُذفت خطة الدفعات',
+      body: 'وافق المقاول على حذف خطة الدفعات.', target_type: 'request', actor_id: ids.contractor, by_system: false }]);
     // The project goes on: a new schedule can be opened, and starts unagreed.
     await asApp(ids.customer, 'SELECT plan_open($1)', [req]);
     assert.equal((await state(req)).agreed, null);
@@ -241,7 +242,7 @@ describe('0385 an agreed schedule is deleted by both', () => {
               has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro,
               has_function_privilege('public', p.oid, 'EXECUTE') AS anyone
          FROM pg_proc p WHERE p.proname IN ('plan_close_ask', 'plan_close_withdraw', 'plan_close_answer') ORDER BY 1`);
-    assert.deepEqual(rows, ['plan_close_answer(uuid,boolean)', 'plan_close_ask(uuid)', 'plan_close_withdraw(uuid)'].map((sig) => ({
+    assert.deepEqual(rows, ['plan_close_answer(uuid,boolean,text)', 'plan_close_ask(uuid)', 'plan_close_withdraw(uuid)'].map((sig) => ({
       sig, definer: true, vol: 'v', cfg: ['search_path=public'], app: true, worker: false, ro: false, anyone: false })));
     assert.equal((await db.query("SELECT has_column_privilege('mokawlon_app', 'project_plans', 'close_asked_at', 'SELECT') AS v")).rows[0].v, true);
     assert.equal((await db.query("SELECT has_column_privilege('mokawlon_app', 'project_plans', 'close_asked_at', 'UPDATE') AS v")).rows[0].v, false);

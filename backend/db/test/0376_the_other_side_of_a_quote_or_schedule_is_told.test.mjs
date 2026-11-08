@@ -45,7 +45,7 @@ const hired = async () => {
 const told = async (who, req) => (await db.query(
   `SELECT type::text, title, body, target_type::text, actor_id, by_system FROM notifications
     WHERE account_id = $1 AND target_id = $2 AND title = ANY($3) ORDER BY id`,
-  [who, req, ['فُتح جدول الدفعات', 'خطة دفعات جديدة', 'أُغلق جدول الدفعات', 'صور جديدة لمرحلة في مشروعك', 'تم تحديث عرض سعر على مشروعك']])).rows;
+  [who, req, ['فُتح جدول الدفعات', 'خطة دفعات جديدة', 'حُذفت خطة الدفعات', 'صور جديدة لمرحلة في مشروعك', 'تم تحديث عرض سعر على مشروعك']])).rows;
 let u = 0;
 const upload = async (who) => (await db.query(
   `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
@@ -57,7 +57,7 @@ describe('0376 the other side of a schedule is told', () => {
     await asApp(ids.customer, 'SELECT plan_open($1)', [req]);
     assert.deepEqual(await told(ids.contractor, req), [], 'the open told the contractor on top of the draft');
     await asApp(ids.customer, 'SELECT plan_close($1)', [req]);
-    assert.deepEqual(await told(ids.contractor, req), [{ type: 'serviceRequested', title: 'أُغلق جدول الدفعات', body: 'أغلق العميل جدول الدفعات.',
+    assert.deepEqual(await told(ids.contractor, req), [{ type: 'serviceRequested', title: 'حُذفت خطة الدفعات', body: 'حذف العميل خطة الدفعات.',
       target_type: 'request', actor_id: ids.customer, by_system: false }]);
     assert.deepEqual(await told(ids.customer, req), []);
   });

@@ -281,30 +281,41 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     }
   });
 
-  // E7 — the contractor answers: `agree` true deletes the schedule, false leaves it exactly as it is.
+  // E7 — the contractor answers: `agree` true deletes the schedule, false leaves it exactly as it is. A refusal may say
+  // why (`reason`, 0386), and the customer's notice carries it; an agreement says nothing more.
   app.post('/api/v1/requests/:id/plan/closing/answer', {
     // BEFORE validation, because validation coerces (me-routes' `isAvailable`, mokawlon-a0): `"agree": "true"` became
-    // true and `null` became false. A yes deletes the schedule for good, so only a JSON boolean is an answer.
+    // true and `null` became false. A yes deletes the schedule for good, so only a JSON boolean is an answer — and a
+    // reason sent with one is a client unsure what it is saying, refused before anything is deleted.
     preValidation: async (req, reply) => {
-      const b = req.body as { agree?: unknown } | undefined;
+      const b = req.body as { agree?: unknown; reason?: unknown } | undefined;
       if (b && typeof b === 'object' && 'agree' in b && typeof b.agree !== 'boolean') {
         return fail(reply, 400, 'invalid', { field: 'agree' });
+      }
+      // Named here, and its length too: the schema's own refusal of an overlong one names no field.
+      if (b && typeof b === 'object' && 'reason' in b
+          && (b.agree !== false || typeof b.reason !== 'string' || [...b.reason].length > 300)) {
+        return fail(reply, 400, 'invalid', { field: 'reason' });
       }
     },
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
-      body: { type: 'object', additionalProperties: false, required: ['agree'], properties: { agree: { type: 'boolean' } } },
+      body: {
+        type: 'object', additionalProperties: false, required: ['agree'],
+        properties: { agree: { type: 'boolean' }, reason: { type: 'string', maxLength: 300 } },
+      },
       response: { 200: { type: 'object', properties: { closed: { type: 'boolean' } }, required: ['closed'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const { agree } = req.body as { agree: boolean };
-    const out = await withActor(r.tx, r.actor, (tx) => answerPlanClose(tx, id, agree));
+    const { agree, reason } = req.body as { agree: boolean; reason?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => answerPlanClose(tx, id, agree, reason ?? null));
     switch (out.outcome) {
       case 'answered': return reply.code(200).send({ closed: out.closed });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_the_contractor': return fail(reply, 403, 'forbidden', { reason: 'not_the_contractor' });
+      case 'reason_on_refusal': return fail(reply, 400, 'invalid', { field: 'reason' });
       default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
   });
