@@ -116,4 +116,12 @@ export const firebasePlanEngine: PlanEngine = {
   async close() {
     return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
   },
+
+  // E7 likewise: no acceptance on Firebase, so no ask to answer.
+  async askClose() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
+  async withdrawClose() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
 };

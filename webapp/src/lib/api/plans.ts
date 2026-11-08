@@ -34,6 +34,18 @@ export function closePlan(project: string, fetcher?: typeof fetch): Promise<ApiR
   return apiRequest("DELETE", plan(project), undefined, fetcher);
 }
 
+/** POST /requests/:id/plan/closing (E7, plan_close_ask): the customer asks to delete a schedule the contractor agreed
+ *  to; the door tells the contractor itself. A second ask is the first one. */
+export function askPlanClose(project: string, fetcher?: typeof fetch): Promise<ApiResult<{ closeAskedAt: string }>> {
+  return apiPost<{ closeAskedAt: string }>(`${plan(project)}/closing`, {}, fetcher);
+}
+
+/** DELETE /requests/:id/plan/closing (E7, plan_close_withdraw): the customer takes the ask back. 204, also when nothing
+ *  was asked. */
+export function withdrawPlanClose(project: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("DELETE", `${plan(project)}/closing`, undefined, fetcher);
+}
+
 /** POST …/stages/:stageId/move (E4): one move, and its note — always sent, empty included: E4 keeps the milestone's
  *  previous note when it gets none, which carried the last party's words into this move (the app's finder E-1 L2). */
 export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {

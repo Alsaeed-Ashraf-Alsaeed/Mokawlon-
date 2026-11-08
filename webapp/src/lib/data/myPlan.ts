@@ -23,6 +23,8 @@ export function planFromView(v: PlanView): ProjectPlan {
     acceptedByContractor: v.acceptedAt !== null,
     // E6: accepted once, whatever has been redrafted since — plan_close's line (canClosePlan).
     everAccepted: v.acceptedTotal !== null,
+    // E7: the customer's standing ask to delete it, which the contractor answers (canAskClosePlan, closeAskStands).
+    closeAskedAt: v.closeAskedAt,
     stages: v.stages.map((s) => ({
       ...stageFromJson({
         id: s.key || s.id, title: s.title, amount: s.amount, status: s.status, updatedAt: s.updatedAt, note: s.note,

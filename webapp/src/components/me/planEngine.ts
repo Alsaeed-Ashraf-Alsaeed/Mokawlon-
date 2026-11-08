@@ -34,6 +34,11 @@ export interface PlanEngine {
   /** E6 (owner, 8 Nov: "Add «حذف الخطة»"): the customer's schedule deleted, before the contractor accepts it and while
    *  every milestone is pending; the contractor is told. The new backend's alone. */
   close(project: PlanProject): Promise<PlanStep>;
+  /** E7 (owner, 8 Nov: "the contractor should accept it otherwise it should be the same"): the customer asks to delete a
+   *  schedule the contractor agreed to; the contractor is told and answers. The new backend's alone. */
+  askClose(project: PlanProject): Promise<PlanStep>;
+  /** E7: the customer takes that ask back; the contractor is told. */
+  withdrawClose(project: PlanProject): Promise<PlanStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

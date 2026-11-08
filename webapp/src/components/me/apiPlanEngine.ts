@@ -4,7 +4,7 @@
 // its last milestone is paid (0060), so nothing here rings anyone or records anything. A refusal reads as the app's
 // planRefusal reads it.
 import { PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planMessage } from "@/lib/api/planMessages";
-import { closePlan, moveStage, savePlan, stagesBody } from "@/lib/api/plans";
+import { askPlanClose, closePlan, moveStage, savePlan, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
 export const apiPlanEngine: PlanEngine = {
@@ -34,6 +34,18 @@ export const apiPlanEngine: PlanEngine = {
   // (`stage_started`) — in the app's words (kPlanRefusals).
   async close(project) {
     const sent = await closePlan(project.id);
+    return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
+  },
+
+  // E7 (plan_close_ask, 0385): a refusal is the door's — nobody agreed to it yet (`never_accepted`, E6's delete is the
+  // way) or a milestone started (`stage_started`).
+  async askClose(project) {
+    const sent = await askPlanClose(project.id);
+    return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
+  },
+
+  async withdrawClose(project) {
+    const sent = await withdrawPlanClose(project.id);
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 };

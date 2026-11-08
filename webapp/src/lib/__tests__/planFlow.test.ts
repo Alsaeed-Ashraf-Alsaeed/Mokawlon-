@@ -209,6 +209,17 @@ describe("a schedule as its party reads it (planFromView)", () => {
     expect(planFromView({ ...v, acceptedAt: null }).everAccepted).toBe(true);
     expect(planFromView({ ...v, acceptedAt: null, acceptedTotal: null }).everAccepted).toBe(false);
     expect(planFromView({ ...v, contractorName: "" }).contractorName).toBe("المقاول");
+    // E7: the customer's standing ask, as core reads it off the row — null when nobody asks.
+    expect(v.closeAskedAt).toBe(null);
+    expect(planFromView(v).closeAskedAt).toBe(null);
+    const { planFor } = await import("../../../../backend/core/src/plan.ts");
+    database();
+    const answer = server.answer;
+    server.answer = (t, vals) => (t.includes("FROM project_plans p") ? [{ ...PLAN_ROW, close_asked_at: "2026-11-08T10:00:00Z" }] : answer(t, vals));
+    const asked = (await planFor({ query: async (t: string, vals?: unknown[]) => ({ rows: server.answer(t, vals) }) } as never, P))!;
+    expect(asked.closeAskedAt).toBe("2026-11-08T10:00:00.000Z");
+    expect(planFromView(asked).closeAskedAt).toBe("2026-11-08T10:00:00.000Z");
+    expect(repo("backend/core/src/plan.ts")).toContain("p.accepted_by_contractor_at, p.accepted_total, p.close_asked_at,");
   });
 });
 
@@ -388,7 +399,7 @@ describe("the new backend's plan, as the app's API build sends it", () => {
     expect(await apiPlanEngine.close(project)).toEqual({ ok: true });
     expect(calls).toEqual([{ call: `DELETE /api/v1/requests/${P}/plan` }]);
     for (const [answer, words] of [
-      [[409, { error: { code: "conflict", reason: "accepted" } }], "وافق المقاول على الخطة، فلم يعد حذفها ممكنًا"],
+      [[409, { error: { code: "conflict", reason: "accepted" } }], "وافق المقاول على الخطة، فلا تُحذف إلا بموافقته"],
       [[409, { error: { code: "conflict", reason: "stage_started" } }], "بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا"],
       [[403, { error: { code: "forbidden", reason: "not_the_customer" } }], "لا تملك صلاحية هذا الإجراء"],
       [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
@@ -402,6 +413,39 @@ describe("the new backend's plan, as the app's API build sends it", () => {
     expect(e6).toContain("case 'closed': return reply.code(204).send();");
     expect(e6).toContain("default: return fail(reply, 409, 'conflict', { reason: out });");
     expect(repo("backend/core/src/plan.ts")).toContain("export type CloseOutcome = 'closed' | 'unknown' | 'not_the_customer' | 'accepted' | 'stage_started';");
+  });
+
+  it("E7, the customer's ask: POST to the plan's closing, and DELETE it to take it back; each refused in the plan's words", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    let calls = api({ [`POST /api/v1/requests/${P}/plan/closing`]: [200, { closeAskedAt: "2026-11-08T10:00:00.000Z" }] });
+    expect(await apiPlanEngine.askClose(project)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/closing`, body: {} }]);
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "never_accepted" } }], "لم يوافق المقاول على الخطة بعد، فيمكنك حذفها مباشرة"],
+      [[409, { error: { code: "conflict", reason: "stage_started" } }], "بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا"],
+      [[403, { error: { code: "forbidden", reason: "not_the_customer" } }], "لا تملك صلاحية هذا الإجراء"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`POST /api/v1/requests/${P}/plan/closing`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.askClose(project), words).toEqual({ ok: false, message: words });
+    }
+    calls = api({ [`DELETE /api/v1/requests/${P}/plan/closing`]: [204, null] });
+    expect(await apiPlanEngine.withdrawClose(project)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `DELETE /api/v1/requests/${P}/plan/closing` }]);
+    api({ [`DELETE /api/v1/requests/${P}/plan/closing`]: [403, { error: { code: "forbidden", reason: "not_the_customer" } }] });
+    expect(await apiPlanEngine.withdrawClose(project)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    // The routes these are sent to, and what they answer.
+    const routes = repo("backend/api/src/plan-routes.ts");
+    expect(routes).toContain("app.post('/api/v1/requests/:id/plan/closing', {");
+    expect(routes).toContain("app.delete('/api/v1/requests/:id/plan/closing', {");
+    expect(routes).toContain("case 'withdrawn': return reply.code(204).send();");
+    // Firebase's schedule has no acceptance, so nothing to ask: refused before a byte.
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    calls = api({});
+    expect(await firebasePlanEngine.askClose(project)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(await firebasePlanEngine.withdrawClose(project)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(calls).toEqual([]);
+    expect(fb.writes).toEqual([]); expect(fb.calls).toEqual([]);
   });
 
   it("the plan's words are the app's, word for word", async () => {
@@ -583,9 +627,10 @@ describe("the board", () => {
 
   it("E6: «حذف الخطة» for the customer alone, on a schedule the contractor never accepted, while every milestone is pending", async () => {
     const pending = [stage("s1", "pending"), stage("s2", "pending")];
-    const has = (html: string) => html.includes("حذف الخطة");
+    const has = (html: string) => html.includes(">حذف الخطة</button>");
     expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, everAccepted: false, stages: pending }) }))).toBe(true);
-    // Accepted once and redrafted since: waiting for the contractor again, and plan_close still refuses it (`accepted`).
+    // Accepted once and redrafted since: waiting for the contractor again, and plan_close still refuses it (`accepted`) —
+    // with no ask in the plan (E7's closeAskedAt absent), nothing; E7's own test below draws it as the ask.
     expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, everAccepted: true, stages: pending }) }))).toBe(false);
     // Accepted, a milestone started, the contractor's or an observer's view, or a plan that says nothing of acceptance
     // (Firebase's): none.
@@ -599,12 +644,65 @@ describe("the board", () => {
     const { CLOSE_QUESTION } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
     expect(CLOSE_QUESTION).toBe("حذف الخطة — هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.");
     const board = read("components/me/PlanBoard.tsx");
-    expect(board).toContain("if (!window.confirm(CLOSE_QUESTION)) return;");
-    expect(board).toContain("if (!plan || !canClosePlan(role, plan)) return;");
+    expect(board).toContain("if (!window.confirm(alone ? CLOSE_QUESTION : ASK_CLOSE_QUESTION)) return;");
+    expect(board).toContain("const alone = canClosePlan(role, plan);");
     // A refusal is the plan's news (accepted, or a milestone started, since the page read it): the page reads it again,
     // so the button and «بانتظار موافقة» go, while the refusal's words stay (run() keeps them in state).
-    expect(board).toContain("if (!(await run((engine) => engine.close(project)))) router.refresh();");
+    expect(board).toContain("if (!(await run((engine) => (alone ? engine.close(project) : engine.askClose(project))))) router.refresh();");
     expect(board.slice(board.indexOf("async function run("), board.indexOf("async function create("))).toMatch(/if \(!done\.ok\) \{\s*setError\(done\.message\);\s*return false;/);
+  });
+
+  it("E7: on a schedule the contractor agreed to, «حذف الخطة» asks; while the ask stands, the customer's line and «سحب طلب الحذف» instead", async () => {
+    const pending = [stage("s1", "pending"), stage("s2", "pending")];
+    const button = (html: string) => html.includes(">حذف الخطة</button>");
+    const { ASK_CLOSE_QUESTION, CLOSE_ASKED_LINE, CLOSE_QUESTION, WITHDRAW_CLOSE_LABEL } =
+      await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const standing = (html: string) => html.includes(CLOSE_ASKED_LINE) && html.includes(`>${WITHDRAW_CLOSE_LABEL}</button>`);
+    const agreed = (extra: Record<string, unknown>) => plan({ myRole: "customer", everAccepted: true, closeAskedAt: null, stages: pending, ...extra });
+    // Accepted, or accepted and redrafted since: the ask is offered, and nothing stands yet.
+    for (const acceptedByContractor of [true, false]) {
+      const html = await draw({ initial: agreed({ acceptedByContractor }) });
+      expect(button(html), `accepted now: ${acceptedByContractor}`).toBe(true);
+      expect(standing(html)).toBe(false);
+    }
+    // The ask standing: the line and the way back, and no second ask.
+    const asked = await draw({ initial: agreed({ acceptedByContractor: true, closeAskedAt: "2026-11-08T10:00:00.000Z" }) });
+    expect(standing(asked)).toBe(true);
+    expect(button(asked)).toBe(false);
+    // A milestone started: no ask. The contractor's view and Firebase's plan: neither the ask nor the line.
+    expect(button(await draw({ initial: agreed({ stages: [stage("s1", "inProgress"), stage("s2", "pending")] }) }))).toBe(false);
+    for (const html of [
+      await draw({ initial: agreed({ myRole: "contractor", closeAskedAt: "2026-11-08T10:00:00.000Z" }) }),
+      await draw({ initial: agreed({ myRole: "contractor" }) }),
+      await draw({ initial: plan({ stages: pending, everAccepted: true }) }),
+    ]) {
+      expect(button(html)).toBe(false);
+      expect(html).not.toContain(CLOSE_ASKED_LINE);
+    }
+    // The rule itself, plan_close_ask's: never on a schedule nobody agreed to (that one is E6's own delete).
+    const { canAskClosePlan, canClosePlan, closeAskStands } = await import("@/lib/models/projectPlan");
+    const rule = { everAccepted: true, closeAskedAt: null, stages: pending } as never;
+    expect(canAskClosePlan("customer", rule)).toBe(true);
+    expect(canAskClosePlan("customer", { ...(rule as object), everAccepted: false } as never)).toBe(false);
+    expect(canAskClosePlan("customer", { ...(rule as object), everAccepted: undefined } as never)).toBe(false);
+    expect(canAskClosePlan("contractor", rule)).toBe(false);
+    for (const p of [rule, { ...(rule as object), everAccepted: false } as never])
+      expect(canAskClosePlan("customer", p) && canClosePlan("customer", p), "both doors at once").toBe(false);
+    expect(closeAskStands({ closeAskedAt: "2026-11-08T10:00:00.000Z" })).toBe(true);
+    expect([null, undefined].map((closeAskedAt) => closeAskStands({ closeAskedAt }))).toEqual([false, false]);
+    // The app's words (project_plan_page.dart): each dialog's title over its sentence, the line, the way back.
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart");
+    const dart = (name: string) => new RegExp(`const String ${name} = '([^']*)';`).exec(page)![1];
+    expect(CLOSE_QUESTION).toBe(`حذف الخطة — ${dart("kClosePlanQuestion")}`);
+    expect(ASK_CLOSE_QUESTION).toBe(`${dart("kAskClosePlanTitle")} — ${dart("kAskClosePlanQuestion")}`);
+    expect(CLOSE_ASKED_LINE).toBe(dart("kCloseAskedToCustomer"));
+    expect(WITHDRAW_CLOSE_LABEL).toBe(dart("kWithdrawCloseAsk"));
+    // Taking it back is not asked first, and a refusal reads the plan again as every E6/E7 step does.
+    const board = read("components/me/PlanBoard.tsx");
+    const withdraw = board.slice(board.indexOf("async function withdrawClose("), board.indexOf("if (!plan) {"));
+    expect(withdraw).not.toContain("confirm(");
+    expect(withdraw).toContain("if (!(await run((engine) => engine.withdrawClose(project)))) router.refresh();");
+    expect(withdraw).toContain('if (!plan || role !== "customer" || !closeAskStands(plan)) return;');
   });
 
   it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {

@@ -7,8 +7,10 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
+  canAskClosePlan,
   canClosePlan,
   canReject,
+  closeAskStands,
   DATABLE_UNPAID,
   dueRefusal,
   MAX_STAGE_PHOTOS,
@@ -38,6 +40,13 @@ export function paidQuestion(stage: Pick<ProjectStage, "title" | "amount">): str
 
 /** E6: the question before the customer deletes the schedule — the app's dialog, «حذف الخطة» over its sentence. */
 export const CLOSE_QUESTION = "حذف الخطة — هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.";
+
+/** E7: the question before the customer asks to delete a schedule the contractor agreed to — the app's dialog,
+ *  «طلب حذف الخطة» over its sentence. */
+export const ASK_CLOSE_QUESTION = "طلب حذف الخطة — وافق المقاول على هذه الخطة، فلا تُحذف إلا بموافقته. سيصله طلبك ليوافق عليه أو يرفضه.";
+/** E7: the customer's line while that ask stands, and the way to take it back. */
+export const CLOSE_ASKED_LINE = "طلبت حذف الخطة، بانتظار موافقة المقاول";
+export const WITHDRAW_CLOSE_LABEL = "سحب طلب الحذف";
 
 /** Where to ask once more for a stage photograph that failed to load (`@/lib/photoRetry`, shared with the chat room). */
 export { photoRetry };
@@ -249,10 +258,22 @@ export function PlanBoard({
   /// the contractor accepted it, or a milestone started, since this page read it — so the page reads it again then too,
   /// with the refusal kept on screen: the button and «بانتظار موافقة» it drew are no longer true (phone's walk, 8 Nov:
   /// the app kept both beside an accepted plan until it did the same).
+  ///
+  /// E7 (owner, 8 Nov: "the contractor should accept it otherwise it should be the same"): on a schedule the contractor
+  /// agreed to, the same «حذف الخطة» ASKS instead (plan_close_ask) — its own question first — and the contractor answers;
+  /// the page reads again and draws the standing ask. The two never both hold: one is never-accepted, the other accepted.
   async function close() {
-    if (!plan || !canClosePlan(role, plan)) return;
-    if (!window.confirm(CLOSE_QUESTION)) return;
-    if (!(await run((engine) => engine.close(project)))) router.refresh();
+    if (!plan) return;
+    const alone = canClosePlan(role, plan);
+    if (!alone && !canAskClosePlan(role, plan)) return;
+    if (!window.confirm(alone ? CLOSE_QUESTION : ASK_CLOSE_QUESTION)) return;
+    if (!(await run((engine) => (alone ? engine.close(project) : engine.askClose(project))))) router.refresh();
+  }
+
+  /// E7: the customer takes the ask back — nothing to confirm: nothing is lost, and the contractor is told.
+  async function withdrawClose() {
+    if (!plan || role !== "customer" || !closeAskStands(plan)) return;
+    if (!(await run((engine) => engine.withdrawClose(project)))) router.refresh();
   }
 
   if (!plan) {
@@ -335,6 +356,22 @@ export function PlanBoard({
             ? `وافق ${plan.contractorName} على هذه الخطة`
             : `بانتظار موافقة ${plan.contractorName} على الخطة`}
         </p>
+      )}
+
+      {role === "customer" && closeAskStands(plan) && (
+        // E7: the customer's ask to delete the schedule stands until the contractor answers it, or the customer takes it
+        // back here. No milestone moves meanwhile (0385).
+        <div role="status" className="card flex flex-wrap items-center justify-between gap-3 bg-amber-50 p-4 text-sm">
+          <span>{CLOSE_ASKED_LINE}</span>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void withdrawClose()}
+            className="rounded-pill border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+          >
+            {WITHDRAW_CLOSE_LABEL}
+          </button>
+        </div>
       )}
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
@@ -480,7 +517,7 @@ export function PlanBoard({
 
       {role === "customer" && additions && <AddWork busy={busy} error={null} onAdd={addWork} />}
 
-      {canClosePlan(role, plan) && (
+      {(canClosePlan(role, plan) || canAskClosePlan(role, plan)) && (
         <button
           type="button"
           disabled={busy}

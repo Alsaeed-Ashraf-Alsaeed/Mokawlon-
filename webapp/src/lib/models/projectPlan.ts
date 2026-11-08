@@ -84,6 +84,9 @@ export interface ProjectPlan {
   /** On the new backend: whether the contractor has EVER accepted it (E1's acceptedTotal, which a redraft keeps while it
    *  clears the acceptance) — plan_close's own line (E6). Absent on Firebase. */
   everAccepted?: boolean;
+  /** E7 (0385), on the new backend: when the customer asked to delete this agreed schedule (E1's closeAskedAt), null when
+   *  nobody asks. Absent on Firebase. */
+  closeAskedAt?: string | null;
 }
 
 const statusFrom = (v: unknown): StageStatus => {
@@ -185,6 +188,18 @@ export const canReject = (role: PlanRole, from: StageStatus): boolean =>
  */
 export const canClosePlan = (role: PlanRole, plan: Pick<ProjectPlan, "everAccepted" | "stages">): boolean =>
   role === "customer" && plan.everAccepted === false && plan.stages.every((s) => s.status === "pending");
+
+/**
+ * E7 (owner, 8 Nov, first-hand: "the contractor should accept it otherwise it should be the same"): whether the customer
+ * may ASK to delete the schedule — plan_close_ask's rule (0385): the customer's, on a schedule the contractor has
+ * accepted (`accepted_total` set, a redraft since included), every milestone pending, and no ask standing. The
+ * contractor answers it; refused, the schedule stays as it is. Only where the plan says, the new backend.
+ */
+export const canAskClosePlan = (role: PlanRole, plan: Pick<ProjectPlan, "everAccepted" | "closeAskedAt" | "stages">): boolean =>
+  role === "customer" && plan.everAccepted === true && plan.closeAskedAt === null && plan.stages.every((s) => s.status === "pending");
+
+/** E7: whether an ask to delete the schedule stands — the customer may take it back, and no milestone moves (0385). */
+export const closeAskStands = (plan: Pick<ProjectPlan, "closeAskedAt">): boolean => typeof plan.closeAskedAt === "string";
 
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",

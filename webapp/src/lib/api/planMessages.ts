@@ -19,9 +19,15 @@ export const PLAN_REFUSALS: Readonly<Record<string, string>> = {
   changed: "تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها",
   // E4
   unaccepted: "لم يوافق المقاول على الخطة بعد",
-  // E6 (plan_close, 0376): the customer deletes a schedule only before the contractor accepts it, every milestone pending.
-  accepted: "وافق المقاول على الخطة، فلم يعد حذفها ممكنًا",
+  // E7 (0385): while the customer's ask to delete the schedule stands, no milestone moves.
+  close_asked: "طلب العميل حذف الخطة، فوافق على الحذف أو ارفضه أولًا",
+  // E6 (plan_close, 0376): the customer deletes a schedule alone only before the contractor accepts it, every milestone
+  // pending. After that it goes by E7's ask, so `accepted` says it needs the contractor, not that it cannot go.
+  accepted: "وافق المقاول على الخطة، فلا تُحذف إلا بموافقته",
   stage_started: "بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا",
+  // E7 (plan_close_ask / plan_close_answer, 0385).
+  never_accepted: "لم يوافق المقاول على الخطة بعد، فيمكنك حذفها مباشرة",
+  not_asked: "لم يعد هناك طلب لحذف الخطة",
   // E5
   too_many_photos: "يمكن إرفاق ست صور بالمرحلة كحد أقصى",
   duplicate_photo: "أُرفقت الصورة نفسها مرتين",
