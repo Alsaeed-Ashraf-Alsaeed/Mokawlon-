@@ -396,6 +396,21 @@ describe("the page, run with its server reads stood in", () => {
     }
   });
 
+  it("TAKEDOWN-RO (0384): an ad a report's takedown hid is drawn read-only — its title, cover and price under the mark, no link, no control, no notice; the others as ever", async () => {
+    const { MyAdActions } = await import("@/components/me/MyAdActions");
+    const { AdCard } = await import("@/components/AdCard");
+    const { Notice } = await import("@/components/me/Notice");
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    // Hidden while rejected with a note, which would otherwise be told.
+    const page = await run("api", [ROWS[0], { ...ROWS[2], id: "a-9", title: "عزل مخفي", taken_down: true }]);
+    expect(all(page, TakenDownCard).map((e) => ({ title: e.props.title, image: e.props.image, index: e.props.index }))).toEqual([
+      { title: "عزل مخفي", image: "https://files.mokawlon.com/public/images/ad1_b.webp", index: 1 },
+    ]);
+    expect(all(page, AdCard)).toHaveLength(1);
+    expect(all(page, MyAdActions).map((e) => (e.props.ad as { id: string }).id)).toEqual(["a-1"]);
+    expect(all(page, Notice)).toEqual([]);
+  });
+
   it("on the new backend with none published: the empty state and its link to the composer", async () => {
     const { Empty } = await import("@/components/me/MeShell");
     const page = await run("api", []);

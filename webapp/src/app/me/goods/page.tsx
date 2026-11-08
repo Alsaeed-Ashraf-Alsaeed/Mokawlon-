@@ -8,12 +8,13 @@ import { asVisitor } from "@/lib/auth/account";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { myListings } from "@/lib/data/listings";
 import { BadCursorError, myListings as myListingsOnTheNewBackend } from "../../../../../backend/core/src/listing-write.ts";
-import { isLive, listingFromJson, sellerStatusOf, type Listing } from "@/lib/models/listing";
+import { isLive, listingFromJson, priceLabel, sellerStatusOf, type Listing } from "@/lib/models/listing";
 import type { MyListingRow } from "@/components/me/myListingEngine";
 import { ListingCard } from "@/components/ListingCard";
 import { cardFromListing } from "@/lib/models/listingCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyListingActions } from "@/components/me/MyListingActions";
+import { TakenDownCard } from "@/components/me/TakenDownCard";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,8 @@ export const dynamic = "force-dynamic";
 interface Mine {
   listing: Listing;
   href: string;
+  /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no action. */
+  takenDown: boolean;
 }
 
 /** How many listings a page draws: H9's largest page. */
@@ -34,7 +37,7 @@ async function firebaseMine(): Promise<Listed | null> {
   if (!phone) return null;
   // Every status, not only the live ones: this is the page where a seller
   // finds out that something is still in review or was refused, and why.
-  return { mine: (await myListings(phone)).map((l) => ({ listing: l, href: cardFromListing(l).href })), next: null };
+  return { mine: (await myListings(phone)).map((l) => ({ listing: l, href: cardFromListing(l).href, takenDown: false })), next: null };
 }
 
 /**
@@ -65,7 +68,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
       images: m.coverImage ? [m.coverImage] : [], date: m.postedAt, expiresAt: m.expiresAt ?? "", views: m.views,
     }, m.id);
     const onTheBoard = m.ownerVisible && isLive(listing);
-    return { listing, href: `/marketplace/${encodeURIComponent(onTheBoard ? m.slug : m.id)}` };
+    return { listing, href: `/marketplace/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, takenDown: m.takenDown };
   });
   return { mine, next: found.value.nextCursor };
 }
@@ -106,7 +109,13 @@ export default async function MyListingsPage({ searchParams }: { searchParams: P
         />
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2">
-          {mine.map(({ listing: l, href }, i) => (
+          {mine.map(({ listing: l, href, takenDown }, i) => takenDown ? (
+            <li key={l.id} className="flex flex-col gap-3">
+              <ul>
+                <TakenDownCard title={l.title} image={l.images[0] ?? null} line={priceLabel(l)} index={i} />
+              </ul>
+            </li>
+          ) : (
             <li key={l.id} className="flex flex-col gap-3">
               {/* ListingCard renders its own <li>, so it gets its own list
                   rather than nesting inside this one. */}

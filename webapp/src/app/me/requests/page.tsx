@@ -14,6 +14,7 @@ import { BadCursorError, myRequests as myOwnRequests } from "../../../../../back
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { awaitingReview, requestSlugFor, type AskedServiceStatus } from "@/lib/models/askedService";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
+import { TakenDownCard } from "@/components/me/TakenDownCard";
 import { READINESS_LABEL } from "@/lib/models/completeness";
 import { Reveal } from "@/components/motion/Reveal";
 
@@ -103,7 +104,9 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
         />
       ) : (
         <ul className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-          {rows.map((r, i) => (
+          {rows.map((r, i) => r.takenDown ? (
+            <TakenDownCard key={r.id} title={r.serviceDetails || "بدون وصف"} line={r.location || undefined} index={i} />
+          ) : (
             <li key={r.id}>
               <Reveal index={i % 6}>
                 <div className="card flex h-full flex-col p-6">

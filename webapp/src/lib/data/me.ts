@@ -123,6 +123,9 @@ export interface RequestRow {
    *  turned down. Never an address the page answers with a redirect: a link in view is prefetched, and a prefetched
    *  redirect was fetched again without end (the W-2n review's F1). */
   publicPath: string | null;
+  /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no
+   *  action. Absent on Firebase's rows. */
+  takenDown?: boolean;
   /** Which of the three readiness buckets this request is in.
    *
    *  Computed HERE rather than shipped as raw fields: the projection exists to

@@ -70,5 +70,6 @@ export function requestRowFromMine(
     // by the id the page answers a redirect, and a prefetched redirect looped (the W-2n review's F1). None where the
     // public page shows none (its N1).
     publicPath: awaitingReview(request.status) ? null : `/requests/${encodeURIComponent(m.slug)}`,
+    takenDown: m.takenDown,
   };
 }

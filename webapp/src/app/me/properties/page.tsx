@@ -12,8 +12,9 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyPropertyActions } from "@/components/properties/MyPropertyActions";
+import { TakenDownCard } from "@/components/me/TakenDownCard";
 import { Notice } from "@/components/me/Notice";
-import { isLicenceExpired, isLive, isRunEnded, ownerStatusOf, propertyFromJson, PROPERTY_STATUS_LABEL, type Property } from "@/lib/models/property";
+import { isLicenceExpired, isLive, isRunEnded, ownerStatusOf, priceLabel, propertyFromJson, PROPERTY_STATUS_LABEL, type Property } from "@/lib/models/property";
 import type { MyPropertyRow } from "@/components/properties/myPropertyEngine";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +31,8 @@ interface Mine {
   property: Property;
   href: string;
   views: number | null;
+  /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no action. */
+  takenDown: boolean;
 }
 
 /** How many ads a page draws: G12's largest page. */
@@ -41,7 +44,7 @@ type Listed = { mine: Mine[]; next: string | null };
 async function firebaseMine(): Promise<Listed | null> {
   const phone = await currentPhone();
   if (!phone) return null;
-  return { mine: (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views })), next: null };
+  return { mine: (await myProperties(phone)).map((p) => ({ property: p, href: cardFromProperty(p).href, views: p.views, takenDown: false })), next: null };
 }
 
 /**
@@ -77,7 +80,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
       date: m.postedAt, expiresAt: m.expiresAt ?? "",
     }, m.id);
     const onTheBoard = m.ownerVisible && isLive(property);
-    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: m.views };
+    return { property, href: `/properties/${encodeURIComponent(onTheBoard ? m.slug : m.id)}`, views: m.views, takenDown: m.takenDown };
   });
   return { mine, next: found.value.nextCursor };
 }
@@ -97,10 +100,12 @@ export default async function MyPropertiesPage({ searchParams }: { searchParams:
   const { mine, next } = listed;
 
   const properties = mine.map((m) => m.property);
-  const rejected = properties.filter(
+  // The notices offer an edit, and a row a takedown hid takes none (TAKEDOWN-RO): they are the other rows'.
+  const editable = mine.filter((m) => !m.takenDown).map((m) => m.property);
+  const rejected = editable.filter(
     (p) => p.status === "rejected" && p.reviewNote,
   );
-  const lapsed = properties.filter(
+  const lapsed = editable.filter(
     (p) =>
       p.status === "approved" &&
       p.offerGroup !== "wanted" &&
@@ -163,10 +168,19 @@ export default async function MyPropertiesPage({ searchParams }: { searchParams:
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {mine.map((m, i) => (
             <li key={m.property.id} className="flex flex-col gap-3">
-              <ul>
-                <PropertyCard property={{ ...cardFromProperty(m.property), href: m.href }} index={i} status={ownerStatusOf(m.property)} />
-              </ul>
-              <MyPropertyActions property={rowOf(m)} />
+              {m.takenDown ? (
+                <ul>
+                  <TakenDownCard title={m.property.title} image={m.property.images[0] ?? null}
+                    line={priceLabel(m.property)} index={i} />
+                </ul>
+              ) : (
+                <>
+                  <ul>
+                    <PropertyCard property={{ ...cardFromProperty(m.property), href: m.href }} index={i} status={ownerStatusOf(m.property)} />
+                  </ul>
+                  <MyPropertyActions property={rowOf(m)} />
+                </>
+              )}
             </li>
           ))}
         </ul>

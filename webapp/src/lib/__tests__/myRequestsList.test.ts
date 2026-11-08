@@ -101,8 +101,8 @@ describe("a project as the list shows it (requestRowFromMine)", () => {
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
       // review's F1 and N1).
-      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null },
-      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}` },
+      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false },
+      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false },
     ]);
     // The same score the model gives: a project with no type, no budget and no photo is thin.
     expect(listed[1].readiness).toBe("thin");
@@ -188,6 +188,18 @@ describe("the list page, run with its server reads stood in", () => {
     expect(!server.statements.some((s) => s.text.includes("FROM requests r"))).toBe(true);
     await expect((database([]), run("api", encodeCursor("D9", at, id)))).rejects.toThrow("NEXT_REDIRECT /me/requests");
     expect(server.asked).toContain("redirect /me/requests");
+  });
+
+  it("TAKEDOWN-RO (0384): a project a report's takedown hid is drawn read-only — its words under the mark, no link and no control; the other as ever", async () => {
+    const { MyRequestActions } = await import("@/components/me/MyRequestActions");
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    const { AppLink } = await import("@/components/nav/AppLink");
+    database([ROW(A, "open"), ROW(B, "open", { details: "مشروع مخفي", taken_down: true })]);
+    const page = await run("api");
+    expect(all(page, TakenDownCard).map((e) => ({ title: e.props.title, line: e.props.line }))).toEqual([{ title: "مشروع مخفي", line: "الرياض" }]);
+    expect(all(page, MyRequestActions)).toHaveLength(1);
+    // No link anywhere to the hidden project: its own page is gone (404 to its owner too).
+    expect(all(page, AppLink).map((e) => String(e.props.href)).filter((h) => h.includes(B))).toEqual([]);
   });
 
   it("on the new backend a project's plan is linked once somebody was hired on it: in progress, or completed after it", async () => {

@@ -2,6 +2,8 @@
 // them, the controls asking only their engine with the ad's id, the page's two branches, and what a build for the new
 // backend downloads with the controls.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
@@ -217,6 +219,25 @@ describe("the page, run with its server reads stood in", () => {
     expect(cards.map((c) => c.href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1", "/properties/p-2", "/properties/p-3", "/properties/%D9%85%D8%B7%D9%84%D9%88%D8%A8-p4"]);
     expect(all(page, Notice).map((e) => e.props.title)).toEqual(["مرفوض: أرض", "انتهت صلاحية ترخيص «فيلا للإيجار» فتوقف عرضه"]);
     expect(server.asked).toEqual(["asVisitor"]);
+  });
+
+  it("TAKEDOWN-RO (0384): an ad a report's takedown hid is drawn read-only — its title, cover and price under the mark, no link, no control, no notice; the others as ever", async () => {
+    const { MyPropertyActions } = await import("@/components/properties/MyPropertyActions");
+    const { PropertyCard } = await import("@/components/PropertyCard");
+    const { Notice } = await import("@/components/me/Notice");
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    // Hidden while rejected with a note, which would otherwise be told and offered an edit.
+    const page = await run("api", [ROWS[0], { ...ROWS[2], id: "p-9", title: "شقة مخفية", taken_down: true }]);
+    expect(all(page, TakenDownCard).map((e) => e.props)).toEqual([
+      { title: "شقة مخفية", image: "https://files.mokawlon.com/public/images/t2_a.webp", line: "450,000", index: 1 },
+    ]);
+    expect(all(page, PropertyCard).map((e) => (e.props.property as { href: string }).href)).toEqual(["/properties/%D8%B4%D9%82%D8%A9-p1"]);
+    expect(all(page, MyPropertyActions).map((e) => (e.props.property as { id: string }).id)).toEqual(["p-1"]);
+    expect(all(page, Notice)).toEqual([]);
+    const html = renderToStaticMarkup(createElement(TakenDownCard, { title: "شقة مخفية", image: null, line: "450,000" }));
+    expect(html).toContain("أُخفي بعد مراجعة بلاغ");
+    expect(html).toContain("شقة مخفية");
+    expect(html).not.toMatch(/<a\b|href=/);
   });
 
   it("MINE-CURSOR: a page past the fiftieth by G12's own cursor (`?cursor=`), «عقارات أقدم» to the next while core hands one back and none on the last; a cursor that is not G12's, or one past rows since removed, back to the first page", async () => {

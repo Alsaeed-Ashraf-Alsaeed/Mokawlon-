@@ -253,6 +253,18 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.asked).toEqual(["asVisitor"]);
   });
 
+  it("TAKEDOWN-RO (0384): a listing a report's takedown hid is drawn read-only — its title, cover and price under the mark, no link and no control; the others as ever", async () => {
+    const { MyListingActions } = await import("@/components/me/MyListingActions");
+    const { ListingCard } = await import("@/components/ListingCard");
+    const { TakenDownCard } = await import("@/components/me/TakenDownCard");
+    const page = await run("api", [ROWS[0], { ...ROWS[2], id: "l-9", title: "رمل مخفي", taken_down: true }]);
+    expect(all(page, TakenDownCard).map((e) => e.props)).toEqual([
+      { title: "رمل مخفي", image: "https://files.mokawlon.com/public/images/t2_b.webp", line: expect.any(String), index: 1 },
+    ]);
+    expect(all(page, ListingCard)).toHaveLength(1);
+    expect(all(page, MyListingActions).map((e) => (e.props.listing as { id: string }).id)).toEqual(["l-1"]);
+  });
+
   it("on the new backend with nobody signed in, or a sign-in that has ended: to /login, and back to the list after", async () => {
     await expect(run("api", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fgoods");
     expect(server.asked).toEqual(["asVisitor", "redirect /login?next=%2Fme%2Fgoods"]);

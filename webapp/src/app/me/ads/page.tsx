@@ -17,6 +17,7 @@ import { AD_STATUS_LABEL, myAdStanding, statusFrom, type AdStatus } from "@/lib/
 import { parseStamp } from "@/lib/models/askedService";
 import { Notice } from "@/components/me/Notice";
 import { MyAdActions } from "@/components/me/MyAdActions";
+import { TakenDownCard } from "@/components/me/TakenDownCard";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,8 @@ interface Mine {
   card: AdCardView;
   /** How many have seen it (I7's counter on the new backend, VIEW-COUNTS); drawn above none, as the app's «إعلاناتي» draws it. */
   views: number;
+  /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no action. */
+  takenDown: boolean;
 }
 
 /** How many ads a page draws: I8's largest page. */
@@ -46,7 +49,7 @@ async function firebaseMine(): Promise<Listed | null> {
   return { ads: (await myAds(phone)).map((a) => ({
     id: a.id, title: a.title, status: a.status, reviewNote: a.reviewNote, isActive: a.isActive,
     // A `DateTime.now().toString()` stamp on a Riyadh clock, read as isLive reads it; one that does not parse never ends.
-    expires: parseStamp(a.expiresAt), card: cardFromAd(a), views: a.views,
+    expires: parseStamp(a.expiresAt), card: cardFromAd(a), views: a.views, takenDown: false,
   })), next: null };
 }
 
@@ -78,7 +81,7 @@ async function apiMine(cursor: string | null): Promise<Listed | "again" | null> 
     return {
       id: m.id, title: m.title, status: statusFrom(m.status), reviewNote: m.reviewNote, isActive: m.isActive,
       expires: m.expiresAt === null ? null : new Date(m.expiresAt),
-      card: adCardFromMine(m, { trades: names, place: place.city }), views: m.views,
+      card: adCardFromMine(m, { trades: names, place: place.city }), views: m.views, takenDown: m.takenDown,
     };
   }));
   return { ads, next: found.value.nextCursor };
@@ -95,7 +98,8 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
   // Read once, so every card and its controls agree on whether a run has ended.
   const now = Date.now();
 
-  const rejected = ads.filter((a) => a.status === "rejected" && a.reviewNote);
+  // A row a takedown hid is drawn on its own, read-only (TAKEDOWN-RO): no notice of a rejection it can no longer act on.
+  const rejected = ads.filter((a) => !a.takenDown && a.status === "rejected" && a.reviewNote);
 
   return (
     <MeShell
@@ -133,6 +137,13 @@ export default async function MyAdsPage({ searchParams }: { searchParams: Promis
       ) : (
         <ul className="grid grid-cols-1 gap-6 sm:grid-cols-2 xl:grid-cols-3">
           {ads.map((a, i) => {
+            if (a.takenDown) return (
+              <li key={a.id} className="flex flex-col gap-3">
+                <ul>
+                  <TakenDownCard title={a.title} image={a.card.coverImage} line={a.card.price ?? undefined} index={i} />
+                </ul>
+              </li>
+            );
             const standing = myAdStanding(a.status, a.isActive, a.expires, now);
             const approved = a.status === "approved";
             return (
