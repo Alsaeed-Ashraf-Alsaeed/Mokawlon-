@@ -99,6 +99,8 @@ class PlanEntryCard extends StatelessWidget {
                   requestId: askedService.apiId,
                   viewerSide: viewerSide,
                   projectInProgress: askedService.isInProgress,
+                  // G6: a handed-over project takes work after the handover.
+                  projectCompleted: askedService.isCompleted,
                 ),
               ),
             );

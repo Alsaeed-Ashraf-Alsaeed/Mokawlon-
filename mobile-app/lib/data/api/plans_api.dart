@@ -206,6 +206,8 @@ ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
               note: asString(raw['note']),
               dueAt: asString(raw['dueAt']),
               updatedAt: asString(raw['updatedAt']),
+              // G6: E1 says which milestones came after the handover; only a true is one.
+              afterHandover: raw['afterHandover'] == true,
             )
               // Every photograph the API holds — E5 takes six — not the constructor's three, which
               // is what the app itself attaches: evidence another client attached is still shown.

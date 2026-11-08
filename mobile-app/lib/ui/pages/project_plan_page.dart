@@ -15,6 +15,7 @@ import '../../logic/project_plan_cubit/project_plan_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/animations.dart';
+import '../widgets/project_plan/add_work_dialog.dart';
 import '../widgets/project_plan/plan_share.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/project_plan/plan_widgets.dart';
@@ -50,7 +51,13 @@ class ProjectPlanPage extends StatelessWidget {
     this.viewerSide = '',
     this.store,
     this.projectInProgress = true,
+    this.projectCompleted = false,
   }) : super(key: key);
+
+  /// G6 (owner, 7 Nov: "Additions as own phase"): the project was handed over, so the customer
+  /// may add work after it — new milestones after the handed-over ones, which E2 keeps exactly as
+  /// they were (`handover_kept`) — and, with no schedule yet, open one of additions alone.
+  final bool projectCompleted;
 
   /// Whether the project is still in progress — the card's own reading of it.
   /// A store that drafts only then (the API, `PlanStore.editsFinished`) gets no
@@ -118,7 +125,8 @@ class ProjectPlanPage extends StatelessWidget {
           quotedTotal: quotedTotal,
           proposedStages: proposedStages,
           trade: trade,
-          projectInProgress: projectInProgress),
+          projectInProgress: projectInProgress,
+          projectCompleted: projectCompleted),
     );
   }
 }
@@ -129,10 +137,12 @@ class _ProjectPlanView extends StatefulWidget {
       required this.quotedTotal,
       required this.proposedStages,
       required this.trade,
-      required this.projectInProgress})
+      required this.projectInProgress,
+      this.projectCompleted = false})
       : super(key: key);
 
   final bool projectInProgress;
+  final bool projectCompleted;
 
   final num quotedTotal;
   final List<ProposedStage> proposedStages;
@@ -208,6 +218,38 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       showDoneToast('تم حفظ الخطة', context);
     }
     // A failure is surfaced by the BlocListener below, from `actionError`.
+  }
+
+  /// G6: the customer may add work after the handover (the site's `additions`).
+  bool _additions(ProjectPlanCubit cubit) => cubit.isCustomer && widget.projectCompleted;
+
+  /// G6: every milestone sent back exactly as it was — E2 refuses a changed handed-over one
+  /// (`handover_kept`) and a changed started one — so the schedule's own stages are the base of
+  /// every addition and removal.
+  List<ProjectStage> _kept(ProjectPlan? plan) => <ProjectStage>[...?plan?.stages];
+
+  /// G6: «إضافة أعمال إضافية». On a project with no schedule yet, the addition is its first
+  /// milestone (E2 opens a schedule of additions alone).
+  Future<void> _addWork(ProjectPlanCubit cubit, ProjectPlan? plan) async {
+    final bool? added = await showDialog<bool>(
+      context: context,
+      builder: (_) => AddWorkDialog(
+        maxStageAmount: cubit.maxStageAmount,
+        onSave: (ProjectStage addition) => cubit.savePlan(<ProjectStage>[..._kept(plan), addition]),
+      ),
+    );
+    if (!mounted || added != true) return;
+    showDoneToast('تم حفظ الخطة', context);
+  }
+
+  /// G6: an addition not yet started, taken off the schedule again — the ordinary redraft, which
+  /// E2 refuses for a handed-over milestone (`handover_kept`) or a started one.
+  Future<void> _removeWork(ProjectPlanCubit cubit, ProjectPlan plan, ProjectStage stage) async {
+    if (!_additions(cubit) || !stage.afterHandover) return;
+    final bool ok = await cubit.savePlan(
+        <ProjectStage>[for (final ProjectStage s in _kept(plan)) if (s.id != stage.id) s]);
+    if (!mounted || !ok) return;
+    showDoneToast('تم حفظ الخطة', context);
   }
 
   /// Asks for the sentence that goes with a move.
@@ -479,6 +521,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               textAlign: TextAlign.center,
               style: AppTheme.title,
             ),
+            if (!_additions(cubit)) ...<Widget>[
             SizedBox(height: 8.h),
             Text(
               cubit.isCustomer
@@ -493,6 +536,12 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               textAlign: TextAlign.center,
               style: AppTheme.caption.copyWith(height: 1.7),
             ),
+            ],
+            // G6: a handed-over project with no schedule opens one of additions alone.
+            if (_additions(cubit)) ...<Widget>[
+              SizedBox(height: 20.h),
+              _addWorkButton(cubit, state, null),
+            ],
             // Not on a project whose work has ended: E2 drafts only while it
             // goes on, and answers `no_hire` (rev, E-2 fix's LOW).
             if (cubit.isCustomer && widget.projectInProgress) ...<Widget>[
@@ -535,6 +584,8 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     ProjectPlanReady state,
     ProjectPlan plan,
   ) {
+    final List<ProjectStage> handedOver = <ProjectStage>[for (final ProjectStage s in plan.stages) if (!s.afterHandover) s];
+    final List<ProjectStage> added = <ProjectStage>[for (final ProjectStage s in plan.stages) if (s.afterHandover) s];
     return RefreshIndicator(
       color: AppTheme.accent,
       onRefresh: cubit.load,
@@ -569,15 +620,27 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               ],
             ),
           ),
-          for (int i = 0; i < plan.stages.length; i++)
-            StageTile(
-              index: i,
-              stage: plan.stages[i],
-              isCustomer: cubit.isCustomer,
-              isContractor: cubit.isContractor,
-              busy: state.busyStageId == plan.stages[i].id,
-              onAdvance: (StageStatus next) =>
-                  _confirmAndAdvance(cubit, plan.stages[i], next),
+          // G6: the handed-over milestones, then the work after the handover under its own
+          // heading — the order E2 keeps (every addition comes after the last of them).
+          for (final ProjectStage stage in handedOver) _stageTile(cubit, state, plan, stage, handedOver.indexOf(stage), false),
+          if (added.isNotEmpty) ...<Widget>[
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 22.h, 16.w, 0),
+              child: Row(
+                children: <Widget>[
+                  Container(width: 3.w, height: 16.h, color: AppTheme.accent),
+                  SizedBox(width: 8.w),
+                  // Flexible: the longest heading on the page, and a large system font must wrap it.
+                  Flexible(child: Text(kAdditionsHeading, style: AppTheme.sectionTitle)),
+                ],
+              ),
+            ),
+            for (final ProjectStage stage in added) _stageTile(cubit, state, plan, stage, added.indexOf(stage), true),
+          ],
+          if (_additions(cubit))
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
+              child: _addWorkButton(cubit, state, plan),
             ),
           if (!cubit.isParticipant)
             Padding(
@@ -589,6 +652,55 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  Widget _stageTile(ProjectPlanCubit cubit, ProjectPlanReady state, ProjectPlan plan, ProjectStage stage, int index, bool addition) {
+    final Widget tile = StageTile(
+      index: index,
+      stage: stage,
+      isCustomer: cubit.isCustomer,
+      isContractor: cubit.isContractor,
+      busy: state.busyStageId == stage.id,
+      onAdvance: (StageStatus next) => _confirmAndAdvance(cubit, stage, next),
+    );
+    // G6: «حذف» on an addition not yet started, the customer's alone.
+    if (!addition || !_additions(cubit) || stage.status != StageStatus.pending) return tile;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        tile,
+        Padding(
+          padding: EdgeInsetsDirectional.only(start: 16.w),
+          child: OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppTheme.textSecondary,
+              side: BorderSide(color: AppTheme.border),
+              shape: const StadiumBorder(),
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: state.saving ? null : () => _removeWork(cubit, plan, stage),
+            child: Text('حذف', style: TextStyle(fontSize: 13.r)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// G6: «إضافة أعمال إضافية», the customer's on a handed-over project.
+  Widget _addWorkButton(ProjectPlanCubit cubit, ProjectPlanReady state, ProjectPlan? plan) {
+    return SizedBox(
+      height: 46.h,
+      child: ElevatedButton.icon(
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.accent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+        ),
+        onPressed: state.saving ? null : () => _addWork(cubit, plan),
+        icon: Icon(Icons.add, size: 18.r, color: Colors.white),
+        label: Text(kAddWorkTitle, style: TextStyle(fontSize: 14.r, color: Colors.white)),
       ),
     );
   }

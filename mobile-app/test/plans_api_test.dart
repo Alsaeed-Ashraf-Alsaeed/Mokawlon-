@@ -99,6 +99,19 @@ void main() {
       expect(open.shouldRequestRatingFrom(asCustomer: true), isFalse, reason: 'no stars on a job the database holds open');
     });
 
+    test('G6: E1\'s afterHandover says which milestones came after the handover; only a true is one, and E2\'s body never sends it', () {
+      final Map<String, dynamic> wire = _wirePlan();
+      final List<dynamic> stages = wire['stages'] as List<dynamic>;
+      (stages[0] as Map<String, dynamic>)['afterHandover'] = false;
+      (stages[1] as Map<String, dynamic>)['afterHandover'] = true;
+      final ProjectPlan plan = planFromApi(wire);
+      expect(<bool>[for (final ProjectStage s in plan.stages) s.afterHandover], <bool>[false, true]);
+      expect(plan.stages[1].copyWith(title: 'x').afterHandover, isTrue, reason: 'an edit keeps the phase');
+      (stages[1] as Map<String, dynamic>)['afterHandover'] = 'true';
+      expect(planFromApi(wire).stages[1].afterHandover, isFalse, reason: 'CONTROL: a string is not a true');
+      expect(stagesToApi(plan.stages).every((Map<String, dynamic> m) => !m.containsKey('afterHandover')), isTrue);
+    });
+
     test('EVERY PHOTOGRAPH E1 names is kept — five here, past the three the app itself attaches — private and legacy alike', () {
       final Map<String, dynamic> wire = _wirePlan();
       final List<String> five = <String>[

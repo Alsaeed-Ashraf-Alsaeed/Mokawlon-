@@ -93,6 +93,7 @@ class ProjectStage {
     this.dueAt = '',
     List<String>? photos,
     this.apiId = '',
+    this.afterHandover = false,
   }) : photos = <String>[...(photos ?? const <String>[]).take(maxStagePhotos)];
 
   /// Stable identifier, so reordering or renaming a stage never moves the
@@ -103,6 +104,11 @@ class ProjectStage {
   /// The milestone's own id on the API, which a move and its photographs are
   /// addressed by (E4, E5); `''` when none was read. [toJson] leaves it out.
   final String apiId;
+
+  /// G6 (owner, 7 Nov: "Additions as own phase"): work agreed after the project was handed over,
+  /// drawn under «أعمال إضافية بعد التسليم». The API says which (0381): only its own save marks a
+  /// milestone an addition, so no client sends it — [toJson] and E2's body leave it out.
+  final bool afterHandover;
 
   final String title;
 
@@ -241,6 +247,7 @@ class ProjectStage {
       dueAt: dueAt ?? this.dueAt,
       photos: photos,
       apiId: apiId,
+      afterHandover: afterHandover,
     );
   }
 }

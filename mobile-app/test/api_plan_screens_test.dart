@@ -21,6 +21,7 @@ import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/project_plan_editor_page.dart';
 import 'package:real_state/ui/pages/project_plan_page.dart';
+import 'package:real_state/ui/widgets/project_plan/add_work_dialog.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 
 const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee91';
@@ -35,6 +36,10 @@ class _Store implements PlanStore {
   ProjectPlan? plan;
   final bool api;
   final List<String> calls = <String>[];
+  /// The milestone keys each save sent, in order (G6).
+  final List<List<String>> saved = <List<String>>[];
+  /// Thrown by the next save, when set.
+  Object? refuse;
   @override
   Future<void> rate(RateModel review) async => calls.add('rate ${review.rate}');
   @override
@@ -48,6 +53,12 @@ class _Store implements PlanStore {
   @override
   Future<ProjectPlan> save(ProjectPlan draft, {required bool resetAcceptance}) async {
     calls.add('save');
+    saved.add(<String>[for (final ProjectStage s in draft.stages) s.id]);
+    final Object? no = refuse;
+    if (no != null) {
+      refuse = null;
+      throw no;
+    }
     return draft;
   }
 
@@ -98,10 +109,29 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// A project the API answered, opened as [side]: the owner's own project carries their phone, the
 /// accepted quote carries none.
-ProjectPlanPage _apiPage(_Store store, {required String side, String viewer = _customer, bool inProgress = true}) => ProjectPlanPage(
+ProjectPlanPage _apiPage(_Store store, {required String side, String viewer = _customer, bool inProgress = true, bool completed = false}) => ProjectPlanPage(
       customerPhone: side == 'customer' ? _customer : '', serviceDate: '2026-09-24T10:00:00.000Z',
       contractorPhone: '', contractorName: 'مقاول', viewerPhone: viewer,
-      requestId: _p1, viewerSide: side, store: store, projectInProgress: inProgress,
+      requestId: _p1, viewerSide: side, store: store, projectInProgress: inProgress, projectCompleted: completed,
+    );
+
+/// A window tall enough that the whole schedule is built — a ListView builds only what shows.
+void _tall(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1080, 7200);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+}
+
+/// G6: a handed-over schedule — two paid milestones — with [added] after the handover.
+ProjectPlan _handedOver({String role = 'customer', List<StageStatus> added = const <StageStatus>[StageStatus.pending]}) => ProjectPlan(
+      apiRequestId: _p1, structureVersion: '7', myRole: role, contractorPhone: '', contractorName: 'مقاول',
+      acceptedByContractor: true, jobRecorded: added.every((StageStatus s) => s == StageStatus.paid),
+      stages: <ProjectStage>[
+        ProjectStage(id: 's1', apiId: _st1, title: 'الأساسات', amount: 100000, status: StageStatus.paid),
+        ProjectStage(id: 's2', title: 'العظم', amount: 200000, status: StageStatus.paid),
+        for (int i = 0; i < added.length; i++)
+          ProjectStage(id: 'a${i + 1}', title: 'مظلة ${i + 1}', amount: 5000, status: added[i], afterHandover: true),
+      ],
     );
 
 void main() {
@@ -240,6 +270,7 @@ void main() {
     expect(<Object>[api.requestId, api.viewerSide, api.projectInProgress], <Object>[_p1, 'contractor', true]);
     final ProjectPlanPage ended = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'completed'}), 'customer');
     expect(ended.projectInProgress, isFalse, reason: 'the card hands the page the project\'s own state');
+    expect(<bool>[api.projectCompleted, ended.projectCompleted], <bool>[false, true], reason: 'G6: the card says when the project was handed over');
   });
 
   testWidgets('A PROJECT WHOSE WORK HAS ENDED offers no create and no edit on the API — E2 drafts only while it is in progress (`no_hire`, `finished`); in progress the API offers both; ended, Firestore still offers both, as its callable checks no status (the control) (rev, E-2 fix\'s LOW) (API)', (WidgetTester tester) async {
@@ -259,6 +290,109 @@ void main() {
     final PlanStore api = planStoreFor(_p1);
     expect(api, isA<ApiPlanStore>());
     expect((api as ApiPlanStore).requestId, _p1);
+  });
+
+  group('G6, work after the handover (owner, 7 Nov: "Additions as own phase")', () {
+    testWidgets('THE CUSTOMER of a handed-over project sees the additions under their own heading, «حذف» on the one not started, the add button, and no editor', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: _handedOver(added: <StageStatus>[StageStatus.inProgress, StageStatus.pending]));
+      await _pump(tester, _apiPage(store, side: 'customer', inProgress: false, completed: true));
+      expect(find.text('أعمال إضافية بعد التسليم'), findsOneWidget);
+      expect(find.text('مظلة 1'), findsOneWidget, reason: 'CONTROL: the additions are drawn');
+      expect(find.text('حذف'), findsOneWidget, reason: 'only the addition not yet started');
+      expect(find.text('إضافة أعمال إضافية'), findsOneWidget);
+      expect(find.byTooltip('تعديل الخطة'), findsNothing, reason: 'the handed-over milestones are not the editor\'s');
+      final double heading = tester.getTopLeft(find.text('أعمال إضافية بعد التسليم')).dy;
+      expect(tester.getTopLeft(find.text('العظم')).dy, lessThan(heading), reason: 'the handover first');
+      expect(tester.getTopLeft(find.text('مظلة 1')).dy, greaterThan(heading));
+
+      await tester.tap(find.text('حذف'));
+      await _settle(tester);
+      expect(store.saved.single, <String>['s1', 's2', 'a1'], reason: 'every other milestone sent back as it was');
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('THE CONTRACTOR sees the same heading, and neither the add button nor «حذف»; with no addition there is no heading (the control)', (WidgetTester tester) async {
+      _tall(tester);
+      await _pump(tester, _apiPage(_Store(api: true, plan: _handedOver(role: 'contractor')), side: 'contractor', viewer: _contractor, inProgress: false, completed: true));
+      expect(find.text('أعمال إضافية بعد التسليم'), findsOneWidget);
+      expect(find.text('إضافة أعمال إضافية'), findsNothing);
+      expect(find.text('حذف'), findsNothing);
+      await _pump(tester, _apiPage(_Store(api: true, plan: _handedOver(role: 'contractor', added: const <StageStatus>[])), side: 'contractor', viewer: _contractor, inProgress: false, completed: true));
+      expect(find.text('أعمال إضافية بعد التسليم'), findsNothing);
+    });
+
+    testWidgets('A PROJECT IN PROGRESS offers no additions, only its editor (the control)', (WidgetTester tester) async {
+      _tall(tester);
+      await _pump(tester, _apiPage(_Store(api: true, plan: _plan(role: 'customer')), side: 'customer'));
+      expect(find.byTooltip('تعديل الخطة'), findsOneWidget);
+      expect(find.text('إضافة أعمال إضافية'), findsNothing);
+      await _pump(tester, _apiPage(_Store(api: true), side: 'customer'));
+      expect(find.text('إضافة أعمال إضافية'), findsNothing);
+    });
+
+    testWidgets('THE FORM says what is missing before anything is sent, then sends every milestone as it was with the new one after them, and closes', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: _handedOver());
+      await _pump(tester, _apiPage(store, side: 'customer', inProgress: false, completed: true));
+      await tester.tap(find.text('إضافة أعمال إضافية'));
+      await _settle(tester);
+      expect(find.widgetWithText(AlertDialog, 'إضافة أعمال إضافية'), findsOneWidget);
+      await tester.tap(find.text('حفظ'));
+      await _settle(tester);
+      expect(find.text('اكتب اسمًا لكل مرحلة'), findsOneWidget);
+      await tester.enterText(find.widgetWithText(TextField, 'اسم المرحلة'), 'ملحق السطح');
+      await tester.tap(find.text('حفظ'));
+      await _settle(tester);
+      expect(find.text('اكتب مبلغًا صحيحًا لكل مرحلة'), findsOneWidget);
+      expect(store.saved, isEmpty, reason: 'nothing sent while the form is wrong');
+
+      await tester.enterText(find.widgetWithText(TextField, '0'), '12000');
+      await tester.tap(find.text('حفظ'));
+      await _settle(tester);
+      expect(store.saved.single.take(3), <String>['s1', 's2', 'a1']);
+      expect(store.saved.single, hasLength(4), reason: 'the new one last');
+      expect(find.byType(AlertDialog), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('A REFUSED ADDITION keeps the form open with what was typed; with no schedule yet the addition is its first milestone', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: _handedOver())..refuse = StateError(kPlanTooManyStages);
+      await _pump(tester, _apiPage(store, side: 'customer', inProgress: false, completed: true));
+      await tester.tap(find.text('إضافة أعمال إضافية'));
+      await _settle(tester);
+      await tester.enterText(find.widgetWithText(TextField, 'اسم المرحلة'), 'ملحق السطح');
+      await tester.enterText(find.widgetWithText(TextField, '0'), '12000');
+      await tester.tap(find.text('حفظ'));
+      await _settle(tester);
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('ملحق السطح'), findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+
+      final _Store none = _Store(api: true);
+      await _pump(tester, _apiPage(none, side: 'customer', inProgress: false, completed: true));
+      expect(find.text('لا توجد خطة دفعات بعد'), findsOneWidget);
+      expect(find.text('إنشاء خطة الدفعات'), findsNothing);
+      await tester.tap(find.text('إضافة أعمال إضافية'));
+      await _settle(tester);
+      await tester.enterText(find.widgetWithText(TextField, 'اسم المرحلة'), 'ملحق السطح');
+      await tester.enterText(find.widgetWithText(TextField, '0'), '12000');
+      await tester.tap(find.text('حفظ'));
+      await _settle(tester);
+      expect(none.saved.single, hasLength(1));
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    test('THE FORM\'S RULES: a name, a whole number of riyals, and the one-milestone cap', () {
+      expect(addWorkError(' ', '5', null), 'اكتب اسمًا لكل مرحلة');
+      expect(addWorkError('x', '', null), 'اكتب مبلغًا صحيحًا لكل مرحلة');
+      expect(addWorkError('x', '1.5', null), 'اكتب مبلغًا صحيحًا لكل مرحلة');
+      expect(addWorkError('x', '${ProjectStage.maxAmount + 1}', ProjectStage.maxAmount), kPlanStageAmountTooLarge);
+      expect(addWorkError('x', '${ProjectStage.maxAmount}', ProjectStage.maxAmount), isNull);
+      expect(addWorkError('x', '0', null), isNull, reason: 'the editor takes zero too');
+    });
   });
 
   group('the cubit\'s sides and what the store files', () {
