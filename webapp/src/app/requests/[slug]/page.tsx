@@ -24,6 +24,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { PlanEntry } from "@/components/PlanEntry";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
 
 // A page rendered while its project was open keeps that render — the access notes included — for up to
@@ -170,6 +171,12 @@ export default async function RequestPage({ params }: Params) {
 
       <Container className="grid gap-10 pb-[var(--section-y)] pt-11 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0 space-y-9">
+          {/* «مراحل المشروع والدفعات», the app's PlanEntryCard, for the project's two parties alone: once a contractor
+              is hired there is a schedule to agree on, and a plan notice opens this page for both. Who is looking is
+              asked in the browser (the page is one cached page for everybody); a guest is asked nothing. */}
+          {signIn === "api" && request.quoteKey && (request.status === "inProgress" || request.status === "completed") && (
+            <PlanEntry requestId={request.quoteKey} />
+          )}
           {/* The description, to every visitor (0316): the same text on the shared page that
               `revalidate` serves to all of them. */}
           <RequestDescription details={request.details} />
