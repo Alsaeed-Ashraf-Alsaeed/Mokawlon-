@@ -500,6 +500,49 @@ void main() {
       expect((c.state as ProjectPlanReady).plan!.ratedByContractor, isTrue);
     });
 
+    test('E7 R2 OVER THE API: a refusal carries its reason, trimmed; an empty one and an agreement send none', () async {
+      Future<Map<String, dynamic>> answered(bool agree, String reason) async {
+        final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+            ? http.Response(jsonEncode(_wirePlan(accepted: true, role: 'contractor')..['closeAskedAt'] = '2026-11-08T10:00:00Z'), 200, headers: _json)
+            : http.Response(jsonEncode(<String, dynamic>{'ok': true}), 200, headers: _json));
+        final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+        await c.load();
+        expect(await c.answerCloseAsk(agree: agree, reason: reason), isTrue);
+        final http.Request post = s.requests.firstWhere((http.Request r) => r.method == 'POST');
+        expect(post.url.path, '/api/v1/requests/$_p1/plan/closing/answer');
+        return jsonDecode(post.body) as Map<String, dynamic>;
+      }
+
+      expect(await answered(false, '  بدأنا التجهيز  '), <String, dynamic>{'agree': false, 'reason': 'بدأنا التجهيز'});
+      expect(await answered(false, '   '), <String, dynamic>{'agree': false});
+      expect(await answered(true, 'لا يُرسل'), <String, dynamic>{'agree': true}, reason: 'a reason with an agreement is 0386\'s 400');
+    });
+
+    test('E7 R2 THE STORE on its own (each layer holds without the cubit): trims, sends no empty reason, never one with an agreement', () async {
+      final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'ok': true}), 200, headers: _json));
+      final ApiPlanStore store = s.store();
+      await store.answerCloseAsk(agree: false, reason: '  سبب  ');
+      await store.answerCloseAsk(agree: false, reason: ' ');
+      await store.answerCloseAsk(agree: true, reason: 'سبب');
+      expect(<Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)], <Object?>[
+        <String, dynamic>{'agree': false, 'reason': 'سبب'},
+        <String, dynamic>{'agree': false},
+        <String, dynamic>{'agree': true},
+      ]);
+    });
+
+    test('E7 R2: a reason past 300 is refused before the wire, and 300 exactly is sent', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, role: 'contractor')..['closeAskedAt'] = '2026-11-08T10:00:00Z'), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'ok': true}), 200, headers: _json));
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      expect(await c.answerCloseAsk(agree: false, reason: 'س' * (kCloseRefusalReasonMax + 1)), isFalse);
+      expect(s.requests.where((http.Request r) => r.method == 'POST'), isEmpty);
+      expect(await c.answerCloseAsk(agree: false, reason: 'س' * kCloseRefusalReasonMax), isTrue);
+      expect((jsonDecode(s.requests.firstWhere((http.Request r) => r.method == 'POST').body) as Map<String, dynamic>)['reason'], hasLength(kCloseRefusalReasonMax));
+    });
+
     test('OVER THE API the rating\'s words go as F4\'s body, trimmed (R1)', () async {
       final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
           ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'contractor', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)

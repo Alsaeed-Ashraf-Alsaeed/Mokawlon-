@@ -59,7 +59,7 @@ class _Store implements PlanStore {
   Future<void> withdrawCloseAsk() => throw UnimplementedError();
 
   @override
-  Future<void> answerCloseAsk({required bool agree}) => throw UnimplementedError();
+  Future<void> answerCloseAsk({required bool agree, String reason = ''}) => throw UnimplementedError();
 
   @override
   Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) =>

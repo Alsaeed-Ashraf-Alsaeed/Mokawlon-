@@ -144,10 +144,16 @@ class ApiPlanStore implements PlanStore {
 
   /// E7, `POST /requests/:id/plan/closing/answer`: the contractor agrees (the schedule is deleted
   /// with its milestones) or refuses (the ask is cleared, nothing else changes). 409 `not_asked`
-  /// when the customer withdrew meanwhile. The server tells the customer.
+  /// when the customer withdrew meanwhile. The server tells the customer, with the refusal's
+  /// [reason] when there is one (0386, at most [kCloseRefusalReasonMax]; a reason with an
+  /// agreement is a 400, so it is never sent with one, and an empty one is not sent at all).
   @override
-  Future<void> answerCloseAsk({required bool agree}) => _refused(() async {
-        await _client.postJson('$_plan/closing/answer', <String, dynamic>{'agree': agree}, auth: true);
+  Future<void> answerCloseAsk({required bool agree, String reason = ''}) => _refused(() async {
+        final String why = reason.trim();
+        await _client.postJson('$_plan/closing/answer', <String, dynamic>{
+          'agree': agree,
+          if (!agree && why.isNotEmpty) 'reason': why,
+        }, auth: true);
       });
 
   Future<T> _refused<T>(Future<T> Function() call) async {

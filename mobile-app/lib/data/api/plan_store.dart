@@ -48,8 +48,9 @@ abstract class PlanStore {
   Future<void> withdrawCloseAsk();
 
   /// E7: the contractor answers the ask: [agree] deletes the schedule, otherwise it stays exactly
-  /// as it was. The server tells the customer.
-  Future<void> answerCloseAsk({required bool agree});
+  /// as it was. The server tells the customer, with the contractor's [reason] for a refusal when
+  /// they gave one (0386; empty = none, and never sent with an agreement).
+  Future<void> answerCloseAsk({required bool agree, String reason = ''});
 
   /// One move of [stage] on the matrix, with what the acting party said and — on a submission —
   /// the photographs picked for it (the API takes their upload ids); returns when.

@@ -87,6 +87,8 @@ class _Store implements PlanStore {
   /// the server then holds (an agreement always holds none).
   Object? refuseClosing;
   final Map<String, ProjectPlan?> after = <String, ProjectPlan?>{};
+  /// The reason a refusal carried (R2), the last one.
+  String? refusalReason;
   void _closing(String call) {
     calls.add(call);
     final Object? no = refuseClosing;
@@ -106,7 +108,10 @@ class _Store implements PlanStore {
   @override
   Future<void> withdrawCloseAsk() async => _closing('withdraw');
   @override
-  Future<void> answerCloseAsk({required bool agree}) async => _closing(agree ? 'agree' : 'refuse');
+  Future<void> answerCloseAsk({required bool agree, String reason = ''}) async {
+    refusalReason = reason;
+    _closing(agree ? 'agree' : 'refuse');
+  }
 
   @override
   Future<String> move(ProjectStage s, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) async {
@@ -543,6 +548,8 @@ void main() {
     final Finder agree = find.widgetWithText(ElevatedButton, kAgreeClose);
     final Finder agreeInDialog = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, kAgreeClose));
     final Finder refuse = find.widgetWithText(OutlinedButton, kRefuseClose);
+    final Finder refuseInDialog = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, kRefuseClose));
+    final Finder reasonBox = find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextField));
     final Finder withdraw = find.widgetWithText(OutlinedButton, kWithdrawCloseAsk);
     final Finder start = find.text('بدء التنفيذ');
     ProjectPlanPage page(_Store store, String side) =>
@@ -592,9 +599,21 @@ void main() {
       await _pump(tester, page(store, 'contractor'));
       expect(find.text(kCloseAskedToContractor), findsOneWidget);
       expect(<int>[agree.evaluate().length, refuse.evaluate().length, start.evaluate().length], <int>[1, 1, 0]);
+      // R2: «رفض الحذف» asks why first; «إلغاء» refuses nothing.
       await tester.tap(refuse);
       await _settle(tester);
+      expect(<int>[find.text(kRefusalReasonTitle).evaluate().length, find.text(kRefusalReasonLede).evaluate().length], <int>[1, 1]);
+      expect(tester.widget<TextField>(reasonBox).maxLength, kCloseRefusalReasonMax);
+      await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('إلغاء')));
+      await _settle(tester);
+      expect(store.calls, <String>['fetch'], reason: '«إلغاء» refuses nothing');
+      await tester.tap(refuse);
+      await _settle(tester);
+      await tester.enterText(reasonBox, '  بدأنا التجهيز في الموقع  ');
+      await tester.tap(refuseInDialog);
+      await _settle(tester);
       expect(store.calls, <String>['fetch', 'refuse', 'fetch']);
+      expect(store.refusalReason, 'بدأنا التجهيز في الموقع', reason: 'the reason goes, trimmed');
       expect(<int>[find.text(kCloseAskedToContractor).evaluate().length, start.evaluate().length], <int>[0, 2]);
       expect(find.text('الأساسات'), findsOneWidget);
     });
@@ -626,6 +645,9 @@ void main() {
       store.plan = agreed(role: 'contractor'); // the customer withdraws on their phone
       await tester.tap(refuse);
       await _settle(tester);
+      await tester.tap(refuseInDialog); // an empty box still refuses, with no reason
+      await _settle(tester);
+      expect(store.refusalReason, '');
       expect(find.text('لم يعد هناك طلب لحذف الخطة'), findsOneWidget);
       expect(store.calls, <String>['fetch', 'refuse', 'fetch']);
       expect(<int>[find.text(kCloseAskedToContractor).evaluate().length, start.evaluate().length], <int>[0, 2]);
@@ -687,6 +709,20 @@ void main() {
 
       expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', yes, true, 'CONTROL agree'), <String>['fetch', 'agree', 'fetch']);
       expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', no, true, 'CONTROL refuse'), <String>['fetch', 'refuse', 'fetch']);
+      // R2: the cubit hands the store no reason with an agreement, trims a refusal's, and refuses one past 300.
+      Future<String?> reasonSent(bool agreeing, String reason) async {
+        final _Store s = _Store(api: true, plan: agreed(role: 'contractor', asked: true));
+        final ProjectPlanCubit c = ProjectPlanCubit(
+          customerPhone: '', serviceDate: 'd', contractorPhone: '', contractorName: 'مقاول',
+          viewerPhone: _contractor, viewerSide: 'contractor', store: s,
+        );
+        await c.load();
+        await c.answerCloseAsk(agree: agreeing, reason: reason);
+        await c.close();
+        return s.refusalReason;
+      }
+      expect(<String?>[await reasonSent(true, 'سبب'), await reasonSent(false, '  سبب  '), await reasonSent(false, 'س' * (kCloseRefusalReasonMax + 1))],
+          <String?>['', 'سبب', null]);
       expect(await tried(agreed(role: 'contractor'), 'contractor', yes, false, 'nothing asked'), <String>['fetch']);
       expect(await tried(agreed(asked: true), 'customer', no, false, 'the customer'), <String>['fetch']);
 

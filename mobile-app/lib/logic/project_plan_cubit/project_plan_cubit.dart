@@ -237,11 +237,15 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   }
 
   /// E7: the contractor answers the ask. [agree] deletes the schedule; a refusal leaves it exactly
-  /// as it was, the ask cleared.
-  Future<bool> answerCloseAsk({required bool agree}) {
+  /// as it was, the ask cleared, and carries the contractor's [reason] to the customer when there
+  /// is one (owner, 8 Nov, to main2: "fix them all the best way"; main2's R2). A reason past
+  /// [kCloseRefusalReasonMax] is refused here, as 0386 would.
+  Future<bool> answerCloseAsk({required bool agree, String reason = ''}) {
     final ProjectPlan? plan = _shown;
     if (plan == null || !isContractor || !plan.closeAsked) return Future<bool>.value(false);
-    return _closing('answerCloseAsk', () => _store.answerCloseAsk(agree: agree), deletes: agree);
+    final String why = agree ? '' : reason.trim();
+    if (why.length > kCloseRefusalReasonMax) return Future<bool>.value(false);
+    return _closing('answerCloseAsk', () => _store.answerCloseAsk(agree: agree, reason: why), deletes: agree);
   }
 
   ProjectPlan? get _shown {

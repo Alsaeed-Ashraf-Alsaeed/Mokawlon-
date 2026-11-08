@@ -787,7 +787,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                 ),
                 OutlinedButton(
                   style: outlined,
-                  onPressed: state.saving ? null : () => cubit.answerCloseAsk(agree: false),
+                  onPressed: state.saving ? null : () => _refuseClose(cubit),
                   child: Text(kRefuseClose, style: TextStyle(fontSize: 14.r)),
                 ),
               ],
@@ -809,6 +809,17 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
   /// E7: the contractor's agreement deletes the schedule for good, so it asks first.
   Future<void> _confirmAndAgreeClose(ProjectPlanCubit cubit) async {
     if (await _confirm(kAgreeClose, kAgreeCloseQuestion, kAgreeClose) && mounted) await cubit.answerCloseAsk(agree: true);
+  }
+
+  /// E7 R2: «رفض الحذف» asks why first. The reason is optional: an empty box still refuses, with
+  /// none sent; «إلغاء» refuses nothing.
+  Future<void> _refuseClose(ProjectPlanCubit cubit) async {
+    final String? reason = await showDialog<String>(
+      context: context,
+      builder: (BuildContext ctx) => const _RefusalReasonPrompt(),
+    );
+    if (reason == null || !mounted) return;
+    await cubit.answerCloseAsk(agree: false, reason: reason);
   }
 
   /// A right-to-left question with «إلغاء» and a red [action]; true only when the action is chosen.
@@ -851,6 +862,71 @@ const String kCloseAskedToContractor = 'طلب العميل حذف خطة الد
 const String kAgreeClose = 'الموافقة على الحذف';
 const String kAgreeCloseQuestion = 'ستُحذف خطة الدفعات بمراحلها، ولا يمكن التراجع عن ذلك.';
 const String kRefuseClose = 'رفض الحذف';
+const String kRefusalReasonTitle = 'سبب الرفض';
+const String kRefusalReasonLede = 'اكتب للعميل سبب رفضك حذف الخطة، ويصله مع الإشعار.';
+
+/// E7 R2: the contractor's reason for refusing the customer's ask, sent with the notice. Owns its
+/// controller for the same reason as [_StageNotePrompt]. Pops the trimmed text, which may be empty
+/// (refuse with no reason), or null on «إلغاء».
+class _RefusalReasonPrompt extends StatefulWidget {
+  const _RefusalReasonPrompt();
+
+  @override
+  State<_RefusalReasonPrompt> createState() => _RefusalReasonPromptState();
+}
+
+class _RefusalReasonPromptState extends State<_RefusalReasonPrompt> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        title: Text(kRefusalReasonTitle, style: AppTheme.title),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              kRefusalReasonLede,
+              textAlign: TextAlign.right,
+              style: AppTheme.caption.copyWith(height: 1.6),
+            ),
+            SizedBox(height: 12.h),
+            TextField(
+              controller: _controller,
+              maxLines: 3,
+              maxLength: kCloseRefusalReasonMax,
+              textAlign: TextAlign.right,
+              style: AppTheme.body,
+              decoration: InputDecoration(
+                hintText: 'اختياري',
+                hintStyle: AppTheme.caption,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r)),
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('إلغاء', style: TextStyle(color: AppTheme.textSecondary)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+            child: Text(kRefuseClose, style: TextStyle(color: Colors.red.shade700)),
+          ),
+        ],
+      ),
+    );
+  }
+}
 
 /// The note dialog for a stage move. Owns its [TextEditingController] so the
 /// controller is disposed with the route element, after the exit transition —

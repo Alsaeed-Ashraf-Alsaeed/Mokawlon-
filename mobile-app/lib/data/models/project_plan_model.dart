@@ -59,6 +59,10 @@ const String kPlanStageAmountTooLarge = 'لا يمكن أن يتجاوز مبل�
 
 /// What the plan card says when every milestone is paid on a schedule the
 /// server has not completed ([ProjectPlan.allPaid] without [ProjectPlan.isComplete]).
+/// E7: the most a contractor's reason for refusing to delete an agreed schedule may hold (0386's
+/// `reason` `maxLength`, which the site holds to the same number).
+const int kCloseRefusalReasonMax = 300;
+
 const String kPlanPaidAwaitingAcceptance = 'كل الدفعات مسددة، ويكتمل المشروع حين يوافق المقاول على الخطة المعدّلة.';
 
 /// Bounds a note to [ProjectStage.maxNoteLength], collapsing whitespace.
