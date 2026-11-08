@@ -108,6 +108,19 @@ class ApiPlanStore implements PlanStore {
     });
   }
 
+  /// E6, `DELETE /requests/:id/plan`: 204, or 409 `accepted` / `stage_started`, 403 for anyone
+  /// but the customer. A 404 is a schedule already gone (closed on the site, say): what the
+  /// customer asked for, so the cubit reads back as after a 204.
+  @override
+  Future<void> close() async {
+    try {
+      await _client.delete(_plan, auth: true);
+    } on ApiException catch (e) {
+      if (e.status == 404) return;
+      throw StateError(planRefusal(e));
+    }
+  }
+
   Future<T> _refused<T>(Future<T> Function() call) async {
     try {
       return await call();

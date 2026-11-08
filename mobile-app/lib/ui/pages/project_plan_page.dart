@@ -642,6 +642,11 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
               child: _addWorkButton(cubit, state, plan),
             ),
+          if (cubit.isCustomer && plan.closable)
+            Padding(
+              padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
+              child: _closePlanButton(cubit, state),
+            ),
           if (!cubit.isParticipant)
             Padding(
               padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
@@ -704,7 +709,55 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       ),
     );
   }
+
+  /// E6: «حذف الخطة», the customer's while [ProjectPlan.closable].
+  Widget _closePlanButton(ProjectPlanCubit cubit, ProjectPlanReady state) {
+    return SizedBox(
+      height: 46.h,
+      child: OutlinedButton.icon(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.red.shade700,
+          side: BorderSide(color: Colors.red.shade200),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+        ),
+        onPressed: state.saving ? null : () => _confirmAndClose(cubit),
+        icon: Icon(Icons.delete_outline, size: 18.r),
+        label: Text(kClosePlan, style: TextStyle(fontSize: 14.r)),
+      ),
+    );
+  }
+
+  /// Asks first: the contractor is told, and the schedule is gone. Success needs no toast, as on
+  /// the site: the page then says «لا توجد خطة دفعات بعد».
+  Future<void> _confirmAndClose(ProjectPlanCubit cubit) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text(kClosePlan, style: AppTheme.title),
+          content: Text(kClosePlanQuestion, textAlign: TextAlign.right, style: AppTheme.body),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء', style: TextStyle(color: AppTheme.textSecondary)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: Text(kClosePlan, style: TextStyle(color: Colors.red.shade700)),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await cubit.closePlan();
+  }
 }
+
+/// E6, the site's words (window.confirm there: «حذف الخطة — …»).
+const String kClosePlan = 'حذف الخطة';
+const String kClosePlanQuestion = 'هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.';
 
 /// The note dialog for a stage move. Owns its [TextEditingController] so the
 /// controller is disposed with the route element, after the exit transition —

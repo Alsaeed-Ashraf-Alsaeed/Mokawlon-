@@ -18,6 +18,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
+import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/project_plan_editor_page.dart';
 import 'package:real_state/ui/pages/project_plan_page.dart';
@@ -66,6 +67,19 @@ class _Store implements PlanStore {
   Future<String> accept(ProjectPlan p) async {
     calls.add('accept v${p.structureVersion}');
     return 'now';
+  }
+
+  /// Thrown by the next close, when set (E6).
+  Object? refuseClose;
+  @override
+  Future<void> close() async {
+    calls.add('close');
+    final Object? no = refuseClose;
+    if (no != null) {
+      refuseClose = null;
+      throw no;
+    }
+    plan = null;
   }
 
   @override
@@ -392,6 +406,89 @@ void main() {
       expect(addWorkError('x', '${ProjectStage.maxAmount + 1}', ProjectStage.maxAmount), kPlanStageAmountTooLarge);
       expect(addWorkError('x', '${ProjectStage.maxAmount}', ProjectStage.maxAmount), isNull);
       expect(addWorkError('x', '0', null), isNull, reason: 'the editor takes zero too');
+    });
+  });
+
+  group('E6, «حذف الخطة» (owner, 8 Nov, first-hand to main2: "Add «حذف الخطة»")', () {
+    // plan_close's rule: nobody accepted it, and every milestone is pending.
+    ProjectPlan open({String role = 'customer', bool accepted = false,
+            List<StageStatus> statuses = const <StageStatus>[StageStatus.pending, StageStatus.pending]}) =>
+        _plan(role: role, accepted: accepted, statuses: statuses);
+    final Finder button = find.widgetWithText(OutlinedButton, 'حذف الخطة');
+    final Finder confirm = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'حذف الخطة'));
+
+    testWidgets('THE CUSTOMER of a schedule nobody accepted and nothing started on is offered it; asked first, «إلغاء» sends nothing; confirmed, the store closes it once, reads it back, and the page says there is none', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: open());
+      await _pump(tester, _apiPage(store, side: 'customer'));
+      expect(button, findsOneWidget);
+
+      await tester.tap(button);
+      await _settle(tester);
+      expect(find.text('هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.'), findsOneWidget);
+      expect(confirm, findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(store.calls, isNot(contains('close')));
+      expect(find.text('الأساسات'), findsOneWidget, reason: 'cancelled: the schedule is as it was');
+
+      await tester.tap(button);
+      await _settle(tester);
+      await tester.tap(confirm);
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'close', 'fetch'], reason: 'one close, then read back, never predicted');
+      expect(find.text('لا توجد خطة دفعات بعد'), findsOneWidget);
+      expect(find.text('الأساسات'), findsNothing);
+      expect(button, findsNothing);
+    });
+
+    testWidgets('NOT OFFERED once the contractor accepted, once any milestone started, or to the contractor; the open schedule to its customer is (the control)', (WidgetTester tester) async {
+      _tall(tester);
+      Future<void> offered(ProjectPlan p, String side, Matcher m, String why) async {
+        await _pump(tester, _apiPage(_Store(api: true, plan: p), side: side, viewer: side == 'contractor' ? _contractor : _customer));
+        expect(button, m, reason: why);
+      }
+
+      await offered(open(), 'customer', findsOneWidget, 'CONTROL: open, and the customer');
+      await offered(open(accepted: true), 'customer', findsNothing, 'accepted');
+      await offered(open(statuses: const <StageStatus>[StageStatus.inProgress, StageStatus.pending]), 'customer', findsNothing, 'the first started');
+      await offered(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.submitted]), 'customer', findsNothing, 'the last submitted');
+      await offered(open(role: 'contractor'), 'contractor', findsNothing, 'the contractor');
+    });
+
+    testWidgets('A REFUSAL is the page\'s toast in the plan\'s words; the schedule stays, its button too, and nothing is read back', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: open())..refuseClose = StateError('بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا');
+      await _pump(tester, _apiPage(store, side: 'customer'));
+      await tester.tap(button);
+      await _settle(tester);
+      await tester.tap(confirm);
+      await _settle(tester);
+      expect(find.text('بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا'), findsOneWidget);
+      expect(find.text('الأساسات'), findsOneWidget);
+      expect(button, findsOneWidget);
+      expect(store.calls, <String>['fetch', 'close']);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    test('THE CUBIT sends nothing for a schedule that is not closable, or for the contractor; the control closes, and holds no schedule after', () async {
+      Future<_Store> tried(ProjectPlan p, String side, bool expected) async {
+        final _Store s = _Store(api: true, plan: p);
+        final ProjectPlanCubit c = ProjectPlanCubit(
+          customerPhone: '', serviceDate: 'd', contractorPhone: '', contractorName: 'مقاول',
+          viewerPhone: side == 'contractor' ? _contractor : _customer, viewerSide: side, store: s,
+        );
+        await c.load();
+        expect(await c.closePlan(), expected, reason: '$side ${p.acceptedByContractor} ${p.stages.map((ProjectStage x) => x.status.name)}');
+        if (expected) expect((c.state as ProjectPlanReady).plan, isNull);
+        await c.close();
+        return s;
+      }
+
+      expect((await tried(open(accepted: true), 'customer', false)).calls, isNot(contains('close')));
+      expect((await tried(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.paid]), 'customer', false)).calls, isNot(contains('close')));
+      expect((await tried(open(role: 'contractor'), 'contractor', false)).calls, isNot(contains('close')));
+      expect((await tried(open(), 'customer', true)).calls, <String>['fetch', 'close', 'fetch']);
     });
   });
 

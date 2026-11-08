@@ -211,6 +211,40 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     }
   }
 
+  /// E6, «حذف الخطة»: the customer drops a schedule the contractor has not accepted and nothing
+  /// has started on ([ProjectPlan.closable]). Once the server has taken it, the plan is read
+  /// back, never predicted, and the page then shows «لا توجد خطة دفعات بعد». A refusal is the
+  /// page's toast and leaves the plan as it was.
+  Future<bool> closePlan() async {
+    final ProjectPlanStates current = state;
+    if (current is! ProjectPlanReady) return false;
+    final ProjectPlan? plan = current.plan;
+    if (plan == null || !isCustomer || !plan.closable) return false;
+
+    emit(current.copyWith(saving: true, clearActionError: true));
+    try {
+      await _store.close();
+    } catch (e, s) {
+      _logError('closePlan', e, s);
+      if (isClosed) return false;
+      emit(current.copyWith(saving: false, actionError: _describeError(e)));
+      return false;
+    }
+    if (isClosed) return true;
+    // `_readBack` keeps the plan on screen when the read finds none, which is this read's
+    // expected answer. A read that fails after the delete landed still has no schedule to show.
+    ProjectPlan? fresh;
+    try {
+      fresh = await _store.fetch();
+    } catch (e, s) {
+      _logError('closePlan read-back', e, s);
+    }
+    if (isClosed) return true;
+    _learnSide(fresh);
+    emit(ProjectPlanReady(plan: fresh));
+    return true;
+  }
+
   /// Moves one stage forward (or hands a submitted stage back).
   ///
   /// E4, then the schedule read back

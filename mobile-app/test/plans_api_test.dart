@@ -251,6 +251,22 @@ void main() {
           'لم يوافق المقاول على الخطة بعد');
     });
 
+    test('E6 «حذف الخطة» is a signed DELETE at the project\'s own address; its two refusals are the plan\'s words; anyone but the customer is the forbidden line; a schedule already gone is no refusal', () async {
+      final _Server server = _Server(answer: (_) => http.Response('', 204));
+      await server.store().close();
+      final http.Request req = server.requests.single;
+      expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['DELETE', '/api/v1/requests/$_p1/plan', 'Bearer acc']);
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'accepted')).store().close()),
+          'وافق المقاول على الخطة، فلم يعد حذفها ممكنًا');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'stage_started')).store().close()),
+          'بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا');
+      expect(await _sentence(_Server(answer: (_) => _refusal(403, 'forbidden', reason: 'not_the_customer')).store().close()),
+          'لا تملك صلاحية هذا الإجراء');
+      expect(await _sentence(_Server(answer: (_) => _refusal(404, 'not_found')).store().close()), 'no refusal');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'finished')).store().close()),
+          'اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا', reason: 'CONTROL: any other refusal is still said');
+    });
+
     test('THE CAPS\' SENTENCES say the constants: thirty from `maxStages` itself; «مئة مليون» in words, so `maxAmount` is held to it here', () {
       expect(kPlanTooManyStages, contains('${ProjectPlan.maxStages}'));
       expect(ProjectStage.maxAmount, 100000000, reason: 'kPlanStageAmountTooLarge says «مئة مليون»: change both or neither');

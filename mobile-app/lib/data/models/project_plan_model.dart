@@ -578,6 +578,10 @@ class ProjectPlan {
   /// open (finder, E-1 M1).
   bool get isComplete => apiRequestId.isNotEmpty ? jobRecorded : allPaid;
 
+  /// E6: whether the customer may still drop this schedule, «حذف الخطة». plan_close's own rule:
+  /// the contractor has not accepted it and no milestone has left pending.
+  bool get closable => !acceptedByContractor && stages.every((ProjectStage s) => s.status == StageStatus.pending);
+
   /// Whether now is the moment to ask this viewer for a rating.
   ///
   /// Both sides are asked, independently: one having rated must not silence the

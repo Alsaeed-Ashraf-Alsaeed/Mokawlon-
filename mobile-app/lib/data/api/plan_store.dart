@@ -36,6 +36,11 @@ abstract class PlanStore {
   /// The contractor accepts [plan] as they were shown it; returns when.
   Future<String> accept(ProjectPlan plan);
 
+  /// E6, «حذف الخطة»: the customer drops the schedule, only while the contractor has not accepted
+  /// it and every milestone is pending ([ProjectPlan.closable], plan_close's own rule). The server
+  /// tells the contractor.
+  Future<void> close();
+
   /// One move of [stage] on the matrix, with what the acting party said and — on a submission —
   /// the photographs picked for it (the API takes their upload ids); returns when.
   Future<String> move(ProjectStage stage, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]});
