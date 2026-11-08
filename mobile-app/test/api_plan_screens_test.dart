@@ -456,18 +456,21 @@ void main() {
       await offered(open(role: 'contractor'), 'contractor', findsNothing, 'the contractor');
     });
 
-    testWidgets('A REFUSAL is the page\'s toast in the plan\'s words; the schedule stays, its button too, and nothing is read back', (WidgetTester tester) async {
+    testWidgets('A REFUSAL is the page\'s toast in the plan\'s words, and the schedule is READ AGAIN: the contractor accepted it since the page drew it, so the button goes and the waiting line with it (found on the phones, 8 Nov); the schedule itself stays', (WidgetTester tester) async {
       _tall(tester);
-      final _Store store = _Store(api: true, plan: open())..refuseClose = StateError('بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا');
+      final _Store store = _Store(api: true, plan: open())..refuseClose = StateError('وافق المقاول على الخطة، فلم يعد حذفها ممكنًا');
       await _pump(tester, _apiPage(store, side: 'customer'));
+      expect(find.text('بانتظار موافقة مقاول على الخطة'), findsOneWidget, reason: 'CONTROL: the page drew it unaccepted');
+      store.plan = open(accepted: true); // the contractor accepts on their phone
       await tester.tap(button);
       await _settle(tester);
       await tester.tap(confirm);
       await _settle(tester);
-      expect(find.text('بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا'), findsOneWidget);
-      expect(find.text('الأساسات'), findsOneWidget);
-      expect(button, findsOneWidget);
-      expect(store.calls, <String>['fetch', 'close']);
+      expect(find.text('وافق المقاول على الخطة، فلم يعد حذفها ممكنًا'), findsOneWidget);
+      expect(store.calls, <String>['fetch', 'close', 'fetch']);
+      expect(find.text('الأساسات'), findsOneWidget, reason: 'the schedule stays');
+      expect(button, findsNothing, reason: 'read again: accepted, so no longer closable');
+      expect(find.text('بانتظار موافقة مقاول على الخطة'), findsNothing);
       await tester.pump(const Duration(seconds: 6));
     });
 

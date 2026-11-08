@@ -228,6 +228,11 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
       _logError('closePlan', e, s);
       if (isClosed) return false;
       emit(current.copyWith(saving: false, actionError: _describeError(e)));
+      // A refusal means the schedule moved on since this page drew it: the contractor accepted
+      // it, or a milestone started (found on the phones: the refused button stayed, beside
+      // «بانتظار موافقة» for a plan already accepted). Read it again, so what it no longer
+      // allows goes with it.
+      await _readBack();
       return false;
     }
     if (isClosed) return true;
