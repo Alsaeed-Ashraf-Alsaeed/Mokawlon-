@@ -19,7 +19,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
  */
 const DETAIL_KEYS = [
   "applicationsCount", "brief", "budget", "canonicalPath", "city", "customerName", "details",
-  "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "quoteKey", "readiness", "sitePhotos", "status",
+  "inspirationPhotos", "isUrgent", "place", "postedAt", "poster", "posterRating", "quoteKey", "readiness", "sitePhotos", "status",
   "title", "trades", "views", "writeKey",
 ];
 
@@ -42,7 +42,7 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   sitePhotos: ["https://x/a.webp"], inspirationPhotos: ["https://x/b.webp"], posterFirstName: "سارة",
   // W-8g: D2 says whether the caller blocked the customer. Set, so the pinned keys below show the page never carries
   // it: the site reads D2 as nobody, and a key the mapper copied would reach the page's HTML.
-  customerBlockedByCaller: true, ...over,
+  customerBlockedByCaller: true, posterRating: { average: 4.25, count: 2 }, ...over,
 });
 const names = { trades: ["سباك"], city: "الرياض" };
 

@@ -84,6 +84,21 @@ export interface RequestDetailView {
    * the live site's and unchanged.
    */
   poster: string | null;
+  /**
+   * G2 (0382; the owner, 6 Nov: shown to everyone): the stars contractors gave the customer as a customer — the average
+   * (null when unrated) and the count. Postgres only; `null` on a Firestore row.
+   */
+  posterRating: { average: number | null; count: number } | null;
+}
+
+/**
+ * The customer's rating as the app's ReputationBadge words it: «4.2 · 3 تقييم», the number alone for a rating with no
+ * count, and «لا يوجد تقييم بعد» — said plainly, since a new customer is not a bad one.
+ */
+export function posterRatingLabel(r: { average: number | null; count: number }): string {
+  if (r.average === null || !(r.average > 0)) return "لا يوجد تقييم بعد";
+  const shown = Math.min(5, r.average).toFixed(1);
+  return r.count > 0 ? `${shown} · ${r.count} تقييم` : shown;
 }
 
 export interface RequestBrief {
@@ -191,6 +206,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     customerName: given(r.customerName),
     quoteKey: null,
     poster: null,
+    posterRating: null,
   };
 }
 
@@ -232,6 +248,7 @@ export function requestDetailFromCore(
     customerName: null,
     quoteKey: d.id,
     poster: d.posterFirstName || null,
+    posterRating: { average: d.posterRating.average, count: d.posterRating.count },
   };
 }
 

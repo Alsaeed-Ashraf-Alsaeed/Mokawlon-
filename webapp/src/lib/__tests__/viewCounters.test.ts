@@ -358,6 +358,7 @@ describe("the two pages hand the counters the build's key", () => {
     id: P, slug: "sabaka-riyadh", details: "ترميم دورة مياه", cityId: 1, regionId: 1, districtId: null, projectTypeKey: null,
     contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status, applicationsCount: 0, views: 0,
     publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
+    posterRating: { average: null, count: 0 },
   } as never, { trades: ["سباك"], city: "الرياض" });
   const firestoreProject = async () => {
     const { detailFromRequest } = await import("@/lib/models/requestDetail");

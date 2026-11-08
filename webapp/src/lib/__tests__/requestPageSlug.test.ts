@@ -29,6 +29,7 @@ beforeEach(async () => {
     id: ID, slug: SLUG, details: "تسريب مياه في حمام الضيوف", cityId: 1, regionId: 1, districtId: null, projectTypeKey: null,
     contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status: "open", applicationsCount: 0, views: 0,
     publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
+    posterRating: { average: null, count: 0 },
   } as never, { trades: ["سباك"], city: "الرياض" });
 });
 

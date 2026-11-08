@@ -10,7 +10,7 @@ import { loadRequestPage } from "@/lib/data/requestPage";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { STATUS_LABEL } from "@/lib/models/askedService";
 import { agoLabel } from "@/lib/models/time";
-import { metaDescription, pageActions, type RequestDetailView } from "@/lib/models/requestDetail";
+import { metaDescription, pageActions, posterRatingLabel, type RequestDetailView } from "@/lib/models/requestDetail";
 import { decodeSegment, safeImageUrl } from "@/lib/safe";
 import { BumpRequestViews } from "@/components/BumpRequestViews";
 import { PageHero } from "@/components/layout/PageHero";
@@ -264,6 +264,8 @@ export default async function RequestPage({ params }: Params) {
               <Fact label="المدينة" value={request.place} />
               {/* The poster's first name, on a Postgres page (0318). */}
               {request.poster && <Fact label="صاحب الطلب" value={request.poster} />}
+              {/* G2 (0382): the customer's stars as a customer, to everyone — never who they are. */}
+              {request.posterRating && <Fact label="تقييم صاحب الطلب" value={posterRatingLabel(request.posterRating)} />}
               {posted && <Fact label="نُشر" value={posted} />}
               {budget && <Fact label="الميزانية" value={budget} accent />}
               <Fact label="الحالة" value={STATUS_LABEL[request.status]} />

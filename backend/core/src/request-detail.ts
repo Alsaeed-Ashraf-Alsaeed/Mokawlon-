@@ -274,6 +274,12 @@ export interface RequestDetail {
    * block only, false for a guest. The customer is still not named.
    */
   customerBlockedByCaller: boolean;
+  /**
+   * G2 (0382; the owner, 6 Nov: shown to everyone): the stars contractors gave the project's customer AS A CUSTOMER —
+   * their live reviews' average (null when there are none) and count. Computed per page (0272: a customer's reviews
+   * feed no stored rating). Never who the customer is.
+   */
+  posterRating: { average: number | null; count: number };
 }
 
 function iso(v: unknown): string {
@@ -329,8 +335,10 @@ export async function requestById(
             -- Whether the caller blocked the customer (W-8g): the caller's own rows, as D1's clause reads them.
             EXISTS (SELECT 1 FROM blocks bl
                      WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id) AS customer_blocked_by_caller,
-            ${CHILDREN}
+            ${CHILDREN},
+            pr.average AS rating_average, pr.ratings AS rating_count
        FROM request_shown r
+      CROSS JOIN LATERAL request_poster_rating(r.id) pr
       WHERE r.id = $1::uuid`, [id]);
   return rows.length === 0 ? null : detailFrom(db, rows[0]);
 }
@@ -365,6 +373,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     publishedAt: iso(r.published_at),
     posterFirstName: String(r.poster_first_name ?? ''),
     customerBlockedByCaller: r.customer_blocked_by_caller === true,
+    posterRating: { average: num(r.rating_average), count: Number(r.rating_count ?? 0) },
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -403,10 +412,17 @@ export const REQUEST_DETAIL_SCHEMA = {
     posterFirstName: { type: 'string' },
     // Whether the caller blocked the customer (W-8g); false for a guest.
     customerBlockedByCaller: { type: 'boolean' },
+    // G2 (0382): the customer's stars as a customer, for everyone; never who they are.
+    posterRating: {
+      type: 'object',
+      properties: { average: { type: ['number', 'null'] }, count: { type: 'integer' } },
+      required: ['average', 'count'],
+      additionalProperties: false,
+    },
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },
     inspirationPhotos: { type: 'array', items: { type: 'string' } },
   },
-  required: ['id', 'details', 'status', 'publishedAt', 'specs', 'trades'],
+  required: ['id', 'details', 'status', 'publishedAt', 'specs', 'trades', 'posterRating'],
 } as const;

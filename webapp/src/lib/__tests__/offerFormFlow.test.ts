@@ -227,6 +227,7 @@ describe("the public page hands the form its key", () => {
     id: P, slug: "sabaka-riyadh", details: "ترميم دورة مياه", cityId: 1, regionId: 1, districtId: null, projectTypeKey: null,
     contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status, applicationsCount: 0, views: 0,
     publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
+    posterRating: { average: null, count: 0 },
   } as never, { trades: ["سباك"], city: "الرياض" });
 
   it("in a build for the new backend, an open project's id and no number; a closed one, no form", async () => {

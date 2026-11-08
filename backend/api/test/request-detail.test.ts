@@ -187,7 +187,7 @@ describe('the request page carries no handle on the household', () => {
     assert.equal((await requestById(db, ID))!.details, '');
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
-      async () => ({ id: ID, details: null, status: 'open', publishedAt: 'p', specs: {}, trades: [] }));
+      async () => ({ id: ID, details: null, status: 'open', publishedAt: 'p', specs: {}, trades: [], posterRating: { average: null, count: 0 } }));
     const res = await app.inject({ method: 'GET', url: '/x' });
     assert.equal(res.json().details, '', 'the schema let a null through');
     await app.close();
@@ -396,8 +396,26 @@ describe('W-8g: WHETHER THE CALLER BLOCKED THE CUSTOMER — one boolean from the
     // A property the schema does not declare is dropped by the serialiser, silently: the route would answer without it.
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
-      async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p', specs: {}, trades: [], customerBlockedByCaller: true }));
+      async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p', specs: {}, trades: [], customerBlockedByCaller: true, posterRating: { average: null, count: 0 } }));
     assert.equal((await app.inject({ method: 'GET', url: '/x' })).json().customerBlockedByCaller, true, 'the schema dropped it');
+    await app.close();
+  });
+  test('G2 (0382): the customer\'s stars — shaped from the door\'s two columns, and on the wire through the schema', async () => {
+    const at = async (over: Record<string, unknown>) => (await requestById(answering({
+      request_shown: [row(over)], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+    }), ID))!.posterRating;
+    // pg answers a numeric as a string; an unrated customer as NULL and 0.
+    assert.deepEqual(await at({ rating_average: '4.25', rating_count: 2 }), { average: 4.25, count: 2 });
+    assert.deepEqual(await at({ rating_average: null, rating_count: 0 }), { average: null, count: 0 });
+    // Read from the door, by the project — never by the customer.
+    const seen: string[] = [];
+    await requestById({ query: async (sql: string) => { seen.push(sql); return { rows: [] }; } } as unknown as Queryer, ID);
+    assert.match(seen[0], /CROSS JOIN LATERAL request_poster_rating\(r\.id\) pr/);
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } }, async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p',
+      specs: {}, trades: [], posterRating: { average: 4.25, count: 2, customerId: 'leak' } }));
+    const body = (await app.inject({ method: 'GET', url: '/x' })).json();
+    assert.deepEqual(body.posterRating, { average: 4.25, count: 2 }, 'the schema dropped the rating, or let another key through');
     await app.close();
   });
 });

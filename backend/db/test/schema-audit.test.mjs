@@ -301,6 +301,9 @@ const APP_DEFINERS = [
   { sig: 'complaint_track_evidence(text,text)', call: "complaint_track_evidence('x','x')", open: null },
   // TAP GAP part 2: the case a complaint's notice opens, to a party to it (0375) — no row for anyone else.
   { sig: 'complaint_case_for_me(uuid)', call: "complaint_case_for_me('01890a5d-ac96-774b-bcce-b30209a00999')", open: null },
+  // G2: a project's customer's stars as a customer (0382) — open to everyone by the owner's decision (6 Nov).
+  { sig: 'request_poster_rating(uuid)', call: "request_poster_rating('01890a5d-ac96-774b-bcce-b30209a00999')",
+    open: 'the average and count of a project customer\'s reviews as a customer, which the owner shows to everyone (G2); never who the customer is' },
   // 44: a file's two moments (0277) — what was signed, and the store's numbers against it.
   { sig: 'complaint_evidence_completing(text,text,integer)', call: "complaint_evidence_completing('x','x',1)", open: null },
   { sig: 'complaint_evidence_complete(text,text,integer,bigint,text)', call: "complaint_evidence_complete('x','x',1,1,'x')", open: null },
@@ -3039,6 +3042,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_appeal', 'complaint_withdraw', 'complaint_attach', 'complaint_track',
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_case_for_me',                             // TAP GAP: a party's case from its notice (0375)
+      'request_poster_rating',                             // G2: a project's customer's stars, to everyone (0382)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
       'complaint_evidence_signature_life', 'complaint_evidence_dead', 'complaint_evidence_release',
@@ -3894,6 +3898,9 @@ describe('a grant cannot be talked into anything', () => {
         // TAP GAP (0375): a party's case from its notice — its number, the caller's role, the status and the dates,
         // read from the rows and kept nowhere.
         'complaint_case_for_me',
+        // G2 (0382): a project's customer's stars as a customer — an average and a count computed from the reviews
+        // on every call and kept nowhere (0272: a customer's reviews feed no stored rating).
+        'request_poster_rating',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.
@@ -4228,6 +4235,7 @@ describe('a grant cannot be talked into anything', () => {
       otp_issue: 'requesting a code is the anonymous act; the cooldown and the daily cap are enforced inside it rather than by the caller',
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
       otp_verify_firebase: 'the sign-in before identity, as otp_verify: the API has checked the Firebase ID token whose hash it passes, the token signs in once and within A1\'s daily cap, and it answers an outcome — the proof and the hashes never leave the database',
+      request_poster_rating: 'the owner shows a project customer\'s rating to everyone (G2, 6 Nov): it answers an average and a count for the project it is given — the same for a project that does not exist as for an unrated customer — and never who the customer is',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
       signup_ticket_issue: 'issues a ticket only to the caller holding the proof a fresh, unspent verification of that number minted, and returns only its expiry',

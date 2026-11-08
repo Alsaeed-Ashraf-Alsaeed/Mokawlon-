@@ -77,6 +77,7 @@ describe("the four pages draw it, by the API's id", () => {
     id: ID, slug: "sabaka-riyadh", details: "ترميم دورة مياه", cityId: 1, regionId: 1, districtId: null, projectTypeKey: null,
     contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status, applicationsCount: 0, views: 0,
     publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
+    posterRating: { average: null, count: 0 },
   } as never, { trades: ["سباك"], city: "الرياض" });
   const property = async () => (await import("@/lib/models/propertyDetail")).detailFromCore({
     id: ID, slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع", description: "وصف", propertyType: "villa", offerType: "sale",
