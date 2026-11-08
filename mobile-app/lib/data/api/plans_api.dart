@@ -130,6 +130,10 @@ const Map<String, String> kPlanRefusals = <String, String>{
   // E3
   'empty': 'لا توجد مراحل في الخطة للموافقة عليها',
   'changed': 'تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها',
+  // E6, the customer deleting a schedule (plan_close, 0376): only before the contractor accepts
+  // it and while every milestone is pending.
+  'accepted': 'وافق المقاول على الخطة، فلم يعد حذفها ممكنًا',
+  'stage_started': 'بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا',
   // E4
   'unaccepted': 'لم يوافق المقاول على الخطة بعد',
   // E5
