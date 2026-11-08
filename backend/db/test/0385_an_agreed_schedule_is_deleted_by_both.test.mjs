@@ -154,6 +154,38 @@ describe('0385 an agreed schedule is deleted by both', () => {
     assert.equal((await state(req)).asked, false);
   });
 
+  test('an ask and a start at once: the start waits on the plan row and then sees the ask (the lock 0385 added)', async () => {
+    const { req } = await schedule();
+    const s1 = await stage(req, 's1');
+    const asker = new pg.Client({ connectionString: OWNER_URL.replace('mokawlon_owner', 'mokawlon_app') });
+    const starter = new pg.Client({ connectionString: OWNER_URL.replace('mokawlon_owner', 'mokawlon_app') });
+    await asker.connect(); await starter.connect();
+    try {
+      await asker.query('BEGIN');
+      await asker.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [ids.customer]);
+      await asker.query('SELECT plan_close_ask($1)', [req]);
+      const pid = (await starter.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      await starter.query('BEGIN');
+      await starter.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [ids.contractor]);
+      let settled = null;
+      const started = starter.query("SELECT plan_stage_move($1, 'inProgress') AS s", [s1])
+        .then((r) => { settled = { ok: r.rows[0].s }; }, (e) => { settled = { refused: e.constraint }; });
+      // The start is inside the window: waiting on a lock while the ask is uncommitted — or, without the lock, already done.
+      let waiting = false;
+      for (let i = 0; i < 100 && !settled && !waiting; i++) {
+        // pg_locks, not pg_stat_activity: another role's wait_event is hidden from this login, an ungranted lock is not.
+        waiting = (await db.query('SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS w', [pid])).rows[0].w;
+        if (!waiting) await new Promise((r) => setTimeout(r, 50));
+      }
+      assert.deepEqual({ waiting, settled }, { waiting: true, settled: null }, 'the start did not wait for the ask');
+      await asker.query('COMMIT');
+      await started;
+      await starter.query('ROLLBACK');
+      assert.deepEqual(settled, { refused: 'plan_close_asked' });
+      assert.deepEqual((await state(req)).stages.map((x) => x[3]), ['pending', 'pending']);
+    } finally { await asker.end(); await starter.end(); }
+  });
+
   test('an agreeing answer on a schedule written around the doors with a started milestone is refused, and the schedule stays', async () => {
     const { req } = await schedule();
     await ask(ids.customer, req);
