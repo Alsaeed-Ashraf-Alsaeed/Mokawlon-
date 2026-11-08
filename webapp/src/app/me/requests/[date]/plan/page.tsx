@@ -50,6 +50,8 @@ type Found = null | "none" | {
   plan: ProjectPlan | null;
   seed: Seed | null;
   editable: boolean;
+  /** G6 (0381): the project was handed over, and the customer may add work after it — on the new backend alone. */
+  additions: boolean;
   dueWhile: readonly StageStatus[];
 };
 
@@ -98,7 +100,7 @@ async function firebasePlan(serviceDate: string): Promise<Found> {
       );
     }
   }
-  return { phone, plan, seed, editable: true, dueWhile: DATABLE_UNPAID };
+  return { phone, plan, seed, editable: true, additions: false, dueWhile: DATABLE_UNPAID };
 }
 
 /**
@@ -132,6 +134,9 @@ async function apiPlan(id: string): Promise<Found> {
     plan: v.view ? planFromView(v.view) : null,
     seed: v.won ? seedFrom(applicationFromQuote(v.won), v.trade) : null,
     editable: v.mine.status === "inProgress",
+    // G6 (0381): a completed project takes work after the handover — new milestones after the handed-over ones, which
+    // E2 keeps as they were (`handover_kept`) — and, with no schedule yet, opens one of additions alone.
+    additions: v.mine.status === "completed",
     dueWhile: DATABLE_PENDING,
   };
 }
@@ -144,7 +149,7 @@ export default async function PlanPage({ params }: Params) {
     redirect(`/login?next=${encodeURIComponent(`/me/requests/${encodeURIComponent(serviceDate)}/plan`)}`);
   }
   if (found === "none") notFound();
-  const { phone, plan, seed, editable, dueWhile } = found;
+  const { phone, plan, seed, editable, additions, dueWhile } = found;
 
   return (
     <MeShell title="خطة الدفعات">
@@ -160,6 +165,7 @@ export default async function PlanPage({ params }: Params) {
         viewer={phone}
         seed={seed}
         editable={editable}
+        additions={additions}
         dueWhile={dueWhile}
       />
     </MeShell>

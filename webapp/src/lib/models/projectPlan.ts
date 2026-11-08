@@ -47,6 +47,9 @@ export interface ProjectStage {
   id: string;
   /** On the new backend, the milestone's own id, which a move is addressed to (E4); absent on Firebase (W-2p). */
   apiId?: string;
+  /** On the new backend, a milestone added after the project was handed over (G6, 0381: «أعمال إضافية بعد التسليم»);
+   *  the API says which, and only its own save sets it. Absent on Firebase. */
+  afterHandover?: boolean;
   title: string;
   amount: number;
   status: StageStatus;

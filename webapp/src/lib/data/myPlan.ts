@@ -27,6 +27,7 @@ export function planFromView(v: PlanView): ProjectPlan {
         dueAt: s.dueAt ?? "",
       }),
       apiId: s.id,
+      afterHandover: s.afterHandover,
       // Every photograph the milestone holds — E5 takes six — not the three Firebase's model keeps, as the app reads
       // them: evidence another client attached is still shown.
       photos: s.photos.map((ph) => ph.url ?? `/api/v1/requests/${v.requestId}/plan/stages/${s.id}/photos/${ph.ordinal}`),

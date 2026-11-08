@@ -1103,8 +1103,9 @@ describe('the plan document is fully covered', () => {
   };
   // `apiId`: the site's read of the new backend's schedule keeps each milestone's own id beside its key, which E4
   // addresses a move to (W-2p, as the app's planFromApi does).
+  // `afterHandover`: G6 (0381), work agreed after the handover is its own phase on the same schedule.
   const STAGE = { id: 'stage_key', apiId: 'id', title: 'title', amount: 'amount', status: 'status',
-                  updatedAt: 'updated_at', note: 'note', dueAt: 'due_at', photos: null };
+                  updatedAt: 'updated_at', note: 'note', dueAt: 'due_at', photos: null, afterHandover: 'after_handover' };
 
   test('every plan field lands or is dropped with a reason', () => {
     const dart = read('mobile-app/lib/data/models/project_plan_model.dart');

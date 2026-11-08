@@ -10,6 +10,8 @@ export const PLAN_REFUSALS: Readonly<Record<string, string>> = {
   // E2
   no_hire: "خطة المراحل متاحة لمشروع قيد التنفيذ مع مقاول",
   finished: "اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا",
+  // G6 (0381): a completed project's draft changed a milestone of the handover.
+  handover_kept: "لا يمكن تغيير مراحل ما قبل التسليم، تُضاف الأعمال الإضافية بعدها",
   stage_started_kept: "لا يمكن حذف مرحلة بدأ تنفيذها",
   stage_started_frozen: "لا يمكن تغيير مبلغ أو اسم أو موعد مرحلة بدأ تنفيذها",
   // E3

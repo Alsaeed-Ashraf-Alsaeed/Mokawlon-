@@ -76,6 +76,7 @@ export function PlanBoard({
   viewer,
   seed,
   editable = true,
+  additions = false,
   dueWhile = DATABLE_UNPAID,
 }: {
   customerPhone: string;
@@ -95,6 +96,9 @@ export function PlanBoard({
   /** Whether a plan may be drafted or redrafted here — always on Firebase; on the new backend only while the project is
    *  in progress, where E2 refuses every draft otherwise (`no_hire`, `finished`), as the app's `editsFinished` says. */
   editable?: boolean;
+  /** G6 (0381), the new backend alone: the project was handed over, and the customer may add work after it — new
+   *  milestones after the handed-over ones, which E2 keeps exactly as they were (`handover_kept`). */
+  additions?: boolean;
   /** The milestones whose due date the customer may set: every unpaid one on Firebase, a pending one on the new
    *  backend, where E2 refuses a date on a started milestone. */
   dueWhile?: readonly StageStatus[];
@@ -219,6 +223,23 @@ export function PlanBoard({
     await run((engine) => engine.setPhotos(project, stage, photos));
   }
 
+  /// G6: the customer's work after the handover — every milestone sent back exactly as it was, the new one after them.
+  /// On a project with no schedule yet, the addition is its first milestone (E2 opens a schedule of additions alone).
+  const kept = (): StageDraft[] =>
+    (plan?.stages ?? []).map((s) => ({ id: s.id, title: s.title, amount: s.amount, dueAt: s.dueAt }));
+
+  async function addWork(work: StageDraft): Promise<boolean> {
+    if (!additions) return false;
+    return run((engine) => engine.save(project, [...kept(), work], null));
+  }
+
+  /// G6: an addition not yet started, taken off the schedule again — the ordinary redraft, which E2 refuses for a
+  /// milestone of the handover (`handover_kept`) or one already started (`stage_started_kept`).
+  async function removeWork(stage: ProjectStage) {
+    if (!plan || role !== "customer" || !additions || !stage.afterHandover) return;
+    await run((engine) => engine.save(project, kept().filter((s) => s.id !== stage.id), null));
+  }
+
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
@@ -249,6 +270,9 @@ export function PlanBoard({
               {busy ? "..." : "إنشاء الخطة"}
             </button>
           </>
+        )}
+        {!editable && additions && (
+          <AddWork busy={busy} error={error} onAdd={addWork} />
         )}
       </div>
     );
@@ -300,8 +324,13 @@ export function PlanBoard({
 
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
+      {/* G6: the handed-over milestones, then the work after the handover under its own heading — the order E2 keeps. */}
+      {[plan.stages.filter((s) => !s.afterHandover), plan.stages.filter((s) => s.afterHandover)].map((group, g) =>
+        group.length === 0 ? null : (
+      <section key={g} className="flex flex-col gap-2" aria-label={g === 1 ? "أعمال إضافية بعد التسليم" : undefined}>
+      {g === 1 && <h2 className="mt-2 text-h3 font-bold">أعمال إضافية بعد التسليم</h2>}
       <ul className="flex flex-col gap-2">
-        {plan.stages.map((s, i) => {
+        {group.map((s, i) => {
           const forward = moveFor(role, s.status);
           const reject = canReject(role, s.status);
           return (
@@ -342,7 +371,7 @@ export function PlanBoard({
                 </ul>
               )}
 
-              {role === "customer" && editable && dueWhile.includes(s.status) && (
+              {role === "customer" && (editable || (additions && s.afterHandover)) && dueWhile.includes(s.status) && (
                 <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-muted">
                   <label className="flex items-center gap-2">
                     <span className="shrink-0">الموعد</span>
@@ -415,10 +444,26 @@ export function PlanBoard({
                   )}
                 </div>
               )}
+
+              {role === "customer" && additions && s.afterHandover && s.status === "pending" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void removeWork(s)}
+                  className="mt-3 rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-red-600 hover:text-red-700 disabled:opacity-60"
+                >
+                  حذف
+                </button>
+              )}
             </li>
           );
         })}
       </ul>
+      </section>
+        ),
+      )}
+
+      {role === "customer" && additions && <AddWork busy={busy} error={null} onAdd={addWork} />}
 
       <p className="text-center text-xs text-ink-faint">
         {role === "customer"
@@ -438,4 +483,92 @@ export interface SeedStage {
   title: string;
   amount: number;
   note: string;
+}
+
+/**
+ * G6 (0381): the customer's work after the handover, one milestone at a time — «إضافة أعمال إضافية». Its name and its
+ * amount in the app editor's words (project_plan_editor_page.dart): a name required, an amount a whole number of riyals,
+ * the one-milestone cap said before anything is sent (the engine's). The board's own error line says a refusal.
+ */
+export function AddWork({
+  busy,
+  error,
+  onAdd,
+}: {
+  busy: boolean;
+  /** The board's refusal, drawn here only where the board draws none of its own (no schedule yet). */
+  error: string | null;
+  onAdd: (work: StageDraft) => Promise<boolean>;
+}) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [amount, setAmount] = useState("");
+  const [invalid, setInvalid] = useState<string | null>(null);
+
+  async function submit() {
+    if (!title.trim()) return setInvalid("اكتب اسمًا لكل مرحلة");
+    if (!/^\d+$/.test(amount)) return setInvalid("اكتب مبلغًا صحيحًا لكل مرحلة");
+    setInvalid(null);
+    // A key of its own, as the app editor mints one: what E2 matches the milestone by on every later redraft.
+    const done = await onAdd({ id: `s${Date.now()}`, title: title.trim(), amount: Number(amount), dueAt: "" });
+    if (done) {
+      setOpen(false);
+      setTitle("");
+      setAmount("");
+    }
+  }
+
+  if (!open) {
+    return (
+      <button type="button" onClick={() => setOpen(true)} disabled={busy} className="btn btn-primary mt-4 self-start disabled:opacity-60">
+        إضافة أعمال إضافية
+      </button>
+    );
+  }
+  return (
+    <form
+      className="card mt-4 flex flex-col gap-3 p-6"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <h3 className="font-bold">إضافة أعمال إضافية</h3>
+      <input
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        placeholder="اسم المرحلة"
+        aria-label="اسم المرحلة"
+        maxLength={80}
+        className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+      />
+      <label className="flex items-center gap-2">
+        <input
+          value={amount}
+          onChange={(e) => setAmount(keepDigits(e.target.value))}
+          inputMode="numeric"
+          dir="ltr"
+          placeholder="0"
+          aria-label="المبلغ"
+          maxLength={9}
+          className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"
+        />
+        <span className="shrink-0 text-ink-muted">ريال</span>
+      </label>
+      {(invalid ?? error) && <p role="alert" className="text-sm text-red-600">{invalid ?? error}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="submit" disabled={busy} className="btn btn-primary disabled:opacity-60">
+          {busy ? "..." : "حفظ"}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setOpen(false)}
+          className="rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          إلغاء
+        </button>
+      </div>
+    </form>
+  );
 }
