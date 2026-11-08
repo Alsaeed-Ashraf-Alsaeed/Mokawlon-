@@ -173,4 +173,22 @@ void main() {
     expect(await (await _loaded(none)).rateContractor(5), isFalse);
     expect(<List<String>>[open.calls, none.calls], <List<String>>[<String>['fetch'], <String>['fetch']]);
   });
+  test('THE WORDS (R1): trimmed into the review the store files; none is an empty body', () async {
+    final _Store store = _Store(_plan());
+    expect(await (await _loaded(store)).submitRating(4, body: '  التزم بالموعد  '), isTrue);
+    final _Store bare = _Store(_plan());
+    expect(await (await _loaded(bare)).submitRating(4), isTrue);
+    expect(<String>[store.reviews.single.body, bare.reviews.single.body], <String>['التزم بالموعد', '']);
+  });
+
+  test('WORDS PAST F4\'S 400 are refused before the store, and the prompt keeps asking; 400 exactly is sent', () async {
+    final _Store store = _Store(_plan());
+    final ProjectPlanCubit cubit = await _loaded(store);
+    expect(await cubit.submitRating(5, body: 'ك' * (kMaxReviewBodyChars + 1)), isFalse);
+    expect(store.calls, <String>['fetch'], reason: 'nothing reached the store');
+    expect(_shown(cubit).ratedByCustomer, isFalse);
+    // Trimmed first: padding does not count against the cap.
+    expect(await cubit.submitRating(5, body: '  ${'ك' * kMaxReviewBodyChars}  '), isTrue);
+    expect(store.reviews.single.body.length, kMaxReviewBodyChars);
+  });
 }

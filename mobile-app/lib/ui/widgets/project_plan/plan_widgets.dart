@@ -6,8 +6,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/signed_reads.dart';
 import '../../../data/models/project_plan_model.dart';
+import '../../../data/models/rate__model.dart';
 import '../../../styles/app_theme.dart';
 import '../request/site_photos.dart';
+import '../reviews/review_widgets.dart';
 
 /// Groups an integer amount into thousands: `12000` -> `'12,000'`.
 ///
@@ -594,7 +596,7 @@ class StageTile extends StatelessWidget {
 ///
 /// Asked once. Once [ProjectPlan.ratedByCustomer] is set, this becomes a plain
 /// thank-you rather than a prompt that nags forever.
-class PlanCompletionCard extends StatelessWidget {
+class PlanCompletionCard extends StatefulWidget {
   const PlanCompletionCard({
     Key? key,
     required this.plan,
@@ -609,9 +611,30 @@ class PlanCompletionCard extends StatelessWidget {
   final bool isContractor;
   final bool busy;
 
-  /// Called with 1..5. Wired for whichever participant still owes a rating; a
-  /// guest or an onlooker gets the card with no stars.
-  final ValueChanged<double> onRate;
+  /// Called with 1..5 and the words, trimmed and empty when there are none, once «أرسل التقييم»
+  /// is pressed. Never on a star: a star only chooses, and can be changed, because a rating is
+  /// published and final (owner, 8 Nov, "fix them all the best way"; main2's R1). Wired for
+  /// whichever participant still owes a rating; a guest or an onlooker gets the card with no stars.
+  final void Function(double rate, String body) onRate;
+
+  @override
+  State<PlanCompletionCard> createState() => _PlanCompletionCardState();
+}
+
+class _PlanCompletionCardState extends State<PlanCompletionCard> {
+  /// The chosen score; 0 until a star is tapped, and nothing can be sent before.
+  double _stars = 0;
+  final TextEditingController _body = TextEditingController();
+
+  ProjectPlan get plan => widget.plan;
+  bool get isCustomer => widget.isCustomer;
+  bool get isContractor => widget.isContractor;
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
 
   /// Whether this viewer still owes the other side a rating.
   bool get _owesRating =>
@@ -658,42 +681,110 @@ class PlanCompletionCard extends StatelessWidget {
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
-          if (_owesRating) ...<Widget>[
-            SizedBox(height: 12.h),
-            if (busy)
-              Center(
-                child: SizedBox(
-                  width: 20.r,
-                  height: 20.r,
-                  child: CircularProgressIndicator(
-                      strokeWidth: 2, color: AppTheme.accent),
-                ),
-              )
-            else
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  // Ascending, exactly like [StarInput]: the whole page is
-                  // wrapped in an RTL [Directionality], so child[0] is
-                  // already the RIGHTMOST slot and the first star the eye
-                  // meets is 1. The old descending loop double-reversed that
-                  // — 5 sat where the reader expects 1, and one tap on the
-                  // "best" end filed a permanent, unretractable 1★ onto the
-                  // contractor's public profile.
-                  for (int star = 1; star <= 5; star++)
-                    IconButton(
-                      tooltip: '$star',
-                      onPressed: () => onRate(star.toDouble()),
-                      icon: Icon(Icons.star_border,
-                          size: 28.r, color: AppTheme.accent),
-                    ),
-                ],
-              ),
-          ],
+          if (_owesRating) ..._rating(),
         ],
       ),
     );
   }
+
+  bool get _canSend => _stars >= 1 && !widget.busy;
+
+  void _send() {
+    if (!_canSend) return;
+    widget.onRate(_stars, _body.text.trim());
+  }
+
+  /// Choose the stars, say why if you want to, then send: the score's word under the stars once
+  /// one is chosen, the optional words (F4's `body`, at most [kMaxReviewBodyChars]), and the
+  /// warning that what is sent is published and final, above the one button that sends.
+  List<Widget> _rating() => <Widget>[
+        SizedBox(height: 12.h),
+        Center(
+          child: IgnorePointer(
+            ignoring: widget.busy,
+            // Ascending, as everywhere: the page is RTL, so the first star the eye meets is 1.
+            child: StarInput(
+              value: _stars,
+              onChanged: (double value) => setState(() => _stars = value),
+            ),
+          ),
+        ),
+        if (_stars >= 1) ...<Widget>[
+          SizedBox(height: 6.h),
+          Center(
+            child: Text(
+              labelForScore(_stars),
+              style: TextStyle(
+                fontSize: 13.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.accent,
+              ),
+            ),
+          ),
+        ],
+        SizedBox(height: 12.h),
+        Text(
+          'اكتب تجربتك (اختياري)',
+          textAlign: TextAlign.right,
+          style: AppTheme.caption.copyWith(fontWeight: FontWeight.bold),
+        ),
+        SizedBox(height: 6.h),
+        TextField(
+          controller: _body,
+          enabled: !widget.busy,
+          minLines: 2,
+          maxLines: 4,
+          maxLength: kMaxReviewBodyChars,
+          textAlign: TextAlign.right,
+          textDirection: TextDirection.rtl,
+          style: TextStyle(fontSize: 13.r, height: 1.6),
+          decoration: InputDecoration(
+            hintText: isCustomer
+                ? 'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟'
+                : 'كيف كان التواصل والالتزام بالدفعات؟',
+            hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12.r),
+            ),
+          ),
+        ),
+        Text(
+          'يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.',
+          textAlign: TextAlign.right,
+          style: AppTheme.caption.copyWith(height: 1.6),
+        ),
+        SizedBox(height: 8.h),
+        SizedBox(
+          height: 44.h,
+          child: ElevatedButton(
+            onPressed: _canSend ? _send : null,
+            style: ElevatedButton.styleFrom(
+              elevation: 0,
+              backgroundColor: AppTheme.accent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.r),
+              ),
+            ),
+            child: widget.busy
+                ? SizedBox(
+                    width: 20.r,
+                    height: 20.r,
+                    child: const CircularProgressIndicator(
+                        strokeWidth: 2, color: Colors.white),
+                  )
+                : Text(
+                    'أرسل التقييم',
+                    style: TextStyle(
+                      fontSize: 14.r,
+                      color: Colors.white,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+          ),
+        ),
+      ];
 
   /// Every milestone paid on a schedule the server has not completed: what
   /// completes it, and no stars.

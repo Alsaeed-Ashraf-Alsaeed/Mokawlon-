@@ -363,21 +363,22 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   }
 
   /// The customer rating the contractor they hired.
-  Future<bool> rateContractor(double rate) =>
-      _submitRating(rate, asCustomer: true);
+  Future<bool> rateContractor(double rate, {String body = ''}) =>
+      _submitRating(rate, asCustomer: true, body: body);
 
   /// The contractor rating the customer they worked for.
   ///
   /// The half of the ledger the app never had. A contractor could always look
   /// up who they were about to work for; nothing let them tell anyone else what
   /// that turned out to be like.
-  Future<bool> rateCustomer(double rate) =>
-      _submitRating(rate, asCustomer: false);
+  Future<bool> rateCustomer(double rate, {String body = ''}) =>
+      _submitRating(rate, asCustomer: false, body: body);
 
-  /// Whichever rating this viewer's role entitles them to leave.
-  Future<bool> submitRating(double rate) {
-    if (isCustomer) return rateContractor(rate);
-    if (isContractor) return rateCustomer(rate);
+  /// Whichever rating this viewer's role entitles them to leave, with the words they wrote, if
+  /// any (F4's optional `body`).
+  Future<bool> submitRating(double rate, {String body = ''}) {
+    if (isCustomer) return rateContractor(rate, body: body);
+    if (isContractor) return rateCustomer(rate, body: body);
     return Future<bool>.value(false);
   }
 
@@ -389,7 +390,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// a rating that never got stored.
   ///
   /// Returns `true` only once both have landed.
-  Future<bool> _submitRating(double rate, {required bool asCustomer}) async {
+  Future<bool> _submitRating(double rate, {required bool asCustomer, String body = ''}) async {
     final ProjectPlanStates current = state;
     if (current is! ProjectPlanReady) return false;
     final ProjectPlan? plan = current.plan;
@@ -400,6 +401,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     if (asCustomer ? !isCustomer : !isContractor) return false;
     if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
     if (!rate.isFinite || rate <= 0 || rate > 5) return false;
+    // F4 caps the words at 400 and would answer a longer body with its generic 400; the card's
+    // field stops at the same number, so nothing longer is sent from here either.
+    final String words = body.trim();
+    if (words.length > kMaxReviewBodyChars) return false;
 
     // Who is rated: the store knows — the API's F4 reads the other party off
     // the caller's own hire.
@@ -413,6 +418,7 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
           date: DateTime.now().toString(),
           rate: rate,
           raterName: viewerName,
+          body: words,
           // The project this plan belongs to. It is what marks the review
           // verified on the profile, and this path has always been the
           // strictly gated one — a plan only exists once an offer was

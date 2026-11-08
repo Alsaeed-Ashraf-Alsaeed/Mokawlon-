@@ -363,10 +363,10 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     showDoneToast('تم تحديث المرحلة', context);
   }
 
-  Future<void> _rate(ProjectPlanCubit cubit, double rate) async {
+  Future<void> _rate(ProjectPlanCubit cubit, double rate, String body) async {
     // The cubit routes on role and re-checks it; the page never decides who is
     // being rated.
-    final bool ok = await cubit.submitRating(rate);
+    final bool ok = await cubit.submitRating(rate, body: body);
     if (!mounted || !ok) return;
     showDoneToast('شكرا على تقييمك', context);
   }
@@ -598,7 +598,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             isCustomer: cubit.isCustomer,
             isContractor: cubit.isContractor,
             busy: state.saving,
-            onRate: (double rate) => _rate(cubit, rate),
+            onRate: (double rate, String body) => _rate(cubit, rate, body),
           ),
           PlanAcceptanceBanner(
             plan: plan,

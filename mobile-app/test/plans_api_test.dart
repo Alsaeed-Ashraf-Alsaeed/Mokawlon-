@@ -500,6 +500,16 @@ void main() {
       expect((c.state as ProjectPlanReady).plan!.ratedByContractor, isTrue);
     });
 
+    test('OVER THE API the rating\'s words go as F4\'s body, trimmed (R1)', () async {
+      final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
+          ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'contractor', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)
+          : http.Response(jsonEncode(<String, dynamic>{'id': 'v-1'}), 200, headers: _json));
+      final ProjectPlanCubit c = cubit(s.store(), viewer: _contractor);
+      await c.load();
+      expect(await c.submitRating(4, body: ' دفع في الموعد '), isTrue);
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'rate': 4.0, 'body': 'دفع في الموعد'});
+    });
+
     test('OVER THE API a contractor who HOLDS the customer\'s phone still rates through the project — the review\'s door tells the rated party itself', () async {
       final _Server s = _Server(answer: (http.Request req) => req.method == 'GET'
           ? http.Response(jsonEncode(_wirePlan(accepted: true, completed: true, role: 'contractor', statuses: <String>['paid', 'paid'])..['canReview'] = true), 200, headers: _json)

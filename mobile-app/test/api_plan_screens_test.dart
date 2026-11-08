@@ -20,6 +20,7 @@ import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/ui/pages/project_plan_editor_page.dart';
 import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/widgets/project_plan/add_work_dialog.dart';
@@ -273,16 +274,21 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('A FINISHED API SCHEDULE offers its stars, and a star is filed THROUGH THE STORE (F4, the other party unnamed) — then the thanks, and nothing asked again', (WidgetTester tester) async {
+  testWidgets('A FINISHED API SCHEDULE offers its stars; a star only chooses, and «أرسل التقييم» files it THROUGH THE STORE (F4, the other party unnamed) — then the thanks, and nothing asked again', (WidgetTester tester) async {
     const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
     final _Store store = _Store(api: true, plan: _plan(role: 'contractor', statuses: paid, completed: true));
     // The hired contractor, holding no phone of the customer's: the store knows who is rated.
     await _pump(tester, _apiPage(store, side: 'contractor', viewer: _contractor));
-    await tester.tap(find.byTooltip('5'));
+    await tester.tap(find.descendant(of: find.byType(StarInput), matching: find.byType(InkResponse)).at(4));
+    await _settle(tester);
+    expect(store.calls, <String>['fetch'], reason: 'a star is a choice, not a send (R1)');
+    final Finder send = find.text('أرسل التقييم');
+    await tester.ensureVisible(send);
+    await tester.tap(send);
     await _settle(tester);
     expect(store.calls, <String>['fetch', 'rate 5.0']);
     expect(find.text('شكرا على تقييمك'), findsOneWidget);
-    expect(find.byTooltip('5'), findsNothing, reason: 'the prompt stops asking once the say is on record');
+    expect(find.byType(StarInput), findsNothing, reason: 'the prompt stops asking once the say is on record');
     await tester.pump(const Duration(seconds: 6));
   });
 
