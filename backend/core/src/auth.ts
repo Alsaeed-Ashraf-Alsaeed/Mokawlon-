@@ -198,7 +198,16 @@ export async function verifyCode(
     return { outcome: v.outcome };
   }
   if (v.outcome !== 'ok') throw new Error(`otp_verify answered '${String(v.outcome)}'`);
+  return signInVerified(tx, phone, proofHash, device);
+}
 
+/**
+ * After a number is verified, by A2's code or by Firebase's SMS (0380): the account it signs in to, or a sign-up ticket
+ * for a new one. ONE copy, so the two ways in cannot drift on who a number signs in to, a suspended account or consent.
+ */
+async function signInVerified(
+  tx: SignInTx, phone: string, proofHash: Buffer, device: Device,
+): Promise<({ outcome: 'signed_in' } & SignedIn) | { outcome: 'new_number'; signupToken: string; signupValidUntil: string }> {
   const { rows: [who] } = await tx.query('SELECT otp_account($1, $2) AS id', [phone, proofHash]);
   const accountId = who?.id ?? null;
   if (accountId === null) {
@@ -214,6 +223,32 @@ export async function verifyCode(
   const { rows: [b] } = await tx.query('SELECT otp_bind_account($1, $2) AS ok', [phone, accountId]);
   if (b?.ok !== true) throw new Error('otp_bind_account bound nothing to a verification it had just made');
   return { outcome: 'signed_in', ...(await startSession(tx, String(accountId), proofHash, device)) };
+}
+
+export type FirebaseVerifyOutcome =
+  | ({ outcome: 'signed_in' } & SignedIn)
+  | { outcome: 'new_number'; signupToken: string; signupValidUntil: string }
+  | { outcome: 'token_used' | 'daily_limit' | 'ip_limit' | 'invalid_phone' };
+
+/**
+ * FIREBASE-SMS (owner, 7 Nov: "sms with firebase"). The number a Firebase ID token proved — the API has checked the
+ * token (`firebase-token.ts`) and passes its `phone_number` claim and the token's hash — is recorded as verified
+ * (`otp_verify_firebase`, 0380: once per token, within A1's daily meter for the number), and then signs in exactly as
+ * A2's does. The per-address meter is A2's: an SMS sign-in is a verification.
+ */
+export async function verifyFirebase(
+  tx: SignInTx, input: { phone: unknown; idTokenHash: Buffer; device?: Device },
+): Promise<FirebaseVerifyOutcome> {
+  const device = input.device ?? {};
+  const phone = await normalisePhone(tx, input.phone);
+  if (phone === null) return { outcome: 'invalid_phone' };
+  if (!(await ipAllows(tx, 'otp_ip_verify', device.ip, IP_LIMITS.verify))) return { outcome: 'ip_limit' };
+  const proofHash = tokenHash(newToken());
+  const { rows: [v] } = await tx.query('SELECT outcome FROM otp_verify_firebase($1, $2, $3, $4::inet)',
+    [phone, proofHash, input.idTokenHash, device.ip ?? null]);
+  if (v?.outcome === 'token_used' || v?.outcome === 'daily_limit') return { outcome: v.outcome };
+  if (v?.outcome !== 'ok') throw new Error(`otp_verify_firebase answered '${String(v?.outcome)}'`);
+  return signInVerified(tx, phone, proofHash, device);
 }
 
 // ---------------------------------------------------------------------------------------

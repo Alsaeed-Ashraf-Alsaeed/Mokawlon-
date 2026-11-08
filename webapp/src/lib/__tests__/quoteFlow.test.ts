@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { COMPUTED, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import { COMPUTED, ON_ACTION, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
 // Firebase's engine, against stand-ins for every SDK and Cloud Function call it makes.
 const fb = vi.hoisted(() => ({
@@ -320,8 +320,13 @@ describe("the form", () => {
   });
 
   it("reaches no Firebase package in a build for the new backend, with the page or by what a step fetches", () => {
-    const { files, packages } = staticReach(SRC, ["components/QuoteRequestForm.tsx"], ON_DEMAND, "api");
+    const { files, packages } = staticReach(SRC, ["components/QuoteRequestForm.tsx"], ON_DEMAND, "api", ON_ACTION);
     expect([...packages.keys()].filter((spec) => isFirebase(spec) || spec === COMPUTED)).toEqual([]);
+    // CONTROL: without the sign-in's SMS action declared, the walk reaches Firebase's auth SDK through it, and only
+    // that: the silence above is the declaration's, and Firestore is reached by no road at all.
+    const undeclared = staticReach(SRC, ["components/QuoteRequestForm.tsx"], ON_DEMAND, "api");
+    expect([...undeclared.packages.keys()].filter(isFirebase).sort()).toEqual(["firebase/app", "firebase/auth"]);
+    expect(undeclared.files).toContain("components/auth/smsEngine.ts");
     // CONTROL: the build follows the chooser's api side to the sign-in's and the composer's engines.
     expect(files).toEqual(expect.arrayContaining(["components/quote/apiQuoteEngine.ts", "components/auth/apiEngine.ts", "components/me/apiRequestEngine.ts"]));
     expect(files).not.toContain("components/quote/firebaseQuoteEngine.ts");

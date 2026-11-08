@@ -229,3 +229,43 @@ export function apiMessage(e: ApiError): string {
   }
   return Object.hasOwn(SIGN_IN_MESSAGES, e.code) ? SIGN_IN_MESSAGES[e.code] : GENERIC_MESSAGE;
 }
+
+/**
+ * FIREBASE-SMS (7 Nov): the refusals POST /auth/firebase adds, each read as a line the sign-in already has, as the app
+ * reads them (agreed with phone, 7 Nov): a sign-in older than five minutes is an expired code; a token the API cannot
+ * take, or one already spent, the generic line. The codes are firebase-token.ts's `FirebaseCheck` and the route's
+ * `token_used`; apiMessages.test.ts reads both files and holds each to this table.
+ */
+export const FIREBASE_DOOR_MESSAGES: Readonly<Record<string, string>> = {
+  stale_token: SIGN_IN_MESSAGES.expired,
+  invalid_token: GENERIC_MESSAGE,
+  token_used: GENERIC_MESSAGE,
+};
+
+/** The SMS door's refusal, in words: its own three codes by the table above, every other one A2's, by `apiMessage`. */
+export function doorMessage(e: ApiError): string {
+  return Object.hasOwn(FIREBASE_DOOR_MESSAGES, e.code) ? FIREBASE_DOOR_MESSAGES[e.code] : apiMessage(e);
+}
+
+/**
+ * FIREBASE-SMS: Firebase's own refusal codes, on sending the text and on checking its code, by the sentence the person
+ * reads — the API's sentences for the same refusals, as the app maps them (phone, 8 Nov): a wrong code, an expired one,
+ * too many tries, a number Firebase cannot text, SMS unavailable here (a quota, a disabled provider, an app or key
+ * Firebase does not accept, no Firebase config), the network. Anything else is the generic line.
+ */
+const SMS_CHANNEL_UNAVAILABLE = new Set([
+  "auth/quota-exceeded", "auth/operation-not-allowed", "auth/app-not-authorized", "auth/missing-client-identifier",
+  "auth/invalid-app-credential", "auth/missing-app-credential", "auth/invalid-api-key",
+  // The site's own two: its reCAPTCHA refused, and a build with no Firebase config.
+  "auth/captcha-check-failed", "sms/not-configured",
+]);
+export function smsMessage(code: string | undefined): string {
+  switch (code) {
+    case "auth/invalid-verification-code": return SIGN_IN_MESSAGES.wrong_code;
+    case "auth/code-expired": case "auth/missing-verification-code": return SIGN_IN_MESSAGES.expired;
+    case "auth/too-many-requests": return SIGN_IN_MESSAGES.rate_limited;
+    case "auth/invalid-phone-number": case "auth/missing-phone-number": return SIGN_IN_MESSAGES.invalid_phone;
+    case "auth/network-request-failed": return SIGN_IN_MESSAGES.unavailable;
+    default: return code !== undefined && SMS_CHANNEL_UNAVAILABLE.has(code) ? SIGN_IN_MESSAGES.channel_unavailable : GENERIC_MESSAGE;
+  }
+}

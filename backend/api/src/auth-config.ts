@@ -15,6 +15,7 @@ import { jwkSet, keysFromEnv } from './jwks.ts';
 import { readKek } from './totp.ts';
 import { logSender, type OtpSender } from './otp-sender.ts';
 import { APPSENDER_DEFAULT_URL, appsenderSender } from './appsender.ts';
+import { firebaseVerifier, type FirebaseVerifier } from './firebase-token.ts';
 
 export interface AuthDeps {
   cfg: AuthConfig;
@@ -28,6 +29,12 @@ export interface AuthDeps {
    */
   totpKey: Buffer | null;
   sender: OtpSender;
+  /**
+   * FIREBASE-SMS (owner, 7 Nov): checks the Firebase ID token an SMS sign-in brings (`firebase-token.ts`). Null — or
+   * absent, in a test's hand-built deps — when FIREBASE_PROJECT_ID is unset, and then POST /auth/firebase alone answers
+   * 503 channel_unavailable, as A1 answers SMS.
+   */
+  firebase?: FirebaseVerifier | null;
   /** The site's own origin, for the cross-site check on cookie requests: `https://mokawlon.com`. */
   siteOrigin: string;
   /** `Secure` on the cookies: everywhere but a developer's http://localhost. */
@@ -125,6 +132,19 @@ async function read(
     return { ok: false, reason: 'OTP_SENDER names a sender this build does not have' };
   }
 
+  // FIREBASE-SMS: optional, as TOTP_KEK is — WhatsApp sign-in does not wait for it. Present, it must be a project id;
+  // the emulator's unsigned tokens are a developer's, and refused in production as OTP_SENDER=log is.
+  let firebase: FirebaseVerifier | null = null;
+  const emulator = env.FIREBASE_AUTH_EMULATOR_HOST !== undefined && env.FIREBASE_AUTH_EMULATOR_HOST !== '';
+  if (emulator && production) return { ok: false, reason: 'FIREBASE_AUTH_EMULATOR_HOST accepts unsigned tokens and is refused in production' };
+  const projectId = env.FIREBASE_PROJECT_ID;
+  if (projectId) {
+    if (!/^[a-z0-9-]{4,40}$/.test(projectId)) return { ok: false, reason: 'FIREBASE_PROJECT_ID is not a Firebase project id' };
+    firebase = firebaseVerifier({ projectId, emulator });
+  } else if (emulator) {
+    return { ok: false, reason: 'FIREBASE_AUTH_EMULATOR_HOST is set without FIREBASE_PROJECT_ID' };
+  }
+
   const origin = env.SITE_ORIGIN;
   let siteOrigin: string;
   try {
@@ -139,7 +159,7 @@ async function read(
     ok: true,
     auth: {
       cfg: { pepper: Buffer.from(pepper, 'utf8'), codeTtlSeconds, cooldownSeconds: 60, demoCodes: demo },
-      signer, verifier, totpKey, sender, siteOrigin,
+      signer, verifier, totpKey, sender, firebase, siteOrigin,
       secureCookies: new URL(siteOrigin).protocol === 'https:',
     },
   };

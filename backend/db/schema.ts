@@ -952,6 +952,11 @@ export interface Engagements {
   requestId: string;
 }
 
+export interface FirebaseTokenUses {
+  tokenHash: Buffer;
+  usedAt: Generated<Timestamp>;
+}
+
 export interface HireHistory {
   accountId: string | null;
   cancelledAt: Timestamp | null;
@@ -2190,6 +2195,7 @@ export interface DB {
   districts: Districts;
   engagementParties: EngagementParties;
   engagements: Engagements;
+  firebaseTokenUses: FirebaseTokenUses;
   hireHistory: HireHistory;
   ideabookContents: IdeabookContents;
   ideabookItems: IdeabookItems;

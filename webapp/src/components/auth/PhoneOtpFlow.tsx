@@ -15,6 +15,7 @@ import type { AccountRole } from "@/lib/signupRoles";
 import { loadSignInEngine } from "./engine";
 import { wallRefusal } from "./wallChecks";
 import { AccountChoiceCards } from "./AccountChoiceCards";
+import type { Channel } from "./signInEngine";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -54,6 +55,10 @@ export function PhoneOtpFlow({
   const [role, setRole] = useState<AccountRole>("customer");
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
+  // FIREBASE-SMS (owner, 7 Nov): WhatsApp, preselected, or a text message, as the app's OtpChannelPicker offers them;
+  // drawn only when this build's sign-in can text (the new backend's).
+  const [channel, setChannel] = useState<Channel>("whatsapp");
+  const [smsOffered, setSmsOffered] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const reduced = useReducedMotion();
@@ -74,7 +79,7 @@ export function PhoneOtpFlow({
   // Fetched on opening, so by the first tap the engine has usually arrived; a tap before it waits for it. A
   // failure here is left to the step that asks again, which says so.
   useEffect(() => {
-    loadSignInEngine().catch(() => {});
+    loadSignInEngine().then((e) => { if (open.current) setSmsOffered(e.sms === true); }, () => {});
   }, []);
 
   async function send() {
@@ -88,7 +93,7 @@ export function PhoneOtpFlow({
     setNotice(null);
     try {
       const engine = await loadSignInEngine();
-      const result = await engine.send(phone);
+      const result = await engine.send(phone, channel);
       if (!result.ok) {
         setError(result.message);
         return;
@@ -113,7 +118,7 @@ export function PhoneOtpFlow({
     setError(null);
     try {
       const engine = await loadSignInEngine();
-      const result = await engine.verify(phone, code);
+      const result = await engine.verify(phone, code, channel);
       if (result.ok === false) {
         setError(result.message);
         return;
@@ -244,6 +249,37 @@ export function PhoneOtpFlow({
                   {phone}
                 </p>
               )}
+              {smsOffered && (
+                /* The app's OtpChannelPicker, word for word: WhatsApp is the tile and is preselected; SMS is the one
+                   line under it, real text and never behind a disclosure (Apple's 4.2.3(i), 4 September 2026).
+                   Choosing either flips both, so which one is armed is never in doubt. */
+                <div className="mt-4" role="radiogroup" aria-label="طريقة استلام كود التحقق">
+                  <p className="text-sm font-semibold text-ink-muted">طريقة استلام كود التحقق</p>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={channel === "whatsapp"}
+                    disabled={busy}
+                    onClick={() => setChannel("whatsapp")}
+                    className={`mt-2 flex w-full items-center justify-between rounded-xl border px-3.5 py-3 transition-colors duration-fast ${
+                      channel === "whatsapp" ? "border-accent bg-accent/10 font-bold text-accent" : "border-line text-ink-muted"
+                    }`}
+                  >
+                    <span>واتساب</span>
+                    <span aria-hidden>{channel === "whatsapp" ? "✓" : "○"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={channel === "sms"}
+                    disabled={busy}
+                    onClick={() => setChannel("sms")}
+                    className={`mt-1.5 w-full py-2 text-center text-sm ${channel === "sms" ? "font-bold text-accent" : "text-ink-muted underline"}`}
+                  >
+                    أو عبر رسالة نصية
+                  </button>
+                </div>
+              )}
             </div>
           ) : stage === "code" ? (
             <div>
@@ -313,6 +349,8 @@ export function PhoneOtpFlow({
         </motion.div>
       </AnimatePresence>
 
+      {/* Firebase's invisible reCAPTCHA renders here when a text message is asked for (smsEngine). */}
+      {smsOffered && <div id="sms-recaptcha" />}
       {notice && <p className="text-sm text-accent">{notice}</p>}
       {error && (
         <p role="alert" className="text-sm text-red-600">

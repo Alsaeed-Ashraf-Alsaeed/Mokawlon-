@@ -52,6 +52,20 @@ export async function verifyCode(phone: string, code: string, fetcher?: typeof f
  * (`refresh`). A version that is no longer the published one is `conflict`/`legal_changed`: the API leaves the ticket
  * as it was, but the new text comes only with the page loaded again, and that starts the sign-up over.
  */
+/**
+ * FIREBASE-SMS: the ID token Firebase issued after its SMS check, for POST /auth/firebase — A2's answers exactly, the
+ * number the token's own. No phone goes with it: the API reads none but the token's.
+ */
+export async function verifyFirebase(idToken: string, fetcher?: typeof fetch): Promise<{ ok: true; verified: Verified } | Failed> {
+  const r = await underLock((bounded) => post<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
+    "/auth/firebase", { idToken }, bounded), fetcher);
+  if (!r.ok) return r;
+  const d = r.data;
+  if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
+  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  return unexpected(r.status);
+}
+
 export async function register(
   signupToken: string, name: string, role: "customer" | "contractor", consents: LegalVersions, fetcher?: typeof fetch,
 ): Promise<{ ok: true; accountId: string } | Failed> {

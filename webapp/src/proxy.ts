@@ -199,7 +199,9 @@ const SHARED_DIRECTIVES = [
   "child-src 'self' blob:",
   // The Saudi Business Center's seal is a frame of the centre's page (`@/lib/sbcSeal`): a frame, not a
   // script, so script-src gains nothing, and of the centre's host only the seal's path, /EAuthSealApi/.
-  "frame-src 'self' https://*.firebaseapp.com https://eauthenticate.saudibusiness.gov.sa/EAuthSealApi/",
+  // Firebase's invisible reCAPTCHA, which the SMS sign-in draws before Firebase texts a code (smsEngine.ts): its
+  // frame, of the /recaptcha/ path alone, on both of Google's hosts for it (Firebase's own list for phone sign-in).
+  "frame-src 'self' https://*.firebaseapp.com https://eauthenticate.saudibusiness.gov.sa/EAuthSealApi/ https://www.google.com/recaptcha/ https://recaptcha.google.com/recaptcha/",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -216,10 +218,24 @@ const SHARED_DIRECTIVES = [
  * shape correctly. `'wasm-unsafe-eval'`: Mapbox GL v3 compiles a WebAssembly
  * module for its rendering core on every style, not only the 3D ones its docs
  * mention — without it the map constructs, logs a violation and never paints.
- * It permits wasm alone; plain eval stays blocked.
+ * It permits wasm alone; plain eval stays blocked. `www.google.com/recaptcha/`
+ * and `www.gstatic.com/recaptcha/`: the invisible reCAPTCHA the SMS sign-in
+ * draws (smsEngine.ts), its loader and its script, their /recaptcha/ paths
+ * alone. Without them Firebase cannot text a code: the sign-in answers
+ * «الخدمة غير متاحة» and nothing reaches Google.
  */
 const SCRIPT_HOSTS =
-  "'self' 'wasm-unsafe-eval' https://apis.google.com https://api.mapbox.com";
+  "'self' 'wasm-unsafe-eval' https://apis.google.com https://api.mapbox.com https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/";
+
+/**
+ * A developer's local Firebase Auth emulator, which smsEngine.ts connects to when the build names one
+ * (NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST): a connect source of its own, and only on this machine's loopback, so a
+ * build that names any other host gains nothing. Unset — every real build — the policy is unchanged.
+ */
+export function authEmulatorSource(host: string | undefined): string | null {
+  return host && /^(127\.0\.0\.1|localhost):\d{2,5}$/.test(host) ? `http://${host}` : null;
+}
+const AUTH_EMULATOR = authEmulatorSource(process.env.NEXT_PUBLIC_FIREBASE_AUTH_EMULATOR_HOST);
 
 const DEV_EVAL = process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "";
 
@@ -227,7 +243,10 @@ async function cspFor(pathname: string, nonce: string | null): Promise<string> {
   const scriptSrc = nonce
     ? `script-src ${SCRIPT_HOSTS} 'nonce-${nonce}' ${(await layoutScriptHashes()).join(" ")}${DEV_EVAL}`
     : `script-src ${SCRIPT_HOSTS} 'unsafe-inline'${DEV_EVAL}`;
-  return [scriptSrc, ...SHARED_DIRECTIVES].join("; ");
+  const shared = AUTH_EMULATOR
+    ? SHARED_DIRECTIVES.map((d) => (d.startsWith("connect-src ") ? `${d} ${AUTH_EMULATOR}` : d))
+    : SHARED_DIRECTIVES;
+  return [scriptSrc, ...shared].join("; ");
 }
 
 /**

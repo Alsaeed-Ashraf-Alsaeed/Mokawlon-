@@ -2,6 +2,7 @@
 //
 //   POST /api/v1/auth/otp/request   { phone, channel? }        → { expiresInSeconds }
 //   POST /api/v1/auth/otp/verify    { phone, code }            → signed in, or { isNew, signupToken }
+//   POST /api/v1/auth/firebase      { idToken }                → as otp/verify: SMS, verified by Firebase (0380)
 //   POST /api/v1/auth/register      { signupToken, name, role, consents } → signed in
 //   POST /api/v1/auth/refresh       { refreshToken? }           → the next pair
 //   POST /api/v1/auth/logout        { pushToken? }              → 204, this sign-in ended
@@ -45,7 +46,8 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { withActor, withSignIn, type Actor, type TxPool } from '../../core/src/actor.ts';
 import {
-  elevate, logout, logoutAll, refresh, register, requestCode, verifyCode, type Device, type Platform, type SignedIn,
+  elevate, logout, logoutAll, refresh, register, requestCode, tokenHash, verifyCode, verifyFirebase, type Device, type Platform,
+  type SignedIn,
 } from '../../core/src/auth.ts';
 import { amModerator } from '../../core/src/me.ts';
 import { cookieValue } from '../../core/src/cookies.ts';
@@ -426,6 +428,57 @@ export function registerAuthRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
         return reply.code(200).send({ isNew: true, signupToken: out.signupToken, signupValidUntil: out.signupValidUntil });
       case 'wrong_code': return fail(reply, 400, 'wrong_code', { attemptsRemaining: out.attemptsRemaining });
       case 'too_many_attempts': return fail(reply, 429, 'too_many_attempts');
+      case 'ip_limit': return fail(reply, 429, 'rate_limited');
+      default: return fail(reply, 400, out.outcome);
+    }
+  });
+
+  // FIREBASE-SMS (owner, 7 Nov: "sms with firebase"). The client ran Firebase's phone sign-in (the app's
+  // verifyPhoneNumber, the site's signInWithPhoneNumber) and sends the ID token Firebase issued; the token's
+  // `phone_number` is the number, and nothing the client says beside it is read. Then A2's answers exactly.
+  app.post('/api/v1/auth/firebase', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false, required: ['idToken'],
+        properties: { idToken: { type: 'string', minLength: 20, maxLength: 4096 } },
+      },
+      response: {
+        200: {
+          type: 'object',
+          properties: { ...SIGNED_IN.properties, signupToken: { type: 'string' }, signupValidUntil: { type: 'string' } },
+          required: ['isNew'],
+        },
+        ...errorResponses,
+      },
+    },
+  }, async (req, reply) => {
+    const r = ready(req, reply); if (!r) return reply;
+    const firebase = r.auth.firebase;
+    if (!firebase) return fail(reply, 503, 'channel_unavailable', { reason: 'sms' });
+    const { idToken } = req.body as { idToken: string };
+    const checked = await firebase.check(idToken);
+    if (!checked.ok) {
+      if (checked.code === 'keys_unavailable') {
+        deps.report?.('auth', 'FIREBASE-SMS: Google\'s securetoken keys could not be fetched; SMS sign-in answers 503 until they can');
+        return fail(reply, 503, 'unavailable');
+      }
+      return fail(reply, 400, checked.code);
+    }
+    let out;
+    try {
+      out = await withSignIn(r.tx, (tx) =>
+        verifyFirebase(tx, { phone: checked.phone, idTokenHash: tokenHash(idToken), device: deviceOf(req) }));
+    } catch (err) {
+      const known = refusal(err);
+      if (known) return fail(reply, known.status, known.code, known.reason ? { reason: known.reason } : {});
+      throw err;
+    }
+    switch (out.outcome) {
+      case 'signed_in': return deliver(req, reply, r.auth, out, false);
+      case 'new_number':
+        return reply.code(200).send({ isNew: true, signupToken: out.signupToken, signupValidUntil: out.signupValidUntil });
+      case 'token_used': return fail(reply, 409, 'token_used');
+      case 'daily_limit': return fail(reply, 429, 'daily_limit');
       case 'ip_limit': return fail(reply, 429, 'rate_limited');
       default: return fail(reply, 400, out.outcome);
     }

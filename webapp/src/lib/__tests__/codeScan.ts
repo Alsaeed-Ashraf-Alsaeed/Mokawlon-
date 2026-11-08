@@ -130,7 +130,7 @@ export function compiledFiles(src: string): Map<string, number> {
  * unless it sits on the Firebase side of a test of the build (builtSide), since asked, it runs; the form that fetches
  * its engine on opening and «خروج» load what is on their api side in that build (the W-1g-b guard).
  */
-export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = new Set(), build?: ApiBuild): string[] {
+export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = new Set(), build?: ApiBuild, onAction: ReadonlySet<string> = new Set()): string[] {
   const found: string[] = [];
   const built = build !== undefined && readsBuiltSignIn(path, build.src);
   const typeOnly = (clause: ts.NamedImportBindings | ts.NamedExportBindings | undefined) =>
@@ -148,6 +148,9 @@ export function staticSpecifiers(path: string, onDemand: ReadonlySet<string> = n
     } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "require") {
       found.push(literal(node.arguments[0]));
     } else if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+      // A function run only by a person's action (FIREBASE-SMS's loadSmsSignIn: «أو عبر رسالة نصية»), in either build:
+      // what it loads is not what a page, or a form opening, loads.
+      if (onAction.has(enclosingName(node))) return;
       const asked = onDemand.has(enclosingName(node));
       if (!asked || (build !== undefined && (!built || builtSide(node) !== "firebase"))) found.push(literal(node.arguments[0]));
     }
@@ -228,6 +231,16 @@ function enclosingName(node: ts.Node): string {
 }
 
 /**
+ * FIREBASE-SMS (7 Nov): the functions whose import() runs only when a PERSON acts, in either build — not when a page
+ * loads and not when a form opens. The SMS half of the sign-in (Firebase's auth SDK) is fetched when «أو عبر رسالة نصية»
+ * is used and the code asked for, so a WhatsApp sign-in on the new backend downloads no Firebase. One declaration for
+ * every walk that passes through the sign-in's engine; engineOnDemand.test.ts pins who may call each.
+ */
+export const ON_ACTION: Readonly<Record<string, readonly string[]>> = {
+  "components/auth/apiEngine.ts": ["loadSmsSignIn"],
+};
+
+/**
  * What loads with `entries` (relative to `src`): every file of ours their staticSpecifiers reach, relative to `src`,
  * and every package, each with a file that imports it. `onDemand` declares, per file (relative to `src`), the functions
  * whose import()s run only when asked; every other import() is followed, so one added anywhere in the reach is seen
@@ -235,13 +248,17 @@ function enclosingName(node: ts.Node): string {
  * lists what Next loads with it. With `build` "api", the declared functions' api sides are followed too: what a build
  * for the new backend loads, with the page and when asked (staticSpecifiers), its builtSignIn src's.
  */
-export function staticReach(src: string, entries: string[], onDemand: Readonly<Record<string, readonly string[]>> = {}, build?: "api"): { files: string[]; packages: Map<string, string> } {
+export function staticReach(
+  src: string, entries: string[], onDemand: Readonly<Record<string, readonly string[]>> = {}, build?: "api",
+  onAction: Readonly<Record<string, readonly string[]>> = {},
+): { files: string[]; packages: Map<string, string> } {
   const seen = new Set(entries.map((e) => join(src, e)));
   const queue = [...seen];
   const packages = new Map<string, string>();
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i];
-    for (const spec of staticSpecifiers(file, new Set(onDemand[relative(src, file).split(sep).join("/")] ?? []), build === "api" ? { src } : undefined)) {
+    const rel = relative(src, file).split(sep).join("/");
+    for (const spec of staticSpecifiers(file, new Set(onDemand[rel] ?? []), build === "api" ? { src } : undefined, new Set(onAction[rel] ?? []))) {
       if (spec === COMPUTED || (!spec.startsWith(".") && !spec.startsWith("@/"))) {
         if (!packages.has(spec)) packages.set(spec, relative(src, file).split(sep).join("/"));
         continue;

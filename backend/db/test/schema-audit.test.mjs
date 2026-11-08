@@ -244,6 +244,11 @@ const APP_DEFINERS = [
   { sig: 'otp_verify(text,bytea,bytea)',
     call: "otp_verify('+966555000999', sha256('y'), sha256('p'))",
     open: 'takes a hash and returns an outcome; the stored hash and the proof never leave the database' },
+  // FIREBASE-SMS (0380): the number a Firebase ID token proved, recorded as verified. Takes hashes and answers an
+  // outcome; the token check is the API's, and the ceilings (once per token, A1's daily cap) are inside.
+  { sig: 'otp_verify_firebase(text,bytea,bytea,inet)',
+    call: "otp_verify_firebase('+966555000999', sha256('p'), sha256('t'), NULL)",
+    open: 'takes hashes and returns an outcome; the proof and the token\'s hash never leave the database' },
   { sig: 'otp_bind_account(text,uuid)', call: 'otp_bind_account($1::text,$2)',
     open: 'binds an account to a code already verified; a no-op for anything else' },
   { sig: 'otp_account(text,bytea)', call: "otp_account('+966555000999', sha256('p'))",
@@ -2941,6 +2946,7 @@ describe('nothing is declared and then forgotten', () => {
       'row_arrival',                                      // and the one that must not exempt the ETL
       'otp_issue', 'otp_verify', 'otp_bind_account',      // A1/A2, called by the API
       'otp_account',                                      // A2: which account a verified number signs in to (0219)
+      'otp_verify_firebase',                              // FIREBASE-SMS: a number Firebase verified by SMS (0380)
       'rate_limit_take', 'signup_ticket_issue', 'account_register',
       'otp_max_attempts', 'otp_max_sends_per_day',        // the two factors of the guess budget
       'otp_demo_max_attempts_per_day',                    // and the demo meter, all pinned to the JS
@@ -3691,6 +3697,8 @@ describe('a grant cannot be talked into anything', () => {
         // outcome, an id or an expiry that the caller returns to the client and never stores.
         'otp_issue', 'otp_verify', 'otp_bind_account', 'signup_ticket_issue', 'account_register',
         'session_start', 'session_rotate',
+        // FIREBASE-SMS (0380): writes its own verified row and token use, and answers an outcome core never stores.
+        'otp_verify_firebase',
         // T-1: A3 records the acceptance of both texts through the consent door (0170). It writes its own
         // rows and answers the first date of the acceptance, which core discards.
         'account_record_consent',
@@ -4219,6 +4227,7 @@ describe('a grant cannot be talked into anything', () => {
       // an append-only register, exempted by a comment that was not true.
       otp_issue: 'requesting a code is the anonymous act; the cooldown and the daily cap are enforced inside it rather than by the caller',
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
+      otp_verify_firebase: 'the sign-in before identity, as otp_verify: the API has checked the Firebase ID token whose hash it passes, the token signs in once and within A1\'s daily cap, and it answers an outcome — the proof and the hashes never leave the database',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
       signup_ticket_issue: 'issues a ticket only to the caller holding the proof a fresh, unspent verification of that number minted, and returns only its expiry',

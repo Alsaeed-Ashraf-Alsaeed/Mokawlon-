@@ -11,7 +11,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import ts from "typescript";
-import { COMPUTED, filesWhere, names, routeEntries, specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import { COMPUTED, ON_ACTION, filesWhere, names, routeEntries, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
 const SRC = join(__dirname, "..", "..");
 const webapp = (p: string) => readFileSync(join(SRC, "..", p), "utf8");
@@ -49,9 +49,12 @@ describe("no static road to Firebase", () => {
 
   it("nor, in a build for the new backend, from what its forms fetch when they open and «خروج» when it is pressed: each declared function followed on its api side, its Firebase side alone left out (W-1g-b)", () => {
     for (const route of ["/login", "/join", "/", "/contractors"]) {
-      const { packages } = staticReach(SRC, routeEntries(SRC, route), ON_DEMAND, "api");
+      const { packages } = staticReach(SRC, routeEntries(SRC, route), ON_DEMAND, "api", ON_ACTION);
       expect([...packages].filter(([spec]) => isFirebase(spec) || spec === COMPUTED), route).toEqual([]);
     }
+    // CONTROL: without its action declared, the api build's /login reaches Firebase's auth SDK through the SMS half —
+    // the silence above is the declaration's, not a walk that never got there.
+    expect([...staticReach(SRC, routeEntries(SRC, "/login"), ON_DEMAND, "api").packages.keys()].filter(isFirebase)).toContain("firebase/auth");
     // CONTROL: what the build adds to each declared function's file is its api side, exactly, so the silence above is
     // the api sides' and not a walk that skipped them; the Firebase side is the rest of its import()s.
     const apiSide: Record<string, string[]> = {
@@ -91,6 +94,13 @@ describe("each declared function runs when it is asked: its callers are pinned (
     expect(naming("loadSignInEngine")).toEqual(["components/auth/PhoneOtpFlow.tsx", "components/auth/engine.ts"]);
     expect(naming("loadSignupEngine")).toEqual(["components/auth/SignupForm.tsx", "components/auth/signupChoice.ts"]);
     expect(naming("PhoneOtpFlow")).toEqual(["app/login/page.tsx", "components/auth/PhoneOtpFlow.tsx"]);
+    // The SMS half: named in the API engine alone, and called only from its two SMS branches.
+    expect(naming("loadSmsSignIn")).toEqual(["components/auth/apiEngine.ts"]);
+    const engine = readFileSync(join(SRC, "components/auth/apiEngine.ts"), "utf8");
+    expect(engine.match(/await loadSmsSignIn\(\)/g)).toHaveLength(2);
+    expect(engine).toMatch(/if \(channel === "sms"\) return \(await loadSmsSignIn\(\)\)\.sendSms\(phone\);/);
+    expect(engine).toMatch(/if \(channel !== "sms"\) return step\(await verifyCode\(phone, code\), \(f\) => apiMessage\(f\.error\)\);\s+const sms = await loadSmsSignIn\(\);/);
+    expect([...staticReach(SRC, ["components/auth/smsEngine.ts"]).packages.keys()].filter(isFirebase)).toEqual(expect.arrayContaining(["firebase/app", "firebase/auth"]));
     expect(naming("SignupForm")).toEqual(["app/join/page.tsx", "components/auth/SignupForm.tsx"]);
   });
 
@@ -144,7 +154,8 @@ describe("each chooser reaches its engines by import() alone", () => {
 describe("each form fetches its engine when it opens, and asks the chooser at every step", () => {
   it("the sign-in form: on opening, and in each of its three handlers", () => {
     const form = webapp("src/components/auth/PhoneOtpFlow.tsx");
-    expect(form).toMatch(/useEffect\(\(\) => \{\s+loadSignInEngine\(\)\.catch\(\(\) => \{\}\);\s+\}, \[\]\);/);
+    // On opening — and it says whether this sign-in can text the code, which draws the picker (FIREBASE-SMS).
+    expect(form).toMatch(/useEffect\(\(\) => \{\s+loadSignInEngine\(\)\.then\(\(e\) => \{ if \(open\.current\) setSmsOffered\(e\.sms === true\); \}, \(\) => \{\}\);\s+\}, \[\]\);/);
     expect(form.match(/const engine = await loadSignInEngine\(\);/g)).toHaveLength(3);
   });
 

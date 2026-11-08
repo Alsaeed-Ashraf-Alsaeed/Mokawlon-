@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWhere, names } from "./codeScan";
 import {
-  GENERIC_MESSAGE, SIGN_IN_CONFLICTS, SIGN_IN_FIELDS, SIGN_IN_MESSAGES, apiMessage, attemptsLeft, photoMessage, secondsLeft,
+  FIREBASE_DOOR_MESSAGES, GENERIC_MESSAGE, SIGN_IN_CONFLICTS, SIGN_IN_FIELDS, SIGN_IN_MESSAGES, apiMessage, attemptsLeft, doorMessage,
+  photoMessage, secondsLeft, smsMessage,
 } from "../api/messages";
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
@@ -119,9 +120,46 @@ describe("every code the sign-in routes answer has a sentence", () => {
     expect(codes.size).toBeGreaterThan(15); // CONTROL: the scan read the file
     for (const code of codes) {
       if (code === "conflict") continue; // read by its reason, below
-      expect(code in SIGN_IN_MESSAGES || NOT_ON_THESE_SCREENS.has(code), code).toBe(true);
+      expect(code in SIGN_IN_MESSAGES || code in FIREBASE_DOOR_MESSAGES || NOT_ON_THESE_SCREENS.has(code), code).toBe(true);
     }
     for (const reason of reasons) expect(reason in SIGN_IN_CONFLICTS || NOT_ON_THESE_SCREENS.has(reason), reason).toBe(true);
+  });
+
+  it("the SMS door's refusals: its token check's codes, read from firebase-token.ts, and its own, each in words (FIREBASE-SMS)", () => {
+    const check = repo("backend/api/src/firebase-token.ts");
+    const codes = new Set([...check.matchAll(/code: '([a-z_]+)'/g)].map((m) => m[1]));
+    // CONTROL: the scan read the token check's refusals, the network's among them.
+    expect([...codes].sort()).toEqual(["invalid_token", "keys_unavailable", "stale_token"]);
+    // The network's never reaches a person under its own name: the route answers it as `unavailable`, and passes the
+    // others on by name.
+    expect(routes).toMatch(/if \(checked\.code === 'keys_unavailable'\) \{[\s\S]*?return fail\(reply, 503, 'unavailable'\);\s+\}\s+return fail\(reply, 400, checked\.code\);/);
+    for (const code of codes) if (code !== "keys_unavailable") expect(code in FIREBASE_DOOR_MESSAGES, code).toBe(true);
+    expect(Object.keys(FIREBASE_DOOR_MESSAGES).sort()).toEqual(["invalid_token", "stale_token", "token_used"]);
+    // The words, as agreed with the app: an old sign-in is an expired code; the other two the generic line.
+    expect(doorMessage({ code: "stale_token" })).toBe(SIGN_IN_MESSAGES.expired);
+    expect(doorMessage({ code: "invalid_token" })).toBe(GENERIC_MESSAGE);
+    expect(doorMessage({ code: "token_used" })).toBe(GENERIC_MESSAGE);
+    // Every other code is A2's, the door's daily limit and a suspended account among them.
+    for (const code of ["daily_limit", "account_unavailable", "channel_unavailable", "rate_limited", "unavailable"]) {
+      expect(doorMessage({ code }), code).toBe(apiMessage({ code }));
+      expect(SIGN_IN_MESSAGES[code], code).toBeTruthy();
+    }
+  });
+
+  it("Firebase's own refusals read as the API's sentences for the same refusal, as the app reads them (FIREBASE-SMS)", () => {
+    expect(smsMessage("auth/invalid-verification-code")).toBe(SIGN_IN_MESSAGES.wrong_code);
+    for (const c of ["auth/code-expired", "auth/missing-verification-code"]) expect(smsMessage(c), c).toBe(SIGN_IN_MESSAGES.expired);
+    expect(smsMessage("auth/too-many-requests")).toBe(SIGN_IN_MESSAGES.rate_limited);
+    for (const c of ["auth/invalid-phone-number", "auth/missing-phone-number"]) expect(smsMessage(c), c).toBe(SIGN_IN_MESSAGES.invalid_phone);
+    expect(smsMessage("auth/network-request-failed")).toBe(SIGN_IN_MESSAGES.unavailable);
+    for (const c of ["auth/quota-exceeded", "auth/operation-not-allowed", "auth/app-not-authorized", "auth/missing-client-identifier",
+      "auth/invalid-app-credential", "auth/missing-app-credential", "auth/invalid-api-key", "auth/captcha-check-failed", "sms/not-configured"]) {
+      expect(smsMessage(c), c).toBe(SIGN_IN_MESSAGES.channel_unavailable);
+    }
+    for (const c of ["auth/internal-error", "auth/user-disabled", undefined]) expect(smsMessage(c), String(c)).toBe(GENERIC_MESSAGE);
+    // CONTROL: the sentences differ, so each line above chose.
+    expect(new Set([SIGN_IN_MESSAGES.wrong_code, SIGN_IN_MESSAGES.expired, SIGN_IN_MESSAGES.rate_limited, SIGN_IN_MESSAGES.invalid_phone,
+      SIGN_IN_MESSAGES.unavailable, SIGN_IN_MESSAGES.channel_unavailable, GENERIC_MESSAGE]).size).toBe(7);
   });
 
   it("and the outcomes A2 passes through by name (its default branch), and the session's refusals", () => {

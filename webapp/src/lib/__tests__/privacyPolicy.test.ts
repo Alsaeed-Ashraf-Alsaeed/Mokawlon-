@@ -21,7 +21,8 @@ const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
 
 /** The party each host the site's security policy admits belongs to, as «ثالثًا» names it. Written out. */
 const PARTY_OF: [RegExp, string][] = [
-  [/(?:^|\.)(?:googleapis\.com|firebaseio\.com|cloudfunctions\.net|run\.app|firebasestorage\.app|firebaseapp\.com|google\.com)$/, "Google (خدمات Firebase)"],
+  [/(?:^|\.)(?:googleapis\.com|firebaseio\.com|cloudfunctions\.net|run\.app|firebasestorage\.app|firebaseapp\.com|google\.com|gstatic\.com)$/, "Google (خدمات Firebase)"],
+  // gstatic.com: Google's reCAPTCHA script, which Firebase's SMS sign-in draws (smsEngine.ts) — Firebase Authentication's.
   [/(?:^|\.)mapbox\.com$/, "Mapbox"],
   [/^eauthenticate\.saudibusiness\.gov\.sa$/, "المركز السعودي للتنافسية والأعمال"],
 ];
