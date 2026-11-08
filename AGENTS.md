@@ -514,6 +514,23 @@ So the first message of every round carries:
   `backend/etl/fixtures/known-numbers.txt` — never the digits of a real number,
   in a test or in a commit message.
 
+## Stop at a safe point for compaction at 300K
+
+**The owner's rule, 8 November 2026: "stop at safe point for compaction when the context is 300K
+always".** When a session's context reaches about 300K tokens, it stops at the next safe point so
+the conversation can be compacted, every time. A safe point is:
+
+* nothing pushing and no push lock held, and no gate, build or mutation round running over files
+  you are about to touch;
+* every change committed, or pinned under `refs/keep/`; nothing that matters lives only in the
+  working tree;
+* the ledger has a `STOPPED` line and a `NEXT` line precise enough for the compacted session to
+  pick up from: what is done, what is half-done, the ids and fixtures in play, the exact next step;
+* peers told what they are waiting on.
+
+Then stop, and say so in the reply. Past 300K, do not start a long job (a push, a gate, a build)
+first: reach the safe point, then stop.
+
 ## Never launch the app on an arbitrary emulator
 
 Run it **only** on the AVD named `Small_Phone`. Despite the name it is a
