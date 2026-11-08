@@ -81,6 +81,9 @@ export interface ProjectPlan {
    *  phone there to compare — and whether the contractor has accepted it at its present version. */
   myRole?: "customer" | "contractor";
   acceptedByContractor?: boolean;
+  /** On the new backend: whether the contractor has EVER accepted it (E1's acceptedTotal, which a redraft keeps while it
+   *  clears the acceptance) — plan_close's own line (E6). Absent on Firebase. */
+  everAccepted?: boolean;
 }
 
 const statusFrom = (v: unknown): StageStatus => {
@@ -175,11 +178,13 @@ export const canReject = (role: PlanRole, from: StageStatus): boolean =>
 
 /**
  * E6 (owner, 8 Nov, first-hand: "Add «حذف الخطة»"): whether the customer may delete the schedule — plan_close's own rule
- * (0376): the customer's, before the contractor accepts it, and while every milestone is pending. Only where the plan
- * says whether it was accepted, the new backend: a Firebase plan has no acceptance (`acceptedByContractor` absent).
+ * (0376): the customer's, on a schedule the contractor has NEVER accepted (`accepted_total` null), and while every
+ * milestone is pending. Not the present acceptance: a redraft after the contractor accepted clears that and keeps the
+ * total, and plan_close refuses such a schedule as `accepted` every time — the button was drawn and always refused
+ * (phone's walk, 8 Nov). Only where the plan says, the new backend: a Firebase plan has no acceptance (`everAccepted` absent).
  */
-export const canClosePlan = (role: PlanRole, plan: Pick<ProjectPlan, "acceptedByContractor" | "stages">): boolean =>
-  role === "customer" && plan.acceptedByContractor === false && plan.stages.every((s) => s.status === "pending");
+export const canClosePlan = (role: PlanRole, plan: Pick<ProjectPlan, "everAccepted" | "stages">): boolean =>
+  role === "customer" && plan.everAccepted === false && plan.stages.every((s) => s.status === "pending");
 
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",

@@ -204,6 +204,10 @@ describe("a schedule as its party reads it (planFromView)", () => {
     expect(JSON.stringify(v)).toContain(CONTRACTOR);
     expect(JSON.stringify(planFromView(v))).not.toContain(CONTRACTOR);
     expect(planFromView({ ...v, acceptedAt: null }).acceptedByContractor).toBe(false);
+    // E6: accepted once is accepted for plan_close — a redraft clears acceptedAt and keeps acceptedTotal.
+    expect(planFromView(v).everAccepted).toBe(true);
+    expect(planFromView({ ...v, acceptedAt: null }).everAccepted).toBe(true);
+    expect(planFromView({ ...v, acceptedAt: null, acceptedTotal: null }).everAccepted).toBe(false);
     expect(planFromView({ ...v, contractorName: "" }).contractorName).toBe("المقاول");
   });
 });
@@ -577,17 +581,19 @@ describe("the board", () => {
     expect(banner).toContain(": 'بانتظار موافقة ${plan.contractorName} على الخطة',");
   });
 
-  it("E6: «حذف الخطة» for the customer alone, before the contractor accepts and while every milestone is pending", async () => {
+  it("E6: «حذف الخطة» for the customer alone, on a schedule the contractor never accepted, while every milestone is pending", async () => {
     const pending = [stage("s1", "pending"), stage("s2", "pending")];
     const has = (html: string) => html.includes("حذف الخطة");
-    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, stages: pending }) }))).toBe(true);
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, everAccepted: false, stages: pending }) }))).toBe(true);
+    // Accepted once and redrafted since: waiting for the contractor again, and plan_close still refuses it (`accepted`).
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, everAccepted: true, stages: pending }) }))).toBe(false);
     // Accepted, a milestone started, the contractor's or an observer's view, or a plan that says nothing of acceptance
     // (Firebase's): none.
-    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: true, stages: pending }) }))).toBe(false);
-    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false,
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: true, everAccepted: true, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, everAccepted: false,
       stages: [stage("s1", "pending"), stage("s2", "inProgress")] }) }))).toBe(false);
-    expect(has(await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false, stages: pending }) }))).toBe(false);
-    expect(has(await draw({ initial: plan({ myRole: "observer", acceptedByContractor: false, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false, everAccepted: false, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "observer", acceptedByContractor: false, everAccepted: false, stages: pending }) }))).toBe(false);
     expect(has(await draw({ initial: plan({ stages: pending }) }))).toBe(false);
     // Asked first, in the app's words: its dialog's title over its sentence.
     const { CLOSE_QUESTION } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
