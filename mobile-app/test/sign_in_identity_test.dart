@@ -118,24 +118,39 @@ void main() {
     expect(writers, isEmpty);
   });
 
-  test('nothing asks a Firebase session who is signed in — the app has none (API-only)', () {
+  test('nothing asks a Firebase session who is signed in — identity is the API\'s; Firebase only texts the SMS code', () {
     // `SignedIn.phone` is the answer; a screen asking Firebase Auth answers '' for every account,
-    // which is how the forms came to refuse everybody.
+    // which is how the forms came to refuse everybody. Since the SMS code is Firebase's (owner,
+    // 7 Nov: "firebase for sms"), ONE file reaches Firebase Auth: the seam that sends and checks
+    // the code, hands the ID token to the API and signs Firebase out. Nobody else may reach it,
+    // and nothing anywhere reads a Firebase user as who is signed in.
+    const String seam = 'lib/logic/auth_cubit/sms_sign_in.dart';
     final RegExp asksFirebase = RegExp(r'\bSession\s*\.\s*(phone|isSignedIn)\b|\bFirebaseAuth\s*\.\s*instance\b');
+    final RegExp readsFirebaseUser = RegExp(
+        r'\b(authStateChanges|userChanges|idTokenChanges)\b|\bcurrentUser\s*[?!]?\s*\.\s*(phoneNumber|uid|email|displayName)\b');
     // The controls: the scan reads the tree — it finds the screens that ask `SignedIn.phone` —
     // and finds a chain `dart format` split before its `.`.
     final RegExp asksSignedIn = RegExp(r'\bSignedIn\s*\.\s*phone\b');
     expect(_codeMatches('split', 'final User? user = FirebaseAuth\n    .instance.currentUser;', asksFirebase),
         <String>['split:1']);
-    final List<String> asking = <String>[], control = <String>[];
+    expect(_codeMatches('split', 'auth.currentUser\n    ?.phoneNumber', readsFirebaseUser), <String>['split:1']);
+    final List<String> asking = <String>[], reading = <String>[], control = <String>[];
     for (final FileSystemEntity entity in Directory('lib').listSync(recursive: true)) {
       if (entity is! File || !entity.path.endsWith('.dart')) continue;
       final String text = entity.readAsStringSync();
       asking.addAll(_codeMatches(entity.path, text, asksFirebase));
+      reading.addAll(_codeMatches(entity.path, text, readsFirebaseUser));
       control.addAll(_codeMatches(entity.path, text, asksSignedIn));
     }
     expect(control, isNotEmpty, reason: 'run from mobile-app/; an empty scan would prove nothing');
-    expect(asking, isEmpty);
+    expect(asking.map((String at) => at.split(':').first).toSet(), <String>{seam},
+        reason: 'the seam reaches Firebase Auth, and nothing else does');
+    expect(asking, hasLength(1));
+    expect(reading, isEmpty);
+    // The seam signs Firebase out, and the cubit asks it to after every answer of the door.
+    expect(File(seam).readAsStringSync(), contains('.signOut()'));
+    expect(File('lib/logic/auth_cubit/auth_cubit.dart').readAsStringSync(),
+        matches(RegExp(r'finally\s*\{\s*await sms\.signOut\(\);')));
   });
 }
 

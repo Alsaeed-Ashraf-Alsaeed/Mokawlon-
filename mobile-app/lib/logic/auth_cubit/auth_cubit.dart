@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/auth_cubit/auth_states.dart';
 import 'package:real_state/logic/auth_cubit/otp_challenge.dart';
+import 'package:real_state/logic/auth_cubit/sms_sign_in.dart';
 import 'package:real_state/shared.dart';
 
 import 'package:real_state/data/api/api_client.dart';
@@ -53,13 +54,33 @@ class AuthCubit extends Cubit<AuthStates> {
   /// pre-code check is an enumeration oracle over every phone in the Kingdom,
   /// and this is a security improvement shipping as a UX regression: the
   /// sign-in page learns "new number" only after the code, and then asks for a
-  /// name and a role); and send SMS (`channel_unavailable` until a Saudi vendor
-  /// exists). The contractor's CR `serial` has NO API field: it is collected
+  /// name and a role). An SMS code is Firebase's, not A1's (owner, 7 Nov 2026:
+  /// "app sender for the whatsapp and firebase for sms"): [smsSignIn] has
+  /// Firebase text and check it, and its ID token goes to the API's
+  /// /auth/firebase, whose answers are A2's. The contractor's CR `serial` has NO API field: it is collected
   /// and goes nowhere, and the card's company badge never shows.
   AuthApi? authApi;
   MeApi? meApi;
   PlacesApi? placesApi;
   TradesApi? tradesApi;
+
+  /// Firebase's SMS code (see [SmsSignIn]); a test sets a fake.
+  SmsSignIn? smsSignIn;
+  SmsSignIn get _sms => smsSignIn ??= FirebaseSmsSignIn();
+
+  /// The channel the pending code went by, set only once a send succeeded: the
+  /// code page and [verifyCode] follow it, not [channel], which the sign-in
+  /// screen may have flipped since.
+  String? sentBy;
+
+  /// Firebase verified the number without a code to type (Android's instant
+  /// verification): the code page signs in at once with an empty code.
+  bool smsVerifiedWithoutCode = false;
+
+  /// The sentence the code page says for the last SMS refusal whose page line
+  /// is not the one agreed with the site (Firebase's own refusals, the door's
+  /// limits, and its generic ones); null when the page's own line is right.
+  String? smsRefusal;
 
   /// What A2 last answered on this cubit: whether the number is new, and the
   /// ticket [completeApiSignUp] spends.
@@ -203,7 +224,126 @@ class AuthCubit extends Cubit<AuthStates> {
   /// pending code — there is no local challenge left to disagree with.
   Future<OtpResult> verifyCode(String input, {required String phone}) async {
     _armApi();
+    smsRefusal = null;
+    if (sentBy == 'sms') return _verifyCodeFirebase(input);
     return _verifyCodeApi(input, phone: phone);
+  }
+
+  /// The SMS code: Firebase checks it and answers its ID token, which the API's
+  /// /auth/firebase turns into A2's answer. A token the API already spent
+  /// (`token_used`: the first answer was lost on the way back) is replaced by a
+  /// fresh one, ONCE. Firebase's sign-in is dropped whatever happened, a
+  /// refusal of the code included (a sign-in whose token could not be read is
+  /// still a sign-in).
+  Future<OtpResult> _verifyCodeFirebase(String input) async {
+    final SmsSignIn sms = _sms;
+    lastWrongCode = null;
+    try {
+      final String token = await sms.verify(input);
+      try {
+        lastVerify = await authApi!.verifyFirebase(token);
+      } on ApiException catch (e) {
+        if (e.code != 'token_used') rethrow;
+        lastVerify = await authApi!.verifyFirebase(await sms.refreshedToken());
+      }
+      sentBy = null;
+      smsVerifiedWithoutCode = false;
+      if (!lastVerify!.isNew) signedInPhone = (await meApi!.me()).phone;
+      return OtpResult.success;
+    } on SmsSignInError catch (e) {
+      return _smsRefused(e.code);
+    } on ApiException catch (e) {
+      switch (e.code) {
+        case 'stale_token':
+          _otp.clearCooldown();
+          return OtpResult.expired;
+        case 'rate_limited':
+        case 'daily_limit':
+          smsRefusal = apiMessage(e);
+          return OtpResult.tooManyAttempts;
+        case 'account_unavailable':
+          return OtpResult.accountUnavailable;
+        case 'network':
+          return OtpResult.networkError;
+        case 'invalid_phone':
+        case 'channel_unavailable':
+          smsRefusal = apiMessage(e);
+          return OtpResult.serverError;
+        default:
+          // invalid_token, a token_used still refused after its one retry, and
+          // anything else: the generic line, as the site says it.
+          smsRefusal = kApiGenericMessage;
+          return OtpResult.serverError;
+      }
+    } finally {
+      await sms.signOut();
+    }
+  }
+
+  /// Firebase's refusal of a code, as a result; where the page's own line is
+  /// not the agreed one, [smsRefusal] holds the sentence.
+  OtpResult _smsRefused(String code) {
+    switch (code) {
+      case 'wrong_code':
+        return OtpResult.wrongCode;
+      case 'expired':
+        _otp.clearCooldown();
+        return OtpResult.expired;
+      case 'no_pending_code':
+        return OtpResult.noPendingCode;
+      case 'too_many_requests':
+        smsRefusal = smsMessage(code);
+        return OtpResult.tooManyAttempts;
+      default:
+        smsRefusal = smsMessage(code);
+        return OtpResult.serverError;
+    }
+  }
+
+  /// Sends a code to [phone] by [channel]: A1 for WhatsApp, Firebase for SMS.
+  /// Answers null when one is on its way (or, for SMS, the number is already
+  /// verified), or the Arabic sentence for why not.
+  Future<String?> _send(String phone) async {
+    _armApi();
+    final String by = channel;
+    if (by == 'sms') {
+      try {
+        final SmsSendOutcome outcome = await _sms.send(phone);
+        smsVerifiedWithoutCode = outcome == SmsSendOutcome.verified;
+      } on SmsSignInError catch (e) {
+        return smsMessage(e.code);
+      }
+    } else {
+      try {
+        await authApi!.requestOtp(phone, channel: by);
+      } catch (e) {
+        return describeApiError(e);
+      }
+      smsVerifiedWithoutCode = false;
+    }
+    sentBy = by;
+    return null;
+  }
+
+  /// Firebase's refusal, in the sentences agreed with the site (main2, 7 Nov):
+  /// the API's own where one says it, and no new sentence.
+  static String smsMessage(String code) {
+    switch (code) {
+      case 'invalid_phone':
+        return kApiMessages['invalid_phone']!;
+      case 'wrong_code':
+        return kApiMessages['wrong_code']!;
+      case 'expired':
+        return kApiMessages['expired']!;
+      case 'too_many_requests':
+        return kApiMessages['rate_limited']!;
+      case 'channel_unavailable':
+        return kApiMessages['channel_unavailable']!;
+      case 'network':
+        return kApiMessages['unavailable']!;
+      default:
+        return kApiGenericMessage;
+    }
   }
 
   /// Phone number the pending code was sent to, or `null` when none is pending.
@@ -224,13 +364,9 @@ class AuthCubit extends Cubit<AuthStates> {
     final int wait = secondsUntilResend();
     if (wait > 0) return 'برجاء الانتظار $wait ثانية قبل طلب كود جديد';
 
-    // A1, as [verifyPhoneNumber2] asks for the first code.
-    _armApi();
-    try {
-      await authApi!.requestOtp(phone, channel: channel);
-    } catch (e) {
-      return describeApiError(e);
-    }
+    // As [verifyPhoneNumber2] asks for the first code.
+    final String? refused = await _send(phone);
+    if (refused != null) return refused;
     // Starts the countdown on the resend button. The code itself stays on the
     // server — see [OtpChallenge.noteSent].
     _otp.noteSent(phone: phone);
@@ -250,20 +386,17 @@ class AuthCubit extends Cubit<AuthStates> {
       return;
     }
 
-    // A1. The picker's SMS is refused by name (see the header); a refusal's
-    // Arabic is by code. Then the OTP page, with the page's own belief in
-    // `wasExisted` — the truth is A2's.
-    _armApi();
-    try {
-      await authApi!.requestOtp(phone, channel: channel);
-    } catch (e) {
-      if (!context.mounted) return;
-      showAlertToast(describeApiError(e), context);
+    // A1 for WhatsApp, Firebase for SMS; a refusal's Arabic is by code. Then
+    // the OTP page, with the page's own belief in `wasExisted` — the truth is
+    // A2's (or the Firebase door's, which answers as A2 does).
+    final String? refused = await _send(phone);
+    if (!context.mounted) return;
+    if (refused != null) {
+      showAlertToast(refused, context);
       return;
     }
-    if (!context.mounted) return;
     _otp.noteSent(phone: phone);
-    showDoneToast('جاري إرسال كود التحقق عبر واتساب، برجاء إدخاله في الأسفل فور وصوله', context);
+    if (!smsVerifiedWithoutCode) showDoneToast(sendingToast(sentBy), context);
     Navigator.of(context).push(
       MaterialPageRoute(
         // `BlocProvider.value(value: this)`, not `create: (ctx) => AuthCubit()`:
@@ -277,3 +410,8 @@ class AuthCubit extends Cubit<AuthStates> {
     );
   }
 }
+
+/// The toast after a code is asked for, by the channel it went by.
+String sendingToast(String? by) => by == 'sms'
+    ? 'جاري إرسال كود التحقق برسالة نصية، برجاء إدخاله في الأسفل فور وصوله'
+    : 'جاري إرسال كود التحقق عبر واتساب، برجاء إدخاله في الأسفل فور وصوله';

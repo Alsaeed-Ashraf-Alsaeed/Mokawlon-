@@ -73,6 +73,7 @@ import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/auth_cubit/sms_sign_in.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
@@ -375,13 +376,16 @@ void main() {
       ..authApi = a1(429, <String, Object?>{'error': <String, Object?>{'code': 'cooldown', 'retryAfterSeconds': 42}});
     expect(await caught(() => refused.resendCodeTo(_phone)), 'برجاء الانتظار 42 ثانية قبل طلب كود جديد');
     expect(<Object?>[sent.length, refused.secondsUntilResend()], <Object?>[1, 0]);
-    // The channel the screen chose goes with it — SMS, which A1 refuses by name until a Saudi vendor exists.
+    // SMS is Firebase's (owner, 7 Nov: "firebase for sms"): a resend on the SMS channel asks Firebase to text the
+    // code and never asks A1, and Firebase's refusal is the API's own sentence for it.
     sent.clear();
+    final _RefusingSms firebase = _RefusingSms();
     final AuthCubit sms = AuthCubit()
       ..channel = 'sms'
-      ..authApi = a1(503, <String, Object?>{'error': <String, Object?>{'code': 'channel_unavailable', 'reason': 'sms'}});
+      ..smsSignIn = firebase
+      ..authApi = a1(200, <String, Object?>{'expiresInSeconds': 300});
     expect(await caught(() => sms.resendCodeTo(_phone)), 'الرسائل النصية غير متاحة حالياً، اختر واتساب');
-    expect(jsonDecode(sent.single.body), <String, Object?>{'phone': _phone, 'channel': 'sms'});
+    expect(<Object?>[firebase.sent, sent.length], <Object?>[<String>[_phone], 0], reason: 'an SMS resend went to A1');
     expect(stray, isEmpty, reason: 'a refusal went on to the Firebase function');
     await cubit.close();
     await refused.close();
@@ -845,6 +849,23 @@ void _expectStores(Map<String, Object> chosen, Map<String, Matcher> want) {
 }
 
 /// A cubit whose code request is recorded instead of sent: what a page's tap asked for.
+/// Firebase refusing to text a code, as when the Phone provider is off: the SMS seam's `channel_unavailable`.
+class _RefusingSms implements SmsSignIn {
+  final List<String> sent = <String>[];
+  @override
+  Future<SmsSendOutcome> send(String phone) async {
+    sent.add(phone);
+    throw const SmsSignInError('channel_unavailable');
+  }
+
+  @override
+  Future<String> verify(String code) async => throw const SmsSignInError('no_pending_code');
+  @override
+  Future<String> refreshedToken() async => throw const SmsSignInError('failed');
+  @override
+  Future<void> signOut() async {}
+}
+
 class _CodeRequests extends AuthCubit {
   _CodeRequests() : super();
 

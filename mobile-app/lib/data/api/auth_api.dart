@@ -11,8 +11,9 @@ import 'tokens.dart';
 ///
 /// What the API does NOT offer and the old flow had: an account-existence
 /// answer before the code (A1 answers the same for every well-formed number,
-/// on purpose — enumeration); the SMS channel (`channel_unavailable` until a
-/// Saudi vendor exists).
+/// on purpose — enumeration). An SMS code is not A1's at all: Firebase sends and
+/// checks it, and [verifyFirebase] carries Firebase's proof here (A1 answers
+/// `channel_unavailable` to `sms`).
 class AuthApi {
   AuthApi(this._client);
 
@@ -32,6 +33,21 @@ class AuthApi {
   /// `attemptsRemaining`.
   Future<VerifyOutcome> verifyOtp(String phone, String code) async {
     final Map<String, dynamic> json = await _client.postJson('/auth/otp/verify', <String, dynamic>{'phone': phone, 'code': code});
+    return _outcome(json);
+  }
+
+  /// The SMS door (owner, 7 Nov 2026: "firebase for sms"): Firebase texted and checked the code,
+  /// and [idToken] is its proof; the number is the token's, never one the app names. The answers
+  /// are A2's, word for word, and so is what follows them. Refusals: `invalid_token`,
+  /// `stale_token`, `invalid_phone`, `token_used` (this token was spent: a fresh one may try once),
+  /// `rate_limited`, `daily_limit`, A2's suspension, and `channel_unavailable` while the server
+  /// has no Firebase project.
+  Future<VerifyOutcome> verifyFirebase(String idToken) async {
+    final Map<String, dynamic> json = await _client.postJson('/auth/firebase', <String, dynamic>{'idToken': idToken});
+    return _outcome(json);
+  }
+
+  Future<VerifyOutcome> _outcome(Map<String, dynamic> json) async {
     if (json['isNew'] == true) {
       return VerifyOutcome.newNumber('${json['signupToken'] ?? ''}', DateTime.tryParse('${json['signupValidUntil'] ?? ''}'));
     }

@@ -63,6 +63,15 @@ class _OtpPageState extends State<OtpPage> {
     // focus — without this the highlight never appears or clears.
     _focus.addListener(_onFocusChanged);
     _startCooldown();
+    // Android verified the number by itself (Firebase's instant verification):
+    // there is no code to type, so the page signs in as if one were confirmed.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _confirmIfVerified());
+  }
+
+  void _confirmIfVerified() {
+    if (!mounted || wasConfirming) return;
+    final AuthCubit cubit = BlocProvider.of<AuthCubit>(context);
+    if (cubit.sentBy == 'sms' && cubit.smsVerifiedWithoutCode) _confirm();
   }
 
   @override
@@ -129,6 +138,7 @@ class _OtpPageState extends State<OtpPage> {
     controller.clear();
     showDoneToast('تم إرسال كود جديد', context);
     _startCooldown();
+    _confirmIfVerified();
   }
 
   /// Fills the boxes from the clipboard.
@@ -220,9 +230,9 @@ class _OtpPageState extends State<OtpPage> {
                 ),
                 SizedBox(height: 8.h),
                 Text(
-                  // WhatsApp is the only route A1 sends by: SMS is refused by
-                  // name until a Saudi vendor exists (see AuthCubit).
-                  'أرسلنا رمزاً عبر واتساب إلى',
+                  // WhatsApp codes are the API's (A1), SMS codes Firebase's;
+                  // the line names the one the code actually went by.
+                  BlocProvider.of<AuthCubit>(context).sentBy == 'sms' ? 'أرسلنا رمزاً برسالة نصية إلى' : 'أرسلنا رمزاً عبر واتساب إلى',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 14.r, color: Colors.black54),
                 ),
@@ -339,7 +349,8 @@ class _OtpPageState extends State<OtpPage> {
     // the reviewer an app in which nothing could be written. The demo accounts
     // now live on the server and answer a fixed code with a real session.
     final String input = controller.text.trim();
-    if (input.isEmpty) {
+    final bool verified = authCubit.sentBy == 'sms' && authCubit.smsVerifiedWithoutCode;
+    if (input.isEmpty && !verified) {
       showAlertToast('برجاء إدخال الكود', context);
       return;
     }
@@ -347,7 +358,7 @@ class _OtpPageState extends State<OtpPage> {
     // Verification is a network call now, so the context can die mid-flight
     // exactly as it can during the send.
     final OtpResult outcome =
-        await authCubit.verifyCode(input, phone: widget.phone);
+        await authCubit.verifyCode(verified ? '' : input, phone: widget.phone);
     if (!mounted) return; // the State's own check: the lint under Dart 3.3 wants it, not context.mounted
 
     switch (outcome) {
@@ -365,7 +376,7 @@ class _OtpPageState extends State<OtpPage> {
         return;
       case OtpResult.serverError:
         showAlertToast(
-            'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
+            authCubit.smsRefusal ?? 'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
         return;
       case OtpResult.accountUnavailable:
         // The API's own sentence, as the site words the same refusal: a deleted
@@ -389,7 +400,7 @@ class _OtpPageState extends State<OtpPage> {
         return;
       case OtpResult.tooManyAttempts:
         showAlertToast(
-            'تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد', context);
+            authCubit.smsRefusal ?? 'تم تجاوز عدد المحاولات المسموح بها, برجاء طلب كود جديد', context);
         return;
       case OtpResult.noPendingCode:
         showAlertToast('لا يوجد رمز فعال، اضغط «إعادة إرسال الرمز»', context);

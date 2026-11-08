@@ -47,10 +47,19 @@ dependencies:
   flutter_localizations:
     sdk: flutter
   flutter_screenutil: ^5.7.0
-  # Firebase carries push alone (owner, 2 Nov 2026: the app is API-only):
-  # firebase_core and firebase_messaging for the device token the API's FCM v1
-  # sender addresses. No Firestore, Auth, Functions, Storage or App Check.
+  # Firebase carries push (owner, 2 Nov 2026: the app is API-only) and, since
+  # 7 Nov 2026, the SMS sign-in code ("app sender for the whatsapp and firebase
+  # for sms"): firebase_core and firebase_messaging for the device token the
+  # API's FCM v1 sender addresses; firebase_auth ONLY to have Firebase text the
+  # code and prove the number to the API's /auth/firebase, then signed out at
+  # once. No Firestore, Functions, Storage or App Check.
   firebase_core: ^2.32.0
+  firebase_auth: ^4.16.0
+  # Pinned to the interface firebase_auth 4.16.0 was released with. A newer one decodes the
+  # native sign-in reply differently, so signInWithCredential threw "List<Object?> is not a
+  # subtype of PigeonUserDetails?" after Firebase had accepted the code (walk, 8 Nov). A newer
+  # firebase_auth would cure it, but needs a `web` that flutter_image_compress refuses.
+  firebase_auth_platform_interface: 7.0.9
   flutter_bloc: ^8.1.2
   flutter_styled_toast: ^2.1.3
   image_picker: ^0.8.7+3
