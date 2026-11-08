@@ -595,6 +595,10 @@ describe("the board", () => {
     const board = read("components/me/PlanBoard.tsx");
     expect(board).toContain("if (!window.confirm(CLOSE_QUESTION)) return;");
     expect(board).toContain("if (!plan || !canClosePlan(role, plan)) return;");
+    // A refusal is the plan's news (accepted, or a milestone started, since the page read it): the page reads it again,
+    // so the button and «بانتظار موافقة» go, while the refusal's words stay (run() keeps them in state).
+    expect(board).toContain("if (!(await run((engine) => engine.close(project)))) router.refresh();");
+    expect(board.slice(board.indexOf("async function run("), board.indexOf("async function create("))).toMatch(/if \(!done\.ok\) \{\s*setError\(done\.message\);\s*return false;/);
   });
 
   it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {

@@ -245,11 +245,14 @@ export function PlanBoard({
   }
 
   /// E6: the customer deletes the schedule, asked first; the page reads again and draws «لا توجد خطة دفعات بعد». Re-checked
-  /// here as move() re-checks, and plan_close decides (`accepted`, `stage_started`).
+  /// here as move() re-checks, and plan_close decides (`accepted`, `stage_started`). A refusal is news about the plan —
+  /// the contractor accepted it, or a milestone started, since this page read it — so the page reads it again then too,
+  /// with the refusal kept on screen: the button and «بانتظار موافقة» it drew are no longer true (phone's walk, 8 Nov:
+  /// the app kept both beside an accepted plan until it did the same).
   async function close() {
     if (!plan || !canClosePlan(role, plan)) return;
     if (!window.confirm(CLOSE_QUESTION)) return;
-    await run((engine) => engine.close(project));
+    if (!(await run((engine) => engine.close(project)))) router.refresh();
   }
 
   if (!plan) {
