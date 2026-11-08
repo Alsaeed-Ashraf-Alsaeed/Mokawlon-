@@ -2,6 +2,7 @@
 // (W-2l): who the session is, a code sent and checked, a new number's account, the warning about a like project, and
 // the request written. Firebase's engine makes the form's own calls; the new backend's asks the API. Chosen by
 // quoteChoice.ts.
+import type { Channel } from "@/components/auth/signInEngine";
 
 /** A step that is done, or a refusal already in the words the person reads. */
 export type QuoteStep = { ok: true } | { ok: false; message: string };
@@ -35,9 +36,12 @@ export interface QuoteEngine {
   watchSession(sessionPhone: string | null, set: (phone: string | null) => void): () => void;
   /** The account of a visitor already signed in. */
   account(phone: string): Promise<QuoteAccount>;
-  send(phone: string): Promise<QuoteStep>;
+  /** Whether this build can text the code: the form draws the app's picker only then (the new backend's). */
+  sms?: boolean;
+  /** Send a code to `phone`, by WhatsApp unless asked for SMS. */
+  send(phone: string, channel?: Channel): Promise<QuoteStep>;
   /** The code checked: signed in, with the account; or, on the new backend, a new number's wall and its ticket. */
-  verify(phone: string, code: string): Promise<({ ok: true } & QuoteAccount) | { ok: "wall"; ticket: string } | { ok: false; message: string }>;
+  verify(phone: string, code: string, channel?: Channel): Promise<({ ok: true } & QuoteAccount) | { ok: "wall"; ticket: string } | { ok: false; message: string }>;
   /** A new number's account, from its ticket and a name, with the texts' acceptance the form has asked for. */
   register(ticket: string, name: string): Promise<QuoteStep>;
   /** Whether an open project of the number's has these details: a warning, never a block. */

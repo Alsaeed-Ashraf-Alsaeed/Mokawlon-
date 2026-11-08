@@ -18,6 +18,15 @@ vi.mock("@/lib/auth/session", () => session);
 vi.mock("firebase/firestore", () => store);
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db" }));
 vi.mock("@/lib/notifications/send", () => sent);
+// The SMS half (smsEngine: Firebase's SDK and its reCAPTCHA in the browser), stood in: what it was asked, and the proof
+// it answers. The API engine, the API client and the routes below are the real ones.
+const sms = vi.hoisted(() => ({ calls: [] as unknown[][], confirm: null as null | { ok: false; message: string } }));
+vi.mock("@/components/auth/smsEngine", () => ({
+  sendSms: async (phone: string) => (sms.calls.push(["sendSms", phone]), { ok: true }),
+  confirmSms: async (code: string) => (sms.calls.push(["confirmSms", code]),
+    sms.confirm ?? { ok: true, idToken: async () => "id-token", fresh: async () => "fresh-token" }),
+  endSms: async () => { sms.calls.push(["endSms"]); },
+}));
 vi.mock("@/lib/models/askedService", () => ({ riyadhStamp: () => "2026-10-22 21:00:00" }));
 
 const webapp = (p: string) => readFileSync(join(__dirname, "..", "..", "..", p), "utf8");
@@ -150,6 +159,34 @@ describe("the new backend's signup", () => {
     expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/auth/otp/verify", "POST /api/v1/auth/register"]);
     api({ ...NEW, "POST /api/v1/auth/register": [409, { error: { code: "conflict", reason: "already_registered" } }] });
     expect(await apiSignupEngine.finish("+966", "123456", profile())).toEqual({ ok: false, message: "هذا الرقم مستخدم مسبقاً" });
+  });
+
+  it("by text message (FIREBASE-SMS): Firebase sends and checks the code, its proof is A2's answer, and A3 spends the wall's ticket; the WhatsApp door is never asked", async () => {
+    sms.calls.length = 0; sms.confirm = null;
+    const { apiSignupEngine } = await import("@/components/auth/apiSignupEngine");
+    expect(apiSignupEngine.sms).toBe(true);
+    const calls = api({ ...NEW, "POST /api/v1/auth/firebase": [200, { isNew: true, signupToken: TICKET }] });
+    expect(await apiSignupEngine.send("+966", "sms")).toEqual({ ok: true });
+    expect(await apiSignupEngine.finish("+966", " 123456 ", profile(), "sms")).toEqual({ ok: true });
+    expect(sms.calls).toEqual([["sendSms", "+966"], ["confirmSms", " 123456 "], ["endSms"]]);
+    expect(calls).toEqual([
+      { call: "POST /api/v1/auth/firebase", body: { idToken: "id-token" } },
+      { call: "POST /api/v1/auth/register", body: { signupToken: TICKET, name: "حساب للاختبار", role: "customer", consents: LEGAL_VERSIONS } },
+      { call: "GET /api/v1/places" },
+      { call: "PATCH /api/v1/me", body: { cityId: 10 } },
+    ]);
+  });
+
+  it("by text message, a number that has an account is signed in to it and told so, nothing made; a wrong code is the app's sentence and nothing reaches the API", async () => {
+    sms.calls.length = 0; sms.confirm = null;
+    const { apiSignupEngine } = await import("@/components/auth/apiSignupEngine");
+    let calls = api({ ...NEW, "POST /api/v1/auth/firebase": [200, { isNew: false, accountId: "a-0" }] });
+    expect(await apiSignupEngine.finish("+966", "123456", profile(), "sms")).toEqual({ ok: true, notice: "هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك" });
+    expect(calls.map((c) => c.call)).toEqual(["POST /api/v1/auth/firebase"]);
+    sms.confirm = { ok: false, message: "الكود الذي أدخلته خاطئ" };
+    calls = api(NEW);
+    expect(await apiSignupEngine.finish("+966", "000000", profile(), "sms")).toEqual({ ok: false, message: "الكود الذي أدخلته خاطئ" });
+    expect(calls).toEqual([]);
   });
 
   it("prepare() starts both catalogues while the code travels, and the signup then reads each once", async () => {
@@ -318,7 +355,7 @@ describe("the signup engine is the build's, and the form asks only it", () => {
     // And the engine's preparation starts before the code is sent, so it runs while the code travels.
     const start = form.slice(form.indexOf("async function start()"));
     expect(start.indexOf("engine.prepare?.();")).toBeGreaterThan(0);
-    expect(start.indexOf("engine.prepare?.();")).toBeLessThan(start.indexOf("await engine.send(phone)"));
+    expect(start.indexOf("engine.prepare?.();")).toBeLessThan(start.indexOf("await engine.send(phone, channel)"));
   });
 
   it("«رجوع» is disabled while a step is under way, and a signup that answers after the form has left the page does not move the tab (the W-1 round-5 review's Z2)", () => {

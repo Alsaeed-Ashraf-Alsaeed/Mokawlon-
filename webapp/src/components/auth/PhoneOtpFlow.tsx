@@ -16,6 +16,8 @@ import { loadSignInEngine } from "./engine";
 import { wallRefusal } from "./wallChecks";
 import { AccountChoiceCards } from "./AccountChoiceCards";
 import type { Channel } from "./signInEngine";
+import { OtpChannelPicker, SmsAnchor } from "./OtpChannelPicker";
+import { sendingNotice } from "./otpChannel";
 
 /**
  * The two-step WhatsApp OTP: send a code, then exchange it for a session.
@@ -99,7 +101,7 @@ export function PhoneOtpFlow({
         return;
       }
       setStage("code");
-      setNotice("جاري إرسال كود التحقق على رقم الهاتف، برجاء إدخاله بالأسفل فور وصوله");
+      setNotice(sendingNotice(channel));
     } catch {
       // An engine answers every failure it knows as a step with its sentence; this is for one it does not,
       // so the button is never left dead with no message (the reason the form's old catches existed).
@@ -249,37 +251,7 @@ export function PhoneOtpFlow({
                   {phone}
                 </p>
               )}
-              {smsOffered && (
-                /* The app's OtpChannelPicker, word for word: WhatsApp is the tile and is preselected; SMS is the one
-                   line under it, real text and never behind a disclosure (Apple's 4.2.3(i), 4 September 2026).
-                   Choosing either flips both, so which one is armed is never in doubt. */
-                <div className="mt-4" role="radiogroup" aria-label="طريقة استلام كود التحقق">
-                  <p className="text-sm font-semibold text-ink-muted">طريقة استلام كود التحقق</p>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={channel === "whatsapp"}
-                    disabled={busy}
-                    onClick={() => setChannel("whatsapp")}
-                    className={`mt-2 flex w-full items-center justify-between rounded-xl border px-3.5 py-3 transition-colors duration-fast ${
-                      channel === "whatsapp" ? "border-accent bg-accent/10 font-bold text-accent" : "border-line text-ink-muted"
-                    }`}
-                  >
-                    <span>واتساب</span>
-                    <span aria-hidden>{channel === "whatsapp" ? "✓" : "○"}</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={channel === "sms"}
-                    disabled={busy}
-                    onClick={() => setChannel("sms")}
-                    className={`mt-1.5 w-full py-2 text-center text-sm ${channel === "sms" ? "font-bold text-accent" : "text-ink-muted underline"}`}
-                  >
-                    أو عبر رسالة نصية
-                  </button>
-                </div>
-              )}
+              {smsOffered && <OtpChannelPicker channel={channel} onChange={setChannel} disabled={busy} />}
             </div>
           ) : stage === "code" ? (
             <div>
@@ -350,7 +322,7 @@ export function PhoneOtpFlow({
       </AnimatePresence>
 
       {/* Firebase's invisible reCAPTCHA renders here when a text message is asked for (smsEngine). */}
-      {smsOffered && <div id="sms-recaptcha" />}
+      {smsOffered && <SmsAnchor />}
       {notice && <p className="text-sm text-accent">{notice}</p>}
       {error && (
         <p role="alert" className="text-sm text-red-600">

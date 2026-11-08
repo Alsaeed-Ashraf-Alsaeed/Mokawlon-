@@ -4,21 +4,26 @@
 // to it and told so; nothing is created. A new one gets its account from the form: A3 with the name, the role and
 // the acceptance of the terms and the privacy policy the form asked for (by the versions this site shows), then its
 // city (B2) and, for a contractor, its trades (B3), each resolved through the API's catalogue.
-import { register, requestCode, verifyCode } from "@/lib/api/auth";
+//
+// The code goes by WhatsApp or, when the person picks «أو عبر رسالة نصية», by a text message Firebase sends (owner,
+// 7 Nov, first-hand: "app sender for the whatsapp and firebase for sms"), as on /login and the app's welcome screen:
+// both through the sign-in's own engine (apiEngine), so the SMS half is fetched only when it is used, and its proof
+// answers as A2 does — signed in, or the wall's ticket A3 spends.
+import { register } from "@/lib/api/auth";
 import { apiMessage } from "@/lib/api/messages";
 import { LEGAL_VERSIONS } from "@/lib/legalVersions";
 import { cityIdFor, prefetchCatalogues, tradeIdsFor } from "@/lib/api/catalogues";
 import { patchMyCity, putMyTrades } from "@/lib/api/me";
+import { apiEngine } from "./apiEngine";
 import type { SignupEngine } from "./signupEngine";
 
 /** The app's toast when a signup's number already has an account (otp_page.dart), shown before going on. */
 export const ALREADY_REGISTERED_SIGNED_IN = "هذا الرقم مستخدم مسبقاً، تم تسجيل دخولك";
 
 export const apiSignupEngine: SignupEngine = {
-  async send(phone) {
-    const r = await requestCode(phone);
-    return r.ok ? { ok: true } : { ok: false, message: apiMessage(r.error) };
-  },
+  sms: true,
+
+  send: (phone, channel) => apiEngine.send(phone, channel),
 
   // The catalogues the profile is resolved through, fetched while the code travels, so the signup does not
   // wait for them after A3.
@@ -26,12 +31,12 @@ export const apiSignupEngine: SignupEngine = {
     prefetchCatalogues();
   },
 
-  async finish(phone, code, profile) {
-    const v = await verifyCode(phone, code);
-    if (!v.ok) return { ok: false, message: apiMessage(v.error) };
-    if (v.verified.kind === "signed-in") return { ok: true, notice: ALREADY_REGISTERED_SIGNED_IN };
+  async finish(phone, code, profile, channel) {
+    const v = await apiEngine.verify(phone, code, channel);
+    if (v.ok === false) return v;
+    if (v.ok === true) return { ok: true, notice: ALREADY_REGISTERED_SIGNED_IN };
 
-    const r = await register(v.verified.signupToken, profile.name, profile.kind, LEGAL_VERSIONS);
+    const r = await register(v.ticket, profile.name, profile.kind, LEGAL_VERSIONS);
     if (!r.ok) return { ok: false, message: apiMessage(r.error) };
 
     // From here the account EXISTS and the cookies are set, so a refusal of the writes below is not a failed

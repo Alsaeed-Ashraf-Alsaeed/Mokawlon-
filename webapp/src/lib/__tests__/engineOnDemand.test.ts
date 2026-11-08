@@ -161,7 +161,8 @@ describe("each form fetches its engine when it opens, and asks the chooser at ev
 
   it("the signup form: on opening, and in each of its two handlers", () => {
     const form = webapp("src/components/auth/SignupForm.tsx");
-    expect(form).toMatch(/useEffect\(\(\) => \{\s+loadSignupEngine\(\)\.catch\(\(\) => \{\}\);\s+\}, \[\]\);/);
+    // On opening — and, as the sign-in's, it says whether this signup can text the code, which draws the picker.
+    expect(form).toMatch(/useEffect\(\(\) => \{\s+loadSignupEngine\(\)\.then\(\(e\) => \{ if \(open\.current\) setSmsOffered\(e\.sms === true\); \}, \(\) => \{\}\);\s+\}, \[\]\);/);
     expect(form.match(/const engine = await loadSignupEngine\(\);/g)).toHaveLength(2);
   });
 });

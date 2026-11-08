@@ -18,9 +18,8 @@ import {
   type Auth, type ConfirmationResult,
 } from "firebase/auth";
 import { SIGN_IN_MESSAGES, smsMessage } from "@/lib/api/messages";
-
-/** The element the invisible reCAPTCHA renders into; PhoneOtpFlow draws it while SMS is picked. */
-export const RECAPTCHA_ELEMENT = "sms-recaptcha";
+// The element the invisible reCAPTCHA renders into: each form that sends a code draws it (OtpChannelPicker's SmsAnchor).
+import { RECAPTCHA_ELEMENT } from "./otpChannel";
 
 const config = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,

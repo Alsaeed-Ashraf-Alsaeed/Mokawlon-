@@ -3,7 +3,9 @@
 // (A1-A3, W-1's apiEngine: the account made as a customer, with the texts' acceptance the form asks for); and the request
 // is the project composer's (W-2k): its photos re-encoded and put to the store once the number is proven, its draft
 // requestDraftToApi's, sent to D3 and born pending. An account on the new backend is the request's customer: the API
-// files the request under the signed-in account, so no name is asked of a number that already has one.
+// files the request under the signed-in account, so no name is asked of a number that already has one. The code goes
+// by WhatsApp or, picked as on /login, by a text message Firebase sends (owner, 7 Nov, first-hand: "app sender for the
+// whatsapp and firebase for sms"), both the sign-in's own engine's.
 import { apiEngine } from "@/components/auth/apiEngine";
 import { apiRequestEngine, requestBody, requestMessage } from "@/components/me/apiRequestEngine";
 import { postRequest } from "@/lib/api/requests";
@@ -24,10 +26,12 @@ export const apiQuoteEngine: QuoteEngine = {
     return SIGNED_IN;
   },
 
-  send: (phone) => apiEngine.send(phone),
+  sms: true,
 
-  async verify(phone, code) {
-    const done = await apiEngine.verify(phone, code);
+  send: (phone, channel) => apiEngine.send(phone, channel),
+
+  async verify(phone, code, channel) {
+    const done = await apiEngine.verify(phone, code, channel);
     if (done.ok === "wall") return done;
     if (!done.ok) return done;
     return { ok: true, ...SIGNED_IN };

@@ -88,6 +88,9 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { keepDigits } from "@/lib/digits";
 import { wallRefusal } from "@/components/auth/wallChecks";
 import { DETAILS_FLOOR, detailsTooShort, loadQuoteEngine } from "@/components/quote/quoteChoice";
+import type { Channel } from "@/components/auth/signInEngine";
+import { OtpChannelPicker, SmsAnchor } from "@/components/auth/OtpChannelPicker";
+import { sentToLine } from "@/components/auth/otpChannel";
 
 /** The rules cap `services` at five, and the picker enforces the same number so
  *  a customer is told before the write fails rather than after. */
@@ -180,13 +183,19 @@ export function QuoteRequestForm({
    * before anyone has finished choosing a trade.
    */
   const [authPhone, setAuthPhone] = useState<string | null>(sessionPhone);
+  /** FIREBASE-SMS (owner, 7 Nov: "app sender for the whatsapp and firebase for sms"): the code by WhatsApp,
+   *  preselected, or by a text message, as /login offers them; the choice drawn only when this build can text. */
+  const [channel, setChannel] = useState<Channel>("whatsapp");
+  const [smsOffered, setSmsOffered] = useState(false);
   useEffect(() => {
     // The build's engine corrects it: Firebase from its own client session, the new backend not at all — its session
     // is the cookie the page verified (W-2l).
     let off: (() => void) | null = null;
     let gone = false;
     void loadQuoteEngine().then((engine) => {
-      if (!gone) off = engine.watchSession(sessionPhone, setAuthPhone);
+      if (gone) return;
+      off = engine.watchSession(sessionPhone, setAuthPhone);
+      setSmsOffered(engine.sms === true);
     });
     return () => {
       gone = true;
@@ -320,7 +329,7 @@ export function QuoteRequestForm({
     setBusy(true);
     setError(null);
     try {
-      const sent = await (await loadQuoteEngine()).send(phone);
+      const sent = await (await loadQuoteEngine()).send(phone, channel);
       if (!sent.ok) {
         setError(sent.message);
         return;
@@ -341,7 +350,7 @@ export function QuoteRequestForm({
     setBusy(true);
     setError(null);
     try {
-      const verified = await (await loadQuoteEngine()).verify(phone, code);
+      const verified = await (await loadQuoteEngine()).verify(phone, code, channel);
       if (verified.ok === "wall") {
         // A new number on the new backend: its account is made from this ticket, with a name and the texts'
         // acceptance, before anything is published.
@@ -642,7 +651,7 @@ export function QuoteRequestForm({
         {step === "phone" && (
           <Screen
             title="رقم جوالك"
-            hint="نرسل لك كود تأكيد على واتساب. لن يظهر رقمك في صفحة الطلب."
+            hint={`نرسل لك كود تأكيد ${channel === "sms" ? "برسالة نصية" : "على واتساب"}. لن يظهر رقمك في صفحة الطلب.`}
           >
             <div className="flex flex-row-reverse gap-2">
               <select
@@ -677,6 +686,7 @@ export function QuoteRequestForm({
                 className="min-w-0 flex-1 rounded-2xl border border-line bg-surface p-3.5 text-start outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </div>
+            {smsOffered && <OtpChannelPicker channel={channel} onChange={setChannel} disabled={busy} />}
             <Actions
               onBack={() => setStep("details")}
               onNext={sendCode}
@@ -689,7 +699,7 @@ export function QuoteRequestForm({
         {step === "code" && (
           <Screen
             title="أدخل كود التأكيد"
-            hint={`أرسلناه على واتساب إلى ${phone}`}
+            hint={`${sentToLine(channel)} ${phone}`}
           >
             <input
               value={code}
@@ -768,6 +778,9 @@ export function QuoteRequestForm({
             {error}
           </p>
         )}
+        {/* Firebase's invisible reCAPTCHA renders here when a text message is asked for (smsEngine), outside the
+            screens, so «إعادة إرسال الكود» on the code screen finds it. */}
+        {smsOffered && <SmsAnchor />}
       </div>
 
       <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">

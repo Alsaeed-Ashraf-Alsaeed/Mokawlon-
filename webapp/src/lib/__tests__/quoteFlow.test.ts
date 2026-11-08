@@ -124,8 +124,21 @@ describe("the new backend's engine", () => {
     expect(await apiQuoteEngine.verify("+966590008020", "000000")).toEqual({ ok: false, message: "الكود الذي أدخلته خاطئ" });
     expect(await apiQuoteEngine.register("t-1", "عميل تجربة")).toEqual({ ok: true });
     expect(signin.calls).toEqual([
-      ["send", "+966590008020"], ["verify", "+966590008020", "123456"], ["verify", "+966590008020", "123456"],
-      ["verify", "+966590008020", "000000"], ["register", "t-1", "عميل تجربة", "customer"],
+      ["send", "+966590008020", undefined], ["verify", "+966590008020", "123456", undefined], ["verify", "+966590008020", "123456", undefined],
+      ["verify", "+966590008020", "000000", undefined], ["register", "t-1", "عميل تجربة", "customer"],
+    ]);
+  });
+
+  it("by text message (FIREBASE-SMS): the channel picked goes to the sign-in's engine with the code, both ways, and a wall still passes through", async () => {
+    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
+    expect(apiQuoteEngine.sms).toBe(true);
+    expect(await apiQuoteEngine.send("+966590008020", "sms")).toEqual({ ok: true });
+    signin.verify = { ok: "wall", ticket: "t-2" };
+    expect(await apiQuoteEngine.verify("+966590008020", "123456", "sms")).toEqual({ ok: "wall", ticket: "t-2" });
+    signin.verify = { ok: true };
+    expect(await apiQuoteEngine.verify("+966590008020", "123456", "sms")).toEqual({ ok: true, name: "", exists: true, needsName: false });
+    expect(signin.calls).toEqual([
+      ["send", "+966590008020", "sms"], ["verify", "+966590008020", "123456", "sms"], ["verify", "+966590008020", "123456", "sms"],
     ]);
   });
 
@@ -291,10 +304,11 @@ describe("the form", () => {
 
   it("asks only its engine: the session, the account, the code, a new number's account with the texts' acceptance, the warning, the request", () => {
     expect(form).not.toMatch(/firebase\/firestore|firebase\/auth|@\/lib\/firebase\/client|@\/lib\/auth\/otp|@\/lib\/auth\/session|uploadPublicImage|setDoc|getDocs?\(/);
-    expect(form).toContain("if (!gone) off = engine.watchSession(sessionPhone, setAuthPhone);");
+    expect(form).toMatch(/if \(gone\) return;\s+off = engine\.watchSession\(sessionPhone, setAuthPhone\);\s+setSmsOffered\(engine\.sms === true\);/);
     expect(form).toContain("const account = await engine.account(authPhone);");
-    expect(form).toContain("const sent = await (await loadQuoteEngine()).send(phone);");
-    expect(form).toContain("const verified = await (await loadQuoteEngine()).verify(phone, code);");
+    // The code by the channel picked, as /login sends it (FIREBASE-SMS).
+    expect(form).toContain("const sent = await (await loadQuoteEngine()).send(phone, channel);");
+    expect(form).toContain("const verified = await (await loadQuoteEngine()).verify(phone, code, channel);");
     expect(form).toMatch(/const refused = wallRefusal\(name, terms\);\s+if \(refused\) return setError\(refused\);/);
     expect(form).toContain("const made = await (await loadQuoteEngine()).register(ticket, name.trim());");
     expect(form).toContain("if (await engine.similarOpen(details, phone)) {");
