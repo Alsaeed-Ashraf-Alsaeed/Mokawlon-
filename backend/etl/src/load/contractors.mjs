@@ -165,8 +165,16 @@ export async function run({ sql, dir, runId, log }) {
     // number (`int`), nor a sum `rating_sum` (numeric(10,2)) cannot hold: each was a cast error that
     // rolled back the whole load. Any of them loads unrated, flagged `counter_disagrees`, and the
     // profile verifier names the document: it compares the count with the source.
-    const ratingCount = Number(data.ratingCount ?? 0), ratingSum = Number(data.commulativeRating ?? 0);
-    const ratingAvg = ratingCount > 0 ? ratingSum / ratingCount : null;
+    //
+    // `commulativeRating` is the AVERAGE, whatever its name says: `onReviewWritten` (backend/functions)
+    // writes the aggregation query's `average('rate')` there, and the old client wrote a sum over a
+    // count before it. This read it as the sum and divided it by the count again, so a contractor rated
+    // 4.5 by two people loaded at 2.25, and one rated by five loaded unrated. The sum `rating_sum` holds
+    // is the average times the count, to the column's two places: whole stars over whole reviews make
+    // a whole sum, and the float product lands a hair off it.
+    const ratingCount = Number(data.ratingCount ?? 0);
+    const ratingAvg = ratingCount > 0 ? Number(data.commulativeRating ?? 0) : null;
+    const ratingSum = ratingCount > 0 ? Math.round(ratingAvg * ratingCount * 100) / 100 : 0;
     // An average of at least 1 keeps the count at or below the sum, so the sum's bound is the count's.
     const rated = Number.isInteger(ratingCount) && ratingCount > 0 && Number.isFinite(ratingAvg)
       && ratingAvg >= 1 && ratingAvg <= 5 && ratingSum <= 99999999.99;

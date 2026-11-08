@@ -741,17 +741,20 @@ test('contractors: a rated contractor loads with the database\'s own score; a cr
   await asPipeline(async () => {
     const users = await newRun('users');
     const PEOPLE = [
-      // A real rating beside it (`commulativeRating`, Firestore's spelling): the profile's average is
-      // the sum over the count, and must be within 1..5.
-      ['rated', { ratingCount: 3, commulativeRating: 13.5,
+      // A real rating beside it (`commulativeRating`, Firestore's spelling): it is the AVERAGE, as
+      // `onReviewWritten` writes it, and must be within 1..5; the sum is the average times the count.
+      ['rated', { ratingCount: 3, commulativeRating: 4.5,
                   criteriaAvg: { workmanship: 4.5, punctuality: 7, cleanliness: 0, speed: 4, priceAccuracy: 'x' } }],
+      // 29 stars over 7 reviews: the average the aggregation hands back, 4.142857142857143, times 7 is
+      // 29.000000000000004 in a float. The sum is 29, and the verifier must not call that a disagreement.
+      ['sevenths', { ratingCount: 7, commulativeRating: 29 / 7 }],
       ['unrated', { ratingCount: 0, criteriaAvg: { workmanship: 4 } }],
-      // Two ratings summing to nothing: not an average `rating_avg` can hold.
+      // Two ratings averaging nothing: not an average `rating_avg` can hold.
       ['corrupt', { ratingCount: 2, commulativeRating: 0, criteriaAvg: { workmanship: 4 } }],
       // A count that is not a whole number, and a sum `rating_sum` (numeric(10,2)) cannot hold: each was
       // a cast error, 22P02 and 22003, that rolled back the whole load. And a count that is no number.
-      ['fractional', { ratingCount: 2.5, commulativeRating: 10 }],
-      ['oversized', { ratingCount: 30000000, commulativeRating: 150000000 }],
+      ['fractional', { ratingCount: 2.5, commulativeRating: 4 }],
+      ['oversized', { ratingCount: 30000000, commulativeRating: 5 }],
       ['no-number', { ratingCount: 'many' }],
     ];
     const phones = {};
@@ -777,6 +780,8 @@ test('contractors: a rated contractor loads with the database\'s own score; a cr
     const profile = Object.fromEntries(profiles.map(({ phone, ...r }) => [phone, r]));
     // rating_score(3, 4.5) = (4.5 × 3 + 4 × 5) / (3 + 5): the review trigger's own formula, asked of the database.
     assert.deepEqual(profile[phones.rated], { n: 3, sum: 13.5, avg: 4.5, score: 4.1875 });
+    // round((29/7 × 7 + 20) / 12, 4): the average to `rating_avg`'s three places, the score from the source's.
+    assert.deepEqual(profile[phones.sevenths], { n: 7, sum: 29, avg: 4.143, score: 4.0833 });
     assert.deepEqual(profile[phones.unrated], { n: 0, sum: 0, avg: null, score: null });
     for (const id of ['corrupt', 'fractional', 'oversized', 'no-number']) {
       assert.deepEqual(profile[phones[id]], { n: 0, sum: 0, avg: null, score: null }, `${id} loads unrated`);

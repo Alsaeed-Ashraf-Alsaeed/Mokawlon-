@@ -512,7 +512,12 @@ export const contractorsMatchSource = {
         bad.push(`${shape(doc.path)}: is_available disagrees with the source`);
       if (Number(r.rating_count) !== Number(d.ratingCount ?? 0))
         bad.push(`${shape(doc.path)}: rating_count is ${r.rating_count}, source says ${d.ratingCount}`);
-      if (Number(r.rating_sum) !== Number(d.commulativeRating ?? 0))
+      // `commulativeRating` is the source's AVERAGE (`onReviewWritten`), so the sum it stands for is that
+      // times the count, to `rating_sum`'s two places. A count that is no number stands for no sum; the
+      // count's own line names the document.
+      const sourceCount = Number(d.ratingCount ?? 0);
+      const sourceSum = sourceCount > 0 ? Math.round(Number(d.commulativeRating ?? 0) * sourceCount * 100) / 100 : 0;
+      if (Number(r.rating_sum) !== sourceSum)
         bad.push(`${shape(doc.path)}: rating_sum disagrees with commulativeRating`);
       // `quote_responses` is deliberately NOT compared to the source: it is
       // maintained by `trg_applications_count`, so its correct value is what
