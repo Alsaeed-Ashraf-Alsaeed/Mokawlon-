@@ -17,6 +17,7 @@ import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
+import '../widgets/taken_down.dart';
 import 'sponsored_ad_form_page.dart';
 import 'sponsored_ad_page.dart';
 
@@ -267,6 +268,12 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
                     );
                   }
                   final SponsoredAd ad = ads[index];
+                  // TAKEDOWN READ-ONLY: drawn as usual; opens nothing, offers nothing.
+                  if (ad.takenDown) {
+                    return ReadOnlyRow(
+                      child: SponsoredAdListTile(ad: ad, onTap: () {}, trailing: const TakenDownFooter()),
+                    );
+                  }
                   return SponsoredAdListTile(
                     ad: ad,
                     onTap: () => _open(ad),

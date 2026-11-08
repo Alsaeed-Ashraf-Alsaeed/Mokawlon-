@@ -18,6 +18,7 @@ import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/taken_down.dart';
 import 'property_form_page.dart';
 
 /// «عقاراتي»: the signed-in user's listings in every status — including the
@@ -128,6 +129,12 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                             );
                           }
                           final Property property = mine.properties[index];
+                          // TAKEDOWN READ-ONLY: drawn as usual; opens nothing, offers nothing.
+                          if (property.takenDown) {
+                            return ReadOnlyRow(
+                              child: PropertyListTile(property: property, onTap: () {}, trailing: const TakenDownFooter()),
+                            );
+                          }
                           return PropertyListTile(
                             property: property,
                             onTap: () => openPropertyPage(context, property),

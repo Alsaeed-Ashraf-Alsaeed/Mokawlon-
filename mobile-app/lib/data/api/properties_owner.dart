@@ -98,6 +98,8 @@ Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames nam
   doc['dealStatus'] = a['dealStatus'] ?? doc['dealStatus'];
   doc['expiresAt'] = adEndFromWire(a['expiresAt']);
   doc['servedLive'] = false;
+  // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
+  doc['takenDown'] = a['takenDown'] == true;
   if (a['lat'] is num) doc['lat'] = a['lat'];
   if (a['lng'] is num) doc['lng'] = a['lng'];
   return doc;

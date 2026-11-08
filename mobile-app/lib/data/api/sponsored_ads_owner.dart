@@ -132,6 +132,8 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     'publisherImageUrl': '',
     // The publisher's own count (I9, VIEW-COUNTS, 6 Nov 2026); the public I2 never serves it.
     'views': a['views'] is num ? a['views'] : 0,
+    // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
+    'takenDown': a['takenDown'] == true,
   };
 }
 

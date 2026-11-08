@@ -145,6 +145,8 @@ Map<String, dynamic> requestJsonFromMine(
     'status': status,
     'completedAt': a['completedAt'] ?? '',
     'reviewNote': a['reviewNote'] ?? '',
+    // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
+    'takenDown': a['takenDown'] == true,
     'reviewedAt': '',
     'applicationsCount': a['applicationsCount'] ?? 0,
     'views': a['views'] is num ? a['views'] : 0,

@@ -100,5 +100,7 @@ Map<String, dynamic> listingJsonFromMine(Map<String, dynamic> a, PlaceNames name
   doc['reviewNote'] = a['reviewNote'] ?? '';
   doc['dealStatus'] = a['dealStatus'] ?? doc['dealStatus'];
   doc['expiresAt'] = a['expiresAt'] ?? '';
+  // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
+  doc['takenDown'] = a['takenDown'] == true;
   return doc;
 }

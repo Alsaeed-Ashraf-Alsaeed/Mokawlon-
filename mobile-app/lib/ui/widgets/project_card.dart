@@ -13,6 +13,7 @@ import 'request/budget_chip.dart';
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
+import 'taken_down.dart';
 
 /// One published project (service request).
 ///
@@ -236,13 +237,16 @@ class ProjectCard extends StatelessWidget {
           SizedBox(width: 5.w),
         ],
         _statusPill(),
-        // The carousel card is too narrow for a third control in this row.
-        if (!compact) SaveRequestButton(askedService: askedService, size: 18.r),
+        // The carousel card is too narrow for a third control in this row. A project hidden after
+        // a report is read-only, so it offers no save either, and its longer pill needs the room.
+        if (!compact && !askedService.takenDown) SaveRequestButton(askedService: askedService, size: 18.r),
       ],
     );
   }
 
   Widget _statusPill() {
+    // TAKEDOWN READ-ONLY: served on the owner's own list alone, so no board card is ever one.
+    if (askedService.takenDown) return const TakenDownPill();
     final AskedServiceStatus status = askedService.status;
     // The open pill keeps the app's own accent instead of the raw palette
     // green, exactly as it always has; the other three states take their

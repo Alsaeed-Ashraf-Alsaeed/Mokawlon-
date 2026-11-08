@@ -23,6 +23,7 @@ import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
 
 /// The requests tab.
 ///
@@ -630,6 +631,11 @@ class _RequestCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // TAKEDOWN READ-ONLY: the card as drawn, its pill saying why ([ProjectCard]); no review
+    // notice, no switch, no edit or delete, and no tap.
+    if (askedService.takenDown) {
+      return ReadOnlyRow(child: ProjectCard(askedService: askedService, onTap: () {}));
+    }
     final bool underReview = askedService.status.awaitingReview;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

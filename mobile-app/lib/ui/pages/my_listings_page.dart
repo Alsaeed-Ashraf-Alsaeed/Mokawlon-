@@ -15,6 +15,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
+import '../widgets/taken_down.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
 
@@ -161,6 +162,12 @@ class _MyListingsPageState extends State<MyListingsPage> {
                             );
                           }
                           final Listing listing = mine.listings[index];
+                          // TAKEDOWN READ-ONLY: drawn as usual; opens nothing, offers nothing.
+                          if (listing.takenDown) {
+                            return ReadOnlyRow(
+                              child: ListingListTile(listing: listing, onTap: () {}, trailing: const TakenDownFooter()),
+                            );
+                          }
                           return ListingListTile(
                             listing: listing,
                             onTap: () => openListingPage(context, listing),

@@ -165,6 +165,7 @@ class Property {
     this.reviewedBy = '',
     this.isActive = true,
     this.views = 0,
+    this.takenDown = false,
     this.expiresAt = '',
     List<String>? images,
     List<String?>? uploadIds,
@@ -316,6 +317,10 @@ class Property {
 
   /// The author's pause switch, independent of [status].
   bool isActive;
+
+  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
+  /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
+  final bool takenDown;
 
   /// Detail-page opens, counted by the server and served on the property
   /// (`views`) — reader-owned, never in [toJson].
@@ -561,6 +566,7 @@ class Property {
       reviewedBy: asString(e['reviewedBy']),
       isActive: asBool(e['isActive'], fallback: true),
       views: asNum(e['views']).toInt(),
+      takenDown: e['takenDown'] == true,
     );
   }
 }

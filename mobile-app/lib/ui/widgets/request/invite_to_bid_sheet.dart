@@ -71,7 +71,8 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
           filter: AskedServiceFilter.open, reset: true);
     }
     final List<AskedService> open = widget.cubit.myAskedServices
-        .where((AskedService s) => s.isOpen)
+        // A project hidden after a report takes no invitation (TAKEDOWN READ-ONLY).
+        .where((AskedService s) => s.isOpen && !s.takenDown)
         .toList();
 
     for (final AskedService project in open) {

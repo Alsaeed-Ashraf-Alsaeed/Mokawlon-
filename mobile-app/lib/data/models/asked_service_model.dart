@@ -153,6 +153,10 @@ class AskedService {
   /// about a version that no longer exists.
   String reviewNote;
 
+  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
+  /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
+  final bool takenDown;
+
   /// When the decision was taken, as the same ISO-ish stamp everything else
   /// here uses. Empty until a decision exists.
   String reviewedAt;
@@ -389,6 +393,7 @@ class AskedService {
     this.completedAt = '',
     this.reviewNote = '',
     this.reviewedAt = '',
+    this.takenDown = false,
     this.applicationsCount = 0,
     this.views = 0,
     List<String>? services,
@@ -629,6 +634,7 @@ class AskedService {
       completedAt: asString(e['completedAt']),
       reviewNote: asString(e['reviewNote']),
       reviewedAt: asString(e['reviewedAt']),
+      takenDown: e['takenDown'] == true,
       applicationsCount: asNum(e['applicationsCount']).toInt(),
       views: asNum(e['views']).toInt(),
       // Anything that is not a non-empty string is dropped rather than

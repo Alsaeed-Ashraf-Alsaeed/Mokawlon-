@@ -35,9 +35,9 @@ const String _d1 = '2026-10-20 10:00:00.000000', _d2 = '2026-10-21 10:00:00.0000
 
 Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099));
 
-AskedService _project({String apiId = _r1, String date = _d1, String details = 'تجديد دورتي مياه بالكامل'}) => AskedService.fromJson(<String, dynamic>{
+AskedService _project({String apiId = _r1, String date = _d1, String details = 'تجديد دورتي مياه بالكامل', bool takenDown = false}) => AskedService.fromJson(<String, dynamic>{
       'customerName': 'عميل', 'customerPhone': _customer, 'serviceDetails': details, 'date': date, 'location': 'الرياض',
-      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'apiId': apiId,
+      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'apiId': apiId, if (takenDown) 'takenDown': true,
     });
 
 /// The profile C2 answers: the account, and the published phone.
@@ -250,6 +250,15 @@ void main() {
       expect(find.text('المشروع الأول'), findsNothing, reason: 'no longer open: nothing to invite anyone to');
       expect(find.text('المشروع الثاني'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('A PROJECT HIDDEN AFTER A REPORT is not offered, though open: it is read-only (TAKEDOWN READ-ONLY); the other open project is (the control)', (WidgetTester tester) async {
+      final _Customer cubit = _Customer(writes: _ApiStore())
+        ..myAskedServices = <AskedService>[_project(details: 'المشروع المخفي', takenDown: true), _project(apiId: _r2, date: _d2, details: 'المشروع الظاهر')];
+      await pumpSheet(tester, cubit);
+      expect(find.text('المشروع المخفي'), findsNothing);
+      expect(find.text('المشروع الظاهر'), findsOneWidget);
+      expect(find.text('ادعُ للتقديم'), findsOneWidget);
     });
 
     testWidgets('a refusal that is not the project\'s keeps the row, to be tried again', (WidgetTester tester) async {

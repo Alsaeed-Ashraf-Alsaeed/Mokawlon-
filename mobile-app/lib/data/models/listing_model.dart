@@ -343,6 +343,7 @@ class Listing {
     required this.views,
     required this.legacySlug,
     this.uploadIds = const <String?>[],
+    this.takenDown = false,
   });
 
   final String id;
@@ -409,6 +410,10 @@ class Listing {
   final String reviewedBy;
   final bool isActive;
   final int views;
+
+  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
+  /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
+  final bool takenDown;
 
   /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
   /// `/marketplace/{phone}__{date}` links resolve through.
@@ -597,6 +602,7 @@ class Listing {
       views: asNum(e['views']).toInt(),
       legacySlug: asString(e['legacySlug']),
       uploadIds: uploadIds,
+      takenDown: e['takenDown'] == true,
     );
   }
 }

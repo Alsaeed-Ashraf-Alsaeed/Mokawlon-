@@ -181,6 +181,7 @@ class SponsoredAd {
     this.reviewedBy = '',
     this.isActive = true,
     this.views = 0,
+    this.takenDown = false,
     this.expiresAt = '',
     List<String>? services,
     List<String>? images,
@@ -296,6 +297,10 @@ class SponsoredAd {
   ///
   /// Defaults to `true`, so an ad written without the field reads as running.
   bool isActive;
+
+  /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
+  /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
+  final bool takenDown;
 
   /// How many people have opened the detail page.
   ///
@@ -466,6 +471,7 @@ class SponsoredAd {
       isActive: asBool(e['isActive'], fallback: true),
       uploadIds: uploadIds,
       views: asNum(e['views']).toInt(),
+      takenDown: e['takenDown'] == true,
     );
   }
 }
