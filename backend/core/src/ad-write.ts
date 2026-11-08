@@ -349,6 +349,9 @@ export interface MyAd {
    * (W-5b). It is the number the live page dials (I2 publishes it), never the login number.
    */
   contactPhone: string | null;
+  /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
+   *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
+  takenDown: boolean;
 }
 
 /** The columns `/me/ads` and the queue both read. The app role cannot SELECT
@@ -383,6 +386,7 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
   expiresAt: r.expires_at === null || r.expires_at === undefined
     ? null : new Date(r.expires_at as string).toISOString(),
   contactPhone: r.contact_phone === null || r.contact_phone === undefined ? null : String(r.contact_phone),
+  takenDown: r.taken_down === true,
 });
 
 /**
@@ -392,6 +396,9 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
  * PAGED (MINE-CURSOR): fifty at most to a page, newest first, and the next page by cursor.ts's keyset cursor on
  * `(posted_at, id)` (afterNewest), minted from the stored key (`sort_key`). Rows past the fiftieth were reachable
  * nowhere, on either front end.
+ *
+ * TAKEDOWN-RO (0384): one a report's takedown hid stays here, `takenDown`, in its place in the order; one the owner
+ * withdrew does not. It is read-only: myAd_ and every write door take only a row with no `deleted_at`.
  */
 export async function myAds(
   tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
@@ -399,8 +406,9 @@ export async function myAds(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
   const after = afterNewest(opts.cursor, 'I8');
   const { rows } = await tx.query(
-    `SELECT ${AD_COLUMNS}, a.posted_at::text AS sort_key FROM sponsored_ads a
-      WHERE a.publisher_id = app_account_id() AND a.deleted_at IS NULL
+    `SELECT ${AD_COLUMNS}, a.deleted_at IS NOT NULL AS taken_down, a.posted_at::text AS sort_key FROM sponsored_ads a
+      WHERE a.publisher_id = app_account_id()
+        AND (a.deleted_at IS NULL OR my_content_taken_down('sponsoredAd', a.id, a.deleted_at))
         AND ($2::uuid IS NULL OR (a.posted_at, a.id) < ($3::timestamptz, $2::uuid))
       ORDER BY a.posted_at DESC, a.id DESC
       LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);

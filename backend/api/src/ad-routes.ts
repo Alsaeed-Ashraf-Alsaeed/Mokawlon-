@@ -269,13 +269,20 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     return reply.code(200).send({ id, status: 'pending' });
   });
 
-  // I8 — the publisher's own announcements, in whatever state each is in.
+  // I8 — the publisher's own announcements, in whatever state each is in. The list's rows only: the one-row read and
+  // I10's queue spread AD_VIEW, and neither has a hidden row to mark.
+  // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
+  const MY_AD_ROW = {
+    ...AD_VIEW,
+    properties: { ...AD_VIEW.properties, takenDown: { type: 'boolean' } },
+    required: [...AD_VIEW.required, 'takenDown'],
+  } as const;
   app.get('/api/v1/me/ads', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
         properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: AD_VIEW }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_AD_ROW }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses,
       },
     },

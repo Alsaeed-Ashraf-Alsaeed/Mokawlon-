@@ -510,6 +510,8 @@ export interface MyProperty {
   views: number;
   postedAt: string;
   expiresAt: string | null;
+  /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»). */
+  takenDown: boolean;
 }
 
 /**
@@ -526,6 +528,9 @@ export interface MyProperty {
  * PAGED (MINE-CURSOR): fifty at most to a page, newest first, and the next page by cursor.ts's keyset cursor on
  * `(posted_at, id)` (afterNewest), minted from the stored key (`sort_key`). Rows past the fiftieth were reachable
  * nowhere, on either front end.
+ *
+ * TAKEDOWN-RO (0384): one a report's takedown hid stays here, `takenDown`, in its place in the order; one the owner
+ * withdrew does not. It is read-only: myProperty and every write door take only a row with no `deleted_at`.
  */
 export async function myProperties(
   tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
@@ -542,9 +547,11 @@ export async function myProperties(
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
+            p.deleted_at IS NOT NULL AS taken_down,
             p.posted_at::text AS sort_key
        FROM properties p
-      WHERE p.owner_id = app_account_id() AND p.deleted_at IS NULL
+      WHERE p.owner_id = app_account_id()
+        AND (p.deleted_at IS NULL OR my_content_taken_down('property', p.id, p.deleted_at))
         AND ($2::uuid IS NULL OR (p.posted_at, p.id) < ($3::timestamptz, $2::uuid))
       ORDER BY p.posted_at DESC, p.id DESC
       LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
@@ -576,6 +583,7 @@ export async function myProperties(
     postedAt: new Date(r.posted_at as string).toISOString(),
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
+    takenDown: r.taken_down === true,
   }));
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'G12') : null };
 }

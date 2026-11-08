@@ -283,9 +283,11 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
       licenceLapsed: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
       photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
+      // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
+      takenDown: { type: 'boolean' },
     },
     required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'licenceLapsed',
-               'photos', 'views', 'postedAt'],
+               'photos', 'views', 'postedAt', 'takenDown'],
   } as const;
 
   app.get('/api/v1/me/properties', {

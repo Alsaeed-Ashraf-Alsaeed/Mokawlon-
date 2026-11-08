@@ -369,6 +369,9 @@ export interface MyRequest {
   postedAt: string;
   publishedAt: string | null;
   completedAt: string | null;
+  /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
+   *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
+  takenDown: boolean;
 }
 
 /** The app role cannot SELECT `legacy_key`, `legacy_date_text` or `location_raw` (0040). */
@@ -418,6 +421,7 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
     ? null : new Date(r.published_at as string).toISOString(),
   completedAt: r.completed_at === null || r.completed_at === undefined
     ? null : new Date(r.completed_at as string).toISOString(),
+  takenDown: r.taken_down === true,
 });
 
 /**
@@ -437,8 +441,9 @@ export async function myRequests(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
   const after = afterNewest(opts.cursor, 'D9');
   const { rows } = await tx.query(
-    `SELECT ${MY_COLUMNS}, r.posted_at::text AS sort_key FROM requests r
-      WHERE r.customer_id = app_account_id() AND r.deleted_at IS NULL
+    `SELECT ${MY_COLUMNS}, r.deleted_at IS NOT NULL AS taken_down, r.posted_at::text AS sort_key FROM requests r
+      WHERE r.customer_id = app_account_id()
+        AND (r.deleted_at IS NULL OR my_content_taken_down('askedService', r.id, r.deleted_at))
         AND ($1::request_status IS NULL OR r.status = $1::request_status)
         AND ($3::uuid IS NULL OR (r.posted_at, r.id) < ($4::timestamptz, $3::uuid))
       ORDER BY r.posted_at DESC, r.id DESC

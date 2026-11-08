@@ -219,7 +219,7 @@ describe("the page, run with its server reads stood in", () => {
     const { ListingCard } = await import("@/components/ListingCard");
     const page = await run("api", ROWS);
     expect(server.statements).toHaveLength(1);
-    expect(server.statements[0].text).toContain("WHERE l.owner_id = app_account_id() AND l.deleted_at IS NULL");
+    expect(server.statements[0].text).toContain("WHERE l.owner_id = app_account_id()\n        AND (l.deleted_at IS NULL OR my_content_taken_down('good', l.id, l.deleted_at))");
     // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
     expect(server.statements[0].values).toEqual([51, null, null]);
     expect(all(page, MyListingActions).map((e) => e.props.listing)).toStrictEqual([

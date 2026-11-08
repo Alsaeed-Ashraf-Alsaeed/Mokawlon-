@@ -53,8 +53,10 @@ const MY_LISTING = {
     ownerVisible: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },
     photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' },
     expiresAt: { type: ['string', 'null'] },
+    // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
+    takenDown: { type: 'boolean' },
   },
-  required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'views', 'postedAt'],
+  required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'photos', 'views', 'postedAt', 'takenDown'],
 } as const;
 
 /** H4a — the seller's own listing, whole: every field the draft takes, and each photograph's upload. */

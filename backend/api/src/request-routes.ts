@@ -195,7 +195,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return reply.code(200).send({ id, status: out.status });
   });
 
-  // D9 — the customer's own projects, including the ones no board shows.
+  // D9 — the customer's own projects, including the ones no board shows. The list's rows only: D10's one-row read
+  // spreads nothing and has no hidden row to mark.
+  // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
+  const MY_REQUEST_ROW = {
+    ...MY_REQUEST,
+    properties: { ...MY_REQUEST.properties, takenDown: { type: 'boolean' } },
+    required: [...MY_REQUEST.required, 'takenDown'],
+  } as const;
   app.get('/api/v1/me/requests', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
@@ -206,7 +213,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         } },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: MY_REQUEST }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
+        200: { type: 'object', properties: { items: { type: 'array', items: MY_REQUEST_ROW }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
         ...errorResponses,
       },
     },

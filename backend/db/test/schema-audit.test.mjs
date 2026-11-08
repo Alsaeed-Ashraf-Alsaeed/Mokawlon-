@@ -304,6 +304,10 @@ const APP_DEFINERS = [
   // G2: a project's customer's stars as a customer (0382) — open to everyone by the owner's decision (6 Nov).
   { sig: 'request_poster_rating(uuid)', call: "request_poster_rating('01890a5d-ac96-774b-bcce-b30209a00999')",
     open: 'the average and count of a project customer\'s reviews as a customer, which the owner shows to everyone (G2); never who the customer is' },
+  // TAKEDOWN-RO: whether the caller's OWN row was hidden by a report's takedown that still stands (0384) — false for
+  // anybody else's row and for nobody signed in, and never the report itself.
+  { sig: 'my_content_taken_down(report_kind,uuid,timestampwithtimezone)',
+    call: "my_content_taken_down('property', '01890a5d-ac96-774b-bcce-b30209a00999', now())", open: null },
   // 44: a file's two moments (0277) — what was signed, and the store's numbers against it.
   { sig: 'complaint_evidence_completing(text,text,integer)', call: "complaint_evidence_completing('x','x',1)", open: null },
   { sig: 'complaint_evidence_complete(text,text,integer,bigint,text)', call: "complaint_evidence_complete('x','x',1,1,'x')", open: null },
@@ -3043,6 +3047,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_case_for_me',                             // TAP GAP: a party's case from its notice (0375)
       'request_poster_rating',                             // G2: a project's customer's stars, to everyone (0382)
+      'my_content_taken_down',                             // TAKEDOWN-RO: the owner's lists keep a takedown (0384)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
       'complaint_evidence_signature_life', 'complaint_evidence_dead', 'complaint_evidence_release',
@@ -3901,6 +3906,9 @@ describe('a grant cannot be talked into anything', () => {
         // G2 (0382): a project's customer's stars as a customer — an average and a count computed from the reviews
         // on every call and kept nowhere (0272: a customer's reviews feed no stored rating).
         'request_poster_rating',
+        // TAKEDOWN-RO (0384): the four owner lists ask it per hidden row and hand the boolean to the response; the
+        // files that call it also write rows, but nothing writes its answer — the report is the record.
+        'my_content_taken_down',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.
