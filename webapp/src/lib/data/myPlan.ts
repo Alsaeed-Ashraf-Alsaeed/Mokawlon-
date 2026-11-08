@@ -25,6 +25,8 @@ export function planFromView(v: PlanView): ProjectPlan {
     everAccepted: v.acceptedTotal !== null,
     // E7: the customer's standing ask to delete it, which the contractor answers (canAskClosePlan, closeAskStands).
     closeAskedAt: v.closeAskedAt,
+    // E3: the version the contractor's acceptance names.
+    structureVersion: v.structureVersion,
     stages: v.stages.map((s) => ({
       ...stageFromJson({
         id: s.key || s.id, title: s.title, amount: s.amount, status: s.status, updatedAt: s.updatedAt, note: s.note,

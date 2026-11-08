@@ -46,6 +46,18 @@ export function withdrawPlanClose(project: string, fetcher?: typeof fetch): Prom
   return apiRequest("DELETE", `${plan(project)}/closing`, undefined, fetcher);
 }
 
+/** POST /requests/:id/plan/accept (E3, plan_accept): the contractor accepts the schedule AT the version they were shown;
+ *  one redrafted since is refused (`changed`). */
+export function acceptPlan(project: string, structureVersion: string, fetcher?: typeof fetch): Promise<ApiResult<{ acceptedAt: string }>> {
+  return apiPost<{ acceptedAt: string }>(`${plan(project)}/accept`, { structureVersion }, fetcher);
+}
+
+/** POST /requests/:id/plan/closing/answer (E7, plan_close_answer): the contractor's answer to the customer's ask — `agree`
+ *  deletes the schedule, a refusal leaves it exactly as it is; the door tells the customer either way. */
+export function answerPlanClose(project: string, agree: boolean, fetcher?: typeof fetch): Promise<ApiResult<{ closed: boolean }>> {
+  return apiPost<{ closed: boolean }>(`${plan(project)}/closing/answer`, { agree }, fetcher);
+}
+
 /** POST …/stages/:stageId/move (E4): one move, and its note — always sent, empty included: E4 keeps the milestone's
  *  previous note when it gets none, which carried the last party's words into this move (the app's finder E-1 L2). */
 export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {

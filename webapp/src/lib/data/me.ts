@@ -245,6 +245,9 @@ export interface OfferRow {
   /** The project's public page, where the list links it: on Firebase by the slug its date makes; on the new backend by
    *  the project's slug, and null where the public page shows no project (W-2q). */
   href: string | null;
+  /** The project's payment schedule, where the hired contractor works it (/me/offers/[id]/plan): an approved quote's on
+   *  the new backend, as the app draws its «مراحل المشروع والدفعات» card once hired; null otherwise, and on Firebase. */
+  planHref: string | null;
 }
 
 /**
@@ -280,6 +283,7 @@ export async function myOffers(phone: string): Promise<OfferRow[]> {
       status: typeof v.status === "string" ? v.status : "pending",
       date: typeof v.date === "string" ? v.date : "",
       href: `/requests/${requestSlugFor(parts[3] ?? "")}`,
+      planHref: null,
     };
   });
 }

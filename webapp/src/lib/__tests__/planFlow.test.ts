@@ -2,7 +2,8 @@
 // party reads it — and none of core's account ids handed to the page — the customer's first draft seeded from the
 // winning quote, a due date and a move sent as the app's API build sends them in the plan's own words, Firebase's writes
 // moved out of the board word for word, the board drawing what the page read, and what a build for the new backend
-// downloads with it.
+// downloads with it. And the hired contractor's page for the same schedule (/me/offers/[id]/plan, SITE-CONTRACTOR-PLAN):
+// read only on an approved quote, «أوافق على الخطة» (E3) at the version drawn, and the answer to the customer's ask (E7).
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -186,6 +187,8 @@ describe("a schedule as its party reads it (planFromView)", () => {
     expect(plan).toMatchObject({
       contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "2026-10-23T10:30:00.000Z",
       myRole: "customer", acceptedByContractor: true,
+      // E3: the version the contractor's acceptance names.
+      structureVersion: "3",
     });
     expect(plan.stages.map(({ id, apiId, title, amount, status, note, dueAt }) => ({ id, apiId, title, amount, status, note, dueAt }))).toEqual([
       { id: "s1", apiId: ST1, title: "الهدم", amount: 5000, status: "paid", note: "", dueAt: "2026-10-28" },
@@ -325,6 +328,89 @@ describe("the plan page, run with its server reads stood in", () => {
   });
 });
 
+describe("the hired contractor's plan page (/me/offers/[id]/plan), run with its server reads stood in", () => {
+  type El = { type: unknown; props: Record<string, unknown> };
+  function all(node: unknown, type: unknown, out: El[] = []): El[] {
+    if (Array.isArray(node)) { for (const n of node) all(n, type, out); return out; }
+    if (!node || typeof node !== "object" || !("props" in node)) return out;
+    const el = node as El;
+    if (el.type === type) out.push(el);
+    all(el.props.children, type, out);
+    return out;
+  }
+  /** The database as the contractor reads it: their own quote on the project (D12) in `quote` standing, or none, and the
+   *  schedule E1 answers them, on the side it names. */
+  function hired({ quote = "approved" as string | null, plan = true, role = "contractor" } = {}) {
+    server.answer = (text) => {
+      if (text.includes("FROM accounts a")) return [{ id: CONTRACTOR, phone: "+966590008001", name: "مؤسسة السباكة", nafath: false, has_profile: true, verification_status: "none" }];
+      if (text.includes("FROM applications a")) return quote === null ? [] : [QUOTE(quote)];
+      if (text.includes("FROM project_plans p")) return plan ? [{ ...PLAN_ROW, my_role: role }] : [];
+      if (text.includes("FROM plan_stages s")) return plan ? STAGE_ROWS : [];
+      return [];
+    };
+  }
+  async function run(mode: "api" | "firebase", id: string) {
+    server.mode = mode;
+    const { default: Page } = await import("@/app/me/offers/[id]/plan/page");
+    const { PlanBoard } = await import("@/components/me/PlanBoard");
+    const page = await Page({ params: Promise.resolve({ id }) });
+    const [board] = all(page, PlanBoard);
+    return { page, board: board.props as Record<string, unknown> & { initial: { myRole?: string; structureVersion?: string; stages: unknown[] } | null } };
+  }
+
+  it("the visitor's own approved quote, then the schedule E1 answers them, in one transaction, handed to the board as the contractor's", async () => {
+    hired();
+    const { page, board } = await run("api", P);
+    expect(server.asked).toEqual(["asVisitor"]);
+    const quote = server.statements.find((s) => s.text.includes("FROM applications a"));
+    expect(quote?.text).toContain("WHERE a.request_id = $1 AND a.contractor_id = app_account_id()");
+    expect(quote?.values).toEqual([P]);
+    expect(server.statements.find((s) => s.text.includes("FROM project_plans p"))?.values).toEqual([P]);
+    // The contractor drafts nothing, dates nothing, adds nothing, and attaches no photograph here yet (E5's batch).
+    expect(board).toMatchObject({ serviceDate: P, viewer: "+966590008001", customerPhone: "", seed: null, editable: false,
+      additions: false, side: "contractor", evidence: false });
+    expect(board.initial).toMatchObject({ myRole: "contractor", structureVersion: "3" });
+    expect(board.initial?.stages).toHaveLength(2);
+    expect(JSON.stringify(board)).not.toContain(CONTRACTOR);
+    // Back to «عروضي», where the page is reached from.
+    const { AppLink } = await import("@/components/nav/AppLink");
+    expect(all(page, AppLink).map((e) => [e.props.href, e.props.children])).toEqual([["/me/offers", "عروضي"]]);
+  });
+
+  it("hired with no schedule yet: the board says so as the contractor's, and nothing is seeded", async () => {
+    hired({ plan: false });
+    const { board } = await run("api", P);
+    expect(board).toMatchObject({ initial: null, seed: null, side: "contractor", editable: false });
+  });
+
+  it("not hired on it — no quote, or one pending, turned down or withdrawn — is not found, and the schedule is never read", async () => {
+    for (const quote of [null, "pending", "rejected", "withdrawn"]) {
+      server.statements.length = 0;
+      hired({ quote });
+      await expect(run("api", P), String(quote)).rejects.toThrow("NEXT_NOT_FOUND");
+      expect(server.statements.some((s) => s.text.includes("FROM project_plans p")), String(quote)).toBe(false);
+    }
+    // A schedule E1 answers with the visitor on the customer's side is not this page's.
+    hired({ role: "customer" });
+    await expect(run("api", P)).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("a segment that is no project's id is not found before a query; nobody signed in goes to sign in, back to this plan", async () => {
+    hired();
+    await expect(run("api", "2026-10-23 09:00:00.000000")).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(server.statements.some((s) => s.text.includes("FROM applications a") || s.text.includes("FROM project_plans p"))).toBe(false);
+    server.visitor = false;
+    await expect(run("api", P)).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent(`/me/offers/${P}/plan`)}`);
+  });
+
+  it("a Firebase build has no contractor's schedule to open: not found, and nothing read", async () => {
+    hired();
+    await expect(run("firebase", P)).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(server.asked).toEqual(["notFound"]);
+    expect(admin.reads).toEqual([]);
+  });
+});
+
 describe("the new backend's plan, as the app's API build sends it", () => {
   const project = { customerPhone: "+966590008020", id: P };
   const stage = (apiId?: string) => ({ id: "s2", apiId, title: "التمديدات", amount: 10000, status: "submitted", updatedAt: "", note: "", dueAt: "", photos: [] }) as never;
@@ -444,6 +530,61 @@ describe("the new backend's plan, as the app's API build sends it", () => {
     calls = api({});
     expect(await firebasePlanEngine.askClose(project)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
     expect(await firebasePlanEngine.withdrawClose(project)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(calls).toEqual([]);
+    expect(fb.writes).toEqual([]); expect(fb.calls).toEqual([]);
+  });
+
+  it("E3, the contractor's acceptance: POST to the plan's accept with the version drawn; refused in the plan's words; none without a version", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const drawn = { structureVersion: "3" } as never;
+    let calls = api({ [`POST /api/v1/requests/${P}/plan/accept`]: [200, { acceptedAt: "2026-11-08T10:00:00.000Z" }] });
+    expect(await apiPlanEngine.accept(project, drawn)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/accept`, body: { structureVersion: "3" } }]);
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "changed" } }], "تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها"],
+      [[409, { error: { code: "conflict", reason: "empty" } }], "لا توجد مراحل في الخطة للموافقة عليها"],
+      [[403, { error: { code: "forbidden", reason: "not_the_contractor" } }], "لا تملك صلاحية هذا الإجراء"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`POST /api/v1/requests/${P}/plan/accept`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.accept(project, drawn), words).toEqual({ ok: false, message: words });
+    }
+    // A plan with no version to name (one this build did not read from E1): refused before a byte, as a stale one is.
+    calls = api({});
+    expect(await apiPlanEngine.accept(project, {} as never)).toEqual({ ok: false, message: "تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها" });
+    expect(calls).toEqual([]);
+    // The route this is sent to, and the body it takes: the version as digits, nothing else.
+    const routes = repo("backend/api/src/plan-routes.ts");
+    const e3 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/plan/accept'"), routes.indexOf("// E4"));
+    expect(e3).toContain("additionalProperties: false, required: ['structureVersion'],");
+    expect(e3).toContain("structureVersion: { type: 'string', pattern: '^[0-9]{1,18}$' }");
+    expect(repo("backend/core/src/plan.ts")).toContain("structureVersion: String(p.structure_version),");
+  });
+
+  it("E7, the contractor's answer: POST to the plan's closing answer with a JSON boolean; refused in the plan's words", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    for (const agree of [true, false]) {
+      const calls = api({ [`POST /api/v1/requests/${P}/plan/closing/answer`]: [200, { closed: agree }] });
+      expect(await apiPlanEngine.answerClose(project, agree)).toEqual({ ok: true });
+      expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/closing/answer`, body: { agree } }]);
+    }
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "not_asked" } }], "لم يعد هناك طلب لحذف الخطة"],
+      [[403, { error: { code: "forbidden", reason: "not_the_contractor" } }], "لا تملك صلاحية هذا الإجراء"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`POST /api/v1/requests/${P}/plan/closing/answer`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.answerClose(project, true), words).toEqual({ ok: false, message: words });
+    }
+    const routes = repo("backend/api/src/plan-routes.ts");
+    const e7 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/plan/closing/answer'"));
+    expect(e7).toContain("body: { type: 'object', additionalProperties: false, required: ['agree'], properties: { agree: { type: 'boolean' } } },");
+    expect(e7).toContain("case 'answered': return reply.code(200).send({ closed: out.closed });");
+    // Firebase's schedule records no acceptance: neither is sent there.
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    const calls = api({});
+    expect(await firebasePlanEngine.accept(project, { structureVersion: "3" } as never)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(await firebasePlanEngine.answerClose(project, true)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
     expect(calls).toEqual([]);
     expect(fb.writes).toEqual([]); expect(fb.calls).toEqual([]);
   });
@@ -615,7 +756,8 @@ describe("the board", () => {
     const waiting = await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false }) });
     expect(waiting).toContain("بانتظار موافقة مؤسسة السباكة على الخطة");
     expect(waiting).not.toContain("على هذه الخطة");
-    // Not the contractor's (the app asks them to accept, which this board cannot), and not where the plan does not say.
+    // Not the customer's wait on the contractor's board (theirs asks them to accept: below), and not where the plan does
+    // not say.
     for (const html of [await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false }) }), await draw({ initial: plan() })]) {
       expect(html).not.toContain("بانتظار موافقة");
       expect(html).not.toContain("على هذه الخطة");
@@ -699,10 +841,114 @@ describe("the board", () => {
     expect(WITHDRAW_CLOSE_LABEL).toBe(dart("kWithdrawCloseAsk"));
     // Taking it back is not asked first, and a refusal reads the plan again as every E6/E7 step does.
     const board = read("components/me/PlanBoard.tsx");
-    const withdraw = board.slice(board.indexOf("async function withdrawClose("), board.indexOf("if (!plan) {"));
+    const withdraw = board.slice(board.indexOf("async function withdrawClose("), board.indexOf("async function accept("));
     expect(withdraw).not.toContain("confirm(");
     expect(withdraw).toContain("if (!(await run((engine) => engine.withdrawClose(project)))) router.refresh();");
     expect(withdraw).toContain('if (!plan || role !== "customer" || !closeAskStands(plan)) return;');
+  });
+
+  it("E3: the contractor asked to accept, with «أوافق على الخطة», on a schedule not accepted at its present version; the agreement once given", async () => {
+    const { ACCEPT_LABEL, ACCEPT_PROMPT } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const button = (html: string) => html.includes(`>${ACCEPT_LABEL}</button>`);
+    const asked = await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false }) });
+    expect(asked).toContain(ACCEPT_PROMPT);
+    expect(button(asked)).toBe(true);
+    const agreed = await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: true }) });
+    expect(agreed).toContain("وافق مؤسسة السباكة على هذه الخطة");
+    expect(button(agreed)).toBe(false);
+    expect(agreed).not.toContain(ACCEPT_PROMPT);
+    // Never the customer's, an observer's, or on a plan that says nothing of acceptance (Firebase's).
+    for (const html of [
+      await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false }) }),
+      await draw({ initial: plan({ acceptedByContractor: false }), viewer: "+966590008019" }),
+      await draw({ initial: plan({ myRole: "contractor" }) }),
+    ]) {
+      expect(button(html)).toBe(false);
+      expect(html).not.toContain(ACCEPT_PROMPT);
+    }
+    const { canAcceptPlan } = await import("@/lib/models/projectPlan");
+    expect(canAcceptPlan("contractor", { acceptedByContractor: false })).toBe(true);
+    expect([canAcceptPlan("contractor", { acceptedByContractor: true }), canAcceptPlan("contractor", {}),
+      canAcceptPlan("customer", { acceptedByContractor: false }), canAcceptPlan("observer", { acceptedByContractor: false })]).toEqual([false, false, false, false]);
+    // The app's words (plan_widgets.dart, PlanAcceptanceBanner).
+    const banner = repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart");
+    expect(banner).toContain(`? '${ACCEPT_PROMPT}'`);
+    expect(banner).toContain(`'${ACCEPT_LABEL}',`);
+    // A refusal (redrafted since) reads the plan again, the refusal kept, so the next tap names the version now drawn.
+    const board = read("components/me/PlanBoard.tsx");
+    const accept = board.slice(board.indexOf("async function accept("), board.indexOf("async function answerClose("));
+    expect(accept).toContain("if (!plan || !canAcceptPlan(role, plan)) return;");
+    expect(accept).toContain("if (!(await run((engine) => engine.accept(project, plan)))) router.refresh();");
+  });
+
+  it("E7, the contractor's half: the customer's ask with «الموافقة على الحذف» and «رفض الحذف», and no «بدء التنفيذ» while it stands", async () => {
+    const { AGREE_CLOSE_LABEL, AGREE_CLOSE_QUESTION, CLOSE_ASKED_LINE, CLOSE_ASKED_TO_CONTRACTOR, REFUSE_CLOSE_LABEL } =
+      await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const pending = [stage("s1", "pending"), stage("s2", "pending")];
+    const answers = (html: string) =>
+      html.includes(CLOSE_ASKED_TO_CONTRACTOR) && html.includes(`>${AGREE_CLOSE_LABEL}</button>`) && html.includes(`>${REFUSE_CLOSE_LABEL}</button>`);
+    const agreed = (extra: Record<string, unknown>) =>
+      plan({ myRole: "contractor", acceptedByContractor: true, everAccepted: true, closeAskedAt: null, stages: pending, ...extra });
+    const asked = await draw({ initial: agreed({ closeAskedAt: "2026-11-08T10:00:00.000Z" }) });
+    expect(answers(asked)).toBe(true);
+    expect(asked).not.toContain("بدء التنفيذ");
+    expect(asked).not.toContain(CLOSE_ASKED_LINE);
+    // Nobody asking: no answer, and the milestone starts as before.
+    const quiet = await draw({ initial: agreed({}) });
+    expect(answers(quiet)).toBe(false);
+    expect(quiet).toContain("بدء التنفيذ");
+    // The customer's view of the same ask draws their line, never the contractor's answer; Firebase's plan neither.
+    for (const html of [
+      await draw({ initial: agreed({ myRole: "customer", closeAskedAt: "2026-11-08T10:00:00.000Z" }) }),
+      await draw({ initial: plan({ stages: pending }) }),
+    ]) expect(answers(html)).toBe(false);
+    const { canAnswerClose } = await import("@/lib/models/projectPlan");
+    expect(canAnswerClose("contractor", { closeAskedAt: "2026-11-08T10:00:00.000Z" })).toBe(true);
+    expect([canAnswerClose("contractor", { closeAskedAt: null }), canAnswerClose("contractor", {}),
+      canAnswerClose("customer", { closeAskedAt: "2026-11-08T10:00:00.000Z" })]).toEqual([false, false, false]);
+    // The app's words (project_plan_page.dart): the line, the two answers, the dialog's title over its sentence.
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart");
+    const dart = (name: string) => new RegExp(`const String ${name} = '([^']*)';`).exec(page)![1];
+    expect(CLOSE_ASKED_TO_CONTRACTOR).toBe(dart("kCloseAskedToContractor"));
+    expect(AGREE_CLOSE_LABEL).toBe(dart("kAgreeClose"));
+    expect(AGREE_CLOSE_QUESTION).toBe(`${dart("kAgreeClose")} — ${dart("kAgreeCloseQuestion")}`);
+    expect(REFUSE_CLOSE_LABEL).toBe(dart("kRefuseClose"));
+    // Agreeing is asked first, refusing is not; a refusal reads the plan again; the moves wait on the answer in the
+    // handler too, not only in the render.
+    const board = read("components/me/PlanBoard.tsx");
+    const answer = board.slice(board.indexOf("async function answerClose("), board.indexOf("if (!plan) {"));
+    expect(answer).toContain("if (!plan || !canAnswerClose(role, plan)) return;");
+    expect(answer).toContain("if (agree && !window.confirm(AGREE_CLOSE_QUESTION)) return;");
+    expect(answer).toContain("if (!(await run((engine) => engine.answerClose(project, agree)))) router.refresh();");
+    expect(answer.match(/confirm\(/g)).toHaveLength(1);
+    // Each button answers its own word: a static render clicks nothing, so the panel's source says which is which.
+    const panel = board.slice(board.indexOf("{canAnswerClose(role, plan) && ("));
+    const agreeButton = panel.slice(0, panel.indexOf("{AGREE_CLOSE_LABEL}"));
+    const refuseButton = panel.slice(panel.indexOf("{AGREE_CLOSE_LABEL}"), panel.indexOf("{REFUSE_CLOSE_LABEL}"));
+    expect(agreeButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(true)"]);
+    expect(refuseButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(false)"]);
+    expect(board).toContain('if (role === "contractor" && closeAskStands(plan)) return;');
+  });
+
+  it("with no schedule yet, the contractor's sentences and no draft; the customer's as before", async () => {
+    const { NO_PLAN_FOR_CONTRACTOR, NO_PLAN_FOR_CONTRACTOR_LEDE } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const html = await draw({ initial: null, side: "contractor", editable: true, additions: true });
+    expect(html).toContain(NO_PLAN_FOR_CONTRACTOR);
+    expect(html).toContain(NO_PLAN_FOR_CONTRACTOR_LEDE);
+    expect(html).not.toContain("لا توجد خطة دفعات بعد");
+    expect(html).not.toContain("إنشاء الخطة");
+    expect(html).not.toContain("إضافة أعمال إضافية");
+    expect(await draw({ initial: null })).toContain("لا توجد خطة دفعات بعد");
+    // The app's two sentences (project_plan_page.dart's empty view), its adjacent literals joined as Dart joins them.
+    const page = repo("mobile-app/lib/ui/pages/project_plan_page.dart").replace(/'\s*\n\s*'/g, "");
+    expect(page).toContain(`: '${NO_PLAN_FOR_CONTRACTOR}',`);
+    expect(page).toContain(`: '${NO_PLAN_FOR_CONTRACTOR_LEDE}',`);
+  });
+
+  it("the contractor's photographs only where the build attaches them: not on the new backend's page yet", async () => {
+    const working = plan({ myRole: "contractor", stages: [stage("s1", "inProgress")] });
+    expect(await draw({ initial: working })).toContain("صور الإنجاز");
+    expect(await draw({ initial: working, evidence: false })).not.toContain("صور الإنجاز");
   });
 
   it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {

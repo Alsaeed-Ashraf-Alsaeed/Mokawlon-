@@ -26,7 +26,7 @@ vi.mock("@/lib/data/me", () => ({
     path: "users/+966590008020/askedServices/2026-10-23 09:00:00.000000/applications/+966590008011",
     customerPhone: "+966590008020", serviceDate: "2026-10-23 09:00:00.000000", message: "نستطيع البدء", price: 15000,
     durationDays: 10, materials: "included", status: "pending", date: "2026-10-23 10:00:00.000000",
-    href: "/requests/2026-10-23-09-00-00-000000",
+    href: "/requests/2026-10-23-09-00-00-000000", planHref: null,
   }]),
 }));
 vi.mock("@/components/me/MeShell", () => ({
@@ -86,7 +86,21 @@ describe("a quote as «عروضي» lists it (offerRowFromMine)", () => {
     expect(row).toEqual({
       path: Q(1), customerPhone: "", serviceDate: "", message: "عرض رقم 1", price: 0, durationDays: 0, materials: "excluded",
       status: "approved", date: "2026-10-21T08:00:00.000Z", href: `/requests/${encodeURIComponent("مشروع-1")}`,
+      planHref: `/me/offers/${P(1)}/plan`,
     });
+  });
+
+  it("SITE-CONTRACTOR-PLAN: an approved quote, and only one, opens the project's payment schedule as its contractor's", async () => {
+    const { offerRowFromMine } = await import("@/lib/data/myOffers");
+    const rows = (await offers([
+      ROW(1, "inProgress", { status: "approved" }), ROW(2, "completed", { status: "approved" }),
+      ROW(3, "open", { status: "pending" }), ROW(4, "inProgress", { status: "rejected" }), ROW(5, "open", { status: "withdrawn" }),
+      // Approved on a project D19 no longer lists (taken down, or its customer gone): E1 would answer nothing for it.
+      ROW(6, null, { status: "approved" }),
+    ])).map(offerRowFromMine);
+    expect(rows.map((r) => r.planHref)).toEqual([`/me/offers/${P(1)}/plan`, `/me/offers/${P(2)}/plan`, null, null, null, null]);
+    // The page that address opens is the contractor's own (its own test: planFlow.test.ts).
+    expect(read("app/me/offers/[id]/plan/page.tsx")).toContain("if (!quote || quote.status !== \"approved\") return { me, hired: false, view: null };");
   });
 
   it("links a project by its slug wherever the public page shows it, and nowhere else", async () => {
@@ -99,13 +113,17 @@ describe("a quote as «عروضي» lists it (offerRowFromMine)", () => {
     ]);
   });
 
-  it("hands on no account id core's row carries, nor the project's id", async () => {
+  it("hands on no account id core's row carries, and the project's id only as an approved quote's schedule", async () => {
     const { offerRowFromMine } = await import("@/lib/data/myOffers");
     const rows = await offers([ROW(1, "open")]);
     // CONTROL: core's row does carry all three.
     for (const id of [ME, PROPOSER, P(1)]) expect(JSON.stringify(rows)).toContain(id);
     const handed = JSON.stringify(rows.map(offerRowFromMine));
     for (const id of [ME, PROPOSER, P(1)]) expect(handed).not.toContain(id);
+    // Hired: the project's id is the schedule's address, and nowhere else on the row.
+    const [hired] = (await offers([ROW(1, "inProgress", { status: "approved" })])).map(offerRowFromMine);
+    for (const id of [ME, PROPOSER]) expect(JSON.stringify(hired)).not.toContain(id);
+    expect(JSON.stringify({ ...hired, planHref: null })).not.toContain(P(1));
   });
 });
 
@@ -144,6 +162,18 @@ describe("«عروضي», run with its server reads stood in", () => {
     expect(hrefs).toEqual([`/requests/${encodeURIComponent("مشروع-1")}`]);
     expect(JSON.stringify(page)).not.toMatch(/\/requests\/[0-9a-f]{8}-[0-9a-f]{4}-/);
     for (const id of [ME, PROPOSER]) expect(JSON.stringify(page)).not.toContain(id);
+  });
+
+  it("SITE-CONTRACTOR-PLAN: a hired contractor's quote links the project and its payment schedule; no other quote links a schedule", async () => {
+    database([ROW(1, "inProgress", { status: "approved" }), ROW(2, "open"), ROW(3, null, { status: "approved" })]);
+    const { page, hrefs } = await run("api");
+    expect(hrefs).toEqual([`/requests/${encodeURIComponent("مشروع-1")}`, `/me/offers/${P(1)}/plan`, `/requests/${encodeURIComponent("مشروع-2")}`]);
+    const { AppLink } = await import("@/components/nav/AppLink");
+    const plan = all(page, AppLink).filter((e) => String(e.props.href).endsWith("/plan"));
+    // In the app's words for its card (plan_entry_card.dart).
+    expect(plan.map((e) => e.props.children)).toEqual(["مراحل المشروع والدفعات"]);
+    expect(readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart"), "utf8"))
+      .toContain("'مراحل المشروع والدفعات',");
   });
 
   it("MINE-SET: a page past the fiftieth by D19's own cursor (`?cursor=`), «عروض أقدم» to the next while core hands one back and none on the last; a cursor that is not D19's, or one past rows since removed, back to the first page", async () => {

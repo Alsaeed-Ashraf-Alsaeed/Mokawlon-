@@ -129,14 +129,21 @@ export default async function MyOffersPage({ searchParams }: { searchParams: Pro
                     {/* By its canonical address, and only where the public page shows the project (the row's href): by an
                         id the new backend's page answers a redirect, and a prefetched redirect looped (the W-2n
                         review's F1). */}
-                    {o.href && (
-                      <Link
-                        href={o.href}
-                        spinner={false}
-                        className="link-rule mt-auto inline-flex pt-4 text-sm font-semibold text-accent"
-                      >
-                        عرض المشروع
-                      </Link>
+                    {(o.href || o.planHref) && (
+                      <div className="mt-auto flex flex-wrap gap-x-6 gap-y-2 pt-4 text-sm font-semibold">
+                        {o.href && (
+                          <Link href={o.href} spinner={false} className="link-rule inline-flex text-accent">
+                            عرض المشروع
+                          </Link>
+                        )}
+                        {/* Once hired, the project's payment schedule — the app's «مراحل المشروع والدفعات» card. Drawn
+                            from the row this page already read: no read until it is opened. */}
+                        {o.planHref && (
+                          <Link href={o.planHref} className="link-rule inline-flex text-accent">
+                            مراحل المشروع والدفعات
+                          </Link>
+                        )}
+                      </div>
                     )}
                   </div>
                 </Reveal>

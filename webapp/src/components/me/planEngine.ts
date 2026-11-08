@@ -39,6 +39,12 @@ export interface PlanEngine {
   askClose(project: PlanProject): Promise<PlanStep>;
   /** E7: the customer takes that ask back; the contractor is told. */
   withdrawClose(project: PlanProject): Promise<PlanStep>;
+  /** E3: the contractor accepts the schedule at the version the board drew; the customer is told. The new backend's
+   *  alone. */
+  accept(project: PlanProject, plan: ProjectPlan): Promise<PlanStep>;
+  /** E7: the contractor answers the customer's ask — `agree` deletes the schedule, a refusal leaves it as it is; the
+   *  customer is told either way. The new backend's alone. */
+  answerClose(project: PlanProject, agree: boolean): Promise<PlanStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

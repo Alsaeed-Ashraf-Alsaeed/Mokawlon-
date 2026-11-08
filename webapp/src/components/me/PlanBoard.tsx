@@ -7,6 +7,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
+  canAcceptPlan,
+  canAnswerClose,
   canAskClosePlan,
   canClosePlan,
   canReject,
@@ -47,6 +49,18 @@ export const ASK_CLOSE_QUESTION = "طلب حذف الخطة — وافق الم�
 /** E7: the customer's line while that ask stands, and the way to take it back. */
 export const CLOSE_ASKED_LINE = "طلبت حذف الخطة، بانتظار موافقة المقاول";
 export const WITHDRAW_CLOSE_LABEL = "سحب طلب الحذف";
+/** E7, the contractor's half (project_plan_page.dart): the customer's ask as the contractor reads it, their two answers,
+ *  and the question before the one that cannot be undone — «الموافقة على الحذف» over its sentence. */
+export const CLOSE_ASKED_TO_CONTRACTOR = "طلب العميل حذف خطة الدفعات";
+export const AGREE_CLOSE_LABEL = "الموافقة على الحذف";
+export const AGREE_CLOSE_QUESTION = "الموافقة على الحذف — ستُحذف خطة الدفعات بمراحلها، ولا يمكن التراجع عن ذلك.";
+export const REFUSE_CLOSE_LABEL = "رفض الحذف";
+/** E3, the contractor's (plan_widgets.dart, PlanAcceptanceBanner): what they are asked, and the button that answers it. */
+export const ACCEPT_PROMPT = "راجع المراحل والمبالغ، ثم أكّد موافقتك عليها";
+export const ACCEPT_LABEL = "أوافق على الخطة";
+/** With no schedule yet, the contractor's two sentences (project_plan_page.dart's empty view). */
+export const NO_PLAN_FOR_CONTRACTOR = "لم يضع العميل خطة دفعات بعد";
+export const NO_PLAN_FOR_CONTRACTOR_LEDE = "عندما يضع العميل مراحل المشروع ومبالغها ستظهر هنا، ويمكنك الموافقة عليها ومتابعة تنفيذها.";
 
 /** Where to ask once more for a stage photograph that failed to load (`@/lib/photoRetry`, shared with the chat room). */
 export { photoRetry };
@@ -91,6 +105,8 @@ export function PlanBoard({
   editable = true,
   additions = false,
   dueWhile = DATABLE_UNPAID,
+  side = "customer",
+  evidence = true,
 }: {
   customerPhone: string;
   /** Where the plan is addressed: the project's date on Firebase, its id on the new backend. */
@@ -115,6 +131,12 @@ export function PlanBoard({
   /** The milestones whose due date the customer may set: every unpaid one on Firebase, a pending one on the new
    *  backend, where E2 refuses a date on a started milestone. */
   dueWhile?: readonly StageStatus[];
+  /** Whose page this is, as the app's `viewerSide` says it: what the board says while there is no schedule to name the
+   *  reader's side. The customer's own project page, or the hired contractor's (/me/offers/[id]/plan). */
+  side?: "customer" | "contractor";
+  /** Whether the contractor may attach photographs here: on Firebase; not yet on the new backend, whose E5 takes checked
+   *  uploads this board does not send yet — a picker there would be refused on every change. */
+  evidence?: boolean;
 }) {
   const router = useRouter();
   const plan = initial;
@@ -196,6 +218,8 @@ export function PlanBoard({
       moveFor(role, stage.status)?.next === next ||
       (canReject(role, stage.status) && next === "inProgress");
     if (!plan || !allowed) return;
+    // E7: the contractor's moves wait on their answer to the customer's ask, as the render draws them.
+    if (role === "contractor" && closeAskStands(plan)) return;
     if (next === "paid" && !window.confirm(paidQuestion(stage))) return;
     await run((engine) => engine.move(project, plan, stage, next));
   }
@@ -276,11 +300,36 @@ export function PlanBoard({
     if (!(await run((engine) => engine.withdrawClose(project)))) router.refresh();
   }
 
+  /// E3: the contractor accepts the schedule at the version this page drew; the customer is told, and the banner then says
+  /// it was agreed. A refusal is news about the plan — redrafted since (`changed`) — so the page reads it again, the
+  /// refusal kept on screen, and the next «أوافق على الخطة» names the version now drawn.
+  async function accept() {
+    if (!plan || !canAcceptPlan(role, plan)) return;
+    if (!(await run((engine) => engine.accept(project, plan)))) router.refresh();
+  }
+
+  /// E7, the contractor's answer to the customer's ask. Agreeing deletes the schedule for good, so it is asked first;
+  /// refusing loses nothing and is not. Either way the customer is told, and the page reads again: «لم يضع العميل خطة
+  /// دفعات بعد», or the schedule as it was. A refusal — the customer took the ask back meanwhile (`not_asked`) — reads
+  /// again too, so the answer it no longer has goes with it.
+  async function answerClose(agree: boolean) {
+    if (!plan || !canAnswerClose(role, plan)) return;
+    if (agree && !window.confirm(AGREE_CLOSE_QUESTION)) return;
+    if (!(await run((engine) => engine.answerClose(project, agree)))) router.refresh();
+  }
+
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
-        <h2 className="text-h3 font-bold">لا توجد خطة دفعات بعد</h2>
-        {editable && (
+        {side === "contractor" ? (
+          <>
+            <h2 className="text-h3 font-bold">{NO_PLAN_FOR_CONTRACTOR}</h2>
+            <p className="mt-1 text-sm text-ink-muted">{NO_PLAN_FOR_CONTRACTOR_LEDE}</p>
+          </>
+        ) : (
+          <h2 className="text-h3 font-bold">لا توجد خطة دفعات بعد</h2>
+        )}
+        {side === "customer" && editable && (
           <>
             <p className="mt-1 text-sm text-ink-muted">
               أنشئ خطة مقسّمة على خمس مراحل، ووزّع قيمة العقد عليها.
@@ -307,7 +356,7 @@ export function PlanBoard({
             </button>
           </>
         )}
-        {!editable && additions && (
+        {side === "customer" && !editable && additions && (
           <AddWork busy={busy} error={error} onAdd={addWork} />
         )}
       </div>
@@ -345,17 +394,32 @@ export function PlanBoard({
         </div>
       </section>
 
-      {role === "customer" && plan.acceptedByContractor !== undefined && (
-        // The app's banner (plan_widgets.dart, PlanAcceptanceBanner), in the customer's two sentences. Drawn where the
-        // plan says (the new backend's acceptance): there a redraft clears it, and the customer should see that.
-        <p
+      {(role === "customer" || role === "contractor") && plan.acceptedByContractor !== undefined && (
+        // The app's banner (plan_widgets.dart, PlanAcceptanceBanner), in its three sentences — the agreement, the
+        // contractor's ask with «أوافق على الخطة» (E3), the customer's wait. Drawn where the plan says (the new backend's
+        // acceptance): there a redraft clears it, and both parties should see that.
+        <div
           role="status"
-          className={`card p-4 text-sm ${plan.acceptedByContractor ? "bg-tint" : "bg-amber-50"}`}
+          className={`card flex flex-col gap-3 p-4 text-sm ${plan.acceptedByContractor ? "bg-tint" : "bg-amber-50"}`}
         >
-          {plan.acceptedByContractor
-            ? `وافق ${plan.contractorName} على هذه الخطة`
-            : `بانتظار موافقة ${plan.contractorName} على الخطة`}
-        </p>
+          <span>
+            {plan.acceptedByContractor
+              ? `وافق ${plan.contractorName} على هذه الخطة`
+              : role === "contractor"
+                ? ACCEPT_PROMPT
+                : `بانتظار موافقة ${plan.contractorName} على الخطة`}
+          </span>
+          {canAcceptPlan(role, plan) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void accept()}
+              className="btn btn-primary self-start px-4 py-2 text-sm disabled:opacity-60"
+            >
+              {busy ? "..." : ACCEPT_LABEL}
+            </button>
+          )}
+        </div>
       )}
 
       {role === "customer" && closeAskStands(plan) && (
@@ -374,6 +438,32 @@ export function PlanBoard({
         </div>
       )}
 
+      {canAnswerClose(role, plan) && (
+        // E7, the contractor's half: the customer's ask, answered here. Until it is, the contractor starts nothing (0385
+        // refuses every move while it stands), so no «بدء التنفيذ» is drawn below.
+        <div role="status" className="card flex flex-col gap-3 bg-red-50 p-4 text-sm">
+          <span>{CLOSE_ASKED_TO_CONTRACTOR}</span>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void answerClose(true)}
+              className="rounded-pill bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-fast hover:bg-red-800 disabled:opacity-60"
+            >
+              {AGREE_CLOSE_LABEL}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void answerClose(false)}
+              className="rounded-pill border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+            >
+              {REFUSE_CLOSE_LABEL}
+            </button>
+          </div>
+        </div>
+      )}
+
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
 
       {/* G6: the handed-over milestones, then the work after the handover under its own heading — the order E2 keeps. */}
@@ -383,7 +473,8 @@ export function PlanBoard({
       {g === 1 && <h2 className="mt-2 text-h3 font-bold">أعمال إضافية بعد التسليم</h2>}
       <ul className="flex flex-col gap-2">
         {group.map((s, i) => {
-          const forward = moveFor(role, s.status);
+          // E7: while the customer's ask stands the contractor answers it first — the app's `isContractor && !closeAsked`.
+          const forward = role === "contractor" && closeAskStands(plan) ? null : moveFor(role, s.status);
           const reject = canReject(role, s.status);
           return (
             <li key={s.id} className="rise-in card p-6" style={{ "--i": i } as React.CSSProperties}>
@@ -457,7 +548,7 @@ export function PlanBoard({
                 </div>
               )}
 
-              {role === "contractor" &&
+              {role === "contractor" && evidence &&
                 (s.status === "inProgress" || s.status === "submitted") && (
                   <div className="mt-3">
                     <span className="mb-1 block text-sm text-ink-muted">

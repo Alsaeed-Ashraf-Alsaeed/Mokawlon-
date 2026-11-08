@@ -13,8 +13,12 @@ import type { MyOffer } from "../../../../backend/core/src/application-read.ts";
  * redirect, and a prefetched redirect looped (the W-2n review's F1) — and only where the public page shows it: not a
  * project awaiting review or turned down, and not one taken down, which D19 lists with no project at all.
  *
- * WHAT IT LEAVES BEHIND: the account ids core's row carries — the contractor's own, the visit's proposer's — and the
- * project's id, none of which the list draws.
+ * And on an approved quote, the project's payment schedule by the project's id (`planHref`): the hired contractor's page
+ * for it, as the app draws «مراحل المشروع والدفعات» on the project once the quote is approved — on no other quote, and on
+ * none whose project D19 no longer lists.
+ *
+ * WHAT IT LEAVES BEHIND: the account ids core's row carries — the contractor's own, the visit's proposer's — none of
+ * which the list draws.
  */
 export function offerRowFromMine(o: MyOffer): OfferRow {
   return {
@@ -28,5 +32,6 @@ export function offerRowFromMine(o: MyOffer): OfferRow {
     status: o.status,
     date: o.filedAt,
     href: o.request && !awaitingReview(o.request.status as AskedServiceStatus) ? `/requests/${encodeURIComponent(o.request.slug)}` : null,
+    planHref: o.request && o.status === "approved" ? `/me/offers/${encodeURIComponent(o.request.id)}/plan` : null,
   };
 }

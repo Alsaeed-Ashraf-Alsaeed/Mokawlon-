@@ -124,4 +124,11 @@ export const firebasePlanEngine: PlanEngine = {
   async withdrawClose() {
     return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
   },
+  // E3 and E7's answer likewise: Firebase's schedule records no acceptance, and the board draws neither there.
+  async accept() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
+  async answerClose() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
 };
