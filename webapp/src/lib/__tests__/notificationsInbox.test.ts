@@ -264,8 +264,8 @@ describe("the list asks only its engine (NotificationList)", () => {
   afterEach(() => { vi.doUnmock("@/components/me/notifications/notificationChoice"); });
 
   const views = [
-    { id: ID(1), title: "إشعار 1", body: "", type: "applicationUpdate", read: false, createdAtMs: null, href: `/properties/${ID(90)}` },
-    { id: ID(2), title: "إشعار 2", body: "", type: "system", read: false, createdAtMs: null, href: null },
+    { id: ID(1), title: "إشعار 1", body: "", type: "applicationUpdate", read: false, createdAtMs: null, href: `/properties/${ID(90)}`, gone: false },
+    { id: ID(2), title: "إشعار 2", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false },
   ];
   async function list() {
     const { NotificationList } = await import("@/components/me/NotificationList");
@@ -328,5 +328,43 @@ describe("the engine the build's, and what a build for the new backend downloads
     expect(files).toEqual(expect.arrayContaining(["components/me/notifications/apiNotificationEngine.ts"]));
     // And with its loader undeclared the same walk reaches Firestore, through the engine Firebase's build loads.
     expect([...staticReach(SRC, ["components/me/NotificationList.tsx"]).packages.keys()].filter(isFirebase)).toContain("firebase/firestore");
+  });
+});
+
+describe("G9: an old notice whose item never loaded", () => {
+  const text = (node: unknown): string =>
+    Array.isArray(node) ? node.map(text).join("") : typeof node === "string" ? node
+      : node && typeof node === "object" && "props" in node ? text((node as El).props.children) : "";
+  it("core's K1 sends its kind with no id; the site reads that, and only that, as gone", async () => {
+    const { noticeGone, viewFromCore } = await import("@/lib/models/notification");
+    for (const kind of ["worker", "good", "request", "sponsoredAd", "property", "listing"])
+      expect(noticeGone({ targetType: kind, targetId: null }), kind).toBe(true);
+    expect(noticeGone({ targetType: "property", targetId: ID(9) })).toBe(false);
+    expect(noticeGone({ targetType: null, targetId: null })).toBe(false);
+    // A place has no row and is not gone: a queue for a reader who is not a moderator simply opens nothing.
+    for (const place of ["propertyQueue", "account", "myRequests", "complaint"])
+      expect(noticeGone({ targetType: place, targetId: null }), place).toBe(false);
+    const v = viewFromCore({ id: ID(3), title: "t", body: "", type: "propertyUpdate", read: false, createdAt: "2026-01-01T00:00:00Z",
+      targetType: "property", targetId: null });
+    expect([v.href, v.gone]).toEqual([null, true]);
+  });
+
+  it("a tap says «لم يعد هذا العنصر متاحا» on that row, and marks it read", async () => {
+    vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => ({ markRead: async () => true }) }));
+    const { NotificationList } = await import("@/components/me/NotificationList");
+    const views = [
+      { id: ID(4), title: "قديم", body: "", type: "propertyUpdate", read: false, createdAtMs: null, href: null, gone: true },
+      { id: ID(5), title: "عام", body: "", type: "system", read: false, createdAtMs: null, href: null, gone: false },
+    ];
+    hooks.states = [];
+    const draw = () => { hooks.i = 0; return NotificationList({ initial: views }) as ReactElement; };
+    const said = () => all(draw(), (e) => e.props.role === "status").map((e) => text(e.props.children));
+    expect(said()).toEqual([]);
+    await (all(draw(), (e) => typeof e.props.onClick === "function")[1].props.onClick as () => Promise<void>)();
+    expect(said()).toEqual([]);
+    await (all(draw(), (e) => typeof e.props.onClick === "function")[0].props.onClick as () => Promise<void>)();
+    await settle();
+    expect(said()).toEqual(["لم يعد هذا العنصر متاحا"]);
+    vi.doUnmock("@/components/me/notifications/notificationChoice");
   });
 });

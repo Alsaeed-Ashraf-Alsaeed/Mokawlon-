@@ -214,13 +214,23 @@ export interface NotificationView {
   read: boolean;
   createdAtMs: number | null;
   href: string | null;
+  /** G9: the notice was about an item that no longer exists — a tap says «لم يعد هذا العنصر متاحا», as the app's does. */
+  gone: boolean;
+}
+
+/** The content kinds a notice can be about (`notification_target`) — as against a place (0374), which has no row. */
+const CONTENT_KINDS = new Set(["worker", "good", "request", "sponsoredAd", "property", "listing"]);
+
+/** G9: a Firebase-era notice whose item never loaded — K1 sends its kind with no id (core's notifications.ts). */
+export function noticeGone(n: { targetType: string | null; targetId: string | null }): boolean {
+  return n.targetType !== null && CONTENT_KINDS.has(n.targetType) && !n.targetId;
 }
 
 /** A Firestore row (`myNotifications`), pointed by `notificationHref`. */
 export function viewFromFirestoreRow(
   n: { id: string; title: string; body: string; type: string; read: boolean; createdAtMs: number | null; targetType: string | null; targetId: string | null },
 ): NotificationView {
-  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n) };
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: n.createdAtMs, href: notificationHref(n), gone: false };
 }
 
 /** A row of the new backend's inbox (core's K1), pointed by `apiNotificationHref` — with where its target stands for the
@@ -230,5 +240,6 @@ export function viewFromCore(
   at: { standing?: TargetStanding; moderator?: boolean } = {},
 ): NotificationView {
   const when = Date.parse(n.createdAt);
-  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(when) ? null : when, href: apiNotificationHref(n, at) };
+  return { id: n.id, title: n.title, body: n.body, type: n.type, read: n.read, createdAtMs: Number.isNaN(when) ? null : when, href: apiNotificationHref(n, at),
+    gone: noticeGone(n) };
 }

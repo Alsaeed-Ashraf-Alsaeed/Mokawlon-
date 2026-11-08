@@ -89,7 +89,11 @@ const row = (r: Record<string, unknown>): Notification => {
     body: String(r.body ?? ''),
     read: r.read === true,
     createdAt: new Date(r.created_at as string).toISOString(),
-    targetType: resolved ? String(r.target_type) : null,
+    // G9 (owner, 6 Nov: the old app's lost features, all of them): a Firebase-era notice whose item never loaded keeps
+    // its kind with no id — the one row the table allows in that shape, `legacy_target` without `target_id`
+    // (notifications_check1, as 0374 restates it) — so a tap says «لم يعد هذا العنصر متاحا» instead of doing nothing. One that did load was resolved to its
+    // row by the ETL (`notifications.mjs`), and opens it.
+    targetType: r.target_type === null || r.target_type === undefined ? null : String(r.target_type),
     targetId: resolved ? String(r.target_id) : null,
   };
 };

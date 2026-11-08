@@ -108,7 +108,9 @@ describe('the inbox is the caller\'s own (K1)', () => {
       assert.ok(!('actorId' in r), 'the actor\'s field reached the wire');
       assert.ok(!JSON.stringify(p1).includes(b.id) && !JSON.stringify(p2).includes(b.id), 'the actor\'s account id reached the wire');
       const l = all.find((n) => n.id === legacy)!;
-      assert.deepEqual([l.targetType, l.targetId], [null, null], 'an unresolved legacy target is published');
+      // G9: an unresolved legacy target keeps its KIND and no id, so both clients can say the item is gone; the
+      // Firebase address itself never leaves the row (below).
+      assert.deepEqual([l.targetType, l.targetId], ['worker', null], 'an unresolved legacy target is not its kind with no id');
       assert.ok(!JSON.stringify(p1).includes('unresolved-legacy-address') && !JSON.stringify(p2).includes('unresolved-legacy-address'), 'legacy_target reached the wire');
       assert.ok(!('legacyTarget' in l) && !('bySystem' in l), 'a column outside the shape reached the wire');
       assert.equal((await list(app, a, '?cursor=garbage')).statusCode, 400);

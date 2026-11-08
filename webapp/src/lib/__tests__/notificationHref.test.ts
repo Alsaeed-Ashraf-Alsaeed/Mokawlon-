@@ -198,7 +198,7 @@ describe("the list draws one shape from either database, its link decided by the
     expect(viewFromFirestoreRow({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
       createdAtMs: 1729760000000, targetType: "request", targetId: `${PHONE}/${DATE}` }))
       .toEqual({ id: "n1", title: "عرض جديد", body: "على مشروعك", type: "applicationUpdate", read: false,
-        createdAtMs: 1729760000000, href: `/requests/${requestSlugFor(DATE)}` });
+        createdAtMs: 1729760000000, href: `/requests/${requestSlugFor(DATE)}`, gone: false });
   });
 
   it("a row of the new backend: its time from the ISO stamp, and the id's link", () => {
@@ -206,7 +206,7 @@ describe("the list draws one shape from either database, its link decided by the
     expect(viewFromCore({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
       createdAt: "2026-10-24T09:00:00.000Z", targetType: "property", targetId: ID }))
       .toEqual({ id: "n2", title: "تمت الموافقة", body: "", type: "propertyUpdate", read: true,
-        createdAtMs: Date.parse("2026-10-24T09:00:00.000Z"), href: `/properties/${ID}` });
+        createdAtMs: Date.parse("2026-10-24T09:00:00.000Z"), href: `/properties/${ID}`, gone: false });
     expect(viewFromCore({ id: "n3", title: "x", body: "", type: "system", read: false, createdAt: "not a time",
       targetType: null, targetId: null })).toMatchObject({ createdAtMs: null, href: null });
   });

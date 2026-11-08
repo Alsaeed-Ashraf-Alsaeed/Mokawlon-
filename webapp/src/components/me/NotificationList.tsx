@@ -46,6 +46,8 @@ const NOTIFICATION_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", 
  */
 export function NotificationList({ initial }: { initial: NotificationView[] }) {
   const [rows, setRows] = useState(initial);
+  // G9: the row whose tap found its item gone, said on the row as the app's toast says it.
+  const [goneAt, setGoneAt] = useState<string | null>(null);
 
   // The channel switches on /me/settings were previously inert: they wrote to
   // localStorage and nothing read it back, so muting a channel changed the
@@ -95,6 +97,11 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
               <div className="min-w-0 flex-1">
                 <p className="font-bold">{n.title}</p>
                 {n.body && <p className="mt-1 text-sm leading-relaxed text-ink-muted">{n.body}</p>}
+                {goneAt === n.id && (
+                  <p role="status" className="mt-2 text-sm font-medium text-amber-800">
+                    لم يعد هذا العنصر متاحا
+                  </p>
+                )}
                 {n.createdAtMs && (
                   <time
                     dateTime={new Date(n.createdAtMs).toISOString()}
@@ -121,7 +128,10 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
               ) : (
                 <button
                   type="button"
-                  onClick={() => !n.read && markRead(n.id)}
+                  onClick={() => {
+                    if (n.gone) setGoneAt(n.id);
+                    return n.read ? undefined : markRead(n.id);
+                  }}
                   className="block w-full text-start"
                 >
                   {body}

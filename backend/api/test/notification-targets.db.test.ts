@@ -133,3 +133,27 @@ describe('a notice about no one row reports its place (TAP GAP, 0374)', () => {
     await owner!.query("DELETE FROM notifications WHERE account_id = $1 AND title LIKE 'مكان %'", [who.a.id]);
   });
 });
+
+describe('G9: a Firebase-era notice whose item never loaded', () => {
+  test('K1 and K3 report its kind with no id — never the Firebase string — and it is asked no standing', async (t) => {
+    if (needDb(t)) return;
+    // As the loader writes one (backend/etl/src/load/notifications.mjs): the kind, the original string, no row.
+    const legacy = (await owner!.query(
+      `INSERT INTO notifications (account_id, type, title, by_system, target_type, target_id, legacy_target)
+       VALUES ($1, 'propertyUpdate', 'قديم G9', false, 'property', NULL, 'Abc123FirestoreDocId') RETURNING id`, [who.a.id])).rows[0].id as string;
+    const loaded = (await owner!.query(
+      `INSERT INTO notifications (account_id, type, title, by_system, target_type, target_id, legacy_target)
+       VALUES ($1, 'propertyUpdate', 'قديم G9 محلول', false, 'property', $2, 'Def456FirestoreDocId') RETURNING id`, [who.a.id, NOWHERE])).rows[0].id as string;
+    const { items, one } = await withActor(pool!, { role: 'user', accountId: who.a.id, sessionId: who.a.session }, async (tx) => ({
+      items: (await myNotifications(tx, { limit: 50 })).items.filter((n) => n.title.startsWith('قديم G9')),
+      one: await notificationById(tx, legacy),
+    }));
+    assert.deepEqual(items.map((n) => [n.id === legacy ? 'legacy' : n.id === loaded ? 'loaded' : '?', n.targetType, n.targetId]).sort(),
+      [['legacy', 'property', null], ['loaded', 'property', NOWHERE]]);
+    assert.deepEqual([one?.targetType, one?.targetId], ['property', null]);
+    assert.ok(!JSON.stringify(items).includes('FirestoreDocId'), 'the Firebase string reached the reader');
+    const map = await withActor(pool!, { role: 'user', accountId: who.a.id, sessionId: who.a.session }, (tx) => targetStandings(tx, items));
+    assert.ok(![...map.keys()].some((k) => k.includes('null')), 'a gone notice was asked a standing');
+    await owner!.query("DELETE FROM notifications WHERE account_id = $1 AND title LIKE 'قديم G9%'", [who.a.id]);
+  });
+});
