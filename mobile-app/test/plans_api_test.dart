@@ -141,6 +141,8 @@ void main() {
       expect(await saying(_refusal(409, 'conflict', reason: 'stage_started_frozen')), 'لا يمكن تغيير مبلغ أو اسم أو موعد مرحلة بدأ تنفيذها');
       expect(await saying(_refusal(409, 'conflict', reason: 'no_hire')), 'خطة المراحل متاحة لمشروع قيد التنفيذ مع مقاول');
       expect(await saying(_refusal(409, 'conflict', reason: 'finished')), 'اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا');
+      // G6 (owner, 7 Nov: "Additions as own phase"; server 85d459e6): a completed project's handed-over milestones came back changed.
+      expect(await saying(_refusal(409, 'conflict', reason: 'handover_kept')), 'لا يمكن تغيير مراحل ما قبل التسليم، تُضاف الأعمال الإضافية بعدها');
       final String thirty = await saying(_refusal(422, 'too_many_stages', reason: 'max 30'));
       expect(thirty, 'يمكن تقسيم الخطة إلى 30 مرحلة كحد أقصى');
       expect(thirty, isNot(kApiMessages['too_many_stages']), reason: 'the offer\'s sentence names twelve');
