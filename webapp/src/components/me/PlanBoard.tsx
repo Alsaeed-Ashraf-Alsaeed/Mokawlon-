@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
   canAcceptPlan,
+  owesRating,
   canAnswerClose,
   canAskClosePlan,
   canClosePlan,
@@ -33,6 +34,7 @@ import { refresh } from "@/lib/api/auth";
 import { photoRetry } from "@/lib/photoRetry";
 import { loadPlanEngine } from "./planChoice";
 import type { MoveStep, PlanEngine, PlanStep, StageDraft } from "./planEngine";
+import { PlanCompletionCard } from "./PlanCompletionCard";
 import { StageStepForm } from "./StageStepForm";
 
 /** The app's question before a payment is confirmed (project_plan_page.dart's «تأكيد السداد»): the one move that cannot
@@ -153,6 +155,9 @@ export function PlanBoard({
   // The move being asked about — the contractor's «تم إنجاز المرحلة» or the customer's «لم تكتمل بعد» — whose note
   // (and a submission's photographs) the app asks for before it is made; null while none is.
   const [stepping, setStepping] = useState<{ stageId: string; next: StageStatus } | null>(null);
+  // The reader's rating landed (F4): the card thanks them at once, as the app flags its plan in memory, before the page
+  // has been read again to say so.
+  const [rated, setRated] = useState(false);
 
   // Each side confirms only its own half — that is what makes the plan a record
   // of two parties agreeing rather than one party asserting. The side the plan
@@ -337,6 +342,15 @@ export function PlanBoard({
     if (!(await run((engine) => engine.answerClose(project, agree)))) router.refresh();
   }
 
+  /// F4 (the app's PlanCompletionCard and submitRating): on a finished schedule, the reader rates the other party — one
+  /// tap, no question, as the app files it. The role is the plan's and re-checked here, so the board never files a rating
+  /// in the other party's name or on a job still open; once it lands the card thanks them, and the page reads again.
+  async function rate(stars: number) {
+    if (!plan || rated || !owesRating(role, plan)) return;
+    if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;
+    if (await run((engine) => engine.rate(project, stars))) setRated(true);
+  }
+
   if (!plan) {
     return (
       <div className="card mt-6 p-6">
@@ -412,6 +426,13 @@ export function PlanBoard({
           />
         </div>
       </section>
+
+      <PlanCompletionCard
+        role={role}
+        plan={rated ? { ...plan, canReview: false } : plan}
+        busy={busy}
+        onRate={(stars) => void rate(stars)}
+      />
 
       {(role === "customer" || role === "contractor") && plan.acceptedByContractor !== undefined && (
         // The app's banner (plan_widgets.dart, PlanAcceptanceBanner), in its three sentences — the agreement, the

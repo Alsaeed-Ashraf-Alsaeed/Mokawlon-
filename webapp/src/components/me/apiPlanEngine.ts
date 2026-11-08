@@ -4,7 +4,7 @@
 // its last milestone is paid (0060), so nothing here rings anyone or records anything. A refusal reads as the app's
 // planRefusal reads it.
 import { PLAN_REFUSALS, PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planMessage } from "@/lib/api/planMessages";
-import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, savePlan, setStagePhotos, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
+import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, rateOtherParty, savePlan, setStagePhotos, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
 export const apiPlanEngine: PlanEngine = {
@@ -71,5 +71,14 @@ export const apiPlanEngine: PlanEngine = {
   async answerClose(project, agree) {
     const sent = await answerPlanClose(project.id, agree);
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
+  },
+
+  // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit): `already_reviewed` means the say is on
+  // record — written through the profile's composer, or by a tap this page did not hear back from — so it is a success,
+  // and the page reads again to say thank you. Anything else in the plan's words, as planRefusal falls through.
+  async rate(project, stars) {
+    const sent = await rateOtherParty(project.id, stars);
+    if (sent.ok || sent.error.code === "already_reviewed") return { ok: true };
+    return { ok: false, message: planMessage(sent.error) };
   },
 };

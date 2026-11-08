@@ -132,4 +132,8 @@ export const firebasePlanEngine: PlanEngine = {
   async answerClose() {
     return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
   },
+  // F4 likewise: Firebase's schedule says nothing of reviews, and the board asks for no stars there.
+  async rate() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
 };

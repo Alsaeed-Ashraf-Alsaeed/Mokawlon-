@@ -68,3 +68,10 @@ export function setStagePhotos(project: string, stageId: string, uploadIds: stri
 export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
   return apiPost<{ status: string }>(`${plan(project)}/stages/${encodeURIComponent(stageId)}/move`, { next, note: note.trim() }, fetcher);
 }
+
+/** POST /requests/:id/reviews (F4): the caller rates the OTHER party of their hire on this project, unnamed — the door
+ *  reads who from the caller's own side, and tells them itself (0271). The stars alone, as the app's completion card
+ *  sends them. 409 `already_reviewed` once one is on record; F1's refusals otherwise (`not_hired`, `validation_failed`). */
+export function rateOtherParty(project: string, rate: number, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+  return apiPost<{ id: string }>(`/requests/${encodeURIComponent(project)}/reviews`, { rate }, fetcher);
+}

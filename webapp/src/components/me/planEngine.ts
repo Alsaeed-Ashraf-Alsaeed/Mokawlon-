@@ -53,6 +53,10 @@ export interface PlanEngine {
   /** E7: the contractor answers the customer's ask — `agree` deletes the schedule, a refusal leaves it as it is; the
    *  customer is told either way. The new backend's alone. */
   answerClose(project: PlanProject, agree: boolean): Promise<PlanStep>;
+  /** F4: on a finished schedule, the reader rates the other party, one to five stars; the door tells them. A rating
+   *  already on record (written through the profile's composer, or an earlier tap) is a success: the say is on record.
+   *  The new backend's alone. */
+  rate(project: PlanProject, stars: number): Promise<PlanStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

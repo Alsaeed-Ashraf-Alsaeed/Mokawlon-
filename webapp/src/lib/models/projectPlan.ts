@@ -92,6 +92,13 @@ export interface ProjectPlan {
    *  contractor's acceptance names, so a schedule redrafted meanwhile is refused (`changed`), never agreed to unseen.
    *  Absent on Firebase. */
   structureVersion?: string;
+  /** On the new backend: when the database completed this schedule (E1's completedAt) — every milestone paid AND agreed,
+   *  or paying at least what the contractor last agreed to (0306's plan_recount) — null while it is open. The server's
+   *  word, never predicted here (the app's `jobRecorded`). Absent on Firebase. */
+  completedAt?: string | null;
+  /** On the new backend: whether the reader may review the other party for this project now (E1's canReview, 0070's
+   *  can_review: a hire that stands, nothing written yet). False once their review is on record. Absent on Firebase. */
+  canReview?: boolean;
 }
 
 const statusFrom = (v: unknown): StageStatus => {
@@ -214,6 +221,26 @@ export const canAcceptPlan = (role: PlanRole, plan: Pick<ProjectPlan, "acceptedB
 /** E7: whether the contractor answers the customer's ask to delete the schedule — theirs, while it stands. */
 export const canAnswerClose = (role: PlanRole, plan: Pick<ProjectPlan, "closeAskedAt">): boolean =>
   role === "contractor" && closeAskStands(plan);
+
+/** Every milestone paid, and there is one (ProjectPlan.allPaid): an empty schedule is not a paid-up one. */
+export const allPaid = (plan: Pick<ProjectPlan, "stages">): boolean =>
+  plan.stages.length > 0 && plan.stages.every((s) => s.status === "paid");
+
+/**
+ * Whether the job is over (ProjectPlan.isComplete): on the new backend the database's word, E1's completedAt, and never
+ * predicted here. A schedule redrafted below what the contractor agreed is completed only once they accept it, so "all
+ * paid" there is not "complete" (the app's finder, E-1 M1). On Firebase, every milestone paid.
+ */
+export const isPlanComplete = (plan: Pick<ProjectPlan, "completedAt" | "stages">): boolean =>
+  plan.completedAt === undefined ? allPaid(plan) : plan.completedAt !== null;
+
+/**
+ * Whether this reader still owes the other party a rating (shouldRequestRatingFrom): a party, on a finished job, whom E1
+ * still lets review. Each side is asked on its own — one having rated never silences the other. Firebase's schedule says
+ * nothing of reviews, and is asked for none here.
+ */
+export const owesRating = (role: PlanRole, plan: Pick<ProjectPlan, "completedAt" | "stages" | "canReview">): boolean =>
+  (role === "customer" || role === "contractor") && isPlanComplete(plan) && plan.canReview === true;
 
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",

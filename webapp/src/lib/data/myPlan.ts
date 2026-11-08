@@ -27,6 +27,9 @@ export function planFromView(v: PlanView): ProjectPlan {
     closeAskedAt: v.closeAskedAt,
     // E3: the version the contractor's acceptance names.
     structureVersion: v.structureVersion,
+    // The database's completion, and whether the reader may still review the other party: the completion card's two facts.
+    completedAt: v.completedAt,
+    canReview: v.canReview,
     stages: v.stages.map((s) => ({
       ...stageFromJson({
         id: s.key || s.id, title: s.title, amount: s.amount, status: s.status, updatedAt: s.updatedAt, note: s.note,

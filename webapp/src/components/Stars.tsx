@@ -22,7 +22,7 @@ interface Props {
   count?: number | null;
 }
 
-const STAR_PATH =
+export const STAR_PATH =
   "M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5L12 17.4 6.1 20.5l1.2-6.5L2.5 9.4l6.6-.9z";
 
 export function Stars({ value, size = 16, count = null }: Props) {

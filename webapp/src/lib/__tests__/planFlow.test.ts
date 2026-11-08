@@ -1107,3 +1107,154 @@ describe("the plan's engine is the build's", () => {
     expect([...packages.keys()].filter(isFirebase)).toEqual([]);
   });
 });
+
+describe("a finished schedule: «اكتمل المشروع», and the stars each party owes the other (F4)", () => {
+  const project = { customerPhone: "+966590008020", id: P };
+  const stage = (id: string, status: string) =>
+    ({ id, apiId: `api-${id}`, title: `مرحلة ${id}`, amount: 1000, status, updatedAt: "", note: "", dueAt: "", photos: [] });
+  const paid = [stage("s1", "paid"), stage("s2", "paid")];
+  const plan = (extra: Record<string, unknown> = {}) =>
+    ({ contractorPhone: "", contractorName: "مؤسسة السباكة", createdAt: "", acceptedByContractor: true, stages: paid, ...extra });
+  async function draw(props: Record<string, unknown>) {
+    const { PlanBoard } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    return renderToStaticMarkup(createElement(PlanBoard, { customerPhone: "+966590008020", serviceDate: P, viewer: "+966590008020", ...props } as never));
+  }
+  /** The stars drawn, in the page's order: each is a button named by its number. */
+  const stars = (html: string) => [...html.matchAll(/<button type="button" title="(\d)" aria-label="(\d)"/g)].map((m) => m[2]);
+  const DONE = "2026-11-08T12:00:00.000Z";
+
+  it("the job is over on the database's word on the new backend, every milestone paid on Firebase; a party owes stars only then", async () => {
+    const { allPaid, isPlanComplete, owesRating } = await import("@/lib/models/projectPlan");
+    expect([allPaid({ stages: [] }), allPaid({ stages: paid as never }), allPaid({ stages: [stage("s1", "paid"), stage("s2", "approved")] as never })])
+      .toEqual([false, true, false]);
+    // Firebase: no completedAt to read, so all paid is complete.
+    expect(isPlanComplete({ stages: paid as never })).toBe(true);
+    expect(isPlanComplete({ stages: [stage("s1", "approved")] as never })).toBe(false);
+    // The new backend: the database's word, whatever the milestones look like — all paid and still open (a redraft below
+    // what the contractor agreed, not yet accepted) is not complete.
+    expect(isPlanComplete({ completedAt: null, stages: paid as never })).toBe(false);
+    expect(isPlanComplete({ completedAt: DONE, stages: paid as never })).toBe(true);
+    const done = { completedAt: DONE, stages: paid as never };
+    expect([owesRating("customer", { ...done, canReview: true }), owesRating("contractor", { ...done, canReview: true })]).toEqual([true, true]);
+    expect([
+      owesRating("customer", { ...done, canReview: false }),
+      owesRating("customer", { ...done }),
+      owesRating("customer", { completedAt: null, stages: paid as never, canReview: true }),
+      owesRating("observer", { ...done, canReview: true }),
+    ]).toEqual([false, false, false, false]);
+  });
+
+  it("E1's completion and the reader's right to review are carried to the page, as core reads them off the row", async () => {
+    const { planFromView } = await import("@/lib/data/myPlan");
+    const open = planFromView(await view());
+    expect([open.completedAt, open.canReview]).toEqual([null, false]);
+    const { planFor } = await import("../../../../backend/core/src/plan.ts");
+    database();
+    const answer = server.answer;
+    server.answer = (t, vals) => (t.includes("FROM project_plans p") ? [{ ...PLAN_ROW, completed_at: "2026-11-08T12:00:00Z", can_review: true }] : answer(t, vals));
+    const finished = planFromView((await planFor({ query: async (t: string, vals?: unknown[]) => ({ rows: server.answer(t, vals) }) } as never, P))!);
+    expect([finished.completedAt, finished.canReview]).toEqual([DONE, true]);
+    expect(repo("backend/core/src/plan.ts")).toContain("canReview: p.can_review === true,");
+  });
+
+  it("the card in the app's words: the ask with five stars ascending, the thanks once rated, and each party's own", async () => {
+    const card = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
+    const customerAsked = await draw({ initial: plan({ myRole: "customer", completedAt: DONE, canReview: true }) });
+    expect(customerAsked).toContain(`>${card.PLAN_COMPLETE_TITLE}</h2>`);
+    expect(customerAsked).toContain(card.RATE_CONTRACTOR_ASK);
+    // Ascending in the page's order: the page is right-to-left, so the first star — the rightmost — is 1.
+    expect(stars(customerAsked)).toEqual(["1", "2", "3", "4", "5"]);
+    const contractorAsked = await draw({ initial: plan({ myRole: "contractor", completedAt: DONE, canReview: true }) });
+    expect(contractorAsked).toContain(card.RATE_CUSTOMER_ASK);
+    expect(contractorAsked).not.toContain(card.RATE_CONTRACTOR_ASK);
+    expect(stars(contractorAsked)).toEqual(["1", "2", "3", "4", "5"]);
+    // Rated: thanked, and asked nothing more.
+    const customerRated = await draw({ initial: plan({ myRole: "customer", completedAt: DONE, canReview: false }) });
+    expect(customerRated).toContain(card.RATED_CONTRACTOR);
+    expect(stars(customerRated)).toEqual([]);
+    const contractorRated = await draw({ initial: plan({ myRole: "contractor", completedAt: DONE, canReview: false }) });
+    expect(contractorRated).toContain(card.RATED_CUSTOMER);
+    expect(stars(contractorRated)).toEqual([]);
+    // Firebase's schedule, all paid: complete, the fact stated, no stars — it says nothing of reviews.
+    const firebase = await draw({ initial: plan({ acceptedByContractor: undefined }) });
+    expect(firebase).toContain(`>${card.PLAN_COMPLETE_TITLE}</h2>`);
+    expect(firebase).toContain(card.PLAN_COMPLETE_FACT);
+    expect(stars(firebase)).toEqual([]);
+    // All paid, and the database holds it open: what completes it, and neither the title nor stars.
+    const held = await draw({ initial: plan({ myRole: "customer", completedAt: null, canReview: true }) });
+    expect(held).toContain(card.PLAN_PAID_AWAITING_ACCEPTANCE);
+    expect(held).not.toContain(card.PLAN_COMPLETE_TITLE);
+    expect(stars(held)).toEqual([]);
+    // Work still going on: no card at all.
+    const going = await draw({ initial: plan({ myRole: "customer", completedAt: null, canReview: true, stages: [stage("s1", "paid"), stage("s2", "submitted")] }) });
+    expect(going).not.toContain(card.PLAN_COMPLETE_TITLE);
+    expect(going).not.toContain(card.PLAN_PAID_AWAITING_ACCEPTANCE);
+    // The app's words (plan_widgets.dart's PlanCompletionCard, its adjacent literals joined; project_plan_model.dart).
+    const widgets = repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart");
+    const dart = widgets.slice(widgets.indexOf("class PlanCompletionCard"), widgets.indexOf("Widget _evidence(")).replace(/'\s*\n\s*'/g, "");
+    expect(dart).toContain(`'${card.PLAN_COMPLETE_TITLE}',`);
+    expect(dart).toContain(`? '${card.RATED_CONTRACTOR}'\n          : '${card.RATE_CONTRACTOR_ASK}';`);
+    expect(dart).toContain(`? '${card.RATED_CUSTOMER}'\n          : '${card.RATE_CUSTOMER_ASK}';`);
+    expect(dart).toContain(`return '${card.PLAN_COMPLETE_FACT}';`);
+    expect(dart).toContain("for (int star = 1; star <= 5; star++)");
+    expect(repo("mobile-app/lib/data/models/project_plan_model.dart"))
+      .toContain(`const String kPlanPaidAwaitingAcceptance = '${card.PLAN_PAID_AWAITING_ACCEPTANCE}';`);
+  });
+
+  it("while a rating is being sent the stars give way to the wait, as the app's spinner does", async () => {
+    const { PlanCompletionCard } = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
+    const card = (busy: boolean) => renderToStaticMarkup(createElement(PlanCompletionCard, {
+      role: "customer", plan: plan({ myRole: "customer", completedAt: DONE, canReview: true }) as never, busy, onRate: () => {},
+    }));
+    expect(stars(card(false))).toEqual(["1", "2", "3", "4", "5"]);
+    expect(stars(card(true))).toEqual([]);
+    expect(card(true)).toContain(">...</p>");
+  });
+
+  it("a star files that many: one tap, no question, re-checked in the handler; thanked at once when it lands", () => {
+    const card = read("components/me/PlanCompletionCard.tsx");
+    expect(card).toContain("{[1, 2, 3, 4, 5].map((star) => (");
+    expect(card).toContain("onClick={() => onRate(star)}");
+    expect(card).not.toContain("confirm(");
+    const board = read("components/me/PlanBoard.tsx");
+    const rate = board.slice(board.indexOf("async function rate("), board.indexOf("if (!plan) {"));
+    expect(rate).toContain("if (!plan || rated || !owesRating(role, plan)) return;");
+    expect(rate).toContain("if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;");
+    expect(rate).toContain("if (await run((engine) => engine.rate(project, stars))) setRated(true);");
+    expect(rate).not.toContain("confirm(");
+    expect(board).toContain("plan={rated ? { ...plan, canReview: false } : plan}");
+    expect(board).toContain("onRate={(stars) => void rate(stars)}");
+  });
+
+  it("F4: POST the project's reviews with the stars alone; already on record is a success; refused in the plan's words", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    let calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [200, { id: "r1" }] });
+    expect(await apiPlanEngine.rate(project, 4)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4 } }]);
+    calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
+    expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: true });
+    for (const [answer, words] of [
+      [[403, { error: { code: "not_hired" } }], "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة"],
+      [[400, { error: { code: "validation_failed" } }], "أحد الحقول غير صحيح"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`POST /api/v1/requests/${P}/reviews`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.rate(project, 3), words).toEqual({ ok: false, message: words });
+    }
+    // The route, and the body it takes: the stars, one to five, nothing naming anybody.
+    const routes = repo("backend/api/src/review-routes.ts");
+    const f4 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/reviews'"));
+    expect(f4).toContain("body: { type: 'object', additionalProperties: false, required: ['rate'], properties: DRAFT_PROPERTIES },");
+    expect(routes).toContain("rate: { type: 'number', minimum: 1, maximum: 5 },");
+    // What the app's API build sends there (plans_api.dart, ApiPlanStore.rate), and how it takes already_reviewed.
+    const dart = repo("mobile-app/lib/data/api/plans_api.dart");
+    expect(dart).toContain("await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{\n        'rate': review.rate,");
+    expect(dart).toContain("if (e.code == 'already_reviewed') throw const AlreadyReviewedException();");
+    // Firebase's schedule says nothing of reviews: nothing is sent there.
+    const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
+    calls = api({});
+    expect(await firebasePlanEngine.rate(project, 4)).toEqual({ ok: false, message: "لا تملك صلاحية هذا الإجراء" });
+    expect(calls).toEqual([]);
+    expect(fb.writes).toEqual([]); expect(fb.calls).toEqual([]);
+  });
+});
