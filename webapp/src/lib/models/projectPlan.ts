@@ -41,6 +41,10 @@ export const STAGE_STATUS_LABEL: Record<StageStatus, string> = {
  */
 /** A milestone's note at most (ProjectStage.maxNoteLength): what a move's note is cut to, and the field's own cap. */
 export const MAX_NOTE = 280;
+/** What a finished schedule's rating may say (F4's `body`, the app's kMaxReviewBodyChars), and a refusal of the
+ *  customer's ask to delete an agreed schedule (E7's `reason`, 0386). */
+export const MAX_RATING_BODY = 400;
+export const MAX_REFUSE_REASON = 300;
 const clampNote = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, MAX_NOTE);
 
 export interface ProjectStage {

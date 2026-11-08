@@ -2,8 +2,11 @@
 // ApiPlanStore): E2 drafts it, E4 moves one milestone. Each answers by the API's error model; its words are the
 // engine's (planMessages.ts).
 import { apiPost, apiRequest, type ApiResult } from "./client";
+import { MAX_RATING_BODY, MAX_REFUSE_REASON } from "@/lib/models/projectPlan";
 
 const plan = (project: string) => `/requests/${encodeURIComponent(project)}/plan`;
+/** The first `n` characters of `s` by code point, as the API counts a text's length. */
+const upTo = (s: string, n: number): string => Array.from(s).slice(0, n).join("");
 
 /** The date part of a stored due date, as E2 takes it — the app's `_day`: anything that is no day is sent as it is, for
  *  the server to refuse by name (dropping a date would change the milestone). */
@@ -53,9 +56,11 @@ export function acceptPlan(project: string, structureVersion: string, fetcher?: 
 }
 
 /** POST /requests/:id/plan/closing/answer (E7, plan_close_answer): the contractor's answer to the customer's ask — `agree`
- *  deletes the schedule, a refusal leaves it exactly as it is; the door tells the customer either way. */
-export function answerPlanClose(project: string, agree: boolean, fetcher?: typeof fetch): Promise<ApiResult<{ closed: boolean }>> {
-  return apiPost<{ closed: boolean }>(`${plan(project)}/closing/answer`, { agree }, fetcher);
+ *  deletes the schedule, a refusal leaves it exactly as it is; the door tells the customer either way. A refusal's reason,
+ *  when there is one, goes with it and into the customer's notice (0386); an agreement sends none — the door refuses one. */
+export function answerPlanClose(project: string, agree: boolean, reason = "", fetcher?: typeof fetch): Promise<ApiResult<{ closed: boolean }>> {
+  const why = agree ? "" : upTo(reason.trim(), MAX_REFUSE_REASON);
+  return apiPost<{ closed: boolean }>(`${plan(project)}/closing/answer`, why ? { agree, reason: why } : { agree }, fetcher);
 }
 
 /** PUT …/stages/:stageId/photos (E5): the milestone's photographs, the whole set, as `stage_evidence` upload ids. */
@@ -70,8 +75,10 @@ export function moveStage(project: string, stageId: string, next: string, note: 
 }
 
 /** POST /requests/:id/reviews (F4): the caller rates the OTHER party of their hire on this project, unnamed — the door
- *  reads who from the caller's own side, and tells them itself (0271). The stars alone, as the app's completion card
- *  sends them. 409 `already_reviewed` once one is on record; F1's refusals otherwise (`not_hired`, `validation_failed`). */
-export function rateOtherParty(project: string, rate: number, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
-  return apiPost<{ id: string }>(`/requests/${encodeURIComponent(project)}/reviews`, { rate }, fetcher);
+ *  reads who from the caller's own side, and tells them itself (0271). The stars, and what the reader wrote when they
+ *  wrote anything (F4's `body`, 400 at most). 409 `already_reviewed` once one is on record; F1's refusals otherwise
+ *  (`not_hired`, `validation_failed`). */
+export function rateOtherParty(project: string, rate: number, body = "", fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+  const text = upTo(body.trim(), MAX_RATING_BODY);
+  return apiPost<{ id: string }>(`/requests/${encodeURIComponent(project)}/reviews`, text ? { rate, body: text } : { rate }, fetcher);
 }

@@ -601,6 +601,14 @@ describe("the new backend's plan, as the app's API build sends it", () => {
       expect(await apiPlanEngine.answerClose(project, agree)).toEqual({ ok: true });
       expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/plan/closing/answer`, body: { agree } }]);
     }
+    // A refusal's reason (0386), trimmed and capped; none when there is nothing left; an agreement never sends one.
+    const said = api({ [`POST /api/v1/requests/${P}/plan/closing/answer`]: [200, { closed: false }] });
+    await apiPlanEngine.answerClose(project, false, "  اشترينا مواد المرحلة الأولى  ");
+    await apiPlanEngine.answerClose(project, false, " \n ");
+    await apiPlanEngine.answerClose(project, false, "س".repeat(301));
+    await apiPlanEngine.answerClose(project, true, "لا بأس");
+    expect(said.map((c) => c.body)).toEqual([
+      { agree: false, reason: "اشترينا مواد المرحلة الأولى" }, { agree: false }, { agree: false, reason: "س".repeat(300) }, { agree: true }]);
     for (const [answer, words] of [
       [[409, { error: { code: "conflict", reason: "not_asked" } }], "لم يعد هناك طلب لحذف الخطة"],
       [[403, { error: { code: "forbidden", reason: "not_the_contractor" } }], "لا تملك صلاحية هذا الإجراء"],
@@ -611,7 +619,7 @@ describe("the new backend's plan, as the app's API build sends it", () => {
     }
     const routes = repo("backend/api/src/plan-routes.ts");
     const e7 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/plan/closing/answer'"));
-    expect(e7).toContain("body: { type: 'object', additionalProperties: false, required: ['agree'], properties: { agree: { type: 'boolean' } } },");
+    expect(e7).toContain("properties: { agree: { type: 'boolean' }, reason: { type: 'string', maxLength: 300 } },");
     expect(e7).toContain("case 'answered': return reply.code(200).send({ closed: out.closed });");
     // Firebase's schedule records no acceptance: neither is sent there.
     const { firebasePlanEngine } = await import("@/components/me/firebasePlanEngine");
@@ -957,14 +965,39 @@ describe("the board", () => {
     const answer = board.slice(board.indexOf("async function answerClose("), board.indexOf("if (!plan) {"));
     expect(answer).toContain("if (!plan || !canAnswerClose(role, plan)) return;");
     expect(answer).toContain("if (agree && !window.confirm(AGREE_CLOSE_QUESTION)) return;");
-    expect(answer).toContain("if (!(await run((engine) => engine.answerClose(project, agree)))) router.refresh();");
+    expect(answer).toContain('const answered = await run((engine) => engine.answerClose(project, agree, agree ? "" : reason));');
+    expect(answer).toContain("if (!answered) router.refresh();");
     expect(answer.match(/confirm\(/g)).toHaveLength(1);
     // Each button answers its own word: a static render clicks nothing, so the panel's source says which is which.
+    // «رفض الحذف» opens the reason's form (0386); the form's own «رفض الحذف» sends the refusal with what it holds.
     const panel = board.slice(board.indexOf("{canAnswerClose(role, plan) && ("));
-    const agreeButton = panel.slice(0, panel.indexOf("{AGREE_CLOSE_LABEL}"));
+    const agreeButton = panel.slice(panel.indexOf(") : ("), panel.indexOf("{AGREE_CLOSE_LABEL}"));
     const refuseButton = panel.slice(panel.indexOf("{AGREE_CLOSE_LABEL}"), panel.indexOf("{REFUSE_CLOSE_LABEL}"));
     expect(agreeButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(true)"]);
-    expect(refuseButton.match(/answerClose\((true|false)\)/g)).toEqual(["answerClose(false)"]);
+    expect(refuseButton.match(/answerClose\(/g)).toBeNull();
+    expect(refuseButton).toContain("onClick={() => setRefusing(true)}");
+    expect(panel).toContain("<RefuseCloseForm busy={busy} onCancel={() => setRefusing(false)} onRefuse={(reason) => void answerClose(false, reason)} />");
+    // The reason's form: asked, optional, capped at E7's 300; an empty one still refuses; «إلغاء» goes back.
+    const { RefuseCloseForm, REFUSE_REASON_TITLE, REFUSE_REASON_LEDE, REFUSE_REASON_HINT } =
+      await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    const form = (busy: boolean) => renderToStaticMarkup(createElement(RefuseCloseForm, { busy, onCancel: () => {}, onRefuse: () => {} }));
+    expect(form(false)).toContain(`<span class="font-bold">${REFUSE_REASON_TITLE}</span>`);
+    expect(form(false)).toContain(REFUSE_REASON_LEDE);
+    expect(form(false)).toContain(`placeholder="${REFUSE_REASON_HINT}"`);
+    expect(form(false)).toContain('maxLength="300"');
+    expect(form(false)).toMatch(new RegExp(`<button type="submit"[^>]*>${REFUSE_CLOSE_LABEL}</button>`));
+    expect(form(false)).toContain(">إلغاء</button>");
+    expect(form(true)).toMatch(/<button type="submit" disabled=""[^>]*>\.\.\.<\/button>/);
+    const formSrc = board.slice(board.indexOf("export function RefuseCloseForm("), board.indexOf("export function AddWork("));
+    expect(formSrc).toContain("if (busy) return;\n        onRefuse(reason.trim());");
+    expect(formSrc).toContain("maxLength={MAX_REFUSE_REASON}");
+    // The app's words for it (project_plan_page.dart's reason dialog, phone's 9ae9ea85), and its cap.
+    expect(REFUSE_REASON_TITLE).toBe(dart("kRefusalReasonTitle"));
+    expect(REFUSE_REASON_LEDE).toBe(dart("kRefusalReasonLede"));
+    expect(page).toContain(`maxLength: kCloseRefusalReasonMax,\n              textAlign: TextAlign.right,\n              style: AppTheme.body,\n              decoration: InputDecoration(\n                hintText: '${REFUSE_REASON_HINT}',`);
+    expect(page).toContain("onPressed: () => Navigator.of(context).pop(_controller.text.trim()),\n            child: Text(kRefuseClose,");
+    const { MAX_REFUSE_REASON } = await import("@/lib/models/projectPlan");
+    expect(repo("mobile-app/lib/data/models/project_plan_model.dart")).toContain(`const int kCloseRefusalReasonMax = ${MAX_REFUSE_REASON};`);
     expect(board).toContain('if (role === "contractor" && closeAskStands(plan)) return false;');
   });
 
@@ -1196,41 +1229,84 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain(`? '${card.RATED_CONTRACTOR}'\n          : '${card.RATE_CONTRACTOR_ASK}';`);
     expect(dart).toContain(`? '${card.RATED_CUSTOMER}'\n          : '${card.RATE_CUSTOMER_ASK}';`);
     expect(dart).toContain(`return '${card.PLAN_COMPLETE_FACT}';`);
-    expect(dart).toContain("for (int star = 1; star <= 5; star++)");
+    // The rating, chosen then sent (owner, 8 Nov: "fix them all the best way"): the app's StarInput, its word for the
+    // score, the optional words with each side's hint, what a sent rating is, and the one button that sends.
+    expect(dart).toContain("child: StarInput(");
+    expect(dart).toContain("labelForScore(_stars),");
+    expect(dart).toContain(`'${card.RATING_BODY_LABEL}',`);
+    expect(dart).toContain(`? '${card.RATING_HINT_FOR_CUSTOMER}'\n                : '${card.RATING_HINT_FOR_CONTRACTOR}',`);
+    expect(dart).toContain(`'${card.RATING_FINAL}',`);
+    expect(dart).toContain(`'${card.RATING_SEND}',`);
+    expect(dart).toContain("maxLength: kMaxReviewBodyChars,");
+    const { MAX_RATING_BODY } = await import("@/lib/models/projectPlan");
+    expect(repo("mobile-app/lib/data/models/rate__model.dart")).toContain(`const int kMaxReviewBodyChars = ${MAX_RATING_BODY};`);
+    const reviews = repo("mobile-app/lib/ui/widgets/reviews/review_widgets.dart");
+    for (const n of [1, 2, 3, 4, 5]) expect(reviews).toContain(`if (score >= ${n}) return '${card.scoreWord(n)}';`);
+    expect([card.scoreWord(0), card.scoreWord(4.5)]).toEqual(["", "جيد جدًا"]);
     expect(repo("mobile-app/lib/data/models/project_plan_model.dart"))
       .toContain(`const String kPlanPaidAwaitingAcceptance = '${card.PLAN_PAID_AWAITING_ACCEPTANCE}';`);
   });
 
-  it("while a rating is being sent the stars give way to the wait, as the app's spinner does", async () => {
-    const { PlanCompletionCard } = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
-    const card = (busy: boolean) => renderToStaticMarkup(createElement(PlanCompletionCard, {
-      role: "customer", plan: plan({ myRole: "customer", completedAt: DONE, canReview: true }) as never, busy, onRate: () => {},
+  it("the rating's form: nothing chosen, nothing to send; each side's hint; while it is sent everything waits, as the app's spinner does", async () => {
+    const card = await vi.importActual<typeof import("@/components/me/PlanCompletionCard")>("@/components/me/PlanCompletionCard");
+    const draw = (role: "customer" | "contractor", busy: boolean) => renderToStaticMarkup(createElement(card.PlanCompletionCard, {
+      role, plan: plan({ myRole: role, completedAt: DONE, canReview: true }) as never, busy, onRate: () => {},
     }));
-    expect(stars(card(false))).toEqual(["1", "2", "3", "4", "5"]);
-    expect(stars(card(true))).toEqual([]);
-    expect(card(true)).toContain(">...</p>");
+    const idle = draw("customer", false);
+    expect(stars(idle)).toEqual(["1", "2", "3", "4", "5"]);
+    // None chosen yet: none pressed, none filled, no word for a score, and the button that sends cannot.
+    expect(idle.match(/aria-pressed="true"/g)).toBeNull();
+    expect(idle).not.toContain('fill="currentColor"');
+    expect(idle).toContain(`<button type="submit" disabled="" class="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60">${card.RATING_SEND}</button>`);
+    expect(idle).toContain(`>${card.RATING_BODY_LABEL}</label>`);
+    expect(idle).toContain(`placeholder="${card.RATING_HINT_FOR_CUSTOMER}"`);
+    expect(idle).toContain(`maxLength="400"`);
+    expect(idle).toContain(card.RATING_FINAL);
+    // The final line comes before the button, as the app draws it.
+    expect(idle.indexOf(card.RATING_FINAL)).toBeLessThan(idle.indexOf(card.RATING_SEND));
+    expect(draw("contractor", false)).toContain(`placeholder="${card.RATING_HINT_FOR_CONTRACTOR}"`);
+    const busy = draw("customer", true);
+    expect(stars(busy)).toEqual(["1", "2", "3", "4", "5"]);
+    expect(busy.match(/<button type="button" title="\d" aria-label="\d" aria-pressed="false" disabled=""/g)).toHaveLength(5);
+    expect(busy).toContain('disabled="" class="btn btn-primary self-start px-5 py-2 text-sm disabled:opacity-60">...</button>');
+    expect(busy).not.toContain(`>${card.RATING_SEND}</button>`);
   });
 
-  it("a star files that many: one tap, no question, re-checked in the handler; thanked at once when it lands", () => {
+  it("a star chooses and files nothing; «أرسل التقييم» files the stars chosen and the words, re-checked in the handler; thanked at once when it lands", () => {
     const card = read("components/me/PlanCompletionCard.tsx");
     expect(card).toContain("{[1, 2, 3, 4, 5].map((star) => (");
-    expect(card).toContain("onClick={() => onRate(star)}");
+    // A star only chooses: the one call that files is the form's, and only with a star chosen.
+    expect(card).toContain("onClick={() => setStars(star)}");
+    expect(card.match(/onRate\(/g)).toHaveLength(1);
+    expect(card).toContain("if (busy || stars < 1) return;\n        onRate(stars, body.trim());");
+    expect(card).toContain("aria-pressed={stars === star}");
+    expect(card).toContain('fill={star <= stars ? "currentColor" : "none"}');
+    expect(card).toContain("{stars > 0 && <p className=\"text-center text-sm font-bold text-accent\">{scoreWord(stars)}</p>}");
+    expect(card).toContain("disabled={busy || stars < 1}");
     expect(card).not.toContain("confirm(");
     const board = read("components/me/PlanBoard.tsx");
     const rate = board.slice(board.indexOf("async function rate("), board.indexOf("if (!plan) {"));
     expect(rate).toContain("if (!plan || rated || !owesRating(role, plan)) return;");
     expect(rate).toContain("if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;");
-    expect(rate).toContain("if (await run((engine) => engine.rate(project, stars))) setRated(true);");
+    expect(rate).toContain("if (await run((engine) => engine.rate(project, stars, body))) setRated(true);");
     expect(rate).not.toContain("confirm(");
     expect(board).toContain("plan={rated ? { ...plan, canReview: false } : plan}");
-    expect(board).toContain("onRate={(stars) => void rate(stars)}");
+    expect(board).toContain("onRate={(stars, body) => void rate(stars, body)}");
   });
 
-  it("F4: POST the project's reviews with the stars alone; already on record is a success; refused in the plan's words", async () => {
+  it("F4: POST the project's reviews with the stars, and the words when there are any; already on record is a success; refused in the plan's words", async () => {
     const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
     let calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [200, { id: "r1" }] });
     expect(await apiPlanEngine.rate(project, 4)).toEqual({ ok: true });
-    expect(calls).toEqual([{ call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4 } }]);
+    expect(await apiPlanEngine.rate(project, 5, "  \n ")).toEqual({ ok: true });
+    expect(await apiPlanEngine.rate(project, 3, "  التزم بالموعد\nوالسعر  ")).toEqual({ ok: true });
+    expect(await apiPlanEngine.rate(project, 2, "ب".repeat(401))).toEqual({ ok: true });
+    expect(calls).toEqual([
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4 } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 5 } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 3, body: "التزم بالموعد\nوالسعر" } },
+      { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 2, body: "ب".repeat(400) } },
+    ]);
     calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
     expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: true });
     for (const [answer, words] of [
@@ -1246,6 +1322,7 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     const f4 = routes.slice(routes.indexOf("app.post('/api/v1/requests/:id/reviews'"));
     expect(f4).toContain("body: { type: 'object', additionalProperties: false, required: ['rate'], properties: DRAFT_PROPERTIES },");
     expect(routes).toContain("rate: { type: 'number', minimum: 1, maximum: 5 },");
+    expect(routes).toContain("body: { type: ['string', 'null'], maxLength: 400 },");
     // What the app's API build sends there (plans_api.dart, ApiPlanStore.rate), and how it takes already_reviewed.
     const dart = repo("mobile-app/lib/data/api/plans_api.dart");
     expect(dart).toContain("await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{\n        'rate': review.rate,");

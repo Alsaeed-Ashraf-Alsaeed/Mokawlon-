@@ -67,17 +67,18 @@ export const apiPlanEngine: PlanEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 
-  // E7 (plan_close_answer, 0385): a refusal is the door's — the customer took the ask back meanwhile (`not_asked`).
-  async answerClose(project, agree) {
-    const sent = await answerPlanClose(project.id, agree);
+  // E7 (plan_close_answer, 0385): a refusal is the door's — the customer took the ask back meanwhile (`not_asked`). The
+  // contractor's reason for refusing, when they gave one, rides with it to the customer (0386).
+  async answerClose(project, agree, reason = "") {
+    const sent = await answerPlanClose(project.id, agree, reason);
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 
   // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit): `already_reviewed` means the say is on
-  // record — written through the profile's composer, or by a tap this page did not hear back from — so it is a success,
-  // and the page reads again to say thank you. Anything else in the plan's words, as planRefusal falls through.
-  async rate(project, stars) {
-    const sent = await rateOtherParty(project.id, stars);
+  // record — written through the profile's composer, or from a page left open — so it is a success, and the page reads
+  // again to say thank you. Anything else in the plan's words, as planRefusal falls through.
+  async rate(project, stars, body = "") {
+    const sent = await rateOtherParty(project.id, stars, body);
     if (sent.ok || sent.error.code === "already_reviewed") return { ok: true };
     return { ok: false, message: planMessage(sent.error) };
   },

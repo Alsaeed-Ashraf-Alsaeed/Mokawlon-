@@ -16,6 +16,7 @@ import {
   closeAskStands,
   DATABLE_UNPAID,
   dueRefusal,
+  MAX_REFUSE_REASON,
   MAX_STAGE_PHOTOS,
   isOverdueAt,
   moveFor,
@@ -58,6 +59,11 @@ export const CLOSE_ASKED_TO_CONTRACTOR = "طلب العميل حذف خطة ال
 export const AGREE_CLOSE_LABEL = "الموافقة على الحذف";
 export const AGREE_CLOSE_QUESTION = "الموافقة على الحذف — ستُحذف خطة الدفعات بمراحلها، ولا يمكن التراجع عن ذلك.";
 export const REFUSE_CLOSE_LABEL = "رفض الحذف";
+/** E7's refusal says why (the owner, 8 Nov: "fix them all the best way"; 0386): «رفض الحذف» asks for a reason first,
+ *  optional, which the customer's notice carries. */
+export const REFUSE_REASON_TITLE = "سبب الرفض";
+export const REFUSE_REASON_LEDE = "اكتب للعميل سبب رفضك حذف الخطة، ويصله مع الإشعار.";
+export const REFUSE_REASON_HINT = "اختياري";
 /** E3, the contractor's (plan_widgets.dart, PlanAcceptanceBanner): what they are asked, and the button that answers it. */
 export const ACCEPT_PROMPT = "راجع المراحل والمبالغ، ثم أكّد موافقتك عليها";
 export const ACCEPT_LABEL = "أوافق على الخطة";
@@ -158,6 +164,8 @@ export function PlanBoard({
   // The reader's rating landed (F4): the card thanks them at once, as the app flags its plan in memory, before the page
   // has been read again to say so.
   const [rated, setRated] = useState(false);
+  // E7: the contractor's refusal being written — its reason asked before it is sent.
+  const [refusing, setRefusing] = useState(false);
 
   // Each side confirms only its own half — that is what makes the plan a record
   // of two parties agreeing rather than one party asserting. The side the plan
@@ -333,22 +341,26 @@ export function PlanBoard({
   }
 
   /// E7, the contractor's answer to the customer's ask. Agreeing deletes the schedule for good, so it is asked first;
-  /// refusing loses nothing and is not. Either way the customer is told, and the page reads again: «لم يضع العميل خطة
-  /// دفعات بعد», or the schedule as it was. A refusal — the customer took the ask back meanwhile (`not_asked`) — reads
-  /// again too, so the answer it no longer has goes with it.
-  async function answerClose(agree: boolean) {
+  /// refusing loses nothing, and asks only its optional reason (the form below, 0386), which goes to the customer with
+  /// it. Either way the customer is told, and the page reads again: «لم يضع العميل خطة دفعات بعد», or the schedule as it
+  /// was. A refusal — the customer took the ask back meanwhile (`not_asked`) — reads again too, so the answer it no
+  /// longer has goes with it.
+  async function answerClose(agree: boolean, reason = "") {
     if (!plan || !canAnswerClose(role, plan)) return;
     if (agree && !window.confirm(AGREE_CLOSE_QUESTION)) return;
-    if (!(await run((engine) => engine.answerClose(project, agree)))) router.refresh();
+    const answered = await run((engine) => engine.answerClose(project, agree, agree ? "" : reason));
+    setRefusing(false);
+    if (!answered) router.refresh();
   }
 
-  /// F4 (the app's PlanCompletionCard and submitRating): on a finished schedule, the reader rates the other party — one
-  /// tap, no question, as the app files it. The role is the plan's and re-checked here, so the board never files a rating
-  /// in the other party's name or on a job still open; once it lands the card thanks them, and the page reads again.
-  async function rate(stars: number) {
+  /// F4 (the app's PlanCompletionCard and submitRating): on a finished schedule, the reader rates the other party — the
+  /// stars they chose and what they wrote, sent by «أرسل التقييم». The role is the plan's and re-checked here, so the board
+  /// never files a rating in the other party's name or on a job still open; once it lands the card thanks them, and the
+  /// page reads again.
+  async function rate(stars: number, body: string) {
     if (!plan || rated || !owesRating(role, plan)) return;
     if (!Number.isInteger(stars) || stars < 1 || stars > 5) return;
-    if (await run((engine) => engine.rate(project, stars))) setRated(true);
+    if (await run((engine) => engine.rate(project, stars, body))) setRated(true);
   }
 
   if (!plan) {
@@ -431,7 +443,7 @@ export function PlanBoard({
         role={role}
         plan={rated ? { ...plan, canReview: false } : plan}
         busy={busy}
-        onRate={(stars) => void rate(stars)}
+        onRate={(stars, body) => void rate(stars, body)}
       />
 
       {(role === "customer" || role === "contractor") && plan.acceptedByContractor !== undefined && (
@@ -483,24 +495,28 @@ export function PlanBoard({
         // refuses every move while it stands), so no «بدء التنفيذ» is drawn below.
         <div role="status" className="card flex flex-col gap-3 bg-red-50 p-4 text-sm">
           <span>{CLOSE_ASKED_TO_CONTRACTOR}</span>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void answerClose(true)}
-              className="rounded-pill bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-fast hover:bg-red-800 disabled:opacity-60"
-            >
-              {AGREE_CLOSE_LABEL}
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void answerClose(false)}
-              className="rounded-pill border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
-            >
-              {REFUSE_CLOSE_LABEL}
-            </button>
-          </div>
+          {refusing ? (
+            <RefuseCloseForm busy={busy} onCancel={() => setRefusing(false)} onRefuse={(reason) => void answerClose(false, reason)} />
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void answerClose(true)}
+                className="rounded-pill bg-red-700 px-4 py-2 text-sm font-semibold text-white transition-colors duration-fast hover:bg-red-800 disabled:opacity-60"
+              >
+                {AGREE_CLOSE_LABEL}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRefusing(true)}
+                className="rounded-pill border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+              >
+                {REFUSE_CLOSE_LABEL}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -694,6 +710,60 @@ export interface SeedStage {
  * amount in the app editor's words (project_plan_editor_page.dart): a name required, an amount a whole number of riyals,
  * the one-milestone cap said before anything is sent (the engine's). The board's own error line says a refusal.
  */
+/** E7's refusal, written before it is sent: its optional reason, which the customer's notice carries (0386). An empty
+ *  one is a refusal too — «رفض الحذف» sends it — and only «إلغاء» goes back to the two answers. */
+export function RefuseCloseForm({
+  busy,
+  onCancel,
+  onRefuse,
+}: {
+  busy: boolean;
+  onCancel: () => void;
+  onRefuse: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (busy) return;
+        onRefuse(reason.trim());
+      }}
+    >
+      <span className="font-bold">{REFUSE_REASON_TITLE}</span>
+      <span className="text-ink-muted">{REFUSE_REASON_LEDE}</span>
+      <textarea
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        rows={3}
+        maxLength={MAX_REFUSE_REASON}
+        placeholder={REFUSE_REASON_HINT}
+        aria-label={REFUSE_REASON_TITLE}
+        disabled={busy}
+        className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+      />
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="submit"
+          disabled={busy}
+          className="rounded-pill border border-line bg-surface px-4 py-2 text-sm font-semibold text-ink transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          {busy ? "..." : REFUSE_CLOSE_LABEL}
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onCancel}
+          className="rounded-pill border border-line px-3 py-1.5 text-sm text-ink-muted transition-colors duration-fast hover:border-accent hover:text-accent disabled:opacity-60"
+        >
+          إلغاء
+        </button>
+      </div>
+    </form>
+  );
+}
+
 export function AddWork({
   busy,
   error,
