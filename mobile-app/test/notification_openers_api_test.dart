@@ -195,6 +195,36 @@ void main() {
     _asked.clear();
   });
 
+  group('G9: an old notice whose item never reached the new backend (K1 sends its kind with no id)', () {
+    test('a CONTENT kind with no id is gone; a place with no id is not; a kind with an id opens (the site\'s CONTENT_KINDS)', () {
+      for (final String kind in <String>['worker', 'good', 'request', 'sponsoredAd', 'property', 'listing']) {
+        expect(<bool>[NotificationTarget.gone(kind, null), NotificationTarget.gone(kind, '')], <bool>[true, true], reason: kind);
+        expect(NotificationTarget.gone(kind, _id), isFalse, reason: kind);
+        expect(NotificationTarget.opens(kind, null), isFalse, reason: '$kind: nothing to open, so no «اضغط للعرض»');
+      }
+      for (final String place in <String>[...NotificationTarget.withoutId, 'chat', 'complaint']) {
+        expect(NotificationTarget.gone(place, null), isFalse, reason: place);
+      }
+      expect(NotificationTarget.gone(null, null), isFalse, reason: 'no target is no item');
+      expect(NotificationModel(id: 'x', type: NotificationType.system, title: 't', body: 'b', read: true,
+          createdAt: DateTime.utc(2026, 10, 27), targetType: 'property').isGone, isTrue);
+    });
+
+    testWidgets('THE TAP says «لم يعد هذا العنصر متاحا» and asks nothing; a row with no target at all stays silent (the control)', (WidgetTester tester) async {
+      final dynamic state = await _Page().pump(tester);
+      NotificationModel row(String? type) => NotificationModel(id: 'g9-${type ?? 'none'}', type: NotificationType.system, title: 't', body: 'b',
+          read: true, createdAt: DateTime.utc(2026, 10, 27), targetType: type);
+      await state.openNotification(row(null));
+      await tester.pump();
+      expect(find.text('لم يعد هذا العنصر متاحا'), findsNothing);
+      await state.openNotification(row('request'));
+      await tester.pump();
+      expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+      expect(_asked, isEmpty, reason: 'nothing to read for an item that is gone');
+      await tester.pump(const Duration(seconds: 6));
+    });
+  });
+
   group('AN API ROW (K1)', () {
     testWidgets('a contractor opens by C2, by the account\'s id; none there, or a read that failed, nothing opens', (WidgetTester tester) async {
       final _Page page = _Page()..users.profile = _worker;

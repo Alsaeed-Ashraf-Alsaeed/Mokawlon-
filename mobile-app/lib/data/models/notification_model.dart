@@ -213,6 +213,16 @@ class NotificationTarget {
   /// The targets that need no id: the page is the place itself.
   static const Set<String> withoutId = <String>{...queues, account, ...mine};
 
+  /// The content kinds a notice can be about — as against a place, which needs no id. The site's
+  /// CONTENT_KINDS (notification.ts).
+  static const Set<String> content = <String>{worker, good, request, sponsoredAd, property, listing};
+
+  /// G9 (owner, 6 Nov: the old app's gaps closed): a Firebase-era notice whose item never reached
+  /// the new backend — K1/K3 send its kind with no id (core's notifications.ts). A tap says
+  /// «لم يعد هذا العنصر متاحا», as the site does.
+  static bool gone(String? targetType, String? targetId) =>
+      targetType != null && content.contains(targetType) && (targetId == null || targetId.isEmpty);
+
   /// Whether [targetType] with [targetId] names something a tap can open.
   static bool opens(String? targetType, String? targetId) =>
       targetType != null &&
@@ -305,6 +315,9 @@ class NotificationModel {
 
   /// Whether tapping this entry can open anything.
   bool get hasTarget => NotificationTarget.opens(targetType, targetId);
+
+  /// G9: about an item that no longer exists ([NotificationTarget.gone]).
+  bool get isGone => NotificationTarget.gone(targetType, targetId);
 
   /// [id] is passed apart from the body, so it cannot drift from the row the
   /// writes target.

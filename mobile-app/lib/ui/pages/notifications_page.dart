@@ -174,6 +174,11 @@ class _NotificationsPageState extends State<NotificationsPage> {
     try {
       await notificationsCubit.markAsRead(notification);
       if (!mounted) return;
+      // G9: an old notice whose item never reached the new backend is said, not silent.
+      if (notification.isGone) {
+        showAlertToast('لم يعد هذا العنصر متاحا', context);
+        return;
+      }
       if (!notification.hasTarget) return;
 
       final Widget? destination = await resolveTarget(notification);
