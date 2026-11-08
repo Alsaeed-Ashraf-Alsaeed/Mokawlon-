@@ -121,6 +121,35 @@ class ApiPlanStore implements PlanStore {
     }
   }
 
+  /// E7, `POST /requests/:id/plan/closing`: the customer asks the contractor to agree to deleting
+  /// a schedule they accepted. 200 (a second ask answers the same, with no second notice), or 409
+  /// `never_accepted` / `stage_started`. The server tells the contractor.
+  @override
+  Future<void> askToClose() => _refused(() async {
+        await _client.postJson('$_plan/closing', <String, dynamic>{}, auth: true);
+      });
+
+  /// E7, `DELETE /requests/:id/plan/closing`: the customer withdraws the ask; 204 even when none
+  /// stands. A 404 is a schedule already gone (the contractor agreed meanwhile): the cubit reads
+  /// back, and the page says so.
+  @override
+  Future<void> withdrawCloseAsk() async {
+    try {
+      await _client.delete('$_plan/closing', auth: true);
+    } on ApiException catch (e) {
+      if (e.status == 404) return;
+      throw StateError(planRefusal(e));
+    }
+  }
+
+  /// E7, `POST /requests/:id/plan/closing/answer`: the contractor agrees (the schedule is deleted
+  /// with its milestones) or refuses (the ask is cleared, nothing else changes). 409 `not_asked`
+  /// when the customer withdrew meanwhile. The server tells the customer.
+  @override
+  Future<void> answerCloseAsk({required bool agree}) => _refused(() async {
+        await _client.postJson('$_plan/closing/answer', <String, dynamic>{'agree': agree}, auth: true);
+      });
+
   Future<T> _refused<T>(Future<T> Function() call) async {
     try {
       return await call();
@@ -144,9 +173,14 @@ const Map<String, String> kPlanRefusals = <String, String>{
   'empty': 'لا توجد مراحل في الخطة للموافقة عليها',
   'changed': 'تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها',
   // E6, the customer deleting a schedule (plan_close, 0376): only before the contractor accepts
-  // it and while every milestone is pending.
-  'accepted': 'وافق المقاول على الخطة، فلم يعد حذفها ممكنًا',
+  // it and while every milestone is pending. E7 (0385): once accepted, only with the contractor's
+  // agreement, asked for and answered while every milestone is pending; no milestone moves while
+  // an ask stands.
+  'accepted': 'وافق المقاول على الخطة، فلا تُحذف إلا بموافقته',
   'stage_started': 'بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا',
+  'never_accepted': 'لم يوافق المقاول على الخطة بعد، فيمكنك حذفها مباشرة',
+  'close_asked': 'طلب العميل حذف الخطة، فوافق على الحذف أو ارفضه أولًا',
+  'not_asked': 'لم يعد هناك طلب لحذف الخطة',
   // E4
   'unaccepted': 'لم يوافق المقاول على الخطة بعد',
   // E5
@@ -204,6 +238,7 @@ ProjectPlan planFromApi(Map<String, dynamic> json) => ProjectPlan(
       acceptedByContractor: json['acceptedAt'] != null,
       acceptedAt: asString(json['acceptedAt']),
       acceptedTotal: json['acceptedTotal'] is num ? json['acceptedTotal'] as num : null,
+      closeAskedAt: json['closeAskedAt'] is String && (json['closeAskedAt'] as String).isNotEmpty ? json['closeAskedAt'] as String : null,
       // The caller's own side of the completion ratings, from E1's `canReview` (0070's
       // `can_review`): once they cannot review, their say is on record — a finished schedule's
       // hire cannot have been cancelled. The other side's is not the caller's to know.

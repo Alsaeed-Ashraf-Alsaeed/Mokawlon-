@@ -267,7 +267,7 @@ void main() {
       final http.Request req = server.requests.single;
       expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['DELETE', '/api/v1/requests/$_p1/plan', 'Bearer acc']);
       expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'accepted')).store().close()),
-          'وافق المقاول على الخطة، فلم يعد حذفها ممكنًا');
+          'وافق المقاول على الخطة، فلا تُحذف إلا بموافقته', reason: 'E7: an agreed schedule is deleted only with the contractor\'s agreement');
       expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'stage_started')).store().close()),
           'بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا');
       expect(await _sentence(_Server(answer: (_) => _refusal(403, 'forbidden', reason: 'not_the_customer')).store().close()),
@@ -275,6 +275,57 @@ void main() {
       expect(await _sentence(_Server(answer: (_) => _refusal(404, 'not_found')).store().close()), 'no refusal');
       expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'finished')).store().close()),
           'اكتملت خطة هذا المشروع ولم يعد تعديلها ممكنًا', reason: 'CONTROL: any other refusal is still said');
+    });
+
+    test('E7: E1\'s closeAskedAt is read; an agreed schedule with every milestone pending may be ASKED to close while no ask stands, never closed directly; an ask standing is closeAsked; a started milestone allows neither', () {
+      final ProjectPlan agreed = planFromApi(_wirePlan(accepted: true));
+      expect(<Object?>[agreed.closeAskedAt, agreed.closable, agreed.closeAskable, agreed.closeAsked], <Object?>[null, false, true, false]);
+      final ProjectPlan redrafted = planFromApi(_wirePlan()..['acceptedTotal'] = 300000);
+      expect(<bool>[redrafted.closable, redrafted.closeAskable], <bool>[false, true], reason: 'agreed once, then redrafted: still the contractor\'s say');
+      final ProjectPlan asked = planFromApi(_wirePlan(accepted: true)..['closeAskedAt'] = '2026-11-08T10:00:00.000Z');
+      expect(<Object?>[asked.closeAskedAt, asked.closeAskable, asked.closeAsked], <Object?>['2026-11-08T10:00:00.000Z', false, true]);
+      final ProjectPlan started = planFromApi(_wirePlan(accepted: true, statuses: const <String>['inProgress', 'pending']));
+      expect(<bool>[started.closable, started.closeAskable], <bool>[false, false]);
+      final ProjectPlan never = planFromApi(_wirePlan());
+      expect(<bool>[never.closable, never.closeAskable], <bool>[true, false], reason: 'CONTROL: never agreed is E6\'s direct delete');
+    });
+
+    test('E7: the ask is a signed POST to …/plan/closing, its withdrawal a signed DELETE there, the contractor\'s answer a signed POST to …/closing/answer with {agree}; each refusal is the plan\'s words; a withdrawal from a schedule already gone is no refusal', () async {
+      final _Server ask = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'closeAskedAt': '2026-11-08T10:00:00.000Z'}), 200, headers: _json));
+      await ask.store().askToClose();
+      final _Server withdraw = _Server(answer: (_) => http.Response('', 204));
+      await withdraw.store().withdrawCloseAsk();
+      final _Server agree = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'closed': true}), 200, headers: _json));
+      await agree.store().answerCloseAsk(agree: true);
+      final _Server refuse = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'closed': false}), 200, headers: _json));
+      await refuse.store().answerCloseAsk(agree: false);
+      String sent(_Server s) {
+        final http.Request r = s.requests.single;
+        return '${r.method} ${r.url.path} ${r.headers['authorization']} ${r.body}';
+      }
+
+      expect(<String>[sent(ask), sent(withdraw), sent(agree), sent(refuse)], <String>[
+        'POST /api/v1/requests/$_p1/plan/closing Bearer acc {}',
+        'DELETE /api/v1/requests/$_p1/plan/closing Bearer acc ',
+        'POST /api/v1/requests/$_p1/plan/closing/answer Bearer acc {"agree":true}',
+        'POST /api/v1/requests/$_p1/plan/closing/answer Bearer acc {"agree":false}',
+      ]);
+
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'never_accepted')).store().askToClose()),
+          'لم يوافق المقاول على الخطة بعد، فيمكنك حذفها مباشرة');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'stage_started')).store().askToClose()),
+          'بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'not_asked')).store().answerCloseAsk(agree: true)),
+          'لم يعد هناك طلب لحذف الخطة');
+      expect(await _sentence(_Server(answer: (_) => _refusal(403, 'forbidden', reason: 'not_the_contractor')).store().answerCloseAsk(agree: false)),
+          'لا تملك صلاحية هذا الإجراء');
+      expect(await _sentence(_Server(answer: (_) => _refusal(404, 'not_found')).store().withdrawCloseAsk()), 'no refusal',
+          reason: 'the contractor agreed meanwhile: what the customer is shown next is the read-back');
+      expect(await _sentence(_Server(answer: (_) => _refusal(404, 'not_found')).store().askToClose()), isNot('no refusal'),
+          reason: 'an ask on a schedule gone is said, never taken for done');
+      expect(await _sentence(_Server(answer: (_) => _refusal(409, 'conflict', reason: 'close_asked')).store().move(
+              ProjectStage(id: 's1', apiId: _st1, title: 'الأساسات', amount: 1), StageStatus.inProgress)),
+          'طلب العميل حذف الخطة، فوافق على الحذف أو ارفضه أولًا', reason: 'E4 while an ask stands');
     });
 
     test('THE CAPS\' SENTENCES say the constants: thirty from `maxStages` itself; «مئة مليون» in words, so `maxAmount` is held to it here', () {

@@ -274,6 +274,7 @@ class ProjectPlan {
     this.jobRecorded = false,
     this.acceptedAt = '',
     this.acceptedTotal,
+    this.closeAskedAt,
     this.createdAt = '',
     this.updatedAt = '',
     this.apiRequestId = '',
@@ -355,6 +356,11 @@ class ProjectPlan {
   /// any schedule that has one (found on the phones, 8 Nov: a redrafted plan offered «حذف الخطة»
   /// and was refused every time).
   final num? acceptedTotal;
+
+  /// E7, E1's `closeAskedAt`: when the customer asked to delete a schedule the contractor had
+  /// agreed to, or null while no such ask stands. The contractor answers it; until then nothing
+  /// moves.
+  final String? closeAskedAt;
   final String createdAt;
   String updatedAt;
 
@@ -588,8 +594,18 @@ class ProjectPlan {
   /// E6: whether the customer may still drop this schedule, «حذف الخطة». plan_close's own rule:
   /// the contractor has never agreed to it ([acceptedTotal], which a redraft keeps), and no
   /// milestone has left pending.
-  bool get closable =>
-      acceptedTotal == null && !acceptedByContractor && stages.every((ProjectStage s) => s.status == StageStatus.pending);
+  bool get closable => acceptedTotal == null && !acceptedByContractor && allPending;
+
+  /// No milestone has left pending: E6's delete and E7's ask both need it.
+  bool get allPending => stages.every((ProjectStage s) => s.status == StageStatus.pending);
+
+  /// E7: a schedule the contractor agreed to ([acceptedTotal], which a redraft keeps) is deleted
+  /// only if the contractor agrees. The customer may ask while every milestone is pending and no
+  /// ask stands; the server refuses anything else.
+  bool get closeAskable => acceptedTotal != null && closeAskedAt == null && allPending;
+
+  /// E7: the customer's ask to delete the schedule stands, for the contractor to answer.
+  bool get closeAsked => closeAskedAt != null;
 
   /// Whether now is the moment to ask this viewer for a rating.
   ///

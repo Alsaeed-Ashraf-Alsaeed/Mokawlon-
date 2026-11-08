@@ -215,34 +215,68 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
   /// has started on ([ProjectPlan.closable]). Once the server has taken it, the plan is read
   /// back, never predicted, and the page then shows «لا توجد خطة دفعات بعد». A refusal is the
   /// page's toast and leaves the plan as it was.
-  Future<bool> closePlan() async {
-    final ProjectPlanStates current = state;
-    if (current is! ProjectPlanReady) return false;
-    final ProjectPlan? plan = current.plan;
-    if (plan == null || !isCustomer || !plan.closable) return false;
+  Future<bool> closePlan() {
+    final ProjectPlan? plan = _shown;
+    if (plan == null || !isCustomer || !plan.closable) return Future<bool>.value(false);
+    return _closing('closePlan', _store.close, deletes: true);
+  }
 
+  /// E7: the customer asks the contractor to agree to deleting a schedule they accepted
+  /// ([ProjectPlan.closeAskable]). The page then shows the ask standing, as read back.
+  Future<bool> askToClosePlan() {
+    final ProjectPlan? plan = _shown;
+    if (plan == null || !isCustomer || !plan.closeAskable) return Future<bool>.value(false);
+    return _closing('askToClosePlan', _store.askToClose, deletes: false);
+  }
+
+  /// E7: the customer withdraws the ask.
+  Future<bool> withdrawCloseAsk() {
+    final ProjectPlan? plan = _shown;
+    if (plan == null || !isCustomer || !plan.closeAsked) return Future<bool>.value(false);
+    return _closing('withdrawCloseAsk', _store.withdrawCloseAsk, deletes: false);
+  }
+
+  /// E7: the contractor answers the ask. [agree] deletes the schedule; a refusal leaves it exactly
+  /// as it was, the ask cleared.
+  Future<bool> answerCloseAsk({required bool agree}) {
+    final ProjectPlan? plan = _shown;
+    if (plan == null || !isContractor || !plan.closeAsked) return Future<bool>.value(false);
+    return _closing('answerCloseAsk', () => _store.answerCloseAsk(agree: agree), deletes: agree);
+  }
+
+  ProjectPlan? get _shown {
+    final ProjectPlanStates current = state;
+    return current is ProjectPlanReady ? current.plan : null;
+  }
+
+  /// One E6/E7 write, then the schedule as the server now holds it: never predicted. A read that
+  /// finds none shows none (the schedule was deleted, here or meanwhile). A read that fails after
+  /// the write landed shows no schedule when the write [deletes] it, else keeps the plan drawn.
+  Future<bool> _closing(String name, Future<void> Function() write, {required bool deletes}) async {
+    final ProjectPlanReady current = state as ProjectPlanReady;
     emit(current.copyWith(saving: true, clearActionError: true));
     try {
-      await _store.close();
+      await write();
     } catch (e, s) {
-      _logError('closePlan', e, s);
+      _logError(name, e, s);
       if (isClosed) return false;
       emit(current.copyWith(saving: false, actionError: _describeError(e)));
       // A refusal means the schedule moved on since this page drew it: the contractor accepted
-      // it, or a milestone started (found on the phones: the refused button stayed, beside
-      // «بانتظار موافقة» for a plan already accepted). Read it again, so what it no longer
-      // allows goes with it.
+      // it, a milestone started, the other party answered or withdrew (found on the phones: the
+      // refused button stayed, beside «بانتظار موافقة» for a plan already accepted). Read it
+      // again, so what it no longer allows goes with it.
       await _readBack();
       return false;
     }
     if (isClosed) return true;
-    // `_readBack` keeps the plan on screen when the read finds none, which is this read's
-    // expected answer. A read that fails after the delete landed still has no schedule to show.
     ProjectPlan? fresh;
     try {
       fresh = await _store.fetch();
     } catch (e, s) {
-      _logError('closePlan read-back', e, s);
+      _logError('$name read-back', e, s);
+      if (isClosed) return true;
+      emit(deletes ? ProjectPlanReady(plan: null) : current.copyWith(saving: false));
+      return true;
     }
     if (isClosed) return true;
     _learnSide(fresh);
@@ -272,6 +306,9 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     // to avoid paying for a write that cannot possibly be legal.
     if (!stage.canAdvance(next)) return false;
     if (!_mayMove(next)) return false;
+    // E7: while the customer's ask to delete the schedule stands, nothing moves (E4 answers 409
+    // `close_asked`); the contractor answers it first.
+    if (plan.closeAsked) return false;
 
     emit(current.copyWith(busyStageId: stage.id, clearActionError: true));
     try {

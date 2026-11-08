@@ -5,10 +5,9 @@ import '../models/project_plan_model.dart';
 import '../models/rate__model.dart';
 import 'photo_uploads.dart';
 
-/// The payment schedule of ONE project (E): `ApiPlanStore` at the project's address (E1–E4). A
-/// store is bound to its project when it is made, so the cubit never names an address again. No
-/// screen drops a schedule, so neither does the seam (E6 has no caller yet). A seam so a test
-/// drives the cubit with a store of its own.
+/// The payment schedule of ONE project (E): `ApiPlanStore` at the project's address (E1–E7). A
+/// store is bound to its project when it is made, so the cubit never names an address again. A
+/// seam so a test drives the cubit with a store of its own.
 ///
 /// What the server does, so the cubit does not:
 /// * the doors tell the other party themselves, inside the transaction (0267);
@@ -40,6 +39,17 @@ abstract class PlanStore {
   /// it and every milestone is pending ([ProjectPlan.closable], plan_close's own rule). The server
   /// tells the contractor.
   Future<void> close();
+
+  /// E7: the customer asks the contractor to agree to deleting a schedule they accepted
+  /// ([ProjectPlan.closeAskable]). The server tells the contractor.
+  Future<void> askToClose();
+
+  /// E7: the customer withdraws that ask. The server tells the contractor.
+  Future<void> withdrawCloseAsk();
+
+  /// E7: the contractor answers the ask: [agree] deletes the schedule, otherwise it stays exactly
+  /// as it was. The server tells the customer.
+  Future<void> answerCloseAsk({required bool agree});
 
   /// One move of [stage] on the matrix, with what the acting party said and — on a submission —
   /// the photographs picked for it (the API takes their upload ids); returns when.

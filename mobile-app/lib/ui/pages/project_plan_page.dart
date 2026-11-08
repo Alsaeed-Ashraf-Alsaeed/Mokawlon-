@@ -610,6 +610,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               showDoneToast('تم تسجيل موافقتك على الخطة', context);
             },
           ),
+          if (plan.closeAsked && cubit.isParticipant) _closeAskPanel(cubit, state),
           Padding(
             padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
             child: Row(
@@ -642,10 +643,10 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
               padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
               child: _addWorkButton(cubit, state, plan),
             ),
-          if (cubit.isCustomer && plan.closable)
+          if (cubit.isCustomer && (plan.closable || plan.closeAskable))
             Padding(
               padding: EdgeInsets.fromLTRB(16.w, 18.h, 16.w, 0),
-              child: _closePlanButton(cubit, state),
+              child: _closePlanButton(cubit, state, plan),
             ),
           if (!cubit.isParticipant)
             Padding(
@@ -666,7 +667,8 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
       index: index,
       stage: stage,
       isCustomer: cubit.isCustomer,
-      isContractor: cubit.isContractor,
+      // E7: no «بدء التنفيذ» while the customer's ask to delete the schedule stands.
+      isContractor: cubit.isContractor && !plan.closeAsked,
       busy: state.busyStageId == stage.id,
       onAdvance: (StageStatus next) => _confirmAndAdvance(cubit, stage, next),
     );
@@ -710,8 +712,9 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
     );
   }
 
-  /// E6: «حذف الخطة», the customer's while [ProjectPlan.closable].
-  Widget _closePlanButton(ProjectPlanCubit cubit, ProjectPlanReady state) {
+  /// E6/E7: «حذف الخطة», the customer's. On a schedule the contractor never agreed to it deletes
+  /// it ([ProjectPlan.closable]); on one they agreed to it asks them ([ProjectPlan.closeAskable]).
+  Widget _closePlanButton(ProjectPlanCubit cubit, ProjectPlanReady state, ProjectPlan plan) {
     return SizedBox(
       height: 46.h,
       child: OutlinedButton.icon(
@@ -720,7 +723,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
           side: BorderSide(color: Colors.red.shade200),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
         ),
-        onPressed: state.saving ? null : () => _confirmAndClose(cubit),
+        onPressed: state.saving ? null : () => plan.closable ? _confirmAndClose(cubit) : _confirmAndAskClose(cubit),
         icon: Icon(Icons.delete_outline, size: 18.r),
         label: Text(kClosePlan, style: TextStyle(fontSize: 14.r)),
       ),
@@ -730,13 +733,93 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
   /// Asks first: the contractor is told, and the schedule is gone. Success needs no toast, as on
   /// the site: the page then says «لا توجد خطة دفعات بعد».
   Future<void> _confirmAndClose(ProjectPlanCubit cubit) async {
+    if (await _confirm(kClosePlan, kClosePlanQuestion, kClosePlan) && mounted) await cubit.closePlan();
+  }
+
+  /// E7: the ask goes to the contractor, who agrees or refuses.
+  Future<void> _confirmAndAskClose(ProjectPlanCubit cubit) async {
+    if (await _confirm(kAskClosePlanTitle, kAskClosePlanQuestion, kAskClosePlanSend) && mounted) await cubit.askToClosePlan();
+  }
+
+  /// E7: the ask standing. The customer sees it waiting and may withdraw it; the contractor
+  /// answers it, and until then starts nothing.
+  Widget _closeAskPanel(ProjectPlanCubit cubit, ProjectPlanReady state) {
+    final bool contractor = cubit.isContractor;
+    final ButtonStyle outlined = OutlinedButton.styleFrom(
+      foregroundColor: AppTheme.textPrimary,
+      side: BorderSide(color: AppTheme.border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+    );
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(color: Colors.red.shade50, borderRadius: AppTheme.radius),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.delete_outline, size: 18.r, color: Colors.red.shade700),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  contractor ? kCloseAskedToContractor : kCloseAskedToCustomer,
+                  textAlign: TextAlign.right,
+                  style: AppTheme.body.copyWith(fontSize: 13.r),
+                ),
+              ),
+            ],
+          ),
+          SizedBox(height: 12.h),
+          if (contractor)
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: <Widget>[
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.red.shade700,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                  ),
+                  onPressed: state.saving ? null : () => _confirmAndAgreeClose(cubit),
+                  child: Text(kAgreeClose, style: TextStyle(fontSize: 14.r, color: Colors.white)),
+                ),
+                OutlinedButton(
+                  style: outlined,
+                  onPressed: state.saving ? null : () => cubit.answerCloseAsk(agree: false),
+                  child: Text(kRefuseClose, style: TextStyle(fontSize: 14.r)),
+                ),
+              ],
+            )
+          else
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton(
+                style: outlined,
+                onPressed: state.saving ? null : () => cubit.withdrawCloseAsk(),
+                child: Text(kWithdrawCloseAsk, style: TextStyle(fontSize: 14.r)),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// E7: the contractor's agreement deletes the schedule for good, so it asks first.
+  Future<void> _confirmAndAgreeClose(ProjectPlanCubit cubit) async {
+    if (await _confirm(kAgreeClose, kAgreeCloseQuestion, kAgreeClose) && mounted) await cubit.answerCloseAsk(agree: true);
+  }
+
+  /// A right-to-left question with «إلغاء» and a red [action]; true only when the action is chosen.
+  Future<bool> _confirm(String title, String question, String action) async {
     final bool? confirmed = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => Directionality(
         textDirection: TextDirection.rtl,
         child: AlertDialog(
-          title: Text(kClosePlan, style: AppTheme.title),
-          content: Text(kClosePlanQuestion, textAlign: TextAlign.right, style: AppTheme.body),
+          title: Text(title, style: AppTheme.title),
+          content: Text(question, textAlign: TextAlign.right, style: AppTheme.body),
           actions: <Widget>[
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
@@ -744,20 +827,30 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
             ),
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(kClosePlan, style: TextStyle(color: Colors.red.shade700)),
+              child: Text(action, style: TextStyle(color: Colors.red.shade700)),
             ),
           ],
         ),
       ),
     );
-    if (confirmed != true || !mounted) return;
-    await cubit.closePlan();
+    return confirmed == true;
   }
 }
 
 /// E6, the site's words (window.confirm there: «حذف الخطة — …»).
 const String kClosePlan = 'حذف الخطة';
 const String kClosePlanQuestion = 'هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.';
+
+/// E7, the site's words: a schedule the contractor agreed to is deleted only with their agreement.
+const String kAskClosePlanTitle = 'طلب حذف الخطة';
+const String kAskClosePlanQuestion = 'وافق المقاول على هذه الخطة، فلا تُحذف إلا بموافقته. سيصله طلبك ليوافق عليه أو يرفضه.';
+const String kAskClosePlanSend = 'إرسال الطلب';
+const String kCloseAskedToCustomer = 'طلبت حذف الخطة، بانتظار موافقة المقاول';
+const String kWithdrawCloseAsk = 'سحب طلب الحذف';
+const String kCloseAskedToContractor = 'طلب العميل حذف خطة الدفعات';
+const String kAgreeClose = 'الموافقة على الحذف';
+const String kAgreeCloseQuestion = 'ستُحذف خطة الدفعات بمراحلها، ولا يمكن التراجع عن ذلك.';
+const String kRefuseClose = 'رفض الحذف';
 
 /// The note dialog for a stage move. Owns its [TextEditingController] so the
 /// controller is disposed with the route element, after the exit transition —

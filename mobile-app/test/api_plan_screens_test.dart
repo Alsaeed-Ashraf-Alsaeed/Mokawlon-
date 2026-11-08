@@ -82,6 +82,31 @@ class _Store implements PlanStore {
     plan = null;
   }
 
+  /// E7: thrown by the next ask, withdrawal or answer, when set; else [after] names the schedule
+  /// the server then holds (an agreement always holds none).
+  Object? refuseClosing;
+  final Map<String, ProjectPlan?> after = <String, ProjectPlan?>{};
+  void _closing(String call) {
+    calls.add(call);
+    final Object? no = refuseClosing;
+    if (no != null) {
+      refuseClosing = null;
+      throw no;
+    }
+    if (call == 'agree') {
+      plan = null;
+    } else if (after.containsKey(call)) {
+      plan = after[call];
+    }
+  }
+
+  @override
+  Future<void> askToClose() async => _closing('ask');
+  @override
+  Future<void> withdrawCloseAsk() async => _closing('withdraw');
+  @override
+  Future<void> answerCloseAsk({required bool agree}) async => _closing(agree ? 'agree' : 'refuse');
+
   @override
   Future<String> move(ProjectStage s, StageStatus next, {String note = '', List<PickedPhoto> photos = const <PickedPhoto>[]}) async {
     calls.add('move ${s.apiId.isNotEmpty ? s.apiId : s.id} ${next.name} photos=${photos.length}');
@@ -92,10 +117,11 @@ class _Store implements PlanStore {
 /// A schedule as E1 answers it (or as Firestore holds it, with no side): two milestones.
 /// A schedule: on the API when [role] names a side. [completed] is the server's completion (E1's
 /// `completedAt`), which on the API alone makes a schedule finished — all paid does not (E-1 fix).
-ProjectPlan _plan({String role = '', bool accepted = true, bool completed = false, num? agreed,
+ProjectPlan _plan({String role = '', bool accepted = true, bool completed = false, num? agreed, bool asked = false,
         List<StageStatus> statuses = const <StageStatus>[StageStatus.inProgress, StageStatus.pending]}) =>
     ProjectPlan(
       acceptedTotal: agreed,
+      closeAskedAt: asked ? '2026-11-08T10:00:00.000Z' : null,
       apiRequestId: role.isEmpty ? '' : _p1, structureVersion: role.isEmpty ? '' : '5', myRole: role,
       contractorPhone: role.isEmpty ? _contractor : '', contractorName: 'مقاول', acceptedByContractor: accepted,
       jobRecorded: completed,
@@ -443,7 +469,7 @@ void main() {
       expect(button, findsNothing);
     });
 
-    testWidgets('NOT OFFERED once the contractor accepted, once any milestone started, or to the contractor; the open schedule to its customer is (the control)', (WidgetTester tester) async {
+    testWidgets('NOT OFFERED once any milestone started, or to the contractor; the open schedule to its customer is (the control). An agreed schedule offers it as E7\'s ask (below)', (WidgetTester tester) async {
       _tall(tester);
       Future<void> offered(ProjectPlan p, String side, Matcher m, String why) async {
         await _pump(tester, _apiPage(_Store(api: true, plan: p), side: side, viewer: side == 'contractor' ? _contractor : _customer));
@@ -451,8 +477,7 @@ void main() {
       }
 
       await offered(open(), 'customer', findsOneWidget, 'CONTROL: open, and the customer');
-      await offered(open(accepted: true), 'customer', findsNothing, 'accepted');
-      await offered(open(agreed: 31900), 'customer', findsNothing, 'agreed once, then redrafted: acceptedAt is gone, the agreed total stays, and plan_close refuses (found on the phones)');
+      await offered(open(accepted: true), 'customer', findsNothing, 'accepted (with no agreed total on record: neither door)');
       await offered(open(statuses: const <StageStatus>[StageStatus.inProgress, StageStatus.pending]), 'customer', findsNothing, 'the first started');
       await offered(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.submitted]), 'customer', findsNothing, 'the last submitted');
       await offered(open(role: 'contractor'), 'contractor', findsNothing, 'the contractor');
@@ -460,20 +485,25 @@ void main() {
 
     testWidgets('A REFUSAL is the page\'s toast in the plan\'s words, and the schedule is READ AGAIN: the contractor accepted it since the page drew it, so the button goes and the waiting line with it (found on the phones, 8 Nov); the schedule itself stays', (WidgetTester tester) async {
       _tall(tester);
-      final _Store store = _Store(api: true, plan: open())..refuseClose = StateError('وافق المقاول على الخطة، فلم يعد حذفها ممكنًا');
+      final _Store store = _Store(api: true, plan: open())..refuseClose = StateError('وافق المقاول على الخطة، فلا تُحذف إلا بموافقته');
       await _pump(tester, _apiPage(store, side: 'customer'));
       expect(find.text('بانتظار موافقة مقاول على الخطة'), findsOneWidget, reason: 'CONTROL: the page drew it unaccepted');
-      store.plan = open(accepted: true); // the contractor accepts on their phone
+      store.plan = open(accepted: true, agreed: 300000); // the contractor accepts on their phone
       await tester.tap(button);
       await _settle(tester);
       await tester.tap(confirm);
       await _settle(tester);
-      expect(find.text('وافق المقاول على الخطة، فلم يعد حذفها ممكنًا'), findsOneWidget);
+      expect(find.text('وافق المقاول على الخطة، فلا تُحذف إلا بموافقته'), findsOneWidget);
       expect(store.calls, <String>['fetch', 'close', 'fetch']);
       expect(find.text('الأساسات'), findsOneWidget, reason: 'the schedule stays');
-      expect(button, findsNothing, reason: 'read again: accepted, so no longer closable');
-      expect(find.text('بانتظار موافقة مقاول على الخطة'), findsNothing);
+      expect(find.text('بانتظار موافقة مقاول على الخطة'), findsNothing, reason: 'read again: accepted');
       await tester.pump(const Duration(seconds: 6));
+      await tester.tap(button);
+      await _settle(tester);
+      expect(find.text(kAskClosePlanQuestion), findsOneWidget, reason: 'read again: the button now asks the contractor (E7)');
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'close', 'fetch']);
     });
 
     test('THE CUBIT sends nothing for a schedule that is not closable, or for the contractor; the control closes, and holds no schedule after', () async {
@@ -495,6 +525,168 @@ void main() {
       expect((await tried(open(statuses: const <StageStatus>[StageStatus.pending, StageStatus.paid]), 'customer', false)).calls, isNot(contains('close')));
       expect((await tried(open(role: 'contractor'), 'contractor', false)).calls, isNot(contains('close')));
       expect((await tried(open(), 'customer', true)).calls, <String>['fetch', 'close', 'fetch']);
+    });
+  });
+
+  group('E7, an agreed schedule is deleted only if the contractor agrees (owner, 8 Nov, first-hand to main2: "the contractor should accept it otherwise it should be the same")', () {
+    ProjectPlan agreed({String role = 'customer', bool asked = false,
+            List<StageStatus> statuses = const <StageStatus>[StageStatus.pending, StageStatus.pending]}) =>
+        _plan(role: role, accepted: true, agreed: 300000, asked: asked, statuses: statuses);
+    final Finder button = find.widgetWithText(OutlinedButton, 'حذف الخطة');
+    final Finder send = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, kAskClosePlanSend));
+    final Finder agree = find.widgetWithText(ElevatedButton, kAgreeClose);
+    final Finder agreeInDialog = find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, kAgreeClose));
+    final Finder refuse = find.widgetWithText(OutlinedButton, kRefuseClose);
+    final Finder withdraw = find.widgetWithText(OutlinedButton, kWithdrawCloseAsk);
+    final Finder start = find.text('بدء التنفيذ');
+    ProjectPlanPage page(_Store store, String side) =>
+        _apiPage(store, side: side, viewer: side == 'contractor' ? _contractor : _customer);
+
+    testWidgets('THE CUSTOMER of an agreed schedule is offered «حذف الخطة» as a REQUEST: its own words, «إلغاء» sends nothing; sent, the store asks once, reads back, and the page says it waits, with «سحب طلب الحذف» and no second button', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: agreed())..after['ask'] = agreed(asked: true);
+      await _pump(tester, page(store, 'customer'));
+      expect(button, findsOneWidget);
+      await tester.tap(button);
+      await _settle(tester);
+      expect(<int>[find.text(kAskClosePlanTitle).evaluate().length, find.text(kAskClosePlanQuestion).evaluate().length], <int>[1, 1]);
+      expect(find.text(kClosePlanQuestion), findsNothing, reason: 'not E6\'s direct delete');
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(store.calls, <String>['fetch']);
+
+      await tester.tap(button);
+      await _settle(tester);
+      await tester.tap(send);
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'ask', 'fetch'], reason: 'one ask, then read back, never predicted');
+      expect(find.text(kCloseAskedToCustomer), findsOneWidget);
+      expect(withdraw, findsOneWidget);
+      expect(button, findsNothing, reason: 'an ask stands: nothing to ask again');
+      expect(find.text('الأساسات'), findsOneWidget, reason: 'the schedule stays until the contractor agrees');
+    });
+
+    testWidgets('THE CUSTOMER WITHDRAWS: the store withdraws once, reads back, and the button is back', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: agreed(asked: true))..after['withdraw'] = agreed();
+      await _pump(tester, page(store, 'customer'));
+      await tester.tap(withdraw);
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'withdraw', 'fetch']);
+      expect(<int>[find.text(kCloseAskedToCustomer).evaluate().length, button.evaluate().length], <int>[0, 1]);
+    });
+
+    testWidgets('THE CONTRACTOR, with an ask standing, is told and answers; no «بدء التنفيذ» until then (the control without one has it). «رفض الحذف» refuses once and the schedule stays as it was, startable again', (WidgetTester tester) async {
+      _tall(tester);
+      await _pump(tester, page(_Store(api: true, plan: agreed(role: 'contractor')), 'contractor'));
+      expect(<int>[start.evaluate().length, agree.evaluate().length, button.evaluate().length], <int>[2, 0, 0],
+          reason: 'CONTROL: no ask, both pending milestones startable, and no delete for the contractor');
+
+      final _Store store = _Store(api: true, plan: agreed(role: 'contractor', asked: true))..after['refuse'] = agreed(role: 'contractor');
+      await _pump(tester, page(store, 'contractor'));
+      expect(find.text(kCloseAskedToContractor), findsOneWidget);
+      expect(<int>[agree.evaluate().length, refuse.evaluate().length, start.evaluate().length], <int>[1, 1, 0]);
+      await tester.tap(refuse);
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'refuse', 'fetch']);
+      expect(<int>[find.text(kCloseAskedToContractor).evaluate().length, start.evaluate().length], <int>[0, 2]);
+      expect(find.text('الأساسات'), findsOneWidget);
+    });
+
+    testWidgets('«الموافقة على الحذف» asks first: «إلغاء» sends nothing; confirmed, the store agrees once, reads back, and the page says there is no schedule', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: agreed(role: 'contractor', asked: true));
+      await _pump(tester, page(store, 'contractor'));
+      await tester.tap(agree);
+      await _settle(tester);
+      expect(find.text(kAgreeCloseQuestion), findsOneWidget);
+      await tester.tap(find.text('إلغاء'));
+      await _settle(tester);
+      expect(store.calls, <String>['fetch']);
+      await tester.tap(agree);
+      await _settle(tester);
+      await tester.tap(agreeInDialog);
+      await _settle(tester);
+      expect(store.calls, <String>['fetch', 'agree', 'fetch']);
+      expect(find.text('لم يضع العميل خطة دفعات بعد'), findsOneWidget, reason: 'the contractor\'s words for no schedule');
+      expect(find.text('الأساسات'), findsNothing);
+    });
+
+    testWidgets('A REFUSED ANSWER — the customer withdrew meanwhile — is the toast in the plan\'s words, and the schedule is read again: the ask line goes, the milestones are startable', (WidgetTester tester) async {
+      _tall(tester);
+      final _Store store = _Store(api: true, plan: agreed(role: 'contractor', asked: true))
+        ..refuseClosing = StateError('لم يعد هناك طلب لحذف الخطة');
+      await _pump(tester, page(store, 'contractor'));
+      store.plan = agreed(role: 'contractor'); // the customer withdraws on their phone
+      await tester.tap(refuse);
+      await _settle(tester);
+      expect(find.text('لم يعد هناك طلب لحذف الخطة'), findsOneWidget);
+      expect(store.calls, <String>['fetch', 'refuse', 'fetch']);
+      expect(<int>[find.text(kCloseAskedToContractor).evaluate().length, start.evaluate().length], <int>[0, 2]);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('NOT OFFERED on an agreed schedule once a milestone started (the all-pending control is)', (WidgetTester tester) async {
+      _tall(tester);
+      await _pump(tester, page(_Store(api: true, plan: agreed()), 'customer'));
+      expect(button, findsOneWidget, reason: 'CONTROL');
+      await _pump(tester, page(_Store(api: true, plan: agreed(statuses: const <StageStatus>[StageStatus.inProgress, StageStatus.pending])), 'customer'));
+      expect(button, findsNothing, reason: 'a milestone started');
+    });
+
+    testWidgets('AN ONLOOKER is shown no ask and no answer: the panel is the two parties\' (the customer\'s is the control)', (WidgetTester tester) async {
+      _tall(tester);
+      ProjectPlan seen(String role) => ProjectPlan(
+            apiRequestId: _p1, structureVersion: '5', myRole: role, contractorPhone: '', contractorName: 'مقاول',
+            acceptedByContractor: true, acceptedTotal: 300000, closeAskedAt: '2026-11-08T10:00:00.000Z',
+            stages: <ProjectStage>[ProjectStage(id: 's1', apiId: _st1, title: 'الأساسات', amount: 100000)],
+          );
+      await _pump(tester, page(_Store(api: true, plan: seen('customer')), 'customer'));
+      expect(withdraw, findsOneWidget, reason: 'CONTROL');
+      await _pump(tester, _apiPage(_Store(api: true, plan: seen('')), side: '', viewer: '+966500000001'));
+      expect(find.text('أنت تشاهد الخطة للاطلاع فقط.'), findsOneWidget, reason: 'an onlooker, as the page says');
+      expect(<int>[find.text(kCloseAskedToCustomer).evaluate().length, withdraw.evaluate().length, agree.evaluate().length, refuse.evaluate().length],
+          <int>[0, 0, 0, 0]);
+    });
+
+    test('THE CUBIT sends nothing the rule refuses: no ask on a schedule never agreed, started, already asked, or by the contractor; no withdrawal without an ask or by the contractor; no answer without one or by the customer; and NO MOVE while an ask stands (the controls do each)', () async {
+      Future<List<String>> tried(ProjectPlan p, String side, Future<bool> Function(ProjectPlanCubit c) act, bool expected, String why) async {
+        final _Store s = _Store(api: true, plan: p);
+        final ProjectPlanCubit c = ProjectPlanCubit(
+          customerPhone: '', serviceDate: 'd', contractorPhone: '', contractorName: 'مقاول',
+          viewerPhone: side == 'contractor' ? _contractor : _customer, viewerSide: side, store: s,
+        );
+        await c.load();
+        expect(await act(c), expected, reason: why);
+        await c.close();
+        return s.calls;
+      }
+
+      Future<bool> ask(ProjectPlanCubit c) => c.askToClosePlan();
+      Future<bool> back(ProjectPlanCubit c) => c.withdrawCloseAsk();
+      Future<bool> yes(ProjectPlanCubit c) => c.answerCloseAsk(agree: true);
+      Future<bool> no(ProjectPlanCubit c) => c.answerCloseAsk(agree: false);
+      Future<bool> startFirst(ProjectPlanCubit c) =>
+          c.advanceStage((c.state as ProjectPlanReady).plan!.stages.first, StageStatus.inProgress);
+
+      expect(await tried(agreed(), 'customer', ask, true, 'CONTROL ask'), <String>['fetch', 'ask', 'fetch']);
+      expect(await tried(_plan(role: 'customer', accepted: false, statuses: const <StageStatus>[StageStatus.pending, StageStatus.pending]), 'customer', ask, false, 'never agreed: E6 deletes'), <String>['fetch']);
+      expect(await tried(agreed(statuses: const <StageStatus>[StageStatus.pending, StageStatus.paid]), 'customer', ask, false, 'started'), <String>['fetch']);
+      expect(await tried(agreed(asked: true), 'customer', ask, false, 'already asked'), <String>['fetch']);
+      expect(await tried(agreed(role: 'contractor'), 'contractor', ask, false, 'the contractor'), <String>['fetch']);
+
+      expect(await tried(agreed(asked: true), 'customer', back, true, 'CONTROL withdraw'), <String>['fetch', 'withdraw', 'fetch']);
+      expect(await tried(agreed(), 'customer', back, false, 'nothing asked'), <String>['fetch']);
+      expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', back, false, 'the contractor'), <String>['fetch']);
+
+      expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', yes, true, 'CONTROL agree'), <String>['fetch', 'agree', 'fetch']);
+      expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', no, true, 'CONTROL refuse'), <String>['fetch', 'refuse', 'fetch']);
+      expect(await tried(agreed(role: 'contractor'), 'contractor', yes, false, 'nothing asked'), <String>['fetch']);
+      expect(await tried(agreed(asked: true), 'customer', no, false, 'the customer'), <String>['fetch']);
+
+      expect(await tried(agreed(role: 'contractor'), 'contractor', startFirst, true, 'CONTROL start')
+          , contains('move $_st1 inProgress photos=0'));
+      expect(await tried(agreed(role: 'contractor', asked: true), 'contractor', startFirst, false, 'an ask stands'), <String>['fetch']);
     });
   });
 
