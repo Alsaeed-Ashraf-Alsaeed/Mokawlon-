@@ -19,6 +19,9 @@ export const PLAN_REFUSALS: Readonly<Record<string, string>> = {
   changed: "تغيّرت الخطة منذ فتحتها، راجعها ثم وافق عليها",
   // E4
   unaccepted: "لم يوافق المقاول على الخطة بعد",
+  // E6 (plan_close, 0376): the customer deletes a schedule only before the contractor accepts it, every milestone pending.
+  accepted: "وافق المقاول على الخطة، فلم يعد حذفها ممكنًا",
+  stage_started: "بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا",
   // E5
   too_many_photos: "يمكن إرفاق ست صور بالمرحلة كحد أقصى",
   duplicate_photo: "أُرفقت الصورة نفسها مرتين",

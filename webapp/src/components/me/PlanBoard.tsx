@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
+  canClosePlan,
   canReject,
   DATABLE_UNPAID,
   dueRefusal,
@@ -34,6 +35,9 @@ import type { PlanEngine, PlanStep, StageDraft } from "./planEngine";
 export function paidQuestion(stage: Pick<ProjectStage, "title" | "amount">): string {
   return `تأكيد السداد — هل أكملت سداد ${Math.round(stage.amount).toLocaleString("en-US")} ريال عن مرحلة "${stage.title}"؟ سيظهر ذلك للمقاول ولا يمكن التراجع عنه.`;
 }
+
+/** E6: the question before the customer deletes the schedule — the app's dialog, «حذف الخطة» over its sentence. */
+export const CLOSE_QUESTION = "حذف الخطة — هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.";
 
 /** Where to ask once more for a stage photograph that failed to load (`@/lib/photoRetry`, shared with the chat room). */
 export { photoRetry };
@@ -238,6 +242,14 @@ export function PlanBoard({
   async function removeWork(stage: ProjectStage) {
     if (!plan || role !== "customer" || !additions || !stage.afterHandover) return;
     await run((engine) => engine.save(project, kept().filter((s) => s.id !== stage.id), null));
+  }
+
+  /// E6: the customer deletes the schedule, asked first; the page reads again and draws «لا توجد خطة دفعات بعد». Re-checked
+  /// here as move() re-checks, and plan_close decides (`accepted`, `stage_started`).
+  async function close() {
+    if (!plan || !canClosePlan(role, plan)) return;
+    if (!window.confirm(CLOSE_QUESTION)) return;
+    await run((engine) => engine.close(project));
   }
 
   if (!plan) {
@@ -464,6 +476,17 @@ export function PlanBoard({
       )}
 
       {role === "customer" && additions && <AddWork busy={busy} error={null} onAdd={addWork} />}
+
+      {canClosePlan(role, plan) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void close()}
+          className="self-start rounded-pill border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-red-600 hover:text-red-700 disabled:opacity-60"
+        >
+          حذف الخطة
+        </button>
+      )}
 
       <p className="text-center text-xs text-ink-faint">
         {role === "customer"

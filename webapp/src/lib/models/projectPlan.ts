@@ -173,6 +173,14 @@ export function moveFor(
 export const canReject = (role: PlanRole, from: StageStatus): boolean =>
   role === "customer" && from === "submitted";
 
+/**
+ * E6 (owner, 8 Nov, first-hand: "Add «حذف الخطة»"): whether the customer may delete the schedule — plan_close's own rule
+ * (0376): the customer's, before the contractor accepts it, and while every milestone is pending. Only where the plan
+ * says whether it was accepted, the new backend: a Firebase plan has no acceptance (`acceptedByContractor` absent).
+ */
+export const canClosePlan = (role: PlanRole, plan: Pick<ProjectPlan, "acceptedByContractor" | "stages">): boolean =>
+  role === "customer" && plan.acceptedByContractor === false && plan.stages.every((s) => s.status === "pending");
+
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",
   "الأساسات والقواعد",

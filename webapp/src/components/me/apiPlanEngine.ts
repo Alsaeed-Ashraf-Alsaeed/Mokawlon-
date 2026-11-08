@@ -4,7 +4,7 @@
 // its last milestone is paid (0060), so nothing here rings anyone or records anything. A refusal reads as the app's
 // planRefusal reads it.
 import { PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planMessage } from "@/lib/api/planMessages";
-import { moveStage, savePlan, stagesBody } from "@/lib/api/plans";
+import { closePlan, moveStage, savePlan, stagesBody } from "@/lib/api/plans";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
 export const apiPlanEngine: PlanEngine = {
@@ -28,5 +28,12 @@ export const apiPlanEngine: PlanEngine = {
   // a later batch. The board draws the picker only for the contractor, and this page is the customer's.
   async setPhotos() {
     return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
+
+  // E6 (plan_close): a refusal is plan_close's own — the contractor accepted it (`accepted`) or a milestone started
+  // (`stage_started`) — in the app's words (kPlanRefusals).
+  async close(project) {
+    const sent = await closePlan(project.id);
+    return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 };

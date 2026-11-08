@@ -31,6 +31,9 @@ export interface PlanEngine {
   move(project: PlanProject, plan: ProjectPlan, stage: ProjectStage, next: StageStatus): Promise<PlanStep>;
   /** The contractor's photographs on a milestone they are submitting. */
   setPhotos(project: PlanProject, stage: ProjectStage, photos: string[]): Promise<PlanStep>;
+  /** E6 (owner, 8 Nov: "Add «حذف الخطة»"): the customer's schedule deleted, before the contractor accepts it and while
+   *  every milestone is pending; the contractor is told. The new backend's alone. */
+  close(project: PlanProject): Promise<PlanStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

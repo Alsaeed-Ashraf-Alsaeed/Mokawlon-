@@ -111,4 +111,9 @@ export const firebasePlanEngine: PlanEngine = {
       }),
     );
   },
+
+  // E6 is the new backend's: Firebase's schedule has no acceptance to wait for, and the board draws no «حذف الخطة» there.
+  async close() {
+    return { ok: false, message: "لا تملك صلاحية هذا الإجراء" };
+  },
 };

@@ -28,6 +28,12 @@ export function savePlan(project: string, stages: Record<string, unknown>[], fet
   return apiRequest<Record<string, unknown>>("PUT", plan(project), { stages }, fetcher);
 }
 
+/** DELETE /requests/:id/plan (E6, plan_close): the customer's schedule dropped, before the contractor accepts it and
+ *  while every milestone is pending; the door tells the contractor itself. 204 with no body. */
+export function closePlan(project: string, fetcher?: typeof fetch): Promise<ApiResult<unknown>> {
+  return apiRequest("DELETE", plan(project), undefined, fetcher);
+}
+
 /** POST …/stages/:stageId/move (E4): one move, and its note — always sent, empty included: E4 keeps the milestone's
  *  previous note when it gets none, which carried the last party's words into this move (the app's finder E-1 L2). */
 export function moveStage(project: string, stageId: string, next: string, note: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {

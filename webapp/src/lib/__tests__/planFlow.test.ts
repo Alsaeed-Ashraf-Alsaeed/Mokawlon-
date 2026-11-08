@@ -159,6 +159,8 @@ function api(routes: Record<string, Answer>) {
     calls.push(typeof init?.body === "string" ? { call, body: JSON.parse(init.body) } : { call });
     const answer = routes[call] ?? [500, null];
     if (answer === "throws") throw new TypeError("Failed to fetch");
+    // A 204 has no body, as the API sends it (and as a Response must be built).
+    if (answer[0] === 204) return new Response(null, { status: 204 });
     return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { "Content-Type": "application/json" } });
   }));
   return calls;
@@ -376,6 +378,28 @@ describe("the new backend's plan, as the app's API build sends it", () => {
     expect(calls).toEqual([]);
   });
 
+  it("E6, the customer's delete: DELETE to the plan's own address with no body; refused in the plan's words", async () => {
+    const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
+    const calls = api({ [`DELETE /api/v1/requests/${P}/plan`]: [204, null] });
+    expect(await apiPlanEngine.close(project)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: `DELETE /api/v1/requests/${P}/plan` }]);
+    for (const [answer, words] of [
+      [[409, { error: { code: "conflict", reason: "accepted" } }], "وافق المقاول على الخطة، فلم يعد حذفها ممكنًا"],
+      [[409, { error: { code: "conflict", reason: "stage_started" } }], "بدأ تنفيذ مرحلة من الخطة، فلم يعد حذفها ممكنًا"],
+      [[403, { error: { code: "forbidden", reason: "not_the_customer" } }], "لا تملك صلاحية هذا الإجراء"],
+      [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
+    ] as const) {
+      api({ [`DELETE /api/v1/requests/${P}/plan`]: answer as unknown as Answer });
+      expect(await apiPlanEngine.close(project), words).toEqual({ ok: false, message: words });
+    }
+    // The route's own answers: 204, and a refusal as a conflict by plan_close's reason.
+    const routes = repo("backend/api/src/plan-routes.ts");
+    const e6 = routes.slice(routes.indexOf("app.delete('/api/v1/requests/:id/plan'"));
+    expect(e6).toContain("case 'closed': return reply.code(204).send();");
+    expect(e6).toContain("default: return fail(reply, 409, 'conflict', { reason: out });");
+    expect(repo("backend/core/src/plan.ts")).toContain("export type CloseOutcome = 'closed' | 'unknown' | 'not_the_customer' | 'accepted' | 'stage_started';");
+  });
+
   it("the plan's words are the app's, word for word", async () => {
     const { PLAN_REFUSALS, PLAN_TOO_MANY_STAGES, PLAN_STAGE_AMOUNT_TOO_LARGE } = await import("@/lib/api/planMessages");
     const { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT } = await import("@/components/me/planEngine");
@@ -551,6 +575,26 @@ describe("the board", () => {
     const banner = repo("mobile-app/lib/ui/widgets/project_plan/plan_widgets.dart");
     expect(banner).toContain("? 'وافق ${plan.contractorName} على هذه الخطة'");
     expect(banner).toContain(": 'بانتظار موافقة ${plan.contractorName} على الخطة',");
+  });
+
+  it("E6: «حذف الخطة» for the customer alone, before the contractor accepts and while every milestone is pending", async () => {
+    const pending = [stage("s1", "pending"), stage("s2", "pending")];
+    const has = (html: string) => html.includes("حذف الخطة");
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false, stages: pending }) }))).toBe(true);
+    // Accepted, a milestone started, the contractor's or an observer's view, or a plan that says nothing of acceptance
+    // (Firebase's): none.
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: true, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "customer", acceptedByContractor: false,
+      stages: [stage("s1", "pending"), stage("s2", "inProgress")] }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "contractor", acceptedByContractor: false, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ myRole: "observer", acceptedByContractor: false, stages: pending }) }))).toBe(false);
+    expect(has(await draw({ initial: plan({ stages: pending }) }))).toBe(false);
+    // Asked first, in the app's words: its dialog's title over its sentence.
+    const { CLOSE_QUESTION } = await vi.importActual<typeof import("@/components/me/PlanBoard")>("@/components/me/PlanBoard");
+    expect(CLOSE_QUESTION).toBe("حذف الخطة — هل تريد حذف خطة الدفعات؟ سيُبلَّغ المقاول بذلك.");
+    const board = read("components/me/PlanBoard.tsx");
+    expect(board).toContain("if (!window.confirm(CLOSE_QUESTION)) return;");
+    expect(board).toContain("if (!plan || !canClosePlan(role, plan)) return;");
   });
 
   it("asks the app's question before a payment, and draws what the page read rather than a copy of its own", async () => {
