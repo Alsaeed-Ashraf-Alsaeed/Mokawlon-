@@ -71,7 +71,7 @@ describe('0267 names, oracle, grants', () => {
     assert.ok(total >= 32, `0060 carried 32 raises; ${total} now`);
     for (const name of ['plan_request_required', 'request_is_yours', 'plan_exists', 'plan_needs_hire', 'plan_missing', 'plan_customer', 'stages_required', 'stages_list',
       'stages_min', 'too_many_stages', 'plan_finished', 'stage_started_kept', 'stage_started_frozen', 'plan_required', 'plan_contractor', 'version_required',
-      'plan_empty', 'plan_changed', 'plan_accepted', 'stage_started', 'move_required', 'plan_party', 'stage_missing', 'plan_unaccepted', 'photos_contractor', 'photos_full', 'photo_https', 'stage_move_forbidden'])
+      'plan_empty', 'plan_changed', 'plan_accepted', 'stage_started', 'move_required', 'plan_party', 'stage_missing', 'plan_unaccepted', 'photos_contractor', 'photos_full', 'photo_https', 'stage_move_forbidden', 'handover_kept'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
   });
   test('a stranger gets the missing answer from every door, and cannot tell a schedule from no schedule', async () => {
@@ -174,6 +174,8 @@ describe('0267 the hole is still shut: the matrix is the trigger\'s, by name', (
     for (const next of ['approved', 'paid']) assert.deepEqual(await refusalOf(() => move(ids.contractor, s1, next)), { code: '23514', constraint: 'stage_move_forbidden' }, next);
     assert.equal((await db.query("SELECT status::text AS s FROM plan_stages WHERE id = $1", [s1])).rows[0].s, 'submitted');
   });
+  // G6 (0381): a finished project's draft is work after the handover, and changing what was handed over is
+  // `handover_kept`; a milestone of the handover still does not move (`plan_finished`).
   test('starting needs an acceptance, and a finished project is a record — by name', async () => {
     const req = await drafted();
     const s1 = await stage(req, 's1');
@@ -182,7 +184,7 @@ describe('0267 the hole is still shut: the matrix is the trigger\'s, by name', (
     // a finished project's answer is only reachable past it.
     await asApp(ids.contractor, 'SELECT plan_accept($1, $2::bigint)', [req, await version(req)]);
     await db.query("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [req]);
-    assert.deepEqual(await refusalOf(() => asApp(ids.customer, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify([{ id: 's1', title: 'x', amount: 1 }])])), { code: '23514', constraint: 'plan_finished' });
+    assert.deepEqual(await refusalOf(() => asApp(ids.customer, 'SELECT plan_save_structure($1, $2::jsonb)', [req, JSON.stringify([{ id: 's1', title: 'x', amount: 1 }])])), { code: '23514', constraint: 'handover_kept' });
     assert.deepEqual(await refusalOf(() => move(ids.contractor, s1, 'inProgress')), { code: '23514', constraint: 'plan_finished' });
   });
 });

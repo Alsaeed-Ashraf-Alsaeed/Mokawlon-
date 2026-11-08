@@ -78,7 +78,7 @@ const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: poo
 const JOBS = ['بناء ملحق خارجي من غرفتين ودورة مياه', 'تمديد شبكة كهرباء كاملة وتركيب لوحة توزيع', 'ترميم المطبخ مع تغيير السيراميك والدواليب',
   'تركيب مظلة سيارات من الحديد المجلفن', 'عزل مائي لسطح الفيلا ومعالجة تسريبات', 'تشطيب شقة كاملة دهان وأرضيات وأبواب', 'تنسيق حديقة منزلية وزراعة نجيل طبيعي',
   'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'بناء سور خارجي للمنزل مع بوابة حديد',
-  'استبدال سباكة الحمامات بالكامل وتركيب سخانات'];
+  'استبدال سباكة الحمامات بالكامل وتركيب سخانات', 'بناء ملحق علوي مع درج خارجي'];
 let n = 0;
 /** A hired project, through the doors: posted, opened by the owner, quoted, and the quote approved (D16). */
 async function hired(app: Server): Promise<string> {
@@ -341,6 +341,40 @@ describe('the schedule is closed (E6), and core is reached directly', () => {
       });
       assert.deepEqual(out, { o: { outcome: 'too_many_stages' }, inside: 0 });
       assert.equal(Number((await owner!.query('SELECT count(*) FROM project_plans WHERE request_id = $1', [fresh])).rows[0].count), 0, 'a refused first draft left an empty schedule');
+    } finally { await app.close(); }
+  });
+});
+
+describe('G6 (0381): work after the handover over the wire', () => {
+  test('a finished schedule takes additions after it, marked afterHandover; rewriting the handover is 409 handover_kept; an addition walks', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const one = [{ id: 's1', title: 'الأساسات', amount: 100000 }];
+      const v = (await put(app, customer, req, one)).json().structureVersion as string;
+      assert.equal((await accept(app, contractor, req, v)).statusCode, 200);
+      const s1 = (await get(app, customer, req)).json().stages[0].id as string;
+      for (const [who, next] of [[contractor, 'inProgress'], [contractor, 'submitted'], [customer, 'approved'], [customer, 'paid']] as const)
+        assert.equal((await move(app, who, req, s1, next)).statusCode, 200, next);
+      const done = (await get(app, customer, req)).json();
+      assert.notEqual(done.completedAt, null);
+      assert.deepEqual(done.stages.map((s: { afterHandover: boolean }) => s.afterHandover), [false]);
+      assert.deepEqual(refusal(await put(app, customer, req, [{ ...one[0], title: 'أساسات' }, { id: 'x1', title: 'مظلة', amount: 15000 }])),
+        { status: 409, code: 'conflict', reason: 'handover_kept' });
+      const added = await put(app, customer, req, [...one, { id: 'x1', title: 'مظلة', amount: 15000 }]);
+      assert.equal(added.statusCode, 200, JSON.stringify(added.json()));
+      const plan = added.json();
+      assert.deepEqual(plan.stages.map((s: { key: string; status: string; afterHandover: boolean }) => [s.key, s.status, s.afterHandover]),
+        [['s1', 'paid', false], ['x1', 'pending', true]]);
+      assert.equal(plan.completedAt, null); assert.equal(plan.acceptedAt, null);
+      assert.deepEqual(refusal(await move(app, customer, req, s1, 'paid')), { status: 409, code: 'conflict', reason: 'finished' });
+      assert.equal((await accept(app, contractor, req, plan.structureVersion)).statusCode, 200);
+      const x1 = plan.stages[1].id as string;
+      for (const [who, next] of [[contractor, 'inProgress'], [contractor, 'submitted'], [customer, 'approved'], [customer, 'paid']] as const)
+        assert.equal((await move(app, who, req, x1, next)).statusCode, 200, `addition ${next}`);
+      const after = (await get(app, contractor, req)).json();
+      assert.notEqual(after.completedAt, null); assert.equal(after.paidAmount, 115000);
+      assert.equal((await owner!.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s, 'completed');
     } finally { await app.close(); }
   });
 });

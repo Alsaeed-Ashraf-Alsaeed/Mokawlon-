@@ -41,8 +41,10 @@ export function registerPlanRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       title: { type: 'string' }, amount: { type: 'number' }, status: { type: 'string' },
       note: { type: 'string' }, dueAt: { type: ['string', 'null'] }, updatedAt: { type: 'string' },
       photos: { type: 'array', items: { type: 'string' } },
+      // G6 (0381): a milestone of the work after the handover, «أعمال إضافية بعد التسليم».
+      afterHandover: { type: 'boolean' },
     },
-    required: ['id', 'key', 'ordinal', 'title', 'amount', 'status', 'note', 'dueAt', 'updatedAt', 'photos'],
+    required: ['id', 'key', 'ordinal', 'title', 'amount', 'status', 'note', 'dueAt', 'updatedAt', 'photos', 'afterHandover'],
   } as const;
   const PLAN = {
     type: 'object',

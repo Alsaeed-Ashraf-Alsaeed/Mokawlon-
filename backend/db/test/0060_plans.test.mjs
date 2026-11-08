@@ -659,6 +659,8 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     // and the plan's own completion flipped off and on again. A completed
     // project with a pending milestone has no app path to it any more, so the
     // loader makes one to show the move is refused too.
+    // G6 (0381, owner 7 Nov): work after the handover is now drafted as additions AFTER these milestones, so a
+    // draft that rewrites them answers `handover_kept`; the additions themselves are 0381's test.
     const h = await hired(20);
     await drafted(h);
     await accept(h);
@@ -669,7 +671,7 @@ describe('a schedule is opened, agreed to, and only then finishes a job', () => 
     // so `/is finished/` — shared by both — tripped the matcher gate for the wrong door. The
     // plan door's raise is still unnamed (deferred: it lives in two 0060 bodies).
     await assert.rejects(() => asParty(h.cu, 'SELECT plan_save_structure($1, $2::jsonb)',
-      [h.req, three]), (e) => e.code === '23514' && e.constraint === 'plan_finished');
+      [h.req, three.replace('العظم', 'الهيكل')]), (e) => e.code === '23514' && e.constraint === 'handover_kept');
     const s1 = await stageId(h, 's1');
     await assert.rejects(() => moveAs(h.co, s1, 'inProgress'),
       (e) => e.code === '23514' && e.constraint === 'plan_finished');

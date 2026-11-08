@@ -280,11 +280,14 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     const W13C = '0347_a_changed_gallery_goes_back_for_review.sql';
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
-      // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. A chain: each step's body,
+      // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. 0381 (G6): an addition after
+      // the handover takes its evidence on a finished project. A chain: each step's body,
       // its declared additions taken out, is the step before's.
       plan_stage_photos_set: [['0314_a_milestones_evidence_is_the_record_once_approved.sql',
         "IF s.status IN ('approved', 'paid') THEN outcome := 'evidence_frozen'; RETURN; END IF; "],
-        ['0376_the_other_side_of_a_quote_or_schedule_is_told.sql', "IF photos IS NOT NULL AND photos > 0 THEN INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system) SELECT r.customer_id, 'serviceRequested', 'صور جديدة لمرحلة في مشروعك', t.body, 'request', s.plan_id, me, false FROM requests r, (SELECT 'أضاف المقاول صورًا لمرحلة \"' || CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END || '\".' AS body) t WHERE r.id = s.plan_id AND r.customer_id <> me AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.account_id = r.customer_id AND n.actor_id = me AND n.title = 'صور جديدة لمرحلة في مشروعك' AND n.body = t.body AND n.target_id = s.plan_id AND n.created_at > now() - interval '15 minutes'); END IF; "]],
+        ['0376_the_other_side_of_a_quote_or_schedule_is_told.sql', "IF photos IS NOT NULL AND photos > 0 THEN INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system) SELECT r.customer_id, 'serviceRequested', 'صور جديدة لمرحلة في مشروعك', t.body, 'request', s.plan_id, me, false FROM requests r, (SELECT 'أضاف المقاول صورًا لمرحلة \"' || CASE WHEN length(s.title) > 40 THEN left(s.title, 40) || '...' ELSE s.title END || '\".' AS body) t WHERE r.id = s.plan_id AND r.customer_id <> me AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.account_id = r.customer_id AND n.actor_id = me AND n.title = 'صور جديدة لمرحلة في مشروعك' AND n.body = t.body AND n.target_id = s.plan_id AND n.created_at > now() - interval '15 minutes'); END IF; "],
+        // 0381 (G6): the finished check reads the milestone's phase.
+        ['0381_work_after_handover_is_its_own_phase.sql', ' AND NOT s.after_handover']],
       listing_photos_set: [W13C, review('listing_images', 'listing_id', 'p_listing_id', 'listings')],
       property_photos_set: [W13C, review('property_images', 'property_id', 'p_property_id', 'properties')],
       ad_photos_set: [W13C, review('sponsored_ad_images', 'ad_id', 'p_ad_id', 'sponsored_ads')],

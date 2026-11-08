@@ -1393,6 +1393,10 @@ export interface PlanStagePhotos {
 }
 
 export interface PlanStages {
+  /**
+   * G6 (0381): a milestone added after the project was completed — «أعمال إضافية بعد التسليم». Written by plan_save_structure alone.
+   */
+  afterHandover: Generated<boolean>;
   amount: Generated<Numeric>;
   dueAt: Timestamp | null;
   id: Generated<string>;

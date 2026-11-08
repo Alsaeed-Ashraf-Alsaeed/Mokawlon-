@@ -29,6 +29,8 @@ export interface PlanStage {
   dueAt: string | null;
   updatedAt: string;
   photos: PlanPhoto[];
+  /** G6 (0381): added after the project was handed over — «أعمال إضافية بعد التسليم». */
+  afterHandover: boolean;
 }
 
 export interface PlanView {
@@ -69,7 +71,7 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
   if (!p || (p.my_role !== 'customer' && p.my_role !== 'contractor')) return null;
   const { rows } = await tx.query(
     `SELECT s.id, s.stage_key, s.ordinal, s.title, s.amount, s.status::text AS status, s.note,
-            s.due_at::text AS due_at, s.updated_at,
+            s.due_at::text AS due_at, s.updated_at, s.after_handover,
             coalesce((SELECT jsonb_agg(jsonb_build_object('ordinal', ph.ordinal,
                                      'url', CASE WHEN ph.upload_id IS NULL THEN ph.url END) ORDER BY ph.ordinal)
                         FROM plan_stage_photos ph WHERE ph.stage_id = s.id), '[]'::jsonb) AS photos
@@ -100,6 +102,7 @@ export async function planFor(tx: Queryer, requestId: string): Promise<PlanView 
       updatedAt: new Date(s.updated_at as string).toISOString(),
       photos: ((s.photos as { ordinal: number; url: string | null }[] | null) ?? [])
         .map((ph) => ({ ordinal: Number(ph.ordinal), url: ph.url === null || ph.url === undefined ? null : String(ph.url) })),
+      afterHandover: s.after_handover === true,
     })),
   };
 }
@@ -108,7 +111,7 @@ export interface StageDraft { id?: string | null; title: string; amount: number;
 
 export type SaveOutcome =
   | { outcome: 'saved'; created: boolean }
-  | { outcome: 'unknown' | 'not_the_customer' | 'no_hire' | 'finished' | 'stage_started_kept' | 'stage_started_frozen' | 'too_many_stages' | 'stages_min' };
+  | { outcome: 'unknown' | 'not_the_customer' | 'no_hire' | 'finished' | 'handover_kept' | 'stage_started_kept' | 'stage_started_frozen' | 'too_many_stages' | 'stages_min' };
 
 /**
  * E2. The customer's draft. Opens the schedule the first time (`plan_open`), then writes the
@@ -133,6 +136,7 @@ export async function savePlan(tx: Queryer, requestId: string, stages: StageDraf
       case 'plan_customer': return { outcome: 'not_the_customer' };
       case 'plan_needs_hire': return { outcome: 'no_hire' };
       case 'plan_finished': return { outcome: 'finished' };
+      case 'handover_kept': return { outcome: 'handover_kept' };
       case 'stage_started_kept': return { outcome: 'stage_started_kept' };
       case 'stage_started_frozen': return { outcome: 'stage_started_frozen' };
       case 'too_many_stages': return { outcome: 'too_many_stages' };
