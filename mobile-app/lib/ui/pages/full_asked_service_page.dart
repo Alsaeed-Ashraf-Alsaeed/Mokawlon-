@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -63,7 +64,12 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     usersCubit.registerAskedServiceView(widget.askedService).then((_) {
       if (mounted) setState(() {});
     });
-    if (_isPublicApiRow) _loadWhole();
+    if (_isPublicApiRow) {
+      _loadWhole();
+    } else if (widget.askedService.apiId.isNotEmpty) {
+      // G2: the poster's own row («طلباتي») is whole already, but its rating is D2's alone.
+      _loadRating();
+    }
     // No «إبلاغ» or «حظر» on your own request (REPORT-BY-CONTENT). A board's row names no customer, so the
     // viewer's own door is asked once; only its 200 takes the menu away.
     if (_isPublicApiRow && !_isOwner) {
@@ -106,10 +112,24 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           ..projectType = whole.projectType
           ..contractScope = whole.contractScope
           ..status = whole.status
-          ..posterFirstName = whole.posterFirstName;
+          ..posterFirstName = whole.posterFirstName
+          ..posterRating = whole.posterRating;
       });
     } catch (_) {
       // Left as the card had it.
+    }
+  }
+
+  /// G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's rating
+  /// as a customer on their own project, from D2 — one read on open, and nothing else of D2 is
+  /// taken over the row «طلباتي» gave. If it fails the row is not drawn.
+  Future<void> _loadRating() async {
+    try {
+      final AskedService? whole = await usersCubit.loadBoardProject(widget.askedService.apiId);
+      if (!mounted || whole?.posterRating == null) return;
+      setState(() => widget.askedService.posterRating = whole!.posterRating);
+    } catch (_) {
+      // No row.
     }
   }
 
@@ -362,6 +382,20 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               AskedServiceStatusBadge(status: widget.askedService.status),
             ],
           ),
+          // G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's
+          // stars as a customer, from D2 — the site's «تقييم صاحب الطلب» row. Nothing until D2 answers.
+          if (widget.askedService.posterRating != null) ...<Widget>[
+            Divider(height: 22.h, color: AppTheme.divider),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text('تقييم صاحب الطلب',
+                      style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                ),
+                PosterRatingPill(rating: widget.askedService.posterRating!),
+              ],
+            ),
+          ],
           // The site itself, when the customer attached a maps link. Half of
           // pricing is distance, and until this button contractors asked for
           // the location in chat on every single job. The URL has already

@@ -417,6 +417,40 @@ void main() {
       expect(find.text('مفتوح'), findsNothing);
     });
 
+    testWidgets('G2: THE CUSTOMER\'S RATING from D2 shows under the poster as «تقييم صاحب الطلب», to a guest and to a party alike; none until D2 answers with one', (WidgetTester tester) async {
+      for (final bool guest in <bool>[true, false]) {
+        isGuestUser = guest;
+        await tester.pumpWidget(const SizedBox.shrink()); // a fresh page: the State reads D2 in initState
+        await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, FullAskedServcePoge(askedService: _row()),
+            cubit: _Cubit(whole: _row()..posterRating = const PosterRating(average: 4.25, count: 3)));
+        await tester.pump();
+        expect(find.text('تقييم صاحب الطلب'), findsOneWidget, reason: 'guest=$guest');
+        expect(find.text('4.3 · 3 تقييم'), findsOneWidget, reason: 'guest=$guest');
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, FullAskedServcePoge(askedService: _row()),
+          cubit: _Cubit(whole: _row()..posterRating = const PosterRating(average: null, count: 0)));
+      await tester.pump();
+      expect(find.text('لا يوجد تقييم بعد'), findsOneWidget, reason: 'unrated is said, not hidden');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row()));
+      await tester.pump();
+      expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'CONTROL: D2 without a rating draws no row');
+    });
+
+    testWidgets('G2: THE POSTER sees their own rating too — their «طلباتي» row is whole, so only D2\'s rating is taken from it', (WidgetTester tester) async {
+      isGuestUser = false;
+      final AskedService mine = _row()..customerPhone = '+966552160053';
+      await tester.pumpWidget(const SizedBox.shrink());
+      await _pump(tester, FullAskedServcePoge(askedService: mine),
+          cubit: _Cubit(whole: _row(details: 'نص آخر')..posterRating = const PosterRating(average: 4, count: 1)));
+      await tester.pump();
+      expect(find.text('تقييم صاحب الطلب'), findsOneWidget);
+      expect(find.text('4.0 · 1 تقييم'), findsOneWidget);
+      expect(find.text('نص آخر'), findsNothing, reason: 'nothing else of D2 replaces the owner\'s row');
+    });
+
     testWidgets('THE PAGE TAKES D2\'s DESCRIPTION: a text the customer edited since the card was read replaces the card\'s', (WidgetTester tester) async {
       isGuestUser = false;
       const String edited = 'ترميم مطبخ كامل مع تغيير البلاط والخزائن العلوية';

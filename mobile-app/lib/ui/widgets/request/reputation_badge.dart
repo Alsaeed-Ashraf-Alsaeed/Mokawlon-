@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/company_model.dart';
 import '../../../styles/app_theme.dart';
 
@@ -99,6 +100,34 @@ class ReputationBadge extends StatelessWidget {
               color: foreground,
               fontWeight: FontWeight.bold,
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// G2 (0382): the customer's rating on their project's page, in the badge's own pill — the
+/// numbers D2 sends, worded by [PosterRating.label].
+class PosterRatingPill extends StatelessWidget {
+  const PosterRatingPill({Key? key, required this.rating}) : super(key: key);
+
+  final PosterRating rating;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+      decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(20.r)),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Icon(rating.rated ? Icons.star : Icons.star_border, size: 12.r, color: AppTheme.accent),
+          SizedBox(width: 4.w),
+          Text(
+            rating.label,
+            textDirection: TextDirection.rtl,
+            style: TextStyle(fontSize: 10.r, color: AppTheme.accent, fontWeight: FontWeight.bold),
           ),
         ],
       ),

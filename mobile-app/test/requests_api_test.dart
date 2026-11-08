@@ -257,6 +257,31 @@ void main() {
     expect(AskedService.fromJson(<String, dynamic>{'customerName': 'محمد العتيبي', 'date': 'x'}).heading, 'محمد العتيبي');
   });
 
+  test('G2: D2\'s posterRating (0382) reaches the page as the two numbers; a board card has none; the model never writes it', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': null},
+    ])..detail = <String, dynamic>{..._card(_p1), 'posterRating': <String, dynamic>{'average': 4.25, 'count': 3}};
+    final AskedService card = _models(await s.api().fetchBoard(reset: true)).single;
+    expect(card.posterRating, isNull, reason: 'a board card carries no rating');
+    final AskedService page = (await s.api().fetchOne(_p1))!;
+    expect(<Object?>[page.posterRating?.average, page.posterRating?.count], <Object?>[4.25, 3]);
+    expect(page.toJson().containsKey('posterRating'), isFalse);
+    s.detail = <String, dynamic>{..._card(_p1), 'posterRating': <String, dynamic>{'average': null, 'count': 0}};
+    final PosterRating unrated = (await s.api().fetchOne(_p1))!.posterRating!;
+    expect(<Object?>[unrated.average, unrated.count], <Object?>[null, 0], reason: 'unrated is still a rating to show');
+  });
+
+  test('G2: the rating in the old badge\'s words, the site\'s six cases (posterRating.test.ts)', () {
+    String label(double? average, int count) => PosterRating(average: average, count: count).label;
+    expect(label(4.25, 3), '4.3 · 3 تقييم');
+    expect(label(4, 1), '4.0 · 1 تقييم');
+    expect(label(3.5, 0), '3.5');
+    expect(label(null, 0), 'لا يوجد تقييم بعد');
+    expect(label(0, 0), 'لا يوجد تقييم بعد');
+    expect(label(7, 2), '5.0 · 2 تقييم');
+    expect(PosterRating.fromJson('4.2'), isNull, reason: 'anything but D2\'s object is no rating');
+  });
+
   test('THE MODEL never writes what only the API sends: photoCount stays off `toJson`, the Firestore write — and a `null` description, which no server sends since 0316, reads as none', () {
     final AskedService r = AskedService.fromJson(<String, dynamic>{'serviceDetails': '', 'photoCount': 3, 'date': 'x'});
     expect(r.photoCount, 3);

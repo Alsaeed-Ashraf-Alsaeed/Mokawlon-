@@ -371,6 +371,12 @@ class AskedService {
   /// written by [toJson].
   bool customerBlockedByCaller;
 
+  /// G2 (0382; the owner, 6 Nov: shown to everyone): the stars contractors gave this project's
+  /// customer AS A CUSTOMER — D2's `posterRating`. Null where D2 did not answer (a board card, a
+  /// server before 0382). The two numbers and nothing else of the customer. Never written by
+  /// [toJson].
+  PosterRating? posterRating;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -404,6 +410,7 @@ class AskedService {
     this.photoCount = 0,
     this.posterFirstName = '',
     this.customerBlockedByCaller = false,
+    this.posterRating,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         // Cut where the photo lists are cut, so the two stay paired by position.
@@ -670,8 +677,40 @@ class AskedService {
       photoCount: e['photoCount'] is num ? (e['photoCount'] as num).toInt().clamp(0, kMaxRequestImages) : 0,
       posterFirstName: asString(e['posterFirstName']),
       customerBlockedByCaller: e['customerBlockedByCaller'] == true,
+      posterRating: PosterRating.fromJson(e['posterRating']),
     );
   }
+}
+
+/// D2's `posterRating` (0382): the average, null when unrated, and how many ratings it is of.
+class PosterRating {
+  const PosterRating({required this.average, required this.count});
+
+  final double? average;
+  final int count;
+
+  /// Null for anything that is not D2's object: a missing field is a server that sends none.
+  static PosterRating? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? average = raw['average'];
+    final Object? count = raw['count'];
+    return PosterRating(
+      average: average is num ? average.toDouble() : null,
+      count: count is num ? count.toInt() : 0,
+    );
+  }
+
+  /// The old app's ReputationBadge words, as the site says them (posterRatingLabel): «4.2 · 3
+  /// تقييم», the number alone for a rating with no count, and «لا يوجد تقييم بعد» — said
+  /// plainly, since a new customer is not a bad one.
+  String get label {
+    final double? a = average;
+    if (a == null || !(a > 0)) return 'لا يوجد تقييم بعد';
+    final String shown = (a > 5 ? 5.0 : a).toStringAsFixed(1);
+    return count > 0 ? '$shown · $count تقييم' : shown;
+  }
+
+  bool get rated => label != 'لا يوجد تقييم بعد';
 }
 
 /// The uploads behind a gallery as an owner read carries them: a string per

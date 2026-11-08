@@ -157,6 +157,8 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     // D2 to a signed caller (W-8g): true only when the caller blocked the customer; absent — a
     // guest, a board card, an older server — is false.
     'customerBlockedByCaller': a['customerBlockedByCaller'] == true,
+    // G2 (0382): D2's customer rating as a customer, as it came — absent on a board card.
+    if (a['posterRating'] is Map) 'posterRating': Map<String, dynamic>.from(a['posterRating'] as Map),
     'isUrgent': a['isUrgent'] == true,
     'projectType': a['projectTypeKey'] ?? '',
     'contractScope': a['contractScope'] ?? '',
