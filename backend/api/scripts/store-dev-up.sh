@@ -58,8 +58,15 @@ labelled=()
 for path in $(docker image inspect -f '{{range $p, $v := .Config.Volumes}}{{$p}} {{end}}' "$IMAGE"); do
   labelled+=(--mount "type=volume,dst=$path,volume-label=$LABEL=1")
 done
+# DOCKER_GROUP (optional, unset by default): the Docker Desktop group the container is listed under, the way a compose
+# project's containers are (owner, 8 Nov: each lane's containers under one parent, e.g. DOCKER_GROUP=mokawlon
+# DOCKER_SERVICE=site-files). Labels only: no compose file exists, nothing reads them, and a rebuild keeps them.
+grouped=()
+if [ -n "${DOCKER_GROUP:-}" ]; then
+  grouped=(--label "com.docker.compose.project=$DOCKER_GROUP" --label "com.docker.compose.service=${DOCKER_SERVICE:-$CONTAINER}")
+fi
 # `${a[@]+"${a[@]}"}`: an empty array under `set -u` is an error in the bash macOS ships.
-docker run -d --name "$CONTAINER" --label "$LABEL=1" ${net[@]+"${net[@]}"} ${mounts[@]+"${mounts[@]}"} \
+docker run -d --name "$CONTAINER" --label "$LABEL=1" ${grouped[@]+"${grouped[@]}"} ${net[@]+"${net[@]}"} ${mounts[@]+"${mounts[@]}"} \
   ${labelled[@]+"${labelled[@]}"} \
   -e MINIO_ROOT_USER="$ROOT_USER" -e MINIO_ROOT_PASSWORD="$ROOT_PASSWORD" \
   -p "127.0.0.1:$PORT:9000" "$IMAGE" server /data >/dev/null
