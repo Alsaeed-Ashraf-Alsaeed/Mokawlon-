@@ -87,6 +87,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'ad_run_ended': 'انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد',
   'nafath_required': 'يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية',
   'not_hired': 'التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة',
+  // A hire not yet done or cancelled (owner, 9 Nov: both sides rate once the project is done or
+  // cancelled; 0389's 409).
+  'job_not_ended': 'التقييم متاح بعد انتهاء المشروع أو إلغائه',
   'already_reviewed': 'سبق أن قيّمت هذا المشروع',
   'blocked': 'لا يمكن التواصل مع هذا الحساب',
   // The client's own label for J2's conflict `self` when the conversation is opened by an advert: the

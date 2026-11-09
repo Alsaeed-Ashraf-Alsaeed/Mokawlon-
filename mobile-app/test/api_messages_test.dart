@@ -48,6 +48,8 @@ const List<String> _wireCodes = <String>[
   'run_ended', 'ad_run_ended',
   // B4 (the portfolio on the API, owner 3 Nov): two hundred projects at most.
   'too_many_projects',
+  // 0389 (owner, 9 Nov): a review of a hire not yet done or cancelled, the reviews route's 409.
+  'job_not_ended',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
