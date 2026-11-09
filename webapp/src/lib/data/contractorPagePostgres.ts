@@ -14,11 +14,12 @@
  * a request that reaches it anyway.
  */
 import { contractorById, resolveContractor } from "../../../../backend/core/src/contractor-detail.ts";
-import { contractorReviews, DEFAULT_LIMIT } from "../../../../backend/core/src/contractor-reviews.ts";
+import { contractorPhotos, contractorReviews, DEFAULT_LIMIT } from "../../../../backend/core/src/contractor-reviews.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { contractorSitemap, type Queryer } from "../../../../backend/core/src/contractors.ts";
 import {
-  contractorDetailFromCore, reviewFromCore, tradeOrder, type ContractorDetailView, type ReviewView,
+  contractorDetailFromCore, reviewFromCore, tradeOrder, workFromCore, type ContractorDetailView, type PortfolioView,
+  type ReviewView,
 } from "@/lib/models/contractorDetail";
 import type { Places } from "./placeCatalogue";
 import type { Trades } from "./tradeCatalogue";
@@ -120,6 +121,81 @@ export async function reviewsPage(
   try {
     const page = await contractorReviews(db, accountId, { limit: REVIEWS_PAGE, ...(cursor ? { cursor } : {}) });
     return { reviews: page.items.map(reviewFromCore), nextCursor: page.nextCursor };
+  } catch (err) {
+    if (err instanceof BadCursorError && cursor) return null;
+    throw err;
+  }
+}
+
+/** A list's page size for every work: one C4 page, fifteen, as the app's ContractorWorksPage reads it. */
+export const WORKS_PAGE = DEFAULT_LIMIT;
+
+/** The list of every work of one contractor (B2), as `/contractor/<slug>/works` draws it. */
+export type ContractorWorksResult =
+  | { kind: "missing" }
+  | { kind: "redirect"; to: string }
+  /** The `?after=` it was given is not a cursor C4 minted: the list starts again at its first page. */
+  | { kind: "restart"; to: string }
+  | {
+      kind: "page";
+      /** The profile's address, which the list's own is under. */
+      profilePath: string;
+      /** The heading's name, «مقاول» when there is none, as the profile's. */
+      name: string;
+      /** The served count, C2's `portfolioTotal`, for the title. */
+      served: number;
+      /** The contractor's account, whose pages «عرض المزيد» reads. */
+      accountId: string;
+      /** The page's works; `null` when C4 did not answer, which the list says in the app's words. */
+      works: PortfolioView[] | null;
+      nextCursor: string | null;
+    };
+
+/**
+ * The list's page from Postgres, as the reviews' list reads its own: the contractor by the profile's resolution, then
+ * one C4 page from `cursor`, or from the newest. Any address but the slug is a redirect to the slug's list; a cursor C4
+ * refuses starts the list again. A first page that does not come is the app's «تعذر تحميل الأعمال», not the error
+ * page: the name and the count are already in hand. Two queries: C2's body and the page.
+ */
+export async function contractorWorksFromPostgres(
+  db: Queryer, segment: string, cursor: string | null,
+): Promise<ContractorWorksResult> {
+  const address = segment.trim();
+  if (address === "") return { kind: "missing" };
+  const hit = await resolveContractor(db, address);
+  if (!hit) return { kind: "missing" };
+  if (hit.matchedBy !== "slug" && hit.slug !== null) {
+    return { kind: "redirect", to: `/contractor/${encodeURIComponent(hit.slug)}/works` };
+  }
+  const detail = await contractorById(db, hit.id, hit.matchedBy);
+  if (!detail) return { kind: "missing" };
+  const profilePath = `/contractor/${encodeURIComponent(detail.slug ?? detail.id)}`;
+  const page = await worksPage(db, detail.id, cursor).catch((err: unknown) => {
+    console.error("contractor works: C4 did not answer", err);
+    return "unread" as const;
+  });
+  if (page === null) return { kind: "restart", to: `${profilePath}/works` };
+  return {
+    kind: "page",
+    profilePath,
+    name: detail.name.trim() || "مقاول",
+    served: detail.portfolioTotal,
+    accountId: detail.id,
+    works: page === "unread" ? null : page.works,
+    nextCursor: page === "unread" ? null : page.nextCursor,
+  };
+}
+
+/**
+ * One page of the list (its «عرض المزيد»), after `cursor`: `null` when C4 refuses the cursor, which the list says in
+ * the API's words for it.
+ */
+export async function worksPage(
+  db: Queryer, accountId: string, cursor: string | null,
+): Promise<{ works: PortfolioView[]; nextCursor: string | null } | null> {
+  try {
+    const page = await contractorPhotos(db, accountId, { limit: WORKS_PAGE, ...(cursor ? { cursor } : {}) });
+    return { works: page.items.map(workFromCore), nextCursor: page.nextCursor };
   } catch (err) {
     if (err instanceof BadCursorError && cursor) return null;
     throw err;

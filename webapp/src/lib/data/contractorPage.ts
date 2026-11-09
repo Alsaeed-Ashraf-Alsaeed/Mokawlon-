@@ -9,19 +9,19 @@
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { decodeSegment } from "@/lib/safe";
-import { detailFromUser, type ContractorDetailView, type ReviewView } from "@/lib/models/contractorDetail";
+import { detailFromUser, type ContractorDetailView, type PortfolioView, type ReviewView } from "@/lib/models/contractorDetail";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { places } from "./placeCatalogue";
 import { trades } from "./tradeCatalogue";
 import { allContractorPhones, getContractor, listReviews } from "./contractors";
 import { listContractorCards } from "./contractorCards";
 import {
-  contractorPageFromPostgres, contractorReviewsFromPostgres, contractorSitemapFromPostgres, reviewsPage,
-  type ContractorPageResult, type ContractorReviewsResult,
+  contractorPageFromPostgres, contractorReviewsFromPostgres, contractorSitemapFromPostgres, contractorWorksFromPostgres,
+  reviewsPage, worksPage, type ContractorPageResult, type ContractorReviewsResult, type ContractorWorksResult,
 } from "./contractorPagePostgres";
 import { relatedFrom } from "./contractorRelated";
 
-export type { ContractorPageResult, ContractorReviewsResult };
+export type { ContractorPageResult, ContractorReviewsResult, ContractorWorksResult };
 
 export async function loadContractorPage(segment: string): Promise<ContractorPageResult> {
   if (publicReadsFrom(process.env) === "postgres") {
@@ -48,6 +48,23 @@ export async function moreContractorReviews(
 ): Promise<{ reviews: ReviewView[]; nextCursor: string | null } | null> {
   if (publicReadsFrom(process.env) !== "postgres") return null;
   return reviewsPage(await publicReader(), accountId, cursor);
+}
+
+/**
+ * The list of every work of one contractor (B2), from Postgres only, as the reviews' list. A page that reads Firestore
+ * draws every work it holds and links nowhere (`ContractorDetailView.allWorks`), so the list is missing there.
+ */
+export async function loadContractorWorks(segment: string, cursor: string | null): Promise<ContractorWorksResult> {
+  if (publicReadsFrom(process.env) !== "postgres") return { kind: "missing" };
+  return contractorWorksFromPostgres(await publicReader(), decodeSegment(segment), cursor);
+}
+
+/** The list's next page, after `cursor` (its «عرض المزيد»); `null` for a cursor C4 refuses, or off Postgres. */
+export async function moreContractorWorks(
+  accountId: string, cursor: string,
+): Promise<{ works: PortfolioView[]; nextCursor: string | null } | null> {
+  if (publicReadsFrom(process.env) !== "postgres") return null;
+  return worksPage(await publicReader(), accountId, cursor);
 }
 
 /** The related rail: see `contractorRelated.ts`. */

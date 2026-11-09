@@ -63,6 +63,7 @@ import { makeTrades } from "@/lib/data/tradeCatalogue";
 import { AppendList } from "@/components/layout/AppendList";
 import { ReviewItem, Reviews, REVIEWS_LIST } from "@/components/Reviews";
 import { AppLink } from "@/components/nav/AppLink";
+import { SeeAll } from "@/components/SeeAll";
 import { ContractorReply } from "@/components/ContractorReply";
 import { ReviewReply } from "@/components/ReviewReply";
 import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
@@ -210,7 +211,9 @@ describe("the profile draws six, then the link", () => {
     const linkTo = async (view: unknown) => {
       reads.page = { kind: "page", view };
       const tree = await Page({ params: Promise.resolve({ address: SLUG }) } as never);
-      return all(tree, (e) => e.type === AppLink && e.props.href === `${PROFILE}/reviews`);
+      // The profile's footer (SeeAll), run as the function it is: the link it draws.
+      return all(tree, (e) => e.type === SeeAll && e.props.href === `${PROFILE}/reviews`)
+        .flatMap((e) => all(SeeAll(e.props as never), (l) => l.type === AppLink && l.props.href === `${PROFILE}/reviews`));
     };
     const drawn = contractorDetailFromCore(core(), reviews(7), names);
     const [link] = await linkTo(drawn);

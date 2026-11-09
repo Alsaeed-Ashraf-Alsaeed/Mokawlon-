@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import { projectPhotosLabel } from "@/lib/projectPhotos";
 import type { Metadata } from "next";
 import { cache } from "react";
 import Image from "next/image";
@@ -11,6 +10,9 @@ import { pageActions, type ContractorDetailView } from "@/lib/models/contractorD
 import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
 import { Reviews } from "@/components/Reviews";
+import { WorkTile, WORKS_GRID } from "@/components/WorkTile";
+import { SeeAll } from "@/components/SeeAll";
+import { NO_WORKS, WORKS_TITLE, worksTitle } from "@/lib/models/allWorks";
 import { ReviewForm } from "@/components/ReviewForm";
 import type { ReviewSubject } from "@/components/reviewForm/reviewFormEngine";
 import type { ReplySubject } from "@/components/reviewReply/replyEngine";
@@ -319,60 +321,20 @@ export default async function ContractorPage({ params }: Params) {
             </Section>
           )}
 
-          {portfolio.length > 0 && (
-            <Section title={`الأعمال السابقة (${worker.portfolioTotal})`}>
-              {/* A grid, not the phone's horizontal shelf. A shelf exists
-                  because a phone has one column and no hover; on a desktop it
-                  hides most of the portfolio behind a scroll gesture nobody
-                  performs with a mouse. Three up, with the images at a fixed
-                  ratio so mixed portrait and landscape photos still align. */}
-              <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          {/* Always drawn, as the app's _projectsSection: the count and the shelf, then «عرض كل الأعمال (N)» when the
+              shelf holds fewer than there are (B2); none yet, the app's words. */}
+          {portfolio.length === 0 ? (
+            <Section title={WORKS_TITLE}>
+              <p className="text-sm text-ink-faint">{NO_WORKS}</p>
+            </Section>
+          ) : (
+            <Section title={worksTitle(worker.portfolioTotal, portfolio.length)}>
+              <ul className={WORKS_GRID}>
                 {portfolio.map((w, i) => (
-                  <li
-                    key={`${w.imageUrl}-${i}`}
-                    className="panel lift relative overflow-hidden"
-                  >
-                    {/* The project's page draws its album (C8). A stretched link, so the tile stays one target. */}
-                    {w.href && (
-                      <Link href={w.href} spinner={false} className="absolute inset-0 z-10" aria-label={w.title || "عمل سابق"} />
-                    )}
-                    {w.imageUrl && (
-                      <div className="relative">
-                        {/* Storage URLs live outside next/image's remotePatterns —
-                            same trade-off as the chat photos. */}
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={safeImageUrl(w.imageUrl)}
-                          alt={w.title || "عمل سابق"}
-                          loading="lazy"
-                          className="aspect-[4/3] w-full bg-tint object-cover"
-                        />
-                        {/* One project, many pictures (PORTFOLIO-GALLERY, 0365): the cover, and how many it holds. */}
-                        {w.photoCount > 1 && (
-                          <span className="absolute bottom-2 start-2 rounded-full bg-black/60 px-2 py-0.5 text-xs text-white tabular-nums">
-                            {projectPhotosLabel(w.photoCount)}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                    <div className="p-4">
-                      {w.title && (
-                        <p className="truncate text-sm font-bold">{w.title}</p>
-                      )}
-                      {w.note && (
-                        <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-ink-muted">
-                          {w.note}
-                        </p>
-                      )}
-                      {agoLabel(w.when) && (
-                        <p className="mt-2 text-xs text-ink-faint">
-                          {agoLabel(w.when)}
-                        </p>
-                      )}
-                    </div>
-                  </li>
+                  <WorkTile key={`${w.imageUrl}-${i}`} work={w} />
                 ))}
               </ul>
+              {worker.allWorks && <SeeAll href={worker.allWorks.href} label={worker.allWorks.label} />}
             </Section>
           )}
 
@@ -389,17 +351,7 @@ export default async function ContractorPage({ params }: Params) {
               replyAs={actions.reply ? replySubject : null}
             />
             {/* The six drawn here, then every review (B2): the app's «عرض كل التقييمات (N)», under the list. */}
-            {worker.allReviews && (
-              <Link
-                href={worker.allReviews.href}
-                className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-accent hover:underline"
-              >
-                {worker.allReviews.label}
-                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M15 18l-6-6 6-6" />
-                </svg>
-              </Link>
-            )}
+            {worker.allReviews && <SeeAll href={worker.allReviews.href} label={worker.allReviews.label} />}
           </Section>
         </div>
 

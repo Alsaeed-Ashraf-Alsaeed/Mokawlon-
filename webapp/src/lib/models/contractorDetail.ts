@@ -58,8 +58,9 @@ import { portfolioOf } from "./project";
 import type { Review } from "./review";
 import { fastResponse, labelOf, riyadhDay } from "./contractorCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
-import type { Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
+import type { PortfolioItem as CoreWork, Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
 import { allReviewsLink, REVIEWS_ON_PROFILE } from "./allReviews";
+import { allWorksLink } from "./allWorks";
 
 export interface ContractorDetailView {
   /** The page's own path, which is also its canonical URL. */
@@ -87,6 +88,8 @@ export interface ContractorDetailView {
   portfolio: PortfolioView[];
   /** How many works there are in all; the strip may show fewer. */
   portfolioTotal: number;
+  /** Postgres only: «عرض كل الأعمال (N)» and where it goes, when there are works past the shelf (B2). */
+  allWorks: { href: string; label: string } | null;
   jobsDone: number;
   /** The rate as the contractor wrote it, `''` when none. */
   hourlyRate: string;
@@ -182,6 +185,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
       imageUrl: p.imageUrl, title: p.name, note: p.comment, when: parseStamp(p.date), photoCount: 1, href: null,
     })),
     portfolioTotal: portfolioOf(u.projects).length,
+    allWorks: null,
     jobsDone: u.jobsDone.length,
     hourlyRate: u.hourlyRate.trim(),
     reviews: reviews.map((r) => ({
@@ -227,17 +231,26 @@ export function contractorDetailFromCore(
     aboutMe: d.aboutMe,
     phone: d.phone,
     whatsapp: d.whatsapp,
-    portfolio: d.portfolio.map((p) => ({
-      imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
-      photoCount: Math.max(1, p.photos?.length ?? 1), href: `/ideas/${encodeURIComponent(p.id)}`,
-    })),
+    portfolio: d.portfolio.map(workFromCore),
     portfolioTotal: d.portfolioTotal,
+    allWorks: allWorksLink(canonicalPath, d.portfolioTotal, d.portfolio.length),
     jobsDone: d.jobsDoneCount,
     hourlyRate: d.hourlyRateText.trim(),
     reviews: reviews.slice(0, REVIEWS_ON_PROFILE).map(reviewFromCore),
     allReviews: allReviewsLink(canonicalPath, d.ratingCount, reviews.length, reviewsNext),
     writeKey: null,
     saveKey: d.id,
+  };
+}
+
+/**
+ * One of core's works, as the page draws it: on the profile's shelf (C2's first twelve) and on the list of every work
+ * (C4), which carry the same fields.
+ */
+export function workFromCore(p: Pick<CoreWork, "id" | "imageUrl" | "title" | "note" | "completedOn" | "photos">): PortfolioView {
+  return {
+    imageUrl: p.imageUrl, title: p.title, note: p.note, when: riyadhDay(p.completedOn ?? ""),
+    photoCount: Math.max(1, p.photos?.length ?? 1), href: `/ideas/${encodeURIComponent(p.id)}`,
   };
 }
 

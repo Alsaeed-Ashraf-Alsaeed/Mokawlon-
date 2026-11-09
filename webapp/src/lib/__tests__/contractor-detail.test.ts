@@ -22,7 +22,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE CONTRACTOR PAGE'S PUBLIC SURFACE (8c), written out: editing it changes what the page publishes. */
 const DETAIL_KEYS = [
-  "aboutMe", "allReviews", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
+  "aboutMe", "allReviews", "allWorks", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
   "phone", "portfolio", "portfolioTotal", "rating", "respondsFast", "response", "reviews",
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
@@ -109,7 +109,8 @@ describe("a past project holds its pictures (PORTFOLIO-GALLERY, 0365)", () => {
   });
 
   it("the page draws the badge only past one picture, and the tile's link only where there is a page", () => {
-    const page = readFileSync(join(__dirname, "..", "..", "app/contractor/[address]/page.tsx"), "utf8");
+    // The profile's tile and the list's are one (B2): WorkTile.
+    const page = readFileSync(join(__dirname, "..", "..", "components/WorkTile.tsx"), "utf8");
     expect(page).toContain("{w.photoCount > 1 && (");
     expect(page).toContain("{w.href && (");
   });
