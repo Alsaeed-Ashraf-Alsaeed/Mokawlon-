@@ -594,9 +594,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       // person filling in the form has to be able to act on it — «الرخصة منتهية» is not «تعذر».
       final PropertiesStates state = cubit.state;
       final String? code = state is PropertiesActionFailureState ? state.error : null;
-      setState(() => _error = code == 'unknown_district'
-          ? Districts.refusal(_location.city.trim())
-          : writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
+      // A district the catalogue does not hold for the city, in the site's sentence (rule 3).
+      if (code == 'unknown_district') {
+        setState(() => _error = Districts.refusal(_location.city.trim()));
+        return;
+      }
+      setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
     // An edit says what became of it, in the cubit's words: back into review, or — nothing

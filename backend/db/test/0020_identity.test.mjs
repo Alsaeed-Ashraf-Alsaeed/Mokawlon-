@@ -93,6 +93,8 @@ describe('every field of the user document has somewhere to go', () => {
     commulativeRating: '0030_contractors', ratingCount: '0030_contractors',
     ratingScore: '0030_contractors', criteriaAvg: '0030_contractors',
     jobsDoneCount: '0030_contractors',   // the API's count of `contractor_jobs_done` (54c); a document holds the list
+    portfolioTotal: '0030_contractors',  // C2's count of `contractor_portfolio` (phone B2); `projects` is its first twelve
+    whatsapp: '0030_contractors',        // C2's proved WhatsApp number, else the phone (phone B2); read, never written
     assessments: '0030_contractors',    // legacy embedded reviews, superseded by 0070
     goods: '0090_listings',             // the pre-migration embedded marketplace
   };

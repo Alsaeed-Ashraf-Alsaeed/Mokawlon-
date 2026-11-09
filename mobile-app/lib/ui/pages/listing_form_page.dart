@@ -539,9 +539,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // `kApiMessages` alone it fell to the general sentence. A seller has to be able to act on it.
       final ListingsStates state = cubit.state;
       final String? code = state is ListingsActionFailureState ? state.error : null;
-      setState(() => _error = code == 'unknown_district'
-          ? Districts.refusal(_city.trim())
-          : ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
+      // A district the catalogue does not hold for the city, in the site's sentence (rule 3).
+      if (code == 'unknown_district') {
+        setState(() => _error = Districts.refusal(_city.trim()));
+        return;
+      }
+      setState(() => _error =
+          ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
       return;
     }
     // An edit says what became of it, in the cubit's words: back into review, or — nothing
