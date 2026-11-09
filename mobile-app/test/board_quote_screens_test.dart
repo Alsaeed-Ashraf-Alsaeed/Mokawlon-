@@ -163,6 +163,83 @@ void main() {
     expect(quotes.filed, 0, reason: 'a quote the API would refuse whole was sent');
   });
 
+  // The walk on 9 Nov: lines of 910,000 under a price of 950,000 went out with the red line unread.
+  // Asked, not refused — a round price over an itemised estimate is an honest offer.
+  testWidgets('THE SHEET asks before an offer whose cost lines do not add up to its price goes, and «تعديل» files nothing', (WidgetTester tester) async {
+    isGuestUser = false;
+    final _Quotes quotes = _Quotes();
+    await _pump(tester, _apiRow(), _Contractor(quotes));
+    await tester.tap(find.text('تقديم عرض سعر'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
+    Future<void> type(String hint, String text) async {
+      await tester.ensureVisible(field(hint));
+      await tester.enterText(field(hint), text);
+      await tester.pump();
+    }
+    Future<void> send() async {
+      await tester.ensureVisible(find.text('إرسال العرض'));
+      await tester.tap(find.text('إرسال العرض'));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await type('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر', 'أنفذ العمل خلال شهر بجودة عالية');
+    await type('اتركه فارغًا إذا كان السعر بعد المعاينة', '950000');
+    await type('المصنعية', '300000');
+    await type('المواد', '550000');
+    await type('أخرى (نقل، تصاريح)', '60000');
+    expect(find.text('مجموع البنود 910,000 ريال، والمبلغ المعلن 950,000 ريال', skipOffstage: false), findsOneWidget,
+        reason: 'the red line follows the typing, and marks thousands as the site\'s and the customer\'s card do');
+    await send();
+    expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsOneWidget);
+    expect(find.text('مجموع البنود 910,000 ريال، والمبلغ المعلن 950,000 ريال. سيرى العميل هذا الفرق في عرضك.'), findsOneWidget);
+    await tester.tap(find.text('تعديل'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(quotes.filed, 0, reason: '«تعديل» went back to the sheet');
+
+    await send();
+    await tester.tap(find.text('إرسال كما هو'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(quotes.filed, 1, reason: 'the contractor may send it as it is');
+  });
+
+  testWidgets('THE CONTROL — lines that add up to the price are sent without a question', (WidgetTester tester) async {
+    isGuestUser = false;
+    final _Quotes quotes = _Quotes();
+    await _pump(tester, _apiRow(), _Contractor(quotes));
+    await tester.tap(find.text('تقديم عرض سعر'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    Finder field(String hint) => find.byWidgetPredicate((Widget w) => w is TextField && w.decoration?.hintText == hint);
+    Future<void> type(String hint, String text) async {
+      await tester.ensureVisible(field(hint));
+      await tester.enterText(field(hint), text);
+      await tester.pump();
+    }
+
+    await type('خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر', 'أنفذ العمل خلال شهر بجودة عالية');
+    await type('اتركه فارغًا إذا كان السعر بعد المعاينة', '950000');
+    await type('المصنعية', '300000');
+    await type('المواد', '550000');
+    await type('أخرى (نقل، تصاريح)', '100000');
+    await tester.ensureVisible(find.text('إرسال العرض'));
+    await tester.tap(find.text('إرسال العرض'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('مجموع البنود لا يساوي المبلغ المعلن'), findsNothing);
+    expect(quotes.filed, 1);
+  });
+
   testWidgets('A GUEST on an API row is drawn nothing by the section, and nothing is asked', (WidgetTester tester) async {
     isGuestUser = true;
     final _Quotes quotes = _Quotes();

@@ -61,6 +61,19 @@ String nextStageId(List<ProposedStage> stages) {
 /// invented numbers, which is worse than collecting none. The comparison view
 /// the customer sees is built to handle an unpriced offer as a first-class
 /// case, not as missing data.
+/// Whether «تفصيل التكلفة» and the stated price disagree by more than a riyal: the red line under
+/// the lines, and the question «إرسال العرض» asks before such an offer goes. One rule for both.
+bool breakdownDisagrees(num parts, num stated) => parts > 0 && stated > 0 && (parts - stated).abs() > 1;
+
+/// The question asked before an offer whose lines do not add up to its price is sent — asked,
+/// not refused: a round price over an itemised estimate is an honest offer. The site's
+/// OfferFormLive asks the same words.
+const String kBreakdownMismatchTitle = 'مجموع البنود لا يساوي المبلغ المعلن';
+const String kBreakdownSendAnyway = 'إرسال كما هو';
+const String kBreakdownEdit = 'تعديل';
+String breakdownMismatchText(num parts, num stated) =>
+    'مجموع البنود ${formatAmount(parts)} ريال، والمبلغ المعلن ${formatAmount(stated)} ريال. سيرى العميل هذا الفرق في عرضك.';
+
 class QuoteFormSheet extends StatelessWidget {
   const QuoteFormSheet({
     Key? key,
@@ -319,8 +332,22 @@ class QuoteFormSheet extends StatelessWidget {
   /// number that is not the sum of their own estimate, and refusing the write
   /// over a rounding difference would be a form nobody can submit; saying the
   /// two disagree is the honest move, and the card says the same thing to the
-  /// customer.
-  Widget _breakdownTotalRow() {
+  /// customer. «إرسال العرض» asks once more before such an offer goes
+  /// ([kBreakdownMismatchTitle]): the walk on 9 Nov sent 910,000 of lines under
+  /// 950,000 with the red line unread.
+  ///
+  /// It listens to the five fields itself. The sheet is rebuilt by its host's
+  /// `StatefulBuilder` only when something calls it, and typing does not: the
+  /// line used to move only when the keyboard's height did, so it could show
+  /// the total from before the last field was typed.
+  Widget _breakdownTotalRow() => AnimatedBuilder(
+        animation: Listenable.merge(<Listenable>[
+          labourController, materialsCostController, equipmentController, otherCostController, priceController,
+        ]),
+        builder: (BuildContext _, Widget? __) => _breakdownTotalLine(),
+      );
+
+  Widget _breakdownTotalLine() {
     num parse(TextEditingController c) =>
         num.tryParse(c.text.trim().replaceAll(',', '')) ?? 0;
     final num sum = parse(labourController) +
@@ -330,7 +357,7 @@ class QuoteFormSheet extends StatelessWidget {
     if (sum <= 0) return const SizedBox.shrink();
 
     final num stated = parse(priceController);
-    final bool disagrees = stated > 0 && (sum - stated).abs() > 1;
+    final bool disagrees = breakdownDisagrees(sum, stated);
 
     return Padding(
       padding: EdgeInsets.only(top: 8.h),
@@ -343,9 +370,9 @@ class QuoteFormSheet extends StatelessWidget {
           Expanded(
             child: Text(
               disagrees
-                  ? 'مجموع البنود ${sum.toInt()} ريال، والمبلغ المعلن '
-                      '${stated.toInt()} ريال'
-                  : 'مجموع البنود ${sum.toInt()} ريال',
+                  ? 'مجموع البنود ${formatAmount(sum)} ريال، والمبلغ المعلن '
+                      '${formatAmount(stated)} ريال'
+                  : 'مجموع البنود ${formatAmount(sum)} ريال',
               textAlign: TextAlign.right,
               style: TextStyle(
                 fontSize: 11.5.r,

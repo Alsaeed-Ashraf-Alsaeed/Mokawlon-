@@ -36,6 +36,7 @@ import 'home/profile_section.dart';
 import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
+import 'home/home_dialogs.dart' show showConfirmDialog;
 import 'home/remote_image.dart';
 import 'list_footer.dart';
 import 'project_plan/plan_entry_card.dart';
@@ -585,6 +586,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               if (stageError != null) {
                 setSheetState(() => formError = stageError);
                 return;
+              }
+
+              // Lines that do not add up to the price are asked about once, not refused
+              // (breakdownDisagrees): the red line alone went unread on the walk, 9 Nov.
+              final num parts = labour + materialsCost + equipment + other;
+              if (breakdownDisagrees(parts, price)) {
+                final bool send = await showConfirmDialog(
+                  sheetContext,
+                  title: kBreakdownMismatchTitle,
+                  message: breakdownMismatchText(parts, price),
+                  confirmText: kBreakdownSendAnyway,
+                  cancelText: kBreakdownEdit,
+                  confirmColor: MyStyles.c2,
+                );
+                if (!send || !sheetContext.mounted) return;
               }
 
               setSheetState(() {
