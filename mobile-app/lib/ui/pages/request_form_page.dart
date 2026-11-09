@@ -76,6 +76,12 @@ class _Limits {
 /// wrong budget had to delete the request and lose its offers. Passing
 /// [existing] opens the whole thing for editing — see `_submit`, which refuses
 /// to touch a request that already carries offers without asking first.
+/// Guideline 1.2 on a project: every free-text answer, not only the description — a catalogue
+/// `text` field is published under the project as the paragraph is. The site's RequestForm has
+/// always checked them all; the app checked the description alone (main2's parity sweep, rule 6).
+String? requestTextRejection(String details, Map<String, dynamic> specs) =>
+    ContentFilter.rejectionReasonForAll(<String?>[details, ...specs.values.whereType<String>()]);
+
 class RequestFormPage extends StatefulWidget {
   const RequestFormPage({
     super.key,
@@ -425,7 +431,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
           return 'لا يمكن أن تكون تفاصيل الخدمة أقل من ثلاث كلمات';
         }
         // Guideline 1.2: objectionable material is refused before it is posted.
-        return ContentFilter.rejectionReasonForAll(<String?>[details]);
+        return requestTextRejection(details, _specs);
     }
 
     // The catalogue steps.
