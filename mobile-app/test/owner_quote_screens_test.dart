@@ -130,6 +130,14 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
     approved.add('${quote.apiId} over ${losers.map((ServiceApplication q) => q.apiId).join(',')}');
   }
 
+  final List<String> rejected = <String>[];
+
+  @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {
+    if (refusal != null) throw refusal!;
+    rejected.add(quote.apiId);
+  }
+
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
   @override
@@ -428,6 +436,53 @@ void main() {
           <Object?>[1, 1, 0], reason: said);
       await tester.pump(const Duration(seconds: 5));
     }
+  });
+
+  testWidgets('«رفض» (main2\'s sweep, rule 7): on each undecided quote of an open project; the dialog names the contractor and '
+      'says the project stays open; confirmed, that quote alone is turned down — «تم رفض العرض», its «قبول» and «رفض» gone, '
+      'the rival\'s kept', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)]);
+    await _pump(tester, _ownApiRow(), _Owner(quotes));
+    expect(find.text('رفض'), findsNWidgets(2));
+    await tester.tap(find.text('رفض').first);
+    await _settle(tester);
+    expect(find.textContaining('سيتم رفض عرض مقاول b وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض'), findsOneWidget);
+    await tester.tap(_inDialog('إلغاء'));
+    await _settle(tester);
+    expect(quotes.rejected, isEmpty, reason: 'cancelled: nothing sent');
+
+    await tester.tap(find.text('رفض').first);
+    await _settle(tester);
+    await tester.tap(_inDialog('رفض'));
+    await _settle(tester);
+    expect(quotes.rejected, <String>['b']);
+    expect(quotes.approved, isEmpty);
+    expect(find.text('تم رفض العرض'), findsOneWidget);
+    expect(find.text('رفض'), findsOneWidget, reason: 'the rival a is still undecided');
+    expect(find.text('قبول'), findsOneWidget, reason: 'b can no longer be accepted; a can');
+  });
+
+  testWidgets('«رفض» REFUSED BY NAME says the server\'s sentence and reads the quotes again', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('b')],
+        refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    await _pump(tester, _ownApiRow(), _Owner(quotes));
+    await tester.tap(find.text('رفض'));
+    await _settle(tester);
+    await tester.tap(_inDialog('رفض'));
+    await _settle(tester);
+    expect(find.text('سبق أن قبلت عرضًا على هذا الطلب'), findsOneWidget);
+    expect(quotes.asked, 2);
+  });
+
+  testWidgets('no «رفض» once someone is hired, on a project no longer open, or on a withdrawn quote', (WidgetTester tester) async {
+    await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('b', status: 'approved'), _apiQuote('a', hoursAgo: 2)])));
+    expect(find.text('رفض'), findsNothing, reason: 'hired: nothing left to decide');
+    await _pump(tester, _ownApiRow(status: 'closed'), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a')])));
+    expect(find.text('رفض'), findsNothing, reason: 'a closed project decides nothing');
+    await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'withdrawn')])));
+    expect(find.text('رفض'), findsNothing, reason: 'withdrawn: not the customer\'s to decide');
+    await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a')])));
+    expect(find.text('رفض'), findsOneWidget, reason: 'the control: one undecided quote on an open project');
   });
 
   testWidgets('A DECISION REFUSED BY NAME is said on the page as its sentence, and the quotes are read again', (WidgetTester tester) async {

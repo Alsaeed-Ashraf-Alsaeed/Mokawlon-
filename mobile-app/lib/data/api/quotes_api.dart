@@ -152,6 +152,14 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
         '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
         const <String, dynamic>{'decision': 'approved'}, auth: true);
   }
+
+  @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {
+    if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
+    await _client.postJson(
+        '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
+        const <String, dynamic>{'decision': 'rejected'}, auth: true);
+  }
 }
 
 /// A quote row the API answered (D11, and D19 under [offerJsonFromApi]) → the document shape

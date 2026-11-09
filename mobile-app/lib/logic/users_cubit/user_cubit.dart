@@ -1755,6 +1755,22 @@ class UsersCubit extends Cubit<UserStates> {
     // The door has told the winner and every loser already, in the decision's own transaction.
   }
 
+  /// «رفض»: turns [application] down alone, as the site does (main2's parity sweep, rule 7). The
+  /// project stays open to every other offer; D16's door tells the contractor «لم يتم قبول عرضك».
+  /// Throws as [approveApplicationFromCubit] does — the API's refusal by name as a StateError
+  /// carrying its sentence. The offer moves to rejected only once the decision has landed.
+  Future<void> rejectApplicationFromCubit({
+    required AskedService askedService,
+    required ServiceApplication application,
+  }) async {
+    try {
+      await _customerQuotes.reject(askedService, application);
+    } on ApiException catch (e) {
+      throw StateError(apiMessage(e));
+    }
+    application.status = ServiceApplicationStatus.rejected;
+  }
+
   /// The customer's "تم إنجاز المشروع": the request moves to completed, the
   /// job lands on the hired contractor's public completed-work count, and the
   /// contractor is told.

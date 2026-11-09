@@ -727,6 +727,56 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
   }
 
+  /// The offer being turned down, while its decision is on the way: one at a time.
+  ServiceApplication? _rejectingFor;
+
+  /// «رفض»: this offer alone, after the customer agrees, the contractor told by the server. The
+  /// project stays open to the rest.
+  Future<void> _reject(ServiceApplication application) async {
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          title: Text('رفض العرض',
+              style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Text(
+            'سيتم رفض عرض ${application.contractorName} وإبلاغه بذلك، ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟',
+            style: MyStyles.textsmall.copyWith(color: Colors.black87),
+          ),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+              child: const Text('رفض'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _rejectingFor = application);
+    bool done = false;
+    String said;
+    try {
+      await _usersCubit.rejectApplicationFromCubit(askedService: widget.askedService, application: application);
+      done = true;
+      said = 'تم رفض العرض';
+    } on StateError catch (e) {
+      // The API's refusal by name — the offer withdrawn meanwhile, someone hired, the project
+      // closed — and the list read again, since what it refused has changed.
+      said = e.message;
+    } catch (_) {
+      said = 'تعذر رفض العرض';
+    }
+    if (!mounted) return;
+    setState(() => _rejectingFor = null);
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
+    if (!done) await _load();
+  }
+
   Future<void> _approve(ServiceApplication application) async {
     // Belt and braces behind the button logic: one hire per project. A second
     // approval would mean two hire records, two review entitlements and two
@@ -1798,10 +1848,27 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ),
             ],
           ),
+          // «رفض» while there is something to decide, as the site draws it: the project open, nobody
+          // hired, this offer still undecided — a lapsed one too, which can no longer be accepted but
+          // can be answered (main2's parity sweep, rule 7).
+          if (_canReject(application))
+            Align(
+              alignment: AlignmentDirectional.centerEnd,
+              child: TextButton(
+                onPressed: _rejectingFor == null ? () => _reject(application) : null,
+                style: TextButton.styleFrom(foregroundColor: Colors.red.shade700),
+                child: _rejectingFor != null && _rejectingFor!.isSameQuoteAs(application)
+                    ? SizedBox(width: 16.r, height: 16.r, child: const CircularProgressIndicator(strokeWidth: 2))
+                    : Text('رفض', style: MyStyles.textsmall.copyWith(fontSize: 12.r, color: Colors.red.shade700)),
+              ),
+            ),
         ],
       ),
     );
   }
+
+  bool _canReject(ServiceApplication application) =>
+      widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
 }
 
 /// The الأحدث / الأقل سعرًا / الأسرع تنفيذًا selector.

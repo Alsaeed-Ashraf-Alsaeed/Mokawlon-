@@ -64,6 +64,8 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {}
   @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {}
+  @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
     myQuoteReads++;
     return mine;

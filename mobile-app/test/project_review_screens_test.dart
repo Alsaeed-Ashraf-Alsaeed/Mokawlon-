@@ -38,6 +38,8 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {}
   @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {}
+  @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;

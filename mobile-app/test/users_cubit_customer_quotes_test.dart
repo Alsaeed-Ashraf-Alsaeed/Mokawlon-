@@ -38,6 +38,14 @@ class _Quotes implements CustomerQuotes {
     if (refusal != null) throw refusal!;
     approved.add('${_key(quote)} over ${losers.map(_key).join(',')}');
   }
+
+  final List<String> rejected = <String>[];
+
+  @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {
+    if (refusal != null) throw refusal!;
+    rejected.add('${project.apiId}|${_key(quote)}');
+  }
 }
 
 String _key(ServiceApplication q) => q.apiId.isNotEmpty ? q.apiId : q.contractorPhone;
@@ -98,6 +106,27 @@ void main() {
         throwsA(isA<StateError>().having((StateError e) => e.message, 'message', 'سبق أن قبلت عرضًا على هذا الطلب')));
     expect(<ServiceApplicationStatus>[a.status, b.status], <ServiceApplicationStatus>[ServiceApplicationStatus.pending, ServiceApplicationStatus.pending]);
     expect(project.status, AskedServiceStatus.open);
+  });
+
+  test('«رفض» turns that one quote down alone: the rivals and the project untouched', () async {
+    final _Quotes quotes = _Quotes();
+    final _Customer cubit = _Customer(quotes);
+    final AskedService project = _ownApiRow();
+    final ServiceApplication a = _apiQuote('a'), b = _apiQuote('b');
+    await cubit.rejectApplicationFromCubit(askedService: project, application: b);
+    expect(quotes.rejected, <String>['$_p1|b']);
+    expect(<ServiceApplicationStatus>[a.status, b.status],
+        <ServiceApplicationStatus>[ServiceApplicationStatus.pending, ServiceApplicationStatus.rejected]);
+    expect(project.status, AskedServiceStatus.open, reason: 'the project stays open to the other offers');
+  });
+
+  test('«رفض» REFUSED reaches the page as the API\'s sentence, and the quote stays undecided', () async {
+    final _Quotes quotes = _Quotes(refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_hired'}));
+    final _Customer cubit = _Customer(quotes);
+    final ServiceApplication b = _apiQuote('b');
+    await expectLater(cubit.rejectApplicationFromCubit(askedService: _ownApiRow(), application: b),
+        throwsA(isA<StateError>().having((StateError e) => e.message, 'message', 'سبق أن قبلت عرضًا على هذا الطلب')));
+    expect(b.status, ServiceApplicationStatus.pending);
   });
 
   test('THE SAME QUOTE is the same by the API\'s address when either carries one, else by the phone — never by two empty phones (API)', () {

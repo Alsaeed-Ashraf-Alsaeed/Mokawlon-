@@ -27,6 +27,10 @@ abstract class CustomerQuotes {
   /// `inProgress` — one decision. The API decides the rivals itself; [losers] is not sent. A
   /// refusal is the API's to raise, by name.
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers});
+
+  /// Turns [quote] down alone (D16 `rejected`): the project stays open to the others, and the door
+  /// tells the contractor «لم يتم قبول عرضك». A refusal is the API's to raise, by name.
+  Future<void> reject(AskedService project, ServiceApplication quote);
 }
 
 /// One page of a project's quotes (D11-PAGE): [items] newest first, [next] where the list goes on

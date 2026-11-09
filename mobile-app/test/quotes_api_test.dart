@@ -293,6 +293,18 @@ void main() {
     expect(jsonDecode(req.body), <String, dynamic>{'decision': 'approved'});
   });
 
+  test('«رفض»: D16, SIGNED, by the same addresses, the body exactly {decision: rejected}; no address, nothing sent', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'status': 'rejected'}), 200, headers: _json));
+    await s.api().reject(_project(), quote(q2));
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
+        <Object?>['POST', '/api/v1/requests/$_p1/applications/$q2/decision', 'Bearer acc']);
+    expect(jsonDecode(req.body), <String, dynamic>{'decision': 'rejected'});
+    await expectLater(s.api().reject(_project(), quote('', phone: _me)), throwsA(isA<StateError>()));
+    await expectLater(s.api().reject(_project(apiId: ''), quote(q1)), throwsA(isA<StateError>()));
+    expect(s.requests.length, 1);
+  });
+
   test('A DECISION REFUSED is the server\'s, left as it named it; a quote or a project with no address is refused before anything is sent', () async {
     final _Server s = _Server(answer: (_) => http.Response(
         jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'already_hired'}}), 409, headers: _json));
