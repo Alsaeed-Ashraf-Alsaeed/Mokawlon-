@@ -55,6 +55,27 @@ class Country {
   String toString() => '$flag $nameAr ($dialCode)';
 }
 
+/// The phone check of every screen that asks for one (sign-in, both sign-ups), the site's
+/// `validatePhone` with its country (webapp/src/lib/phone.ts), word for word:
+///   1. digits only, six to fifteen of them as typed;
+///   2. the number it will actually compose ([Country.composePhone]) is eight to fifteen digits —
+///      the session refuses anything else, after the code was already spent;
+///   3. behind +966 it is a Saudi mobile: 5 and eight more digits. The app used to stop at the
+///      length, so a Saudi number the gateway cannot route went on to a code that never came
+///      (main2's parity sweep, rule 5). Only +966: other countries' plans are not ours to encode.
+String? validatePhone(String raw, Country country) {
+  final String value = raw.trim();
+  if (value.isEmpty) return 'برجاء إدخال رقم الجوال';
+  if (!RegExp(r'^[0-9]+$').hasMatch(value)) return 'برجاء إدخال أرقام فقط';
+  if (value.length < 6 || value.length > 15) return 'رقم الجوال غير صحيح';
+  final String digits = country.composePhone(value).replaceAll(RegExp(r'\D'), '');
+  if (digits.length < 8 || digits.length > 15) return 'رقم الجوال غير صحيح';
+  if (country.dialCode == '+966' && !RegExp(r'^9665\d{8}$').hasMatch(digits)) {
+    return 'رقم الجوال السعودي يبدأ بـ 5 ويتكون من 9 أرقام';
+  }
+  return null;
+}
+
 abstract class Countries {
   /// Default when nothing has been chosen yet.
   static const Country saudiArabia = Country('SA', '+966', 'السعودية', '🇸🇦');

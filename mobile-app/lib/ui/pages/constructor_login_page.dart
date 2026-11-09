@@ -97,13 +97,8 @@ class ConstructorLoginPageState extends State<ConstructorLoginPage> {
     return null;
   }
 
-  String? _validatePhone(String raw) {
-    final String value = raw.trim();
-    if (value.isEmpty) return 'برجاء إدخال رقم الجوال';
-    if (!RegExp(r'^[0-9]+$').hasMatch(value)) return 'برجاء إدخال أرقام فقط';
-    if (value.length < 6 || value.length > 15) return 'رقم الجوال غير صحيح';
-    return null;
-  }
+  /// The site's rule, with the country picked beside the field ([validatePhone]).
+  String? _validatePhone(String raw) => validatePhone(raw, selectedCountry);
 
   String? _validateSerial(String raw) {
     if (!_isCompany) return null;
