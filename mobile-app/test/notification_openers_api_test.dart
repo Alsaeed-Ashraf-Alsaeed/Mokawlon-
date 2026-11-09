@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // A tap on an inbox row from the new backend (K1, P-30) opens what it names, by the API's id
-// (P-31): a contractor by C2; a project by D2, then as the customer's own; a property, a listing
+// (P-31): a contractor by C2; a project as the customer's own, then by D2; a property, a listing
 // (or the listing an old good became) and an advert as the reader's own first — every notice about
 // one is to its owner — then as a public one, an advert's by I2. A row from before the new backend
 // opens only a good, through the API's old address; anything else it names, nothing reads. The page
@@ -239,24 +239,26 @@ void main() {
       expect(_asked, <String>['C2 $_id', 'C2 $_id', 'C2 $_id']);
     });
 
-    testWidgets("a project opens by D2; one the board does not serve, as the customer's own; a D2 that failed is not a dead end", (WidgetTester tester) async {
-      final _Page page = _Page()..users.board = _project;
+    // The order turned on 9 Nov (walk N1-N3): the reader's own first, as a property's, because D2's
+    // row names no customer and a customer's own project read from it opened the stranger's view.
+    testWidgets("a project opens as the customer's own first, then by D2; a D2 that failed opens nothing and throws nothing", (WidgetTester tester) async {
+      final _Page page = _Page()..users.mine = _project;
       final dynamic state = await page.pump(tester);
       final Widget? opened = await state.resolveTarget(_row('request', _id)) as Widget?;
       expect((opened! as FullAskedServcePoge).askedService, same(_project));
-      expect(_asked, <String>['D2 $_id']);
+      expect(_asked, <String>['my project $_id'], reason: 'the board is not asked for a project that is the reader\'s own');
 
       _asked.clear();
       page.users
-        ..board = null
-        ..mine = _project;
+        ..mine = null
+        ..board = _project;
       expect(await state.resolveTarget(_row('request', _id)), isA<FullAskedServcePoge>());
-      expect(_asked, <String>['D2 $_id', 'my project $_id']);
+      expect(_asked, <String>['my project $_id', 'D2 $_id']);
 
       _asked.clear();
       page.users.boardDown = true;
-      expect(await state.resolveTarget(_row('request', _id)), isA<FullAskedServcePoge>());
-      expect(_asked, <String>['D2 $_id', 'my project $_id']);
+      expect(await state.resolveTarget(_row('request', _id)), isNull);
+      expect(_asked, <String>['my project $_id', 'D2 $_id']);
     });
 
     testWidgets("a property opens as the reader's own first — a refused one, which no public read serves — then as a public one", (WidgetTester tester) async {

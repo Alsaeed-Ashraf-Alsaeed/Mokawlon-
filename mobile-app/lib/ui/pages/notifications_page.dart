@@ -643,12 +643,14 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       // the sponsored and property branches below.
       return _openListing(context, byId: targetId ?? '');
     case NotificationTarget.request:
-      // A project by the API's id: D2 first — most notices about a project are to
-      // a contractor — then the customer's own read, for a project of theirs
-      // the board does not serve.
+      // A project by the API's id: the reader's own first (D10), then the board (D2) — the
+      // property branch's order. D2's row names no customer, so a customer's own project read from
+      // it opened the stranger's view: no plan, no contractor, no offers, no buttons, from
+      // «عرض جديد على طلبك», a stage awaiting approval or «اكتمل المشروع» alike (walk N1-N3, 8 Nov).
+      // The site opens /me/requests/{id} for them. A contractor's tap pays one 404 first, on tap only.
       final UsersCubit users = context.read<UsersCubit>();
       final AskedService? request = isApiId(id)
-          ? await _quietly(() => users.loadBoardProject(id)) ?? await users.mineDetailById(id)
+          ? await users.mineDetailById(id) ?? await _quietly(() => users.loadBoardProject(id))
           : null;
       return request == null
           ? null
