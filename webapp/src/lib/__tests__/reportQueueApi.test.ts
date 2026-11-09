@@ -54,12 +54,15 @@ beforeEach(() => { Object.assign(core, { asked: [], visitor: true, badCursor: fa
 const row = (over: Partial<ReportRowApi> = {}): ReportRowApi => ({ ...reportRow(QUEUED, NOW), ...over });
 
 describe("what a row carries to the browser", () => {
-  it("only what it draws, and the reported account's id: never the reporter, the content's keys, the takedown or who decided", () => {
+  it("only what it draws, and the reported account's id: the reporter's number (owner, 9 Nov: A), never the reporter's id, the content's keys, the takedown or who decided", () => {
     const r = reportRow(QUEUED, NOW);
     expect(Object.keys(r).sort()).toEqual([
       "contentSummary", "details", "filedLabel", "heldPhotos", "id", "kindLabel", "othersOpenAgainst", "reasonLabel", "reportedId", "reportedName",
-      "reportedPhone", "resolutionNote", "status"]);
-    for (const hidden of [QUEUED.reporterPhone, QUEUED.reporterId, QUEUED.contentKey, QUEUED.resolvedBy]) expect(JSON.stringify(r)).not.toContain(hidden);
+      "reportedPhone", "reporterPhone", "resolutionNote", "status"]);
+    expect(r.reporterPhone).toBe("+966590008011");
+    for (const hidden of [QUEUED.reporterId, QUEUED.contentKey, QUEUED.resolvedBy]) expect(JSON.stringify(r)).not.toContain(hidden);
+    expect(reportRow({ ...QUEUED, reporterPhone: null }, NOW).reporterPhone, "a guest's report").toBe("");
+    expect(reportRow({ ...QUEUED, reporterPhone: " +966590008011 " }, NOW).reporterPhone).toBe("+966590008011");
     expect(reportRow({ ...QUEUED, reportedId: null, reportedName: null, reportedPhone: null }, NOW))
       .toMatchObject({ reportedId: "", reportedName: "", reportedPhone: "" });
   });
@@ -228,7 +231,22 @@ describe("the half, as it draws", () => {
     expect(out).toContain(`${REPORT_QUEUE_COPY.openOthers} 1`);
     expect(out).toContain(">منذ 3 أيام<");
     for (const t of [REPORT_QUEUE_COPY.noteTitle, REPORT_QUEUE_COPY.noteConfirm, REPORT_QUEUE_COPY.decision]) expect(out).not.toContain(t);
-    expect(out).not.toContain(QUEUED.reporterPhone);
+  });
+
+  it("who reported, after who was reported, as the app's card joins them, the number left to right (owner, 9 Nov: A)", () => {
+    expect(REPORT_QUEUE_COPY.reporter).toBe("المُبلِّغ:");
+    const dart = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/pages/report_queue_api_page.dart"), "utf8");
+    expect(dart).toContain("if (report.reporterPhone.isNotEmpty) 'المُبلِّغ: \\u2066${report.reporterPhone}\\u2069',");
+    expect(dart).toContain("].join('  ·  ');");
+    const reported = `${REPORT_QUEUE_COPY.reported} مؤسسة البناء <span dir="ltr">+966590008012</span>`;
+    const reporter = `المُبلِّغ: <span dir="ltr">+966590008011</span>`;
+    expect(html([row()])).toContain(`${reported}  ·  ${reporter}</p>`);
+    expect(html([row({ reporterPhone: "" })]), "a guest's report: no reporter").toContain(`${reported}</p>`);
+    expect(html([row({ reporterPhone: "" })])).not.toContain("المُبلِّغ:");
+    expect(html([row({ reportedName: "", reportedPhone: "", reportedId: "" })]), "against no account: the reporter alone")
+      .toContain(`<p class="mt-2 text-xs text-ink-faint">${reporter}</p>`);
+    expect(html([row({ reportedName: "", reportedPhone: "", reportedId: "", reporterPhone: "" })]), "neither: no parties line")
+      .not.toContain(`<p class="mt-2 text-xs text-ink-faint">`);
   });
 
   it("a report holding pictures: the heading and each picture, through the image door, in O2's order; none, no heading", () => {

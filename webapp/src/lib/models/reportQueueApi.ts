@@ -38,8 +38,9 @@ export function reportTab(status: unknown): ReportTab {
 
 /**
  * One row as the page draws it: only what is shown, so nothing else reaches the browser — and the reported account's id,
- * which «عرض الحساب» opens and which the open count is lowered by. Not the reporter: the app draws the reporter's
- * number, the site does not, and which way that goes is the owner's to say (PARITY-REPORTS).
+ * which «عرض الحساب» opens and which the open count is lowered by. The reporter's number, as the app's card draws it
+ * («المُبلِّغ:»): the moderators who open this queue see who reported (owner, 9 November 2026, answer A: "the admin can
+ * see it", on both). Never the reporter's id.
  */
 export interface ReportRowApi {
   id: string;
@@ -56,6 +57,8 @@ export interface ReportRowApi {
   reportedId: string;
   reportedName: string;
   reportedPhone: string;
+  /** Who reported, by number; empty for a guest's report, or a reporter with none. */
+  reporterPhone: string;
   /** The OTHER reports still open against the same account — this one not counted. */
   othersOpenAgainst: number;
   /** The pictures the contractor dropped from the reported project while this report was open, kept until it closes
@@ -67,7 +70,7 @@ export interface ReportRowApi {
 export function reportRow(r: {
   id: string; status: string; kindLabel: string; reasonLabel: string; details: string; contentSummary: string; filedAt: string;
   resolutionNote: string; reportedId: string | null; reportedName: string | null; reportedPhone: string | null;
-  openAgainstReported: number; heldPhotos: readonly string[];
+  reporterPhone: string | null; openAgainstReported: number; heldPhotos: readonly string[];
 }, now = new Date()): ReportRowApi {
   const status = reportTab(r.status);
   return {
@@ -75,6 +78,7 @@ export function reportRow(r: {
     filedLabel: agoLabel(new Date(r.filedAt), now) ?? "",
     resolutionNote: status === "pending" ? "" : r.resolutionNote,
     reportedId: r.reportedId ?? "", reportedName: r.reportedName ?? "", reportedPhone: r.reportedPhone ?? "",
+    reporterPhone: (r.reporterPhone ?? "").trim(),
     // O2's count is report_queue's open_against_reported (0120): EVERY pending report against the account, this one
     // included while it is pending (0120's test: two reports, each row reads 2). So a pending row is one fewer and a
     // closed row is the count itself, as the app's QueuedReport.fromJson reads it; a report against no account counts
@@ -123,6 +127,7 @@ export const REPORT_QUEUE_COPY = {
   dismissed: "تم صرف البلاغ",
   failed: "تعذر حفظ القرار، حاول مرة أخرى",
   reported: "المُبلَّغ عنه:",
+  reporter: "المُبلِّغ:",
   decision: "القرار:",
   viewAccount: "عرض الحساب",
   noPage: "لا توجد صفحة عامة لهذا الحساب",

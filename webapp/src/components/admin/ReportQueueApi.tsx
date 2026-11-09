@@ -160,11 +160,22 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
                 </div>
               )}
 
-              {party && (
+              {/* Who was reported, then who reported, as the app's card joins them; each number left to right. */}
+              {(party || r.reporterPhone) && (
                 <p className="mt-2 text-xs text-ink-faint">
-                  {COPY.reported} {party.name}
-                  {party.name && party.phone && " "}
-                  {party.phone && <span dir="ltr">{party.phone}</span>}
+                  {party && (
+                    <>
+                      {COPY.reported} {party.name}
+                      {party.name && party.phone && " "}
+                      {party.phone && <span dir="ltr">{party.phone}</span>}
+                    </>
+                  )}
+                  {party && r.reporterPhone && "  ·  "}
+                  {r.reporterPhone && (
+                    <>
+                      {COPY.reporter} <span dir="ltr">{r.reporterPhone}</span>
+                    </>
+                  )}
                 </p>
               )}
               {r.othersOpenAgainst > 0 && (
