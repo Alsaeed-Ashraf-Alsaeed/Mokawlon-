@@ -148,6 +148,21 @@ void main() {
     expect(await _Server().api().fetchMineDetail(phone: _customer, id: '01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
   });
 
+  test('«ملغي» (0390): D9 and D10 say a project its customer cancelled by its cancelledAt — closed, its chip «ملغي»; one merely '
+      'closed, with the field null or a row from before it, is «مغلق»', () {
+    AskedService read(Map<String, dynamic> row) => AskedService.fromJson(
+        requestJsonFromMine(row, PlaceNames.fromJson(_places), TradeNames.fromJson(_trades), phone: _customer));
+    final AskedService cancelled = read(<String, dynamic>{..._row(id: 'x1', status: 'closed'), 'cancelledAt': '2026-11-09T10:00:00.000Z'});
+    expect(<Object>[cancelled.status.name, cancelled.cancelledAt, cancelled.isCancelled, cancelled.statusLabel, cancelled.isOpen],
+        <Object>['closed', '2026-11-09T10:00:00.000Z', true, 'ملغي', false]);
+    final AskedService closed = read(<String, dynamic>{..._row(id: 'x2', status: 'closed'), 'cancelledAt': null});
+    expect(<Object>[closed.cancelledAt, closed.isCancelled, closed.statusLabel], <Object>['', false, 'مغلق']);
+    final AskedService older = read(_row(id: 'x3', status: 'closed'));
+    expect(<Object>[older.isCancelled, older.statusLabel], <Object>[false, 'مغلق']);
+    // The other states keep their own words, a stamp beside them or not (no server sends one so).
+    expect(read(<String, dynamic>{..._row(id: 'x4', status: 'inProgress'), 'cancelledAt': '2026-11-09T10:00:00.000Z'}).statusLabel, 'قيد التنفيذ');
+  });
+
   test('the API-only fields never reach a Firestore write: toJson carries none of them', () {
     final AskedService whole = AskedService.fromJson(requestJsonFromMine(_detail(), PlaceNames.fromJson(_places), TradeNames.fromJson(_trades), phone: _customer));
     final Map<String, dynamic> written = whole.toJson();

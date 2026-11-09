@@ -130,6 +130,11 @@ AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
 /// target — most requests will have one or two.
 const int kMaxRequestImages = 6;
 
+/// The chip of a project its customer cancelled after hiring («إلغاء المشروع»; owner, 9 Nov,
+/// item 14; 0390): the site's STATUS_LABEL.cancelled, word for word. Its status is `closed`; only
+/// D9 and D10, the customer's own reads, say it was cancelled, so the public board still says «مغلق».
+const String kCancelledProjectLabel = 'ملغي';
+
 class AskedService {
   String customerName, customerImageUrl, customerPhone, serviceDetails, date,location;
 
@@ -144,6 +149,11 @@ class AskedService {
   /// string the rest of this app stores dates in. Empty until [status] is
   /// [AskedServiceStatus.completed].
   String completedAt;
+
+  /// When the customer cancelled this project after hiring («إلغاء المشروع», 0390), as the API
+  /// says it; empty for every other project, and on every read but the customer's own (D9, D10).
+  /// A cancelled project is `closed` for good: no reopen, and both sides may rate.
+  String cancelledAt;
 
   /// Why an admin turned this project down, in their words.
   ///
@@ -391,6 +401,7 @@ class AskedService {
     bool isOpen = true,
     AskedServiceStatus? status,
     this.completedAt = '',
+    this.cancelledAt = '',
     this.reviewNote = '',
     this.reviewedAt = '',
     this.takenDown = false,
@@ -445,6 +456,13 @@ class AskedService {
 
   bool get isInProgress => status == AskedServiceStatus.inProgress;
   bool get isCompleted => status == AskedServiceStatus.completed;
+
+  /// Closed by the customer's «إلغاء المشروع» (0390): `closed` with [cancelledAt] set.
+  bool get isCancelled => status == AskedServiceStatus.closed && cancelledAt.isNotEmpty;
+
+  /// The status as a chip says it: [kCancelledProjectLabel] for a cancelled project, else the
+  /// status's own word.
+  String get statusLabel => isCancelled ? kCancelledProjectLabel : status.label;
 
   /// This request's catalogue entry, or null when it names a type this build
   /// does not know — a request written by a newer build, and every request
@@ -632,6 +650,7 @@ class AskedService {
       status: _statusFrom(e['status'],
           isOpen: asBool(e['isOpen'], fallback: true)),
       completedAt: asString(e['completedAt']),
+      cancelledAt: asString(e['cancelledAt']),
       reviewNote: asString(e['reviewNote']),
       reviewedAt: asString(e['reviewedAt']),
       takenDown: e['takenDown'] == true,

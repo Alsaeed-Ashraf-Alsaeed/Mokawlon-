@@ -1701,6 +1701,7 @@ class UsersCubit extends Cubit<UserStates> {
       if (loaded.isSameRequest(askedService)) {
         loaded.status = askedService.status;
         loaded.completedAt = askedService.completedAt;
+        loaded.cancelledAt = askedService.cancelledAt;
       }
     }
     _safeEmit(CustomersAskedServices(
@@ -1806,6 +1807,27 @@ class UsersCubit extends Cubit<UserStates> {
     return true;
   }
 
+  /// The customer's «إلغاء المشروع» (0390; owner, 9 Nov, item 14): every live hire on the project
+  /// ends, the project closes for good, and the door tells each hired contractor. Returns `true`
+  /// only when the cancel landed; a refusal leaves the project as it was, its token in
+  /// [lastRequestFailure].
+  Future<bool> cancelAskedServiceFromCubit(AskedService askedService) async {
+    lastRequestFailure = null;
+    try {
+      // Through the seam: the cancel's own door.
+      await _requests.cancel(askedService);
+    } catch (e, s) {
+      _logError('cancelAskedServiceFromCubit', e, s);
+      lastRequestFailure = _failureToken(e);
+      return false;
+    }
+    askedService
+      ..status = AskedServiceStatus.closed
+      ..cancelledAt = DateTime.now().toUtc().toIso8601String();
+    _mirrorAskedServiceStatus(askedService);
+    return true;
+  }
+
   /// One of my projects read again by its address, its state taken into the copy the page holds
   /// and into every list. Answers whether the state moved. For the two moments the page's copy
   /// is known to lag: a completion the server refused (it may have completed the project
@@ -1814,10 +1836,11 @@ class UsersCubit extends Cubit<UserStates> {
   Future<bool> refreshMyProjectState(AskedService askedService) async {
     if (askedService.apiId.isEmpty) return false;
     final AskedService? now = await mineDetailById(askedService.apiId);
-    if (now == null || now.status == askedService.status) return false;
+    if (now == null || (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt)) return false;
     askedService
       ..status = now.status
-      ..completedAt = now.completedAt;
+      ..completedAt = now.completedAt
+      ..cancelledAt = now.cancelledAt;
     _mirrorAskedServiceStatus(askedService);
     return true;
   }

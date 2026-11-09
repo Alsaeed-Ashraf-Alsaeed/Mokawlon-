@@ -50,6 +50,19 @@ import 'quotes/quote_widgets.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 
+/// «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from a hired
+/// project, beside «تم إنجاز المشروع». Word for word the site's CancelProject.tsx.
+const String kCancelProjectButton = 'إلغاء المشروع';
+const String kCancelProjectTitle = 'إلغاء المشروع؟';
+const String kCancelProjectBody =
+    'سيتوقف العمل مع المقاول، ولا يمكن إعادة فتح المشروع بعد إلغائه. يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.';
+const String kCancelProjectConfirm = 'نعم، ألغِ المشروع';
+const String kCancelProjectBack = 'تراجع';
+const String kCancelProjectDone = 'تم إلغاء المشروع';
+
+/// The cancel's own words for a refusal no table names: the site's CANCEL_FAILED.
+const String kCancelProjectFailed = 'تعذر إلغاء المشروع، حاول مرة أخرى';
+
 /// The profile a quote from the API opens (H5-1b-3): a card by the contractor's ACCOUNT — the
 /// quote carries no phone — which the profile page resolves itself (C2), as it does a card from the
 /// API's directory. A quote with a phone opens by it instead, the whole document read first.
@@ -170,6 +183,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Whether the completion write is in flight, so the button cannot be
   /// double-tapped into two notifications.
   bool _completing = false;
+
+  /// «إلغاء المشروع» under way: both of the card's exits wait for it.
+  bool _cancelling = false;
 
   /// Where the owner stands on reviewing the hired contractor for THIS project:
   /// written (thank them), may write (offer the composer), or neither — a review
@@ -1000,8 +1016,29 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// store says one may be written: once the hire has ended, done or cancelled
   /// (the owner, 9 November 2026, item 13; 0389, which replaced decision AI's
   /// "from the hire"). The card follows the store, not the project's status.
+  ///
+  /// Beside it, «إلغاء المشروع» (0390; owner, 9 Nov, item 14), the customer's other exit. A
+  /// cancelled project keeps the card for the review, which the store opens once the hire has
+  /// ended, and offers neither exit: the hire is over, and nothing reopens it.
+  /// The schedule's door, on a project being worked on or finished — the site's rule
+  /// (`requests/[slug]/page.tsx`). A cancelled one (0390) is neither: no schedule can be drafted
+  /// on it, and the door would open on «سنبدأ بالمبلغ المتفق عليه…» (walk C1, 9 Nov).
+  bool get _planDoorOpen => widget.askedService.isInProgress || widget.askedService.isCompleted;
+
+  /// No site visit is arranged once the project's work has ended: finished, or cancelled (0390).
+  /// The hired offer stays `approved` after a cancel, so the offer alone still reads as live (walk
+  /// C1, 9 Nov). A cancelled project is `closed` to both sides — the contractor is told only
+  /// «مغلق» (D2) — so a closed project under an approved offer is the cancelled one, on either side.
+  bool _visitsOver(ServiceApplication offer) {
+    final AskedService p = widget.askedService;
+    return p.isCompleted || (offer.isApproved && p.status == AskedServiceStatus.closed);
+  }
+
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
+    final bool cancelled = widget.askedService.isCancelled;
+    final bool ended = completed || cancelled;
+    final bool busy = _completing || _cancelling;
 
     return Container(
       margin: EdgeInsets.only(top: 14.h),
@@ -1013,14 +1050,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           Row(
             children: <Widget>[
               Icon(
-                completed ? Icons.verified_outlined : Icons.flag_outlined,
+                completed
+                    ? Icons.verified_outlined
+                    : cancelled
+                        ? Icons.cancel_outlined
+                        : Icons.flag_outlined,
                 size: 18.r,
                 color: AppTheme.accent,
               ),
               SizedBox(width: 8.w),
               Expanded(
                 child: Text(
-                  completed ? 'اكتمل المشروع' : 'إنجاز المشروع',
+                  completed
+                      ? 'اكتمل المشروع'
+                      : cancelled
+                          ? kCancelProjectDone
+                          : 'إنجاز المشروع',
                   textAlign: TextAlign.right,
                   style: AppTheme.title.copyWith(fontSize: 14.r),
                 ),
@@ -1029,20 +1074,22 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           ),
           SizedBox(height: 6.h),
           Text(
-            completed
+            ended
                 ? (_review?.written ?? false)
                     ? 'شكرًا، تم تسجيل تقييمك لـ ${approved.contractorName}.'
                     : _mayReview(approved)
                         ? 'كيف كان أداء ${approved.contractorName}؟ '
                             'تقييمك يساعد غيرك على الاختيار.'
-                        : 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
+                        : completed
+                            ? 'تم تسجيل إنجاز المشروع مع ${approved.contractorName}.'
+                            : 'أُلغي المشروع مع ${approved.contractorName}.'
                 : 'عندما ينتهي ${approved.contractorName} من العمل، '
                     'أكد الإنجاز هنا ليُضاف إلى أعماله المنجزة.'
                     '${(_review?.written ?? false) ? ' شكرًا، تم تسجيل تقييمك له.' : _mayReview(approved) ? ' ويمكنك تقييمه الآن.' : ''}',
             textAlign: TextAlign.right,
             style: AppTheme.caption.copyWith(height: 1.6),
           ),
-          if (!completed) ...<Widget>[
+          if (!ended) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
               height: 42.h,
@@ -1055,7 +1102,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     borderRadius: BorderRadius.circular(12.r),
                   ),
                 ),
-                onPressed: _completing ? null : _confirmComplete,
+                onPressed: busy ? null : _confirmComplete,
                 icon: _completing
                     ? SizedBox(
                         width: 15.r,
@@ -1070,6 +1117,33 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       fontSize: 13.r,
                       fontWeight: FontWeight.bold,
                       color: Colors.white),
+                ),
+              ),
+            ),
+            // The customer's alone: this card is drawn on the owner's view only, and the server
+            // has no cancel for the contractor.
+            SizedBox(height: 8.h),
+            SizedBox(
+              height: 42.h,
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.red.shade700,
+                  side: BorderSide(color: Colors.red.shade300),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12.r),
+                  ),
+                ),
+                onPressed: busy ? null : _confirmCancel,
+                icon: _cancelling
+                    ? SizedBox(
+                        width: 15.r,
+                        height: 15.r,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.red.shade700),
+                      )
+                    : Icon(Icons.cancel_outlined, size: 17.r),
+                label: Text(
+                  kCancelProjectButton,
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold),
                 ),
               ),
             ),
@@ -1163,6 +1237,43 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // first whether one may be (rev, H6-1).
     if (_canReview(approved)) await _askReviewStanding(approved);
     await _openReviewComposer(approved);
+  }
+
+  /// «إلغاء المشروع» (0390): asked first, in the site's words; then the cancel's door, which ends
+  /// the hire and tells the contractor. Once it lands the project is «ملغي», the card offers neither
+  /// exit, and the store is asked again: the hire has ended, so the review may now be open (0389).
+  /// A refusal says which, and the project is read again, as a refused completion's is: the page's
+  /// copy may be the stale one (a cancel or a completion made elsewhere).
+  Future<void> _confirmCancel() async {
+    final ServiceApplication? approved = _approvedApplication;
+    if (approved == null || _cancelling || _completing) return;
+    final bool confirmed = await showConfirmDialog(
+      context,
+      title: kCancelProjectTitle,
+      message: kCancelProjectBody,
+      confirmText: kCancelProjectConfirm,
+      cancelText: kCancelProjectBack,
+      confirmColor: Colors.red.shade700,
+    );
+    if (!confirmed || !mounted) return;
+
+    setState(() => _cancelling = true);
+    final bool ok = await _usersCubit.cancelAskedServiceFromCubit(widget.askedService);
+    if (!mounted) return;
+    setState(() => _cancelling = false);
+
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(writeFailureText(_usersCubit.lastRequestFailure, otherwise: kCancelProjectFailed))),
+      );
+      await _refreshProject();
+      return;
+    }
+
+    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kCancelProjectDone)));
+    setState(() {});
+    widget.onLifecycleChanged?.call();
+    if (_canReview(approved)) await _askReviewStanding(approved);
   }
 
   /// Asks the review store where the owner stands on reviewing [approved]'s
@@ -1440,7 +1551,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ],
                     // The other half of the same arrangement the customer sees
                     // on their copy of this offer.
-                    if (_mine!.isActionableAt(DateTime.now()))
+                    if (_mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!))
                       SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
@@ -1555,7 +1666,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             ),
           // Only once hired: before approval there is no agreement to track.
           // On a project the API answered it is the API's schedule (E-2).
-          if (_mine != null && _mine!.isApproved)
+          if (_mine != null && _mine!.isApproved && _planDoorOpen)
             PlanEntryCard(
               askedService: widget.askedService,
               viewerSide: 'contractor',
@@ -1656,6 +1767,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           if (_approvedApplication != null) ...[
             _completionCard(_approvedApplication!),
             // On a project the API answered it is the API's schedule (E-2).
+            if (_planDoorOpen)
             PlanEntryCard(
               askedService: widget.askedService,
               viewerSide: 'customer',
@@ -1770,7 +1882,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // Only on offers still worth arranging a visit for. A withdrawn or
           // rejected offer is a record, and asking somebody to a site over one
           // is a wasted morning for both of them.
-          if (application.isActionableAt(DateTime.now()))
+          if (application.isActionableAt(DateTime.now()) && !_visitsOver(application))
             SiteVisitCard(
               application: application,
               myPhone: userPhone ?? '',

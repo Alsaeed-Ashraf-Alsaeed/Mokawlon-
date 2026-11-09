@@ -147,6 +147,24 @@ void main() {
     expect(said('request_cancelled'), 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.');
   });
 
+  test("a refusal of the customer's own project action by one of the cancel's conflict reasons is said in the conflict "
+      "table's words, as the site's request engine says it: a delete of a hired project says to cancel it first (0390)", () {
+    expect(writeFailureText('request_hired', otherwise: 'تعذر حذف الطلب، حاول مرة أخرى'),
+        'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.');
+    expect(writeFailureText('not_cancellable', otherwise: 'تعذر إلغاء المشروع، حاول مرة أخرى'),
+        'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن');
+    expect(writeFailureText('request_cancelled', otherwise: 'x'), 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.');
+    // The main table still comes first, and a token neither table names is the page's own words.
+    expect(writeFailureText('plan_unpaid', otherwise: 'x'), kApiMessages['plan_unpaid']);
+    expect(writeFailureText('blocked', otherwise: 'x'), kApiMessages['blocked']);
+    expect(writeFailureText('no_such_reason', otherwise: 'تعذر إلغاء المشروع، حاول مرة أخرى'), 'تعذر إلغاء المشروع، حاول مرة أخرى');
+    expect(writeFailureText(null, otherwise: 'y'), 'y');
+    // The three are in both tables, word for word (as photo_gone and photo_has_upload are).
+    for (final String reason in <String>['not_cancellable', 'request_hired', 'request_cancelled']) {
+      expect(kApiMessages[reason], kApiConflictMessages[reason], reason: reason);
+    }
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));

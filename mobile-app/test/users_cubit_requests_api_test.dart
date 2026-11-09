@@ -70,6 +70,11 @@ class _ApiWrites implements RequestsWrites {
     if (refuse != null) throw refuse!;
     actions.add('${request.apiId}|completed|$title');
   }
+  @override
+  Future<void> cancel(AskedService request) async {
+    if (refuse != null) throw refuse!;
+    actions.add('${request.apiId}|cancelled');
+  }
 }
 
 class _Owner implements RequestsOwnerReads {
@@ -272,6 +277,36 @@ void main() {
       <String>[for (final AskedService r in c.askedServices) r.apiId],
       <String>[for (final AskedService r in c.myAskedServices) r.apiId],
     ], <List<String>>[<String>[twin], <String>[twin]]);
+  });
+
+  test('«إلغاء المشروع» (0390): the cancel goes through the seam, and the page\'s copy and every list are then «ملغي» — '
+      'closed, with its stamp; a refusal lands by its reason and moves nothing', () async {
+    final _ApiWrites api = _ApiWrites();
+    final UsersCubit c = _cubit(writes: api, owner: _Owner());
+    final AskedService page = _one(apiId: _id)..status = AskedServiceStatus.inProgress;
+    final AskedService listed = _one(apiId: _id)..status = AskedServiceStatus.inProgress;
+    c.myAskedServices.add(listed);
+    expect(await c.cancelAskedServiceFromCubit(page), isTrue);
+    expect(api.actions, <String>['$_id|cancelled']);
+    expect(<Object?>[page.status, page.isCancelled, page.statusLabel, listed.isCancelled, listed.cancelledAt == page.cancelledAt, c.lastRequestFailure],
+        <Object?>[AskedServiceStatus.closed, true, 'ملغي', true, true, null]);
+
+    final UsersCubit refused = _cubit(
+        writes: _ApiWrites(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_cancellable'})),
+        owner: _Owner());
+    final AskedService open = _one(apiId: _id)..status = AskedServiceStatus.open;
+    expect(await refused.cancelAskedServiceFromCubit(open), isFalse);
+    expect(<Object?>[refused.lastRequestFailure, open.status, open.cancelledAt], <Object?>['not_cancellable', AskedServiceStatus.open, '']);
+  });
+
+  test('A PROJECT CANCELLED ELSEWHERE (on the site) is read again by its address and becomes «ملغي» here, though its status '
+      'was already closed', () async {
+    final AskedService gone = _one(apiId: _id)..status = AskedServiceStatus.closed..cancelledAt = '2026-11-09T10:00:00.000Z';
+    final UsersCubit c = _cubit(writes: _ApiWrites(), owner: _Owner(detail: gone));
+    final AskedService page = _one(apiId: _id)..status = AskedServiceStatus.closed;
+    expect(page.isCancelled, isFalse, reason: 'CONTROL: the page\'s copy is not cancelled before the read');
+    expect(await c.refreshMyProjectState(page), isTrue);
+    expect(<Object>[page.isCancelled, page.cancelledAt], <Object>[true, '2026-11-09T10:00:00.000Z']);
   });
 
   test('A PROJECT THE SERVER COMPLETED ITSELF (its last stage paid) is read again by its address, and the page\'s copy and '

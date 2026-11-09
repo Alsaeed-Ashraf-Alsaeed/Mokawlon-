@@ -171,6 +171,22 @@ void main() {
         throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'plan_unpaid')));
   });
 
+  test('«إلغاء المشروع» (0390): POST /requests/:id/cancel as the signed-in customer, nothing in the body; a project with no '
+      'API address is refused before a byte; a refusal reaches the caller by its reason', () async {
+    final _Server s = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'status': 'closed'}), 200, headers: _json));
+    final RequestsWritesApi api = s.api();
+    await api.cancel(_draft(apiId: _id));
+    expect(s.writes.map((http.Request r) => '${r.method} ${r.url.path} ${r.body}'), <String>['POST /api/v1/requests/$_id/cancel {}']);
+    expect(s.writes.single.headers['authorization'], 'Bearer acc');
+    await expectLater(api.cancel(_draft()), _code('not_found'));
+    expect(s.writes.length, 1, reason: 'a project with no API address sent a byte');
+
+    final _Server r = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'not_cancellable'}}), 409, headers: _json));
+    await expectLater(r.api().cancel(_draft(apiId: _id)),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'not_cancellable')));
+  });
+
   test('THE TRIM IS LOAD-BEARING (rev, H4g B4): the app\'s own trade list spells «نقل عفش» with a leading space, the catalogue without — the real entry still finds its id', () {
     final String moving = jobs.singleWhere((String j) => j.contains('نقل عفش'));
     expect(moving, isNot(moving.trim()), reason: 'the list no longer carries the spacing this test pins — re-read the reason before changing it');

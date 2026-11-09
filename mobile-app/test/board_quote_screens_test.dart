@@ -65,9 +65,11 @@ class _Contractor extends UsersCubit {
   String get phone => _me;
 }
 
-AskedService _apiRow() => AskedService.fromJson(<String, dynamic>{
+/// [status] `inProgress` once a quote on it is accepted: the hire moves the project there, and the
+/// schedule's door is drawn only on a project in progress or completed (the site's rule).
+AskedService _apiRow({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'],
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
     });
 
 /// A pending quote with the customer's counter on the table — so a store that negotiates has a
@@ -127,7 +129,7 @@ void main() {
 
   testWidgets('AN ACCEPTED QUOTE draws the plan card on an API row too — the API\'s schedule, by the project\'s address, opened as the CONTRACTOR; a Firestore row\'s card has no address (the control) (API)', (WidgetTester tester) async {
     isGuestUser = false;
-    await _pump(tester, _apiRow(), _Contractor(_Quotes(mine: _approved())));
+    await _pump(tester, _apiRow(status: 'inProgress'), _Contractor(_Quotes(mine: _approved())));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'the accepted quote itself is still shown');
     final PlanEntryCard api = tester.widget(find.byType(PlanEntryCard));
     expect(<String>[api.askedService.apiId, api.viewerSide], <String>[_p1, 'contractor']);

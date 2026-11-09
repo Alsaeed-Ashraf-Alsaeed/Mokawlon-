@@ -18,7 +18,8 @@ import 'package:real_state/styles/my_style.dart';
 /// * مفتوح — green: live, come and bid.
 /// * قيد التنفيذ — blue: taken, somebody is building it.
 /// * مكتمل — teal with a check: finished, this is the state reviews hang off.
-/// * مغلق — grey: off the market without a hire.
+/// * مغلق — grey: off the market without a hire. «ملغي», a project its customer cancelled after
+///   hiring (0390), is closed too and takes its colour; only its word differs.
 Color askedServiceStatusColor(AskedServiceStatus status) {
   switch (status) {
     case AskedServiceStatus.pending:
@@ -59,9 +60,12 @@ IconData askedServiceStatusIcon(AskedServiceStatus status) {
 /// deserialize from their `isOpen` boolean (absent ⇒ open), so this reads
 /// مفتوح for the whole production backlog rather than marking it all closed.
 class AskedServiceStatusBadge extends StatelessWidget {
-  const AskedServiceStatusBadge({super.key, required this.status});
+  const AskedServiceStatusBadge({super.key, required this.status, this.label});
 
   final AskedServiceStatus status;
+
+  /// The word drawn, when it is not [status]'s own: `AskedService.statusLabel`'s «ملغي».
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -87,7 +91,7 @@ class AskedServiceStatusBadge extends StatelessWidget {
           ),
           SizedBox(width: 4.w),
           Text(
-            status.label,
+            label ?? status.label,
             style: MyStyles.textsmall.copyWith(
               fontSize: 11.r,
               color: Colors.white,
@@ -227,6 +231,11 @@ class _AskedServiceStatusToggleState extends State<AskedServiceStatusToggle> {
     // quietly un-hire or un-finish a project with one tap. Those transitions
     // belong to the accept and completion flows in `ApplicationsSection`.
     if (widget.askedService.isInProgress || widget.askedService.isCompleted) {
+      return const SizedBox.shrink();
+    }
+    // A cancelled project stays closed (0390; owner, 9 Nov, item 14): its hire is over, and D5
+    // refuses the reopen as `request_cancelled`. The customer posts a new project instead.
+    if (widget.askedService.isCancelled) {
       return const SizedBox.shrink();
     }
     // Nothing to open or close while an admin still has the project. The

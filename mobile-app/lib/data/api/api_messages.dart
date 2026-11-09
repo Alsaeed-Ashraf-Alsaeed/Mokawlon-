@@ -61,6 +61,13 @@ const Map<String, String> kApiMessages = <String, String>{
   'photo_has_upload': 'تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ',
   // A project's lifecycle (D5, D6; H4h-3), by the reason the conflict carries.
   'not_toggleable': 'لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق',
+  // The customer's cancel of a hired project (0390; owner, 9 Nov, items 14 and 16): three conflict
+  // reasons, so each is in kApiConflictMessages too, word for word, as the site's request engine
+  // says them. The pages read their refusal by reason through writeFailureText, which reads this
+  // table: without them a delete of a hired project said the page's «تعذر» and not «ألغِ المشروع أولًا».
+  'not_cancellable': 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن',
+  'request_hired': 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.',
+  'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
   // Not in progress is two states, and the commoner one on a hired project is the later: the
   // server completes a project itself when its last stage is paid. «لم يبدأ تنفيذه بعد» said
   // the earlier of a finished project (rev22, API-ONLY O-5); the page reads the project again.

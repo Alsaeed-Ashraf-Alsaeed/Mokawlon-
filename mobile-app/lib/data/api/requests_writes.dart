@@ -33,6 +33,10 @@ abstract class RequestsWrites {
   /// contractor's record.
   Future<void> complete(AskedService request, {required String completedAt, String? title});
 
+  /// «إلغاء المشروع» (0390; owner, 9 Nov, item 14): the customer ends their hired project. Only
+  /// one in progress is cancelled; anything else is refused as `not_cancellable`.
+  Future<void> cancel(AskedService request);
+
   /// Invites [contractor] to quote on [request]: true when this call invited them, false when
   /// this customer had invited them to it already; any refusal is the store's to raise.
   Future<bool> invite(AskedService request, UserModel contractor);
@@ -104,6 +108,14 @@ class RequestsWritesApi implements RequestsWrites {
   Future<void> complete(AskedService request, {required String completedAt, String? title}) async {
     await _client.postJson('/requests/${_address(request)}/complete',
         <String, dynamic>{if (title != null && title.trim().isNotEmpty) 'title': title.trim()}, auth: true);
+  }
+
+  /// «إلغاء المشروع» (0390): `POST /requests/:id/cancel`, the customer's alone, answered
+  /// `{status: closed}`. The door ends every live hire on the project and tells each hired
+  /// contractor itself; the contractor has no such door.
+  @override
+  Future<void> cancel(AskedService request) async {
+    await _client.postJson('/requests/${_address(request)}/cancel', const <String, dynamic>{}, auth: true);
   }
 
   /// The project's API address — or `not_found` before a byte is sent, for a

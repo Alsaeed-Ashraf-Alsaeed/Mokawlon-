@@ -379,7 +379,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                 ),
                 SizedBox(width: 5.w),
               ],
-              AskedServiceStatusBadge(status: widget.askedService.status),
+              AskedServiceStatusBadge(status: widget.askedService.status, label: widget.askedService.statusLabel),
             ],
           ),
           // G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's

@@ -261,7 +261,8 @@ class ProjectCard extends StatelessWidget {
     }
     final Color colour = askedServiceStatusColor(status);
     return AppChip(
-      label: status.label,
+      // «ملغي» for a project its customer cancelled (0390), on their own list alone.
+      label: askedService.statusLabel,
       icon: askedServiceStatusIcon(status),
       color: colour,
       background: colour.withValues(alpha: 0.10),
