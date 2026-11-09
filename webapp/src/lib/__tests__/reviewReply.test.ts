@@ -236,6 +236,22 @@ describe("the widget asks only its engine (ReviewReplyLive)", () => {
     await r.submit();
     expect(r.alert()).toEqual(["تعذر نشر الرد، حاول مرة أخرى"]);
   });
+
+  it("an answer that landed is drawn in place, as stored: a review «عرض المزيد» added is not redrawn by the refresh (B2's walk)", async () => {
+    const { ContractorReply } = await import("@/components/ContractorReply");
+    const w = await mount();
+    await w.press("الرد على هذا التقييم");
+    w.type(`  ${"ب".repeat(305)}  `);
+    await w.submit();
+    const shown = all(w.draw(), (e) => e.type === ContractorReply);
+    expect(shown.map((e) => e.props.text)).toEqual(["ب".repeat(300)]);
+    expect([all(w.draw(), (e) => e.type === "form").length, all(w.draw(), (e) => e.type === "button").length]).toEqual([0, 0]);
+    fresh(); eng.calls = []; eng.sent = { ok: false, message: "تعذر نشر الرد، حاول مرة أخرى" };
+    const r = await mount();
+    await r.press("الرد على هذا التقييم"); r.type("رد"); await r.submit();
+    expect(all(r.draw(), (e) => e.type === ContractorReply), "a refusal draws no answer").toEqual([]);
+    expect(all(r.draw(), (e) => e.type === "form")).toHaveLength(1);
+  });
 });
 
 describe("the gate in front of the widget (ReviewReply)", () => {
@@ -267,9 +283,11 @@ describe("the review list and the page hand the widget whom it answers for, by t
   const review = (id: string, over: Record<string, unknown> = {}) => ({ id, raterName: "عميل", raterImageUrl: "", rate: 5, body: "", when: null, reply: null, raterKey: null, ...over });
 
   it("on the new backend, every review not yet answered; on Firebase, those that carry their reviewer's phone; none once answered", async () => {
-    const { Reviews } = await import("@/components/Reviews");
+    const { Reviews, ReviewItem } = await import("@/components/Reviews");
     const { ReviewReply } = await import("@/components/ReviewReply");
-    const widgets = (replyAs: unknown, reviews: unknown[]) => all(Reviews({ reviews, replyAs } as never), (e) => e.type === ReviewReply).map((e) => e.props);
+    // Each review is drawn by ReviewItem (the profile's, and the list of every review's, B2): run it, then read its widget.
+    const widgets = (replyAs: unknown, reviews: unknown[]) => all(Reviews({ reviews, replyAs } as never), (e) => e.type === ReviewItem)
+      .flatMap((item) => all(ReviewItem(item.props as never), (e) => e.type === ReviewReply)).map((e) => e.props);
     const list = [review("r1"), review("r2", { raterKey: RATER }), review("r3", { reply: "شكراً", raterKey: RATER })];
     expect(widgets(API_SUBJECT, list)).toEqual([
       { subject: API_SUBJECT, review: { id: "r1", raterKey: null } }, { subject: API_SUBJECT, review: { id: "r2", raterKey: RATER } }]);

@@ -7,6 +7,7 @@ import { agoLabel } from "@/lib/models/time";
 import type { ReviewView } from "@/lib/models/contractorDetail";
 import { safeImageUrl } from "@/lib/safe";
 import { ReviewReply } from "@/components/ReviewReply";
+import { ContractorReply } from "@/components/ContractorReply";
 import type { ReplySubject } from "@/components/reviewReply/replyEngine";
 
 /**
@@ -46,51 +47,57 @@ export function Reviews({
   }
 
   return (
-    <ul className="flex flex-col gap-4">
-      {reviews.map((r) => {
-        const when = agoLabel(r.when);
-        return (
-          <li key={r.id} className="card p-5">
-            <div className="flex items-center gap-3">
-              <Image
-                src={safeImageUrl(r.raterImageUrl)}
-                alt=""
-                width={36}
-                height={36}
-                className="size-11 shrink-0 rounded-full bg-tint object-cover"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">
-                  {r.raterName || "عميل"}
-                </p>
-                <div className="mt-0.5 flex items-center gap-2">
-                  <Stars value={r.rate} size={14} />
-                  {when && <span className="text-xs text-ink-faint">{when}</span>}
-                </div>
-              </div>
-            </div>
-
-            {r.body && (
-              <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">
-                {r.body}
-              </p>
-            )}
-
-            {r.reply ? (
-              <div className="ms-6 mt-4 rounded-2xl border-s-2 border-accent/30 bg-accent-soft/60 p-4">
-                <p className="text-xs font-bold text-accent">رد المقاول</p>
-                <p className="mt-1.5 whitespace-pre-line text-sm leading-relaxed text-ink-muted">
-                  {r.reply}
-                </p>
-              </div>
-            ) : replyAs && (replyAs.from === "api" || r.raterKey !== null) ? (
-              // The right of reply, offered only to the reviewed party — and
-              // only while it is unused, because both stores allow exactly one.
-              <ReviewReply subject={replyAs} review={{ id: r.id, raterKey: r.raterKey }} />
-            ) : null}
-          </li>
-        );
-      })}
+    <ul className={REVIEWS_LIST}>
+      {reviews.map((r) => (
+        <ReviewItem key={r.id} review={r} replyAs={replyAs} />
+      ))}
     </ul>
+  );
+}
+
+/** The list the reviews sit in: on the profile, and on the list of every review (B2). */
+export const REVIEWS_LIST = "flex flex-col gap-4";
+
+/**
+ * One review, as an item of `REVIEWS_LIST`: the profile's six, and every page of the list of all of them, whose
+ * «عرض المزيد» draws its new ones with this on the server.
+ */
+export function ReviewItem({ review: r, replyAs }: { review: ReviewView; replyAs: ReplySubject | null }) {
+  const when = agoLabel(r.when);
+  return (
+    <li className="card p-5">
+      <div className="flex items-center gap-3">
+        <Image
+          src={safeImageUrl(r.raterImageUrl)}
+          alt=""
+          width={36}
+          height={36}
+          className="size-11 shrink-0 rounded-full bg-tint object-cover"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-bold">
+            {r.raterName || "عميل"}
+          </p>
+          <div className="mt-0.5 flex items-center gap-2">
+            <Stars value={r.rate} size={14} />
+            {when && <span className="text-xs text-ink-faint">{when}</span>}
+          </div>
+        </div>
+      </div>
+
+      {r.body && (
+        <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">
+          {r.body}
+        </p>
+      )}
+
+      {r.reply ? (
+        <ContractorReply text={r.reply} />
+      ) : replyAs && (replyAs.from === "api" || r.raterKey !== null) ? (
+        // The right of reply, offered only to the reviewed party — and
+        // only while it is unused, because both stores allow exactly one.
+        <ReviewReply subject={replyAs} review={{ id: r.id, raterKey: r.raterKey }} />
+      ) : null}
+    </li>
   );
 }

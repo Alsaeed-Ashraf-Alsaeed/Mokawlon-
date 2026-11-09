@@ -46,6 +46,9 @@
  *    there (W-6a: B7 and F1), and whose reply widget it is (W-6b: B1 and F3). The directory's API answers it
  *    to anybody, and the page's own address falls back to it when there is no slug. `null` on
  *    Firestore.
+ *  - `allReviews`: the link to every review (B2), when there are more than the six the page draws. On Firestore the
+ *    page keeps drawing the twelve it reads, with no link: that build goes whole (owner, 9 November 2026), and its
+ *    list would be a second reader of a collection nothing else will read.
  */
 import {
   earnedRating, isVerified, respondsFast, responseLabel, VERIFICATION_LABEL, type UserModel,
@@ -56,6 +59,7 @@ import type { Review } from "./review";
 import { fastResponse, labelOf, riyadhDay } from "./contractorCard";
 import type { ContractorDetail as CoreDetail } from "../../../../backend/core/src/contractor-detail.ts";
 import type { Review as CoreReview } from "../../../../backend/core/src/contractor-reviews.ts";
+import { allReviewsLink, REVIEWS_ON_PROFILE } from "./allReviews";
 
 export interface ContractorDetailView {
   /** The page's own path, which is also its canonical URL. */
@@ -87,6 +91,8 @@ export interface ContractorDetailView {
   /** The rate as the contractor wrote it, `''` when none. */
   hourlyRate: string;
   reviews: ReviewView[];
+  /** Postgres only: «عرض كل التقييمات (N)» and where it goes, when there are reviews past the ones drawn (B2). */
+  allReviews: { href: string; label: string } | null;
   /** Firestore only: the phone the page's six Firestore-writing widgets are keyed by. */
   writeKey: { phone: string } | null;
   /** Postgres only: the contractor's account id, what the save toggle saves on the new backend (W-2u). */
@@ -182,6 +188,7 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
       id: r.id, raterName: r.raterName, raterImageUrl: r.raterImageUrl, rate: r.rate, body: r.body,
       when: parseStamp(r.date), reply: r.reply ? r.reply : null, raterKey: r.raterPhone,
     })),
+    allReviews: null,
     writeKey: { phone: u.phone },
     saveKey: null,
   };
@@ -189,7 +196,8 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
 
 /**
  * A Postgres contractor (core's C2) with their reviews (C3), as their page: with the trade
- * labels, primary first, and the city's name.
+ * labels, primary first, and the city's name. The page draws the first six reviews of the C3 page it holds, and links
+ * to the rest when it holds more or C3 has another page (`reviewsNext`, its cursor), as the app's profile does.
  *
  * Reads only what the page shows. C2 also carries the ids, the region, the Nafath flag
  * (the page shows the one badge), the service areas, the rate in halalas, and each work's
@@ -197,10 +205,12 @@ export function detailFromUser(u: UserModel, reviews: readonly Review[]): Contra
  */
 export function contractorDetailFromCore(
   d: CoreDetail, reviews: readonly CoreReview[], names: { trades: string[]; city: string | null },
+  reviewsNext: string | null = null,
 ): ContractorDetailView {
   const minutes = d.avgResponseMinutes;
+  const canonicalPath = `/contractor/${encodeURIComponent(d.slug ?? d.id)}`;
   return {
-    canonicalPath: `/contractor/${encodeURIComponent(d.slug ?? d.id)}`,
+    canonicalPath,
     name: d.name.trim() || "مقاول",
     imageUrl: d.imageUrl,
     verified: d.verified,
@@ -224,19 +234,25 @@ export function contractorDetailFromCore(
     portfolioTotal: d.portfolioTotal,
     jobsDone: d.jobsDoneCount,
     hourlyRate: d.hourlyRateText.trim(),
-    reviews: reviews.map((r) => ({
-      id: r.id,
-      raterName: r.raterName,
-      // Core publishes no reviewer photo: the placeholder, as for a Firestore review without one.
-      raterImageUrl: "",
-      rate: r.rate,
-      body: r.body,
-      when: stamp(r.writtenAt),
-      reply: r.reply,
-      raterKey: null,
-    })),
+    reviews: reviews.slice(0, REVIEWS_ON_PROFILE).map(reviewFromCore),
+    allReviews: allReviewsLink(canonicalPath, d.ratingCount, reviews.length, reviewsNext),
     writeKey: null,
     saveKey: d.id,
+  };
+}
+
+/** One of core's reviews (C3), as the page draws it: on the profile, and on the list of every review. */
+export function reviewFromCore(r: CoreReview): ReviewView {
+  return {
+    id: r.id,
+    raterName: r.raterName,
+    // Core publishes no reviewer photo: the placeholder, as for a Firestore review without one.
+    raterImageUrl: "",
+    rate: r.rate,
+    body: r.body,
+    when: stamp(r.writtenAt),
+    reply: r.reply,
+    raterKey: null,
   };
 }
 

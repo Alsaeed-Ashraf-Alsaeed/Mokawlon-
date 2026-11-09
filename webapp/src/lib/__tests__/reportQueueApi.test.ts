@@ -205,7 +205,7 @@ describe("«عرض الحساب»: the reported account's public page, through C
     expect(accountPageAnswered({ ok: false, status: 404, error: { code: "not_found" } }, msg)).toEqual({ kind: "none", message: REPORT_QUEUE_COPY.noPage });
     expect(accountPageAnswered({ ok: false, status: 0, error: { code: "network" } }, msg)).toEqual({ kind: "none", message: "رسالة network" });
     // The same address the site's own cards and C2's detail mint.
-    expect(web("lib/models/contractorDetail.ts")).toContain("canonicalPath: `/contractor/${encodeURIComponent(d.slug ?? d.id)}`,");
+    expect(web("lib/models/contractorDetail.ts")).toContain("const canonicalPath = `/contractor/${encodeURIComponent(d.slug ?? d.id)}`;");
   });
 
   it("the half asks C2 by the account's id, in a tab opened inside the click and cut from this page", () => {

@@ -45,6 +45,8 @@ export interface MorePage {
   next: string | null;
   /** The crawlable URL for that cursor, so the link stays honest as it moves. */
   href: string | null;
+  /** The page could not be read, in these words: nothing is added and the control stays, as after a failure. */
+  failed?: string;
 }
 
 export function AppendList({
@@ -55,6 +57,7 @@ export function AppendList({
   load,
   label = "عرض المزيد",
   endLabel,
+  failedLabel = "تعذر تحميل المزيد — حدّث الصفحة وحاول مرة أخرى.",
 }: {
   /** The first page, server-rendered. Stays exactly as it is. */
   children: ReactNode;
@@ -69,11 +72,14 @@ export function AppendList({
   /** Said once, when the collection runs out under the reader rather than
    *  above them. Omitted for a list where "that is all" is obvious. */
   endLabel?: string;
+  /** Said when a page did not come. A list that mirrors one of the app's says it in the app's words. */
+  failedLabel?: string;
 }) {
   const [pages, setPages] = useState<ReactNode[]>([]);
   const [cursor, setCursor] = useState(initialNext);
   const [href, setHref] = useState(initialHref);
-  const [failed, setFailed] = useState(false);
+  // What to say about the last press, when it brought nothing: `failedLabel`, or the page's own words.
+  const [failed, setFailed] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [exhausted, setExhausted] = useState(false);
 
@@ -90,10 +96,14 @@ export function AppendList({
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
     if (!cursor || pending) return;
     e.preventDefault();
-    setFailed(false);
+    setFailed(null);
     startTransition(async () => {
       try {
         const page = await load(cursor);
+        if (page.failed) {
+          setFailed(page.failed);
+          return;
+        }
         setPages((prev) => [...prev, page.rows]);
         setCursor(page.next);
         setHref(page.href);
@@ -101,7 +111,7 @@ export function AppendList({
       } catch {
         // The link underneath still works. Saying so is more useful than a
         // spinner that stopped for no stated reason.
-        setFailed(true);
+        setFailed(failedLabel);
       }
     });
   }
@@ -137,8 +147,8 @@ export function AppendList({
       )}
 
       {failed && (
-        <p className="mt-4 text-center text-sm text-red-700">
-          تعذر تحميل المزيد — حدّث الصفحة وحاول مرة أخرى.
+        <p role="alert" className="mt-4 text-center text-sm text-red-700">
+          {failed}
         </p>
       )}
 

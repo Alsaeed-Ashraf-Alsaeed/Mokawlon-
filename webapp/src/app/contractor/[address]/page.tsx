@@ -388,6 +388,18 @@ export default async function ContractorPage({ params }: Params) {
               reviews={reviews}
               replyAs={actions.reply ? replySubject : null}
             />
+            {/* The six drawn here, then every review (B2): the app's «عرض كل التقييمات (N)», under the list. */}
+            {worker.allReviews && (
+              <Link
+                href={worker.allReviews.href}
+                className="mt-5 inline-flex items-center gap-1.5 text-sm font-bold text-accent hover:underline"
+              >
+                {worker.allReviews.label}
+                <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M15 18l-6-6 6-6" />
+                </svg>
+              </Link>
+            )}
           </Section>
         </div>
 

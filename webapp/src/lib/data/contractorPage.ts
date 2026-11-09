@@ -9,18 +9,19 @@
 import { publicReadsFrom } from "@/lib/postgres/mode";
 import { publicReader } from "@/lib/postgres/reader";
 import { decodeSegment } from "@/lib/safe";
-import { detailFromUser, type ContractorDetailView } from "@/lib/models/contractorDetail";
+import { detailFromUser, type ContractorDetailView, type ReviewView } from "@/lib/models/contractorDetail";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { places } from "./placeCatalogue";
 import { trades } from "./tradeCatalogue";
 import { allContractorPhones, getContractor, listReviews } from "./contractors";
 import { listContractorCards } from "./contractorCards";
 import {
-  contractorPageFromPostgres, contractorSitemapFromPostgres, type ContractorPageResult,
+  contractorPageFromPostgres, contractorReviewsFromPostgres, contractorSitemapFromPostgres, reviewsPage,
+  type ContractorPageResult, type ContractorReviewsResult,
 } from "./contractorPagePostgres";
 import { relatedFrom } from "./contractorRelated";
 
-export type { ContractorPageResult };
+export type { ContractorPageResult, ContractorReviewsResult };
 
 export async function loadContractorPage(segment: string): Promise<ContractorPageResult> {
   if (publicReadsFrom(process.env) === "postgres") {
@@ -30,6 +31,23 @@ export async function loadContractorPage(segment: string): Promise<ContractorPag
   const worker = await getContractor(phone);
   if (!worker) return { kind: "missing" };
   return { kind: "page", view: detailFromUser(worker, await listReviews(worker.phone)) };
+}
+
+/**
+ * The list of every review of one contractor (B2), from Postgres only. A page that reads Firestore draws the twelve it
+ * reads and links nowhere (`ContractorDetailView.allReviews`), so the list is missing there.
+ */
+export async function loadContractorReviews(segment: string, cursor: string | null): Promise<ContractorReviewsResult> {
+  if (publicReadsFrom(process.env) !== "postgres") return { kind: "missing" };
+  return contractorReviewsFromPostgres(await publicReader(), decodeSegment(segment), cursor);
+}
+
+/** The list's next page, after `cursor` (its «عرض المزيد»); `null` for a cursor C3 refuses, or off Postgres. */
+export async function moreContractorReviews(
+  accountId: string, cursor: string,
+): Promise<{ reviews: ReviewView[]; nextCursor: string | null } | null> {
+  if (publicReadsFrom(process.env) !== "postgres") return null;
+  return reviewsPage(await publicReader(), accountId, cursor);
 }
 
 /** The related rail: see `contractorRelated.ts`. */

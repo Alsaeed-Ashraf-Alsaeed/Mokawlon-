@@ -12,7 +12,7 @@ import type { Review } from "@/lib/models/review";
 import type { ContractorCardView } from "@/lib/models/contractorCard";
 import { relatedFrom } from "@/lib/data/contractorRelated";
 import {
-  contractorPageFromPostgres, contractorSitemapFromPostgres, REVIEWS_ON_PAGE,
+  contractorPageFromPostgres, contractorSitemapFromPostgres, REVIEWS_PAGE,
 } from "@/lib/data/contractorPagePostgres";
 import { makePlaces } from "@/lib/data/placeCatalogue";
 import { makeTrades } from "@/lib/data/tradeCatalogue";
@@ -22,7 +22,7 @@ import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /** THE CONTRACTOR PAGE'S PUBLIC SURFACE (8c), written out: editing it changes what the page publishes. */
 const DETAIL_KEYS = [
-  "aboutMe", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
+  "aboutMe", "allReviews", "canonicalPath", "city", "hourlyRate", "imageUrl", "jobsDone", "joinedAt", "name",
   "phone", "portfolio", "portfolioTotal", "rating", "respondsFast", "response", "reviews",
   "saveKey", "trades", "verificationLine", "verified", "whatsapp", "writeKey",
 ];
@@ -276,8 +276,8 @@ describe("the page from Postgres: a redirect for every address that is not the s
     expect(await contractorPageFromPostgres(db, places, trades, "  ")).toEqual({ kind: "missing" });
   });
 
-  it("the page reads the newest reviews, as many as the Firestore page shows", () => {
-    expect(REVIEWS_ON_PAGE).toBe(12);
+  it("the page reads the newest reviews, one C3 page as the app's profile holds it (B2)", () => {
+    expect(REVIEWS_PAGE).toBe(15);
   });
 });
 

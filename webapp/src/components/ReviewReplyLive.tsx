@@ -18,6 +18,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { loadReplyEngine } from "./reviewReply/replyChoice";
 import { MAX_REPLY, type ReplySubject, type ReplyTarget } from "./reviewReply/replyEngine";
+import { ContractorReply } from "./ContractorReply";
 
 /** The app's sentence for a reply that did not land: here, an engine that did not load. */
 const NOT_SENT = "تعذر نشر الرد، حاول مرة أخرى";
@@ -35,6 +36,8 @@ export function ReviewReplyLive({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The answer once it landed, drawn here in place: see `ContractorReply`.
+  const [posted, setPosted] = useState<string | null>(null);
 
   // Only the reviewed party: nothing is drawn until the engine says the visitor is them.
   const key = subject.from === "api" ? subject.account : subject.phone;
@@ -54,6 +57,7 @@ export function ReviewReplyLive({
   }, [subject.from, key]);
 
   if (!allowed) return null;
+  if (posted !== null) return <ContractorReply text={posted} />;
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -68,6 +72,9 @@ export function ReviewReplyLive({
         setBusy(false);
         return;
       }
+      // As the engines store it: trimmed, and cut to MAX_REPLY by character.
+      setPosted(Array.from(text.trim()).slice(0, MAX_REPLY).join(""));
+      setBusy(false);
       router.refresh();
     } catch {
       setError(NOT_SENT);
