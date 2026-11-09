@@ -3010,6 +3010,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_submission_tells_moderators',                  // H4b: a submission tells the moderators, a quarter hour at a time (0298)
       'trg_complaint_step_tells',                         // NOTIFY-ALL D: every public complaint step tells its parties (0373)
       'report_tells_owner',                               // NOTIFY-ALL C2/C3: a takedown and its undoing tell the owner (0377)
+      'report_tells_reporter',                            // item 4 N4: a report leaving the queue tells its reporter (0387)
       'trg_saved_advert_tells_owner',                     // NOTIFY-ALL E: an advert's first save by an account tells its owner (0378)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
@@ -3853,6 +3854,9 @@ describe('a grant cannot be talked into anything', () => {
         // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
         // it returns nothing (0377).
         'report_tells_owner',
+        // Item 4 N4: a closed report's notice to its reporter, written in the moderator's transaction; it returns
+        // nothing (0387).
+        'report_tells_reporter',
         // W-8i: A3's welcome writes the new account's first inbox row in A3's transaction and answers 0 or 1 —
         // a count nothing keeps (0343).
         'account_welcome',

@@ -115,27 +115,30 @@ describe('0267 every step is told, in the cubit\'s words', () => {
     assert.equal(t.length, 2); assert.equal(t[1].body, 'تم تعديل خطة المراحل والدفعات، بانتظار موافقتك مرة أخرى');
     assert.equal((await told(ids.customer, req)).length, 0, 'the customer was told about their own draft');
   });
-  test('the acceptance, then each move: submitted → the customer; approved and paid → the contractor; starting and sending back tell nobody', async () => {
+  test('the acceptance, then each move: started and submitted → the customer; sent back, approved and paid → the contractor (0387: starting and sending back told nobody)', async () => {
     const req = await drafted();
     await asApp(ids.contractor, 'SELECT plan_accept($1, $2::bigint)', [req, await version(req)]);
     let c = await told(ids.customer, req);
     assert.deepEqual(c.map((x) => [x.title, x.body, x.actor_id]), [['تمت الموافقة على الخطة', `${NAMES.contractor} وافق على خطة المراحل والدفعات`, ids.contractor]]);
     const s1 = await stage(req, 's1');
     assert.equal((await move(ids.contractor, s1, 'inProgress')).rows[0].s, 'inProgress');
-    assert.equal((await told(ids.customer, req)).length, 1, 'starting told the customer');
+    c = await told(ids.customer, req);
+    assert.deepEqual([c[1].title, c[1].body, c[1].actor_id], ['بدأ تنفيذ مرحلة', 'بدأ المقاول تنفيذ مرحلة "الأساسات"', ids.contractor]);
     assert.equal((await move(ids.contractor, s1, 'submitted', 'تم صب الأساسات')).rows[0].s, 'submitted');
     c = await told(ids.customer, req);
-    assert.deepEqual([c[1].title, c[1].body], ['مرحلة بانتظار الاعتماد', 'أنهى المقاول مرحلة "الأساسات" وبانتظار اعتمادك']);
-    // Sent back: nobody told. Then submitted again, approved, paid.
+    assert.deepEqual([c[2].title, c[2].body], ['مرحلة بانتظار الاعتماد', 'أنهى المقاول مرحلة "الأساسات" وبانتظار اعتمادك']);
+    // Sent back: the contractor is told (0387). Then submitted again, approved, paid.
     assert.equal((await move(ids.customer, s1, 'inProgress')).rows[0].s, 'inProgress');
-    assert.equal((await told(ids.contractor, req)).length, 1, 'sending back told the contractor (the draft notice is the one)');
+    assert.deepEqual((await told(ids.contractor, req)).slice(1).map((x) => [x.title, x.body, x.actor_id]),
+      [['المرحلة لم تكتمل بعد', 'أعاد العميل مرحلة "الأساسات" لاستكمالها', ids.customer]]);
     await move(ids.contractor, s1, 'submitted');
     assert.equal((await move(ids.customer, s1, 'approved')).rows[0].s, 'approved');
     assert.equal((await move(ids.customer, s1, 'paid')).rows[0].s, 'paid');
     const k = await told(ids.contractor, req);
     assert.deepEqual(k.slice(1).map((x) => [x.title, x.body, x.actor_id]),
-      [['تم اعتماد المرحلة', 'اعتمد العميل مرحلة "الأساسات"', ids.customer], ['تم تأكيد السداد', 'أكد العميل سداد دفعة مرحلة "الأساسات"', ids.customer]]);
-    assert.equal((await told(ids.customer, req)).length, 3, 'the customer was told about their own approval or payment');
+      [['المرحلة لم تكتمل بعد', 'أعاد العميل مرحلة "الأساسات" لاستكمالها', ids.customer],
+       ['تم اعتماد المرحلة', 'اعتمد العميل مرحلة "الأساسات"', ids.customer], ['تم تأكيد السداد', 'أكد العميل سداد دفعة مرحلة "الأساسات"', ids.customer]]);
+    assert.equal((await told(ids.customer, req)).length, 4, 'the customer was told about their own approval or payment');
   });
   test('a long title is cut at forty; a move to the same status tells nobody twice', async () => {
     const req = await hired();
@@ -147,7 +150,7 @@ describe('0267 every step is told, in the cubit\'s words', () => {
     await move(ids.contractor, s, 'inProgress'); await move(ids.contractor, s, 'submitted');
     assert.equal((await told(ids.customer, req)).at(-1).body, `أنهى المقاول مرحلة "${'أ'.repeat(40)}..." وبانتظار اعتمادك`);
     await move(ids.contractor, s, 'submitted', 'ملاحظة');
-    assert.equal((await told(ids.customer, req)).length, 2, 'the same status again told the customer again');
+    assert.equal((await told(ids.customer, req)).length, 3, 'the same status again told the customer again (the start and the submission are the three, with the acceptance)');
   });
   test('the loader walks a schedule and tells nobody', async () => {
     const req = await drafted();
