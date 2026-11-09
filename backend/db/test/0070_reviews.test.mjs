@@ -8,8 +8,10 @@
 // someone who hired you, for that job" costs the rules file five helper
 // functions and two billed cross-document reads per write, and here it is a
 // foreign key. These tests attack it — a stranger, the wrong project, a
-// cancelled hire, a second review for the same job — and each is refused by the
-// key rather than by code that could forget.
+// hire that has not ended, a second review for the same job — and each is
+// refused by the key or the table's own gate rather than by code that could
+// forget. A hire is rated once it has ended, done or cancelled (0389, the
+// owner's item 13 of 9 Nov), so the fixture's hire is a finished one.
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,8 +39,8 @@ after(() => db?.end());
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 const has = (t, c) => cols.get(t)?.has(c) ?? false;
 
-/** A completed hire: customer, contractor, request, engagement. */
-async function hire(tag) {
+/** A completed hire: customer, contractor, request, engagement. `live` leaves it unfinished. */
+async function hire(tag, { live = false } = {}) {
   const [cu, co] = (await db.query(
     `INSERT INTO accounts (phone) VALUES ($1),($2) RETURNING id`,
     [`+96655530${tag}1`, `+96655530${tag}2`])).rows.map((r) => r.id);
@@ -51,6 +53,7 @@ async function hire(tag) {
     [req, co])).rows[0].id;
   await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app]);
   const eng = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [req]);
+  if (!live) await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [eng]);
   return { cu, co, req, eng, app };
 }
 
@@ -134,6 +137,7 @@ describe('the entitlement is a foreign key, and it holds', () => {
       [second, h.co])).rows[0].id;
     await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [app2]);
     const eng2 = await one('SELECT id AS v FROM engagements WHERE request_id=$1', [second]);
+    await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [eng2]);
     assert.ok(await reviewAs(h.cu, { subject_id: h.co, rater_id: h.cu,
                                      engagement_id: eng2, rate: 5 }));
   });
@@ -150,24 +154,24 @@ describe('the entitlement is a foreign key, and it holds', () => {
       (e) => e.code === '42501');
   });
 
-  test('a cancelled hire is not an entitlement', async () => {
-    const c = await hire(4);
+  test('a hire that has not ended is no entitlement yet; a cancelled one has ended', async () => {
+    const c = await hire(4, { live: true });
+    // AND THE NAME, NOT ONLY THE CODE. The gate raises 23514, but `reviews` also
+    // carries ten table CHECKs that raise 23514, among them `subject_id <>
+    // rater_id` and `rate BETWEEN 1 AND 5`. A fixture tripping one of those would
+    // satisfy a bare code check having proved nothing about the hire's end, so
+    // this pins the constraint's name too.
+    await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
+                                                engagement_id: c.eng, rate: 5 }),
+      (e) => e.code === '23514' && e.constraint === 'job_not_ended');
     // Un-hiring through `applications` is refused once work has started — that
-    // is the plan's own guard, and decision S (a moderator settles it) is
-    // unbuilt. So the fixture cancels the engagement directly.
-    // A new cancellation names who made it, as the schema's own path does
+    // is the plan's own guard. The fixture cancels the engagement directly; a new
+    // cancellation names who made it, as the schema's own path does
     // (`cancellation_names_its_actor`, 0315).
     await db.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id=$1',
                    [c.eng, c.cu]);
-    // AND THE MESSAGE, NOT ONLY THE CODE. This gate raises 23514 from one arm
-    // now — decision N's second arm went out with AI — but `reviews` also carries
-    // ten table CHECKs that raise 23514, among them `subject_id <> rater_id` and
-    // `rate BETWEEN 1 AND 5`. A fixture tripping one of those would satisfy a
-    // bare code check having proved nothing about cancellation, so this pins the
-    // message too.
-    await assert.rejects(() => reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
-                                                engagement_id: c.eng, rate: 5 }),
-      (e) => e.code === '23514' && e.constraint === 'hire_cancelled');
+    assert.ok(await reviewAs(c.cu, { subject_id: c.co, rater_id: c.cu,
+                                     engagement_id: c.eng, rate: 5 }));
   });
 
   test('can_review answers the same question the button asks', async () => {
@@ -502,19 +506,22 @@ describe('a moderator does not withdraw a review they are part of', () => {
   });
 });
 
-describe('decision AI — a review opens once the customer hires, and the contractor cannot withhold it', () => {
+describe('item 13 — a review opens once the hire has ended, done or cancelled, for either side', () => {
   const file = (h, rater, subject) => reviewAs(rater, {
     subject_id: subject, rater_id: rater, engagement_id: h.eng, rate: 5, body: 'رأي' });
 
-  // AI SUPERSEDES N. N gated reviewing on "work in progress", which this schema
-  // read as: the contractor accepted the schedule AND a milestone moved. Both of
-  // those are the contractor's to withhold, so a contractor whose job was going
-  // badly could make themselves unreviewable by never tapping accept — the veto
-  // held by the person the review is about. The owner's answer: reviewing opens
-  // at the hire.
-  test('the hire alone is enough — no plan, no acceptance, no milestone', async () => {
-    const h = await hire(20);
-    assert.ok(await file(h, h.cu, h.co), 'the customer could not review a contractor they hired');
+  // ITEM 13 SUPERSEDES AI. AI (12 Sep) opened reviewing at the hire, because N's
+  // "work in progress" was the contractor's to withhold. The owner's answer of
+  // 9 Nov: both sides rate when the project is done or cancelled, not before
+  // (0389). Ending is the customer's act — completing the project, or un-hiring
+  // — except that a payment schedule with milestones finishes only when its last
+  // one is paid (`request_plan_unpaid`, `request_plan_unaccepted`).
+  test('the hire alone is no longer enough; its end opens the review', async () => {
+    const h = await hire(20, { live: true });
+    await assert.rejects(() => file(h, h.cu, h.co),
+      (e) => e.code === '23514' && e.constraint === 'job_not_ended');
+    await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [h.eng]);
+    assert.ok(await file(h, h.cu, h.co), 'the customer could not review a contractor whose job was done');
   });
 
   test('and the contractor may review them back, on the same hire', async () => {
@@ -523,8 +530,8 @@ describe('decision AI — a review opens once the customer hires, and the contra
       'reviewing is a property of the hire, so it is symmetric');
   });
 
-  test('a cancelled hire is still refused — that guard is not the one AI removed', async () => {
-    const h = await hire(22);
+  test('a cancelled hire has ended too, and both sides rate it', async () => {
+    const h = await hire(22, { live: true });
     // A cancellation records who made it: `cancellation_names_its_actor` since
     // 0315, the CHECK `engagements_check2` before it. The door that cancels is
     // un-approving the quote (0259); this writes the columns directly, as 0050's
@@ -532,16 +539,19 @@ describe('decision AI — a review opens once the customer hires, and the contra
     await db.query(
       'UPDATE engagements SET cancelled_at = now(), cancelled_by = $2 WHERE id = $1',
       [h.eng, h.cu]);
-    await assert.rejects(() => file(h, h.cu, h.co),
-      (e) => e.code === '23514' && e.constraint === 'hire_cancelled');
+    assert.ok(await file(h, h.cu, h.co));
+    assert.ok(await file(h, h.co, h.cu));
   });
 
-  test('the button and the door agree, which they did not under N', async () => {
-    // `can_review` never consulted the plan, so N made the door stricter than the
-    // button and the UI offered a review the database refused. Asserted rather
-    // than assumed, because a silent disagreement between them is what a user
-    // meets as "nothing happened when I tapped it".
-    const h = await hire(23);
+  test('the button and the door agree, before the end and after it', async () => {
+    // A silent disagreement between them is what a user meets as "nothing
+    // happened when I tapped it" (N made the door stricter than the button), so
+    // it is asserted on both sides of the end rather than assumed.
+    const h = await hire(23, { live: true });
+    assert.equal(await one('SELECT can_review($1,$2,$3) AS v', [h.cu, h.co, h.req]), false,
+      'the button would be drawn for a review the door refuses');
+    await assert.rejects(() => file(h, h.cu, h.co), (e) => e.constraint === 'job_not_ended');
+    await db.query('UPDATE engagements SET completed_at = now() WHERE id = $1', [h.eng]);
     assert.equal(await one('SELECT can_review($1,$2,$3) AS v', [h.cu, h.co, h.req]), true,
       'the button would be hidden for a review the door now accepts');
     assert.ok(await file(h, h.cu, h.co));

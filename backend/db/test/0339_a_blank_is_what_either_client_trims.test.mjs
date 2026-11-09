@@ -37,13 +37,15 @@ const asApp = async (who, sql, params = []) => {
 };
 const refusalOf = async (run) => { try { await run(); return null; } catch (e) { return e.constraint ?? e.code; } };
 let n = 0;
-/** A hire through the doors (0271's test's way), and the customer's review of it: the review a reply answers. */
+/** A hire through the doors (0271's test's way), ended by the customer's completion (a hire is rated once it has
+ *  ended, 0389), and the customer's review of it: the review a reply answers. */
 const reviewed = async (body = 'عمل متقن') => {
   const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
     VALUES ($1, $2, 'بناء ملحق خارجي', 'open', now(), now()) RETURNING id`, [ids.customer, `t0339-${++n}-${Date.now()}`])).rows[0].id;
   const q = (await db.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id",
     [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+  await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
   return (await asApp(ids.customer, 'SELECT review_write($1, $2, 4.5, $3, NULL) AS id', [ids.contractor, req, body])).rows[0].id;
 };
 const reply = (review, text) => asApp(ids.contractor, 'SELECT review_reply($1, $2) AS at', [review, text]);

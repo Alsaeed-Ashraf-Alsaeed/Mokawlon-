@@ -3,8 +3,9 @@
 //
 // The entitlement is the database's (0070's foreign key, 0271's doors); a route here says who
 // is asking and maps the door's names to answers. "Not hired with them for that job" is ONE
-// answer whatever the reason — no such project, no hire, a cancelled one — so a review route
-// cannot be walked to learn who hired whom.
+// answer whatever the reason — no such project, no hire — so a review route cannot be walked to
+// learn who hired whom. A hire is rated once it has ended, done or cancelled (0389): before that,
+// 409 `job_not_ended`, which only reaches a party to the hire.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { CRITERIA } from '../../core/src/contractor-reviews.ts';
@@ -60,6 +61,7 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     switch (out.outcome) {
       case 'written': return reply.code(200).send({ id: out.id });
       case 'not_hired': return fail(reply, 403, 'not_hired');
+      case 'job_not_ended': return fail(reply, 409, 'job_not_ended');
       case 'already_reviewed': return fail(reply, 409, 'already_reviewed');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'bad_rate': return fail(reply, 400, 'validation_failed', { issues: ['rate is one to five, in halves'] });

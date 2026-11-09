@@ -91,6 +91,9 @@ test('two sends of one review at once: the one that waited is refused as already
     assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
     const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
     assert.equal(d.statusCode, 200, JSON.stringify(d.json()));
+    // A hire is rated once it has ended (0389): the customer completes it (D6).
+    const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+    assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
 
     // The first send, held open: the door F1 calls, as the same customer, not yet committed.
     await held.query('BEGIN');

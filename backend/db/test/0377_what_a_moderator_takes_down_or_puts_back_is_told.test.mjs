@@ -76,6 +76,7 @@ const review = async () => {
   const req = await request();
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+  await asApp(ids.customer, 'SELECT request_complete($1)', [req]);   // a hire is rated once it has ended (0389)
   return (await asApp(ids.customer, 'SELECT review_write($1, $2, 4, $3, NULL::jsonb) AS id', [ids.contractor, req, 'عمل جيد'])).rows[0].id;
 };
 

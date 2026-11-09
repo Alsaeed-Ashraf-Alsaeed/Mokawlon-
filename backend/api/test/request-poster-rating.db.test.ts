@@ -48,6 +48,7 @@ async function hired(contractor: string): Promise<string> {
   const q = (await owner!.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`,
     [req, contractor])).rows[0].id as string;
   await as(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+  await as(ids.customer, 'SELECT request_complete($1)', [req]);   // a hire is rated once it has ended (0389)
   return req;
 }
 

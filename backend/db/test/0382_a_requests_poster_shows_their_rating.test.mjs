@@ -36,12 +36,14 @@ const asApp = async (who, sql, params = []) => {
   catch (e) { await app.query('ROLLBACK'); throw e; }
 };
 let n = 0;
-/** `customer` posts a project and hires `contractor` through the doors. */
+/** `customer` posts a project, hires `contractor` through the doors and completes it: a hire is rated once it has
+ *  ended (0389). */
 const hired = async (customer, contractor) => {
   const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
     VALUES ($1, $2, 'ترميم واجهة', 'open', now(), now()) RETURNING id`, [customer, `g2-${process.pid}-${++n}`])).rows[0].id;
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, contractor])).rows[0].id;
   await asApp(customer, "SELECT application_decide($1, 'approved')", [q]);
+  await asApp(customer, 'SELECT request_complete($1)', [req]);
   return req;
 };
 const write = (who, subject, req, rate) => asApp(who, "SELECT review_write($1, $2, $3, $4, NULL) AS id", [subject, req, rate, '']);

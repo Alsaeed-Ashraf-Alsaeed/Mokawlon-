@@ -18,12 +18,13 @@ export interface ReviewDraft {
 
 export type WriteOutcome =
   | { outcome: 'written'; id: string }
-  | { outcome: 'not_hired' | 'already_reviewed' | 'self' | 'bad_rate' | 'bad_criteria' };
+  | { outcome: 'not_hired' | 'job_not_ended' | 'already_reviewed' | 'self' | 'bad_rate' | 'bad_criteria' };
 
 /**
  * F1. The caller reviews `subject` for the job `requestId`. `not_hired` is ONE answer for
- * "no such project", "not hired with them there" and "that hire was cancelled" — the door
- * cannot be asked who hired whom. The subject is told by the door.
+ * "no such project" and "not hired with them there": the door cannot be asked who hired whom.
+ * A hire is rated once it has ended, done or cancelled (0389, owner 9 Nov): before that,
+ * `job_not_ended`, which only a party to the hire can be told. The subject is told by the door.
  */
 export async function writeReview(
   tx: Queryer, subjectId: string, requestId: string, draft: ReviewDraft,
@@ -40,6 +41,7 @@ export async function writeReview(
     const e = err as { constraint?: string } | null;
     switch (e?.constraint) {
       case 'not_hired': return { outcome: 'not_hired' };
+      case 'job_not_ended': return { outcome: 'job_not_ended' };
       case 'already_reviewed': return { outcome: 'already_reviewed' };
       // The race (rev, H6-1 B): two sends for one job pass the door's check before either commits,
       // and the partial unique index that IS the once-per-job rule refuses the second when the
@@ -58,14 +60,16 @@ export async function writeReview(
  * hired, or the customer who hired them — without naming them: the subject is read from the
  * caller's own party row (0050), so a contractor rates the customer they worked for without the
  * customer's account id ever reaching them (the H5-1d fix keeps it off every contractor-facing
- * read). Only a hire that stands counts (a cancelled one is no entitlement, 0070); no such hire
- * is F1's one answer, `not_hired`, and the door decides everything else, by name, as for F1.
+ * read). The caller's latest hire on the project, in any state: a customer who un-hired one
+ * contractor and hired another rates the second, and a hire that stands is always the latest —
+ * a re-hire restamps `hired_at` (0324). No hire at all is F1's one answer, `not_hired`; the door
+ * decides everything else, by name, as for F1 — `job_not_ended` included (0389).
  */
 export async function writeCounterpartyReview(tx: Queryer, requestId: string, draft: ReviewDraft): Promise<WriteOutcome> {
   const { rows: [p] } = await tx.query(
     `SELECT ep.counterparty_id
        FROM engagement_parties ep JOIN engagements e ON e.id = ep.engagement_id
-      WHERE ep.account_id = app_account_id() AND e.request_id = $1 AND e.cancelled_at IS NULL
+      WHERE ep.account_id = app_account_id() AND e.request_id = $1
       ORDER BY e.hired_at DESC, e.id DESC LIMIT 1`, [requestId]);
   if (!p) return { outcome: 'not_hired' };
   return writeReview(tx, String(p.counterparty_id), requestId, draft);

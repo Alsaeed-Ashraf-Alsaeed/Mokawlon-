@@ -42,12 +42,14 @@ const asApp = async (who, sql, params = []) => {
 };
 const refusalOf = async (run) => { try { await run(); return { code: null, constraint: null }; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; } };
 let n = 0;
-/** A hire through the door: the customer's decision. */
+/** A hire through the door: the customer's decision, then the customer's completion — a hire is rated once it has
+ *  ended (0389). */
 const hired = async () => {
   const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
     VALUES ($1, $2, 'ترميم واجهة المنزل', 'open', now(), now()) RETURNING id`, [ids.customer, `t-${++n}-${Date.now()}`])).rows[0].id;
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+  await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
   return req;
 };
 const write = (who, subject, req, rate) => asApp(who, 'SELECT review_write($1, $2, $3, $4, NULL::jsonb) AS id', [subject, req, rate, '']);

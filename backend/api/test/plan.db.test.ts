@@ -190,11 +190,21 @@ describe('a milestone\'s note belongs to the move that carried it (finder, E-1 L
 });
 
 describe('whether the caller may review the other party (E1\'s canReview, E-4)', () => {
-  test('both parties may once hired; the one who has reviewed may not, the other still may — and the answer names nobody', async (t) => {
+  test('neither party may while the hire runs; both may once it has ended; the one who has reviewed may not, the other still may — and the answer names nobody', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hired(app);
       assert.equal((await put(app, customer, req, THREE)).statusCode, 200);
+      const running = await Promise.all([get(app, customer, req), get(app, contractor, req)]);
+      assert.deepEqual(running.map((r) => r.json().canReview), [false, false], 'a hire is rated once it has ended (0389)');
+      // Ended as a paid-up schedule ends it (0387's recount sets the hire's completed_at); written directly, because
+      // paying three milestones through the doors is the plan suite's own subject, not this question's.
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role','etl',true)");
+        await owner!.query('UPDATE engagements SET completed_at = now() WHERE request_id = $1', [req]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
       const before = await Promise.all([get(app, customer, req), get(app, contractor, req)]);
       assert.deepEqual(before.map((r) => r.json().canReview), [true, true]);
       const w = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/reviews`, headers: customer.headers, payload: { rate: 5 } });

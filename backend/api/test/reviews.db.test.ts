@@ -96,8 +96,9 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   'صيانة مكيفات مركزية وتنظيف مجاري الهواء', 'تركيب عشب صناعي وإنارة للحديقة الخلفية', 'تبليط ممرات خارجية بحجر طبيعي',
   'استبدال نوافذ الألمنيوم بعزل حراري مزدوج'];
 let n = 0;
-/** A hired project, through the doors (D3, D13, D16). */
-async function hired(app: Server): Promise<string> {
+/** A hired project, through the doors (D3, D13, D16), then completed by the customer (D6): a hire is rated once it
+ *  has ended, done or cancelled (0389). `live` leaves it running. */
+async function hired(app: Server, { live = false }: { live?: boolean } = {}): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
   const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: customer.headers,
     payload: { details, cityId: city, isUrgent: false, tradeIds: [trade], siteUploadIds: [], inspirationUploadIds: [] } });
@@ -108,6 +109,10 @@ async function hired(app: Server): Promise<string> {
   assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
   const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
   assert.equal(d.statusCode, 200, JSON.stringify(d.json()));
+  if (!live) {
+    const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+    assert.equal(done.statusCode, 200, JSON.stringify(done.json()));
+  }
   return req;
 }
 const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
@@ -225,23 +230,30 @@ describe('the other party on a project, reviewed without being named (F4)', () =
         'F1 and F4 are one door: the review written through F4 is the one F1 finds');
     } finally { await app.close(); }
   });
-  test('a hire that no longer stands is no entitlement — a cancelled one is not_hired; the wire refuses what F1\'s refuses, and a name it does not take', async (t) => {
+  test('a hire still running is 409 job_not_ended, through F4 and F1, either side; cancelled, it has ended and each side rates the other; the wire refuses what F1\'s refuses, and a name it does not take', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      const req = await hired(app);
+      const req = await hired(app, { live: true });
       assert.equal((await other(app, customer, req, { rate: 6 })).statusCode, 400);
       assert.equal((await other(app, customer, req, { rate: 5, subjectId: contractor.id })).statusCode, 400, 'the subject is never the caller\'s to name');
+      assert.deepEqual(refusal(await other(app, customer, req, { rate: 5 })), { status: 409, code: 'job_not_ended' });
+      assert.deepEqual(refusal(await other(app, contractor, req, { rate: 5 })), { status: 409, code: 'job_not_ended' });
+      assert.deepEqual(refusal(await write(app, customer, contractor.id, { projectId: req, rate: 5 })), { status: 409, code: 'job_not_ended' });
+      assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: false }, 'F2 offers what F1 refuses');
+      // A stranger is not told the hire's state: F1's one 403, as for no hire at all.
+      assert.deepEqual(refusal(await other(app, rival, req, { rate: 5 })), { status: 403, code: 'not_hired' });
       await owner!.query('BEGIN');
       try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('UPDATE engagements SET cancelled_at = now(), cancelled_by = customer_id WHERE request_id = $1', [req]); await owner!.query('COMMIT'); }
       catch (e) { await owner!.query('ROLLBACK'); throw e; }
-      assert.deepEqual(refusal(await other(app, customer, req, { rate: 5 })), { status: 403, code: 'not_hired' });
-      assert.deepEqual(refusal(await other(app, contractor, req, { rate: 5 })), { status: 403, code: 'not_hired' });
+      assert.deepEqual((await mine(app, customer, contractor.id, req)).json(), { review: null, canReview: true });
+      assert.equal((await other(app, customer, req, { rate: 2 })).statusCode, 200);
+      assert.equal((await other(app, contractor, req, { rate: 3 })).statusCode, 200);
     } finally { await app.close(); }
   });
-  test('AFTER A RE-HIRE the other party is the hire that STANDS — the customer rates the contractor hired second, and the one un-hired can no longer rate the customer', async (t) => {
+  test('AFTER A RE-HIRE the other party is the hire that STANDS — the customer rates the contractor hired second once it is done, and the one un-hired, whose hire ended in its cancelling, rates the customer', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      const req = await hired(app);
+      const req = await hired(app, { live: true });
       // Un-hired as 0259's un-approval leaves it: the hire cancelled, the quote decided against, the
       // project open again — then a second contractor quotes and is hired.
       await owner!.query('BEGIN');
@@ -257,10 +269,16 @@ describe('the other party on a project, reviewed without being named (F4)', () =
       const d = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${q.json().id}/decision`, headers: customer.headers, payload: { decision: 'approved' } });
       assert.equal(d.statusCode, 200, d.body);
       assert.equal(Number((await owner!.query('SELECT count(*) FROM engagements WHERE request_id = $1', [req])).rows[0].count), 2, 'CONTROL: two hires on the project, one cancelled');
+      // The hire that stands is running: the customer's F4 is about it, not about the one that ended.
+      assert.deepEqual(refusal(await other(app, customer, req, { rate: 4 })), { status: 409, code: 'job_not_ended' });
+      const done = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/complete`, headers: customer.headers, payload: {} });
+      assert.equal(done.statusCode, 200, done.body);
       const w = await other(app, customer, req, { rate: 4 });
       assert.equal(w.statusCode, 200, w.body);
       assert.equal((await owner!.query('SELECT subject_id FROM reviews WHERE id = $1', [w.json().id])).rows[0].subject_id, rival.id, 'the un-hired contractor was rated');
-      assert.deepEqual(refusal(await other(app, contractor, req, { rate: 5 })), { status: 403, code: 'not_hired' });
+      const back = await other(app, contractor, req, { rate: 5 });
+      assert.equal(back.statusCode, 200, back.body);
+      assert.equal((await owner!.query('SELECT subject_id FROM reviews WHERE id = $1', [back.json().id])).rows[0].subject_id, customer.id);
     } finally { await app.close(); }
   });
 

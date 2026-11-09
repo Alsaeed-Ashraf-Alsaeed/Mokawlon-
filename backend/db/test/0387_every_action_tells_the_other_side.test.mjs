@@ -296,6 +296,7 @@ describe('0387 a report leaving the queue tells its reporter', () => {
   test('N4 a review of a contractor opens their page; a deleted reporter is told nothing', async () => {
     await forget();
     const req = await hired(1000);
+    await asApp(ids.customer, 'SELECT request_complete($1)', [req]);   // a hire is rated once it has ended (0389)
     const rv = (await asApp(ids.customer, 'SELECT review_write($1, $2, 4, $3, NULL::jsonb) AS id', [ids.contractor, req, 'عمل جيد'])).rows[0].id;
     await resolve(await file(ids.customer, 'review', rv), 'dismissed');
     assert.deepEqual(await toldReporter(), [row('تقييم', 'worker', ids.contractor)]);

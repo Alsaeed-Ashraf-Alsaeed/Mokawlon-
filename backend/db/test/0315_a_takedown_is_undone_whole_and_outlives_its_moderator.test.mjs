@@ -65,12 +65,14 @@ const asEtl = async (sql, params = []) => {
 };
 const refusalOf = async (run) => { try { await run(); return { code: null, constraint: null }; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; } };
 let n = 0;
-/** A hire through the door: the customer's decision. Its engagement, and the project. */
-const hired = async () => {
+/** A hire through the door: the customer's decision, then the customer's completion — a hire is rated once it has
+ *  ended (0389) — unless `live`. Its engagement, and the project. */
+const hired = async ({ live = false } = {}) => {
   const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
     VALUES ($1, $2, 'ترميم واجهة المنزل', 'open', now(), now()) RETURNING id`, [ids.customer, `s2-${++n}-${Date.now()}`])).rows[0].id;
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
+  if (!live) await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
   const eng = (await db.query('SELECT id FROM engagements WHERE request_id = $1', [req])).rows[0].id;
   return { req, eng };
 };
@@ -116,7 +118,10 @@ describe('0315 a takedown is undone whole', () => {
 
 describe('0315 an act outlives the account that made it, and a new act names who', () => {
   test('ERASING THE MODERATOR keeps the takedown and the cancellation, without an actor — in one statement, whatever the order', async () => {
-    const { req, eng } = await hired();
+    // Two hires: the review needs one that has ended (0389), and a completed hire cannot also be cancelled
+    // (engagements_check1), so the cancellation is of a second one, still running.
+    const { req } = await hired();
+    const { eng } = await hired({ live: true });
     const rid = await reviewed(req);
     await takenDownByReport(rid);
     await asOwner('UPDATE engagements SET cancelled_at = now(), cancelled_by = $2, cancel_reason = $3 WHERE id = $1', [eng, ids.moderator, 'أُلغي']);
@@ -134,7 +139,8 @@ describe('0315 an act outlives the account that made it, and a new act names who
   });
 
   test('A NEW TAKEDOWN or CANCELLATION with no actor is refused by name; with one it is not; the ETL may load a legacy act whose actor is gone', async () => {
-    const { req, eng } = await hired();
+    const { req } = await hired();
+    const { eng } = await hired({ live: true });   // as above: the review's hire has ended, the cancelled one runs
     const rid = await reviewed(req);
     assert.deepEqual(await refusalOf(() => asOwner('UPDATE reviews SET deleted_at = now() WHERE id = $1', [rid])), { code: '23514', constraint: 'takedown_names_its_actor' });
     assert.deepEqual(await refusalOf(() => asOwner('UPDATE engagements SET cancelled_at = now() WHERE id = $1', [eng])), { code: '23514', constraint: 'cancellation_names_its_actor' });

@@ -46,13 +46,15 @@ const asEtl = async (who, sql, params = []) => {
 };
 const refusalOf = async (run) => { try { await run(); return { code: null, constraint: null }; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; } };
 let n = 0;
-/** A hire through the doors: the customer's decision. */
-const hired = async ({ cancel = false } = {}) => {
+/** A hire through the doors: the customer's decision, then its end — the customer's completion, or `cancel`, the
+ *  un-hire. A hire is rated once it has ended (0389); `live` leaves it running. */
+const hired = async ({ cancel = false, live = false } = {}) => {
   const req = (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
     VALUES ($1, $2, 'بناء ملحق خارجي', 'open', now(), now()) RETURNING id`, [ids.customer, `f-${++n}-${Date.now()}`])).rows[0].id;
   const q = (await db.query(`INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000) RETURNING id`, [req, ids.contractor])).rows[0].id;
   await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
   if (cancel) await asApp(ids.customer, "SELECT application_decide($1, 'pending')", [q]);
+  else if (!live) await asApp(ids.customer, 'SELECT request_complete($1)', [req]);
   await db.query('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
   return req;
 };
@@ -69,18 +71,17 @@ describe('0271 names, oracle, grants', () => {
       WHERE proname IN ('review_write', 'review_reply', 'trg_reviews_gate', 'trg_reviews_reply') GROUP BY 1 ORDER BY 1`);
     assert.equal(rows.length, 4);
     for (const r of rows) { assert.ok(Number(r.raises) >= 2, `${r.proname}: ${r.raises}`); assert.equal(Number(r.named), Number(r.raises), `${r.proname} has an unnamed raise`); }
-    for (const name of ['review_required', 'review_rate', 'review_self', 'criteria_unknown', 'not_hired', 'already_reviewed', 'reply_required', 'review_missing', 'reply_subject', 'reply_once', 'review_rater', 'review_legacy', 'hire_cancelled'])
+    for (const name of ['review_required', 'review_rate', 'review_self', 'criteria_unknown', 'not_hired', 'already_reviewed', 'reply_required', 'review_missing', 'reply_subject', 'reply_once', 'review_rater', 'review_legacy', 'job_not_ended'])
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0, `${name} collides with a real constraint`);
   });
-  test('no such project, not hired there, and a cancelled hire are ONE answer', async () => {
+  test('no such project, not hired there, and hired somebody else are ONE answer', async () => {
+    // A cancelled hire was a fourth arm until 0389: it has ended, so it is rated now (0389's own test).
     const req = await hired();
-    const cancelled = await hired({ cancel: true });
     const answers = [];
     for (const arm of [
       () => write(ids.stranger, ids.contractor, req, 5),          // not hired there
       () => write(ids.customer, ids.contractor, NOWHERE, 5),      // no such project
       () => write(ids.customer, ids.stranger, req, 5),            // hired somebody else
-      () => write(ids.customer, ids.contractor, cancelled, 5),    // the hire was cancelled
     ]) answers.push(await refusalOf(arm));
     for (const a of answers) assert.deepEqual(a, { code: '23503', constraint: 'not_hired' });
     assert.equal(Number((await db.query('SELECT count(*) FROM reviews WHERE rater_id = ANY($1)', [Object.values(ids)])).rows[0].count), 0);
