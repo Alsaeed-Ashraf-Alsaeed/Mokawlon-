@@ -169,6 +169,11 @@ class _RequestFormPageState extends State<RequestFormPage> {
   /// every time the customer steps backwards.
   bool _draftRestored = false;
 
+  /// Set once the project is sent. The draft is cleared then, and the page's
+  /// close must not write the sent form back as a draft (walk, 8 Nov: the next
+  /// «انشر مشروعك» offered the project just posted as «مسودة طلبك غير المنشور»).
+  bool _sent = false;
+
   bool get _isEditing => widget.existing != null;
 
   ProjectTypeSpec? get _typeSpec =>
@@ -231,7 +236,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   @override
   void dispose() {
-    if (!_isEditing) _saveDraft();
+    if (!_isEditing && !_sent) _saveDraft();
     _pager.dispose();
     _details.dispose();
     _locationUrl.dispose();
@@ -366,6 +371,37 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _inspiration = PickedPhoto.listFromDraft(d['inspiration'], max: kMaxRequestImages);
       _draftRestored = true;
     });
+  }
+
+  /// «تجاهل» on the restored draft: the form starts again as a new one, as it
+  /// opens with no draft, and the draft is deleted. It used to hide the notice
+  /// and keep every answer, so the next project went out with the last one's
+  /// area, budget, trades, text and photographs (walk, 8 Nov).
+  void _discardDraft() {
+    setState(() {
+      _draftRestored = false;
+      _error = null;
+      _family = ProjectFamily.build;
+      _typeKey = null;
+      _scope = null;
+      _specs.clear();
+      _city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';
+      _locationUrl.text = '';
+      _location
+        ..lat = null
+        ..lng = null
+        ..locationUrl = '';
+      _budgetMin.text = _money(widget.initialBudgetMin);
+      _budgetMax.text = _money(widget.initialBudgetMax);
+      _services = <String>[...widget.initialServices.take(_Limits.trades)];
+      _isUrgent = false;
+      _details.text = widget.initialDetails ?? '';
+      _images = PickedPhoto.paired(null, null);
+      _inspiration = PickedPhoto.paired(widget.initialInspiration, null);
+      _step = 0;
+    });
+    if (_pager.hasClients) _pager.jumpToPage(0);
+    _clearDraft();
   }
 
   static List<String> _strings(dynamic raw) => raw is List
@@ -573,6 +609,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       return;
     }
 
+    _sent = true;
     await _clearDraft();
     if (!mounted) return;
     Navigator.of(context).pop(true);
@@ -802,7 +839,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
           ),
           if (!isError)
             TextButton(
-              onPressed: () => setState(() => _draftRestored = false),
+              onPressed: _discardDraft,
               child: Text('تجاهل', style: TextStyle(fontSize: 12.r)),
             ),
         ],
