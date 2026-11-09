@@ -22,6 +22,7 @@ import {
 import { TRADES } from "@/lib/generated/services";
 import { MAX_REQUEST_IMAGES, type AskedServiceModel } from "@/lib/models/askedService";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
+import { tradesFromSaved, tradesOnTypeChange } from "@/lib/models/tradesFollowType";
 import { loadRequestEngine } from "./requestChoice";
 import type { RequestFields, RequestKept, RequestOwner } from "./requestEngine";
 import {
@@ -38,6 +39,9 @@ import {
 } from "@/lib/generated/projectSchema";
 
 const MAX_TRADES = 5;
+
+/** The type a key names, or none: a key read back from a draft is the browser's, not the catalogue's. */
+const typeOf = (key: string) => (Object.hasOwn(PROJECT_TYPES, key) ? PROJECT_TYPES[key] : undefined);
 const MAX_DETAILS = 4000;
 const MAX_LOCATION_URL = 500;
 const BUDGET_CEILING = 100000000;
@@ -112,7 +116,14 @@ export function RequestForm({
   const [budgetMax, setBudgetMax] = useState(
     existing && existing.budgetMax > 0 ? String(existing.budgetMax) : "",
   );
-  const [services, setServices] = useState<string[]>(existing?.services ?? []);
+  // Checked against the type, as the app's edit is (tradesFromSaved): the old form could save another type's trades.
+  const [services, setServices] = useState<string[]>(() =>
+    tradesFromSaved({
+      saved: existing?.services ?? [],
+      type: existing ? typeOf(existing.projectType) : undefined,
+      max: MAX_TRADES,
+    }),
+  );
   const [isUrgent, setIsUrgent] = useState(existing?.isUrgent ?? false);
   const [details, setDetails] = useState(existing?.serviceDetails ?? "");
   const [images, setImages] = useState<string[]>(existing?.images ?? []);
@@ -142,9 +153,10 @@ export function RequestForm({
     const str = (k: string) => (typeof d[k] === "string" ? (d[k] as string) : "");
     const arr = (k: string) =>
       Array.isArray(d[k]) ? (d[k] as unknown[]).filter((x): x is string => typeof x === "string") : [];
-    if (typeof d.typeKey === "string" && PROJECT_TYPES[d.typeKey]) {
-      setTypeKey(d.typeKey);
-      setFamily(PROJECT_TYPES[d.typeKey].family);
+    const restoredType = typeof d.typeKey === "string" ? typeOf(d.typeKey) : undefined;
+    if (restoredType) {
+      setTypeKey(restoredType.key);
+      setFamily(restoredType.family);
     }
     if (typeof d.scope === "string") setScope(projectScopeFrom(d.scope));
     if (d.specs && typeof d.specs === "object" && !Array.isArray(d.specs)) {
@@ -158,7 +170,8 @@ export function RequestForm({
     }
     setBudgetMin(str("budgetMin"));
     setBudgetMax(str("budgetMax"));
-    setServices(arr("services").slice(0, MAX_TRADES));
+    // Checked against the restored type, as the app's draft is: the old form could save another type's trades.
+    setServices(tradesFromSaved({ saved: arr("services"), type: restoredType, max: MAX_TRADES }));
     setIsUrgent(d.isUrgent === true);
     setDetails(str("details"));
     setImages(arr("images").slice(0, MAX_REQUEST_IMAGES));
@@ -195,9 +208,12 @@ export function RequestForm({
   let shown = 0;
   const stepNo = () => AR[shown++] ?? "";
 
-  /** Applies a type, seeding the trades and narrowing the scope. */
+  /** Applies a type, its trades following it and the scope narrowing. */
   function pickType(key: string) {
-    const next = PROJECT_TYPES[key];
+    const next = typeOf(key);
+    // «—» once a type is chosen: the type stays, as the app's tiles have no way to choose none.
+    if (!next) return;
+    const from = spec;
     setTypeKey(key);
     // The answers belong to the type that asked for them.
     setSpecs({});
@@ -205,12 +221,10 @@ export function RequestForm({
       if (current && next.scopes.includes(current)) return current;
       return next.scopes.length === 1 ? next.scopes[0] : "";
     });
-    // Seeded, not forced: the customer edits them on the contract section. What
-    // this prevents is the empty list, which `onAskedServiceCreated` returns
-    // early on — a request published to nobody, silently.
-    setServices((current) =>
-      current.length > 0 ? current : next.trades.slice(0, MAX_TRADES),
-    );
+    // The trades follow the type, as the app's (tradesOnTypeChange): the old type's go, the new type's come, and any
+    // added by hand stay first. Seeded, not forced: the customer edits them on the contract section. It also prevents
+    // the empty list, which `onAskedServiceCreated` returns early on: a request published to nobody, silently.
+    setServices((current) => tradesOnTypeChange({ current, from, to: next, max: MAX_TRADES }));
   }
 
   function toggleTrade(label: string) {
