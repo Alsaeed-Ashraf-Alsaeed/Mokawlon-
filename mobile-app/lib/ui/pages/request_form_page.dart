@@ -15,6 +15,7 @@ import '../../data/api/photo_uploads.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_schema.dart';
+import '../../data/projects/trades_follow_type.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -348,7 +349,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       }
       _budgetMin.text = (d['budgetMin'] ?? '').toString();
       _budgetMax.text = (d['budgetMax'] ?? '').toString();
-      _services = _strings(d['services']).take(_Limits.trades).toList();
+      // Checked against the restored type: the old form could save another type's trades.
+      _services = tradesFromDraft(saved: _strings(d['services']), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = d['isUrgent'] == true;
       _details.text = (d['details'] ?? '').toString();
       _images = PickedPhoto.listFromDraft(d['images'], max: kMaxRequestImages);
@@ -658,18 +660,22 @@ class _RequestFormPageState extends State<RequestFormPage> {
   /// Applies a type choice, seeding the trades and narrowing the scope.
   void _pickType(ProjectTypeSpec spec) {
     setState(() {
+      // Before [_typeKey] moves: the trades follow the type, keeping those added by hand.
+      _services = tradesOnTypeChange(
+        current: _services,
+        from: kProjectTypes[_typeKey],
+        to: spec,
+        max: _Limits.trades,
+      );
       _typeKey = spec.key;
       _error = null;
       // A scope the new type does not offer is not a scope: نقل عفش is never a
       // design appointment. Cleared rather than silently coerced.
       if (_scope != null && !spec.scopes.contains(_scope)) _scope = null;
       _scope ??= spec.scopes.length == 1 ? spec.scopes.first : null;
-      // Seeded, not forced. The customer can add or remove any of them on the
-      // contract step; what this prevents is the empty list that publishes to
-      // nobody.
-      if (_services.isEmpty) {
-        _services = <String>[...spec.trades.take(_Limits.trades)];
-      }
+      // Seeded, not forced: the customer can add or remove any of them on the contract step. What
+      // the seed prevents is the empty list that publishes to nobody; what following the type
+      // prevents is a project published to another type's trades.
     });
   }
 
