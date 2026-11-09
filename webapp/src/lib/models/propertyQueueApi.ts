@@ -95,7 +95,8 @@ export const PROPERTY_QUEUE_COPY = {
   approved: "تم اعتماد الإعلان",
   rejected: "تم رفض الإعلان وإبلاغ صاحبه",
   run: "مدة النشر",
-  notePlaceholder: "سبب الرفض (يصل لصاحب الإعلان)",
+  // The app's refusal dialog's hint (property_queue_api_page.dart's `_ReasonDialog`).
+  notePlaceholder: "يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله",
   noteLabel: "سبب الرفض",
   noName: "بدون اسم",
   noDetails: "بدون تفاصيل",

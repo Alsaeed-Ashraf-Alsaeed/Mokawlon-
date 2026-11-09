@@ -41,16 +41,23 @@ export const AD_QUEUE_COPY = {
   // for word, drawn where the decided row stood.
   approved: "تم اعتماد الإعلان",
   rejected: "تم رفض الإعلان وإبلاغ صاحبه",
-  notePlaceholder: "سبب الرفض (يظهر للمعلن)",
+  // The app's refusal dialog (ad_queue_api_page.dart's `_ReasonDialog`): its title, its hint, its button. The reason is
+  // asked for on a refusal only, and may be left empty, as there.
+  noteLabel: "سبب الرفض",
+  notePlaceholder: "يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله",
   failed: DECISION_FAILED,
   // This half's own: an ad no longer there for I11 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
 } as const;
 
-/** I11's body: the verdict and the note. The run is the API's default, 0100's thirty days, as the Firebase half sets none. */
+/**
+ * I11's body: the verdict, and the note on a refusal only — an approval sends none, as the app's `_approve` sends none
+ * (the parity sweep of 9 Nov found the site's approval carrying whatever was typed in the refusal's field). The run is
+ * the API's default, 0100's thirty days, as the Firebase half sets none.
+ */
 export function adDecisionBody(status: "approved" | "rejected", note: string): { status: "approved" | "rejected"; note: string | null } {
-  return { status, note: decisionNote(note) };
+  return { status, note: status === "rejected" ? decisionNote(note) : null };
 }
 
 /** I11's answer (`adminDecision`): not waiting any more on 404 alone — I11 refuses nothing else by name. */

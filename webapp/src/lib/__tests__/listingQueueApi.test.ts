@@ -34,6 +34,7 @@ vi.mock("@/lib/data/placeCatalogue", () => ({
 const SRC = join(__dirname, "..", "..");
 const REPO = join(SRC, "..", "..");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+const APP = (p: string) => readFileSync(join(REPO, "mobile-app", p), "utf8");
 const no = (status: number, code: string): ApiResult<unknown> => ({ ok: false, status, error: { code } });
 beforeEach(() => { Object.assign(core, { asked: [], visitor: true }); });
 
@@ -101,6 +102,17 @@ describe("a decision: H11, in the Firebase half's words", () => {
     }
     expect(fb).toContain("const RUN_OPTIONS = [14, 30, LISTING_DURATION_DAYS, 180] as const;");
     expect(RUN_OPTIONS).toEqual([14, 30, LISTING_DURATION_DAYS, 180]);
+  });
+
+  it("the refusal's field in the app's dialog's words: its title, its hint, its 300 (the parity sweep of 9 Nov)", () => {
+    expect([LISTING_QUEUE_COPY.noteLabel, LISTING_QUEUE_COPY.notePlaceholder]).toEqual(["سبب الرفض", "يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله"]);
+    const page = APP("lib/ui/pages/listing_queue_api_page.dart");
+    expect(page).toContain("title: Text('سبب الرفض',");
+    expect(page).toContain("hintText: 'يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله',");
+    expect(page).toContain("maxLength: ListingQueueApi.noteMax,");
+    // A chip fills the field, which stays the moderator's to write in.
+    expect(page).toContain("_reason.text = reason;");
+    expect(APP("lib/data/api/listing_queue_api.dart")).toContain("static const int noteMax = 300;");
   });
 });
 

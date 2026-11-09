@@ -107,14 +107,16 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
               {a.contactPhone && <> · <span dir="ltr">{a.contactPhone}</span></>}
             </p>
 
+            {/* The app's refusal dialog: the reason, three lines, up to 300, sent with a refusal only. */}
             <label className="mt-3 block">
-              <span className="sr-only">ملاحظة المراجعة</span>
-              <input
+              <span className="sr-only">{COPY.noteLabel}</span>
+              <textarea
                 value={notes[a.id] ?? ""}
                 onChange={(e) => setNotes((n) => ({ ...n, [a.id]: e.target.value }))}
                 maxLength={NOTE_MAX}
+                rows={3}
                 placeholder={COPY.notePlaceholder}
-                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+                className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </label>
 

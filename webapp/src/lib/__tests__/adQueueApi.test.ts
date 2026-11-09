@@ -31,6 +31,7 @@ vi.mock("@/lib/data/placeCatalogue", () => ({
 const SRC = join(__dirname, "..", "..");
 const REPO = join(SRC, "..", "..");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+const APP = (p: string) => readFileSync(join(REPO, "mobile-app", p), "utf8");
 const no = (status: number, code: string, reason?: string): ApiResult<unknown> => ({ ok: false, status, error: { code, reason } });
 beforeEach(() => { Object.assign(core, { asked: [], visitor: true }); });
 
@@ -85,6 +86,10 @@ describe("a decision: I11, in the Firebase half's words", () => {
   it("the verdict and the note, the run left to the API's default; 404 alone is gone", () => {
     expect(adDecisionBody("approved", "  ")).toEqual({ status: "approved", note: null });
     expect(adDecisionBody("rejected", " صور غير واضحة ")).toEqual({ status: "rejected", note: "صور غير واضحة" });
+    // An approval sends no note, whatever the refusal's field holds, as the app's `_approve` sends none.
+    expect(adDecisionBody("approved", " صور غير واضحة ")).toEqual({ status: "approved", note: null });
+    expect(adDecisionBody("rejected", "   ")).toEqual({ status: "rejected", note: null });
+    expect(APP("lib/ui/pages/ad_queue_api_page.dart")).toContain("Future<bool> _approve(SponsoredAd ad) => _decide(ad, approve: true);");
     const route = readFileSync(join(REPO, "backend/api/src/ad-routes.ts"), "utf8");
     expect(route).toMatch(/app\.post\('\/api\/v1\/admin\/ads\/:id\/decision'[\s\S]*?status: \{ type: 'string', enum: \['approved', 'rejected'\] \}/);
     expect(route).toContain("decideAd(tx, id, body.status, body.note, body.runDays ?? 30)");
@@ -96,8 +101,18 @@ describe("a decision: I11, in the Firebase half's words", () => {
     const fb = web("components/admin/AdQueue.tsx");
     const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const whole = (t: string) => new RegExp(`([">]|\\n\\s*)${escaped(t)}(["<]|\\s*\\n)`);
-    for (const k of ["empty", "approve", "reject", "notePlaceholder", "failed"] as const) expect(fb, k).toMatch(whole(AD_QUEUE_COPY[k]));
+    for (const k of ["empty", "approve", "reject", "failed"] as const) expect(fb, k).toMatch(whole(AD_QUEUE_COPY[k]));
     expect(web("components/admin/ReportQueue.tsx")).toMatch(whole(DECISION_FAILED));
+  });
+
+  it("the refusal's field in the app's dialog's words: its title, its hint, its 300 (the parity sweep of 9 Nov)", () => {
+    expect([AD_QUEUE_COPY.noteLabel, AD_QUEUE_COPY.notePlaceholder]).toEqual(["سبب الرفض", "يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله"]);
+    const dialog = APP("lib/ui/pages/ad_queue_api_page.dart");
+    expect(dialog).toContain("'سبب الرفض',");
+    expect(dialog).toContain("hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',");
+    expect(dialog).toContain("maxLength: AdQueueApi.noteMax,");
+    expect(APP("lib/data/api/ad_queue_api.dart")).toContain("static const int noteMax = 300;");
+    expect(NOTE_MAX).toBe(300);
   });
 
   it("the half posts I11 at the path the API serves, writes no notice, and pulls in no Firebase; the page by build", () => {

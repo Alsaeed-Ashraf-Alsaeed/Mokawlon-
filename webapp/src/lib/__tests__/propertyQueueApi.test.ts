@@ -42,6 +42,7 @@ vi.mock("@/lib/data/placeCatalogue", () => ({
 const SRC = join(__dirname, "..", "..");
 const REPO = join(SRC, "..", "..");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+const APP = (p: string) => readFileSync(join(REPO, "mobile-app", p), "utf8");
 const no = (status: number, code: string): ApiResult<unknown> => ({ ok: false, status, error: { code } });
 beforeEach(() => { Object.assign(core, { asked: [], visitor: true }); });
 
@@ -128,7 +129,10 @@ describe("a decision: G14, in the Firebase half's words", () => {
     const fb = web("components/admin/PropertyQueue.tsx");
     const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const whole = (t: string) => new RegExp(`([">]|\\n\\s*)${escaped(t)}(["<]|\\s*\\n)`);
-    for (const k of ["empty", "approve", "reject", "run", "notePlaceholder", "noteLabel", "noName", "noDetails", "licenceLapsed"] as const) {
+    // The refusal's hint is the app's dialog's (the parity sweep of 9 Nov), held below.
+    expect(PROPERTY_QUEUE_COPY.notePlaceholder).toBe("يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله");
+    expect(APP("lib/ui/pages/property_queue_api_page.dart")).toContain("hintText: 'يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله',");
+    for (const k of ["empty", "approve", "reject", "run", "noteLabel", "noName", "noDetails", "licenceLapsed"] as const) {
       expect(fb, k).toMatch(whole(PROPERTY_QUEUE_COPY[k]));
     }
     expect(fb).toContain(`<p>${PROPERTY_QUEUE_COPY.disputePrefix}{p.rightsNotes`);

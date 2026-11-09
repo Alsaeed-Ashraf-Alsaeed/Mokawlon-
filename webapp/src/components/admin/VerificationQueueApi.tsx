@@ -13,8 +13,8 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet, apiPost } from "@/lib/api/client";
 import {
-  VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY as COPY, documentReadAnswered, verificationDecisionAnswered,
-  verificationDecisionBody, type VerificationRowApi,
+  VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY as COPY, confirmVerify, documentReadAnswered,
+  verificationDecisionAnswered, verificationDecisionBody, type VerificationRowApi,
 } from "@/lib/models/verificationQueueApi";
 import { withLeft } from "./LeftRow";
 
@@ -37,10 +37,12 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
   const held = busy !== null || reading;
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Per row: a message above a tall list is off-screen.
-  const [error, setError] = useState<{ id: string; message: string; at?: number } | null>(null);
+  const [error, setError] = useState<{ id: string; message: string; at?: number; done?: boolean } | null>(null);
 
   async function decide(row: VerificationRowApi, status: "verified" | "rejected") {
     if (held) return;
+    // The app asks before a verdict that shows «موثق» to every customer (`showConfirmDialog`); declined, nothing is sent.
+    if (status === "verified" && !window.confirm(confirmVerify(row.name))) return;
     const id = row.accountId;
     setBusy(id);
     setError(null);
@@ -57,6 +59,9 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
       if (out.kind === "decided" || out.kind === "gone" || out.kind === "replaced") readAgain();
       if (out.kind !== "decided") {
         setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.accountId === id) } : { id, message: out.message });
+      } else {
+        // The app's toast, where the decided card stood.
+        setError({ id: "", message: status === "verified" ? COPY.verified : COPY.rejected, done: true, at: rows.findIndex((x) => x.accountId === id) });
       }
     } finally {
       setBusy(null);
@@ -107,8 +112,8 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
 
   // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
   // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
-  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message } : null;
-  const above = left ? <p role="alert" className="mb-4 text-sm text-red-700">{left.message}</p> : null;
+  const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message, done: error.done } : null;
+  const above = left ? <p role={left.done ? "status" : "alert"} className={`mb-4 text-sm ${left.done ? "text-emerald-700" : "text-red-700"}`}>{left.message}</p> : null;
 
   if (rows.length === 0) {
     return (
@@ -158,15 +163,17 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
             )}
             <p className={`mt-1 text-xs ${r.scanMismatch ? "text-red-700" : "text-ink-faint"}`}>{r.scanNote}</p>
 
+            {/* The app's refusal dialog: the reason, three lines, up to 300, sent with a refusal only. */}
             <label className="mt-3 block">
               <span className="sr-only">{COPY.noteLabel}</span>
-              <input
+              <textarea
                 value={notes[r.accountId] ?? ""}
                 disabled={busy !== null}
                 onChange={(e) => setNotes((n) => ({ ...n, [r.accountId]: e.target.value }))}
                 maxLength={VERIFICATION_NOTE_MAX}
+                rows={3}
                 placeholder={COPY.notePlaceholder}
-                className="w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+                className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
               />
             </label>
 

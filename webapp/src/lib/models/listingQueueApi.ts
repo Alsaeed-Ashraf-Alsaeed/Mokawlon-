@@ -81,6 +81,10 @@ export const LISTING_QUEUE_COPY = {
   untitled: "بدون عنوان",
   run: "مدة العرض",
   needsReason: "اختر سبب الرفض — يصل صاحب العرض كما هو.",
+  // The app's refusal dialog (listing_queue_api_page.dart's `_ReasonDialog`): the reasons fill a field the moderator may
+  // write in, up to 300, with this hint (the parity sweep of 9 Nov found the site's chips with no field).
+  noteLabel: "سبب الرفض",
+  notePlaceholder: "يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله",
   failed: "تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.",
   // This half's own: a listing no longer there for H11 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).

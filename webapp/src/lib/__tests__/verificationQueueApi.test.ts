@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { staticReach } from "./codeScan";
 import type { ApiResult } from "@/lib/api/client";
 import {
-  VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY, documentReadAnswered, verificationDecisionAnswered, verificationDecisionBody,
+  VERIFICATION_NOTE_MAX, VERIFICATION_QUEUE_COPY, confirmVerify, documentReadAnswered, verificationDecisionAnswered, verificationDecisionBody,
   verificationRow,
 } from "@/lib/models/verificationQueueApi";
 import { DECISION_FAILED } from "@/lib/models/adminDecision";
@@ -40,6 +40,7 @@ vi.mock("../../../../backend/core/src/verification-admin.ts", () => {
 const SRC = join(__dirname, "..", "..");
 const REPO = join(SRC, "..", "..");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
+const APP = (p: string) => readFileSync(join(REPO, "mobile-app", p), "utf8");
 const no = (status: number, code: string, reason?: string): ApiResult<unknown> => ({ ok: false, status, error: { code, reason } });
 beforeEach(() => { Object.assign(core, { asked: [], visitor: true, refuse: false }); });
 
@@ -86,13 +87,34 @@ describe("what a row carries to the browser", () => {
 });
 
 describe("a verdict: P5, on the submission read", () => {
-  it("the verdict, its submission, and the note or none, cut at P5's 500", () => {
+  it("the verdict, its submission, and on a refusal the reason or none, cut at the app's 300 (P5 takes 500)", () => {
     expect(verificationDecisionBody("verified", 3, "  ")).toEqual({ status: "verified", submissions: 3, note: null });
     expect(verificationDecisionBody("rejected", 3, " الصورة غير واضحة ")).toEqual({ status: "rejected", submissions: 3, note: "الصورة غير واضحة" });
-    expect(Array.from(verificationDecisionBody("rejected", 1, "ب".repeat(499) + "😀😀").note ?? "").length).toBe(500);
+    // «موثق» sends no note, whatever the refusal's field holds, as the app's sends none (the parity sweep of 9 Nov).
+    expect(verificationDecisionBody("verified", 3, " الصورة غير واضحة ")).toEqual({ status: "verified", submissions: 3, note: null });
+    expect(Array.from(verificationDecisionBody("rejected", 1, "ب".repeat(299) + "😀😀").note ?? "").length).toBe(300);
     const route = readFileSync(join(REPO, "backend/api/src/verification-admin-routes.ts"), "utf8");
     expect(route).toContain("properties: { status: { type: 'string', enum: ['verified', 'rejected'] }, submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 500 } } },");
-    expect(VERIFICATION_NOTE_MAX).toBe(500);
+    expect(VERIFICATION_NOTE_MAX).toBe(300);
+    const page = APP("lib/ui/pages/verification_queue_api_page.dart");
+    expect(page).toContain("maxLength: 300,");
+    // The app's `_decide`: a reason asked on a refusal only; «موثق» asked first; the note empty otherwise.
+    expect(page).toContain("String note = '';\n    if (!approve) {");
+  });
+
+  it("the app's question before «موثق», its button, its refusal dialog and its toasts, word for word", () => {
+    expect(confirmVerify("مؤسسة البناء الحديث")).toBe("سيظهر شعار «موثق» على حساب مؤسسة البناء الحديث لكل العملاء. هل راجعت الوثيقة؟");
+    expect([VERIFICATION_QUEUE_COPY.verify, VERIFICATION_QUEUE_COPY.noteLabel, VERIFICATION_QUEUE_COPY.notePlaceholder,
+      VERIFICATION_QUEUE_COPY.verified, VERIFICATION_QUEUE_COPY.rejected]).toEqual([
+      "توثيق الحساب", "سبب الرفض", "يصل هذا النص لصاحب الطلب — اشرح ما يجب تصحيحه",
+      "تم توثيق الحساب وإبلاغ صاحبه", "تم رفض الطلب وإبلاغ صاحبه",
+    ]);
+    const page = APP("lib/ui/pages/verification_queue_api_page.dart");
+    for (const said of ["message: 'سيظهر شعار «موثق» على حساب ${row.name} '\n            'لكل العملاء. هل راجعت الوثيقة؟',",
+      "label: Text('توثيق الحساب',", "title: Text('سبب الرفض',", "hintText: 'يصل هذا النص لصاحب الطلب — اشرح ما يجب تصحيحه',",
+      "showDoneToast(approve ? 'تم توثيق الحساب وإبلاغ صاحبه' : 'تم رفض الطلب وإبلاغ صاحبه', context);"]) {
+      expect(page).toContain(said);
+    }
   });
 
   it("a replaced submission and a related moderator are their own answers; 404 gone; the step-up; the rest the halves' line", () => {
@@ -112,7 +134,8 @@ describe("a verdict: P5, on the submission read", () => {
     const fb = web("components/admin/VerificationQueue.tsx");
     const escaped = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const whole = (t: string) => new RegExp(`([">]|\\n\\s*)${escaped(t)}(["<]|\\s*\\n)`);
-    for (const k of ["empty", "verify", "reject", "noteLabel", "notePlaceholder", "openDocument", "noDocument"] as const) {
+    // The verdict's button, the refusal's title and hint are the app's now (above).
+    for (const k of ["empty", "reject", "openDocument", "noDocument"] as const) {
       expect(fb, k).toMatch(whole(VERIFICATION_QUEUE_COPY[k]));
     }
     expect(fb).toContain('commercialRegistration: "السجل التجاري",\n  freelanceCertificate: "وثيقة العمل الحر",');

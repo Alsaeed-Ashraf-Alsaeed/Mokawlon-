@@ -60,16 +60,23 @@ export function verificationRow(v: {
   };
 }
 
-/** P5's note: its route's cap and its column's, as the Firebase half cuts it. */
-export const VERIFICATION_NOTE_MAX = 500;
+/**
+ * The refusal's reason as the app's dialog takes it (verification_queue_api_page.dart's `_ReasonDialog`, maxLength
+ * 300). P5's route and column take 500; the app's field stops at 300, and so does this one (the parity sweep of 9 Nov).
+ */
+export const VERIFICATION_NOTE_MAX = 300;
 
 /** The queue's sentences: the Firebase half's, word for word, and this half's own where that half has none. */
 export const VERIFICATION_QUEUE_COPY = {
   empty: "لا توجد طلبات توثيق معلّقة",
-  verify: "توثيق",
+  // The app's (verification_queue_api_page.dart): the button, the question asked before a verdict that shows the badge
+  // to every customer, the refusal dialog's title and hint, and the two toasts.
+  verify: "توثيق الحساب",
   reject: "رفض",
-  noteLabel: "ملاحظة القرار",
-  notePlaceholder: "سبب الرفض أو ملاحظة (اختياري)",
+  noteLabel: "سبب الرفض",
+  notePlaceholder: "يصل هذا النص لصاحب الطلب — اشرح ما يجب تصحيحه",
+  verified: "تم توثيق الحساب وإبلاغ صاحبه",
+  rejected: "تم رفض الطلب وإبلاغ صاحبه",
   openDocument: "عرض صورة الوثيقة",
   noDocument: "لا يمكن تحميل صورة الوثيقة",
   // This half's own, for what only the new backend knows or refuses.
@@ -81,11 +88,17 @@ export const VERIFICATION_QUEUE_COPY = {
   first: "أول القائمة",
 } as const;
 
-/** P5's body: the verdict, the submission it was made on, and the note the contractor reads, or none. */
+/** The app's `showConfirmDialog` before a verdict of «موثق», its message for the contractor named on the row. */
+export const confirmVerify = (name: string): string => `سيظهر شعار «موثق» على حساب ${name} لكل العملاء. هل راجعت الوثيقة؟`;
+
+/**
+ * P5's body: the verdict, the submission it was made on, and on a refusal the reason the contractor reads, or none. A
+ * verdict of «موثق» sends no note, as the app's sends none (the parity sweep of 9 Nov).
+ */
 export function verificationDecisionBody(
   status: "verified" | "rejected", submissions: number, note: string,
 ): { status: "verified" | "rejected"; submissions: number; note: string | null } {
-  return { status, submissions, note: decisionNote(note, VERIFICATION_NOTE_MAX) };
+  return { status, submissions, note: status === "rejected" ? decisionNote(note, VERIFICATION_NOTE_MAX) : null };
 }
 
 /** What P5's answer means: the shared rules, and the two refusals only this door makes. */

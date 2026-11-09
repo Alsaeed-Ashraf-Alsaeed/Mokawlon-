@@ -13,6 +13,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { apiPost } from "@/lib/api/client";
 import { LISTING_DURATION_DAYS, LISTING_REJECT_REASONS } from "@/lib/generated/listingSchema";
+import { NOTE_MAX } from "@/lib/models/adminDecision";
 import {
   LISTING_QUEUE_COPY as COPY, RUN_OPTIONS, listingDecisionAnswered, listingDecisionBody, type ListingRowApi,
 } from "@/lib/models/listingQueueApi";
@@ -128,7 +129,8 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
                         key={reason}
                         type="button"
                         disabled={held}
-                        onClick={() => setNotes((n) => ({ ...n, [l.id]: chosen ? "" : reason }))}
+                        // As the app's chips: a reason fills the field, which the moderator may then write in.
+                        onClick={() => setNotes((n) => ({ ...n, [l.id]: reason }))}
                         className={`rounded-full border px-3 py-1.5 text-xs transition-colors duration-fast ${
                           chosen ? "border-red-400 bg-red-50 text-red-700" : "border-line text-ink-muted hover:border-red-300"
                         }`}
@@ -138,6 +140,20 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
                     );
                   })}
                 </div>
+
+                {/* The app's refusal dialog: the reasons above fill it; the moderator may write their own, up to 300. */}
+                <label className="mt-2 block">
+                  <span className="sr-only">{COPY.noteLabel}</span>
+                  <textarea
+                    value={notes[l.id] ?? ""}
+                    disabled={busy !== null}
+                    onChange={(e) => setNotes((n) => ({ ...n, [l.id]: e.target.value }))}
+                    maxLength={NOTE_MAX}
+                    rows={3}
+                    placeholder={COPY.notePlaceholder}
+                    className="w-full resize-y rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+                  />
+                </label>
 
                 <div className="mt-4 flex flex-wrap items-center gap-3">
                   <label className="text-sm text-ink-muted">
