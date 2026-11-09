@@ -8,6 +8,7 @@ import { riyadhStamp } from "@/lib/models/askedService";
 import { applicationFiled, counterOfferProposed, counterOfferSettled, offerWithdrawn } from "@/lib/notifications/events";
 import { notify } from "@/lib/notifications/send";
 import { withStageIds } from "@/lib/stageIds";
+import { WITHDRAW_COPY } from "@/lib/models/withdrawOffer";
 import type { QuoteEngine } from "./quoteEngine";
 
 /** The stamp shape every date in this database uses — `DateTime.now()
@@ -189,7 +190,7 @@ export const firebaseQuoteEngine: QuoteEngine = {
       );
       return { ok: true };
     } catch {
-      return { ok: false, message: "تعذر سحب العرض" };
+      return { ok: false, message: WITHDRAW_COPY.failed };
     }
   },
 

@@ -17,6 +17,9 @@ import type { MyOffer } from "../../../../backend/core/src/application-read.ts";
  * for it, as the app draws «مراحل المشروع والدفعات» on the project once the quote is approved — on no other quote, and on
  * none whose project D19 no longer lists.
  *
+ * And the project's id itself (`requestId`), where «سحب العرض» takes the quote back by it (D14): the same id `planHref`
+ * already carries, on any quote whose project D19 lists.
+ *
  * WHAT IT LEAVES BEHIND: the account ids core's row carries — the contractor's own, the visit's proposer's — none of
  * which the list draws.
  */
@@ -33,5 +36,6 @@ export function offerRowFromMine(o: MyOffer): OfferRow {
     date: o.filedAt,
     href: o.request && !awaitingReview(o.request.status as AskedServiceStatus) ? `/requests/${encodeURIComponent(o.request.slug)}` : null,
     planHref: o.request && o.status === "approved" ? `/me/offers/${encodeURIComponent(o.request.id)}/plan` : null,
+    requestId: o.request?.id ?? null,
   };
 }

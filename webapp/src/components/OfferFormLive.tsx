@@ -44,6 +44,7 @@ import { nextStageId } from "@/lib/stageIds";
 import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
+import { WITHDRAW_COPY } from "@/lib/models/withdrawOffer";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
 import {
   MAX_PROPOSED_STAGES,
@@ -236,7 +237,7 @@ export function OfferFormLive({
 
   async function withdraw() {
     if (!existing || typeof me !== "string") return;
-    if (!window.confirm("سيتم سحب عرضك من هذا المشروع. متابعة؟")) return;
+    if (!window.confirm(WITHDRAW_COPY.body)) return;
     setBusy(true);
     setError(null);
     try {
@@ -246,10 +247,10 @@ export function OfferFormLive({
         return;
       }
       setExisting({ ...existing, status: "withdrawn" });
-      setDone("تم سحب عرضك");
+      setDone(WITHDRAW_COPY.done);
       router.refresh();
     } catch {
-      setError("تعذر سحب العرض");
+      setError(WITHDRAW_COPY.failed);
     } finally {
       setBusy(false);
     }

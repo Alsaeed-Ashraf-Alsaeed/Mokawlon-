@@ -283,7 +283,7 @@ describe("Firebase's engine is the form's and the round actions' writes, moved",
     // The withdrawal, the counter and the refusal each told to the customer.
     expect(fb.notified.map((n) => n[0])).toEqual(["+966590008020", "+966590008020", "+966590008020"]);
     fb.fail = new Error("unavailable");
-    expect(await firebaseQuoteEngine.withdraw(FB, "+966590008011", offer)).toEqual({ ok: false, message: "تعذر سحب العرض" });
+    expect(await firebaseQuoteEngine.withdraw(FB, "+966590008011", offer)).toEqual({ ok: false, message: "تعذر سحب العرض، حاول مرة أخرى" });
     expect(await firebaseQuoteEngine.respond(FB, offer, { kind: "accepted", price: 9000, durationDays: 0, note: "" })).toEqual({ ok: false, message: "تعذر إرسال ردك، حاول مرة أخرى." });
   });
 });

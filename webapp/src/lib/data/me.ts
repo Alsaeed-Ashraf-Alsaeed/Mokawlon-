@@ -248,6 +248,9 @@ export interface OfferRow {
   /** The project's payment schedule, where the hired contractor works it (/me/offers/[id]/plan): an approved quote's on
    *  the new backend, as the app draws its «مراحل المشروع والدفعات» card once hired; null otherwise, and on Firebase. */
   planHref: string | null;
+  /** The project's id, where «عروضي» may withdraw the quote by it (D14): the new backend's, from D19's row; null where
+   *  D19 lists no project, and on Firebase, whose list withdraws nothing. */
+  requestId: string | null;
 }
 
 /**
@@ -284,6 +287,7 @@ export async function myOffers(phone: string): Promise<OfferRow[]> {
       date: typeof v.date === "string" ? v.date : "",
       href: `/requests/${requestSlugFor(parts[3] ?? "")}`,
       planHref: null,
+      requestId: null,
     };
   });
 }

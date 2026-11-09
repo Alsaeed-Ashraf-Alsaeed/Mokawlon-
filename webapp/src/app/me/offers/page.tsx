@@ -10,6 +10,7 @@ import { myOffers, type OfferRow } from "@/lib/data/me";
 import { offerRowFromMine } from "@/lib/data/myOffers";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
+import { WithdrawMyOffer } from "@/components/me/WithdrawMyOffer";
 import { readMe } from "../../../../../backend/core/src/me.ts";
 import { myOffers as myOwnOffers } from "../../../../../backend/core/src/application-read.ts";
 import { BadCursorError } from "../../../../../backend/core/src/cursor.ts";
@@ -145,6 +146,9 @@ export default async function MyOffersPage({ searchParams }: { searchParams: Pro
                         )}
                       </div>
                     )}
+                    {/* «سحب العرض» on a pending quote, by the project's id (D14), as the app's list offers it. Only the
+                        new backend's rows carry the id. */}
+                    {o.requestId && <WithdrawMyOffer requestId={o.requestId} status={o.status} />}
                   </div>
                 </Reveal>
               </li>

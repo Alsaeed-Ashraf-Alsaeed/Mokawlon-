@@ -26,7 +26,7 @@ vi.mock("@/lib/data/me", () => ({
     path: "users/+966590008020/askedServices/2026-10-23 09:00:00.000000/applications/+966590008011",
     customerPhone: "+966590008020", serviceDate: "2026-10-23 09:00:00.000000", message: "نستطيع البدء", price: 15000,
     durationDays: 10, materials: "included", status: "pending", date: "2026-10-23 10:00:00.000000",
-    href: "/requests/2026-10-23-09-00-00-000000", planHref: null,
+    href: "/requests/2026-10-23-09-00-00-000000", planHref: null, requestId: null,
   }]),
 }));
 vi.mock("@/components/me/MeShell", () => ({
@@ -86,7 +86,7 @@ describe("a quote as «عروضي» lists it (offerRowFromMine)", () => {
     expect(row).toEqual({
       path: Q(1), customerPhone: "", serviceDate: "", message: "عرض رقم 1", price: 0, durationDays: 0, materials: "excluded",
       status: "approved", date: "2026-10-21T08:00:00.000Z", href: `/requests/${encodeURIComponent("مشروع-1")}`,
-      planHref: `/me/offers/${P(1)}/plan`,
+      planHref: `/me/offers/${P(1)}/plan`, requestId: P(1),
     });
   });
 
@@ -113,17 +113,23 @@ describe("a quote as «عروضي» lists it (offerRowFromMine)", () => {
     ]);
   });
 
-  it("hands on no account id core's row carries, and the project's id only as an approved quote's schedule", async () => {
+  it("hands on no account id core's row carries, and the project's id only as the address «سحب العرض» and the schedule use", async () => {
     const { offerRowFromMine } = await import("@/lib/data/myOffers");
     const rows = await offers([ROW(1, "open")]);
     // CONTROL: core's row does carry all three.
     for (const id of [ME, PROPOSER, P(1)]) expect(JSON.stringify(rows)).toContain(id);
-    const handed = JSON.stringify(rows.map(offerRowFromMine));
-    for (const id of [ME, PROPOSER, P(1)]) expect(handed).not.toContain(id);
-    // Hired: the project's id is the schedule's address, and nowhere else on the row.
+    const [open] = rows.map(offerRowFromMine);
+    for (const id of [ME, PROPOSER]) expect(JSON.stringify(open)).not.toContain(id);
+    // The project's id is D14's address for a withdrawal, and nowhere else on the row.
+    expect(open.requestId).toBe(P(1));
+    expect(JSON.stringify({ ...open, requestId: null })).not.toContain(P(1));
+    // Hired: the schedule's address too, and nowhere else.
     const [hired] = (await offers([ROW(1, "inProgress", { status: "approved" })])).map(offerRowFromMine);
     for (const id of [ME, PROPOSER]) expect(JSON.stringify(hired)).not.toContain(id);
-    expect(JSON.stringify({ ...hired, planHref: null })).not.toContain(P(1));
+    expect(JSON.stringify({ ...hired, planHref: null, requestId: null })).not.toContain(P(1));
+    // A quote whose project D19 no longer lists (taken down, or its customer gone) has no address to withdraw by.
+    const [gone] = (await offers([ROW(2, null)])).map(offerRowFromMine);
+    expect(gone.requestId).toBeNull();
   });
 });
 
@@ -227,5 +233,18 @@ describe("«عروضي», run with its server reads stood in", () => {
 
   it("Firebase's row keeps the address its date makes, as the page linked it before", () => {
     expect(read("lib/data/me.ts")).toContain('      href: `/requests/${requestSlugFor(parts[3] ?? "")}`,');
+  });
+
+  it("«سحب العرض»: on the new backend every row whose project D19 lists carries it, by the project's id and the quote's standing; Firebase's rows none", async () => {
+    const { WithdrawMyOffer } = await import("@/components/me/WithdrawMyOffer");
+    database([ROW(1, "open"), ROW(2, "inProgress", { status: "approved" }), ROW(3, null), ROW(4, "pending", { status: "withdrawn" })]);
+    const { page } = await run("api");
+    expect(all(page, WithdrawMyOffer).map((e) => e.props)).toEqual([
+      { requestId: P(1), status: "pending" }, { requestId: P(2), status: "approved" }, { requestId: P(4), status: "withdrawn" },
+    ]);
+    const firebase = await run("firebase");
+    expect(all(firebase.page, WithdrawMyOffer)).toEqual([]);
+    // Firebase's list withdraws nothing: its rows carry no project id.
+    expect(read("lib/data/me.ts")).toContain("      planHref: null,\n      requestId: null,\n");
   });
 });
