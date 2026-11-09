@@ -33,14 +33,19 @@ import 'each_worker_page.dart';
 /// the device and on the server (rev, SV-2 LOW-MEDIUM); a read that fails on the
 /// way is kept the same way. A blocked contractor is skipped by their account
 /// (M1–M3).
+///
+/// [embedded]: drawn as the «المقاولون» tab of [SavedPage], under its bar, rather than as a page
+/// of its own.
 class SavedContractorsPage extends StatefulWidget {
-  const SavedContractorsPage({Key? key}) : super(key: key);
+  const SavedContractorsPage({Key? key, this.embedded = false}) : super(key: key);
+
+  final bool embedded;
 
   @override
   State<SavedContractorsPage> createState() => _SavedContractorsPageState();
 }
 
-class _SavedContractorsPageState extends State<SavedContractorsPage> {
+class _SavedContractorsPageState extends State<SavedContractorsPage> with AutomaticKeepAliveClientMixin {
   late final UsersCubit _usersCubit;
 
   List<UserModel> _contractors = <UserModel>[];
@@ -130,8 +135,14 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> {
     }
   }
 
+  // As a tab, kept while the other tabs are shown, so swiping back reads nothing again.
+  @override
+  bool get wantKeepAlive => widget.embedded;
+
   @override
   Widget build(BuildContext context) {
+    super.build(context);
+    if (widget.embedded) return _body();
     return Directionality(
       textDirection: TextDirection.rtl,
       child: Scaffold(

@@ -35,7 +35,7 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
-import 'package:real_state/ui/pages/saved_contractors_page.dart';
+import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
@@ -339,7 +339,7 @@ class _ProfilePageState extends State<ProfilePage> {
         // to keep a name before deciding to sign up.
         ProfileTile(
           title: 'المفضلة',
-          value: 'المقاولون الذين حفظتهم',
+          value: kSavedTileValue,
           icon: Icons.favorite_border,
           onTap: _openSaved,
         ),
@@ -830,7 +830,7 @@ class _ProfilePageState extends State<ProfilePage> {
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: const SavedContractorsPage(),
+          child: const SavedPage(),
         ),
       ),
     );
