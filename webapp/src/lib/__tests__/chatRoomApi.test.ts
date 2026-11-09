@@ -524,8 +524,9 @@ describe("the conversation's requests (lib/api/chat.ts)", () => {
     expect(room).not.toContain('startsWith("/api/v1/")');
     expect(room).toContain('<img src={src} alt="صورة مرسلة" loading="lazy" onError={retry}');
     expect(room).toContain("{m.imageUrl && <MessagePhoto url={m.imageUrl} chatId={chatId} messageId={m.id} />}");
-    // Words typed while the picture went up are kept (finding 4); no GIF is offered (finding 6).
-    expect(room).toContain("setText((now) => (now.trim() === body ? \"\" : now))");
+    // Words typed while the picture went up are kept (finding 4): the box empties at «إرسال» and a failed send puts the
+    // words back only into an empty box (chatPhotoWaits.test.ts runs it); no GIF is offered (finding 6).
+    expect(room).toContain("setText((now) => (now.trim() ? now : body));");
     expect(room).toContain('const CHAT_PHOTO_TYPES = "image/jpeg,image/png,image/webp";');
     expect(room).toContain("const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });");
     expect(room).toContain("const r = await sendChatPhoto(chatId, up.data.id, body);");

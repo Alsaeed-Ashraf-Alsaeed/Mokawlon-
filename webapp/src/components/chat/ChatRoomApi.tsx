@@ -8,13 +8,14 @@
  * the API. The page renders the newest messages (J3, read on the server as the visitor); the room then follows the
  * conversation live (J7, `LiveRoom`), sends (J5), marks it read (J6) and reads older pages (J4, «رسائل أقدم»).
  *
- * A photograph goes as the Firebase room sends one, with the words typed beside it as its caption (CHAT-PHOTOS,
- * owner 6 Nov; 0364): one size, private (`uploadChatPhoto`), then J5 with its upload id. A photo the API holds is drawn
+ * A photograph picked waits in the box, above the words, until «إرسال», as the app's room holds it (chat_room_page.dart,
+ * phone's 9cea9a52; owner 8 Nov): «إرسال» uploads it, one size, private (`uploadChatPhoto`), and sends it with the
+ * words as one message, J5 with its upload id (CHAT-PHOTOS, owner 6 Nov; 0364). A photo the API holds is drawn
  * from the API's own address for it (`chatPhotoPath`), which answers a party with a signed GET; a migrated one from
  * the address it kept. «إبلاغ» and «حظر» name the other party by their account, which only the conversation's two
  * parties are told (J3's `otherId`).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { refresh } from "@/lib/api/auth";
@@ -85,6 +86,12 @@ export function ChatRoomApi({
   const [error, setError] = useState<string | null>(null);
   const [older, setOlder] = useState(hasOlder);
   const [olderBusy, setOlderBusy] = useState(false);
+  // The photograph picked, waiting in the box until «إرسال» (the app's _pendingPhoto); picking again replaces it.
+  const [pending, setPending] = useState<File | null>(null);
+  // «إرسال» shows the photograph going up, as the app's send button does.
+  const [sendingPhoto, setSendingPhoto] = useState(false);
+  const preview = useMemo(() => (pending ? URL.createObjectURL(pending) : null), [pending]);
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -117,39 +124,19 @@ export function ChatRoomApi({
     bottom.current?.scrollIntoView({ block: "end" });
   }, [newestId]);
 
+  /**
+   * Sends what the box holds, as the app's _send: the words, the waiting photograph, or both in one message (J5). Both
+   * leave the box at once and come back if the send fails, unless something new was typed meanwhile; words typed while
+   * a photograph goes up are kept (REVIEW-CP, finding 4).
+   */
   async function send() {
     // The button is disabled while busy; Enter in the textarea is not.
     if (busy || view.ended) return;
     const body = text.trim();
-    if (!body) return;
-    // Guideline 1.2, where abuse is most direct — as the app's send refuses it (ContentFilter), before anything is sent.
-    const refused = rejectionReason(body);
-    if (refused) {
-      setError(refused);
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await sendChatMessage(chatId, body);
-      if (r.ok) {
-        room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: null, sentAt: r.data.sentAt }]);
-        setText("");
-      } else if (r.error.code === "not_found" || r.error.code === "blocked") {
-        room.current?.end(apiMessage(r.error));
-      } else {
-        setError(apiMessage(r.error));
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  /** A photograph, with the words typed so far as its caption, as the Firebase room sends one. */
-  async function sendPhoto(file: File | null) {
-    if (!file || busy || view.ended) return;
-    const body = text.trim();
-    // The caption is checked as words are, before anything is uploaded.
+    const photo = pending;
+    if (!body && !photo) return;
+    // Guideline 1.2, where abuse is most direct — as the app's send refuses it (ContentFilter), before anything is sent
+    // or uploaded.
     const refused = body ? rejectionReason(body) : null;
     if (refused) {
       setError(refused);
@@ -157,39 +144,66 @@ export function ChatRoomApi({
     }
     setBusy(true);
     setError(null);
+    setText("");
+    setPending(null);
+    setSendingPhoto(photo !== null);
+    let ok = false;
+    try {
+      ok = photo ? await sendPhoto(photo, body) : await sendWords(body);
+    } finally {
+      setBusy(false);
+      setSendingPhoto(false);
+      if (!ok) {
+        if (photo) setPending((now) => now ?? photo);
+        setText((now) => (now.trim() ? now : body));
+      }
+    }
+  }
+
+  async function sendWords(body: string): Promise<boolean> {
+    const r = await sendChatMessage(chatId, body);
+    if (r.ok) {
+      room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: null, sentAt: r.data.sentAt }]);
+      return true;
+    }
+    if (r.error.code === "not_found" || r.error.code === "blocked") room.current?.end(apiMessage(r.error));
+    else setError(apiMessage(r.error));
+    return false;
+  }
+
+  /** The waiting photograph, with the words as its caption: uploaded now, at «إرسال», never at the pick. */
+  async function sendPhoto(file: File, body: string): Promise<boolean> {
     try {
       const photo = await fullOnlyPhoto(file);
       if (!photo.ok) {
         setError(photoMessage({ code: photo.code }));
-        return;
+        return false;
       }
       const up = await uploadChatPhoto({ contentType: photo.contentType, full: photo.full });
       if (!up.ok) {
         setError(photoMessage(up.error));
-        return;
+        return false;
       }
       const r = await sendChatPhoto(chatId, up.data.id, body);
-      // The caption is what was typed when the picture was picked; words typed while it went up are kept, not cleared
-      // with it (REVIEW-CP, finding 4).
-      const sentWords = () => setText((now) => (now.trim() === body ? "" : now));
       if (r.ok) {
         room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: chatPhotoPath(chatId, r.data.id), sentAt: r.data.sentAt }]);
-        sentWords();
-      } else if (r.error.code === "not_found" || r.error.code === "blocked") {
+        return true;
+      }
+      if (r.error.code === "not_found" || r.error.code === "blocked") {
         room.current?.end(apiMessage(r.error));
       } else if (r.error.code === "conflict" && r.error.reason === "already_used") {
-        // Sent already. Each pick uploads anew, so the room never sends one upload twice itself; this is J5's answer
+        // Sent already. Each send uploads anew, so the room never sends one upload twice itself; this is J5's answer
         // for a retry the door below it made (apiRequest after a refresh). The stream brings the message.
-        sentWords();
+        return true;
       } else if (r.error.code === "conflict" && r.error.reason === "unknown_photo") {
         setError(PHOTO_FAILED);
       } else {
         setError(apiMessage(r.error));
       }
+      return false;
     } catch {
       setError(PHOTO_FAILED);
-    } finally {
-      setBusy(false);
+      return false;
     }
   }
 
@@ -236,8 +250,13 @@ export function ChatRoomApi({
               </button>
             </li>
           )}
-          {view.messages.length === 0 && (
-            <li className="py-16 text-center text-ink-faint">ابدأ المحادثة مع {otherName}</li>
+          {view.messages.length === 0 && !(view.ended && view.notice) && (
+            // The app's empty room (chat_room_page.dart's _empty), word for word; a room ended with nothing to show says
+            // only why (its _closedEmpty).
+            <li className="py-16 text-center">
+              <p className="font-semibold text-ink-muted">ابدأ المحادثة برسالة</p>
+              <p className="mt-1 text-sm text-ink-faint">اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فوراً.</p>
+            </li>
           )}
           {view.messages.map((m) => (
             // Own bubbles on the leading edge, as `ChatRoom` draws them.
@@ -274,49 +293,78 @@ export function ChatRoomApi({
             e.preventDefault();
             send();
           }}
-          className="flex items-end gap-2.5 border-t border-line/70 bg-ground/60 p-4"
+          className="border-t border-line/70 bg-ground/60 p-4"
         >
-          {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
-          <label className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
-            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
-            </svg>
-            <span className="sr-only">إرفاق صورة</span>
-            <input
-              type="file"
-              accept={CHAT_PHOTO_TYPES}
-              className="sr-only"
-              disabled={busy || view.ended}
-              onChange={(e) => {
-                sendPhoto(e.target.files?.[0] ?? null);
-                // Cleared so the same file, picked again after a failure, fires `change` again.
-                e.target.value = "";
+          {/* The waiting photograph, above the words, with «×» to take it out of the box (the app's
+              _pendingPhotoPreview). */}
+          {pending && preview && (
+            <div className="relative mb-3 ms-[3.375rem] inline-block">
+              {/* A picture in this browser's memory, never fetched: an <img>, not the image optimizer. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={preview} alt="الصورة المرفقة" className="size-[72px] rounded-xl object-cover" />
+              <button
+                type="button"
+                onClick={() => setPending(null)}
+                disabled={busy}
+                aria-label="إزالة الصورة"
+                title="إزالة الصورة"
+                className="absolute -end-2 -top-2 grid size-7 place-items-center rounded-full bg-black/80 text-white disabled:opacity-50"
+              >
+                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                  <path d="M6 6l12 12M18 6 6 18" />
+                </svg>
+              </button>
+            </div>
+          )}
+          <div className="flex items-end gap-2.5">
+            {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
+            <label title="إرفاق صورة" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
+              </svg>
+              <span className="sr-only">إرفاق صورة</span>
+              <input
+                type="file"
+                accept={CHAT_PHOTO_TYPES}
+                className="sr-only"
+                disabled={busy || view.ended}
+                onChange={(e) => {
+                  // Into the box, not sent: «إرسال» sends it. Picking again replaces the one waiting.
+                  const file = e.target.files?.[0] ?? null;
+                  if (file) setPending(file);
+                  // Cleared so the same file, picked again after it was taken out, fires `change` again.
+                  e.target.value = "";
+                }}
+              />
+            </label>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
               }}
+              rows={1}
+              maxLength={4000}
+              disabled={view.ended}
+              placeholder="اكتب رسالتك"
+              aria-label="نص الرسالة"
+              className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
             />
-          </label>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            rows={1}
-            maxLength={4000}
-            disabled={view.ended}
-            placeholder="اكتب رسالة"
-            aria-label="نص الرسالة"
-            className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
-          />
-          <button
-            type="submit"
-            disabled={busy || view.ended || !text.trim()}
-            className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
-          >
-            إرسال
-          </button>
+            <button
+              type="submit"
+              disabled={busy || view.ended || (!text.trim() && !pending)}
+              aria-busy={sendingPhoto}
+              className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
+            >
+              {sendingPhoto && (
+                <span aria-hidden="true" className="me-2 inline-block size-4 animate-spin rounded-full border-2 border-white/40 border-t-white align-[-3px]" />
+              )}
+              إرسال
+            </button>
+          </div>
         </form>
       </div>
       {otherId && (
