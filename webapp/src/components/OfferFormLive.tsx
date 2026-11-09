@@ -45,6 +45,14 @@ import { readBidDefaults, saveBidDefaults } from "@/lib/prefs";
 import type { QuoteDraft } from "@/lib/api/quotes";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import { WITHDRAW_COPY } from "@/lib/models/withdrawOffer";
+import {
+  BREAKDOWN_EDIT,
+  BREAKDOWN_MISMATCH_TITLE,
+  BREAKDOWN_SEND_ANYWAY,
+  breakdownDisagrees,
+  breakdownMismatchText,
+  riyals,
+} from "@/lib/models/offerBreakdown";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
 import {
   MAX_PROPOSED_STAGES,
@@ -106,6 +114,9 @@ export function OfferFormLive({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  // The lines and the price «إرسال العرض» asked about (phone's batch B6), or none. The question stands while the form
+  // still holds those two numbers; a change to either puts it away, and the next press asks about the new ones.
+  const [asking, setAsking] = useState<{ parts: number; price: number } | null>(null);
 
   // Load the offer already on file, else pre-fill from the device's bid
   // defaults. One read, and only for a signed-in visitor.
@@ -198,9 +209,32 @@ export function OfferFormLive({
               ? "اكتب بنود التكلفة بالأرقام"
               : stageProblem(stages);
 
+  /** Lines that do not add up to the price, as the red line under them says. */
+  const disagrees = breakdownDisagrees(linesTotal, priceNum);
+  /** The question is up: asked about the numbers the form holds now. */
+  const question = asking !== null && disagrees && asking.parts === linesTotal && asking.price === priceNum;
+
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (typeof me !== "string" || problem || locked || busy) return;
+    // Lines that do not add up to the price are asked about once, not refused, as the app's sheet asks
+    // (applications_section.dart): the red line alone went unread on the phone's walk, 9 Nov.
+    if (disagrees) {
+      setAsking({ parts: linesTotal, price: priceNum });
+      return;
+    }
+    await send();
+  }
+
+  /** «تعديل»: back to the form, nothing sent, the price in hand to change. */
+  function edit() {
+    setAsking(null);
+    document.getElementById("offer-price")?.focus();
+  }
+
+  async function send() {
     if (typeof me !== "string" || problem || locked) return;
+    setAsking(null);
     setBusy(true);
     setError(null);
     setDone(null);
@@ -414,16 +448,11 @@ export function OfferFormLive({
             // Said, not enforced. A contractor may quote a round number that is
             // not the sum of their own estimate, and refusing the write over a
             // rounding difference would be a form nobody can submit.
-            <p
-              className={`mt-2 text-sm ${
-                priceNum > 0 && Math.abs(linesTotal - priceNum) > 1
-                  ? "text-red-700"
-                  : "text-ink-faint"
-              }`}
-            >
-              {priceNum > 0 && Math.abs(linesTotal - priceNum) > 1
-                ? `مجموع البنود ${linesTotal.toLocaleString("en")} ريال، والمبلغ المعلن ${priceNum.toLocaleString("en")} ريال`
-                : `مجموع البنود ${linesTotal.toLocaleString("en")} ريال`}
+            // One rule for this line and the question «إرسال العرض» asks (breakdownDisagrees).
+            <p className={`mt-2 text-sm ${disagrees ? "text-red-700" : "text-ink-faint"}`}>
+              {disagrees
+                ? `مجموع البنود ${riyals(linesTotal)} ريال، والمبلغ المعلن ${riyals(priceNum)} ريال`
+                : `مجموع البنود ${riyals(linesTotal)} ريال`}
             </p>
           )}
         </fieldset>
@@ -560,44 +589,70 @@ export function OfferFormLive({
         </p>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
-        <button
-          type="submit"
-          disabled={busy || locked || Boolean(problem)}
-          className="btn bg-white px-6 text-accent-strong hover:bg-tint disabled:opacity-50"
+      {asking && question ? (
+        // Asked in place of the send row: the form stays in view behind its own question, and the offer goes only
+        // from «إرسال كما هو».
+        <div
+          role="alertdialog"
+          aria-labelledby="offer-breakdown-title"
+          aria-describedby="offer-breakdown-body"
+          onKeyDown={(e) => { if (e.key === "Escape") edit(); }}
+          className="rounded-2xl bg-white p-5 text-ink shadow-xl"
         >
-          {busy ? "…" : existing?.status === "pending" ? "تحديث العرض" : "إرسال العرض"}
-        </button>
+          <p id="offer-breakdown-title" className="font-bold">{BREAKDOWN_MISMATCH_TITLE}</p>
+          <p id="offer-breakdown-body" className="mt-2 text-sm leading-7 text-ink-muted">
+            {breakdownMismatchText(asking.parts, asking.price)}
+          </p>
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button type="button" disabled={busy} onClick={send} className="btn btn-primary px-6 disabled:opacity-50">
+              {BREAKDOWN_SEND_ANYWAY}
+            </button>
+            {/* Focused on arrival: the answer that sends nothing. */}
+            <button type="button" autoFocus disabled={busy} onClick={edit} className="btn btn-outline px-6 disabled:opacity-50">
+              {BREAKDOWN_EDIT}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="submit"
+            disabled={busy || locked || Boolean(problem)}
+            className="btn bg-white px-6 text-accent-strong hover:bg-tint disabled:opacity-50"
+          >
+            {busy ? "…" : existing?.status === "pending" ? "تحديث العرض" : "إرسال العرض"}
+          </button>
 
-        {existing && canWithdraw(existing) && (
+          {existing && canWithdraw(existing) && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={withdraw}
+              className="rounded-full border border-white/30 px-4 py-2 text-sm text-white/80 hover:border-white/60 disabled:opacity-50"
+            >
+              سحب العرض
+            </button>
+          )}
+
+          {/* Saving the answers back as defaults is what makes the settings panel
+              mean something — it was writing to localStorage nothing read. */}
           <button
             type="button"
-            disabled={busy}
-            onClick={withdraw}
-            className="rounded-full border border-white/30 px-4 py-2 text-sm text-white/80 hover:border-white/60 disabled:opacity-50"
+            disabled={busy || trimmed.length < MIN_OFFER_MESSAGE}
+            onClick={() => {
+              saveBidDefaults({
+                message: trimmed,
+                validDays: validNum > 0 ? Math.trunc(validNum) : 0,
+                materials,
+              });
+              setDone("حُفظ كعرض افتراضي على هذا الجهاز");
+            }}
+            className="text-sm text-white/60 underline underline-offset-4 hover:text-white disabled:opacity-40"
           >
-            سحب العرض
+            احفظه كعرضي الافتراضي
           </button>
-        )}
-
-        {/* Saving the answers back as defaults is what makes the settings panel
-            mean something — it was writing to localStorage nothing read. */}
-        <button
-          type="button"
-          disabled={busy || trimmed.length < MIN_OFFER_MESSAGE}
-          onClick={() => {
-            saveBidDefaults({
-              message: trimmed,
-              validDays: validNum > 0 ? Math.trunc(validNum) : 0,
-              materials,
-            });
-            setDone("حُفظ كعرض افتراضي على هذا الجهاز");
-          }}
-          className="text-sm text-white/60 underline underline-offset-4 hover:text-white disabled:opacity-40"
-        >
-          احفظه كعرضي الافتراضي
-        </button>
-      </div>
+        </div>
+      )}
 
       {problem && trimmed.length > 0 && (
         <p className="text-xs text-white/60">{problem}</p>
