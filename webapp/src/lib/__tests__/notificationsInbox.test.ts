@@ -18,6 +18,12 @@ vi.mock("react", async (original) => ({
     return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
   },
   useSyncExternalStore: (_subscribe: unknown, _snapshot: unknown, server: () => unknown) => server(),
+  // Held across draws in the same slots as useState: the list's pending delete.
+  useRef: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = { current: initial };
+    return hooks.states[k];
+  },
 }));
 
 // The page's server reads, stood in, each recording what it was asked; redirect ends the render as Next's does.
@@ -93,6 +99,13 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   if (pick(el)) out.push(el);
   all(el.props.children, pick, out);
   return out;
+}
+/** An element's words, its children's joined. */
+function wordsOf(node: unknown): string {
+  if (typeof node === "string" || typeof node === "number") return String(node);
+  if (Array.isArray(node)) return node.map(wordsOf).join("");
+  if (!node || typeof node !== "object" || !("props" in node)) return "";
+  return wordsOf((node as El).props.children);
 }
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
@@ -255,11 +268,15 @@ describe("the engines", () => {
 });
 
 describe("the list asks only its engine (NotificationList)", () => {
-  const engine = { landed: true, markRead: vi.fn() };
+  const engine = { landed: true, markRead: vi.fn(), markAllRead: vi.fn(), remove: vi.fn() };
+  const NO = { ok: false, message: "تعذر الاتصال بالإنترنت، حاول مرة أخرى" };
   beforeEach(() => {
     vi.doMock("@/components/me/notifications/notificationChoice", () => ({ loadNotificationEngine: async () => engine }));
     engine.landed = true;
+    hooks.states = [];
     engine.markRead.mockReset().mockImplementation(async () => engine.landed);
+    engine.markAllRead.mockReset().mockImplementation(async () => (engine.landed ? { ok: true } : NO));
+    engine.remove.mockReset().mockImplementation(async () => (engine.landed ? { ok: true } : NO));
   });
   afterEach(() => { vi.doUnmock("@/components/me/notifications/notificationChoice"); });
 
@@ -271,7 +288,8 @@ describe("the list asks only its engine (NotificationList)", () => {
     const { NotificationList } = await import("@/components/me/NotificationList");
     return () => { hooks.i = 0; return NotificationList({ initial: views }) as ReactElement; };
   }
-  const rowsDrawn = (tree: unknown) => all(tree, (e) => typeof e.props.onClick === "function");
+  // The rows' own taps (the link, or the button when it points nowhere): not «تحديد الكل كمقروء» nor a row's delete.
+  const rowsDrawn = (tree: unknown) => all(tree, (e) => typeof e.props.onClick === "function" && /^block\b/.test(String(e.props.className ?? "")));
 
   it("each row drawn where the page pointed it: a link, not prefetched, or a button when it points nowhere", async () => {
     const draw = await list();
@@ -296,6 +314,70 @@ describe("the list asks only its engine (NotificationList)", () => {
     expect(engine.markRead.mock.calls).toEqual([[ID(2)]]);
     const dots = all(draw(), (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent"));
     expect(dots).toHaveLength(2);
+  });
+
+  const dotsOf = (tree: unknown) => all(tree, (e) => e.type === "span" && String(e.props.className ?? "").includes("bg-accent")).length;
+  const saidOf = (tree: unknown) => all(tree, (e) => e.props.role === "status").map((e) => wordsOf(e.props.children));
+  const markAllOf = (tree: unknown) => all(tree, (e) => e.type === "button" && wordsOf(e.props.children) === "تحديد الكل كمقروء")[0];
+  const deletesOf = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props["aria-label"] === "حذف الإشعار");
+
+  it("«تحديد الكل كمقروء» marks every row read through the engine and says so; a failure puts them back and says why", async () => {
+    const draw = await list();
+    expect(markAllOf(draw()).props.disabled).toBe(false);
+    await (markAllOf(draw()).props.onClick as () => Promise<void>)();
+    await settle();
+    expect(engine.markAllRead.mock.calls).toEqual([[[ID(1), ID(2)]]]);
+    expect(dotsOf(draw())).toBe(0);
+    expect(saidOf(draw())).toEqual(["تم تحديد الكل كمقروء"]);
+    expect(markAllOf(draw()).props.disabled, "nothing unread is left to mark").toBe(true);
+    hooks.states = []; engine.landed = false;
+    await (markAllOf(draw()).props.onClick as () => Promise<void>)();
+    await settle();
+    expect(dotsOf(draw())).toBe(2);
+    expect(saidOf(draw())).toEqual([NO.message]);
+  });
+
+  it("a delete takes the row away with «تراجع» for four seconds; undone, nothing is sent; let stand, K6 goes out once", async () => {
+    vi.useFakeTimers();
+    try {
+      const draw = await list();
+      (deletesOf(draw())[0].props.onClick as () => void)();
+      expect(rowsDrawn(draw())).toHaveLength(1);
+      expect(saidOf(draw())).toEqual(["تم حذف الإشعار" + "تراجع"]);
+      const undo = all(draw(), (e) => e.type === "button" && wordsOf(e.props.children) === "تراجع")[0];
+      (undo.props.onClick as () => void)();
+      expect(rowsDrawn(draw()).map((r) => r.props.href ?? "(button)")).toEqual([`/properties/${ID(90)}`, "(button)"]);
+      await vi.advanceTimersByTimeAsync(5000);
+      expect(engine.remove).not.toHaveBeenCalled();
+      (deletesOf(draw())[1].props.onClick as () => void)();
+      await vi.advanceTimersByTimeAsync(3900);
+      expect(engine.remove, "sent before its four seconds").not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(engine.remove.mock.calls).toEqual([[ID(2)]]);
+      expect(rowsDrawn(draw())).toHaveLength(1);
+      expect(saidOf(draw())).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a second delete inside the four seconds sends the first at once; a delete that does not land puts its row back and says why", async () => {
+    vi.useFakeTimers();
+    try {
+      engine.landed = false;
+      const draw = await list();
+      (deletesOf(draw())[0].props.onClick as () => void)();
+      (deletesOf(draw())[0].props.onClick as () => void)();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(engine.remove.mock.calls).toEqual([[ID(1)]]);
+      expect(rowsDrawn(draw()).map((r) => r.props.href ?? "(button)")).toEqual([`/properties/${ID(90)}`]);
+      expect(saidOf(draw())[0]).toBe(NO.message);
+      await vi.advanceTimersByTimeAsync(4100);
+      expect(engine.remove.mock.calls).toEqual([[ID(1)], [ID(2)]]);
+      expect(rowsDrawn(draw())).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -360,11 +442,57 @@ describe("G9: an old notice whose item never loaded", () => {
     const draw = () => { hooks.i = 0; return NotificationList({ initial: views }) as ReactElement; };
     const said = () => all(draw(), (e) => e.props.role === "status").map((e) => text(e.props.children));
     expect(said()).toEqual([]);
-    await (all(draw(), (e) => typeof e.props.onClick === "function")[1].props.onClick as () => Promise<void>)();
+    const taps = () => all(draw(), (e) => typeof e.props.onClick === "function" && /^block\b/.test(String(e.props.className ?? "")));
+    await (taps()[1].props.onClick as () => Promise<void>)();
     expect(said()).toEqual([]);
-    await (all(draw(), (e) => typeof e.props.onClick === "function")[0].props.onClick as () => Promise<void>)();
+    await (taps()[0].props.onClick as () => Promise<void>)();
     await settle();
     expect(said()).toEqual(["لم يعد هذا العنصر متاحا"]);
     vi.doUnmock("@/components/me/notifications/notificationChoice");
+  });
+});
+
+describe("«تحديد الكل كمقروء» and a delete with «تراجع», as the app's inbox has them (the parity sweep of 9 Nov)", () => {
+  const appPage = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
+
+  it("says the app's words, holds the app's four seconds, and words a failure as `arabicNotificationsError`", async () => {
+    const { NOTICE_COPY, UNDO_MS, noticeErrorText } = await import("@/lib/models/noticeActions");
+    for (const w of [NOTICE_COPY.markAll, NOTICE_COPY.markedAll, NOTICE_COPY.deleted, NOTICE_COPY.undo]) expect(appPage).toContain(`'${w}'`);
+    expect(appPage).toMatch(/content: const Text\('تم حذف الإشعار'[^)]*\),\s*duration: const Duration\(seconds: 4\)/);
+    expect(UNDO_MS).toBe(4000);
+    // The app's switch, read case by case: each code's sentence, and the default's.
+    const fn = appPage.slice(appPage.indexOf("String arabicNotificationsError(String code) {"));
+    const body = fn.slice(0, fn.indexOf("\n}\n"));
+    const pairs: [string, string][] = [];
+    let cases: string[] = [];
+    for (const line of body.split("\n")) {
+      const c = /case '([^']+)':/.exec(line); if (c) cases.push(c[1]);
+      const r = /return '([^']+)';/.exec(line);
+      if (r) { for (const k of cases.length ? cases : ["<default>"]) pairs.push([k, r[1]]); cases = []; }
+    }
+    expect(pairs.length, "the switch was read").toBeGreaterThanOrEqual(7);
+    for (const [code, sentence] of pairs) expect({ code, said: noticeErrorText(code === "<default>" ? "something-else" : code) }).toEqual({ code, said: sentence });
+  });
+
+  it("the new backend's: K5 for all, K6 by the id with no body; a refusal said as the app's cubit reads it", async () => {
+    const { apiNotificationEngine } = await import("@/components/me/notifications/apiNotificationEngine");
+    let sent = api(() => ({ status: 200, body: { marked: 3 } }));
+    expect(await apiNotificationEngine.markAllRead([])).toEqual({ ok: true });
+    expect(sent).toEqual(["POST /api/v1/notifications/read-all {}"]);
+    sent = api(() => ({ status: 204 }));
+    expect(await apiNotificationEngine.remove(ID(2))).toEqual({ ok: true });
+    expect(sent).toEqual([`DELETE /api/v1/notifications/${ID(2)}`]);
+    const cases: [ReturnType<Parameters<typeof api>[0]>, string][] = [
+      [{ status: 401, body: { error: { code: "unauthenticated" } } }, "لا تملك صلاحية عرض الإشعارات"],
+      [{ status: 403, body: { error: { code: "forbidden" } } }, "لا تملك صلاحية عرض الإشعارات"],
+      [{ status: 429, body: { error: { code: "rate_limited" } } }, "الخدمة مشغولة حاليا، حاول بعد قليل"],
+      [{ status: 500, body: { error: { code: "internal" } } }, "حدث خطأ، حاول مرة أخرى"],
+      ["no answer", "تعذر الاتصال بالإنترنت، حاول مرة أخرى"],
+    ];
+    for (const [a, message] of cases) {
+      api(() => a);
+      expect(await apiNotificationEngine.markAllRead([])).toEqual({ ok: false, message });
+      expect(await apiNotificationEngine.remove(ID(2))).toEqual({ ok: false, message });
+    }
   });
 });

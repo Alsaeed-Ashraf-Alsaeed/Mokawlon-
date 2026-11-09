@@ -7,3 +7,13 @@ import { apiRequest, type ApiResult } from "./client";
 export function markNotificationRead(id: string, fetcher?: typeof fetch): Promise<ApiResult<null>> {
   return apiRequest<null>("POST", `/notifications/${encodeURIComponent(id)}/read`, {}, fetcher);
 }
+
+/** POST /notifications/read-all (K5): every one of the visitor's marked read; answers how many it marked. */
+export function markAllNotificationsRead(fetcher?: typeof fetch): Promise<ApiResult<{ marked: number }>> {
+  return apiRequest<{ marked: number }>("POST", "/notifications/read-all", {}, fetcher);
+}
+
+/** DELETE /notifications/:id (K6): 204 whatever the id names, as K4 — the door's WHERE keeps it the visitor's own. */
+export function deleteNotification(id: string, fetcher?: typeof fetch): Promise<ApiResult<null>> {
+  return apiRequest<null>("DELETE", `/notifications/${encodeURIComponent(id)}`, undefined, fetcher);
+}

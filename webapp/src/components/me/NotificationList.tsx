@@ -3,11 +3,12 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import type { NotificationView } from "@/lib/models/notification";
 import { loadNotificationEngine } from "./notifications/notificationChoice";
 import { Reveal } from "@/components/motion/Reveal";
+import { NOTICE_COPY, UNDO_MS, noticeErrorText, type NoticeStep } from "@/lib/models/noticeActions";
 import {
   allowsType,
   prefsServerSnapshot,
@@ -70,7 +71,90 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
     if (!landed) setRows(before);
   }
 
+  // «تحديد الكل كمقروء» and a delete with «تراجع» (notifications_page.dart). The status line says what the last
+  // action came to; the undo bar holds the one deleted row for the app's four seconds, then the delete goes out — and
+  // a second delete inside them sends the first at once, as the app's next SnackBar closes the one before it.
+  const [said, setSaid] = useState<string | null>(null);
+  const [undoing, setUndoing] = useState<{ row: NotificationView; index: number } | null>(null);
+  const pending = useRef<{ id: string; timer: ReturnType<typeof setTimeout>; send: () => void } | null>(null);
+  const hasUnread = rows.some((n) => !n.read);
+  const engineFailed = (): NoticeStep => ({ ok: false, message: noticeErrorText("") });
+
+  async function markAll() {
+    if (!hasUnread) return;
+    const before = rows;
+    const unread = rows.filter((n) => !n.read).map((n) => n.id);
+    setSaid(null);
+    setRows((r) => r.map((n) => (n.read ? n : { ...n, read: true })));
+    const done = await loadNotificationEngine().then((engine) => engine.markAllRead(unread), engineFailed);
+    if (done.ok) setSaid(NOTICE_COPY.markedAll);
+    else {
+      setRows(before);
+      setSaid(done.message);
+    }
+  }
+
+  function putBack(row: NotificationView, index: number) {
+    setRows((r) => {
+      if (r.some((x) => x.id === row.id)) return r;
+      const next = [...r];
+      next.splice(Math.min(index, next.length), 0, row);
+      return next;
+    });
+  }
+
+  function dismiss(row: NotificationView) {
+    if (pending.current) {
+      clearTimeout(pending.current.timer);
+      pending.current.send();
+    }
+    const index = rows.findIndex((x) => x.id === row.id);
+    if (index === -1) return;
+    setSaid(null);
+    setRows((r) => r.filter((x) => x.id !== row.id));
+    setUndoing({ row, index });
+    // Not cleared when the page goes: a delete the reader let stand still lands after they have moved on, as the
+    // app's cubit outlives its page. Only «تراجع» stops it.
+    const send = () => {
+      if (pending.current?.id === row.id) pending.current = null;
+      setUndoing((u) => (u?.row.id === row.id ? null : u));
+      void loadNotificationEngine().then((engine) => engine.remove(row.id), engineFailed).then((done) => {
+        if (!done.ok) {
+          putBack(row, index);
+          setSaid(done.message);
+        }
+      });
+    };
+    pending.current = { id: row.id, timer: setTimeout(send, UNDO_MS), send };
+  }
+
+  function undo() {
+    if (!undoing) return;
+    if (pending.current?.id === undoing.row.id) {
+      clearTimeout(pending.current.timer);
+      pending.current = null;
+    }
+    putBack(undoing.row, undoing.index);
+    setUndoing(null);
+  }
+
   return (
+    <>
+    <div className="mb-3 flex flex-wrap items-center justify-end gap-3">
+      {said && (
+        <p role="status" className="me-auto text-sm text-ink-muted">
+          {said}
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={() => void markAll()}
+        disabled={!hasUnread}
+        className="rounded-pill px-3 py-1.5 text-sm font-bold text-accent transition-opacity duration-fast hover:bg-tint disabled:opacity-45"
+      >
+        {NOTICE_COPY.markAll}
+      </button>
+    </div>
     <ul className="flex flex-col gap-3">
       {visible.length === 0 && rows.length > 0 && (
         <li className="rounded-2xl border border-dashed border-line py-12 text-center text-ink-faint">
@@ -94,7 +178,7 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
                   <span className="sr-only">غير مقروء</span>
                 </span>
               )}
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 pe-8">
                 <p className="font-bold">{n.title}</p>
                 {n.body && <p className="mt-1 text-sm leading-relaxed text-ink-muted">{n.body}</p>}
                 {goneAt === n.id && (
@@ -116,7 +200,7 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
         );
 
         return (
-          <li key={n.id}>
+          <li key={n.id} className="relative">
             <Reveal index={i % 6}>
               {to ? (
                 // Not prefetched: an inbox draws up to fifty links and a reader opens one. On the new backend each
@@ -138,9 +222,35 @@ export function NotificationList({ initial }: { initial: NotificationView[] }) {
                 </button>
               )}
             </Reveal>
+            {/* Beside the row, not inside it: a button inside its link would open the notification too. */}
+            <button
+              type="button"
+              onClick={() => dismiss(n)}
+              aria-label={NOTICE_COPY.remove}
+              title={NOTICE_COPY.remove}
+              className="absolute end-3 top-3 grid size-8 place-items-center rounded-full text-ink-faint transition-colors duration-fast hover:bg-black/5 hover:text-ink"
+            >
+              <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                <path d="M5 5l10 10M15 5L5 15" />
+              </svg>
+            </button>
           </li>
         );
       })}
     </ul>
+    {/* Over the centre's seal (SbcSeal: z-40, bottom-left, on every page), as every dialog is: under it, «تراجع» could
+        not be pressed on a phone's width — the walk's own finding. */}
+    {undoing && (
+      <div
+        role="status"
+        className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-xl"
+      >
+        <span>{NOTICE_COPY.deleted}</span>
+        <button type="button" onClick={undo} className="font-bold text-amber-200 hover:text-white">
+          {NOTICE_COPY.undo}
+        </button>
+      </div>
+    )}
+    </>
   );
 }

@@ -1,0 +1,49 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * The inbox's two actions the app has and the site lacked (the parity sweep of 9 Nov): «تحديد الكل كمقروء» and a
+ * notification deleted with a moment to undo it, in the app's words (notifications_page.dart). A failure is said as
+ * the app's page says it (`arabicNotificationsError`, through the cubit's `_describeError`).
+ */
+import type { ApiError } from "@/lib/api/wire";
+
+export const NOTICE_COPY = {
+  markAll: "تحديد الكل كمقروء",
+  markedAll: "تم تحديد الكل كمقروء",
+  deleted: "تم حذف الإشعار",
+  undo: "تراجع",
+  remove: "حذف الإشعار",
+} as const;
+
+/** The app's SnackBar holds its «تراجع» for four seconds before the delete goes out. */
+export const UNDO_MS = 4000;
+
+/** What an action answers: done, or the sentence to say. */
+export type NoticeStep = { ok: true } | { ok: false; message: string };
+
+/** `arabicNotificationsError`, word for word. */
+export function noticeErrorText(code: string): string {
+  switch (code) {
+    case "unavailable":
+    case "deadline-exceeded":
+    case "network-request-failed":
+      return "تعذر الاتصال بالإنترنت، حاول مرة أخرى";
+    case "permission-denied":
+    case "unauthenticated":
+      return "لا تملك صلاحية عرض الإشعارات";
+    case "resource-exhausted":
+      return "الخدمة مشغولة حاليا، حاول بعد قليل";
+    default:
+      return "حدث خطأ، حاول مرة أخرى";
+  }
+}
+
+/** The cubit's `_describeError` for an API refusal: nothing answered, signed out, slowed down, not served. */
+export function noticeFailure(status: number, error: Pick<ApiError, "code">): string {
+  if (status === 0 || error.code === "network") return noticeErrorText("unavailable");
+  if (status === 401) return noticeErrorText("unauthenticated");
+  if (status === 429) return noticeErrorText("resource-exhausted");
+  if (status === 403) return noticeErrorText("permission-denied");
+  return noticeErrorText(error.code);
+}
