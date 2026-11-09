@@ -200,7 +200,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
         }
       }
       _specs.addAll(existing.specs);
-      _services = <String>[...existing.services];
+      // Checked against the type, as a draft is: the old form could publish another type's trades.
+      _services = tradesFromSaved(
+          saved: <String>[...existing.services], type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = existing.isUrgent;
     } else {
       _services = <String>[...widget.initialServices.take(_Limits.trades)];
@@ -350,7 +352,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _budgetMin.text = (d['budgetMin'] ?? '').toString();
       _budgetMax.text = (d['budgetMax'] ?? '').toString();
       // Checked against the restored type: the old form could save another type's trades.
-      _services = tradesFromDraft(saved: _strings(d['services']), type: kProjectTypes[_typeKey], max: _Limits.trades);
+      _services = tradesFromSaved(saved: _strings(d['services']), type: kProjectTypes[_typeKey], max: _Limits.trades);
       _isUrgent = d['isUrgent'] == true;
       _details.text = (d['details'] ?? '').toString();
       _images = PickedPhoto.listFromDraft(d['images'], max: kMaxRequestImages);

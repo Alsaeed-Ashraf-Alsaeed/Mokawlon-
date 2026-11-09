@@ -29,10 +29,16 @@ List<String> tradesOnTypeChange({
   return next;
 }
 
-/// The trades a restored draft brings back for [type]: as saved, unless none was saved or not one
-/// of them is the type's own — a draft the old form saved after the type changed under trades
-/// seeded for another — and then the type's, as a first pick seeds them.
-List<String> tradesFromDraft({required List<String> saved, required ProjectTypeSpec? type, required int max}) {
-  if (type == null || saved.any(type.trades.contains)) return saved.take(max).toList();
-  return type.trades.take(max).toList();
+/// The trades a restored draft, or a project opened for editing, brings back for [type]: as saved,
+/// unless none was saved, or they are exactly ANOTHER type's seed — what the old form left when the
+/// type changed under trades seeded for the first one (the walk's steel hangar carried
+/// maintenance's five) — and then the type's, as a first pick seeds them. A list the customer
+/// chose is kept, even one with none of the type's own trades.
+List<String> tradesFromSaved({required List<String> saved, required ProjectTypeSpec? type, required int max}) {
+  if (type == null) return saved.take(max).toList();
+  final Set<String> held = saved.toSet();
+  final bool anotherTypesSeed = kProjectTypes.values.any((ProjectTypeSpec other) =>
+      other.key != type.key && held.length == other.trades.take(max).length && held.containsAll(other.trades.take(max)));
+  if (saved.isEmpty || anotherTypesSeed) return type.trades.take(max).toList();
+  return saved.take(max).toList();
 }

@@ -57,14 +57,19 @@ void main() {
         _maintenance, reason: 'an empty list publishes to nobody: seeded again');
   });
 
-  test('A RESTORED DRAFT whose trades are not one of its type\'s is the old form\'s leftover: the type\'s trades', () {
-    expect(tradesFromDraft(saved: _maintenance, type: _t('steelStructure'), max: 5), _steel);
-    expect(tradesFromDraft(saved: <String>[], type: _t('steelStructure'), max: 5), _steel);
+  test('A SAVED LIST that is exactly another type\'s seed is the old form\'s leftover: the type\'s trades (the walk\'s A15)', () {
+    expect(tradesFromSaved(saved: _maintenance, type: _t('steelStructure'), max: 5), _steel);
+    expect(tradesFromSaved(saved: <String>['مبلط', 'سباك', 'عزل مائي و حراري'], type: _t('steelStructure'), max: 5), _steel,
+        reason: 'bathroom\'s seed, in another order');
+    expect(tradesFromSaved(saved: <String>[], type: _t('steelStructure'), max: 5), _steel, reason: 'nothing saved: seeded');
   });
 
-  test('a restored draft with any of its type\'s trades comes back as saved, hand-added ones too', () {
-    final List<String> saved = <String>['حدادة', 'دهان'];
-    expect(tradesFromDraft(saved: saved, type: _t('steelStructure'), max: 5), saved);
-    expect(tradesFromDraft(saved: saved, type: null, max: 5), saved, reason: 'no type yet: nothing to check against');
+  test('a list the customer chose comes back as saved — even one with none of the type\'s own trades', () {
+    expect(tradesFromSaved(saved: <String>['حدادة', 'دهان'], type: _t('steelStructure'), max: 5), <String>['حدادة', 'دهان']);
+    expect(tradesFromSaved(saved: <String>['دهان'], type: _t('steelStructure'), max: 5), <String>['دهان']);
+    expect(tradesFromSaved(saved: <String>['سباك', 'مبلط'], type: _t('steelStructure'), max: 5), <String>['سباك', 'مبلط'],
+        reason: 'part of bathroom\'s seed is a choice, not a leftover');
+    expect(tradesFromSaved(saved: _steel, type: _t('steelStructure'), max: 5), _steel, reason: 'its own seed stays');
+    expect(tradesFromSaved(saved: _maintenance, type: null, max: 5), _maintenance, reason: 'no type: nothing to check against');
   });
 }
