@@ -31,6 +31,21 @@ class UserModel {
   /// readers ask [jobsDoneTotal], which is this when the API answered and the
   /// list's length when a document did. Never written back.
   int? jobsDoneCount;
+
+  /// How many past works the profile holds (C2's `portfolioTotal`); `projects` is only its first
+  /// page (the server's PORTFOLIO_PREVIEW, 12). Null where nobody served it: a document, a card,
+  /// `/me`. The readers ask [portfolioCount]. Never written back.
+  int? portfolioTotal;
+
+  /// «الأعمال السابقة (N)»: the served total, else the list in hand.
+  int get portfolioCount => portfolioTotal ?? projects.length;
+
+  /// The number the profile's واتساب opens (C2's `whatsapp`: the proved WhatsApp number, else the
+  /// published phone); '' where nobody served it, and then the button uses [phone]. Never written back.
+  String whatsapp;
+
+  /// What واتساب dials: [whatsapp] when served, else [phone] (main2's parity sweep, rule 2).
+  String get whatsappNumber => whatsapp.trim().isNotEmpty ? whatsapp.trim() : phone;
   List assessments=[];
   num? commulativeRating;
   bool wasCustomer;
@@ -182,6 +197,8 @@ class UserModel {
     required this.wasCustomer,
     required this.jobsDone,
     this.jobsDoneCount,
+    this.portfolioTotal,
+    this.whatsapp = '',
     required this.assessments,
     required this.imageUrl,
     required this.hourlyRate,
@@ -257,6 +274,8 @@ class UserModel {
       assessments: asList(e['assessments']),
       jobsDone: asList(e['jobsDone']),
       jobsDoneCount: e['jobsDoneCount'] is num ? (e['jobsDoneCount'] as num).toInt() : null,
+      portfolioTotal: e['portfolioTotal'] is num ? (e['portfolioTotal'] as num).toInt() : null,
+      whatsapp: asString(e['whatsapp']),
       imageUrl: asString(e['imageUrl']),
       hourlyRate: asString(e['hourlyRate']),
       goods: asList(e['goods']),

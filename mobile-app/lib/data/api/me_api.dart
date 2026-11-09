@@ -105,7 +105,8 @@ class MeApi {
 ///   'customer') · city.name → location · contractor.trades[].label → services
 ///   · contractor.isAvailable → isAvailable · contractor.hourlyRateText →
 ///   hourlyRate · contractor.ratingAvg/ratingCount → commulativeRating/
-///   ratingCount · verificationStatus as is (the enum's own names) ·
+///   ratingCount · contractor.jobsDoneCount → jobsDoneCount (absent → none) ·
+///   verificationStatus as is (the enum's own names) ·
 ///   nafathVerified as is · createdAt → date. Not on the view: serial, stars,
 ///   projects, jobsDone, goods, comments — '' / [] (the API owns them elsewhere).
 Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
@@ -128,6 +129,9 @@ Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
     'hourlyRate': contractor?['hourlyRateText'] ?? '',
     if (contractor?['ratingAvg'] is num) 'commulativeRating': contractor!['ratingAvg'],
     if (contractor?['ratingCount'] is num) 'ratingCount': contractor!['ratingCount'],
+    // «أعمال منجزة» on the account's own page: the server's count, as C2 serves it; absent until
+    // /me carries it (the profile then says «—», never a 0 nobody counted).
+    if (contractor?['jobsDoneCount'] is num) 'jobsDoneCount': contractor!['jobsDoneCount'],
     'verificationStatus': m['verificationStatus'] ?? 'unverified',
     'verifiedAt': m['verifiedAt'] ?? '',
     'nafathVerified': m['nafathVerified'] == true,

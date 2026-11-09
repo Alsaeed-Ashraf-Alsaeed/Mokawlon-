@@ -264,7 +264,10 @@ class IdeaPhoto {
   /// no portfolio, and the gallery is a directory of work offered for hire.
   /// Entries with no photo are skipped too — the sheet allows a project with
   /// only a name, and a tile with nothing in it is worse than one fewer tile.
-  static List<IdeaPhoto> fromContractor(UserModel user) {
+  ///
+  /// [projects] stands in for `user.projects` where the works came another way: a page of C4
+  /// behind «عرض كل الأعمال», past the profile's first twelve.
+  static List<IdeaPhoto> fromContractor(UserModel user, {List<dynamic>? projects}) {
     if (user.wasCustomer) return const <IdeaPhoto>[];
 
     final List<String> trades = user.services
@@ -275,7 +278,7 @@ class IdeaPhoto {
     final List<IdeaPhoto> photos = <IdeaPhoto>[];
     final Set<String> seen = <String>{};
 
-    for (final dynamic raw in user.projects) {
+    for (final dynamic raw in projects ?? user.projects) {
       if (raw is! Map) continue;
       final ProjectModel project = ProjectModel.fromJson(raw);
       if (project.imageUrl.trim().isEmpty) continue;

@@ -311,4 +311,10 @@ class _FakeReads implements ContractorsReads {
     asked.add(address);
     return ReviewsPage.end;
   }
+
+  @override
+  Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async {
+    asked.add(address);
+    return PortfolioPage.end;
+  }
 }

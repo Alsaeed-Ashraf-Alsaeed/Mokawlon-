@@ -21,6 +21,11 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/pages/contractor_reviews_page.dart';
+import 'package:real_state/ui/pages/contractor_works_page.dart';
+import 'package:real_state/ui/widgets/profile/portfolio_tile.dart';
+import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
+import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:real_state/ui/widgets/request/response_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
@@ -34,7 +39,6 @@ import '../../logic/ideas/ideabooks_store.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../data/models/content_report_model.dart';
 import '../widgets/home/remote_image.dart';
-import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
@@ -48,6 +52,14 @@ import 'package:real_state/data/riyadh_time.dart';
 /// customers saw the projects (rev22, API-ONLY W-1). Pure, so the read count is
 /// held by a test and not by a reading.
 bool profileNeedsFetch(UserModel worker) => !worker.isPublicProfile;
+
+/// The profile's واتساب: the proved WhatsApp number where the contractor has one, else the phone
+/// (C2's `whatsapp`; main2's parity sweep, rule 2 — the site's button dials the same number with the
+/// same words).
+Uri profileWhatsAppUri(UserModel contractor) => whatsAppUri(
+      phone: contractor.whatsappNumber,
+      message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
+    );
 
 class EachWorkerPage extends StatefulWidget {
   const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
@@ -290,6 +302,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// (rev22, O-1).
   List<RateModel>? _served;
 
+  /// Where C3 continues after [_served]; null when that page was all of them, or none came.
+  /// «عرض كل التقييمات» carries on from it, so opening the list reads nothing.
+  PageCursor? _reviewsCursor;
+
+  /// Whether [reviews] is the served page (and [_reviewsCursor] continues it), not the array.
+  bool _drawingServed = false;
+
   /// The reviews to draw: the array until the store has answered, then
   /// whichever of the two [loadReviews] explains.
   void setReviews() {
@@ -297,6 +316,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final List<RateModel>? served = _served;
     if (served == null) {
       reviews = legacy;
+      _drawingServed = false;
       return;
     }
     // Whichever source has more is the one that has been migrated. During
@@ -311,6 +331,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // subcollection), stayed invisible.
     final bool servedIsMigrated = served.length >= legacy.length || served.length >= ContractorReviews.pageSize;
     reviews = servedIsMigrated ? served : legacy;
+    _drawingServed = servedIsMigrated;
   }
 
   /// Loads the first page of reviews from the subcollection.
@@ -321,14 +342,18 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// user about would read as reviews having been deleted.
   Future<void> loadReviews() async {
     List<RateModel> served = <RateModel>[];
+    PageCursor? cursor;
     try {
-      served = (await usersCubit.loadReviewsPage(_address)).reviews;
+      final ReviewsPage page = await usersCubit.loadReviewsPage(_address);
+      served = page.reviews;
+      cursor = page.exhausted ? null : page.cursor;
     } catch (e) {
       debugPrint('each_worker_page: reviews unreadable, using the array: $e');
     }
     if (!mounted) return;
     setState(() {
       _served = served;
+      _reviewsCursor = cursor;
       setReviews();
     });
   }
@@ -752,7 +777,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                   reviews: reviews,
                   served: eachWorker!.criteriaAvg,
                 ),
-                for (final RateModel review in reviews.take(6))
+                for (final RateModel review in reviews.take(kReviewsOnProfile))
                   ReviewTile(
                     review: review,
                     // Only the contractor being reviewed, and only once.
@@ -760,6 +785,8 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
                         ? () => _replyToReview(review)
                         : null,
                   ),
+                if (_hasMoreReviews)
+                  _seeAll('$kAllReviewsLink (${eachWorker!.reviewCount > reviews.length ? eachWorker!.reviewCount : reviews.length})', _openAllReviews),
                 // Comments left before a review carried a score. Kept and shown
                 // — deleting somebody's account of a job because the schema
                 // changed under them is not a migration, it is data loss.
@@ -768,6 +795,43 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ],
             ),
       footer: _reviewRule(),
+    );
+  }
+
+  /// Whether there are reviews past the six drawn here: more in hand, or another page behind them.
+  bool get _hasMoreReviews => reviews.length > kReviewsOnProfile || (_drawingServed && _reviewsCursor != null);
+
+  /// Every review, from the page in hand on (C3).
+  Future<void> _openAllReviews() async {
+    final String address = _address;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ContractorReviewsPage(
+          total: eachWorker!.reviewCount,
+          first: reviews,
+          // The cursor continues the served page only: the array, when it is what is drawn, is whole.
+          cursor: _drawingServed ? _reviewsCursor : null,
+          loadMore: (PageCursor at) => usersCubit.loadReviewsPage(address, startAfter: at),
+          onReply: isViewingSelf ? _replyToReview : null,
+        ),
+      ),
+    );
+    // A reply written there is on these same tiles.
+    if (mounted) setState(() {});
+  }
+
+  /// «عرض كل …»: the link under a section to the page that holds all of it.
+  Widget _seeAll(String label, VoidCallback onTap) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+        onPressed: onTap,
+        icon: Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
+        label: Text(
+          label,
+          style: TextStyle(fontSize: 13.r, color: AppTheme.accent, fontWeight: FontWeight.bold),
+        ),
+      ),
     );
   }
 
@@ -1025,8 +1089,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       );
     }
 
+    // The served total, not the shelf: C2 sends the first twelve (the full walk's bulk pass, 9 Nov:
+    // a contractor with 23 works read «(12)»).
+    final int total = eachWorker!.portfolioCount > projects.length ? eachWorker!.portfolioCount : projects.length;
     return _sectionCard(
-      title: 'الأعمال السابقة (${projects.length})',
+      title: 'الأعمال السابقة ($total)',
       icon: Icons.photo_library_outlined,
       child: SizedBox(
         height: 168.h,
@@ -1036,6 +1103,36 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           itemCount: projects.length,
           separatorBuilder: (ctx, idx) => SizedBox(width: 10.w),
           itemBuilder: (ctx, idx) => _projectTile(projects[idx]),
+        ),
+      ),
+      footer: total > projects.length ? _seeAll('$kAllWorksLink ($total)', () => _openAllWorks(total)) : null,
+    );
+  }
+
+  /// Every past work, newest first (C4).
+  Future<void> _openAllWorks(int total) async {
+    final String address = _address;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ContractorWorksPage(
+          contractor: eachWorker!,
+          total: total,
+          load: (PageCursor? at) => usersCubit.loadPortfolioPage(address, startAfter: at),
+          onOpen: _openIdea,
+          onToggleSave: _toggleSaveIdea,
+        ),
+      ),
+    );
+    // A photo saved or unsaved there is the shelf's heart too.
+    if (mounted) setState(() {});
+  }
+
+  void _openIdea(IdeaPhoto idea) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (ctx) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: IdeaPhotoPage(photo: idea),
         ),
       ),
     );
@@ -1067,98 +1164,15 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   }
 
   Widget _projectTile(ProjectModel project) {
-    final IdeaPhoto? idea = _ideaFor(project);
-
-    return Container(
+    // Opens the same full-screen viewer the gallery uses, which is also where the "اطلب عرض سعر
+    // لعمل مثل هذا" button lives — so a customer who has just found the work they want on a
+    // profile is one tap from a request that carries it.
+    return PortfolioTile(
+      project: project,
+      idea: _ideaFor(project),
       width: 150.w,
-      clipBehavior: Clip.antiAlias,
-      decoration: AppTheme.outlinedCard,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          SizedBox(
-            height: 100.h,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Opens the same full-screen viewer the gallery uses, which is
-                // also where the "اطلب عرض سعر لعمل مثل هذا" button lives — so
-                // a customer who has just found the work they want on a
-                // profile is one tap from a request that carries it.
-                GestureDetector(
-                  onTap: idea == null
-                      ? null
-                      : () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder: (ctx) => BlocProvider<UsersCubit>.value(
-                                value: usersCubit,
-                                child: IdeaPhotoPage(photo: idea),
-                              ),
-                            ),
-                          ),
-                  child: RemoteImage(
-                    url: project.imageUrl,
-                    width: 150.w,
-                    height: 100.h,
-                    fit: BoxFit.cover,
-                    backgroundColor: Colors.grey.shade200,
-                  ),
-                ),
-                // «صورتان» / «N صور», as the site's tile says; the page it opens swipes through them.
-                if (projectPhotosLabel(project.photos.length) case final String count when count.isNotEmpty)
-                  PositionedDirectional(
-                    bottom: 5.h,
-                    start: 5.w,
-                    child: Container(
-                      padding: EdgeInsets.symmetric(horizontal: 6.w, vertical: 2.h),
-                      decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(8.r)),
-                      child: Text(count, style: TextStyle(fontSize: 10.r, color: Colors.white, fontWeight: FontWeight.w600)),
-                    ),
-                  ),
-                if (idea != null)
-                  PositionedDirectional(
-                    top: 5.h,
-                    end: 5.w,
-                    child: IdeaSaveButton(
-                      photoId: idea.id,
-                      onTap: () => _toggleSaveIdea(idea),
-                      size: 26.r,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: EdgeInsets.all(8.r),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  project.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 12.r,
-                    fontWeight: FontWeight.bold,
-                    color: AppTheme.textPrimary,
-                  ),
-                ),
-                SizedBox(height: 2.h),
-                Text(
-                  project.comment,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      onOpen: _openIdea,
+      onToggleSave: _toggleSaveIdea,
     );
   }
 
@@ -1307,10 +1321,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
             icon: Icons.chat,
             tooltip: 'واتساب',
             onPressed: () => openExternal(
-              whatsAppUri(
-                phone: eachWorker!.phone,
-                message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
-              ),
+              profileWhatsAppUri(eachWorker!),
               'تعذر فتح واتساب على هذا الجهاز',
             ),
           ),

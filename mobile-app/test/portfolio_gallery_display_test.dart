@@ -58,6 +58,9 @@ class _Reads implements ContractorsReads {
   Future<UserModel?> fetchProfile(String address) async => profile;
   @override
   Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
+
+  @override
+  Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async => PortfolioPage.end;
   @override
   Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
 }

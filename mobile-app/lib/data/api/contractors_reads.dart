@@ -38,7 +38,7 @@ import 'page.dart';
 ///      on these rows; «موثّق» comes from `!legacy`, as a sentinel project date
 ///      that is never fed back to a write. Per-criterion averages are not
 ///      served (C2 has none): the summary averages the page in hand.
-///   6. reviews page by cursor.
+///   6. reviews page by cursor, and so does the portfolio past C2's first twelve (C4).
 abstract class ContractorsReads {
   /// Rows fetched per page of a list of people or projects.
   static const int pageSize = 15;
@@ -56,6 +56,22 @@ abstract class ContractorsReads {
 
   /// A page of a contractor's reviews, newest first.
   Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter});
+
+  /// A page of a contractor's past works, newest first (C4): «عرض كل الأعمال» past the profile's
+  /// first twelve.
+  Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter});
+}
+
+/// One page of past works, each in the shape `ProjectModel.fromJson` reads (the profile's
+/// `projects` rows), with where the list continues.
+class PortfolioPage {
+  const PortfolioPage({required this.projects, required this.cursor, required this.exhausted});
+
+  static const PortfolioPage end = PortfolioPage(projects: <Map<String, dynamic>>[], cursor: null, exhausted: true);
+
+  final List<Map<String, dynamic>> projects;
+  final PageCursor? cursor;
+  final bool exhausted;
 }
 
 class ReviewsPage {

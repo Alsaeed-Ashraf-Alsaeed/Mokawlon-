@@ -130,7 +130,42 @@ class ContractorsApi implements ContractorsReads {
       rethrow;
     }
   }
+
+  /// C4. A page of 15 past works, newest first; the token is `nextCursor`; a subject the API does
+  /// not serve is an empty, exhausted page, as C3's.
+  @override
+  Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async {
+    if (address.trim().isEmpty) return PortfolioPage.end;
+    try {
+      final Map<String, dynamic> json = await _client.getJson('/contractors/${Uri.encodeComponent(address.trim())}/photos', query: <String, Object?>{
+        if (startAfter != null) 'cursor': '${startAfter.token}',
+        'limit': '$pageSize',
+      });
+      final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
+      final dynamic next = json['nextCursor'];
+      return PortfolioPage(
+        projects: items.whereType<Map>().map(projectJsonFromApi).toList(),
+        cursor: next is String && next.isNotEmpty ? PageCursor(next) : null,
+        exhausted: next is! String || next.isEmpty,
+      );
+    } on ApiException catch (e) {
+      if (e.status == 404) return PortfolioPage.end;
+      rethrow;
+    }
+  }
 }
+
+/// A past work, from C2's `portfolio` or a C4 page → the row `ProjectModel.fromJson` reads:
+///   title → name · note → comment · imageUrl as is · completedOn → date · id as is · photos as
+///   is (the cover first).
+Map<String, dynamic> projectJsonFromApi(Map p) => <String, dynamic>{
+      'name': p['title'] ?? '',
+      'comment': p['note'] ?? '',
+      'imageUrl': p['imageUrl'] ?? '',
+      'date': p['completedOn'] ?? '',
+      'id': p['id'] ?? '',
+      'photos': p['photos'] is List ? p['photos'] : const <String>[],
+    };
 
 /// A C3 review → the document shape `RateModel.fromJson` reads. `id` is passed
 /// beside it, never derived: a reply addresses the review by it.
@@ -180,11 +215,13 @@ class _Position {
 ///   A stray `phone` on a card is NOT trusted: the directory withholds it by
 ///   design, and a value that arrived anyway is dropped (mirrors
 ///   contractors.test.ts's "no phone reaches the wire").
-///   C2 (detail): phone → phone (published by owner decision AQ) · whatsapp:
-///   nowhere (the page's واتساب uses phone) · nafathVerified as is ·
+///   C2 (detail): phone → phone (published by owner decision AQ) · whatsapp →
+///   whatsapp (the proved WhatsApp number, else the phone: the page's واتساب
+///   dials it; main2's parity sweep, rule 2) · nafathVerified as is ·
 ///   hourlyRateText → hourlyRate · trades[{tradeId, ordinal}] → services in
 ///   ordinal order · portfolio[{title, note, imageUrl, completedOn}] →
-///   projects[{name, comment, imageUrl, date}] · jobsDoneCount → jobsDoneCount
+///   projects[{name, comment, imageUrl, date}] (the first twelve; C4 pages the
+///   rest) · portfolioTotal → portfolioTotal · jobsDoneCount → jobsDoneCount
 ///   (a COUNT; the list stays empty) · avgResponseMinutes as C1's
 ///   responseMinutes · criteriaAvg: C2 serves none — {} and the summary
 ///   averages the page in hand.
@@ -209,14 +246,7 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
       ? (detail ? a['avgResponseMinutes'] : a['responseMinutes']) as num
       : null;
   final List<Map<String, dynamic>> projects = detail && a['portfolio'] is List
-      ? (a['portfolio'] as List).whereType<Map>().map((Map p) => <String, dynamic>{
-            'name': p['title'] ?? '',
-            'comment': p['note'] ?? '',
-            'imageUrl': p['imageUrl'] ?? '',
-            'date': p['completedOn'] ?? '',
-            'id': p['id'] ?? '',
-            'photos': p['photos'] is List ? p['photos'] : const <String>[],
-          }).toList()
+      ? (a['portfolio'] as List).whereType<Map>().map(projectJsonFromApi).toList()
       : <Map<String, dynamic>>[];
   return <String, dynamic>{
     'apiId': a['id'] ?? '',
@@ -241,6 +271,8 @@ Map<String, dynamic> contractorJsonFromApi(Map<String, dynamic> a, PlaceNames na
     'projects': projects,
     'jobsDone': <dynamic>[],
     if (detail && a['jobsDoneCount'] is num) 'jobsDoneCount': a['jobsDoneCount'],
+    if (detail && a['portfolioTotal'] is num) 'portfolioTotal': a['portfolioTotal'],
+    'whatsapp': detail ? (a['whatsapp'] ?? '') : '',
     'assessments': <dynamic>[],
     'comments': <dynamic>[],
     'goods': <dynamic>[],

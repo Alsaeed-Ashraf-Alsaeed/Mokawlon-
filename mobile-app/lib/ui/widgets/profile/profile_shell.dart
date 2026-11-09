@@ -215,6 +215,15 @@ class ProfileTile extends StatelessWidget {
 ///
 /// Now: white ground, one centred circular avatar with the camera badge on its
 /// rim, the name under it, and the numbers in a quiet tinted strip.
+/// «أعمال منجزة» on the account's own card: the server's count when it served one, else the
+/// document's list when it holds any, else «—» — `/me` carried no count, and a 0 there read as
+/// «you have done nothing» to a contractor with jobs on his public page (the full walk, 9 Nov).
+String jobsDoneLabel(UserModel? u) {
+  if (u == null) return '—';
+  if (u.jobsDoneCount == null && u.jobsDone.isEmpty) return '—';
+  return '${u.jobsDoneTotal}';
+}
+
 class ProfileHeaderCard extends StatelessWidget {
   const ProfileHeaderCard({
     super.key,
@@ -336,7 +345,7 @@ class ProfileHeaderCard extends StatelessWidget {
                   Expanded(
                     child: _stat(
                       'أعمال منجزة',
-                      '${u?.jobsDoneTotal ?? 0}',
+                      jobsDoneLabel(u),
                       Icons.done_all,
                     ),
                   ),

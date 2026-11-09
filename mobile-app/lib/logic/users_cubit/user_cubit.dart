@@ -1929,6 +1929,10 @@ class UsersCubit extends Cubit<UserStates> {
   Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) =>
       _reads.fetchReviews(address, startAfter: startAfter);
 
+  /// «عرض كل الأعمال»: a page of the contractor's past works, newest first (C4).
+  Future<PortfolioPage> loadPortfolioPage(String address, {PageCursor? startAfter}) =>
+      _reads.fetchPortfolio(address, startAfter: startAfter);
+
   Future removeUserService(String service) async {
     await _putServices(<String>[
       for (final dynamic held in currentUserModel!.services)

@@ -106,6 +106,9 @@ class _Contractors implements ContractorsReads {
 
   @override
   Future<ReviewsPage> fetchReviews(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
+
+  @override
+  Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async => PortfolioPage.end;
 }
 
 /// C7: each request recorded; a read can be held open ([hold]); a page can hold nothing ([empty]); every read
