@@ -16,6 +16,8 @@ vi.mock("react", async (original) => ({
   useState: (initial: unknown) => [typeof initial === "function" ? (initial as () => unknown)() : initial, () => {}],
   useMemo: (f: () => unknown) => f(),
   useRef: (initial: unknown) => ({ current: initial }),
+  // As the server renders it: the server's snapshot (the property form's licence bounds, drawn once hydrated).
+  useSyncExternalStore: (_subscribe: unknown, _client: unknown, server?: () => unknown) => server?.(),
 }));
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ replace: () => {}, push: () => {} }) }));
 vi.mock("next/image", () => ({ default: function Image() { return null; } }));

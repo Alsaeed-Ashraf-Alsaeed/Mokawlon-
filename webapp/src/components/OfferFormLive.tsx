@@ -166,11 +166,17 @@ export function OfferFormLive({
 
   const trimmed = message.trim();
   const priceNum = Number(price || 0);
-  /** One breakdown line as a number the rules will accept. */
+  /** One breakdown line as a number the rules will accept; one that is not (above the cap) is refused below, as the
+   *  app's sheet refuses it («اكتب بنود التكلفة بالأرقام»), never cut to the cap and sent. */
   const line = (raw: string) => {
     const n = Number(raw || 0);
     return Number.isFinite(n) && n > 0 ? Math.min(n, MAX_QUOTE_PRICE) : 0;
   };
+  const lineRefused = [costLabour, costMaterials, costEquipment, costOther].some((raw) => {
+    if (!raw.trim()) return false;
+    const n = Number(raw);
+    return !Number.isFinite(n) || n < 0 || n > MAX_QUOTE_PRICE;
+  });
   const stagedSum = stages.reduce((n, st) => n + st.amount, 0);
   const stagedDays = stages.reduce((n, st) => n + st.durationDays, 0);
   const linesTotal =
@@ -187,7 +193,9 @@ export function OfferFormLive({
           ? "المدة أطول من المسموح"
           : validNum > MAX_QUOTE_DURATION_DAYS
             ? "مدة سريان السعر أطول من المسموح"
-            : stageProblem(stages);
+            : lineRefused
+              ? "اكتب بنود التكلفة بالأرقام"
+              : stageProblem(stages);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();

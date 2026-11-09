@@ -9,10 +9,12 @@ import Image from "next/image";
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { validateCity } from "@/lib/phone";
+import { toLatinDigits } from "@/lib/digits";
 import { TRADES } from "@/lib/generated/services";
 import {
   AD_LIMITS,
   AD_KIND_LABEL,
+  adTextRefusal,
   type AdKind,
   type SponsoredAd,
 } from "@/lib/models/sponsoredAd";
@@ -117,19 +119,27 @@ export function AdForm({
   }
 
   async function publish() {
-    if (title.trim().length < 3) {
-      setError("برجاء إدخال عنوان الإعلان");
+    // sponsored_ad_form_page.dart's `_validate`, in its order and its words: the title, the details, the filter,
+    // then the city.
+    if (title.trim().length < 5) {
+      setError("اكتب عنوانًا واضحًا للإعلان");
       return;
     }
-    if (!details.trim()) {
-      setError("برجاء كتابة تفاصيل الإعلان");
+    if (details.trim().length < 20) {
+      setError("اكتب تفاصيل الإعلان — 20 حرفًا على الأقل");
+      return;
+    }
+    const obscene = adTextRefusal({ title, details, price });
+    if (obscene) {
+      setError(obscene);
       return;
     }
     // Checked against the vocabulary, not merely for emptiness: the `<select>`
     // was the only constraint, so any value that reached this state — a stale
     // bundle, a restored form, the sentinel this list used to offer — published
-    // an ad filed under a city no filter returns.
-    const cityError = validateCity(location, PLACES);
+    // an ad filed under a city no filter returns. None is the app's «not tied to one city» (`SponsoredAd.location`):
+    // a supplier who delivers Kingdom-wide. A set city must be a real place.
+    const cityError = location.trim() ? validateCity(location, PLACES) : null;
     if (cityError) {
       setError(cityError);
       return;
@@ -241,7 +251,9 @@ export function AdForm({
           </span>
           <input
             value={contactPhone}
-            onChange={(e) => setContactPhone(e.target.value)}
+            // The app's `[0-9+]` formatter, Arabic-Indic digits folded first.
+            onChange={(e) => setContactPhone(toLatinDigits(e.target.value).replace(/[^0-9+]/g, ""))}
+            inputMode="tel"
             maxLength={AD_LIMITS.contactPhone}
             dir="ltr"
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent tabular-nums"

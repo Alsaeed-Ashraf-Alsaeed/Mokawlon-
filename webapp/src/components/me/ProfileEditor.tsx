@@ -9,6 +9,15 @@ import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { TRADES } from "@/lib/generated/services";
 import { validateCity, validateName } from "@/lib/phone";
+import { toLatinDigits } from "@/lib/digits";
+import {
+  ABOUT_ME_MAX,
+  PROFILE_NAME_MAX,
+  PROFILE_RULE_COPY,
+  PROFILE_TRADES_MAX,
+  profileRuleError,
+  rateTyped,
+} from "@/lib/models/profileRules";
 import { completenessOf } from "@/lib/models/completeness";
 import { RENAME_UNVERIFIES, userFromJson, type UserModel } from "@/lib/models/user";
 import { Reveal } from "@/components/motion/Reveal";
@@ -81,7 +90,14 @@ export function ProfileEditor({
     imageUrl,
   });
 
+  // The app's services page refuses an eleventh trade (profile_sub_pages.dart): said here when it is picked, so the
+  // save is never the first to hear of it. A profile already past the cap (one loaded before it) can still drop some.
   function toggleService(label: string) {
+    if (!services.includes(label) && services.length >= PROFILE_TRADES_MAX) {
+      setError(PROFILE_RULE_COPY.tooManyTrades);
+      return;
+    }
+    setError(null);
     setServices((s) =>
       s.includes(label) ? s.filter((x) => x !== label) : [...s, label],
     );
@@ -115,9 +131,16 @@ export function ProfileEditor({
 
   async function save() {
     const nameError = validateName(name, isCompany);
+    // The app's sheets' rules (`profileRules`): the name and the about through the content filter, the about's
+    // words, the rate a number above zero — each asked of a field this save changes.
+    const ruleError = profileRuleError(
+      { name, aboutMe, hourlyRate },
+      { name: user.name, aboutMe: user.aboutMe, hourlyRate: user.hourlyRate },
+      !user.wasCustomer,
+    );
     const cityError = validateCity(location, PLACES);
-    if (nameError || cityError) {
-      setError(nameError ?? cityError);
+    if (nameError || ruleError || cityError) {
+      setError(nameError ?? ruleError ?? cityError);
       return;
     }
     setBusy(true);
@@ -266,7 +289,7 @@ export function ProfileEditor({
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            maxLength={120}
+            maxLength={PROFILE_NAME_MAX}
             aria-describedby={warnRename ? renameNoteId : undefined}
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
@@ -287,26 +310,33 @@ export function ProfileEditor({
           <Field label="سعر ساعة العمل">
             <input
               value={hourlyRate}
-              onChange={(e) => setHourlyRate(e.target.value)}
-              maxLength={40}
-              placeholder="مثال: 150 ريال"
+              // `_priceFormatters`: digits and the point, at most `_Limits.price` of them; Arabic-Indic digits folded.
+              onChange={(e) => setHourlyRate(rateTyped(toLatinDigits(e.target.value)))}
+              maxLength={9}
+              inputMode="decimal"
+              dir="ltr"
+              placeholder="بالريال السعودي"
               className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
           </Field>
         )}
 
-        <Field label="نبذة">
-          <textarea
-            value={aboutMe}
-            onChange={(e) => setAboutMe(e.target.value)}
-            maxLength={2000}
-            rows={5}
-            className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
-          />
-          <span className="mt-1 block text-xs text-ink-faint tabular-nums">
-            {aboutMe.length} / 2000
-          </span>
-        </Field>
+        {/* A contractor's, as the app's «نبذة عني» row is (profile_page.dart, `_isContractor`). */}
+        {!user.wasCustomer && (
+          <Field label="نبذة عني">
+            <textarea
+              value={aboutMe}
+              onChange={(e) => setAboutMe(e.target.value)}
+              maxLength={ABOUT_ME_MAX}
+              rows={5}
+              placeholder="حتى 40 كلمة..."
+              className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent leading-relaxed"
+            />
+            <span className="mt-1 block text-xs text-ink-faint tabular-nums">
+              {aboutMe.length} / {ABOUT_ME_MAX}
+            </span>
+          </Field>
+        )}
 
         {!user.wasCustomer && (
           <label className="mt-4 flex items-center gap-2">

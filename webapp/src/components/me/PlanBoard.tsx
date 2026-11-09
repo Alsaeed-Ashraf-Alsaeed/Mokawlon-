@@ -218,6 +218,12 @@ export function PlanBoard({
             amount: st.amount,
             dueAt: st.dueAt,
           }));
+    // The app's editor refuses a plan that totals nothing (project_plan_editor_page.dart): with no total typed, no
+    // proposed milestones and no price to seed from, every stage would be 0 ريال.
+    if (stages.reduce((n, st) => n + st.amount, 0) <= 0) {
+      setError("إجمالي الخطة لا يمكن أن يكون صفرًا");
+      return;
+    }
     // The approved contractor, carried in from the offer the page already read:
     // on Firebase the plan is stamped with them — `role` resolves "contractor"
     // by matching it, and the «خطة دفعات جديدة» notice is addressed to it. The

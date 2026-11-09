@@ -25,6 +25,7 @@
  */
 import { asBool, asNum, asNullableNum, asString, asStringList } from "./parse";
 import { parseStamp } from "./askedService";
+import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import {
   MAX_SPEC_ENTRIES,
   offerInfo,
@@ -474,4 +475,12 @@ export function metaLine(l: Listing): string {
     parts.push(deliveryLabel(l.deliveryScope));
   }
   return parts.join(" · ");
+}
+
+/** The app's content gate on a listing's public fields (listing_form_page.dart, its last step): the first refusal
+ *  among the title, the description, the brand, the model and the district, or null. */
+export function listingTextRefusal(f: {
+  title: string; description: string; brand: string; model: string; district: string;
+}): string | null {
+  return rejectionReasonForAll([f.title, f.description, f.brand, f.model, f.district]);
 }

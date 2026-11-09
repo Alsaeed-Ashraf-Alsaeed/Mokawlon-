@@ -5,6 +5,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { keepDigits } from "@/lib/digits";
 
 import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
@@ -25,6 +26,7 @@ import {
 } from "@/lib/generated/listingSchema";
 import {
   LISTING_LIMITS,
+  listingTextRefusal,
   conditionFromOption,
   deliveryScopeFromOption,
   type Listing,
@@ -189,6 +191,13 @@ export function ListingForm({
       // documents.
       if (mo > q) return "أقل كمية للطلب أكبر من الكمية المتوفرة";
     }
+    // listing_form_page.dart's price check, word for word: digits only as typed, and the ceiling it names.
+    if (price.trim()) {
+      const n = Number(price.trim());
+      if (!Number.isFinite(n) || n < 0 || n > 100000000000) {
+        return "أدخل سعراً صحيحاً بالريال، أو اتركه فارغاً («السعر عند الطلب»)";
+      }
+    }
 
     if (!city || !isPlace(city)) return "اختر المنطقة والمدينة من القائمة";
     // A حي that is not one of the city's listed ones cannot have come from the
@@ -210,6 +219,9 @@ export function ListingForm({
         ? "أضف صورة واحدة على الأقل"
         : `أضف ${MIN_LISTING_IMAGES} صور على الأقل`;
     }
+    // The app's gate on every public field of the listing (listing_form_page.dart's last step).
+    const obscene = listingTextRefusal({ title, description, brand, model, district });
+    if (obscene) return obscene;
     return "";
   }
 
@@ -398,11 +410,16 @@ export function ListingForm({
         <section>
           <StepHeading n={stepNo()}>الكمية والسعر</StepHeading>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            {!isWanted && (
-              <>
+            {/* A «مطلوب» post is asked the same three, each optional, as the app's supply step asks them. */}
+            {isWanted && (
+              <p className="sm:col-span-2 rounded-xl bg-tint px-4 py-3 text-sm text-ink-muted">
+                عرض «مطلوب» — الكمية والسعر اختياريان، اكتب ما تبحث عنه وميزانيتك إن أردت.
+              </p>
+            )}
+            <>
                 <label className="block">
                   <span className="mb-2 block text-sm font-bold text-ink-muted">
-                    وحدة البيع <span className="text-red-600">*</span>
+                    وحدة البيع {!isWanted && <span className="text-red-600">*</span>}
                   </span>
                   <select
                     className={input}
@@ -416,41 +433,43 @@ export function ListingForm({
                     ))}
                   </select>
                 </label>
-                <Field label="الكمية" required>
+                {/* The app's three supply fields take digits only (`digitsOnly`), at its lengths. */}
+                <Field label="الكمية المتوفرة" required={!isWanted}>
                   <input
                     className={input}
                     dir="ltr"
-                    inputMode="decimal"
-                    maxLength={12}
+                    inputMode="numeric"
+                    maxLength={9}
+                    placeholder="مثال: 200"
                     value={quantity}
                     disabled={busy}
-                    onChange={(e) => setQuantity(e.target.value.replace(/[^0-9.]/g, ""))}
+                    onChange={(e) => setQuantity(keepDigits(e.target.value))}
                   />
                 </Field>
                 <Field label="أقل كمية للطلب">
                   <input
                     className={input}
                     dir="ltr"
-                    inputMode="decimal"
-                    maxLength={12}
+                    inputMode="numeric"
+                    maxLength={9}
+                    placeholder="مثال: 10"
                     value={minOrder}
                     disabled={busy}
-                    onChange={(e) => setMinOrder(e.target.value.replace(/[^0-9.]/g, ""))}
+                    onChange={(e) => setMinOrder(keepDigits(e.target.value))}
                   />
                 </Field>
-              </>
-            )}
+            </>
 
-            <Field label={isWanted ? "الميزانية" : "السعر"}>
+            <Field label="السعر">
               <input
                 className={input}
                 dir="ltr"
-                inputMode="decimal"
+                inputMode="numeric"
                 maxLength={12}
-                placeholder="اتركه فارغاً للسعر عند الطلب"
+                placeholder="اتركه فارغاً ليظهر «السعر عند الطلب»"
                 value={price}
                 disabled={busy}
-                onChange={(e) => setPrice(e.target.value.replace(/[^0-9.]/g, ""))}
+                onChange={(e) => setPrice(keepDigits(e.target.value))}
               />
             </Field>
 

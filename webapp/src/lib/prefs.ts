@@ -267,9 +267,21 @@ export const prefsSnapshot = (): number => version + 1;
  *  must also render while hydrating. */
 export const prefsServerSnapshot = (): number => 0;
 
-/** Wraps a write so subscribers re-read. */
+/** Wraps a write so subscribers re-read. Called by «حفظ» only, never per keystroke: the write trims, and a
+ *  controlled field re-read from a trimmed store loses the space just typed — the site's quote message could not
+ *  hold two words. The app trims at «حفظ» too (`BidDefaults.save`). */
 export function saveBidDefaults(v: BidDefaults): void {
   writeBidDefaults(v);
+  notify();
+}
+
+/** «مسح الافتراضيات» — `BidDefaults.clear`: the three keys removed, so every read falls back to `DEFAULT_BIDS`. */
+export function clearBidDefaults(): void {
+  try {
+    for (const key of Object.values(BID_KEYS)) localStorage.removeItem(key);
+  } catch {
+    /* As writeBidDefaults: a refused write is a setting that does not persist. */
+  }
   notify();
 }
 

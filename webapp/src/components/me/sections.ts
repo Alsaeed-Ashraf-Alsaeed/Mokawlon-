@@ -42,7 +42,7 @@ export const ME_SECTIONS: MeSection[] = [
   { href: "/me/nafath", title: "توثيق الهوية عبر النفاذ", body: "التحقق من هويتك عبر النفاذ الوطني الموحد", icon: "shield", group: "account" },
   { href: "/me/verification", title: "توثيق الحساب", body: "أرسل وثائقك للحصول على علامة التوثيق", icon: "badge", group: "account" },
   { href: "/me/notifications", title: "الإشعارات", body: "كل ما وصلك", icon: "bell", group: "account" },
-  { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وإعدادات عروض الأسعار", icon: "cog", group: "account" },
+  { href: "/me/settings", title: "الإعدادات", body: "الإشعارات وعرضك الافتراضي", icon: "cog", group: "account" },
   { href: "/me/blocked", title: "الحسابات المحظورة", body: "من حظرتهم، وإلغاء الحظر", icon: "ban", group: "account" },
 ];
 

@@ -49,7 +49,8 @@ export function ReportOrBlockApi(props: MenuTarget & {
 }) {
   const { subject, signed } = props;
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<ReportReason>("spam");
+  // The app's report sheet opens on «محتوى مسيء» (report_sheet.dart: `ReportReason.offensive`).
+  const [reason, setReason] = useState<ReportReason>("offensive");
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

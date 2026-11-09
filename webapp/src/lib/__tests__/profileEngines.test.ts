@@ -363,7 +363,7 @@ describe("the editor", () => {
     expect(open, "the sentence is inside a <label>, so it is the field's name").toBe(0);
     const described = [...warned.matchAll(/<input[^>]*aria-describedby="([^"]+)"[^>]*>/g)];
     expect(described, "one field is described by the sentence").toHaveLength(1);
-    expect(described[0][0]).toContain('maxLength="120"'); // the name's input, whose length is the name's 120
+    expect(described[0][0]).toContain('maxLength="60"'); // the name's input, whose length is the app's 60 (`_Limits.name`)
     const target = warned.indexOf(`id="${described[0][1]}"`);
     expect(target, "nothing carries the id the field points at").toBeGreaterThan(-1);
     expect(warned.slice(warned.indexOf(">", target) + 1)).toMatch(new RegExp(`^${RENAME_UNVERIFIES}<`));

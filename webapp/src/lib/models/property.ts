@@ -15,6 +15,7 @@
  */
 import { asBool, asNum, asNullableNum, asString, asStringList } from "./parse";
 import { parseStamp } from "./askedService";
+import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import { specCount } from "./specCount";
 import { OFFER_GROUP_LABEL, offerInfo, typeSpec } from "@/lib/generated/propertySchema";
 
@@ -359,6 +360,30 @@ export function licenceInputDay(stored: string): string {
   if (day) return day;
   const d = new Date(stored.replace(" ", "T"));
   return Number.isNaN(d.getTime()) ? "" : d.toISOString().slice(0, 10);
+}
+
+/** The app's content gate on a property advert's public fields (property_form_page.dart, step 5): the first
+ *  refusal among the title, the description, the district and the rights notes, or null. */
+export function propertyTextRefusal(f: { title: string; description: string; district: string; rightsNotes: string }): string | null {
+  return rejectionReasonForAll([f.title, f.description, f.district, f.rightsNotes]);
+}
+
+/** The local day `d` falls on, as a date input's value (`YYYY-MM-DD`). */
+function localDay(d: Date): string {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+/**
+ * The days the licence's expiry may be picked from: the app's date picker's `firstDate: now` and
+ * `lastDate: now.add(const Duration(days: 366 * 3))` (property_form_page.dart), as a date input's `min` and `max`.
+ * The app's picker cannot reach past them; the site's input can be typed into, so the form asks the same bounds.
+ */
+export function licenceDayBounds(now = new Date()): { min: string; max: string } {
+  const last = new Date(now.getTime());
+  last.setDate(last.getDate() + 366 * 3);
+  return { min: localDay(now), max: localDay(last) };
 }
 
 /**

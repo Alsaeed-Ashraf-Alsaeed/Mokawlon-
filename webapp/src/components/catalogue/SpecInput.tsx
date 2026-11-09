@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 "use client";
 
+import { useState } from "react";
+import { toLatinDigits } from "@/lib/digits";
 import type { SpecField } from "@/lib/generated/propertySchema";
 
 /**
@@ -18,14 +20,43 @@ import type { SpecField } from "@/lib/generated/propertySchema";
  * `mobile-app/lib/data/catalogue/` so `SpecFieldInput` can render either
  * catalogue's questions.
  *
- * Controlled: it holds no copy of the value. A local copy is how a field ends
- * up showing one answer while the form submits another.
+ * Controlled: the value is the parent's. A number field alone keeps what was typed, and shows it only while it
+ * reads as the value the form holds (`shownNumber`), so «2.» can be typed on the way to «2.5» — a field that
+ * re-drew `String(2)` on every key could never take a decimal point — and what is shown is never another answer
+ * than the one submitted.
  *
  * `SpecField` is imported from the property schema, but the two generated
  * mirrors declare a structurally identical interface, so a listing's field
  * satisfies it. If they ever diverge, the drift tests fail first.
  */
 export type SpecValue = string | number | boolean | string[];
+
+/**
+ * What a typed number field holds, as the app's SpecFieldInput reads it: a whole number for an `integer` field
+ * (`int.tryParse`), any number for a `decimal` one (`num.tryParse`), null for nothing or for what does not read as
+ * one. Arabic-Indic digits are folded first. A whole-number field takes digits only as it is typed (`specTyped`),
+ * where the app's keyboard for it has no decimal point: a room count of 2.5 was sent from the site.
+ */
+export function parseSpecNumber(kind: SpecField["kind"], raw: string): number | null {
+  const text = toLatinDigits(raw).trim();
+  if (!text) return null;
+  if (kind === "integer") return /^\d+$/.test(text) ? Number(text) : null;
+  if (!/^(\d+\.?\d*|\.\d+)$/.test(text)) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** What a number field keeps of a keystroke: digits, and the point for a `decimal` field. */
+export function specTyped(kind: SpecField["kind"], raw: string): string {
+  return toLatinDigits(raw).replace(kind === "integer" ? /[^0-9]/g : /[^0-9.]/g, "");
+}
+
+/** The text a number field shows: what was typed while it reads as the held value, else the held value. */
+export function shownNumber(kind: SpecField["kind"], typed: string, value: SpecValue | undefined): string {
+  const held = typeof value === "number" ? value : null;
+  if (parseSpecNumber(kind, typed) === held) return typed;
+  return held === null ? "" : String(held);
+}
 
 export function SpecInput({
   field,
@@ -47,6 +78,8 @@ export function SpecInput({
       )}
     </span>
   );
+  // The number field's typed text (`shownNumber`); unused by the other kinds, and declared before any return.
+  const [typed, setTyped] = useState(typeof value === "number" ? String(value) : "");
   const input =
     "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
 
@@ -124,17 +157,16 @@ export function SpecInput({
       <input
         className={input}
         dir={numeric ? "ltr" : "rtl"}
-        inputMode={numeric ? "decimal" : undefined}
+        inputMode={numeric ? (field.kind === "integer" ? "numeric" : "decimal") : undefined}
         maxLength={numeric ? 12 : 120}
-        value={value === undefined ? "" : String(value)}
+        value={numeric ? shownNumber(field.kind, typed, value) : value === undefined ? "" : String(value)}
         disabled={disabled}
         onChange={(e) => {
           const raw = e.target.value;
           if (!numeric) return onChange(raw || null);
-          const cleaned = raw.replace(/[^0-9.]/g, "");
-          if (!cleaned) return onChange(null);
-          const n = Number(cleaned);
-          onChange(Number.isFinite(n) ? n : null);
+          const kept = specTyped(field.kind, raw);
+          setTyped(kept);
+          onChange(parseSpecNumber(field.kind, kept));
         }}
       />
     </div>

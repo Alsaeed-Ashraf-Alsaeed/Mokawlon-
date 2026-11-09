@@ -23,6 +23,7 @@
  */
 import { asBool, asNum, asString, asStringList } from "./parse";
 import { parseStamp } from "./askedService";
+import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 
 export type AdKind = "offering" | "seeking";
 export type AdStatus = "pending" | "approved" | "rejected";
@@ -154,4 +155,10 @@ export function isLive(ad: SponsoredAd, now = Date.now()): boolean {
   if (ad.status !== "approved" || !ad.isActive) return false;
   const expires = parseStamp(ad.expiresAt);
   return expires === null ? true : expires.getTime() > now;
+}
+
+/** The app's content gate on a sponsored ad (sponsored_ad_form_page.dart's `_validate`): the first refusal among the
+ *  title, the details and the price's words, or null. */
+export function adTextRefusal(f: { title: string; details: string; price: string }): string | null {
+  return rejectionReasonForAll([f.title, f.details, f.price]);
 }

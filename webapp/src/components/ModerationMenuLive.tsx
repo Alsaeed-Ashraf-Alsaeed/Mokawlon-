@@ -60,7 +60,7 @@ export function ModerationMenuLive({
   const router = useRouter();
   const { phone, loading } = useSession();
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState<ReportReason>("spam");
+  const [reason, setReason] = useState<ReportReason>("offensive");
   const [details, setDetails] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

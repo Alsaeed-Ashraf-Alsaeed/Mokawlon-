@@ -19,7 +19,7 @@
  * licence lapsed starts the licence fields empty, because a REGA licence is
  * per-advertisement.
  */
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   fieldsFor,
@@ -35,8 +35,10 @@ import {
 import {
   ADVERTISER_ROLE_LABEL,
   isLicenceExpired,
+  licenceDayBounds,
   licenceInputDay,
   PROPERTY_LIMITS,
+  propertyTextRefusal,
   type AdvertiserRole,
   type Property,
 } from "@/lib/models/property";
@@ -56,6 +58,9 @@ import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { CONTACT_HINT_PROPERTY_NEW_BACKEND } from "@/lib/contactHint";
 import { loadPropertyEngine } from "./propertyChoice";
 import type { PropertyFields, PropertyOwner } from "./propertyEngine";
+
+/** For `useSyncExternalStore` over a value that only changes with the day: nothing to subscribe to. */
+const noSubscription = () => () => {};
 
 
 export function PropertyForm({
@@ -121,6 +126,10 @@ export function PropertyForm({
   const [extraLicense, setExtraLicense] = useState(existing?.extraLicenseNumber ?? "");
   const [hasDisputes, setHasDisputes] = useState(existing?.hasDisputes ?? false);
   const [rightsNotes, setRightsNotes] = useState(existing?.rightsNotes ?? "");
+  // The picker's bounds are the visitor's own days, so the server renders none and the client draws them once
+  // hydrated: a server's clock in another zone would otherwise put a different day in the HTML than the client's.
+  const licenceMin = useSyncExternalStore(noSubscription, () => licenceDayBounds().min, () => undefined);
+  const licenceMax = useSyncExternalStore(noSubscription, () => licenceDayBounds().max, () => undefined);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -227,6 +236,10 @@ export function PropertyForm({
       if (new Date(`${adLicenseExpiry}T12:00:00`).getTime() <= Date.now()) {
         return "ترخيص الإعلان منتهي الصلاحية — أصدر ترخيصًا جديدًا";
       }
+      // Past the app's picker's last day (`licenceDayBounds`): a typed date the app could not have picked. A
+      // stored expiry left as it was is not asked again.
+      const kept = existing !== undefined && adLicenseExpiry === licenceInputDay(existing.adLicenseExpiry);
+      if (!kept && adLicenseExpiry > licenceDayBounds().max) return "حدد تاريخ انتهاء ترخيص الإعلان";
     }
     if (role !== "owner" && !falLicense.trim()) {
       return "رقم رخصة فال مطلوب للوسطاء والمفوضين";
@@ -237,6 +250,9 @@ export function PropertyForm({
     if (hasDisputes && !rightsNotes.trim()) {
       return "اذكر تفاصيل النزاع أو الحقوق المرتبطة بالعقار — الإفصاح مطلوب نظامًا";
     }
+    // The app's gate on every public field of the advert (property_form_page.dart's step 5).
+    const obscene = propertyTextRefusal({ title, description, district, rightsNotes });
+    if (obscene) return obscene;
     return null;
   }
 
@@ -629,6 +645,8 @@ export function PropertyForm({
                 className={input}
                 dir="ltr"
                 value={adLicenseExpiry}
+                min={licenceMin}
+                max={licenceMax}
                 disabled={busy}
                 onChange={(e) => setAdLicenseExpiry(e.target.value)}
               />

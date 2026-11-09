@@ -9,6 +9,7 @@ import { composePhone, validateAccountName, validateCity, validatePhone, SAUDI }
 import { PLACES } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
+import { PROFILE_NAME_MAX, PROFILE_TRADES_MAX } from "@/lib/models/profileRules";
 import { TRADES } from "@/lib/generated/services";
 import { BusyLabel } from "@/components/Busy";
 import { keepDigits } from "@/lib/digits";
@@ -294,7 +295,8 @@ export function SignupForm() {
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
-            maxLength={120}
+            // The app's sign-up pages' `maxLength: 60` (constructor_login_page.dart, customer_login_page.dart).
+            maxLength={PROFILE_NAME_MAX}
             className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
           />
         </label>
@@ -307,7 +309,7 @@ export function SignupForm() {
               onChange={(e) => setSerial(keepDigits(e.target.value))}
               inputMode="numeric"
               dir="ltr"
-              maxLength={40}
+              maxLength={20}
               className="w-full rounded-xl border border-line bg-surface px-3.5 py-3 tabular-nums outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
           </label>
@@ -381,11 +383,19 @@ export function SignupForm() {
                   <button
                     key={t.label}
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      // The app's TradePicker at `maxSelection: 10` (constructor_login_page.dart): an eleventh is
+                      // refused as it is picked. Without it a choice past what the account's trades take (B3) was
+                      // dropped whole after the account existed, with nothing said.
+                      if (!on && services.length >= PROFILE_TRADES_MAX) {
+                        setError(`يمكنك اختيار ${PROFILE_TRADES_MAX} تخصصات على الأكثر`);
+                        return;
+                      }
+                      setError(null);
                       setServices((s) =>
                         s.includes(t.label) ? s.filter((x) => x !== t.label) : [...s, t.label],
-                      )
-                    }
+                      );
+                    }}
                     aria-pressed={on}
                     className={`rounded-pill px-3 py-1.5 text-sm transition-colors duration-fast ${
                       on ? "bg-accent text-white" : "bg-tint text-accent"

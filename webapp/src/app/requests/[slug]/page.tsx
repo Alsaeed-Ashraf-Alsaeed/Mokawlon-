@@ -18,6 +18,7 @@ import { Container } from "@/components/layout/Container";
 import { READINESS_LABEL } from "@/lib/models/completeness";
 import { CtaBand } from "@/components/layout/CtaBand";
 import { OfferForm } from "@/components/OfferForm";
+import { ContractorsOnly } from "@/components/ContractorsOnly";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
@@ -303,6 +304,10 @@ export default async function RequestPage({ params }: Params) {
             money. Offers go through the app, where the contractor is an
             identified account and the customer can turn the request off.
           */}
+          {/* A contractor's panel while it takes offers: away from a signed-in customer and from the project's own
+              customer once their browser has asked (`ContractorsOnly`), as the app shows the bid section to
+              contractors only. */}
+          <ContractorsOnly active={actions.offer} requestId={request.quoteKey ?? null}>
           <div className="panel mt-5 overflow-hidden">
             <div className="band-deep p-6">
               {actions.offer ? (
@@ -344,6 +349,7 @@ export default async function RequestPage({ params }: Params) {
               )}
             </div>
           </div>
+          </ContractorsOnly>
           {actions.report && request.writeKey && (
             <ModerationMenu
               reportedPhone={request.writeKey.customerPhone}

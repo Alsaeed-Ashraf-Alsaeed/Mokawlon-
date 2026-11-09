@@ -50,9 +50,10 @@ export const MAX_QUOTE_DURATION_DAYS = 3650;
 /** The platform's cut, as stated in the usage agreement (المادة الثانية): 1%. */
 export const COMMISSION_RATE = 0.01;
 
-/** `firestore.rules` caps `message` at 1000; the app's form asks for 10. */
+/** The app's form asks for 10 and takes 500 (quote_form.dart's `maxLength: 500`); `firestore.rules` and D13 take
+ *  1000, so a quote filed in the app is never refused here, and the site asks no more than the app does. */
 export const MIN_OFFER_MESSAGE = 10;
-export const MAX_OFFER_MESSAGE = 1000;
+export const MAX_OFFER_MESSAGE = 500;
 
 export interface Application {
   /** The quote's own address on the new backend (D11's `id`), which a decision, a round and a visit are sent by; absent
