@@ -78,7 +78,22 @@ export type Refusal =
   | LicenceRefusal | 'nafath_required'
   | 'needs_photos' | 'unknown_photo' | 'too_many_photos' | KeepRefusal;
 
-export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal };
+export type CreateOutcome =
+  | { outcome: 'created'; id: string; slug: string } | { outcome: Refusal | 'too_many_pending_properties' };
+
+/** The app's `PropertiesCubit.maxPendingPerUser`: a sixth property advert waits until one of five is decided. */
+export const MAX_PENDING_PROPERTIES = 5;
+
+/**
+ * The cap's probe, named so the test EXPLAINs the statement the create runs and not a copy: the publisher's live
+ * waiting rows, five at most, through `properties_owner_pending` (0388), whose predicate this carries verbatim — so
+ * the LIMIT bounds the rows examined as well as returned (0297's lesson on listings). Run as the app role.
+ */
+export const PROPERTY_PENDING_CAP_SQL =
+  `SELECT count(*)::int AS n FROM (SELECT 1 FROM properties
+     WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
+     LIMIT $1) w`;
+
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
 
 const SLUG_ATTEMPTS = 3;
@@ -240,6 +255,13 @@ export async function createProperty(
 ): Promise<CreateOutcome> {
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
+
+  // A QUEUE ONE PUBLISHER CANNOT FILL (the parity sweep of 9 Nov): the app stops a sixth waiting advert on its own
+  // side (property_form_page.dart), and a client of the API is not the app. Read from the publisher's own rows, five
+  // at most. Two creates racing past the fifth make six — a limit against accident, not a lock — and an EDIT is not
+  // counted: it puts back an advert the publisher already had, as the app's `!_isEditing` and listings' cap say.
+  const { rows: [waiting] } = await tx.query(PROPERTY_PENDING_CAP_SQL, [MAX_PENDING_PROPERTIES]);
+  if (Number(waiting.n) >= MAX_PENDING_PROPERTIES) return { outcome: 'too_many_pending_properties' };
 
   // EVERYTHING FROM HERE IS ONE UNIT. The row goes in before its pictures — it has to, they
   // reference it — so a refusal after the insert would leave an advertisement with none.

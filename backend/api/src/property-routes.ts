@@ -138,6 +138,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       case 'photo_has_upload': return fail(reply, 409, 'conflict', { reason: 'photo_has_upload', field: 'photos' });
       // One photograph twice — by a capitalised id `uniqueItems` cannot see, in either field.
       case 'duplicate_photo': return fail(reply, 422, 'duplicate_photo', { field: gallery });
+      // Named, not left to the default below — which would call a full queue a bad photograph. Its own reason, not
+      // listings' `too_many_pending`: the two caps differ (five, ten), and each client says the number it names.
+      case 'too_many_pending_properties': return fail(reply, 409, 'conflict', { reason: 'too_many_pending_properties' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };

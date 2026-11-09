@@ -4796,6 +4796,11 @@ describe('a partial index a route cannot prove it stays inside is not an index',
       "H4 create's pending cap: core listing-write.ts PENDING_CAP_SQL carries "
       + "status = 'pending' AND deleted_at IS NULL verbatim, and listing-write.db.test.ts "
       + 'EXPLAINs it as the app role (0297)'],
+    // 0388: the same cap for properties (the app's five), measured the same way.
+    ['properties_owner_pending',
+      "G7 create's pending cap: core property-write.ts PROPERTY_PENDING_CAP_SQL carries "
+      + "status = 'pending' AND deleted_at IS NULL verbatim, and property-write.db.test.ts "
+      + 'EXPLAINs it as the app role (0388)'],
 
     // 0317: the closed tab. `listRequests` with status 'closed' reads `request_shown` and writes
     // `b.status IN ('closed', 'inProgress', 'completed')` verbatim, beside the view's own

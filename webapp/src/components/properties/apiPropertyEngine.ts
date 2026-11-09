@@ -27,8 +27,16 @@ export const SEND_FAILED = "تعذر إرسال الإعلان، برجاء ال
  */
 export function composerMessage(e: Pick<ApiError, "code" | "reason">): string {
   const key = typeof e.reason === "string" ? e.reason : e.code;
+  if (key === "too_many_pending_properties") return TOO_MANY_PENDING_PROPERTIES;
   return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : SEND_FAILED;
 }
+
+/**
+ * The server's cap of five waiting adverts (0388, core's MAX_PENDING_PROPERTIES), in the sentence the app's composer
+ * says before it sends (property_form_page.dart: «لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة —
+ * انتظر اعتمادها قبل إضافة المزيد»), word for word.
+ */
+export const TOO_MANY_PENDING_PROPERTIES = "لديك 5 إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد";
 
 /**
  * The licence's day as the column holds it, `YYYY-MM-DD`, or null for none (the app's licenceDay): a shape that is

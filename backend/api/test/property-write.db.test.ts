@@ -8,7 +8,7 @@
 // in the form has to be able to tell apart, and one — نفاذ — that no correction to the form
 // can fix. Each is asserted on its own code and its own field, because that is the only thing
 // a client can put next to the right box.
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
@@ -20,7 +20,7 @@ import type { ObjectStore, StoredObject } from '../src/object-store.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 // Imported directly as well as driven through the routes: `core-coverage.test.ts` asks that a
 // module running SQL be reached by a test with a real schema behind it.
-import { createProperty, type PropertyDraft } from '../../core/src/property-write.ts';
+import { MAX_PENDING_PROPERTIES, PROPERTY_PENDING_CAP_SQL, createProperty, type PropertyDraft } from '../../core/src/property-write.ts';
 import { withActor } from '../../core/src/actor.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
@@ -100,6 +100,14 @@ before(async () => {
   }
 });
 after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+// The create's cap of five waiting adverts (0388): each test here posts as the one owner, so what earlier tests left
+// waiting is withdrawn before the next, as its owner would withdraw it — each test starts with none waiting. The cap's
+// own test below makes its five itself.
+beforeEach(async () => {
+  if (owner && me) {
+    await owner.query("UPDATE properties SET deleted_at = now() WHERE owner_id = $1 AND status = 'pending' AND deleted_at IS NULL", [me.id]);
+  }
+});
 function needDb(t: { skip(r: string): void }): boolean {
   if (pool) return false;
   t.skip(`no database: ${why}`); return true;
@@ -903,5 +911,124 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
     const row = (await owner!.query('SELECT city_id, region_id, district_id FROM properties WHERE id = $1', [made.json().id])).rows[0];
     assert.deepEqual([Number(row.city_id), Number(row.region_id), Number(row.district_id)], [seat.id, seat.region, seat.district]);
     await app.close();
+  });
+});
+
+describe("a publisher's sixth waiting advert waits (the app's cap of five, 0388)", () => {
+  /** A «مطلوب» advert: no photographs and no licence, so the cap is the only thing a create can meet. */
+  const wanted = async (n: number) => draft([], {
+    offerType: 'wantedBuy', adLicenseNumber: '', adLicenseExpiry: null, title: `مطلوب فيلا رقم ${n} في شمال الرياض`,
+  });
+  const waiting = async () => Number((await owner!.query(
+    "SELECT count(*) FROM properties WHERE owner_id = $1 AND status = 'pending' AND deleted_at IS NULL", [me.id])).rows[0].count);
+
+  test('five wait; the sixth is refused by its own reason and leaves nothing; a withdrawal or a decision frees a place; an edit is not counted', async (t) => {
+    if (needDb(t)) return;
+    assert.equal(MAX_PENDING_PROPERTIES, 5, "the app's PropertiesCubit.maxPendingPerUser");
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      assert.equal(await waiting(), 0, 'the fixture does not start empty');
+      const live = async () => Number((await owner!.query(
+        'SELECT count(*) FROM properties WHERE owner_id = $1 AND deleted_at IS NULL', [me.id])).rows[0].count);
+      const before = await live();
+      const ids: string[] = [];
+      for (let i = 1; i <= MAX_PENDING_PROPERTIES; i++) {
+        const r = await post(app, await wanted(i));
+        assert.equal(r.statusCode, 200, r.body);
+        ids.push(r.json().id);
+      }
+      const sixth = await post(app, await wanted(6));
+      assert.deepEqual([sixth.statusCode, sixth.json()], [409, { error: { code: 'conflict', reason: 'too_many_pending_properties' } }]);
+      assert.equal(await live(), before + MAX_PENDING_PROPERTIES, 'a refused create left a row behind');
+      assert.equal(await waiting(), MAX_PENDING_PROPERTIES);
+      // A WITHDRAWN one frees its place: off for good is not waiting.
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/properties/${ids[4]}`, headers: me.headers })).statusCode, 204);
+      assert.equal((await post(app, await wanted(6))).statusCode, 200, 'a withdrawn advert still counted as waiting');
+      assert.equal((await post(app, await wanted(7))).statusCode, 409, 'five waiting again, and the next was taken');
+      // So does a decision.
+      await approveInDb(ids[0]);
+      assert.equal((await post(app, await wanted(7))).statusCode, 200, 'a decided advert still counted as waiting');
+      // Five waiting again — and editing the approved one sends it back to wait as the sixth, which is allowed: an
+      // edit puts back an advert the publisher already had (the app's `!_isEditing`).
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/properties/${ids[0]}`, headers: me.headers,
+        payload: await wanted(8) });
+      assert.equal(edited.statusCode, 200, edited.body);
+      assert.equal(edited.json().status, 'pending');
+      assert.equal(await waiting(), MAX_PENDING_PROPERTIES + 1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test('the cap examines the publisher\'s waiting rows and nothing else — measured as the app role, on a table big enough to have a choice (0388)', async (t) => {
+    if (needDb(t)) return;
+    // 0297's measurement on listings, for properties: the role is the app role (the create runs there, under row
+    // security), and the table holds a second publisher with three thousand rows, a third waiting, so the planner has
+    // a choice — the positive control below asserts that shape before any plan is read.
+    const BIG = '+966552183743';  // declared in backend/etl/fixtures/known-numbers.txt
+    await owner!.query('DELETE FROM accounts WHERE phone = $1', [BIG]);
+    const big = (await owner!.query(
+      "INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'معلن كبير للقياس', true) RETURNING id", [BIG])).rows[0].id as string;
+    const seed = async (who: string, n: number, tag: string) => {
+      await owner!.query("SELECT set_config('app.account_id', $1, false)", [who]);
+      await owner!.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group)
+         SELECT $1, $2 || g, 'مطلوب فيلا للقياس', 'villa', 'wantedBuy', 'wanted' FROM generate_series(1, $3::int) g`,
+        [who, `pcap-${tag}-${process.pid}-`, n]);
+      await owner!.query("SELECT set_config('app.account_id', '', false)");
+    };
+    try {
+      await seed(me.id, 300, 'me');
+      await owner!.query("UPDATE properties SET status = 'approved', reviewed_at = now() WHERE owner_id = $1 AND status = 'pending'", [me.id]);
+      await seed(big, 3000, 'big');
+      await owner!.query(
+        "UPDATE properties SET status = 'approved', reviewed_at = now() WHERE id IN (SELECT id FROM properties WHERE owner_id = $1 ORDER BY slug LIMIT 1900)", [big]);
+      await owner!.query('VACUUM ANALYZE properties');
+      // POSITIVE CONTROL: the shape the plans below are only meaningful over.
+      const shape = (await owner!.query(
+        `SELECT (SELECT count(*)::int FROM properties) AS total,
+                (SELECT count(*)::int FROM properties WHERE owner_id = $1 AND status = 'approved' AND deleted_at IS NULL) AS mine_approved,
+                (SELECT count(*)::int FROM properties WHERE owner_id = $1 AND status = 'pending' AND deleted_at IS NULL) AS mine_pending,
+                (SELECT count(*)::int FROM properties WHERE owner_id = $2 AND status = 'pending') AS big_pending`, [me.id, big])).rows[0];
+      assert.ok(shape.total >= 3300 && shape.mine_approved >= 300 && shape.mine_pending === 0 && shape.big_pending >= 1000,
+        `the fixture is not the shape the measurement needs: ${JSON.stringify(shape)}`);
+
+      const session = (await owner!.query(
+        'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [me.id])).rows[0].id as string;
+      const asMe = { role: 'user' as const, accountId: me.id, sessionId: session };
+      const probe = () => withActor(pool!, asMe, async (tx) => {
+        const idx = (await tx.query("SELECT indexdef FROM pg_indexes WHERE indexname = 'properties_owner_pending'")).rows;
+        assert.equal(idx.length, 1, 'properties_owner_pending is not in the catalogue as the app role sees it');
+        assert.match(String(idx[0].indexdef), /\(owner_id\) WHERE \(\(status = 'pending'::moderation_status\) AND \(deleted_at IS NULL\)\)/);
+        const { rows } = await tx.query(`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${PROPERTY_PENDING_CAP_SQL}`, [MAX_PENDING_PROPERTIES]);
+        const nodes: Array<Record<string, unknown>> = [];
+        (function walk(x: Record<string, unknown>) { nodes.push(x); ((x.Plans as Array<Record<string, unknown>>) ?? []).forEach(walk); })(
+          (rows[0]['QUERY PLAN'] as Array<{ Plan: Record<string, unknown> }>)[0].Plan);
+        const scan = nodes.find((n) => n['Relation Name'] === 'properties');
+        assert.ok(scan, 'no scan of properties in the plan');
+        return scan;
+      });
+
+      // NONE WAITING: the answer is zero and it costs zero rows — not the catalogue.
+      let scan = await probe();
+      assert.equal(scan['Index Name'], 'properties_owner_pending',
+        `the app role's probe read properties by ${scan['Node Type']} on ${scan['Index Name'] ?? 'no index'}, not the index of its waiting rows`);
+      assert.equal(scan['Actual Rows'], 0);
+      assert.equal(scan['Rows Removed by Filter'] ?? 0, 0, 'the probe examined rows that were not waiting');
+
+      // SEVEN WAITING: five examined, because the LIMIT bounds what is examined too.
+      await owner!.query(
+        "UPDATE properties SET status = 'pending', reviewed_at = NULL WHERE id IN (SELECT id FROM properties WHERE owner_id = $1 AND slug LIKE 'pcap-%' ORDER BY slug LIMIT 7)", [me.id]);
+      await owner!.query('VACUUM ANALYZE properties');
+      scan = await probe();
+      assert.equal(scan['Index Name'], 'properties_owner_pending');
+      assert.equal(scan['Actual Rows'], MAX_PENDING_PROPERTIES, 'seven waiting and the probe examined more than the five it needs');
+      assert.equal(scan['Rows Removed by Filter'] ?? 0, 0);
+    } finally {
+      await owner!.query("SELECT set_config('app.account_id', '', false)");
+      await owner!.query("DELETE FROM properties WHERE slug LIKE $1", [`pcap-%-${process.pid}-%`]);
+      await owner!.query('DELETE FROM accounts WHERE id = $1', [big]);
+      await owner!.query('DELETE FROM rate_limits WHERE key = $1', [big]);
+    }
   });
 });

@@ -284,6 +284,20 @@ describe("a refusal, as the app's composer reads it", () => {
   });
 });
 
+describe("the server's cap of five waiting adverts (0388)", () => {
+  it("is said in the sentence the app's composer says before it sends, with the app's number", async () => {
+    const { composerMessage, TOO_MANY_PENDING_PROPERTIES } = await import("@/components/properties/apiPropertyEngine");
+    expect(composerMessage({ code: "conflict", reason: "too_many_pending_properties" })).toBe(TOO_MANY_PENDING_PROPERTIES);
+    const page = repo("mobile-app/lib/ui/pages/property_form_page.dart");
+    const cubit = repo("mobile-app/lib/logic/properties_cubit/properties_cubit.dart");
+    const n = /static const int maxPendingPerUser = (\d+);/.exec(cubit)?.[1];
+    expect(n, "the app's cap").toBe("5");
+    expect(page).toContain("'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — '");
+    expect(page).toContain("'انتظر اعتمادها قبل إضافة المزيد'");
+    expect(TOO_MANY_PENDING_PROPERTIES).toBe(`لديك ${n} إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد`);
+  });
+});
+
 describe("the new backend's engine", () => {
   it("publishes to G7 with the draft, and reads a refusal as the app's composer does", async () => {
     const calls = api({ "GET /api/v1/places": [200, CATALOGUE], "POST /api/v1/properties": [200, { id: "p-1", slug: "villa-p1", status: "pending" }] });
