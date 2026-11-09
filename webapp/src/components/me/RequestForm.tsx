@@ -11,6 +11,7 @@ import { isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
+import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import {
@@ -305,12 +306,10 @@ export function RequestForm({
         return;
       }
       // An edit that lands after offers have arrived changes what they were priced against: asked before it is sent,
-      // as the app asks (request_form_page.dart's «لديك عروض على هذا الطلب»), in its words (W-2m).
+      // as the app asks (request_form_page.dart's «لديك عروض على هذا الطلب»), in its words (W-2m), the count in its
+      // Arabic form (offersBeforeEditLine; phone's batch B1).
       const offers = existing?.applicationsCount ?? 0;
-      if (existing && offers > 0 && !window.confirm(
-        `لديك عروض على هذا الطلب\n\nوصلك ${offers} ${offers === 1 ? "عرض" : "عروض"} على هذا الطلب، ` +
-        "وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟",
-      )) {
+      if (existing && offers > 0 && !window.confirm(`${OFFERS_BEFORE_EDIT_TITLE}\n\n${offersBeforeEditLine(offers)}`)) {
         return;
       }
 
@@ -703,12 +702,6 @@ export function RequestForm({
         >
           {busy ? "جارٍ الحفظ…" : existing ? "حفظ التعديلات" : "أنشر طلبك"}
         </button>
-        {existing && existing.applicationsCount > 0 && (
-          <p className="text-sm text-ink-faint">
-            وصلك {existing.applicationsCount} عرض على هذا الطلب، وسُعّرت على
-            تفاصيله الحالية — تعديلها قد يجعل تلك الأسعار غير دقيقة.
-          </p>
-        )}
       </div>
     </form>
   );

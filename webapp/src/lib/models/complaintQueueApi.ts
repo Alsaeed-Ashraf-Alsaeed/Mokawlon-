@@ -12,6 +12,7 @@ import {
   asComplaintAction, asComplaintCategory, asComplaintStatus, type ComplaintAction, type ComplaintStatus,
 } from "./complaint";
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
+import { arabicCount } from "@/lib/arabicCount";
 
 /** Which half of the register is read: Q7's `open` true, false, or absent for the whole. */
 export type ComplaintView = "open" | "closed" | "all";
@@ -134,13 +135,8 @@ export function moderatorWords(status: string, serverLabel: string): string {
   return COMPLAINT_STATUS_MODERATOR_LABEL[s] !== COMPLAINT_STATUS_LABEL[s] ? COMPLAINT_STATUS_MODERATOR_LABEL[s] : serverLabel;
 }
 
-/** A count in Arabic, as the number agrees: one and two by their own words, three to ten with the plural, eleven up with the singular (rev22's N-2, the app's arabicCount). */
-export function arabicCount(n: number, w: { one: string; two: string; few: string; many: string }): string {
-  if (n === 1) return w.one;
-  if (n === 2) return w.two;
-  if (n >= 3 && n <= 10) return `${n} ${w.few}`;
-  return `${n} ${w.many}`;
-}
+/** A count in Arabic (rev22's N-2): lib/arabicCount.ts's, kept exported here for the queue's callers. */
+export { arabicCount };
 
 /** «السجل» on a row: its stages, and its files when there are any — Q7's count, which includes an upload not yet completed. The app's complaintRecord. */
 export function complaintRecord(stages: number, files: number): string {

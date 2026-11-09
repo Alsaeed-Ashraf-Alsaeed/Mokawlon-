@@ -16,6 +16,7 @@ import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/projects/project_schema.dart';
 import '../../data/projects/trades_follow_type.dart';
+import '../widgets/notifications/arabic_relative_time.dart' show arabicCounted;
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -485,9 +486,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     if (_isEditing && offers > 0) {
       final bool? proceed = await _confirm(
         title: 'لديك عروض على هذا الطلب',
-        body: 'وصلك $offers ${offers == 1 ? 'عرض' : 'عروض'} على هذا الطلب، '
-            'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير '
-            'دقيقة. هل تريد المتابعة؟',
+        body: offersBeforeEditLine(offers),
         confirm: 'تعديل',
       );
       if (proceed != true || !mounted) return;
@@ -1239,3 +1238,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
     ]);
   }
 }
+
+/// The edit's warning when offers have arrived, the count in its Arabic form: «وصلك عرض»,
+/// «وصلك عرضان», «وصلك 5 عروض», «وصلك 25 عرضًا» (it said «وصلك 25 عروض»: walk of batch B1).
+String offersBeforeEditLine(int offers) =>
+    'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '
+    'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';

@@ -296,14 +296,31 @@ describe("the form and the funnel", () => {
 
   it("asks before an edit of a project with offers, in the app's words, before anything is sent", () => {
     const form = read("components/me/RequestForm.tsx");
-    expect(form).toMatch(/const offers = existing\?\.applicationsCount \?\? 0;\s+if \(existing && offers > 0 && !window\.confirm\(\s+`لديك عروض على هذا الطلب\\n\\nوصلك \$\{offers\} \$\{offers === 1 \? "عرض" : "عروض"\} على هذا الطلب، ` \+\s+"وسُعّرت على تفاصيله الحالية\. تعديلها قد يجعل تلك الأسعار غير دقيقة\. هل تريد المتابعة؟",\s+\)\) \{\s+return;\s+\}/);
+    expect(form).toMatch(/const offers = existing\?\.applicationsCount \?\? 0;\s+if \(existing && offers > 0 && !window\.confirm\(`\$\{OFFERS_BEFORE_EDIT_TITLE\}\\n\\n\$\{offersBeforeEditLine\(offers\)\}`\)\) \{\s+return;\s+\}/);
     expect(form.indexOf("const offers = existing?.applicationsCount ?? 0;")).toBeLessThan(form.indexOf("await engine.save(existing"));
     // Held to the app's words.
     const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
     expect(dart).toContain("title: 'لديك عروض على هذا الطلب',");
-    expect(dart).toContain("body: 'وصلك $offers ${offers == 1 ? 'عرض' : 'عروض'} على هذا الطلب، '");
-    expect(dart).toContain("'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير '");
-    expect(dart).toContain("'دقيقة. هل تريد المتابعة؟',");
+    expect(dart).toContain("body: offersBeforeEditLine(offers),");
+    // Asked at the save only, as the app asks: no standing line under the button, which counted every number as one
+    // («وصلك 25 عرض»), and which the app's form never drew.
+    expect(form).not.toMatch(/existing\.applicationsCount > 0 &&/);
+    expect(form.match(/وصلك/g) ?? []).toEqual([]);
+  });
+
+  it("the count in its Arabic form, as the app's offersBeforeEditLine (phone's batch B1: it said «وصلك 25 عروض»)", async () => {
+    const { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } = await import("@/lib/models/offersBeforeEdit");
+    const rest = "على هذا الطلب، وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟";
+    expect(OFFERS_BEFORE_EDIT_TITLE).toBe("لديك عروض على هذا الطلب");
+    expect([1, 2, 3, 5, 10, 11, 25, 100].map(offersBeforeEditLine)).toEqual([
+      `وصلك عرض ${rest}`, `وصلك عرضان ${rest}`, `وصلك 3 عروض ${rest}`, `وصلك 5 عروض ${rest}`, `وصلك 10 عروض ${rest}`,
+      `وصلك 11 عرضًا ${rest}`, `وصلك 25 عرضًا ${rest}`, `وصلك 100 عرضًا ${rest}`,
+    ]);
+    const dart = repo("mobile-app/lib/ui/pages/request_form_page.dart");
+    expect(dart).toContain("'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '");
+    expect(dart).toContain("'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';");
+    const counted = repo("mobile-app/lib/ui/widgets/notifications/arabic_relative_time.dart");
+    expect(counted).toMatch(/if \(count == 1\) return forms\[0\];\s*if \(count == 2\) return forms\[1\];\s*if \(count >= 3 && count <= 10\) return '\$count \$\{forms\[2\]\}';\s*return '\$count \$\{forms\[3\]\}';/);
   });
 
   it("the funnel offers the project's brief on the new backend again, by its id", () => {
