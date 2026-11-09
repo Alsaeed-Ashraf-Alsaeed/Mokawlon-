@@ -44,8 +44,9 @@ function readUid(): string {
   return match ? decodeURIComponent(match[1]) : "";
 }
 
-/** Whether this browser holds a sign-in, as the build's cookie says: `mk_in` for the new backend, else the uid. */
-function readSignedIn(): boolean {
+/** Whether this browser holds a sign-in, as the build's cookie says: `mk_in` for the new backend, else the uid. Read
+ *  at the moment of a tap by the contractor page's call and WhatsApp (`SignInToContact`). */
+export function readSignedIn(): boolean {
   if (typeof document === "undefined") return false;
   return builtSignIn === "api" ? holdsSignIn(document.cookie) : readUid() !== "";
 }

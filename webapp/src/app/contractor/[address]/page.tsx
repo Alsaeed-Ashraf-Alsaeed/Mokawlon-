@@ -25,6 +25,7 @@ import { StartChatButton } from "@/components/chat/StartChatButton";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { ShareButton } from "@/components/ShareButton";
 import { ContactLead } from "@/components/ContactLead";
+import { SignInToContact } from "@/components/SignInToContact";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ogImages } from "@/lib/og";
@@ -434,13 +435,13 @@ export default async function ContractorPage({ params }: Params) {
                       : { kind: "worker", ownerPhone: worker.writeKey!.phone }}
                     className="space-y-2.5"
                   >
-                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
+                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />
                   </ContactLead>
                 ) : (
                   // The number itself, with no lead counter: the page grants none here, or there is no key to
                   // announce by — the account id on a build for the new backend, the write key on Firebase.
                   <div className="space-y-2.5">
-                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} />
+                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />
                   </div>
                 ))}
                 {actions.chat && (signIn === "api"
@@ -565,10 +566,12 @@ function Section({
 }
 
 /** The call and WhatsApp links: the numbers themselves (WhatsApp may be a separate, proved number). The primary action on a profile — a
- *  `tel:` link works for a visitor who has never installed the app. */
-function CallLinks({ phone, whatsapp }: { phone: string; whatsapp: string }) {
+ *  `tel:` link works for a visitor who has never installed the app. A signed-out visitor's tap asks them to sign in, as the app's
+ *  does (`SignInToContact`; owner, 9 Nov 2026). WhatsApp opens with the app's words already typed (each_worker_page.dart,
+ *  `profileWhatsAppUri`). */
+function CallLinks({ phone, whatsapp, back }: { phone: string; whatsapp: string; back: string }) {
   return (
-    <>
+    <SignInToContact back={back} className="space-y-2.5">
       <a href={`tel:${phone}`} className="btn btn-primary w-full">
         <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
           <path d="M6.3 3.5h3l1.5 4-2 1.4a12.5 12.5 0 0 0 6.3 6.3l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.3 5.7a2 2 0 0 1 2-2.2z" />
@@ -576,13 +579,16 @@ function CallLinks({ phone, whatsapp }: { phone: string; whatsapp: string }) {
         اتصال
       </a>
       <a
-        href={`https://wa.me/${(whatsapp || phone).replace(/\D/g, "")}`}
+        href={`https://wa.me/${(whatsapp || phone).replace(/\D/g, "")}?text=${encodeURIComponent(WHATSAPP_HELLO)}`}
         target="_blank"
         rel="noopener noreferrer"
         className="btn btn-outline w-full"
       >
         واتساب
       </a>
-    </>
+    </SignInToContact>
   );
 }
+
+/** The words WhatsApp opens with, the app's (each_worker_page.dart, `profileWhatsAppUri`). */
+const WHATSAPP_HELLO = "مرحبا، أتواصل معك عبر منصة مقاولون";
