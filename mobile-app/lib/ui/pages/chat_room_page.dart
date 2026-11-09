@@ -4,8 +4,8 @@
 import 'dart:async';
 import 'dart:io';
 
-
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
@@ -24,6 +24,9 @@ import '../widgets/list_footer.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
 
+/// The longest message the server takes (chat-routes.ts, 4000); the site's box stops there too.
+const int kMaxChatMessageChars = 4000;
+
 /// One conversation. Newest at the bottom, older loaded by scrolling up.
 class ChatRoomPage extends StatefulWidget {
   const ChatRoomPage({
@@ -32,7 +35,12 @@ class ChatRoomPage extends StatefulWidget {
     required this.myPhone,
     required this.otherPhone,
     required this.otherName,
+    this.pickPhoto,
   }) : super(key: key);
+
+  /// The gallery, by default; a test hands its own picture.
+  @visibleForTesting
+  final Future<XFile?> Function()? pickPhoto;
 
   final String chatId;
   final String myPhone;
@@ -58,6 +66,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
   /// A photograph on its way up (J-3): the attach button waits until it has been sent or refused.
   bool _sendingPhoto = false;
+
+  /// The photograph picked and not yet sent. It waits in the message box, with its own «×», until
+  /// the send button sends it with the words (owner, 8 Nov, item 2: a picked image stays in the box
+  /// until send, like text). It went up the moment it was picked before.
+  File? _pendingPhoto;
 
   /// Watches the room for messages the other party sends WHILE it is open.
   ///
@@ -110,8 +123,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
   }
 
-  void _onComposerChanged() {
-    final bool can = _composer.text.trim().isNotEmpty;
+  void _onComposerChanged() => _refreshCanSend();
+
+  void _refreshCanSend() {
+    final bool can = _composer.text.trim().isNotEmpty || _pendingPhoto != null;
     if (can == _canSend) return;
     setState(() => _canSend = can);
   }
@@ -143,47 +158,50 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     }
   }
 
+  /// Sends what the box holds: the words, the waiting photograph, or both in one message (J-3).
+  /// Both come back if the send fails, unless something new was typed or picked meanwhile; why it
+  /// failed is the cubit's to say ([_say]).
   Future<void> _send() async {
+    if (_sendingPhoto) return;
     final String text = _composer.text.trim();
-    if (text.isEmpty) return;
+    final File? photo = _pendingPhoto;
+    if (text.isEmpty && photo == null) return;
     _composer.clear();
+    setState(() {
+      _pendingPhoto = null;
+      _sendingPhoto = photo != null;
+    });
+    _refreshCanSend();
 
     final bool ok = await _cubit.send(
       chatId: widget.chatId,
       senderPhone: widget.myPhone,
       recipientPhone: widget.otherPhone,
       text: text,
+      photo: photo,
     );
 
     if (!mounted) return;
-    if (!ok) {
-      // Put the text back so a failed send does not lose what they typed —
-      // unless they typed something NEW during the (possibly long, offline)
-      // await, which restoring the old text would silently destroy. Why it
-      // failed is the cubit's to say ([_say]).
-      if (_composer.text.trim().isEmpty) _composer.text = text;
-    }
+    setState(() {
+      _sendingPhoto = false;
+      if (!ok && photo != null) _pendingPhoto ??= photo;
+    });
+    // Put the text back so a failed send does not lose what they typed —
+    // unless they typed something NEW during the (possibly long, offline)
+    // await, which restoring the old text would silently destroy.
+    if (!ok && _composer.text.trim().isEmpty) _composer.text = text;
+    _refreshCanSend();
   }
 
-  /// A photograph from the gallery, sent with whatever the composer holds as its words (J-3). The
-  /// words come back if the send fails, as [_send] does.
-  Future<void> _sendPhoto() async {
+  /// A photograph from the gallery, into the message box — not sent until the send button.
+  /// Picking again replaces the one waiting.
+  Future<void> _pickPhoto() async {
     if (_sendingPhoto) return;
-    final XFile? picked = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85);
+    final XFile? picked = await (widget.pickPhoto ??
+        () => ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2000, imageQuality: 85))();
     if (picked == null || !mounted) return;
-    final String text = _composer.text.trim();
-    _composer.clear();
-    setState(() => _sendingPhoto = true);
-    final bool ok = await _cubit.send(
-      chatId: widget.chatId,
-      senderPhone: widget.myPhone,
-      recipientPhone: widget.otherPhone,
-      text: text,
-      photo: File(picked.path),
-    );
-    if (!mounted) return;
-    setState(() => _sendingPhoto = false);
-    if (!ok && _composer.text.trim().isEmpty) _composer.text = text;
+    setState(() => _pendingPhoto = File(picked.path));
+    _refreshCanSend();
   }
 
   /// What one action in this room failed with — a send, an older page, the content filter's reason — said once, as it happens. The cubit
@@ -197,8 +215,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
   /// Whether [state] is this conversation's. A room under another room hears
   /// that room's states (ChatRoomState.chatId) and draws none of them.
-  bool _isMine(ChatStates state) =>
-      state is ChatRoomState && state.chatId == widget.chatId;
+  bool _isMine(ChatStates state) => state is ChatRoomState && state.chatId == widget.chatId;
 
   @override
   Widget build(BuildContext context) {
@@ -289,15 +306,13 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
             BlocBuilder<ChatCubit, ChatStates>(
               buildWhen: (_, s) => _isMine(s),
               builder: (BuildContext context, ChatStates state) {
-                final ChatRoomState? room =
-                    _isMine(state) ? state as ChatRoomState : null;
+                final ChatRoomState? room = _isMine(state) ? state as ChatRoomState : null;
                 final String? notice = room?.notice;
                 final bool ended = room?.ended ?? false;
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    if (notice != null && !_closedEmpty(room!))
-                      _RoomNotice(text: notice, last: ended),
+                    if (notice != null && !_closedEmpty(room!)) _RoomNotice(text: notice, last: ended),
                     if (!ended) _composerBar(),
                   ],
                 );
@@ -310,8 +325,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   }
 
   /// Ended with no message to show: the body says why, and nothing else does.
-  bool _closedEmpty(ChatRoomState state) =>
-      state.ended && state.notice != null && state.messages.isEmpty;
+  bool _closedEmpty(ChatRoomState state) => state.ended && state.notice != null && state.messages.isEmpty;
 
   Widget _empty() => const AppEmptyState(
         icon: Icons.forum_outlined,
@@ -344,8 +358,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
               child: SizedBox(
                 width: 20.r,
                 height: 20.r,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: MyStyles.c2),
+                child: CircularProgressIndicator(strokeWidth: 2, color: MyStyles.c2),
               ),
             ),
           );
@@ -360,24 +373,18 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
     return Align(
       // Side follows who sent it...
-      alignment: mine
-          ? AlignmentDirectional.centerEnd
-          : AlignmentDirectional.centerStart,
+      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: Container(
         constraints: BoxConstraints(maxWidth: 280.w),
         margin: EdgeInsets.symmetric(vertical: 4.h),
         // A photo fills its bubble to the edges; the wide text padding around
         // one read as a picture in a frame.
-        padding: message.hasImage
-            ? EdgeInsets.all(5.r)
-            : EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+        padding: message.hasImage ? EdgeInsets.all(5.r) : EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
         decoration: BoxDecoration(
           // An incoming bubble was pure white on a pure white page, with no
           // border and no shadow — invisible except for the text inside it.
           color: mine ? MyStyles.c2 : const Color(0xFFF1F3F2),
-          border: mine
-              ? null
-              : Border.all(color: Colors.black.withValues(alpha: 0.05)),
+          border: mine ? null : Border.all(color: Colors.black.withValues(alpha: 0.05)),
           // Directional, not physical: the *side* a bubble sits on is chosen
           // with `AlignmentDirectional` above, so the clipped corner that
           // points back at its sender has to follow the same axis. Naming
@@ -409,8 +416,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
                     url: message.imageUrl,
                     width: 210.w,
                     height: 210.w,
-                    backgroundColor:
-                        mine ? Colors.black12 : AppTheme.tint,
+                    backgroundColor: mine ? Colors.black12 : AppTheme.tint,
                   ),
                 ),
               ),
@@ -421,9 +427,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
             if (message.text.isNotEmpty)
               Padding(
                 // Restores the text inset a photo bubble's tight padding took.
-                padding: message.hasImage
-                    ? EdgeInsetsDirectional.only(start: 6.w, end: 6.w)
-                    : EdgeInsets.zero,
+                padding: message.hasImage ? EdgeInsetsDirectional.only(start: 6.w, end: 6.w) : EdgeInsets.zero,
                 child: Text(
                   message.text,
                   textDirection: _directionOf(message.text),
@@ -434,9 +438,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
               ),
             SizedBox(height: 2.h),
             Padding(
-              padding: message.hasImage
-                  ? EdgeInsetsDirectional.only(start: 6.w, bottom: 2.h)
-                  : EdgeInsets.zero,
+              padding: message.hasImage ? EdgeInsetsDirectional.only(start: 6.w, bottom: 2.h) : EdgeInsets.zero,
               child: Text(
                 _time(message.sentAt),
                 style: TextStyle(
@@ -451,60 +453,130 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     );
   }
 
+  /// The waiting photograph, above the words, with «×» to take it out of the box.
+  Widget _pendingPhotoPreview(File photo) {
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: 48.w, bottom: 6.h),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(10.r),
+              child: Image.file(
+                photo,
+                key: const ValueKey<String>('chat-pending-photo'),
+                width: 72.r,
+                height: 72.r,
+                fit: BoxFit.cover,
+                cacheWidth: 216,
+                errorBuilder: (BuildContext _, Object __, StackTrace? ___) => Container(
+                  width: 72.r,
+                  height: 72.r,
+                  color: MyStyles.c1,
+                  child: Icon(Icons.image_outlined, size: 24.r, color: MyStyles.c2),
+                ),
+              ),
+            ),
+            PositionedDirectional(
+              top: -8.r,
+              end: -8.r,
+              child: Material(
+                color: Colors.black87,
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'إزالة الصورة',
+                  visualDensity: VisualDensity.compact,
+                  constraints: BoxConstraints.tightFor(width: 28.r, height: 28.r),
+                  padding: EdgeInsets.zero,
+                  onPressed: _sendingPhoto
+                      ? null
+                      : () {
+                          setState(() => _pendingPhoto = null);
+                          _refreshCanSend();
+                        },
+                  icon: Icon(Icons.close, size: 16.r, color: Colors.white),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _composerBar() {
+    final File? pending = _pendingPhoto;
     return Container(
       color: Colors.white,
       padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 8.h),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            IconButton(
-              tooltip: 'إرسال صورة',
-              onPressed: _sendingPhoto ? null : _sendPhoto,
-              icon: _sendingPhoto
-                  ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
-                  : Icon(Icons.photo_camera_outlined, size: 22.r, color: MyStyles.c2),
-            ),
-            Expanded(
-              child: TextField(
-                controller: _composer,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) => _send(),
-                decoration: InputDecoration(
-                  hintText: 'اكتب رسالتك',
-                  hintStyle: MyStyles.textsmall.copyWith(color: Colors.black38),
-                  filled: true,
-                  fillColor: MyStyles.c1.withValues(alpha: 0.4),
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(20.r),
-                    borderSide: BorderSide.none,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            if (pending != null) _pendingPhotoPreview(pending),
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'إرفاق صورة',
+                  onPressed: _sendingPhoto ? null : _pickPhoto,
+                  // The send button shows the photograph going up; this one only waits.
+                  icon: Icon(Icons.photo_camera_outlined, size: 22.r, color: MyStyles.c2),
+                ),
+                Expanded(
+                  child: TextField(
+                    controller: _composer,
+                    minLines: 1,
+                    maxLines: 4,
+                    // The server refuses a message over 4000 characters (chat-routes.ts); the site's box
+                    // stops there too (main2's sweep, rule 1).
+                    maxLength: kMaxChatMessageChars,
+                    maxLengthEnforcement: MaxLengthEnforcement.enforced,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _send(),
+                    decoration: InputDecoration(
+                      hintText: 'اكتب رسالتك',
+                      counterText: '',
+                      hintStyle: MyStyles.textsmall.copyWith(color: Colors.black38),
+                      filled: true,
+                      fillColor: MyStyles.c1.withValues(alpha: 0.4),
+                      contentPadding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(20.r),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-            SizedBox(width: 6.w),
-            // Dims and shrinks slightly while there is nothing to send.
-            AnimatedScale(
-              scale: _canSend ? 1 : 0.9,
-              duration: AppMotion.fast,
-              curve: AppMotion.enter,
-              child: AnimatedOpacity(
-                opacity: _canSend ? 1 : 0.45,
-                duration: AppMotion.fast,
-                child: CircleAvatar(
-                  radius: 20.r,
-                  backgroundColor: MyStyles.c2,
-                  child: IconButton(
-                    icon: Icon(Icons.send, size: 18.r, color: Colors.white),
-                    onPressed: _canSend ? _send : null,
+                SizedBox(width: 6.w),
+                // Dims and shrinks slightly while there is nothing to send.
+                AnimatedScale(
+                  scale: _canSend ? 1 : 0.9,
+                  duration: AppMotion.fast,
+                  curve: AppMotion.enter,
+                  child: AnimatedOpacity(
+                    opacity: _canSend ? 1 : 0.45,
+                    duration: AppMotion.fast,
+                    child: CircleAvatar(
+                      radius: 20.r,
+                      backgroundColor: MyStyles.c2,
+                      child: IconButton(
+                        tooltip: 'إرسال',
+                        icon: _sendingPhoto
+                            ? SizedBox(
+                                width: 16.r,
+                                height: 16.r,
+                                child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            : Icon(Icons.send, size: 18.r, color: Colors.white),
+                        onPressed: _canSend && !_sendingPhoto ? _send : null,
+                      ),
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -585,9 +657,7 @@ class _MessageSkeleton extends StatelessWidget {
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
         itemCount: _sides.length,
         itemBuilder: (BuildContext context, int index) => Align(
-          alignment: _sides[index]
-              ? AlignmentDirectional.centerEnd
-              : AlignmentDirectional.centerStart,
+          alignment: _sides[index] ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
           child: Padding(
             padding: EdgeInsets.symmetric(vertical: 5.h),
             child: SkeletonBox(
