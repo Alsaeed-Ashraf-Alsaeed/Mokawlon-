@@ -18,7 +18,7 @@ import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
+  BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
 import {
@@ -145,9 +145,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       specs: { type: 'object', additionalProperties: true },
       postedAt: { type: 'string' }, publishedAt: { type: ['string', 'null'] },
       completedAt: { type: ['string', 'null'] },
+      // «إلغاء المشروع» (0390): when the customer cancelled this hired project; its status is then `closed`.
+      cancelledAt: { type: ['string', 'null'] },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
-               'inspirationPhotos', 'applicationsCount', 'views', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs'],
+               'inspirationPhotos', 'applicationsCount', 'views', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs',
+               'cancelledAt'],
   } as const;
 
   // D3 — post a project. It is born pending and a moderator opens it.
@@ -280,7 +283,32 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     }
   });
 
-  // D7 — off the board. SOFT: applications, rounds and an engagement hang off this row.
+  // «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16) — the CUSTOMER ends their hired project, whatever state its work
+  // is in: every live hire is cancelled, so both sides rate (0389), the project closes for good, and each hired contractor
+  // is told by the door. The contractor has no such route. "Not yours" and "not there" are one 404; anything but a
+  // project in progress — a second cancel among them — is `not_cancellable`.
+  app.post('/api/v1/requests/:id/cancel', {
+    schema: {
+      params: { type: 'object', required: ['id'],
+        properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      response: {
+        200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => cancelRequest(tx, id));
+    switch (out.outcome) {
+      case 'cancelled': return reply.code(200).send({ status: 'closed' });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      default: return fail(reply, 409, 'conflict', { reason: 'not_cancellable' });
+    }
+  });
+
+  // D7 — off the board. SOFT: applications, rounds and an engagement hang off this row. A hired project is cancelled
+  // first (0390; owner, 9 Nov, item 16): `request_hired`, and nothing is written or told.
   app.delete('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
@@ -292,6 +320,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => withdrawRequest(tx, id));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'hired') return fail(reply, 409, 'conflict', { reason: 'request_hired' });
     return reply.code(204).send();
   });
 
@@ -551,6 +580,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown': return fail(reply, 404, 'not_found');
       // The flip budget (0301): a 429 by its own name, so the app can say why and when.
       case 'too_many_flips': return fail(reply, 429, 'toggle_limit');
+      // A cancelled project stays closed (0390).
+      case 'cancelled': return fail(reply, 409, 'conflict', { reason: 'request_cancelled' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_toggleable' });
     }
   });

@@ -305,8 +305,11 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         'PERFORM portfolio_report_hold(p_id, array_append(rest, was)); ',
         'rest := ARRAY(SELECT x.upload_id FROM contractor_portfolio_photos x JOIN contractor_portfolio p ON p.id = x.portfolio_id WHERE x.portfolio_id = p_id AND p.account_id = me); ',
         ' IF cardinality(rest) > 0 THEN PERFORM uploads_release(rest); END IF;']],
+      // 0390 (item 16): a project in progress answers 'hired' before anything is written — its status read with the lock.
+      request_withdraw: ['0390_the_customer_cancels_a_hired_project.sql', [' st request_status;', ', status', ', st',
+        " IF st = 'inProgress' THEN RETURN 'hired'; END IF;"]],
     };
-    assert.equal(Object.keys(LATER).length, 8);
+    assert.equal(Object.keys(LATER).length, 9);
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);

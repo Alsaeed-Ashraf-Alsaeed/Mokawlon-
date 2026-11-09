@@ -360,6 +360,8 @@ const APP_DEFINERS = [
   { sig: 'plan_stage_move(uuid,stage_status,text,text[])',
     call: "plan_stage_move($1, 'inProgress'::stage_status)", open: null },
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
+  // 0390 (item 14): «إلغاء المشروع», the customer's own; with no session, 42501 before the project is read.
+  { sig: 'request_cancel(uuid)', call: 'request_cancel($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
   { sig: 'plan_accept(uuid,bigint)', call: 'plan_accept($1, 0)', open: null },
   { sig: 'plan_close(uuid)', call: 'plan_close($1)', open: null },
@@ -2948,6 +2950,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_edit_tells_applicants',                    // H4g-1c: an edit tells the applicants, a quarter hour at a time (0299)
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
       'request_complete_tells_contractor',                // H4h-2: a completion tells the hire, once (0300)
+      'request_cancel',                                   // item 14: the customer cancels a hired project (0390)
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
       'account_welcome',                                  // W-8i: A3 welcomes the account it made (0343)
@@ -3846,6 +3849,9 @@ describe('a grant cannot be talked into anything', () => {
         // H4h-2: the withdrawal's and the completion's doors write the notices in the caller's
         // transaction and answer how many were told — a count nothing keeps (0300).
         'request_withdraw_tells_applicants', 'request_complete_tells_contractor',
+        // 0390 (item 14): the cancel writes the project, its hires and their notices in one transaction and answers
+        // how many were told — a count nothing keeps.
+        'request_cancel',
         // H5-1b-1: a new quote's door writes the customer's notice in the save's transaction and
         // answers how many were told — a count nothing keeps (0307).
         'quote_filed_tells_customer',

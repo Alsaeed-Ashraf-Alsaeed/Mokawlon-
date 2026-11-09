@@ -131,7 +131,12 @@ describe('0301 the door itself', () => {
     const original = between(readFileSync(join(MIGRATIONS, '0264_a_project_is_reviewed_and_announced.sql'), 'utf8'));
     const mine = between(readFileSync(join(MIGRATIONS, '0301_a_projects_flips_have_a_budget.sql'), 'utf8'));
     const installed = (await db.query("SELECT prosrc FROM pg_proc WHERE oid = 'request_set_open(uuid,boolean)'::regprocedure")).rows[0].prosrc;
-    assert.equal(installed, mine, 'the installed door is not 0301\'s');
+    // 0390 (item 14) inserts one block more, before the budget: a cancelled project is not reopened. Taken out, what is
+    // left is 0301's door, so 0390 changed nothing else.
+    const b390 = installed.slice(installed.indexOf('  -- A CANCELLED PROJECT STAYS CLOSED'), installed.indexOf('  next_ := CASE'));
+    assert.ok(b390.startsWith('  -- A CANCELLED') && b390.includes("CONSTRAINT = 'request_cancelled'") && b390.length < 700,
+      '0390\'s block was not isolated');
+    assert.equal(installed.replace(b390, ''), mine, 'the installed door is not 0301\'s with 0390\'s block');
     const block = mine.slice(mine.indexOf('  -- THE FLIP BUDGET'), mine.indexOf('  UPDATE requests SET status = next_'));
     assert.ok(block.includes("CONSTRAINT = 'toggle_limit'") && block.length < 900, 'the inserted block was not isolated');
     assert.equal(mine.replace(block, ''), original, 'removing the budget does not give back 0264 — the restatement changed something else');

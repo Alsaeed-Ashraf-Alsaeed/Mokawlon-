@@ -369,6 +369,10 @@ export interface MyRequest {
   postedAt: string;
   publishedAt: string | null;
   completedAt: string | null;
+  /** «إلغاء المشروع» (0390; owner, 9 Nov, item 14): when the customer cancelled this hired project, null otherwise. Its
+   *  status is then `closed`, which every reader handles; this says why, so the customer's own views say «ملغى» and
+   *  offer no reopen (request_set_open refuses it). Only the customer's own reads carry it — the public page says «مغلق». */
+  cancelledAt: string | null;
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
    *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
   takenDown: boolean;
@@ -380,7 +384,7 @@ const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_
         r.budget_max, r.is_urgent, r.applications_count,
         COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
         r.posted_at, r.published_at,
-        r.completed_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
+        r.completed_at, r.cancelled_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
         coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                     FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
         coalesce((SELECT json_agg(json_build_object('uploadId', p.upload_id, 'url', p.url) ORDER BY p.ordinal)
@@ -421,6 +425,8 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
     ? null : new Date(r.published_at as string).toISOString(),
   completedAt: r.completed_at === null || r.completed_at === undefined
     ? null : new Date(r.completed_at as string).toISOString(),
+  cancelledAt: r.cancelled_at === null || r.cancelled_at === undefined
+    ? null : new Date(r.cancelled_at as string).toISOString(),
   takenDown: r.taken_down === true,
 });
 
@@ -513,8 +519,9 @@ export async function completeRequest(
   return { outcome: 'completed' };
 }
 
-/** D7. Off the board for good, and both galleries let go with it (0256). */
-export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown'> {
+/** D7. Off the board for good, and both galleries let go with it (0256). A hired project is not (0390; owner, 9 Nov,
+ *  item 16): `hired` until the customer cancels it, and nothing is written or told. */
+export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdrawn' | 'unknown' | 'hired'> {
   await tx.query('SAVEPOINT request_withdraw');
   // THE APPLICANTS ARE TOLD FIRST (0300). The door tells the people with a stake in a LIVE
   // project of the caller's, and after the withdrawal there is none — the phone read them before
@@ -533,14 +540,42 @@ export async function withdrawRequest(tx: Queryer, id: string): Promise<'withdra
     await tx.query('RELEASE SAVEPOINT request_withdraw');
     return 'withdrawn';
   }
-  // Unreachable — the row is locked, live and the caller's — but a withdrawal that refused must
-  // not leave its notices standing beside a project that is still on the board.
+  // A withdrawal that refused must not leave its notices standing beside a project that is still on the board: the
+  // applicants were told first, and that is undone here. `hired` (0390) is the one refusal that reaches this: a project
+  // under way is cancelled before it is deleted. `unknown` is unreachable — the row is locked, live and the caller's.
   await tx.query('ROLLBACK TO SAVEPOINT request_withdraw');
+  if (r?.outcome === 'hired') return 'hired';
   if (r?.outcome === 'unknown') return 'unknown';
   throw new Error(`request_withdraw answered '${String(r?.outcome)}'`);
 }
 
-export type OpenOutcome = { outcome: 'set'; status: string } | { outcome: 'unknown' | 'not_toggleable' | 'too_many_flips' };
+export type CancelOutcome = { outcome: 'cancelled'; told: number } | { outcome: 'unknown' | 'not_cancellable' };
+
+/**
+ * «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the CUSTOMER ends their hired project, whatever state its work is
+ * in. Every live hire on it is cancelled, so both sides may rate (0389's ENDED); the project closes, for good; each hired
+ * contractor is told by the door, in the server's copy. The contractor has no such door: the owner's "the user side
+ * only". "Not yours" and "not there" are ONE answer; anything but `inProgress` is `not_cancellable` — a second cancel
+ * among them, since the first one closed it.
+ */
+export async function cancelRequest(tx: Queryer, id: string): Promise<CancelOutcome> {
+  await tx.query('SAVEPOINT request_cancel');
+  try {
+    const { rows: [r] } = await tx.query('SELECT request_cancel($1) AS told', [id]);
+    await tx.query('RELEASE SAVEPOINT request_cancel');
+    return { outcome: 'cancelled', told: Number(r.told) };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT request_cancel');
+    switch ((err as { constraint?: string } | null)?.constraint) {
+      case 'request_is_yours': return { outcome: 'unknown' };
+      case 'request_cancellable': return { outcome: 'not_cancellable' };
+      default: throw err;
+    }
+  }
+}
+
+export type OpenOutcome = { outcome: 'set'; status: string }
+  | { outcome: 'unknown' | 'not_toggleable' | 'too_many_flips' | 'cancelled' };
 
 /**
  * D5. The customer closes their open project, or reopens a closed one — nothing else:
@@ -560,6 +595,8 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
     switch (e?.constraint) {
       case 'request_is_yours': return { outcome: 'unknown' };
       case 'request_toggleable': return { outcome: 'not_toggleable' };
+      // A cancelled project stays closed (0390): asked before the flip budget, so a spent budget does not answer for it.
+      case 'request_cancelled': return { outcome: 'cancelled' };
       // The flip budget (0301): four an hour, twelve a day per project — a flip that happens is
       // always told, so the flips are what is bounded.
       case 'toggle_limit': return { outcome: 'too_many_flips' };

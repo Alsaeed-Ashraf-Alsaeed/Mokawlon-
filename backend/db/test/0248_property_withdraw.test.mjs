@@ -188,7 +188,18 @@ describe('0248 withdrawing a property advertisement', () => {
     for (const row of NAMES) {
       const { rows: [r] } = await db.query('SELECT prosrc FROM pg_proc WHERE proname = $1', [row[0]]);
       assert.ok(r, `${row[0]} is missing, so this comparison would pass over nothing`);
-      bodies.push(normalise(String(r.prosrc), row));
+      let src = String(r.prosrc);
+      // 0390 (item 16): a project in progress is cancelled before it is deleted — the project door's third permitted
+      // divergence, and one no board has. Taken out, each exactly once, so 0390 cannot change anything else unseen.
+      if (row[0] === 'request_withdraw') {
+        for (const [added, was] of [[' mine uuid; st request_status;', ' mine uuid;'],
+          ['SELECT customer_id, status INTO mine, st FROM', 'SELECT customer_id INTO mine FROM'],
+          ["  IF st = 'inProgress' THEN RETURN 'hired'; END IF;\n", '']]) {
+          assert.equal(src.split(added).length - 1, 1, `request_withdraw: 0390's text not found exactly once: ${added}`);
+          src = src.split(added).join(was);
+        }
+      }
+      bodies.push(normalise(src, row));
     }
     for (const [i, b] of bodies.entries()) {
       const t = b.join(' ');

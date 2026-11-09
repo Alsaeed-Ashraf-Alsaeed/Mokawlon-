@@ -1775,6 +1775,10 @@ export interface Requests {
   applicationsCount: Generated<number>;
   budgetMax: Generated<Numeric>;
   budgetMin: Generated<Numeric>;
+  /**
+   * When the customer cancelled this hired project (0390, request_cancel; owner, 9 Nov, item 14). Set with status closed; a cancelled project is not reopened. Null for every other project.
+   */
+  cancelledAt: Timestamp | null;
   cityId: number | null;
   completedAt: Timestamp | null;
   contractScope: string | null;
