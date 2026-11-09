@@ -55,7 +55,7 @@ export const apiQuoteEngine: QuoteEngine = {
         }
       }
       const drafted = await requestBody({
-        typeKey: "", scope: "", specs: {}, city: f.city, locationUrl: "", budgetMin: String(f.budgetMin),
+        typeKey: "", scope: "", specs: {}, city: f.city, locationUrl: "", lat: null, lng: null, budgetMin: String(f.budgetMin),
         budgetMax: String(f.budgetMax), services: f.services, isUrgent: f.isUrgent, details: f.details, photos,
       });
       if (!drafted.ok) return drafted;

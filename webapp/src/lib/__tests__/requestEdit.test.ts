@@ -101,7 +101,8 @@ const CATALOGUES: Record<string, Answer> = {
 };
 /** The form's fields for an edit of ROW: a photo removed, one added, the migrated one kept, the link left as stored. */
 const FIELDS: RequestFields = {
-  typeKey: "bathroom", scope: "labourOnly", specs: { bathrooms: 2 }, city: "الرياض", locationUrl: APPLE, budgetMin: "5000",
+  // The pin the edit opened on (KEPT's), as the form holds it.
+  typeKey: "bathroom", scope: "labourOnly", specs: { bathrooms: 2 }, city: "الرياض", locationUrl: APPLE, lat: 24.7, lng: 46.6, budgetMin: "5000",
   budgetMax: "15000", services: ["سباك", "نقل عفش"], isUrgent: true, details: "ترميم حمامين في شقة مسكونة مع تغيير السباكة كاملة",
   photos: [photo(1), { url: OLD, uploadId: null }, photo(3)],
 };

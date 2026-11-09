@@ -75,6 +75,8 @@ export function LocationPicker({
   district = "",
   disabled = false,
   required = false,
+  hint,
+  onClear,
   onChange,
 }: {
   lat: number | null;
@@ -86,6 +88,12 @@ export function LocationPicker({
   disabled?: boolean;
   /** Marks the field and explains why an unset pin will block the submit. */
   required?: boolean;
+  /** The line under the map, placed and not: the property form's own when none is given. The project form passes the
+   *  app's (location_picker.dart's), which say nothing of the properties' map. */
+  hint?: { placed: string; empty: string };
+  /** «إزالة» beside the placed line, as the app's pin row has it (location_picker.dart's `_pinRow`): where the pin is
+   *  optional the author can take it off again, not only move it. The project form passes it; none, no button. */
+  onClear?: () => void;
   onChange: (picked: PickedLocation) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -176,7 +184,12 @@ export function LocationPicker({
   useEffect(() => {
     const m = map.current;
     const mk = marker.current;
-    if (!m || !mk || !insideKingdom(lat, lng)) return;
+    if (!m || !mk) return;
+    // A pin taken off (onClear) leaves the map too.
+    if (!insideKingdom(lat, lng)) {
+      mk.remove();
+      return;
+    }
     mk.setLngLat([lng as number, lat as number]).addTo(m);
   }, [lat, lng]);
 
@@ -468,8 +481,16 @@ export function LocationPicker({
       {size !== "full" && (
         <p className="mt-2 text-xs leading-relaxed text-ink-faint">
           {hasPin
-            ? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه."
-            : "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات."}
+            ? (hint?.placed ?? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه.")
+            : (hint?.empty ?? "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات.")}
+          {hasPin && onClear && (
+            <>
+              {" "}
+              <button type="button" disabled={disabled} onClick={onClear} className="text-xs font-bold text-accent disabled:opacity-50">
+                إزالة
+              </button>
+            </>
+          )}
         </p>
       )}
 

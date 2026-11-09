@@ -89,7 +89,7 @@ const photo = (n: number) => ({ url: `https://files.mokawlon.com/public/images/r
 /** A bathroom's renovation, as the form holds it: a trade spelt with the app's leading space, untrimmed details. */
 const FIELDS: RequestFields = {
   typeKey: "bathroom", scope: "labourOnly", specs: { bathrooms: 2 }, city: "الرياض", locationUrl: " https://maps.app.goo.gl/r ",
-  budgetMin: "5000", budgetMax: "15000", services: ["سباك", " نقل عفش"], isUrgent: true,
+  lat: null, lng: null, budgetMin: "5000", budgetMax: "15000", services: ["سباك", " نقل عفش"], isUrgent: true,
   details: "  ترميم حمامين في شقة مسكونة مع تغيير السباكة  ", photos: [photo(1), photo(2)],
 };
 /** D3's body for FIELDS, written out. */
@@ -393,5 +393,95 @@ describe("the page, run with its server reads stood in", () => {
     server.asked.length = 0;
     await expect(run("firebase", null)).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Frequests%2Fnew");
     expect(server.asked).toEqual(["currentPhone", "redirect /login?next=%2Fme%2Frequests%2Fnew"]);
+  });
+});
+
+// The project form's map (the parity sweep of 9 Nov): the app's project form has a pin under the city
+// (request_form_page.dart's location step, drawn by location_picker.dart with its place field hidden), optional, the
+// pasted link kept below it; the site's had the link alone, and sent only a pin an edit carried back unasked.
+describe("the project form's pin, as the app's form takes it", () => {
+  const SRC_DIR = join(__dirname, "..", "..");
+  const APP = (p: string) => readFileSync(join(SRC_DIR, "..", "..", "mobile-app", p), "utf8");
+  const FORM = () => readFileSync(join(SRC_DIR, "components/me/RequestForm.tsx"), "utf8");
+
+  it("the app's words: the step's label and hint, the map's line placed and not, the link's label and hint", async () => {
+    const { REQUEST_PIN_COPY } = await import("@/lib/models/requestPin");
+    expect(REQUEST_PIN_COPY).toEqual({
+      label: "موقع المشروع على الخريطة",
+      hint: "اختياري — المسافة نصف التسعير",
+      placed: "تم تحديد الموقع على الخريطة",
+      empty: "اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه",
+      linkLabel: "رابط الموقع من الخرائط",
+      linkHint: "اختياري — الصق رابطًا من خرائط قوقل أو آبل",
+    });
+    expect(APP("lib/ui/pages/request_form_page.dart")).toContain("_label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),");
+    expect(APP("lib/ui/pages/request_form_page.dart")).toContain("showPlaceField: false,");
+    const picker = APP("lib/ui/widgets/properties/location_picker.dart");
+    for (const said of ["'تم تحديد الموقع على الخريطة'", "'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه'",
+      "'رابط الموقع من الخرائط'", "'اختياري — الصق رابطًا من خرائط قوقل أو آبل'"]) expect(picker).toContain(said);
+  });
+
+  it("D3 takes the form's pin; a new project with none sends none", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    const pinned = await requestBody({ ...FIELDS, lat: 21.4858, lng: 39.1925 });
+    expect(pinned.ok && [pinned.body.lat, pinned.body.lng]).toEqual([21.4858, 39.1925]);
+    const none = await requestBody(FIELDS);
+    expect(none.ok && [none.body.lat, none.body.lng]).toEqual([null, null]);
+  });
+
+  it("an edit sends the pin the form holds, moved, not the one it opened on", async () => {
+    api(CATALOGUES);
+    const { requestBody } = await import("@/components/me/apiRequestEngine");
+    const kept = { districtId: 100, lat: 24.7, lng: 46.6, inspiration: [] };
+    const moved = await requestBody({ ...FIELDS, lat: 24.71, lng: 46.68 }, kept);
+    expect(moved.ok && [moved.body.lat, moved.body.lng, moved.body.districtId]).toEqual([24.71, 46.68, 100]);
+    // Taken off with «إزالة»: none sent, though the project opened with one (D4 stores none for a null pair).
+    const cleared = await requestBody({ ...FIELDS, lat: null, lng: null }, kept);
+    expect(cleared.ok && [cleared.body.lat, cleared.body.lng]).toEqual([null, null]);
+  });
+
+  it("«إزالة» takes the pin off, as the app's pin row does: with a pin and a caller that clears; the map's pin leaves too", () => {
+    const app = APP("lib/ui/widgets/properties/location_picker.dart");
+    expect(app).toContain("child: Text('إزالة',");
+    expect(app).toMatch(/widget\.value\.lat = null;\s*widget\.value\.lng = null;/);
+    const src = readFileSync(join(SRC_DIR, "components/map/LocationPicker.tsx"), "utf8");
+    expect(src).toMatch(/\{hasPin && onClear && \([\s\S]{0,120}<button type="button" disabled=\{disabled\} onClick=\{onClear\}[^>]*>\s*إزالة\s*<\/button>/);
+    expect(src).toMatch(/if \(!insideKingdom\(lat, lng\)\) \{\s*mk\.remove\(\);\s*return;\s*\}\s*mk\.setLngLat/);
+    const picker = FORM().match(/<LocationPicker[\s\S]*?\/>/)?.[0] ?? "";
+    expect(picker).toMatch(/onClear=\{\(\) => \{\s*setLat\(null\);\s*setLng\(null\);\s*\}\}/);
+    // The property form's pin is its own matter: it passes none, so it draws no «إزالة».
+    expect(readFileSync(join(SRC_DIR, "components/properties/PropertyForm.tsx"), "utf8")).not.toMatch(/<LocationPicker[^>]*onClear=/);
+  });
+
+  it("the form: the map under the city, its camera on the city, optional, the app's line; a pick sets the pin alone", () => {
+    const form = FORM();
+    expect(form).toContain("const [lat, setLat] = useState<number | null>(kept?.lat ?? null);");
+    expect(form).toContain("const [lng, setLng] = useState<number | null>(kept?.lng ?? null);");
+    expect(form).toMatch(/<p className="text-sm font-medium text-ink">\{PIN\.label\}<\/p>\s*<p className="mt-0\.5 text-sm text-ink-faint">\{PIN\.hint\}<\/p>/);
+    const picker = form.match(/<LocationPicker[\s\S]*?\/>/)?.[0] ?? "";
+    expect(picker).toContain("lat={lat}");
+    expect(picker).toContain("lng={lng}");
+    expect(picker).toContain("city={city}");
+    expect(picker).toContain("hint={{ placed: PIN.placed, empty: PIN.empty }}");
+    expect(picker).not.toContain("required");
+    // The city is the step's own field, as the app's picker's place field is hidden: a pick never sets it.
+    expect(picker).toMatch(/onChange=\{\(picked\) => \{\s*setLat\(picked\.lat\);\s*setLng\(picked\.lng\);\s*\}\}/);
+    // Sent with the rest, and kept in the draft.
+    expect(form).toContain("city, locationUrl, lat, lng, budgetMin, budgetMax, services, isUrgent,");
+    // The draft's own call, not the effect's dependencies, which name the same words.
+    expect(form).toMatch(/writeRequestDraft\(phone, \{\s*typeKey, scope, specs, city, locationUrl, lat, lng,\n/);
+    expect(form).toMatch(/if \(typeof d\.lat === "number" && typeof d\.lng === "number"\) \{\s*setLat\(d\.lat\);\s*setLng\(d\.lng\);/);
+    expect(form).toContain("<Field label={PIN.linkLabel}>");
+    expect(form).toContain('<span className="mt-1 block text-sm text-ink-faint">{PIN.linkHint}</span>');
+    // The map comes before the link, as the app's.
+    expect(form.indexOf("<LocationPicker")).toBeLessThan(form.indexOf("<Field label={PIN.linkLabel}>"));
+  });
+
+  it("the picker's line is the caller's when given, the property form's otherwise", () => {
+    const src = readFileSync(join(SRC_DIR, "components/map/LocationPicker.tsx"), "utf8");
+    expect(src).toContain('? (hint?.placed ?? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه.")');
+    expect(src).toContain(': (hint?.empty ?? "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات.")');
+    expect(readFileSync(join(SRC_DIR, "components/properties/PropertyForm.tsx"), "utf8")).not.toMatch(/<LocationPicker[^>]*hint=/);
   });
 });

@@ -11,6 +11,9 @@ export interface RequestFields {
   specs: Record<string, unknown>;
   city: string;
   locationUrl: string;
+  /** The pin on the map (the app's `PropertyLocationPicker` on its project form), or none. */
+  lat: number | null;
+  lng: number | null;
   budgetMin: string;
   budgetMax: string;
   services: string[];
@@ -27,8 +30,9 @@ export interface RequestOwner {
   imageUrl: string;
 }
 
-/** What an edit on the new backend sends back unasked (W-2m): D4 replaces the row, so the district and the pin the form
- *  never asks, and the inspiration photos it never shows (each with the upload behind it), go back as they were read. */
+/** What an edit on the new backend sends back unasked (W-2m): D4 replaces the row, so the district the form never asks,
+ *  and the inspiration photos it never shows (each with the upload behind it), go back as they were read. The pin is
+ *  the form's own now (the parity sweep of 9 Nov): it opens on the one read here, and the form sends what it holds. */
 export interface RequestKept {
   districtId: number | null;
   lat: number | null;

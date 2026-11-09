@@ -9,6 +9,8 @@ import { ImagePicker } from "@/components/ImagePicker";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
 import { isPlace } from "@/lib/cities";
 import { PlaceCascade } from "@/components/properties/PlaceCascade";
+import { LocationPicker } from "@/components/map/LocationPicker";
+import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReasonForAll } from "@/lib/moderation/contentFilter";
 import {
@@ -99,6 +101,9 @@ export function RequestForm({
     () => (existing?.specs as Record<string, SpecValue>) ?? {},
   );
   const [city, setCity] = useState(existing?.location ?? "");
+  // The pin: the one the edit read (`kept`), or none; the app's project form holds it the same way.
+  const [lat, setLat] = useState<number | null>(kept?.lat ?? null);
+  const [lng, setLng] = useState<number | null>(kept?.lng ?? null);
   const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");
   const [budgetMin, setBudgetMin] = useState(
     existing && existing.budgetMin > 0 ? String(existing.budgetMin) : "",
@@ -146,6 +151,10 @@ export function RequestForm({
     }
     setCity(str("city"));
     setLocationUrl(str("locationUrl"));
+    if (typeof d.lat === "number" && typeof d.lng === "number") {
+      setLat(d.lat);
+      setLng(d.lng);
+    }
     setBudgetMin(str("budgetMin"));
     setBudgetMax(str("budgetMax"));
     setServices(arr("services").slice(0, MAX_TRADES));
@@ -167,11 +176,11 @@ export function RequestForm({
     if (existing || !restored.current) return;
     if (!typeKey && !details.trim() && images.length === 0) return;
     writeRequestDraft(phone, {
-      typeKey, scope, specs, city, locationUrl,
+      typeKey, scope, specs, city, locationUrl, lat, lng,
       budgetMin, budgetMax, services, isUrgent, details, images,
       imageUploads: Object.fromEntries([...uploads.current].filter(([url]) => images.includes(url))),
     });
-  }, [existing, phone, typeKey, scope, specs, city, locationUrl,
+  }, [existing, phone, typeKey, scope, specs, city, locationUrl, lat, lng,
       budgetMin, budgetMax, services, isUrgent, details, images]);
 
   const spec = typeKey ? PROJECT_TYPES[typeKey] : undefined;
@@ -315,7 +324,7 @@ export function RequestForm({
         cleanSpecs[k] = v;
       }
       const fields: RequestFields = {
-        typeKey: spec!.key, scope, specs: cleanSpecs, city, locationUrl, budgetMin, budgetMax, services, isUrgent,
+        typeKey: spec!.key, scope, specs: cleanSpecs, city, locationUrl, lat, lng, budgetMin, budgetMax, services, isUrgent,
         details, photos: images.map((url) => ({ url, uploadId: uploads.current.get(url) ?? null })),
       };
       const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);
@@ -491,8 +500,33 @@ export function RequestForm({
             />
           </div>
 
+          {/* The app's map (the owner, 6 Nov: "make it like publish a property where they pick the location then
+              mapbox"): a pin, optional; the camera follows the city above, which stays the step's own field, so a
+              place Mapbox names is not taken for it. The pasted link is kept as an option below. */}
           <div className="mt-4">
-            <Field label="رابط الموقع على الخرائط">
+            <p className="text-sm font-medium text-ink">{PIN.label}</p>
+            <p className="mt-0.5 text-sm text-ink-faint">{PIN.hint}</p>
+            <div className="mt-2">
+              <LocationPicker
+                lat={lat}
+                lng={lng}
+                city={city}
+                disabled={busy}
+                hint={{ placed: PIN.placed, empty: PIN.empty }}
+                onClear={() => {
+                  setLat(null);
+                  setLng(null);
+                }}
+                onChange={(picked) => {
+                  setLat(picked.lat);
+                  setLng(picked.lng);
+                }}
+              />
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <Field label={PIN.linkLabel}>
               <input
                 className={input}
                 dir="ltr"
@@ -504,9 +538,7 @@ export function RequestForm({
                 placeholder="https://maps.app.goo.gl/…"
                 onChange={(e) => setLocationUrl(e.target.value)}
               />
-              <span className="mt-1 block text-sm text-ink-faint">
-                اختياري — المسافة نصف التسعير.
-              </span>
+              <span className="mt-1 block text-sm text-ink-faint">{PIN.linkHint}</span>
             </Field>
           </div>
 

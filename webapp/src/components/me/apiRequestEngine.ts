@@ -53,7 +53,7 @@ const editPhoto = (p: { url: string; uploadId: string | null }) => (p.uploadId ?
  * the budget and the urgency as answered, the specs as answered, the trades (at most five, trimmed) by the catalogue's
  * ids. A new project: no district and no pin (the form asks neither), every site photo as the upload behind it — it
  * holds nothing to keep — and no inspiration photos, which the form never offers. An edit (`kept`, W-2m): the district
- * and the pin as they were read, and each gallery as one ordered list, each photo by its upload or kept by its address
+ * as it was read (the pin is the form's own, `RequestFields`), and each gallery as one ordered list, each photo by its upload or kept by its address
  * (the app's `edit: true`). Refused here, before a byte is sent, as the app refuses them: a trade or a city the
  * catalogue does not know (a project with no city is announced to every matching contractor in the Kingdom, so a
  * drifted name is never sent as none), and a new project's photo with no upload behind it — an edit's is the server's
@@ -74,8 +74,9 @@ export async function requestBody(f: RequestFields, kept?: RequestKept): Promise
       details: f.details.trim(),
       cityId: place.cityId,
       districtId: kept?.districtId ?? null,
-      lat: kept?.lat ?? null,
-      lng: kept?.lng ?? null,
+      // The form's pin: a new one, the one the edit opened on (`kept`), moved, or none.
+      lat: f.lat,
+      lng: f.lng,
       locationUrl: mapsUrlOrEmpty(f.locationUrl),
       projectTypeKey: f.typeKey.trim() || null,
       contractScope: f.scope.trim() || null,
