@@ -39,7 +39,7 @@ const String kNoSavedListingsHint = 'اضغط على القلب في أي إعل
 /// be found again (walk, 8 Nov). The site's «المحفوظات» lists all of them.
 ///
 /// Each tab is costed as [SavedContractorsPage] is: the saved ids are held on the device and
-/// synced with L1, and opening a tab reads each saved advert by its address, five at a time (G3
+/// synced with L1, and opening a tab reads each saved advert by its address, five at a time (G5
 /// for a property, H3 for a listing), and nothing else. A tab is read the first time it is shown.
 ///
 /// The «الطلبات المحفوظة» row stays its own page, as before.

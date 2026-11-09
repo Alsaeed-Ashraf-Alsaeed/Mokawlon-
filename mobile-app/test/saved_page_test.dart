@@ -4,7 +4,7 @@
 //
 // «المفضلة» lists saved property adverts and market listings beside the contractors (walk, 8 Nov: the
 // heart saved them and told the owner, and no page listed them). Each saved advert is read by its
-// address (G3, H3). One that answers nothing, or whose read fails, is left off the tab and its heart
+// address (G5, H3). One that answers nothing, or whose read fails, is left off the tab and its heart
 // KEPT, as the contractors' tab keeps one. A heart taken off drops the row with nothing read again.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (none phone-shaped here).
 import 'package:flutter/material.dart';
@@ -53,7 +53,7 @@ Listing _listing(String id) => Listing.fromJson(<String, dynamic>{
       'date': '2026-11-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: id);
 
-/// G3 by address: the flat answers, the gone one is a 404 (null), the unreachable one fails.
+/// G5 by address: the flat answers, the gone one is a 404 (null), the unreachable one fails.
 class _PropertyReads implements PropertiesReads {
   final List<String> asked = <String>[];
 
