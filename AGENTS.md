@@ -514,11 +514,12 @@ So the first message of every round carries:
   `backend/etl/fixtures/known-numbers.txt` — never the digits of a real number,
   in a test or in a commit message.
 
-## Stop at a safe point for compaction at 300K
+## Stop at a safe point for compaction at 200K
 
-**The owner's rule, 8 November 2026: "stop at safe point for compaction when the context is 300K
-always".** When a session's context reaches about 300K tokens, it stops at the next safe point so
-the conversation can be compacted, every time. A safe point is:
+**The owner's rule, 9 November 2026: "you have to stop at 200K context for compaction every
+time".** When a session's context reaches about 200K tokens, it stops at the next safe point so
+the conversation can be compacted, every time. (The rule of 8 November said 300K; the owner
+lowered it a day later.) A safe point is:
 
 * nothing pushing and no push lock held, and no gate, build or mutation round running over files
   you are about to touch;
@@ -528,7 +529,7 @@ the conversation can be compacted, every time. A safe point is:
   pick up from: what is done, what is half-done, the ids and fixtures in play, the exact next step;
 * peers told what they are waiting on.
 
-Then stop, and say so in the reply. Past 300K, do not start a long job (a push, a gate, a build)
+Then stop, and say so in the reply. Past 200K, do not start a long job (a push, a gate, a build)
 first: reach the safe point, then stop.
 
 ## Never launch the app on an arbitrary emulator
