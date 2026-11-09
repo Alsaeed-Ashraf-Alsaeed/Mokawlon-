@@ -99,6 +99,13 @@ void main() {
     expect(propertyDraftToApi(_draft(images: const <String>[], uploadIds: const <String?>[]), _names())['uploadIds'], isEmpty);
   });
 
+  test('a district the catalogue does not hold for the city is refused, never sent as none — the form says the site\'s '
+      '«اختر حياً من أحياء …» (main2\'s parity sweep, rule 3); no district is none', () {
+    expect(() => propertyDraftToApi(_draft()..district = 'حي غير مفهرس', _names()), _code('unknown_district'));
+    expect(propertyDraftToApi(_draft()..district = '', _names())['districtId'], isNull);
+    expect(propertyDraftToApi(_draft(), _names())['districtId'], 3, reason: 'the city\'s own district goes by its id');
+  });
+
   test('publish: POST /properties as the signed-in advertiser, the id back; an edit is PUT /properties/:id', () async {
     final _Server s = _Server((http.Request req) =>
         http.Response(jsonEncode(<String, dynamic>{'id': 'P1', 'slug': 'villa-abc123', 'status': 'pending'}), 200, headers: _json));

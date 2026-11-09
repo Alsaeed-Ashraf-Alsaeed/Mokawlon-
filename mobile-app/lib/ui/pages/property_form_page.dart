@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/places.dart' show Districts;
 import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/company_model.dart';
@@ -380,6 +381,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         if (!AllCities.isPlace(_location.city)) {
           return 'اختر المدينة من القائمة';
         }
+        final String? district = Districts.refusalFor(_location.city, _location.district);
+        if (district != null) return district;
         // The pin, not the city, is what puts a listing on the map.
         //
         // It used to be optional, and the write simply omitted lat/lng when it
@@ -591,7 +594,9 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
       // person filling in the form has to be able to act on it — «الرخصة منتهية» is not «تعذر».
       final PropertiesStates state = cubit.state;
       final String? code = state is PropertiesActionFailureState ? state.error : null;
-      setState(() => _error = writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
+      setState(() => _error = code == 'unknown_district'
+          ? Districts.refusal(_location.city.trim())
+          : writeFailureText(code, otherwise: 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى'));
       return;
     }
     // An edit says what became of it, in the cubit's words: back into review, or — nothing

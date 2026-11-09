@@ -95,8 +95,14 @@ void main() {
     final Map<String, dynamic> body = listingDraftToApi(
         _draft(price: 0, city: 'مدينة لا يعرفها الفهرس', district: 'حي', contactPhone: '  '), _names());
     expect(<Object?>[body['price'], body['cityId'], body['districtId'], body['contactPhone']], <Object?>[null, null, null, null]);
-    // A known city with a district the catalogue does not list: the city goes, the district does not.
-    expect(listingDraftToApi(_draft(district: 'حي غير مفهرس'), _names())['districtId'], isNull);
+    // No district at all is none on the wire.
+    expect(listingDraftToApi(_draft(district: ''), _names())['districtId'], isNull);
+  });
+
+  test('a known city with a district the catalogue does not hold for it is refused, never sent as none — the form says '
+      'the site\'s «اختر حياً من أحياء …» (main2\'s parity sweep, rule 3)', () {
+    expect(() => listingDraftToApi(_draft(district: 'حي غير مفهرس'), _names()), _code('unknown_district'));
+    expect(listingDraftToApi(_draft(), _names())['districtId'], isNotNull, reason: 'the city\'s own district goes by its id');
   });
 
   test('refused before anything is sent: a photograph with no upload behind it, and a contact that is no phone', () {

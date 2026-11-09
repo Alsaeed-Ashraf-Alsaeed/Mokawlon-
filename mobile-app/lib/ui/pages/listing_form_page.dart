@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data.dart';
+import '../../data/places.dart' show Districts;
 import '../../data/api/photo_uploads.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/company_model.dart';
@@ -389,6 +390,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         return null;
       case 3:
         if (!AllCities.isPlace(_city)) return 'اختر المدينة من القائمة';
+        final String? district = Districts.refusalFor(_city, _district.text);
+        if (district != null) return district;
         if (_contact.text.trim().isEmpty) return 'أدخل رقم التواصل';
         return null;
       case 4:
@@ -536,8 +539,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // `kApiMessages` alone it fell to the general sentence. A seller has to be able to act on it.
       final ListingsStates state = cubit.state;
       final String? code = state is ListingsActionFailureState ? state.error : null;
-      setState(() => _error =
-          ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
+      setState(() => _error = code == 'unknown_district'
+          ? Districts.refusal(_city.trim())
+          : ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
       return;
     }
     // An edit says what became of it, in the cubit's words: back into review, or — nothing
