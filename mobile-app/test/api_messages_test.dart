@@ -140,6 +140,13 @@ void main() {
     expect(said, 'هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد');
   });
 
+  test("the cancel's three refusals each read as their own sentence, agreed with the site (owner, 9 Nov, items 14 and 16; 0390)", () {
+    String said(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    expect(said('not_cancellable'), 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن');
+    expect(said('request_hired'), 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.');
+    expect(said('request_cancelled'), 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.');
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));

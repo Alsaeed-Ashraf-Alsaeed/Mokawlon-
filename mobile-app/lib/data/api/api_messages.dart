@@ -196,6 +196,13 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // run has not ended, is not renewed. Agreed word for word with the site lane, whose copy is held to
   // this table.
   'not_renewable': 'هذا الإعلان أُرسل للمراجعة أو لم تنتهِ مدته بعد',
+  // The customer's cancel of a hired project, and what it unlocks (owner, 9 Nov, items 14 and 16;
+  // 0390). POST /requests/:id/cancel refuses anything not under way; DELETE refuses a project under
+  // way until it is cancelled; reopening refuses a cancelled one. Agreed word for word with the
+  // site lane, whose copy is held to this table.
+  'not_cancellable': 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن',
+  'request_hired': 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.',
+  'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
