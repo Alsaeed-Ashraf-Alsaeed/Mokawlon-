@@ -6,8 +6,8 @@ import '../models/rate__model.dart';
 import '../models/service_application_model.dart';
 
 /// A customer's review of the contractor they hired, for ONE project (H6): whether it is written,
-/// and writing it — from the project's own page, from the hire, finished or not (the owner's
-/// decision AI; rev, H6-2 F1). `ReviewsApi` implements it against the API, by the contractor's
+/// and writing it — from the project's own page, once the hire has ended, done or cancelled (the
+/// owner, 9 Nov, item 13; 0389). `ReviewsApi` implements it against the API, by the contractor's
 /// ACCOUNT and the project's address (F1, F2); a seam, so a test hands the cubit a store of its
 /// own.
 ///

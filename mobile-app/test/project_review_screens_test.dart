@@ -2,8 +2,9 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The customer's review from their own project, on a project the API answered (H6): from the hire,
-// finished or not (the owner's decision AI; rev, H6-2 F1), the review is offered where the review
+// The customer's review from their own project, on a project the API answered (H6): when the
+// store says one may be written — once the hire has ended, done or cancelled (owner, 9 Nov, item
+// 13; 0389) — the review is offered where the review
 // STORE can address the hired contractor — by account on the API — and filed through it, the composer driven to its button; "already reviewed" reads as the store
 // answers it, and a refusal by name is said as its sentence.
 import 'package:flutter/material.dart';
@@ -236,7 +237,7 @@ void main() {
     expect(find.text('شكرًا، تم تسجيل تقييمك لـ مقاول.'), findsOneWidget);
   });
 
-  testWidgets('WHILE THE WORK IS UNDER WAY the review is offered — from the hire (the owner\'s decision AI; rev, H6-2 F1): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control) (API)', (WidgetTester tester) async {
+  testWidgets('THE STORE DECIDES, NOT THE PROJECT\'S STATUS: a project «طلباتي» still holds under way is reviewed when the store says one may be written (a hire the server has ended: item 13 rates a cancelled one too, so the page adds no completion check of its own): asked once, the composer beside «تم إنجاز المشروع», and filed; a store keyed by phone asks nothing and offers nothing (the control) (API)', (WidgetTester tester) async {
     final _Reviews byAccount = _Reviews(byAccount: true);
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), byAccount), project: _inProgress());
     expect(byAccount.asked, <String>['$_p1|c-1'], reason: 'one question, as for a finished project');
@@ -249,7 +250,7 @@ void main() {
     expect(find.text('قيّم المقاول'), findsNothing);
   });
 
-  testWidgets('UNDER WAY, the card says what the STORE says: written — the thanks and no offer; taken down — neither, only the completion step', (WidgetTester tester) async {
+  testWidgets('UNDER WAY, the card says what the STORE says: written — the thanks and no offer; none may be written — not ended yet (0389), or taken down — neither, only the completion step', (WidgetTester tester) async {
     await _pump(tester, _Owner(_Quotes(<ServiceApplication>[_hired()]), _Reviews(byAccount: true, written: true)), project: _inProgress());
     expect(find.textContaining('شكرًا، تم تسجيل تقييمك له.'), findsOneWidget);
     expect(find.text('قيّم المقاول'), findsNothing);

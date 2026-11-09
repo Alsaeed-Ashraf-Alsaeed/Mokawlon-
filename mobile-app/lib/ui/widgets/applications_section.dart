@@ -321,8 +321,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
         // One extra read, only for the owner of a project with a hire on it —
         // the case where the card below has to choose between thanking them,
-        // offering the composer, or neither. Finished or not: the review opens
-        // with the hire (the owner's decision AI; rev, H6-2 F1). Asked after the
+        // offering the composer, or neither. Asked while the work is under way
+        // too: the store says when the review opens — once the hire has ended,
+        // done or cancelled (owner, 9 Nov, item 13; 0389) — and the page adds no
+        // check of its own. Asked after the
         // quotes are drawn, on its own path: its failure hides the review and
         // nothing else (rev, H6-1). The hire wherever it sits (D11-PAGE).
         final ServiceApplication? hired = _approvedApplication;
@@ -994,10 +996,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// While the hired contractor is working this is the "تم إنجاز المشروع"
   /// button — the completion step that used to exist only behind the optional
   /// payment plan, which meant a project with no plan (the default) could
-  /// never be finished at all. The review is offered on the same card from the
-  /// hire, finished or not — the owner's decision AI (12 September 2026): a
-  /// contractor who never finishes cannot hold it back, and confirming a job
-  /// done is never the price of reviewing one (rev, H6-2 F1).
+  /// never be finished at all. The review is offered on the same card when the
+  /// store says one may be written: once the hire has ended, done or cancelled
+  /// (the owner, 9 November 2026, item 13; 0389, which replaced decision AI's
+  /// "from the hire"). The card follows the store, not the project's status.
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
 

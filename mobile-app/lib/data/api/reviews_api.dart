@@ -118,17 +118,15 @@ Map<String, dynamic> reviewToApi(String projectId, RateModel review) => <String,
 /// contractor. Only the hires where the caller was the CUSTOMER count — B7 is two-sided, and this
 /// page reviews a contractor.
 ///
-/// A review is DUE on the newest hire B7 says may be reviewed (`canReview`: hired, not cancelled,
-/// nothing written) — from the hire, finished or not. That is the owner's decision AI
-/// (12 September 2026), which the database has held since 0070 (`can_review` asks no completion,
-/// on purpose): a contractor who never finishes cannot hold the review back, and a no-show can
-/// still be reviewed. (Until H6-2's fix the app kept the Firebase app's older "once the project is
-/// مكتمل" gate, so a customer's only road to reviewing a no-show was to mark a job done that was
-/// not — rev, H6-2 F1.)
+/// A review is DUE on the newest hire B7 says may be reviewed (`canReview`: hired, the hire ended —
+/// done or cancelled — and nothing written). That is the owner's answer of 9 November 2026 (item
+/// 13), held by the database since 0389; it replaced decision AI (12 September), which opened the
+/// review at the hire. The app adds no completion check of its own: a cancelled hire is rated too,
+/// so a gate on «مكتمل» would refuse what the server allows.
 ///
 /// With nothing due, the NEWEST hire decides what the page says, as Firestore's latest-project
-/// rule did: reviewed, or nothing — a cancelled hire, or a review a moderator took down, is not
-/// an entitlement. Unlike Firestore's index, B7 names every hire, so an older job is still offered
+/// rule did: reviewed, or nothing — a hire still under way, or a review a moderator took down, is
+/// not an entitlement. Unlike Firestore's index, B7 names every hire, so an older job is still offered
 /// while a newer one has been reviewed.
 ///
 /// The standing names the project it is about by that hire's `projectSummary` (H6-2b) — what the

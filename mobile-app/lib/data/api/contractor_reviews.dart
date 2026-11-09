@@ -49,9 +49,9 @@ class HireStanding {
   /// A short excerpt of the project for the composer to name it by; '' when the store has none.
   final String projectSummary;
 
-  /// A review of [project] may be written now: hired for it, not cancelled, and nothing written
-  /// yet. From the hire — the owner's decision AI (12 September 2026): the contractor cannot hold
-  /// a review back by never finishing, and a contractor who never shows up can still be reviewed.
+  /// A review of [project] may be written now: hired for it, the hire ended — done or cancelled —
+  /// and nothing written yet (B7's `canReview`; the owner, 9 November 2026, item 13; 0389, which
+  /// replaced decision AI's "from the hire").
   final bool reviewDue;
 
   /// The customer has had their say on [project].

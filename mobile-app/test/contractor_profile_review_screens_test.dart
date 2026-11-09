@@ -5,7 +5,7 @@
 // The customer's review from a contractor's own profile (H6-2). The page asks the review store
 // where the customer stands — by the contractor's ACCOUNT, which a directory card already
 // carries, so it asks once, at once — and draws the store's answer: the button when a
-// review is due — from the hire, finished or not (the owner's decision AI; rev, H6-2 F1) — and
+// review is due — once the hire has ended, done or cancelled (owner, 9 Nov, item 13; 0389) — and
 // «قيّمت هذا المقاول» when written. The review is filed through the store with the store's own
 // address of the project; a refusal by name is said as its sentence, and "already reviewed" at the
 // door turns the card to «قيّمت». Controls: a guest asks nothing, and a card with no address yet
@@ -343,7 +343,7 @@ void main() {
     expect(find.text('اكتب تقييمًا'), findsNothing);
   });
 
-  testWidgets('A HIRE THAT ENTITLES NOTHING — neither due nor written (a cancelled one, or a review taken down) — draws nothing, and no longer sends the customer to confirm completion first (decision AI)', (WidgetTester tester) async {
+  testWidgets('A HIRE THAT ENTITLES NOTHING — neither due nor written (one still under way, 0389; or a review taken down) — draws nothing, and sends the customer to no completion step of its own', (WidgetTester tester) async {
     await _pump(tester, _Customer(_Stand(answer: const HireStanding(project: _r1))), _apiCard());
     expect(find.text('اكتب تقييمًا'), findsNothing);
     expect(find.text('قيّمت هذا المقاول'), findsNothing);

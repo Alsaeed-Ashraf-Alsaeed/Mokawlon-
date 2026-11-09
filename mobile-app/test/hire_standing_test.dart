@@ -3,8 +3,8 @@
 // المؤلف: السيد بدير
 //
 // Where a customer stands with a contractor, from the contractor's profile (H6-2), as the API
-// answers it. A review is due FROM THE HIRE, finished or not — the owner's decision AI, which the
-// database has held since 0070 (rev, H6-2 F1). The API asks B7 once by the contractor's ACCOUNT and
+// answers it. A review is due once the hire has ENDED, done or cancelled — the owner's answer of
+// 9 Nov (item 13), which the database holds since 0389. The API asks B7 once by the contractor's ACCOUNT and
 // reads every hire it names: due on the newest one B7 says may be reviewed, and with nothing due
 // the newest hire decides. F1 writes the review and hands back the row as C3 will serve it.
 import 'dart:convert';
@@ -42,12 +42,13 @@ class _Server {
       ));
 }
 
-/// One B7 row. Newest first is the caller's order, as B7's.
-Map<String, dynamic> _hire(String requestId, {String role = 'customer', bool completed = false, bool cancelled = false, bool canReview = true, String? reviewId}) =>
+/// One B7 row. Newest first is the caller's order, as B7's. Its `canReview` is what B7 answers since
+/// 0389 unless a test says otherwise: true once the hire has ended, done or cancelled.
+Map<String, dynamic> _hire(String requestId, {String role = 'customer', bool completed = false, bool cancelled = false, bool? canReview, String? reviewId}) =>
     <String, dynamic>{
       'engagementId': 'e-$requestId', 'requestId': requestId, 'hiredAt': '2026-09-01T10:00:00.000Z',
       'completedAt': completed ? '2026-09-20T10:00:00.000Z' : null, 'cancelledAt': cancelled ? '2026-09-05T10:00:00.000Z' : null,
-      'role': role, 'canReview': canReview, 'reviewId': reviewId, 'projectSummary': 'مشروع $requestId',
+      'role': role, 'canReview': canReview ?? (completed || cancelled), 'reviewId': reviewId, 'projectSummary': 'مشروع $requestId',
     };
 
 HireStanding? _read(List<Map<String, dynamic>> hires) =>
@@ -109,14 +110,16 @@ void main() {
       expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true)])), '$_r1 due=true reviewed=false');
     });
 
-    test('FROM THE HIRE (the owner\'s decision AI; rev, H6-2 F1): B7\'s `canReview` on work still under way is DUE — the page offers the review, and never waits for a completion the contractor could withhold', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, canReview: true)])), '$_r1 due=true reviewed=false');
+    test('A CANCELLED HIRE IS RATED TOO (owner, 9 Nov, item 13; 0389): B7\'s `canReview` on a hire cancelled is DUE — the standing is the server\'s answer, never a completion of the app\'s own', () {
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, cancelled: true)])), '$_r1 due=true reviewed=false');
     });
 
     test('THE NEWEST HIRE THAT MAY BE REVIEWED is the one offered — an older job is still offered once the newer one is reviewed; B7 names every hire, where Firestore\'s index kept the latest', () {
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true)])), '$_r2 due=true reviewed=false',
-          reason: 'the newer hire, under way, is due now');
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])), '$_r1 due=true reviewed=false');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, completed: true), _hire(_r1, completed: true)])), '$_r2 due=true reviewed=false',
+          reason: 'the newer hire, done, is due now');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, completed: true, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])), '$_r1 due=true reviewed=false');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true)])), '$_r1 due=true reviewed=false',
+          reason: 'a newer hire still under way is not due yet (0389), and does not hide the older one done');
     });
 
     test('A REVIEW A MODERATOR TOOK DOWN (0313, H6-1 note J): B7 names no review and says none may be written — so nothing is due or written, and the page neither offers a review nor thanks for one', () {
@@ -124,18 +127,18 @@ void main() {
     });
 
     test('THE PROJECT IS NAMED from B7 (H6-2b): the due hire\'s summary when one is due, the NEWEST hire\'s otherwise, and nothing when B7 sends none', () {
-      expect(_read(<Map<String, dynamic>>[_hire(_r2, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])!.projectSummary, 'مشروع $_r1',
+      expect(_read(<Map<String, dynamic>>[_hire(_r2, completed: true, canReview: false, reviewId: 'v-2'), _hire(_r1, completed: true)])!.projectSummary, 'مشروع $_r1',
           reason: 'the older job is the one due, so it is the one named — not the newest');
-      expect(_read(<Map<String, dynamic>>[_hire(_r2, cancelled: true, canReview: false), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])!.projectSummary,
+      expect(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])!.projectSummary,
           'مشروع $_r2', reason: 'nothing due: the newest hire decides, and names its own project');
       expect(_read(<Map<String, dynamic>>[_hire(_r1, completed: true)..remove('projectSummary')])!.projectSummary, '');
     });
 
-    test('WITH NOTHING DUE the newest hire decides: reviewed; a cancelled hire is not an entitlement — nothing due or written', () {
+    test('WITH NOTHING DUE the newest hire decides: reviewed; a hire still under way is not an entitlement yet (0389: `job_not_ended`) — nothing due or written', () {
       expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])),
           '$_r1 due=false reviewed=true');
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1, cancelled: true, canReview: false)])), '$_r1 due=false reviewed=false');
-      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2, cancelled: true, canReview: false), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])),
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r1)])), '$_r1 due=false reviewed=false');
+      expect(_facts(_read(<Map<String, dynamic>>[_hire(_r2), _hire(_r1, completed: true, canReview: false, reviewId: 'v-1')])),
           '$_r2 due=false reviewed=false', reason: 'the newest decides, not the first reviewed one');
     });
   });

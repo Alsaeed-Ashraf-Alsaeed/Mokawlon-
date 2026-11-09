@@ -150,9 +150,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// thing that makes a five-star average worth nothing. A review now requires
   /// that this customer **accepted this contractor's offer on one of their own
   /// projects** and has not already reviewed that project — the store's answer,
-  /// [HireStanding.reviewDue]. From the hire, finished or not: the owner's
-  /// decision AI (12 September 2026), so a contractor who never finishes cannot
-  /// hold the review back.
+  /// [HireStanding.reviewDue]. Once the hire has ended, done or cancelled (the
+  /// owner, 9 November 2026, item 13; 0389, which replaced decision AI's "from
+  /// the hire"): the server's answer, so the page adds no completion check of
+  /// its own.
   ///
   /// The database holds the entitlement — 0070's foreign key and the review
   /// door — so what the button does is avoid offering an action the database
