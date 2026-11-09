@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/content_ref.dart';
@@ -189,8 +190,7 @@ class _Properties implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
-    num? priceMin,
-    num? priceMax,
+    BoardRanges ranges = BoardRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async {

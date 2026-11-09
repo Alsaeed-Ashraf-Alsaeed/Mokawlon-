@@ -20,6 +20,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_reads.dart';
@@ -119,8 +120,7 @@ class _Properties implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
-    num? priceMin,
-    num? priceMax,
+    BoardRanges ranges = BoardRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async =>

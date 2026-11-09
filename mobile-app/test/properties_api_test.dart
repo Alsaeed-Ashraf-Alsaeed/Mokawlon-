@@ -12,6 +12,7 @@ import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/properties_reads.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/data/api/page.dart';
 
@@ -60,13 +61,13 @@ void main() {
       final PropertiesApi api = s.api();
       final PropertiesPage page = await api.fetchBoard(
         offerGroup: PropertyOfferGroup.rent, place: 'الخرج', district: 'النهضة',
-        propertyTypes: const <String>['villa', 'duplex'], postedAfter: '2026-09-20', sort: PropertySort.priceAsc, priceMax: 900000, limit: 20,
+        propertyTypes: const <String>['villa', 'duplex'], postedAfter: '2026-09-20', sort: PropertySort.priceAsc, ranges: const BoardRanges(priceMax: 900000), limit: 20,
       );
       final http.Request req = s.requests.last;
       expect(req.url.path, '/api/v1/properties');
       expect(req.url.queryParameters, <String, String>{
         'offerGroup': 'rent', 'city': '11', 'district': '100', 'types': 'duplex',
-        'postedAfter': '2026-09-20T00:00:00+03:00', 'sort': 'priceAsc', 'priceMin': '1', 'priceMax': '900000', 'limit': '20',
+        'postedAfter': '2026-09-20T00:00:00+03:00', 'sort': 'priceAsc', 'priceMax': '900000', 'limit': '20',
       });
       expect(req.url.queryParametersAll['types'], <String>['villa', 'duplex']);
       expect(page.exhausted, isFalse);

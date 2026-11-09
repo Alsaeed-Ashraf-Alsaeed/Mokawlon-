@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../../data.dart';
 import '../models/property_model.dart';
+import '../properties/board_ranges.dart';
 import '../properties/property_schema.dart';
 import 'api_client.dart';
 import 'page.dart';
@@ -40,8 +41,7 @@ class PropertiesApi implements PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
-    num? priceMin,
-    num? priceMax,
+    BoardRanges ranges = BoardRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
@@ -54,7 +54,6 @@ class PropertiesApi implements PropertiesReads {
     if (wanted.isNotEmpty && cityId == null) return PropertiesPage.end;
     final bool region = cityId != null && names.isRegion(cityId);
     final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
-    final bool priced = sort != PropertySort.newest;
     final Map<String, dynamic> json = await _client.getJson('/properties', authIfSignedIn: true, query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
@@ -65,8 +64,9 @@ class PropertiesApi implements PropertiesReads {
       if (propertyTypes.length > 1) 'types': propertyTypes.toList(),
       if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
       'sort': sort.name,
-      if (priced) 'priceMin': '${priceMin ?? 1}',
-      if (priced && priceMax != null) 'priceMax': '$priceMax',
+      // All six, under every order, as the site's board sends them (rule 4). No floor under a price
+      // order any more: an advert with no price is the order's tail, as on the site, not left out.
+      ...ranges.query,
       if (startAfter != null) 'cursor': '${startAfter.token}',
       'limit': '${limit ?? pageSize}',
     });

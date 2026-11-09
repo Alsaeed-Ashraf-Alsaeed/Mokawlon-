@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/property_model.dart';
+import '../../data/properties/board_ranges.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
@@ -18,56 +19,10 @@ import '../widgets/properties/property_strip.dart';
 import 'properties_map_page.dart';
 import '../../data/posted_since.dart';
 
-/// Client-side narrowing over the fetched pages: price, area and rooms
-/// ranges, plus free text. These are not sent with the board query, beyond the
-/// price window under a price sort (`PropertiesApi`). On Firestore a range
-/// filter per facet was what would have multiplied the composite indexes past
-/// reason, and the plan kept them on the client deliberately; G1 takes
-/// `areaMin`, `areaMax`, `rooms` and `baths` now.
-class _LocalFilters {
-  num? priceMin, priceMax, areaMin, areaMax;
-  int? roomsMin, bathsMin;
-  String query = '';
-
-  bool get anyActive =>
-      priceMin != null ||
-      priceMax != null ||
-      areaMin != null ||
-      areaMax != null ||
-      roomsMin != null ||
-      bathsMin != null;
-
-  bool matches(Property p) {
-    if (priceMin != null && (p.priceOnRequest || p.price < priceMin!)) {
-      return false;
-    }
-    if (priceMax != null && (p.priceOnRequest || p.price > priceMax!)) {
-      return false;
-    }
-    if (areaMin != null && p.area < areaMin!) return false;
-    if (areaMax != null && (p.area <= 0 || p.area > areaMax!)) return false;
-    if (roomsMin != null) {
-      final dynamic rooms = p.specs['rooms'] ?? p.specs['bedrooms'];
-      final num count = rooms is num ? rooms : (num.tryParse('$rooms') ?? 0);
-      if (count < roomsMin!) return false;
-    }
-    // `bathrooms` is a required spec on every residential type, and the site
-    // has always filtered on it (`baths` in webapp/src/lib/data/properties.ts).
-    // Same comparison as there: a minimum, and a listing that does not carry
-    // the field counts as zero rather than passing by default.
-    if (bathsMin != null) {
-      final dynamic baths = p.specs['bathrooms'];
-      final num count = baths is num ? baths : (num.tryParse('$baths') ?? 0);
-      if (count < bathsMin!) return false;
-    }
-    if (query.isNotEmpty && !p.matchesQuery(query)) return false;
-    return true;
-  }
-}
-
 /// The public board: every live listing, offer-first like every Saudi
 /// property surface — للبيع / للإيجار / مطلوب / أخرى as the primary tabs,
-/// then city and type narrowing the server query, then the local filters.
+/// then city, type, window, order and the six ranges, all narrowing the server query; only the
+/// search box narrows the pages in hand.
 class PropertiesPage extends StatefulWidget {
   const PropertiesPage({super.key, this.pushed = false});
 
@@ -82,7 +37,9 @@ class PropertiesPage extends StatefulWidget {
 class _PropertiesPageState extends State<PropertiesPage> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
-  final _LocalFilters _filters = _LocalFilters();
+  /// The search box's words. The one narrowing done on the phone, over the pages in hand: the
+  /// site's board has no free-text box to match. The six ranges go to the server ([BoardRanges]).
+  String _query = '';
 
   @override
   void initState() {
@@ -302,7 +259,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
           final PropertiesBoardState? board =
               state is PropertiesBoardState ? state : null;
           final List<Property> rows = (board?.properties ?? const <Property>[])
-              .where(_filters.matches)
+              .where((Property p) => _query.isEmpty || p.matchesQuery(_query))
               .toList();
           // Slivers: the header widgets are a fixed handful, and the rows are
           // built lazily by `SliverList.builder` — `ListView(children:)`
@@ -351,7 +308,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
                     child: PropertiesEmptyState(
                       message: board.hasError
                           ? 'تعذر تحميل العقارات، تحقق من الاتصال وحاول مرة أخرى'
-                          : (_filters.anyActive || _filters.query.isNotEmpty
+                          : (cubit.boardRanges.any || _query.isNotEmpty
                               ? 'لا توجد نتائج مطابقة — جرّب تعديل الفلاتر'
                               : 'لا توجد عقارات في هذا القسم بعد — كن أول من يضيف'),
                     ),
@@ -420,11 +377,9 @@ class _PropertiesPageState extends State<PropertiesPage> {
     );
   }
 
-  /// The order. The two price orders are served by the `…+price` composites;
-  /// under them the sheet's price window becomes a server range (see the
-  /// apply block in `_openLocalFilters`) and the "posted since" chips stand
-  /// down — the shape Firestore forced, with one range field that the order
-  /// owned; G1 takes both together.
+  /// The order. G1 takes it with the window and the sheet's six ranges together,
+  /// under every order ([BoardRanges]); the shape Firestore forced, one range
+  /// field that the order owned, is gone.
   Widget _sortChips(PropertiesCubit cubit) {
     return SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -467,7 +422,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
     if (cubit.boardTypeFilter.isNotEmpty) active++;
     if (cubit.boardSince != kAnyTime) active++;
     if (cubit.boardSort != PropertySort.newest) active++;
-    if (_filters.anyActive) active++;
+    if (cubit.boardRanges.any) active++;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -573,8 +528,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
           SizedBox(width: 8.w),
           _filterChip(
             Icons.tune,
-            _filters.anyActive ? 'المزيد ✓' : 'المزيد',
-            _openLocalFilters,
+            cubit.boardRanges.any ? 'المزيد ✓' : 'المزيد',
+            () => _openRanges(cubit),
           ),
         ],
       ),
@@ -585,9 +540,8 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// the row above — three chips already fill a 400px design, and this is the
   /// one filter whose options are short enough to read at a glance.
   ///
-  /// Unlike the local filters below, this narrows the SERVER query: it is a
-  /// range on `date`, the field the board already orders by, so it rides the
-  /// existing composite indexes and costs no new one. See
+  /// It narrows the SERVER query, as the sheet's ranges do: a range on `date`,
+  /// the field the board already orders by. See
   /// `data/posted_since.dart`, and `webapp/src/lib/since.ts` — the site's half
   /// of the same filter, whose windows and labels these are.
   Widget _sinceChips(PropertiesCubit cubit) {
@@ -737,7 +691,7 @@ class _PropertiesPageState extends State<PropertiesPage> {
       child: TextField(
         controller: _search,
         onChanged: (String text) =>
-            setState(() => _filters.query = text.trim()),
+            setState(() => _query = text.trim()),
         style: TextStyle(fontSize: 13.r),
         decoration: InputDecoration(
           isDense: true,
@@ -745,13 +699,13 @@ class _PropertiesPageState extends State<PropertiesPage> {
           fillColor: AppTheme.card,
           hintText: 'ابحث بالعنوان أو الحي أو النوع…',
           prefixIcon: Icon(Icons.search, size: 20.r, color: AppTheme.textFaint),
-          suffixIcon: _filters.query.isEmpty
+          suffixIcon: _query.isEmpty
               ? null
               : IconButton(
                   icon: Icon(Icons.close, size: 18.r),
                   onPressed: () {
                     _search.clear();
-                    setState(() => _filters.query = '');
+                    setState(() => _query = '');
                   },
                 ),
           contentPadding:
@@ -769,149 +723,21 @@ class _PropertiesPageState extends State<PropertiesPage> {
     );
   }
 
-  Future<void> _openLocalFilters() async {
-    final TextEditingController priceMin = TextEditingController(
-        text: _filters.priceMin?.toInt().toString() ?? '');
-    final TextEditingController priceMax = TextEditingController(
-        text: _filters.priceMax?.toInt().toString() ?? '');
-    final TextEditingController areaMin = TextEditingController(
-        text: _filters.areaMin?.toInt().toString() ?? '');
-    final TextEditingController areaMax = TextEditingController(
-        text: _filters.areaMax?.toInt().toString() ?? '');
-    final TextEditingController rooms = TextEditingController(
-        text: _filters.roomsMin?.toString() ?? '');
-    final TextEditingController baths = TextEditingController(
-        text: _filters.bathsMin?.toString() ?? '');
-
-    Widget numberField(TextEditingController controller, String hint) {
-      return TextField(
-        controller: controller,
-        keyboardType: TextInputType.number,
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        style: TextStyle(fontSize: 13.r),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: hint,
-          contentPadding:
-              EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
-        ),
-      );
-    }
-
-    final bool? applied = await showModalBottomSheet<bool>(
+  /// «الفلاتر»'s six ranges. The sheet owns its fields ([_RangesSheet]): disposed here, after the
+  /// sheet's future, they were still drawn by its closing slide.
+  Future<void> _openRanges(PropertiesCubit cubit) async {
+    final BoardRanges? picked = await showModalBottomSheet<BoardRanges>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
-      builder: (BuildContext ctx) => Padding(
-        padding: EdgeInsets.only(
-          left: 16.w,
-          right: 16.w,
-          top: 16.h,
-          bottom: MediaQuery.viewInsetsOf(ctx).bottom + 16.h,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            Text(
-              'الفلاتر',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
-            ),
-            SizedBox(height: 14.h),
-            Text('السعر (ريال)',
-                style:
-                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-            SizedBox(height: 6.h),
-            Row(children: <Widget>[
-              Expanded(child: numberField(priceMin, 'من')),
-              SizedBox(width: 8.w),
-              Expanded(child: numberField(priceMax, 'إلى')),
-            ]),
-            SizedBox(height: 12.h),
-            Text('المساحة (م²)',
-                style:
-                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-            SizedBox(height: 6.h),
-            Row(children: <Widget>[
-              Expanded(child: numberField(areaMin, 'من')),
-              SizedBox(width: 8.w),
-              Expanded(child: numberField(areaMax, 'إلى')),
-            ]),
-            SizedBox(height: 12.h),
-            Text('عدد الغرف على الأقل',
-                style:
-                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-            SizedBox(height: 6.h),
-            numberField(rooms, 'مثال: 3'),
-            SizedBox(height: 12.h),
-            Text('عدد دورات المياه على الأقل',
-                style:
-                    TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-            SizedBox(height: 6.h),
-            numberField(baths, 'مثال: 2'),
-            SizedBox(height: 16.h),
-            Row(children: <Widget>[
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    priceMin.clear();
-                    priceMax.clear();
-                    areaMin.clear();
-                    areaMax.clear();
-                    rooms.clear();
-                    baths.clear();
-                    Navigator.of(ctx).pop(true);
-                  },
-                  child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
-                ),
-              ),
-              SizedBox(width: 10.w),
-              Expanded(
-                flex: 2,
-                child: ElevatedButton(
-                  onPressed: () => Navigator.of(ctx).pop(true),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.accent,
-                    foregroundColor: Colors.white,
-                  ),
-                  child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
-                ),
-              ),
-            ]),
-          ],
-        ),
-      ),
+      builder: (BuildContext ctx) => _RangesSheet(initial: cubit.boardRanges),
     );
-    if (applied == true && mounted) {
-      final num? pMin = num.tryParse(priceMin.text.trim());
-      final num? pMax = num.tryParse(priceMax.text.trim());
-      setState(() {
-        _filters.priceMin = pMin;
-        _filters.priceMax = pMax;
-        _filters.areaMin = num.tryParse(areaMin.text.trim());
-        _filters.areaMax = num.tryParse(areaMax.text.trim());
-        _filters.roomsMin = int.tryParse(rooms.text.trim());
-        _filters.bathsMin = int.tryParse(baths.text.trim());
-      });
-      // Server-side under a price order, ignored under the date order — the
-      // cubit decides; this just hands over what was typed.
-      context.read<PropertiesCubit>().loadBoard(
-            priceMin: pMin,
-            priceMax: pMax,
-            clearPrice: pMin == null && pMax == null,
-          );
-    }
-    priceMin.dispose();
-    priceMax.dispose();
-    areaMin.dispose();
-    areaMax.dispose();
-    rooms.dispose();
+    // The whole set to the server, under every order (rule 4); what the site would drop as no
+    // filter is dropped here too ([BoardRanges.typed]).
+    if (picked != null && mounted) cubit.loadBoard(ranges: picked);
   }
 
   // ----------------------------------------------------------------- compose
@@ -919,4 +745,131 @@ class _PropertiesPageState extends State<PropertiesPage> {
   /// Shared with the home feed's opening panel — see [openPropertyComposer].
   /// One sign-in check, in one place, for every «أضف عقارك» in the app.
   void _openComposer() => openPropertyComposer(context);
+}
+
+/// The sheet behind «المزيد»: price and area from–to, rooms and bathrooms at least. Pops the
+/// [BoardRanges] typed, [BoardRanges.none] for «مسح الكل», or nothing when dismissed.
+class _RangesSheet extends StatefulWidget {
+  const _RangesSheet({required this.initial});
+
+  final BoardRanges initial;
+
+  @override
+  State<_RangesSheet> createState() => _RangesSheetState();
+}
+
+class _RangesSheetState extends State<_RangesSheet> {
+  late final TextEditingController _priceMin = TextEditingController(text: widget.initial.priceMin?.toString() ?? '');
+  late final TextEditingController _priceMax = TextEditingController(text: widget.initial.priceMax?.toString() ?? '');
+  late final TextEditingController _areaMin = TextEditingController(text: widget.initial.areaMin?.toString() ?? '');
+  late final TextEditingController _areaMax = TextEditingController(text: widget.initial.areaMax?.toString() ?? '');
+  late final TextEditingController _rooms = TextEditingController(text: widget.initial.rooms?.toString() ?? '');
+  late final TextEditingController _baths = TextEditingController(text: widget.initial.baths?.toString() ?? '');
+
+  @override
+  void dispose() {
+    for (final TextEditingController c in <TextEditingController>[_priceMin, _priceMax, _areaMin, _areaMax, _rooms, _baths]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _numberField(TextEditingController controller, String hint) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.left,
+      style: TextStyle(fontSize: 13.r),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16.w,
+        right: 16.w,
+        top: 16.h,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + 16.h,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'الفلاتر',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 14.h),
+          Text('السعر (ريال)',
+              style:
+                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          Row(children: <Widget>[
+            Expanded(child: _numberField(_priceMin, 'من')),
+            SizedBox(width: 8.w),
+            Expanded(child: _numberField(_priceMax, 'إلى')),
+          ]),
+          SizedBox(height: 12.h),
+          Text('المساحة (م²)',
+              style:
+                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          Row(children: <Widget>[
+            Expanded(child: _numberField(_areaMin, 'من')),
+            SizedBox(width: 8.w),
+            Expanded(child: _numberField(_areaMax, 'إلى')),
+          ]),
+          SizedBox(height: 12.h),
+          Text('عدد الغرف على الأقل',
+              style:
+                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          _numberField(_rooms, 'مثال: 3'),
+          SizedBox(height: 12.h),
+          Text('عدد دورات المياه على الأقل',
+              style:
+                  TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          _numberField(_baths, 'مثال: 2'),
+          SizedBox(height: 16.h),
+          Row(children: <Widget>[
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(BoardRanges.none),
+                child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
+              ),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).pop(BoardRanges.typed(
+                  priceMin: _priceMin.text,
+                  priceMax: _priceMax.text,
+                  areaMin: _areaMin.text,
+                  areaMax: _areaMax.text,
+                  rooms: _rooms.text,
+                  baths: _baths.text,
+                )),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
+              ),
+            ),
+          ]),
+        ],
+      ),
+    );
+  }
 }

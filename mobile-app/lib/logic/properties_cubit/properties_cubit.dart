@@ -14,6 +14,7 @@ import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
@@ -111,12 +112,13 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// see `data/posted_since.dart`.
   PostedSince boardSince = kAnyTime;
 
-  /// The board's order and price window. Under a price order the window is a
-  /// server range on the ordered field; under the date order it is applied to
-  /// each fetched page by the board, like area and rooms. See `fetchBoard`.
+  /// The board's order.
   PropertySort boardSort = PropertySort.newest;
-  num? boardPriceMin;
-  num? boardPriceMax;
+
+  /// The board's price, area, rooms and bathrooms ranges — all six sent to G1
+  /// under every order, as the site's board sends them (main2's parity sweep,
+  /// rule 4). See [BoardRanges].
+  BoardRanges boardRanges = BoardRanges.none;
 
   /// The map's pins, held for [cacheTtl] so opening the map twice in a minute
   /// is one read of the collection, not two.
@@ -341,9 +343,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     String? typeFilter,
     PostedSince? since,
     PropertySort? sort,
-    num? priceMin,
-    num? priceMax,
-    bool clearPrice = false,
+    BoardRanges? ranges,
     bool reset = false,
     bool more = false,
   }) async {
@@ -364,9 +364,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         (typeFilter != null && typeFilter != boardTypeFilter) ||
         (since != null && since != boardSince) ||
         (sort != null && sort != boardSort) ||
-        (priceMin != null && priceMin != boardPriceMin) ||
-        (priceMax != null && priceMax != boardPriceMax) ||
-        (clearPrice && (boardPriceMin != null || boardPriceMax != null));
+        (ranges != null && ranges != boardRanges);
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) {
       final String next = city == 'الكل' ? '' : city;
@@ -380,12 +378,8 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     if (typeFilter != null) boardTypeFilter = typeFilter;
     if (since != null) boardSince = since;
     if (sort != null) boardSort = sort;
-    if (clearPrice) {
-      boardPriceMin = null;
-      boardPriceMax = null;
-    }
-    if (priceMin != null) boardPriceMin = priceMin;
-    if (priceMax != null) boardPriceMax = priceMax;
+    // The whole set, replaced: a range emptied in the sheet is gone, not kept from before.
+    if (ranges != null) boardRanges = ranges;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -426,8 +420,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         propertyTypes: _boardTypeKeys,
         postedAfter: boardSince.cutoff,
         sort: boardSort,
-        priceMin: boardSort == PropertySort.newest ? null : boardPriceMin,
-        priceMax: boardSort == PropertySort.newest ? null : boardPriceMax,
+        ranges: boardRanges,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Property>[];

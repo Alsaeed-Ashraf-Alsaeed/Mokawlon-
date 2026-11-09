@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../models/property_model.dart';
+import '../properties/board_ranges.dart';
 import '../properties/property_schema.dart';
 import 'page.dart';
 
@@ -34,8 +35,7 @@ abstract class PropertiesReads {
     List<String> propertyTypes = const <String>[],
     String? postedAfter,
     PropertySort sort = PropertySort.newest,
-    num? priceMin,
-    num? priceMax,
+    BoardRanges ranges = BoardRanges.none,
     PageCursor? startAfter,
     int? limit,
   });
