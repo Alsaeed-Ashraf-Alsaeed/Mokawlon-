@@ -17,6 +17,7 @@ import {
   asStringList,
 } from "./parse";
 import { badgeFrom } from "@/lib/nafath";
+import { ARABIC_DAY_FORMS, ARABIC_HOUR_FORMS, arabicCount } from "@/lib/arabicCount";
 
 /** `mobile-app/lib/data/models/verification.dart`. */
 export type VerificationStatus =
@@ -208,13 +209,18 @@ export function responseMinutes(u: UserModel): number | null {
  */
 export function responseLabel(u: UserModel): string | null {
   const minutes = responseMinutes(u);
-  if (minutes === null) return null;
+  return minutes === null ? null : responseWords(minutes);
+}
+
+/**
+ * The app's responseLabel over a number of minutes (company_model.dart), the count as the number agrees: «خلال
+ * ساعتين», «خلال 5 ساعات», «خلال 23 ساعة», «خلال يومين», «خلال 12 يومًا» (phone's batch B1, 9 Nov: it said «خلال 23
+ * ساعات»). The hour runs to 90 minutes, so no count of one hour is ever said.
+ */
+export function responseWords(minutes: number): string {
   if (minutes < 90) return "خلال ساعة";
-  if (minutes < 60 * 24) return `خلال ${Math.round(minutes / 60)} ساعات`;
-  const days = Math.round(minutes / (60 * 24));
-  if (days === 1) return "خلال يوم";
-  if (days === 2) return "خلال يومين";
-  return `خلال ${days} أيام`;
+  if (minutes < 60 * 24) return `خلال ${arabicCount(Math.round(minutes / 60), ARABIC_HOUR_FORMS)}`;
+  return `خلال ${arabicCount(Math.round(minutes / (60 * 24)), ARABIC_DAY_FORMS)}`;
 }
 
 /** Whether they answer inside a working day — the threshold worth drawing

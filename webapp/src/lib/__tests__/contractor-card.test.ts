@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -109,6 +111,29 @@ describe("the card carries its pinned keys, and a Postgres card no phone at all"
     expect(at(60 * 48).response).toBe("خلال يومين");
     expect(at(60 * 24 * 5).response).toBe("خلال 5 أيام");
     for (const m of [null, 0, -3]) expect([at(m).response, at(m).respondsFast]).toEqual([null, false]);
+  });
+
+  it("the count as the number agrees, as the app's responseLabel (phone's batch B1: it said «خلال 23 ساعات»)", () => {
+    const at = (m: number) => contractorCardFromCore(core({ responseMinutes: m }), names).response;
+    // 90 minutes rounds to two hours: the dual, never «خلال 2 ساعات».
+    expect([90, 60 * 2, 60 * 3, 60 * 10, 60 * 11, 60 * 23, 60 * 23.9].map(at)).toEqual([
+      "خلال ساعتين", "خلال ساعتين", "خلال 3 ساعات", "خلال 10 ساعات", "خلال 11 ساعة", "خلال 23 ساعة", "خلال 24 ساعة",
+    ]);
+    expect([60 * 24, 60 * 48, 60 * 24 * 3, 60 * 24 * 10, 60 * 24 * 11, 60 * 24 * 30].map(at)).toEqual([
+      "خلال يوم", "خلال يومين", "خلال 3 أيام", "خلال 10 أيام", "خلال 11 يومًا", "خلال 30 يومًا",
+    ]);
+    // The Firebase build's card reads the same words: four answers over 92 hours, 23 each.
+    expect(responseLabel(user({ quoteResponses: 4, quoteResponseMinutes: 4 * 60 * 23 }))).toBe("خلال 23 ساعة");
+    expect(responseLabel(user({ quoteResponses: 3, quoteResponseMinutes: 3 * 60 * 24 * 12 }))).toBe("خلال 12 يومًا");
+    // Held to the app's own lines.
+    const REPO = join(__dirname, "..", "..", "..", "..");
+    const model = readFileSync(join(REPO, "mobile-app/lib/data/models/company_model.dart"), "utf8");
+    expect(model).toContain("if (minutes < 90) return 'خلال ساعة';");
+    expect(model).toContain("if (minutes < 60 * 24) return 'خلال ${arabicCounted((minutes / 60).round(), arabicHourForms)}';");
+    expect(model).toContain("return 'خلال ${arabicCounted((minutes / (60 * 24)).round(), arabicDayForms)}';");
+    const forms = readFileSync(join(REPO, "mobile-app/lib/ui/widgets/notifications/arabic_relative_time.dart"), "utf8");
+    expect(forms).toContain("const List<String> arabicHourForms = <String>['ساعة', 'ساعتين', 'ساعات', 'ساعة'];");
+    expect(forms).toContain("const List<String> arabicDayForms = <String>['يوم', 'يومين', 'أيام', 'يومًا'];");
   });
 
   it("fast means inside eight hours: 480 minutes is fast and 481 is not", () => {

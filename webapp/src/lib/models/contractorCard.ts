@@ -25,7 +25,7 @@
  * portfolio photos themselves, and all verification state beyond the badge.
  */
 import {
-  earnedRating, isVerified, responseLabel, respondsFast, type UserModel,
+  earnedRating, isVerified, responseLabel, responseWords, respondsFast, type UserModel,
 } from "./user";
 import { parseStamp } from "./askedService";
 import type { ContractorCard as CoreCard } from "../../../../backend/core/src/contractors.ts";
@@ -71,12 +71,7 @@ export function cardFromUser(u: UserModel): ContractorCardView {
 /** `responseLabel`'s wording over a number of minutes. Shared with the contractor's page (8c). */
 export function labelOf(minutes: number | null): string | null {
   if (minutes === null || !Number.isFinite(minutes) || minutes <= 0) return null;
-  if (minutes < 90) return "خلال ساعة";
-  if (minutes < 60 * 24) return `خلال ${Math.round(minutes / 60)} ساعات`;
-  const days = Math.round(minutes / (60 * 24));
-  if (days === 1) return "خلال يوم";
-  if (days === 2) return "خلال يومين";
-  return `خلال ${days} أيام`;
+  return responseWords(minutes);
 }
 
 /**

@@ -13,3 +13,7 @@ export function arabicCount(n: number, w: { one: string; two: string; few: strin
   if (n >= 3 && n <= 10) return `${n} ${w.few}`;
   return `${n} ${w.many}`;
 }
+
+/** The app's arabicHourForms and arabicDayForms (arabic_relative_time.dart), as said after «خلال». */
+export const ARABIC_HOUR_FORMS = { one: "ساعة", two: "ساعتين", few: "ساعات", many: "ساعة" } as const;
+export const ARABIC_DAY_FORMS = { one: "يوم", two: "يومين", few: "أيام", many: "يومًا" } as const;
