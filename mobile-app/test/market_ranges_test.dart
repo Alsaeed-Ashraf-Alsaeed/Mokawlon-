@@ -35,6 +35,7 @@ Listing _onRequest(String id) => Listing.fromJson(<String, dynamic>{
 
 class _Reads implements ListingsReads, ListingsWrites, ListingsOwnerReads {
   final List<(ListingSort, MarketRanges)> asked = <(ListingSort, MarketRanges)>[];
+  final List<String?> postedAfters = <String?>[];
 
   @override
   Future<ListingsPage> fetchBoard({
@@ -50,6 +51,7 @@ class _Reads implements ListingsReads, ListingsWrites, ListingsOwnerReads {
     int? limit,
   }) async {
     asked.add((sort, ranges));
+    postedAfters.add(postedAfter);
     return ListingsPage(listings: <Listing>[_onRequest('l-${asked.length}')], cursor: null, exhausted: true);
   }
 
@@ -76,8 +78,7 @@ void main() {
     }
   });
 
-  testWidgets('the sheet sends what was typed to the server and draws what it answered, unnarrowed',
-      (WidgetTester tester) async {
+  Future<_Reads> pumpBoard(WidgetTester tester) async {
     tester.view.physicalSize = const Size(400, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -97,6 +98,12 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    return reads;
+  }
+
+  testWidgets('the sheet sends what was typed to the server and draws what it answered, unnarrowed',
+      (WidgetTester tester) async {
+    final _Reads reads = await pumpBoard(tester);
     expect(reads.asked.single.$2, MarketRanges.none);
     expect(find.text(_title, skipOffstage: false), findsOneWidget);
 
@@ -126,5 +133,26 @@ void main() {
     await tester.pumpAndSettle();
     expect(reads.asked.last.$2, MarketRanges.none);
     expect(find.text('المزيد'), findsOneWidget);
+  });
+
+  testWidgets('the date window can be chosen under a price order, and goes to the server with it',
+      (WidgetTester tester) async {
+    // The walk on 9 Nov found the chips greyed out under «الأقل سعراً» — the Firestore-era stand-down
+    // — while the site's SinceSelect is live under every order.
+    final _Reads reads = await pumpBoard(tester);
+    await tester.tap(find.text('الفلاتر'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('الأقل سعراً'));
+    await tester.pumpAndSettle();
+    expect(reads.asked.last.$1, ListingSort.cheapest);
+    expect(reads.postedAfters.last, isNull);
+    await tester.ensureVisible(find.text('آخر ٣٠ يوماً', skipOffstage: false));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('آخر ٣٠ يوماً'));
+    await tester.pumpAndSettle();
+    expect(reads.asked.last.$1, ListingSort.cheapest, reason: 'the order stays');
+    final DateTime cutoff = DateTime.parse(reads.postedAfters.last!);
+    expect(DateTime.now().difference(cutoff).inDays, inInclusiveRange(29, 31),
+        reason: 'the window the chip names, sent under the price order');
   });
 }

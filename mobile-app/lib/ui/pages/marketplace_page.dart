@@ -458,40 +458,36 @@ class _MarketplacePageState extends State<MarketplacePage> {
   }
 
   /// The "posted within" window. This one narrows the SERVER query (H1's
-  /// `postedAfter`). Under a price sort it stands down — the shape Firestore
-  /// forced, with one range field that the order owned; H1 takes both together.
+  /// `postedAfter`) under every order, as the site's `SinceSelect` and the
+  /// property board's chips do. It used to stand down under a price sort — the
+  /// shape Firestore forced, with one range field the order owned.
   Widget _sinceChips(ListingsCubit cubit) {
-    final bool live = cubit.boardSort == ListingSort.newest;
-    return Opacity(
-      opacity: live ? 1 : .4,
-      child: SizedBox(
-        height: 34.h,
-        child: ListView(
-          scrollDirection: Axis.horizontal,
-          padding: EdgeInsets.symmetric(horizontal: 16.w),
-          children: <Widget>[
-            for (final PostedSince option in kPostedSinceOptions)
-              Padding(
-                padding: EdgeInsets.only(left: 8.w),
-                child: ChoiceChip(
-                  label: Text(option.label, style: TextStyle(fontSize: 11.r)),
-                  selected: cubit.boardSince == option,
-                  selectedColor: AppTheme.tint,
-                  labelStyle: TextStyle(
-                    fontSize: 11.r,
-                    fontWeight: cubit.boardSince == option
-                        ? FontWeight.bold
-                        : FontWeight.normal,
-                    color: cubit.boardSince == option
-                        ? AppTheme.accent
-                        : AppTheme.textSecondary,
-                  ),
-                  onSelected:
-                      live ? (_) => cubit.loadBoard(since: option) : null,
+    return SizedBox(
+      height: 34.h,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: 16.w),
+        children: <Widget>[
+          for (final PostedSince option in kPostedSinceOptions)
+            Padding(
+              padding: EdgeInsets.only(left: 8.w),
+              child: ChoiceChip(
+                label: Text(option.label, style: TextStyle(fontSize: 11.r)),
+                selected: cubit.boardSince == option,
+                selectedColor: AppTheme.tint,
+                labelStyle: TextStyle(
+                  fontSize: 11.r,
+                  fontWeight: cubit.boardSince == option
+                      ? FontWeight.bold
+                      : FontWeight.normal,
+                  color: cubit.boardSince == option
+                      ? AppTheme.accent
+                      : AppTheme.textSecondary,
                 ),
+                onSelected: (_) => cubit.loadBoard(since: option),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
