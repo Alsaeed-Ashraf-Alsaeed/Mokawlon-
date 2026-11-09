@@ -412,6 +412,15 @@ void main() {
           'خلال 5 أيام');
     });
 
+    test('counts hours and days the Arabic way: two is its own word, 11 and up the singular', () {
+      // The walk's «خلال 23 ساعات» and «خلال 2 ساعات» (J1, 9 Nov). [responses: 3] divides each total by three.
+      expect(contractor(responses: 3, minutes: 360).responseLabel, 'خلال ساعتين');
+      expect(contractor(responses: 3, minutes: 1800).responseLabel, 'خلال 10 ساعات');
+      expect(contractor(responses: 3, minutes: 1980).responseLabel, 'خلال 11 ساعة');
+      expect(contractor(responses: 3, minutes: 4140).responseLabel, 'خلال 23 ساعة');
+      expect(contractor(responses: 3, minutes: 47520).responseLabel, 'خلال 11 يومًا');
+    });
+
     test('only a same-day average counts as fast', () {
       expect(contractor(responses: 4, minutes: 240).respondsFast, isTrue);
       expect(contractor(responses: 4, minutes: 4800).respondsFast, isFalse);

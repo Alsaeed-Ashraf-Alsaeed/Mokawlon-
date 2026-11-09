@@ -30,6 +30,8 @@ const List<String> _wireCodes = <String>[
   'validation_failed', 'bad_cursor', 'not_found', 'forbidden', 'unavailable', 'not_configured', 'internal', 'network',
   // The boards' and the projects' refusals (H4d–H4j) and the uploads' (U1/U2).
   'too_many_pending', 'unknown_trade', 'too_many_trades', 'duplicate_trade',
+  // 0388 (main2's 5e146d2b): properties' own cap, five, read by the property form through writeFailureText.
+  'too_many_pending_properties',
   'licence_required', 'fal_licence_required', 'needs_photos', 'unknown_type', 'offer_not_for_type',
   // PL4: a licence number and no expiry date.
   'licence_expiry_required',
@@ -57,6 +59,14 @@ void main() {
       expect(kApiMessages[code]!.trim(), isNotEmpty);
       expect(RegExp(r'[؀-ۿ]').hasMatch(kApiMessages[code]!), isTrue, reason: '$code is not Arabic');
     }
+  });
+
+  test('the sixth waiting property advert, refused by the server, reads as the form\'s own sentence: five, not the market\'s ten', () {
+    // The form says it before sending (property_form_page.dart); a second device, or a count the page
+    // had not loaded yet, gets the server's 0388 refusal instead, and it must say the same.
+    expect(writeFailureText('too_many_pending_properties', otherwise: 'x'),
+        'لديك 5 إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد');
+    expect(kApiMessages['too_many_pending_properties'], isNot(kApiMessages['too_many_pending']));
   });
 
   // D13's conflict reasons (H5-1b-3), written out — not read from the table under test: the quote

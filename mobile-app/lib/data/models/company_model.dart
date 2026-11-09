@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'json_parsing.dart';
 import 'verification.dart';
+import '../../ui/widgets/notifications/arabic_relative_time.dart' show arabicCounted, arabicDayForms, arabicHourForms;
 
 class UserModel {
   String name, location, date, serial,imageUrl,hourlyRate,aboutMe;
@@ -156,14 +157,8 @@ class UserModel {
     final double? minutes = responseMinutes;
     if (minutes == null) return null;
     if (minutes < 90) return 'خلال ساعة';
-    if (minutes < 60 * 24) {
-      final int hours = (minutes / 60).round();
-      return 'خلال $hours ساعات';
-    }
-    final int days = (minutes / (60 * 24)).round();
-    if (days == 1) return 'خلال يوم';
-    if (days == 2) return 'خلال يومين';
-    return 'خلال $days أيام';
+    if (minutes < 60 * 24) return 'خلال ${arabicCounted((minutes / 60).round(), arabicHourForms)}';
+    return 'خلال ${arabicCounted((minutes / (60 * 24)).round(), arabicDayForms)}';
   }
 
   /// Whether they answer inside a working day, which is the threshold worth

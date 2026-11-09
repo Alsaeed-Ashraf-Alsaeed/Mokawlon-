@@ -42,8 +42,8 @@ const List<String> _minuteForms = <String>[
   'دقائق',
   'دقيقة',
 ];
-const List<String> _hourForms = <String>['ساعة', 'ساعتين', 'ساعات', 'ساعة'];
-const List<String> _dayForms = <String>['يوم', 'يومين', 'أيام', 'يومًا'];
+const List<String> arabicHourForms = <String>['ساعة', 'ساعتين', 'ساعات', 'ساعة'];
+const List<String> arabicDayForms = <String>['يوم', 'يومين', 'أيام', 'يومًا'];
 const List<String> _monthForms = <String>['شهر', 'شهرين', 'أشهر', 'شهرًا'];
 const List<String> _yearForms = <String>['سنة', 'سنتين', 'سنوات', 'سنة'];
 
@@ -52,7 +52,7 @@ const List<String> _yearForms = <String>['سنة', 'سنتين', 'سنوات', '
 /// 1 and 2 have their own words and drop the numeral entirely
 /// ("دقيقة", "دقيقتين"); 3-10 take the broken plural ("5 دقائق"); 11 and above
 /// go back to the singular ("15 دقيقة").
-String _counted(int count, List<String> forms) {
+String arabicCounted(int count, List<String> forms) {
   if (count == 1) return forms[0];
   if (count == 2) return forms[1];
   if (count >= 3 && count <= 10) return '$count ${forms[2]}';
@@ -73,18 +73,18 @@ String arabicRelativeTime(DateTime moment, {DateTime? now}) {
 
   if (elapsed.inMinutes < 1) return 'الآن';
   if (elapsed.inMinutes < 60) {
-    return 'منذ ${_counted(elapsed.inMinutes, _minuteForms)}';
+    return 'منذ ${arabicCounted(elapsed.inMinutes, _minuteForms)}';
   }
   if (elapsed.inHours < 24) {
-    return 'منذ ${_counted(elapsed.inHours, _hourForms)}';
+    return 'منذ ${arabicCounted(elapsed.inHours, arabicHourForms)}';
   }
   if (elapsed.inDays < 30) {
-    return 'منذ ${_counted(elapsed.inDays, _dayForms)}';
+    return 'منذ ${arabicCounted(elapsed.inDays, arabicDayForms)}';
   }
   if (elapsed.inDays < 365) {
-    return 'منذ ${_counted(elapsed.inDays ~/ 30, _monthForms)}';
+    return 'منذ ${arabicCounted(elapsed.inDays ~/ 30, _monthForms)}';
   }
-  return 'منذ ${_counted(elapsed.inDays ~/ 365, _yearForms)}';
+  return 'منذ ${arabicCounted(elapsed.inDays ~/ 365, _yearForms)}';
 }
 
 /// The header shown above a day's group of notifications:

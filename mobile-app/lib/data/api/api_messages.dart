@@ -102,6 +102,8 @@ const Map<String, String> kApiMessages = <String, String>{
   // for a store that refused a PUT or a completion that did not say where the photo is.
   'unsupported_type': 'نوع الملف غير مدعوم، اختر صورة',
   'too_many_pending': 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد',
+  // Properties' own cap (0388, main2's 5e146d2b): five, not ten, in the form's own words (property_form_page.dart).
+  'too_many_pending_properties': 'لديك 5 إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد',
   'photo_not_uploaded': 'إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى',
   'upload_too_large': 'حجم الملف أكبر من المسموح',
   'upload_daily_limit': 'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا',
