@@ -4,8 +4,10 @@
 "use client";
 
 /**
- * Filing a review — the write behind "كن أول من يقيّم بعد قبول عرضه على مشروعك" (from the hire,
- * finished or not: the owner's decision AI; until H6-2's fix the line said «بعد إتمام مشروع»).
+ * Filing a review of a contractor the visitor hired, once that job has ended — done or cancelled (the owner's item 13
+ * of 9 Nov, 0389; it superseded decision AI, which opened the review at the hire). The empty list says the app's
+ * «لا توجد تقييمات بعد» and nothing more: its invitation «كن أول من يقيّم بعد قبول عرضه على مشروعك» was the site's own
+ * words, and said when the review opened.
  *
  * The site rendered reviews and printed that invitation under an empty list,
  * while offering no way to accept it. This is the missing half.

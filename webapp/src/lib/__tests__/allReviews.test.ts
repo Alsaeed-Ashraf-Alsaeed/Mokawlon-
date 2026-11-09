@@ -362,6 +362,14 @@ describe("one review, as the profile and the list draw it", () => {
   const review = (over: Record<string, unknown> = {}) => ({ id: "a", raterName: "عميل", raterImageUrl: "", rate: 5, body: "ممتاز", when: null, reply: null, raterKey: null, ...over });
   const SUBJECT = { from: "api", account: ACCOUNT } as const;
 
+  it("no reviews: the app's «لا توجد تقييمات بعد», and no invitation saying when a review opens", () => {
+    // The site's own line went on «— كن أول من يقيّم بعد قبول عرضه على مشروعك», which said a review opens with the
+    // hire; it opens once the hire has ended (0389, item 13), and the app's card says the four words alone.
+    const drawn = Reviews({ reviews: [], replyAs: null }) as unknown as El;
+    expect(all(drawn, (e) => e.type === "p").map(words)).toEqual(["لا توجد تقييمات بعد"]);
+    expect(dart("ui/pages/each_worker_page.dart")).toContain("'لا توجد تقييمات بعد',");
+  });
+
   it("an answered review: the contractor's answer under «رد المقاول», and no way to answer again", () => {
     const tree = ReviewItem({ review: review({ reply: "شكرا لك" }), replyAs: SUBJECT }) as unknown as El;
     const [answer] = all(tree, (e) => e.type === ContractorReply);

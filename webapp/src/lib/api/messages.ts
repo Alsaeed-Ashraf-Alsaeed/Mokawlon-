@@ -115,6 +115,8 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   // A review of a contractor (F1, W-6a), as the app's page reads its refusal (apiMessage over the code): no hire for
   // that job, whatever the reason. Already written is the page's own sentence, not the table's.
   not_hired: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة",
+  // A hire not yet ended (0389, item 13): both sides rate once the project is done or cancelled.
+  job_not_ended: "التقييم متاح بعد انتهاء المشروع أو إلغائه",
   // B4's cap (0237): two hundred projects in a portfolio (PORTFOLIO-site, as the app's add sheet reads it).
   too_many_projects: "بلغت الحد الأقصى لعدد المشاريع في أعمالك السابقة",
 };

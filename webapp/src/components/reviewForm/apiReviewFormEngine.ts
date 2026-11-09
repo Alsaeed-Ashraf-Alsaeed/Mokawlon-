@@ -1,9 +1,9 @@
 // منصة مقاولون — the review form on a contractor's page on the new backend (W-6a), as the app's API build asks and
 // files it (reviews_api.dart): B7 once, by the contractor's ACCOUNT, and F1. The entitlement is the database's (0070's
-// can_review, 0271's doors): a job is offered when B7 says it may be reviewed now — hired, not cancelled, nothing
-// written — from the hire, finished or not (the owner's decision AI, 12 September 2026). Only the jobs where the
-// visitor was the CUSTOMER count: B7 is two-sided, and this form reviews a contractor. On one's own profile B7 names no
-// job (nobody hires themselves), so nothing is drawn.
+// can_review, 0271's doors): a job is offered when B7 says it may be reviewed now — a hire that has ended, done or
+// cancelled, with nothing written (the owner's item 13, 9 November 2026, 0389; decision AI opened it at the hire). Only
+// the jobs where the visitor was the CUSTOMER count: B7 is two-sided, and this form reviews a contractor. On one's own
+// profile B7 names no job (nobody hires themselves), so nothing is drawn.
 import { apiMessage } from "@/lib/api/messages";
 import { fileReview, hiresWith, type Hire } from "@/lib/api/reviews";
 import { MAX_BODY, MAX_PROJECTS, type ReviewFormEngine } from "./reviewFormEngine";
