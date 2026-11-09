@@ -101,8 +101,8 @@ describe("a project as the list shows it (requestRowFromMine)", () => {
     expect(listed).toEqual([
       // A project awaiting review has no public page; an open one is linked by its slug, never its id (the W-2n
       // review's F1 and N1).
-      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false },
-      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false },
+      { id: A, serviceDetails: ROW(A, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: false, status: "pending", applicationsCount: 3, views: 0, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: null, takenDown: false, cancelled: false },
+      { id: B, serviceDetails: ROW(B, "").details, location: "الرياض", date: "2026-10-23T06:00:00.000Z", isOpen: true, status: "open", applicationsCount: 3, views: 4, services: ["سباك"], isUrgent: false, reviewNote: "", readiness: expect.any(String), publicPath: `/requests/${encodeURIComponent(`مشروع-${B.slice(0, 8)}`)}`, takenDown: false, cancelled: false },
     ]);
     // The same score the model gives: a project with no type, no budget and no photo is thin.
     expect(listed[1].readiness).toBe("thin");
@@ -147,8 +147,8 @@ describe("the list page, run with its server reads stood in", () => {
     expect(read("app/me/requests/page.tsx")).toContain("const SHOWN = 50;");
     // The controls handed each project's own id, never the date it was posted.
     expect(all(page, MyRequestActions).map((e) => e.props)).toEqual([
-      { phone: "+966590008020", date: A, status: "pending", applicationsCount: 3 },
-      { phone: "+966590008020", date: B, status: "open", applicationsCount: 3 },
+      { phone: "+966590008020", date: A, status: "pending", cancelled: false, applicationsCount: 3 },
+      { phone: "+966590008020", date: B, status: "open", cancelled: false, applicationsCount: 3 },
     ]);
     const hrefs = all(page, AppLink).map((e) => String(e.props.href));
     // The thin open project's brief, by its id; its public page by its slug, the address the page answers without a
@@ -163,6 +163,18 @@ describe("the list page, run with its server reads stood in", () => {
     expect(hrefs.filter((h) => h.endsWith("/plan"))).toEqual([]);
     // The board's own count (content_view_counts, VIEW-COUNTS), where this page had none on the new backend.
     expect(words(page).join("")).toContain("المشاهدات");
+  });
+
+  it("«إلغاء المشروع» (0390): a cancelled project is «ملغي» and its controls take no reopen; one merely closed is «مغلق» and reopens", async () => {
+    const { MyRequestActions } = await import("@/components/me/MyRequestActions");
+    database([ROW(A, "closed", { cancelled_at: "2026-11-09T10:00:00Z" }), ROW(B, "closed")]);
+    const page = await run("api");
+    expect(all(page, MyRequestActions).map((e) => [e.props.date, e.props.status, e.props.cancelled])).toEqual([[A, "closed", true], [B, "closed", false]]);
+    const said = words(page);
+    expect(said.filter((w) => w === "ملغي")).toHaveLength(1);
+    expect(said.filter((w) => w === "مغلق")).toHaveLength(1);
+    // The controls: a cancelled project is locked like one hired or finished — no «إعادة الفتح», which D5 refuses.
+    expect(read("components/me/MyRequestActions.tsx")).toContain('const locked = status === "inProgress" || status === "completed" || cancelled;');
   });
 
   it("MINE-CURSOR: a page past the fiftieth by D9's own cursor (`?cursor=`), «طلبات أقدم» to the next while core hands one back and none on the last; a cursor that is not D9's, or one past rows since removed, back to the first page", async () => {
@@ -244,6 +256,8 @@ describe("the new backend's close, reopen and withdrawal, as the app's API build
     expect(calls).toEqual([{ call: `POST /api/v1/requests/${A}/status`, body: { status: "closed" } }]);
     for (const [answer, words] of [
       [[409, { error: { code: "conflict", reason: "not_toggleable" } }], "لا يمكن فتح المشروع أو إغلاقه إلا وهو منشور أو مغلق"],
+      // A cancelled project is not reopened (0390), in the conflict table's words.
+      [[409, { error: { code: "conflict", reason: "request_cancelled" } }], "أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد."],
       [[429, { error: { code: "toggle_limit" } }], "فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً"],
       [[404, { error: { code: "not_found" } }], "العنصر غير موجود"],
       // A code the table does not name: the app's own line (kApiMessages[…] ?? the line).
@@ -263,6 +277,9 @@ describe("the new backend's close, reopen and withdrawal, as the app's API build
     expect(calls).toEqual([{ call: `DELETE /api/v1/requests/${A}` }]);
     api({ [`DELETE /api/v1/requests/${A}`]: [404, { error: { code: "not_found" } }] });
     expect(await apiRequestEngine.withdraw({ phone: "", id: A })).toEqual({ ok: false, message: "العنصر غير موجود" });
+    // A hired project is cancelled before it is deleted (0390), in the conflict table's words.
+    api({ [`DELETE /api/v1/requests/${A}`]: [409, { error: { code: "conflict", reason: "request_hired" } }] });
+    expect(await apiRequestEngine.withdraw({ phone: "", id: A })).toEqual({ ok: false, message: "لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه." });
     api({ [`DELETE /api/v1/requests/${A}`]: "throws" });
     expect(await apiRequestEngine.withdraw({ phone: "", id: A })).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
     api({ [`DELETE /api/v1/requests/${A}`]: [418, { error: { code: "teapot" } }] });

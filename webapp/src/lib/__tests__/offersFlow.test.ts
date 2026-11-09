@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
+import { filesWhere, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
 // Firebase's engine writes the documents; it is tested against these stand-ins.
 const fb = vi.hoisted(() => ({
@@ -36,6 +36,8 @@ const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[],
   visitor: true, statements: [] as Array<{ text: string; values?: unknown[] }>,
   answer: (() => []) as (text: string, values?: unknown[]) => unknown[],
+  /** The status Firebase's stood-in project carries. */
+  fbStatus: "open",
 }));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
 vi.mock("@/lib/auth/account", () => ({
@@ -48,7 +50,7 @@ vi.mock("@/lib/auth/account", () => ({
 }));
 vi.mock("@/lib/auth/server", () => ({ currentPhone: async () => (server.asked.push("currentPhone"), "+966590008020") }));
 vi.mock("@/lib/data/me", () => ({
-  myRequest: async () => (server.asked.push("myRequest (Firebase)"), { id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: "open", applicationsCount: 0, views: 4, services: [], isUrgent: false, reviewNote: "", readiness: "thin" }),
+  myRequest: async () => (server.asked.push("myRequest (Firebase)"), { id: "2026-10-23 09:00:00.000000", serviceDetails: "تسريب", location: "الرياض", date: "2026-10-23 09:00:00.000000", isOpen: true, status: server.fbStatus, applicationsCount: 0, views: 4, services: [], isUrgent: false, reviewNote: "", readiness: "thin" }),
   requestOffers: async () => (server.asked.push("requestOffers (Firebase)"), []),
 }));
 vi.mock("@/components/me/OffersList", () => ({ OffersList: function OffersList() { return null; } }));
@@ -129,7 +131,7 @@ function api(routes: Record<string, Answer>) {
 
 beforeEach(() => {
   fb.writes.length = 0; fb.fail = null; fb.notified.length = 0;
-  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => [];
+  server.asked.length = 0; server.visitor = true; server.statements.length = 0; server.answer = () => []; server.fbStatus = "open";
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
@@ -342,6 +344,77 @@ describe("the project's page, run with its server reads stood in", () => {
     const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
     expect(server.asked).toEqual(["currentPhone", "myRequest (Firebase)", "requestOffers (Firebase)"]);
     expect(all(page, MeShell).map((e) => e.props.action !== undefined)).toEqual([true]);
+  });
+
+  // «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16).
+  const texts = (node: unknown, out: string[] = []): string[] => {
+    if (typeof node === "string") out.push(node);
+    else if (Array.isArray(node)) for (const n of node) texts(n, out);
+    else if (node && typeof node === "object" && "props" in node) texts((node as El).props.children, out);
+    return out;
+  };
+  it("«إلغاء المشروع»: on the new backend a project in progress offers the cancel, by its id, beside the completion", async () => {
+    const { CancelProject } = await import("@/components/me/CancelProject");
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    database(true);
+    const page = await run("api", P);
+    expect(all(page, CancelProject).map((e) => e.props)).toEqual([{ projectId: P }]);
+    expect(all(page, CompleteProject)).toHaveLength(1);
+    expect(texts(page)).toContain("قيد التنفيذ");
+  });
+  it("«إلغاء المشروع»: a cancelled project is «ملغي», with neither the completion nor the cancel; one merely closed is «مغلق»", async () => {
+    const { CancelProject } = await import("@/components/me/CancelProject");
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    for (const [cancelledAt, label, not] of [["2026-11-09T10:00:00Z", "ملغي", "مغلق"], [null, "مغلق", "ملغي"]] as const) {
+      database(true, undefined, "closed");
+      const stood = server.answer;
+      server.answer = (text, values) => text.includes("FROM requests r")
+        ? (stood(text, values) as Array<Record<string, unknown>>).map((r) => ({ ...r, cancelled_at: cancelledAt })) : stood(text, values);
+      const page = await run("api", P);
+      expect(texts(page), label).toContain(label);
+      expect(texts(page), label).not.toContain(not);
+      expect(all(page, CancelProject)).toHaveLength(0);
+      expect(all(page, CompleteProject)).toHaveLength(0);
+    }
+  });
+  it("«إلغاء المشروع»: the Firebase build draws no cancel on a project in progress — it has no such door — and its completion as ever", async () => {
+    const { CancelProject } = await import("@/components/me/CancelProject");
+    const { CompleteProject } = await import("@/components/me/CompleteProject");
+    server.fbStatus = "inProgress";
+    const page = await run("firebase", encodeURIComponent("2026-10-23 09:00:00.000000"));
+    expect(all(page, CompleteProject)).toHaveLength(1); // CONTROL: the project is in progress on this build
+    expect(all(page, CancelProject)).toHaveLength(0);
+  });
+});
+
+describe("«إلغاء المشروع» (0390), as the app's API build sends it", () => {
+  it("POST /requests/:id/cancel with no body; each answer in the app's words, else the card's own line", async () => {
+    const { sendCancel, CANCEL_FAILED } = await import("@/components/me/CancelProject");
+    const route = `POST /api/v1/requests/${P}/cancel`;
+    let calls = api({ [route]: [200, { status: "closed" }] });
+    expect(await sendCancel(P)).toEqual({ ok: true });
+    expect(calls).toEqual([{ call: route, body: {} }]);
+    api({ [route]: [409, { error: { code: "conflict", reason: "not_cancellable" } }] });
+    expect(await sendCancel(P)).toEqual({ ok: false, message: "لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن" });
+    api({ [route]: [409, { error: { code: "conflict", reason: "something_new" } }] });
+    expect(await sendCancel(P)).toEqual({ ok: false, message: CANCEL_FAILED });
+    // A code the table names is its sentence; one it does not, the card's line.
+    api({ [route]: [404, { error: { code: "not_found" } }] });
+    expect(await sendCancel(P)).toEqual({ ok: false, message: "العنصر غير موجود" });
+    api({ [route]: [418, { error: { code: "teapot" } }] });
+    expect(await sendCancel(P)).toEqual({ ok: false, message: CANCEL_FAILED });
+    // No answer at all: the client's own `network`, in the table's words, as D7's.
+    api({ [route]: "throws" });
+    expect(await sendCancel(P)).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
+    expect(CANCEL_FAILED).toBe("تعذر إلغاء المشروع، حاول مرة أخرى");
+  });
+  it("the card's words are the contract's, word for word, and only the customer's own project page draws it", () => {
+    const card = read("components/me/CancelProject.tsx");
+    for (const words of ["إلغاء المشروع", "إلغاء المشروع؟", "سيتوقف العمل مع المقاول، ولا يمكن إعادة فتح المشروع بعد إلغائه. يمكن لكلٍّ منكما تقييم الآخر بعد الإلغاء.",
+      "نعم، ألغِ المشروع", "تراجع"]) expect(card, words).toContain(words);
+    // The owner's "the user side only": imported by the customer's own project page and nothing else that ships.
+    const drawers = filesWhere(SRC, (path) => specifiers(path).includes("@/components/me/CancelProject"));
+    expect(drawers.filter((f) => !f.includes("__tests__"))).toEqual(["app/me/requests/[date]/page.tsx"]);
   });
 });
 

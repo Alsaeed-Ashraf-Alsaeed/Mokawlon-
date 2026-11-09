@@ -40,3 +40,9 @@ export function setVisit(project: string, offer: string, status: "proposed" | "c
 export function completeProject(project: string, title: string | null, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
   return apiPost<{ status: string }>(`/requests/${encodeURIComponent(project)}/complete`, title && title.trim() ? { title: title.trim() } : {}, fetcher);
 }
+
+/** POST /requests/:id/cancel (0390): «إلغاء المشروع», the customer's alone. Every live hire ends — so both sides rate —
+ *  the project closes for good, and the server tells each hired contractor. */
+export function cancelProject(project: string, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
+  return apiPost<{ status: string }>(`/requests/${encodeURIComponent(project)}/cancel`, {}, fetcher);
+}

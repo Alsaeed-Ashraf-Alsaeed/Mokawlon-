@@ -176,6 +176,11 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   photo_gone: "إحدى الصور لم تعد محفوظة كما كانت — أغلق النموذج وافتحه من جديد ثم احفظ",
   photo_has_upload: "تغيّرت الصور منذ فتحت النموذج — أغلقه وافتحه من جديد ثم احفظ",
   unknown_city: "المدينة غير معروفة، اختر مدينة من القائمة",
+  // «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): a cancel of a project not in progress, a delete of a hired
+  // project before it is cancelled, and a reopen of a cancelled one — word for word the app's kApiConflictMessages (phone's 3ce3b729).
+  not_cancellable: "لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن",
+  request_hired: "لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.",
+  request_cancelled: "أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.",
 };
 
 /**

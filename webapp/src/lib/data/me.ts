@@ -126,6 +126,9 @@ export interface RequestRow {
   /** TAKEDOWN-RO (0384), the new backend's alone: a report's takedown hid it — drawn read-only, with no link and no
    *  action. Absent on Firebase's rows. */
   takenDown?: boolean;
+  /** «إلغاء المشروع» (0390), the new backend's alone: the customer cancelled this hired project. Its status is then
+   *  `closed`; this makes it «ملغي» and takes the reopen away (D5 refuses it). Absent on Firebase's rows. */
+  cancelled?: boolean;
   /** Which of the three readiness buckets this request is in.
    *
    *  Computed HERE rather than shipped as raw fields: the projection exists to

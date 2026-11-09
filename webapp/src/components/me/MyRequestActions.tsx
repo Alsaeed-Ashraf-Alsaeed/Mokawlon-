@@ -47,12 +47,15 @@ export function MyRequestActions({
   phone,
   date,
   status,
+  cancelled = false,
   applicationsCount,
 }: {
   phone: string;
   /** The project's own id: on Firebase the document's, which is also its date; on the new backend its id. */
   date: string;
   status: AskedServiceStatus;
+  /** «إلغاء المشروع» (0390): a cancelled project is closed for good — no reopen, which D5 refuses. */
+  cancelled?: boolean;
   /** Named in the delete confirmation: deleting a project with offers on it
    *  throws away work other people did, and they should be told that before
    *  they do it, not after. */
@@ -68,7 +71,7 @@ export function MyRequestActions({
   // The lifecycle states the accept and completion flows own. Closing or
   // reopening a hired or finished project would quietly un-hire or un-finish
   // it with one press.
-  const locked = status === "inProgress" || status === "completed";
+  const locked = status === "inProgress" || status === "completed" || cancelled;
 
   async function setOpen(open: boolean) {
     // The app's question before a close (asked_service_status.dart), in its words; a reopen is asked nothing.

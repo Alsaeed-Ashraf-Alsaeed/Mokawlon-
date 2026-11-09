@@ -20,6 +20,7 @@ import { MeShell } from "@/components/me/MeShell";
 import { OffersList } from "@/components/me/OffersList";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 import { CompleteProject } from "@/components/me/CompleteProject";
+import { CancelProject } from "@/components/me/CancelProject";
 import { decodeSegment } from "@/lib/safe";
 
 export const dynamic = "force-dynamic";
@@ -154,7 +155,7 @@ export default async function MyRequestPage({ params, searchParams }: Params) {
             request.isOpen ? "bg-accent-soft text-accent" : "bg-black/5 text-ink-faint"
           }`}
         >
-          {STATUS_LABEL[request.status] ?? (request.isOpen ? "مفتوح" : "مغلق")}
+          {STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق")}
         </span>
         {request.location && <span>{request.location}</span>}
         {request.views !== null && <span className="tabular-nums">{request.views} مشاهدة</span>}
@@ -215,6 +216,9 @@ export default async function MyRequestPage({ params, searchParams }: Params) {
           contractorPhone={approved?.contractorPhone ?? ""}
         />
       )}
+      {/* «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16): the customer's other exit from `inProgress`, and the way
+          to a delete — a hired project's is refused until it is cancelled. The new backend's door alone. */}
+      {onNewBackend && request.status === "inProgress" && <CancelProject projectId={serviceDate} />}
     </MeShell>
   );
 }

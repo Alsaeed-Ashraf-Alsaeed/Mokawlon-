@@ -8,7 +8,7 @@
 import type { ApiError } from "@/lib/api/client";
 import { lookUpTrades } from "@/lib/api/catalogues";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
-import { SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
+import { SIGN_IN_CONFLICTS, SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
 import { myRequests, patchRequest, postRequest, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
 import { uploadPhoto } from "@/lib/api/uploads";
@@ -26,10 +26,12 @@ export const SAVE_FAILED = "تعذّر حفظ الطلب، حاول مرة أخ�
 export const STATUS_FAILED = "تعذر تحديث حالة الطلب، حاول مرة أخرى";
 export const WITHDRAW_FAILED = "تعذر حذف المشروع، حاول مرة أخرى";
 
-/** A refusal in the app's words by its reason, else its code (`lastRequestFailure`), else the action's own line. */
+/** A refusal in the app's words by its reason, else its code (`lastRequestFailure`), else — a conflict's reason only
+ *  the conflict table words, as `request_hired` and `request_cancelled` (0390) — that table's, else the action's own line. */
 const appWords = (e: Pick<ApiError, "code" | "reason">, line: string): string => {
   const key = typeof e.reason === "string" ? e.reason : e.code;
-  return Object.hasOwn(SIGN_IN_MESSAGES, key) ? SIGN_IN_MESSAGES[key] : line;
+  if (Object.hasOwn(SIGN_IN_MESSAGES, key)) return SIGN_IN_MESSAGES[key];
+  return e.code === "conflict" && Object.hasOwn(SIGN_IN_CONFLICTS, key) ? SIGN_IN_CONFLICTS[key] : line;
 };
 
 /**

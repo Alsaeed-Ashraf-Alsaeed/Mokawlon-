@@ -48,9 +48,9 @@ describe("the sentences are the app's", () => {
     // keep refusals (B6, GALLERY-EDIT; the listing edits answer them too), were compared.
     expect(Object.keys(SIGN_IN_CONFLICTS).sort()).toEqual([
       "already_approved", "already_hired", "already_registered", "already_used", "already_verified", "blocked", "duplicate_document", "legal_changed", "no_number",
-      "not_a_contractor", "not_a_customer", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
-      "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone", "photo_has_upload", "quote_not_live",
-      "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
+      "not_a_contractor", "not_a_customer", "not_cancellable", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
+      "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone",
+      "photo_has_upload", "quote_not_live", "request_cancelled", "request_hired", "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
     ]);
     expect(SIGN_IN_FIELDS.name).toBe(dartTable("kApiFieldMessages").name);
     expect(GENERIC_MESSAGE).toBe(/const String kApiGenericMessage = '([^']*)';/.exec(dart)?.[1]);

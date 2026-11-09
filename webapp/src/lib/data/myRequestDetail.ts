@@ -71,5 +71,6 @@ export function requestRowFromMine(
     // public page shows none (its N1).
     publicPath: awaitingReview(request.status) ? null : `/requests/${encodeURIComponent(m.slug)}`,
     takenDown: m.takenDown,
+    cancelled: m.cancelledAt !== null,
   };
 }

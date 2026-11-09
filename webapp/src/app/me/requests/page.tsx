@@ -125,7 +125,7 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
                               : "bg-black/5 text-ink-faint"
                       }`}
                     >
-                      {STATUS_LABEL[r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
+                      {STATUS_LABEL[r.cancelled ? "cancelled" : r.status] ?? (r.isOpen ? "مفتوح" : "مغلق")}
                     </span>
                   </div>
 
@@ -236,6 +236,7 @@ export default async function MyRequestsPage({ searchParams }: { searchParams: P
                       // `date` field, which on the new backend is when it was posted (W-2n).
                       date={r.id}
                       status={r.status as AskedServiceStatus}
+                      cancelled={r.cancelled === true}
                       applicationsCount={r.applicationsCount}
                     />
                   </div>
