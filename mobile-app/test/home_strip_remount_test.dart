@@ -20,6 +20,7 @@ import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/page.dart';
@@ -147,8 +148,8 @@ class _Listings implements ListingsReads {
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
-    num? priceMin,
-    num? priceMax,
+    ListingCondition? condition,
+    MarketRanges ranges = MarketRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async =>

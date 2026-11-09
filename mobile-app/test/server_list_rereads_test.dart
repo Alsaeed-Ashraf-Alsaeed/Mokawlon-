@@ -11,6 +11,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
@@ -230,8 +231,8 @@ class _Listings implements ListingsReads {
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
-    num? priceMin,
-    num? priceMax,
+    ListingCondition? condition,
+    MarketRanges ranges = MarketRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async {

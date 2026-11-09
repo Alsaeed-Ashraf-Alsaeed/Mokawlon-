@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../listings/market_ranges.dart';
 import '../marketplace/listing_schema.dart';
 import '../models/listing_model.dart';
 import '../../data.dart';
@@ -48,8 +49,8 @@ class ListingsApi implements ListingsReads {
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
-    num? priceMin,
-    num? priceMax,
+    ListingCondition? condition,
+    MarketRanges ranges = MarketRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
@@ -66,7 +67,6 @@ class ListingsApi implements ListingsReads {
     if (wanted.isNotEmpty && cityId == null) return ListingsPage.end;
     final bool region = cityId != null && names.isRegion(cityId);
     final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
-    final bool priced = sort != ListingSort.newest;
     final Map<String, dynamic> json = await _client.getJson('/listings', authIfSignedIn: true, query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
@@ -80,11 +80,11 @@ class ListingsApi implements ListingsReads {
       // API wants a date-time, so it is sent as that day's midnight in Riyadh.
       if (postedAfter != null && postedAfter.isNotEmpty) 'postedAfter': '${postedAfter}T00:00:00+03:00',
       'sort': _sortWord(sort),
-      // Under a price sort «السعر عند الطلب» (no price) would lead; a floor of
-      // 1 keeps it out unless a window from zero was asked for — the same rule
-      // the Firestore board applied.
-      if (priced) 'priceMin': '${priceMin ?? 1}',
-      if (priced && priceMax != null) 'priceMax': '$priceMax',
+      // «الحالة» and the «المزيد» set, under every order, as the site's board sends them. No floor
+      // under a price order any more: a listing «السعر عند الطلب» is the order's tail, as on the
+      // site, not left out. The condition's wire word is its name (core's LISTING_CONDITIONS).
+      if (condition != null) 'condition': condition.name,
+      ...ranges.query,
       if (startAfter != null) 'cursor': '${startAfter.token}',
       'limit': '${limit ?? pageSize}',
     });

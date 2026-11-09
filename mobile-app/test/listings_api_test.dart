@@ -10,6 +10,7 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/api/listings_reads.dart';
@@ -83,19 +84,25 @@ void main() {
       expect(s.requests.where((http.Request r) => r.url.path.endsWith('/places')).length, 1, reason: 'the catalogue is fetched once');
     });
 
-    test('a region filters with region=, a price sort sends the price window with a floor of 1, an unknown place matches nothing', () async {
+    test('a region filters with region=, every filter goes under every order with no price floor, an unknown place matches nothing', () async {
       final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
       final ListingsApi api = s.api();
-      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'الرياض', district: 'النهضة', sort: ListingSort.cheapest, priceMax: 500);
-      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'region': '10', 'sort': 'priceAsc', 'priceMin': '1', 'priceMax': '500', 'limit': '15'});
+      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'الرياض', district: 'النهضة', sort: ListingSort.cheapest, ranges: const MarketRanges(priceMax: 500));
+      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'region': '10', 'sort': 'priceAsc', 'priceMax': '500', 'limit': '15'},
+          reason: 'a listing «السعر عند الطلب» is the order\'s tail, as on the site, not left out by a floor');
       final int before = s.requests.length;
       final ListingsPage none = await api.fetchBoard(offerGroup: ListingOfferGroup.sale, place: 'مدينة لا وجود لها');
       expect(s.requests.length, before, reason: 'an unknown place is answered without a request: nothing, as the Firestore tag did — never the whole board');
       expect(none.exhausted, isTrue);
       expect(none.listings, isEmpty);
-      await api.fetchBoard(offerGroup: ListingOfferGroup.sale, sort: ListingSort.dearest, priceMin: 0, postedAfter: '2026-09-20');
-      expect(s.requests.last.url.queryParameters, <String, String>{'offerGroup': 'sale', 'sort': 'priceDesc', 'priceMin': '0', 'postedAfter': '2026-09-20T00:00:00+03:00', 'limit': '15'},
-          reason: 'the window goes whenever the cubit hands one over — the API, unlike the Firestore index, takes it under any sort');
+      await api.fetchBoard(
+        offerGroup: ListingOfferGroup.sale, sort: ListingSort.newest, postedAfter: '2026-09-20', condition: ListingCondition.likeNew,
+        ranges: const MarketRanges(priceMin: 100, priceMax: 900, qtyMin: 5, deliveryOnly: true),
+      );
+      expect(s.requests.last.url.queryParameters, <String, String>{
+        'offerGroup': 'sale', 'sort': 'newest', 'postedAfter': '2026-09-20T00:00:00+03:00', 'condition': 'likeNew',
+        'priceMin': '100', 'priceMax': '900', 'qtyMin': '5', 'deliveryOnly': 'true', 'limit': '15',
+      }, reason: 'all of it under the date order, as the site\'s board sends it; the condition by its name, as core lists it');
     });
 
     test('a whole group is sent as repeated categories=, and the page is taken as the server narrowed it', () async {

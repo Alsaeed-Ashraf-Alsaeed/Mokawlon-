@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import 'package:real_state/data.dart';
+import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
@@ -142,13 +143,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
   PostedSince boardSince = kAnyTime;
   ListingSort boardSort = ListingSort.newest;
 
-  /// The price window. Server-side under a price sort — where `price` is
-  /// already the ordering, so the range is free — and post-filtered under the
-  /// date sort, the shape Firestore forced (one range field, and `date` owned
-  /// it there); H1 takes the window under any sort, and is sent it only under a
-  /// price sort (`ListingsApi`). The site does exactly this in `listings.ts`.
-  num? boardPriceMin;
-  num? boardPriceMax;
+  /// «المزيد»: the price window, the quantity floor and delivery — sent whole under every order,
+  /// as the site's board sends them, and replaced whole by [loadBoard] (an emptied field is gone,
+  /// not kept from before).
+  MarketRanges boardRanges = MarketRanges.none;
 
   bool boardCompleted = false;
   bool mineCompleted = false;
@@ -321,22 +319,10 @@ class ListingsCubit extends Cubit<ListingsStates> {
     ));
   }
 
-  /// Whether one fetched row belongs on screen under the current filters.
-  ///
-  /// The price test mirrors the site's, including its treatment of «السعر عند
-  /// الطلب»: a listing with no price is not "cheap", so a window excludes it
-  /// rather than letting it lead an ascending list.
-  bool _visible(Listing l) {
-    if (!l.isLive) return false;
-    if (boardCondition != null && l.condition != boardCondition) return false;
-    if (boardPriceMin != null && (l.price <= 0 || l.price < boardPriceMin!)) {
-      return false;
-    }
-    if (boardPriceMax != null && (l.price <= 0 || l.price > boardPriceMax!)) {
-      return false;
-    }
-    return true;
-  }
+  /// Whether one fetched row belongs on screen. The condition and the «المزيد» set are the
+  /// server's to answer (H1, as the site's board asks it); a second narrowing here would hide
+  /// what the server returned and show an empty board while matches are still unfetched.
+  bool _visible(Listing l) => l.isLive;
 
   /// One page of the public board.
   ///
@@ -350,9 +336,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     bool clearCondition = false,
     PostedSince? since,
     ListingSort? sort,
-    num? priceMin,
-    num? priceMax,
-    bool clearPrice = false,
+    MarketRanges? ranges,
     bool reset = false,
     bool more = false,
   }) async {
@@ -370,9 +354,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
             (clearCondition && boardCondition != null) ||
             (since != null && since != boardSince) ||
             (sort != null && sort != boardSort) ||
-            (priceMin != null && priceMin != boardPriceMin) ||
-            (priceMax != null && priceMax != boardPriceMax) ||
-            (clearPrice && (boardPriceMin != null || boardPriceMax != null));
+            (ranges != null && ranges != boardRanges);
 
     if (offerGroup != null) boardOfferGroup = offerGroup;
     if (city != null) {
@@ -388,12 +370,8 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (condition != null) boardCondition = condition;
     if (since != null) boardSince = since;
     if (sort != null) boardSort = sort;
-    if (clearPrice) {
-      boardPriceMin = null;
-      boardPriceMax = null;
-    }
-    if (priceMin != null) boardPriceMin = priceMin;
-    if (priceMax != null) boardPriceMax = priceMax;
+    // The whole set, replaced: a field emptied in the sheet is no filter, not the old value kept.
+    if (ranges != null) boardRanges = ranges;
 
     if (_loadingBoard) {
       if (filterChanged) {
@@ -428,26 +406,22 @@ class ListingsCubit extends Cubit<ListingsStates> {
         place: boardCity,
         district: boardDistrict,
         categories: _boardCategoryKeys,
-        // The date window rides a composite index that already exists — `date`
-        // is the ordering, so a range on it is free. Under a price sort `date`
-        // is no longer first, so the window cannot be sent at all.
-        postedAfter: boardSort == ListingSort.newest ? boardSince.cutoff : null,
+        // Every filter under every order, as the site's board sends them: the date window stays
+        // under a price order (Firestore's one-range rule dropped it there), and the condition
+        // and «المزيد» are the server's to narrow, never the fetched page's.
+        postedAfter: boardSince.cutoff,
         sort: boardSort,
-        // Under a price sort `price` is the ordering, so the window becomes a
-        // server range. Under the date sort it cannot be sent at all, and
-        // `_visible` applies it to the fetched page instead.
-        priceMin: boardSort == ListingSort.newest ? null : boardPriceMin,
-        priceMax: boardSort == ListingSort.newest ? null : boardPriceMax,
+        condition: boardCondition,
+        ranges: boardRanges,
         startAfter: more ? _boardCursor : null,
       );
       if (!more) board = <Listing>[];
       final Set<String> known = board.map((Listing l) => l.id).toSet();
-      // Kept exactly as the server returned it — `_visible` narrows on the way
-      // out, so a chip can be re-applied without another read.
+      // Kept exactly as the server returned it — `_visible` drops only a row no longer live.
       board.addAll(page.listings.where((Listing l) => known.add(l.id)));
       // Cursor on the last row the SERVER returned, not the last one kept —
-      // cursoring on the last row kept would re-read everything the condition
-      // filter dropped, on every page, forever.
+      // cursoring on the last row kept would re-read everything `_visible`
+      // dropped, on every page, forever.
       _boardCursor = page.cursor ?? _boardCursor;
       boardCompleted = page.exhausted;
       _boardLoadedAt = DateTime.now();

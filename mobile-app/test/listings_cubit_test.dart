@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
@@ -75,17 +76,13 @@ void main() {
       });
     });
 
-    test('a condition filter narrows the fetched page, not the query', () async {
-      // It is the third optional server-side filter, and a third one doubles
-      // this collection's index family from twelve to twenty-four for one
-      // chip. `fetchBoard` has no `condition` parameter at all — the type
-      // signature is what enforces that — so the whole page is fetched and
-      // narrowed here.
+    test('a condition is the server\'s to narrow: sent, and the page drawn as it answered', () async {
+      // main2's parity sweep: the site's board sends «الحالة» to H1. Narrowing the fetched page
+      // instead showed an empty board while matches were still unfetched.
       final _FakeListings data = _FakeListings()
         ..boardPages.add(<Listing>[
-          make(id: 'a', condition: ListingCondition.isNew),
-          make(id: 'b', condition: ListingCondition.used),
-          make(id: 'c', condition: ListingCondition.isNew),
+          make(id: 'a', condition: ListingCondition.used),
+          make(id: 'b', condition: ListingCondition.isNew),
         ]);
       final ListingsCubit cubit = ListingsCubit(
         listingsReads: data,
@@ -95,21 +92,18 @@ void main() {
 
       await cubit.loadBoard(condition: ListingCondition.used);
       final ListingsBoardState state = cubit.state as ListingsBoardState;
-      expect(state.listings.map((Listing l) => l.id), <String>['b']);
-      expect(cubit.board.length, 3,
-          reason: 'the server page is kept whole so the chip can be re-applied '
-              'without a second billed read');
+      expect(data.boardAsked.last.$2, ListingCondition.used);
+      expect(state.listings.map((Listing l) => l.id), <String>['a', 'b'],
+          reason: 'what the server answered is drawn; the phone does not second-guess it');
       expect(state.condition, ListingCondition.used,
           reason: 'the chip must be carried on the state it produced, so a '
               'page arriving late is recognised as stale');
     });
 
-    test('the price window is a server range under a price sort only', () async {
-      // Firestore allows one range field, and it must be the first ordering.
-      // Under the date sort `date` owns it, so the window is applied to the
-      // fetched page instead — the same split `listings.ts` makes.
+    test('«المزيد» goes to the server under every order, replaced whole, unnarrowed', () async {
       final _FakeListings data = _FakeListings()
-        ..boardPages.add(<Listing>[make(id: 'cheap', price: 50), make(id: 'dear', price: 5000)])
+        ..boardPages.add(<Listing>[make(id: 'cheap', price: 50), make(id: 'onRequest', price: 0)])
+        ..boardPages.add(<Listing>[make(id: 'cheap', price: 50)])
         ..boardPages.add(<Listing>[make(id: 'cheap', price: 50)]);
       final ListingsCubit cubit = ListingsCubit(
         listingsReads: data,
@@ -117,34 +111,20 @@ void main() {
         listingsOwner: data,
       );
 
-      await cubit.loadBoard(priceMin: 100);
-      expect(data.priceMinAsked.last, isNull,
-          reason: 'a range on price cannot ride the date ordering');
-      expect((cubit.state as ListingsBoardState).listings.map((Listing l) => l.id),
-          <String>['dear']);
+      const MarketRanges set = MarketRanges(priceMin: 100, priceMax: 900, qtyMin: 5, deliveryOnly: true);
+      await cubit.loadBoard(ranges: set);
+      expect(data.boardAsked.last, (ListingSort.newest, null, set), reason: 'under the date order too');
+      expect((cubit.state as ListingsBoardState).listings.map((Listing l) => l.id), <String>['cheap', 'onRequest'],
+          reason: 'the server answered both; a price window on the phone would have hidden them');
 
+      await cubit.loadBoard(ranges: const MarketRanges(priceMin: 100));
+      expect(data.boardAsked.last.$3, const MarketRanges(priceMin: 100), reason: 'an emptied field is gone, not kept');
+      final int before = data.boardAsked.length;
+      await cubit.loadBoard(ranges: const MarketRanges(priceMin: 100));
+      expect(data.boardAsked.length, before, reason: 'an unchanged set is served from what is in hand');
       await cubit.loadBoard(sort: ListingSort.cheapest);
-      expect(data.priceMinAsked.last, 100);
-    });
-
-    test('a listing with no price is excluded by a window, not led by it',
-        () async {
-      // «السعر عند الطلب» is stored as 0. Treated as cheap it would head every
-      // ascending list and pass every «من ١٠٠» window.
-      final _FakeListings data = _FakeListings()
-        ..boardPages.add(<Listing>[
-          make(id: 'onRequest', price: 0),
-          make(id: 'priced', price: 500),
-        ]);
-      final ListingsCubit cubit = ListingsCubit(
-        listingsReads: data,
-        listingsWrites: data,
-        listingsOwner: data,
-      );
-
-      await cubit.loadBoard(priceMin: 1, priceMax: 100000);
-      expect((cubit.state as ListingsBoardState).listings.map((Listing l) => l.id),
-          <String>['priced']);
+      expect(data.boardAsked.last, (ListingSort.cheapest, null, const MarketRanges(priceMin: 100)),
+          reason: 'the order changes, the set stays sent');
     });
 
     test('a filter tapped mid-fetch takes effect rather than being swallowed',
@@ -176,9 +156,9 @@ void main() {
           reason: 'the abandoned page must be refetched under the new filter');
     });
 
-    test('the date window is dropped under a price sort', () async {
-      // `date` is no longer the first ordering there, so Firestore refuses a
-      // range on it. Sending it anyway is a query that always errors.
+    test('the date window stays under a price order, as the site sends it', () async {
+      // Firestore refused a range on `date` once it was not the first ordering; H1 takes it
+      // under any order, and the site's board sends it there.
       final _FakeListings data = _FakeListings()
         ..boardPages.add(<Listing>[make(id: 'a')])
         ..boardPages.add(<Listing>[make(id: 'a')]);
@@ -192,7 +172,7 @@ void main() {
       expect(data.postedAfterAsked.last, isNotNull);
 
       await cubit.loadBoard(sort: ListingSort.cheapest);
-      expect(data.postedAfterAsked.last, isNull);
+      expect(data.postedAfterAsked.last, isNotNull);
     });
 
     test('a group filter expands to its leaf keys, capped at ten', () async {
@@ -331,7 +311,7 @@ class _FakeListings implements ListingsReads, ListingsWrites, ListingsOwnerReads
   final List<ListingOfferGroup> offerGroupsAsked = <ListingOfferGroup>[];
   final List<List<String>> categoriesAsked = <List<String>>[];
   final List<String?> postedAfterAsked = <String?>[];
-  final List<num?> priceMinAsked = <num?>[];
+  final List<(ListingSort, ListingCondition?, MarketRanges)> boardAsked = <(ListingSort, ListingCondition?, MarketRanges)>[];
 
   final List<Map<String, dynamic>> published = <Map<String, dynamic>>[];
   final List<Map<String, dynamic>> availability = <Map<String, dynamic>>[];
@@ -369,15 +349,15 @@ class _FakeListings implements ListingsReads, ListingsWrites, ListingsOwnerReads
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
-    num? priceMin,
-    num? priceMax,
+    ListingCondition? condition,
+    MarketRanges ranges = MarketRanges.none,
     PageCursor? startAfter,
     int? limit,
   }) async {
     offerGroupsAsked.add(offerGroup);
     categoriesAsked.add(categories);
     postedAfterAsked.add(postedAfter);
-    priceMinAsked.add(priceMin);
+    boardAsked.add((sort, condition, ranges));
 
     if (hold) {
       await Future<void>(() {});

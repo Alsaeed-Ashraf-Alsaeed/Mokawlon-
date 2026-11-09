@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../listings/market_ranges.dart';
 import '../marketplace/listing_schema.dart';
 import '../models/listing_model.dart';
 import 'page.dart';
@@ -18,8 +19,8 @@ abstract class ListingsReads {
     List<String> categories = const <String>[],
     String? postedAfter,
     ListingSort sort = ListingSort.newest,
-    num? priceMin,
-    num? priceMax,
+    ListingCondition? condition,
+    MarketRanges ranges = MarketRanges.none,
     PageCursor? startAfter,
     int? limit,
   });

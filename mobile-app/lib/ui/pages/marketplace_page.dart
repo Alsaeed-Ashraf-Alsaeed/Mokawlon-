@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/listings/market_ranges.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
 import '../../data/posted_since.dart';
@@ -19,27 +20,20 @@ import '../widgets/marketplace/listing_card.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
 
-/// Narrowing applied to the fetched pages rather than the query: brand,
-/// delivery, a quantity floor and free text.
+/// Narrowing applied to the fetched pages rather than the query: the brand and free text.
 ///
-/// NOT part of the board query. On Firestore that was deliberate: a filter per
-/// facet was what would have multiplied this collection's composite indexes
-/// past reason. H1 takes `brand`, `deliveryOnly` and `qtyMin` now, and is sent
-/// none of them (`ListingsApi`). The site keeps exactly these four on the
-/// client too — see the post-filter block in `webapp/src/lib/data/listings.ts`.
+/// The price window, the quantity floor and delivery went to the server under every order
+/// ([MarketRanges]), as the site's board sends them. The brand stays here: the site's board has
+/// no brand control, and H1 matches a brand exactly where this box has always matched a part of
+/// one — which of the two the board keeps is the owner's to say.
 class _LocalFilters {
   String brand = '';
-  bool deliveryOnly = false;
-  num? qtyMin;
   String query = '';
 
-  bool get anyActive =>
-      brand.isNotEmpty || deliveryOnly || qtyMin != null;
+  bool get anyActive => brand.isNotEmpty;
 
   bool matches(Listing l) {
     if (brand.isNotEmpty && !l.brand.contains(brand)) return false;
-    if (deliveryOnly && !l.deliveryAvailable) return false;
-    if (qtyMin != null && l.quantity < qtyMin!) return false;
     if (query.isNotEmpty && !_matchesQuery(l, query)) return false;
     return true;
   }
@@ -216,6 +210,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
                     message: board.error != null
                         ? 'تعذر تحميل العروض، تحقق من الاتصال وحاول مرة أخرى'
                         : (_filters.anyActive ||
+                                cubit.boardRanges.any ||
                                 _filters.query.isNotEmpty ||
                                 cubit.boardCategory.isNotEmpty ||
                                 cubit.boardCity.isNotEmpty
@@ -300,8 +295,7 @@ class _MarketplacePageState extends State<MarketplacePage> {
     if (cubit.boardCondition != null) active++;
     if (cubit.boardSince != kAnyTime) active++;
     if (cubit.boardSort != ListingSort.newest) active++;
-    if (cubit.boardPriceMin != null || cubit.boardPriceMax != null) active++;
-    if (_filters.anyActive) active++;
+    if (cubit.boardRanges.any || _filters.anyActive) active++;
 
     return Padding(
       padding: EdgeInsets.symmetric(horizontal: 16.w),
@@ -412,12 +406,8 @@ class _MarketplacePageState extends State<MarketplacePage> {
           SizedBox(width: 8.w),
           _filterChip(
             Icons.tune,
-            _filters.anyActive ||
-                    cubit.boardPriceMin != null ||
-                    cubit.boardPriceMax != null
-                ? 'المزيد ✓'
-                : 'المزيد',
-            _openLocalFilters,
+            _filters.anyActive || cubit.boardRanges.any ? 'المزيد ✓' : 'المزيد',
+            () => _openMore(cubit),
           ),
         ],
       ),
@@ -697,156 +687,19 @@ class _MarketplacePageState extends State<MarketplacePage> {
     );
   }
 
-  Future<void> _openLocalFilters() async {
-    final ListingsCubit cubit = context.read<ListingsCubit>();
-    final TextEditingController priceMin = TextEditingController(
-        text: cubit.boardPriceMin?.toInt().toString() ?? '');
-    final TextEditingController priceMax = TextEditingController(
-        text: cubit.boardPriceMax?.toInt().toString() ?? '');
-    final TextEditingController qty =
-        TextEditingController(text: _filters.qtyMin?.toInt().toString() ?? '');
-    final TextEditingController brand =
-        TextEditingController(text: _filters.brand);
-    bool deliveryOnly = _filters.deliveryOnly;
-
-    Widget numberField(TextEditingController controller, String hint) {
-      return TextField(
-        controller: controller,
-        keyboardType: TextInputType.number,
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        style: TextStyle(fontSize: 13.r),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: hint,
-          contentPadding:
-              EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
-        ),
-      );
-    }
-
-    final bool? applied = await showModalBottomSheet<bool>(
+  Future<void> _openMore(ListingsCubit cubit) async {
+    final _MorePick? picked = await showModalBottomSheet<_MorePick>(
       context: context,
       isScrollControlled: true,
       backgroundColor: AppTheme.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
       ),
-      builder: (BuildContext ctx) => StatefulBuilder(
-        builder: (BuildContext ctx2, StateSetter setSheet) => Padding(
-          padding: EdgeInsets.only(
-            left: 16.w,
-            right: 16.w,
-            top: 16.h,
-            bottom: MediaQuery.viewInsetsOf(ctx2).bottom + 16.h,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(
-                'الفلاتر',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
-              ),
-              SizedBox(height: 14.h),
-              Text('السعر (ريال)',
-                  style:
-                      TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-              SizedBox(height: 6.h),
-              Row(children: <Widget>[
-                Expanded(child: numberField(priceMin, 'من')),
-                SizedBox(width: 8.w),
-                Expanded(child: numberField(priceMax, 'إلى')),
-              ]),
-              SizedBox(height: 12.h),
-              Text('الكمية المتوفرة على الأقل',
-                  style:
-                      TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-              SizedBox(height: 6.h),
-              numberField(qty, 'مثال: 50'),
-              SizedBox(height: 12.h),
-              Text('الماركة',
-                  style:
-                      TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-              SizedBox(height: 6.h),
-              TextField(
-                controller: brand,
-                style: TextStyle(fontSize: 13.r),
-                decoration: InputDecoration(
-                  isDense: true,
-                  hintText: 'مثال: كاتربيلر',
-                  contentPadding:
-                      EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
-                  border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(12.r)),
-                ),
-              ),
-              SizedBox(height: 4.h),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: deliveryOnly,
-                activeThumbColor: AppTheme.accent,
-                title: Text('التوصيل متوفر فقط',
-                    style: TextStyle(fontSize: 12.5.r)),
-                onChanged: (bool v) => setSheet(() => deliveryOnly = v),
-              ),
-              SizedBox(height: 8.h),
-              Row(children: <Widget>[
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () {
-                      priceMin.clear();
-                      priceMax.clear();
-                      qty.clear();
-                      brand.clear();
-                      deliveryOnly = false;
-                      Navigator.of(ctx2).pop(true);
-                    },
-                    child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
-                  ),
-                ),
-                SizedBox(width: 10.w),
-                Expanded(
-                  flex: 2,
-                  child: ElevatedButton(
-                    onPressed: () => Navigator.of(ctx2).pop(true),
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppTheme.accent,
-                      foregroundColor: Colors.white,
-                    ),
-                    child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
-                  ),
-                ),
-              ]),
-            ],
-          ),
-        ),
-      ),
+      builder: (BuildContext ctx) => _MoreSheet(initial: cubit.boardRanges, brand: _filters.brand),
     );
-
-    if (applied == true && mounted) {
-      final num? pMin = num.tryParse(priceMin.text.trim());
-      final num? pMax = num.tryParse(priceMax.text.trim());
-      setState(() {
-        _filters.qtyMin = num.tryParse(qty.text.trim());
-        _filters.brand = brand.text.trim();
-        _filters.deliveryOnly = deliveryOnly;
-      });
-      // The window is server-side under a price order and applied to the page
-      // in hand under the date order — the cubit decides which; this just
-      // hands over what was typed.
-      cubit.loadBoard(
-        priceMin: pMin,
-        priceMax: pMax,
-        clearPrice: pMin == null && pMax == null,
-      );
-    }
-    priceMin.dispose();
-    priceMax.dispose();
-    qty.dispose();
-    brand.dispose();
+    if (picked == null || !mounted) return;
+    setState(() => _filters.brand = picked.brand);
+    cubit.loadBoard(ranges: picked.ranges);
   }
 
   // ----------------------------------------------------------------- compose
@@ -872,6 +725,145 @@ class _MarketplacePageState extends State<MarketplacePage> {
           ],
           child: ListingFormPage(user: user),
         ),
+      ),
+    );
+  }
+}
+
+/// What «تطبيق» or «مسح الكل» handed back: the set the server answers, and the brand this page
+/// narrows by.
+class _MorePick {
+  const _MorePick(this.ranges, this.brand);
+
+  final MarketRanges ranges;
+  final String brand;
+}
+
+/// The «المزيد» sheet. Its fields live in its own state, so they are disposed when the sheet is,
+/// after its closing animation has drawn them for the last time — never by the page the moment
+/// the sheet's future completes, while they are still on screen.
+class _MoreSheet extends StatefulWidget {
+  const _MoreSheet({required this.initial, required this.brand});
+
+  final MarketRanges initial;
+  final String brand;
+
+  @override
+  State<_MoreSheet> createState() => _MoreSheetState();
+}
+
+class _MoreSheetState extends State<_MoreSheet> {
+  late final TextEditingController _priceMin = TextEditingController(text: widget.initial.priceMin?.toString() ?? '');
+  late final TextEditingController _priceMax = TextEditingController(text: widget.initial.priceMax?.toString() ?? '');
+  late final TextEditingController _qty = TextEditingController(text: widget.initial.qtyMin?.toString() ?? '');
+  late final TextEditingController _brand = TextEditingController(text: widget.brand);
+  late bool _deliveryOnly = widget.initial.deliveryOnly;
+
+  @override
+  void dispose() {
+    for (final TextEditingController c in <TextEditingController>[_priceMin, _priceMax, _qty, _brand]) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  Widget _numberField(TextEditingController controller, String hint) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      textDirection: TextDirection.ltr,
+      textAlign: TextAlign.left,
+      style: TextStyle(fontSize: 13.r),
+      decoration: InputDecoration(
+        isDense: true,
+        hintText: hint,
+        contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16.w,
+        right: 16.w,
+        top: 16.h,
+        bottom: MediaQuery.viewInsetsOf(context).bottom + 16.h,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            'الفلاتر',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 14.h),
+          Text('السعر (ريال)', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          Row(children: <Widget>[
+            Expanded(child: _numberField(_priceMin, 'من')),
+            SizedBox(width: 8.w),
+            Expanded(child: _numberField(_priceMax, 'إلى')),
+          ]),
+          SizedBox(height: 12.h),
+          Text('الكمية المتوفرة على الأقل', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          _numberField(_qty, 'مثال: 50'),
+          SizedBox(height: 12.h),
+          Text('الماركة', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 6.h),
+          TextField(
+            controller: _brand,
+            style: TextStyle(fontSize: 13.r),
+            decoration: InputDecoration(
+              isDense: true,
+              hintText: 'مثال: كاتربيلر',
+              contentPadding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+            ),
+          ),
+          SizedBox(height: 4.h),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _deliveryOnly,
+            activeThumbColor: AppTheme.accent,
+            title: Text('التوصيل متوفر فقط', style: TextStyle(fontSize: 12.5.r)),
+            onChanged: (bool v) => setState(() => _deliveryOnly = v),
+          ),
+          SizedBox(height: 8.h),
+          Row(children: <Widget>[
+            Expanded(
+              child: OutlinedButton(
+                onPressed: () => Navigator.of(context).pop(const _MorePick(MarketRanges.none, '')),
+                child: Text('مسح الكل', style: TextStyle(fontSize: 13.r)),
+              ),
+            ),
+            SizedBox(width: 10.w),
+            Expanded(
+              flex: 2,
+              child: ElevatedButton(
+                onPressed: () => Navigator.of(context).pop(_MorePick(
+                  MarketRanges.typed(
+                    priceMin: _priceMin.text,
+                    priceMax: _priceMax.text,
+                    qtyMin: _qty.text,
+                    deliveryOnly: _deliveryOnly,
+                  ),
+                  _brand.text.trim(),
+                )),
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: AppTheme.accent,
+                  foregroundColor: Colors.white,
+                ),
+                child: Text('تطبيق', style: TextStyle(fontSize: 13.r)),
+              ),
+            ),
+          ]),
+        ],
       ),
     );
   }
