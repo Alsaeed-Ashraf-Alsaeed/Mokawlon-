@@ -61,7 +61,7 @@ export const firebaseReviewFormEngine: ReviewFormEngine = {
     }
   },
 
-  async file(subject, projectDate, rate, body) {
+  async file(subject, projectDate, rate, body, criteria) {
     const phone = await signedIn();
     if (subject.from !== "firestore" || !phone) return { ok: false, message: FILE_FAILED };
     try {
@@ -86,6 +86,8 @@ export const firebaseReviewFormEngine: ReviewFormEngine = {
         raterName,
         raterImageUrl,
         date: stamp(),
+        // The app's RateModel writes its criteria by name when any is scored; the rules take a map of at most eight.
+        ...(Object.keys(criteria).length > 0 ? { criteria } : {}),
         // `reply` and `replyDate` are deliberately absent: the right of reply belongs to the reviewed party, and the
         // create rule refuses a review that pre-fills words they never said.
       });

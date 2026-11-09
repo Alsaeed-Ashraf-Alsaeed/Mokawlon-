@@ -35,6 +35,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
 import { MAX_BODY, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
+import {
+  REVIEW_COPY,
+  REVIEW_CRITERIA,
+  pickCriterion,
+  reviewRefusal,
+  scoreLabel,
+  type ReviewCriteria,
+} from "@/lib/models/reviewCompose";
 
 /** The app's catch-all for a review that did not land (each_worker_page.dart): here, an engine that did not load. */
 const NOT_FILED = "تعذر إضافة التقييم، حاول مرة أخرى";
@@ -50,8 +58,11 @@ export function ReviewFormLive({
 
   const [projects, setProjects] = useState<ReviewProject[] | null>(null);
   const [projectDate, setProjectDate] = useState("");
-  const [rate, setRate] = useState(5);
+  // None chosen until the reviewer picks, as the app's sheet opens (`_overall = 0`).
+  const [rate, setRate] = useState(0);
+  const [criteria, setCriteria] = useState<ReviewCriteria>({});
   const [body, setBody] = useState("");
+  const [sworn, setSworn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -81,11 +92,16 @@ export function ReviewFormLive({
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!projectDate || busy) return;
+    const refused = reviewRefusal(rate, sworn, body, MAX_BODY);
+    if (refused) {
+      setError(refused);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
       const engine = await loadReviewFormEngine();
-      const filed = await engine.file(subject, projectDate, rate, body);
+      const filed = await engine.file(subject, projectDate, rate, body, criteria);
       if (!filed.ok) {
         setError(filed.message);
         return;
@@ -105,7 +121,7 @@ export function ReviewFormLive({
         role="status"
         className="rounded-2xl bg-accent-soft px-5 py-4 text-sm text-accent"
       >
-        شكراً لك — نُشر تقييمك. لا يمكن حذفه أو تعديله بعد النشر.
+        {REVIEW_COPY.done}
       </p>
     );
   }
@@ -113,10 +129,7 @@ export function ReviewFormLive({
   return (
     <form onSubmit={submit} className="card mb-6 p-6">
       <h3 className="font-bold">قيّم {subjectName}</h3>
-      <p className="mt-1 text-sm text-ink-faint">
-        عملتما معاً، فيمكنك التقييم. مرة واحدة لكل مشروع، ولا يمكن حذفه بعد
-        نشره.
-      </p>
+      <p className="mt-1 text-sm text-ink-faint">{REVIEW_COPY.lede}</p>
 
       {projects.length > 1 && (
         <div className="mt-4">
@@ -143,7 +156,8 @@ export function ReviewFormLive({
 
       <fieldset className="mt-4">
         <legend className="text-sm font-medium text-ink-muted">التقييم</legend>
-        <div className="mt-2 flex flex-row-reverse justify-end gap-1.5">
+        {/* Star one at the start of the line, as the app's row lays them out right to left. */}
+        <div className="mt-2 flex items-center gap-1.5">
           {[1, 2, 3, 4, 5].map((n) => (
             <button
               key={n}
@@ -158,15 +172,45 @@ export function ReviewFormLive({
               ★
             </button>
           ))}
+          <span aria-live="polite" className="ms-2 text-sm font-bold text-accent">
+            {scoreLabel(rate)}
+          </span>
         </div>
       </fieldset>
 
-      <div className="mt-4">
+      <fieldset className="mt-5">
+        <legend className="text-sm font-medium text-ink-muted">{REVIEW_COPY.criteria}</legend>
+        <div className="mt-2 flex flex-col gap-2">
+          {REVIEW_CRITERIA.map((c) => (
+            <div key={c.key} className="flex items-center justify-between gap-3">
+              <span className="text-sm">{c.label}</span>
+              <div className="flex gap-1">
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    aria-label={`${c.label}: ${n} من ٥`}
+                    aria-pressed={criteria[c.key] === n}
+                    onClick={() => setCriteria((now) => pickCriterion(now, c.key, n))}
+                    className={`size-7 rounded-full text-sm transition-colors duration-fast ${
+                      n <= (criteria[c.key] ?? 0) ? "bg-accent text-white" : "bg-black/5 text-ink-faint"
+                    }`}
+                  >
+                    ★
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </fieldset>
+
+      <div className="mt-5">
         <label
           className="block text-sm font-medium text-ink-muted"
           htmlFor="review-body"
         >
-          ما الذي يجب أن يعرفه غيرك؟ (اختياري)
+          {REVIEW_COPY.bodyLabel}
         </label>
         <textarea
           id="review-body"
@@ -174,13 +218,25 @@ export function ReviewFormLive({
           maxLength={MAX_BODY}
           value={body}
           onChange={(e) => setBody(e.target.value)}
-          placeholder="جودة التنفيذ، الالتزام بالموعد، التعامل…"
+          placeholder={REVIEW_COPY.bodyHint}
           className="mt-1.5 w-full resize-y rounded-xl border border-line bg-card px-4 py-3 text-[15px] outline-none focus:border-accent"
         />
         <p className="mt-1 text-xs text-ink-faint">
           {body.length} / {MAX_BODY}
         </p>
       </div>
+
+      {/* The app's declaration: a review is published under the reviewer's name on a page the contractor sells work
+          from, and the app's terms make the reviewer answerable for it. */}
+      <label className="mt-3 flex items-start gap-2 text-sm leading-relaxed text-ink-muted">
+        <input
+          type="checkbox"
+          checked={sworn}
+          onChange={(e) => setSworn(e.target.checked)}
+          className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+        />
+        <span>{REVIEW_COPY.sworn}</span>
+      </label>
 
       {error && (
         <p role="alert" className="mt-3 text-sm font-medium text-red-700">
@@ -193,7 +249,7 @@ export function ReviewFormLive({
         disabled={busy || !projectDate}
         className="btn btn-primary mt-5 px-6 disabled:opacity-50"
       >
-        {busy ? "…" : "انشر التقييم"}
+        {busy ? "…" : REVIEW_COPY.send}
       </button>
     </form>
   );

@@ -1,0 +1,60 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * The review form in the app's words and by the app's rules (review_widgets.dart's `ReviewComposerSheet`, and
+ * each_worker_page.dart's toast once it lands): no stars chosen until the reviewer picks them, each named as it is
+ * picked; four optional criteria; the text optional; the declaration required. The parity sweep of 9 Nov found the
+ * site's form with five stars already chosen, no criteria and no declaration.
+ */
+
+/** rate__model.dart's `ReviewCriterion`, by the names F1 and Firestore's documents take, with the app's labels. */
+export const REVIEW_CRITERIA = [
+  { key: "workmanship", label: "جودة التنفيذ" },
+  { key: "punctuality", label: "الالتزام بالمواعيد" },
+  { key: "cleanliness", label: "نظافة الموقع" },
+  { key: "priceAccuracy", label: "مطابقة السعر للعرض" },
+] as const;
+
+export type ReviewCriterion = (typeof REVIEW_CRITERIA)[number]["key"];
+
+/** The criteria the reviewer scored, one to five each; one tapped again is cleared, as the app's are. */
+export type ReviewCriteria = Partial<Record<ReviewCriterion, number>>;
+
+export const REVIEW_COPY = {
+  lede: "تقييمك يساعد غيرك على اختيار المقاول المناسب",
+  criteria: "تقييم تفصيلي (اختياري)",
+  bodyLabel: "اكتب تجربتك (اختياري)",
+  bodyHint: "ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟",
+  sworn: "أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل مسؤوليته كاملة.",
+  send: "أرسل التقييم",
+  done: "شكرًا على تقييمك",
+  noStars: "اختر عدد النجوم أولًا",
+  notSworn: "برجاء الموافقة على الإقرار",
+} as const;
+
+/** `labelForScore`: what a whole-star score is called, so the number means something as it is chosen. */
+export function scoreLabel(score: number): string {
+  if (score >= 5) return "ممتاز";
+  if (score >= 4) return "جيد جدًا";
+  if (score >= 3) return "جيد";
+  if (score >= 2) return "مقبول";
+  if (score >= 1) return "سيئ";
+  return "";
+}
+
+/** The sheet's `_submit`, in its order: the stars first, then the declaration, then the length. Null when it may go. */
+export function reviewRefusal(rate: number, sworn: boolean, body: string, max: number): string | null {
+  if (rate < 1) return REVIEW_COPY.noStars;
+  if (!sworn) return REVIEW_COPY.notSworn;
+  if (body.trim().length > max) return `التقييم أطول من ${max} حرف`;
+  return null;
+}
+
+/** A criterion tapped: scored, or cleared when the star already chosen is tapped again. */
+export function pickCriterion(now: ReviewCriteria, key: ReviewCriterion, score: number): ReviewCriteria {
+  const next = { ...now };
+  if (next[key] === score) delete next[key];
+  else next[key] = score;
+  return next;
+}

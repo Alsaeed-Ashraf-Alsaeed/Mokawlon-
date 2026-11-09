@@ -34,10 +34,12 @@ export const apiReviewFormEngine: ReviewFormEngine = {
       .map((h) => ({ id: h.requestId, label: projectLabel(h) }));
   },
 
-  async file(subject, projectId, rate, body) {
+  async file(subject, projectId, rate, body, criteria) {
     if (subject.from !== "api") return { ok: false, message: apiMessage({ code: "internal" }) };
     const text = upTo(body.trim(), MAX_BODY);
-    const r = await fileReview(subject.account, { projectId, rate, ...(text ? { body: text } : {}) });
+    // reviews_api.dart's reviewToApi: the text when there is any, each criterion by its name when any is scored.
+    const scored = Object.keys(criteria).length > 0;
+    const r = await fileReview(subject.account, { projectId, rate, ...(text ? { body: text } : {}), ...(scored ? { criteria } : {}) });
     if (r.ok) return { ok: true };
     // A refusal by name, as the app's page says it: already written is its own sentence; the rest (`not_hired`,
     // nobody signed in, no answer) the API table's.

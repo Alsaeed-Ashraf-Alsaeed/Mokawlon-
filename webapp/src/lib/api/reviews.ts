@@ -28,7 +28,7 @@ export function hiresWith(account: string, fetcher?: typeof fetch): Promise<ApiR
 }
 
 /** F1's body: the project, the stars, the text when there is any. */
-export interface ReviewDraft { projectId: string; rate: number; body?: string }
+export interface ReviewDraft { projectId: string; rate: number; body?: string; criteria?: Partial<Record<string, number>> }
 
 /** POST /contractors/:account/reviews (F1): the review's id. 403 `not_hired` (no hire for that job, whatever the
  *  reason), 409 `already_reviewed`, 409 `conflict` (reason `self`), 400 `validation_failed`. */

@@ -66,7 +66,8 @@ vi.mock("@/components/reviewForm/reviewFormChoice", () => ({
     if (form.broken) throw new Error("chunk failed");
     return {
       open: async (s: { from: string }) => (form.calls.push(`open ${s.from}`), form.projects),
-      file: async (s: { from: string }, project: string, rate: number, body: string) => (form.calls.push(`file ${s.from} ${project} ${rate} ${body}`), form.filed),
+      file: async (s: { from: string }, project: string, rate: number, body: string, criteria: Record<string, number>) =>
+        (form.calls.push(`file ${s.from} ${project} ${rate} ${body} ${JSON.stringify(criteria)}`), form.filed),
     };
   },
 }));
@@ -154,15 +155,18 @@ describe("the new backend's engine: the jobs B7 says may be reviewed, and F1", (
   it("files F1's exact body: the project, the stars, the text trimmed and cut to 400 by character, none when blank", async () => {
     const sent = api(() => ({ status: 200, body: { id: R(80) } }));
     const { apiReviewFormEngine } = await import("@/components/reviewForm/apiReviewFormEngine");
-    expect(await apiReviewFormEngine.file(API_SUBJECT, R(1), 4, "  عمل ممتاز  ")).toEqual({ ok: true });
-    expect(await apiReviewFormEngine.file(API_SUBJECT, R(2), 5, "   ")).toEqual({ ok: true });
+    expect(await apiReviewFormEngine.file(API_SUBJECT, R(1), 4, "  عمل ممتاز  ", {})).toEqual({ ok: true });
+    expect(await apiReviewFormEngine.file(API_SUBJECT, R(2), 5, "   ", {})).toEqual({ ok: true });
     const long = "م".repeat(399) + "😀" + "زائد";
-    await apiReviewFormEngine.file(API_SUBJECT, R(3), 3, long);
+    await apiReviewFormEngine.file(API_SUBJECT, R(3), 3, long, {});
+    // The criteria scored, by the names F1 enumerates (reviews_api.dart's reviewToApi); none sent when none is.
+    await apiReviewFormEngine.file(API_SUBJECT, R(4), 4, "", { workmanship: 5, priceAccuracy: 3 });
     const url = `POST /api/v1/contractors/${C}/reviews`;
     expect(sent).toEqual([
       `${url} ${JSON.stringify({ projectId: R(1), rate: 4, body: "عمل ممتاز" })}`,
       `${url} ${JSON.stringify({ projectId: R(2), rate: 5 })}`,
       `${url} ${JSON.stringify({ projectId: R(3), rate: 3, body: "م".repeat(399) + "😀" })}`,
+      `${url} ${JSON.stringify({ projectId: R(4), rate: 4, criteria: { workmanship: 5, priceAccuracy: 3 } })}`,
     ]);
   });
 
@@ -171,7 +175,7 @@ describe("the new backend's engine: the jobs B7 says may be reviewed, and F1", (
       api((_m, url) => (url.includes("/auth/refresh") ? { status: 401, body: { error: { code: "unauthenticated" } } }
         : error === "no answer" ? "no answer" : { status, body: { error } }));
       const { apiReviewFormEngine } = await import("@/components/reviewForm/apiReviewFormEngine");
-      const out = await apiReviewFormEngine.file(API_SUBJECT, R(1), 5, "");
+      const out = await apiReviewFormEngine.file(API_SUBJECT, R(1), 5, "", {});
       vi.resetModules();
       return out;
     };
@@ -181,7 +185,7 @@ describe("the new backend's engine: the jobs B7 says may be reviewed, and F1", (
     expect(await said(0, "no answer")).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
     const sent = api(() => ({ status: 200, body: { id: R(80) } }));
     const { apiReviewFormEngine } = await import("@/components/reviewForm/apiReviewFormEngine");
-    expect((await apiReviewFormEngine.file(FS_SUBJECT, "2026-01-01", 5, "")).ok).toBe(false);
+    expect((await apiReviewFormEngine.file(FS_SUBJECT, "2026-01-01", 5, "", {})).ok).toBe(false);
     expect(sent).toEqual([]);
   });
 
@@ -227,7 +231,7 @@ describe("Firebase's engine: the form's reads and write, as they were", () => {
   it("the review at `{rater}|{project}`, the rater's name and photo along, the text trimmed and cut, no reply; a refusal in the form's sentence", async () => {
     const { firebaseReviewFormEngine, FILE_FAILED } = await import("@/components/reviewForm/firebaseReviewFormEngine");
     fb.docs[`users/${ME}`] = { name: "سالم", imageUrl: "https://x/me.webp" };
-    expect(await firebaseReviewFormEngine.file(FS_SUBJECT, "2026-01-01 10:00:00.000", 4, `  ${"م".repeat(405)}  `)).toEqual({ ok: true });
+    expect(await firebaseReviewFormEngine.file(FS_SUBJECT, "2026-01-01 10:00:00.000", 4, `  ${"م".repeat(405)}  `, {})).toEqual({ ok: true });
     expect(fb.writes).toHaveLength(1);
     const [{ path, data }] = fb.writes as Array<{ path: string; data: Record<string, unknown> }>;
     expect(path).toBe(`users/${HIM}/reviews/${ME}|2026-01-01 10:00:00.000`);
@@ -235,8 +239,12 @@ describe("Firebase's engine: the form's reads and write, as they were", () => {
       raterPhone: ME, subjectPhone: HIM, projectDate: "2026-01-01 10:00:00.000", rate: 4, body: "م".repeat(400),
       raterName: "سالم", raterImageUrl: "https://x/me.webp", date: "string",
     });
+    // The criteria scored, by name, as the app's RateModel writes them; none written when none is.
+    fb.writes = [];
+    await firebaseReviewFormEngine.file(FS_SUBJECT, "2026-01-02 10:00:00.000", 5, "", { cleanliness: 4 });
+    expect((fb.writes as Array<{ data: Record<string, unknown> }>)[0].data.criteria).toEqual({ cleanliness: 4 });
     fb.failWrite = true;
-    expect(await firebaseReviewFormEngine.file(FS_SUBJECT, "2026-01-01 10:00:00.000", 4, "")).toEqual({ ok: false, message: FILE_FAILED });
+    expect(await firebaseReviewFormEngine.file(FS_SUBJECT, "2026-01-01 10:00:00.000", 4, "", {})).toEqual({ ok: false, message: FILE_FAILED });
     expect(FILE_FAILED).toBe("تعذر حفظ التقييم. ربما قيّمت هذا المشروع من قبل — التقييم مرة واحدة لكل مشروع.");
   });
 });
@@ -253,9 +261,11 @@ describe("the form asks only its engine (ReviewFormLive)", () => {
     const type = (body: string) => { const [t] = all(draw(), (e) => e.type === "textarea"); (t.props.onChange as (e: unknown) => void)({ target: { value: body } }); };
     const star = (n: number) => { const b = all(draw(), (e) => e.type === "button" && e.props["aria-label"] === `${n} من ٥`)[0]; (b.props.onClick as () => void)(); };
     const pick = (id: string) => { const [s] = all(draw(), (e) => e.type === "select"); (s.props.onChange as (e: unknown) => void)({ target: { value: id } }); };
+    const criterion = (label: string, n: number) => { const b = all(draw(), (e) => e.type === "button" && e.props["aria-label"] === `${label}: ${n} من ٥`)[0]; (b.props.onClick as () => void)(); };
+    const swear = (yes = true) => { const [c] = all(draw(), (e) => e.type === "input" && e.props.type === "checkbox"); (c.props.onChange as (e: unknown) => void)({ target: { checked: yes } }); };
     const alert = () => all(draw(), (e) => e.props.role === "alert").map(text);
     const status = () => all(draw(), (e) => e.props.role === "status").map(text);
-    return { draw, submit, type, star, pick, alert, status };
+    return { draw, submit, type, star, pick, criterion, swear, alert, status };
   }
 
   it("draws nothing until the engine answers, nor when it names no job; asked once, with the page's subject", async () => {
@@ -278,21 +288,88 @@ describe("the form asks only its engine (ReviewFormLive)", () => {
     const s = await mount();
     expect(all(s.draw(), (e) => e.type === "option").map((o) => [o.props.value, text(o)]))
       .toEqual([[R(1), "ترميم دورة مياه"], [R(2), "مشروع 2026-10-21"]]);
-    s.pick(R(2)); s.star(3); s.type("جيد");
+    s.pick(R(2)); s.star(3); s.type("جيد"); s.swear();
     await s.submit();
-    expect([form.calls, nav.refreshed]).toEqual([["open api", `file api ${R(2)} 3 جيد`], 1]);
-    expect(s.status()).toEqual(["شكراً لك — نُشر تقييمك. لا يمكن حذفه أو تعديله بعد النشر."]);
+    expect([form.calls, nav.refreshed]).toEqual([["open api", `file api ${R(2)} 3 جيد {}`], 1]);
+    expect(s.status()).toEqual(["شكرًا على تقييمك"]);
   });
 
   it("a refusal is the engine's sentence, the page not read again; an engine that does not load says the app's catch-all", async () => {
     form.projects = [{ id: R(1), label: "ترميم" }];
     form.filed = { ok: false, message: "سبق أن قيّمت هذا المقاول على هذا المشروع" };
     const s = await mount();
+    s.star(5); s.swear();
     await s.submit();
     expect([s.alert(), nav.refreshed]).toEqual([["سبق أن قيّمت هذا المقاول على هذا المشروع"], 0]);
     form.broken = true;
     await s.submit();
     expect(s.alert()).toEqual(["تعذر إضافة التقييم، حاول مرة أخرى"]);
+  });
+});
+
+describe("the form by the app's sheet (review_widgets.dart's ReviewComposerSheet; the parity sweep of 9 Nov)", () => {
+  async function mount() {
+    const { ReviewFormLive } = await import("@/components/ReviewFormLive");
+    const draw = () => { hooks.i = 0; hooks.e = 0; return ReviewFormLive({ subject: API_SUBJECT, subjectName: "مؤسسة البناء" }) as unknown; };
+    draw(); await settle();
+    const press = (label: string) => { const [b] = all(draw(), (e) => e.type === "button" && e.props["aria-label"] === label); (b.props.onClick as () => void)(); };
+    const submit = async () => {
+      const [f] = all(draw(), (e) => e.type === "form");
+      await (f.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} }); await settle(); draw(); await settle();
+    };
+    const swear = () => { const [c] = all(draw(), (e) => e.type === "input" && e.props.type === "checkbox"); (c.props.onChange as (e: unknown) => void)({ target: { checked: true } }); };
+    const words = () => all(draw(), (e) => typeof e.type === "string").map(text).filter(Boolean);
+    const alert = () => all(draw(), (e) => e.props.role === "alert").map(text);
+    return { draw, press, submit, swear, words, alert };
+  }
+  beforeEach(() => { form.projects = [{ id: R(1), label: "ترميم" }]; form.filed = { ok: true }; });
+
+  it("no stars chosen when it opens; sent without, the app's sentence first, then the declaration's; nothing filed", async () => {
+    const s = await mount();
+    expect(all(s.draw(), (e) => e.type === "button" && e.props["aria-pressed"] === true)).toEqual([]);
+    await s.submit();
+    expect(s.alert()).toEqual(["اختر عدد النجوم أولًا"]);
+    s.press("4 من ٥");
+    await s.submit();
+    expect(s.alert()).toEqual(["برجاء الموافقة على الإقرار"]);
+    expect(form.calls.filter((c) => c.startsWith("file"))).toEqual([]);
+    s.swear();
+    await s.submit();
+    expect(form.calls.filter((c) => c.startsWith("file"))).toEqual([`file api ${R(1)} 4  {}`]);
+  });
+
+  it("each score named as it is chosen, in the app's words", async () => {
+    const s = await mount();
+    const named = [];
+    for (const n of [1, 2, 3, 4, 5]) { s.press(`${n} من ٥`); named.push(s.words().find((w) => ["سيئ", "مقبول", "جيد", "جيد جدًا", "ممتاز"].includes(w))); }
+    expect(named).toEqual(["سيئ", "مقبول", "جيد", "جيد جدًا", "ممتاز"]);
+  });
+
+  it("four optional criteria in the app's labels, each scored by its stars and cleared by its star tapped again; sent by name", async () => {
+    const s = await mount();
+    expect(s.words()).toEqual(expect.arrayContaining(["تقييم تفصيلي (اختياري)", "جودة التنفيذ", "الالتزام بالمواعيد", "نظافة الموقع", "مطابقة السعر للعرض"]));
+    s.press("جودة التنفيذ: 5 من ٥"); s.press("نظافة الموقع: 2 من ٥"); s.press("نظافة الموقع: 2 من ٥"); s.press("مطابقة السعر للعرض: 3 من ٥");
+    s.press("5 من ٥"); s.swear();
+    await s.submit();
+    expect(form.calls.filter((c) => c.startsWith("file"))).toEqual([`file api ${R(1)} 5  ${JSON.stringify({ workmanship: 5, priceAccuracy: 3 })}`]);
+  });
+
+  it("the sheet's words: its lede, its text's label and hint, its declaration, its button, its toast", async () => {
+    const s = await mount();
+    const w = s.words();
+    for (const said of ["قيّم مؤسسة البناء", "تقييمك يساعد غيرك على اختيار المقاول المناسب", "اكتب تجربتك (اختياري)",
+      "أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل مسؤوليته كاملة.", "أرسل التقييم"]) expect(w).toContain(said);
+    const [t] = all(s.draw(), (e) => e.type === "textarea");
+    expect(t.props.placeholder).toBe("ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟");
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/reviews/review_widgets.dart"), "utf8");
+    for (const said of ["'اختر عدد النجوم أولًا'", "'برجاء الموافقة على الإقرار'", "'تقييم تفصيلي (اختياري)'", "'اكتب تجربتك (اختياري)'",
+      "'ما الذي نفّذه لك؟ كيف كان الالتزام بالوقت والسعر؟'", "'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '", "'مسؤوليته كاملة.'",
+      "'أرسل التقييم'", "'تقييمك يساعد غيرك على اختيار المقاول المناسب'", "return 'جيد جدًا';", "return 'سيئ';"]) expect(app).toContain(said);
+    const model = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/models/rate__model.dart"), "utf8");
+    for (const said of ["return 'جودة التنفيذ';", "return 'الالتزام بالمواعيد';", "return 'نظافة الموقع';", "return 'مطابقة السعر للعرض';",
+      "const int kMaxReviewBodyChars = 400;"]) expect(model).toContain(said);
+    expect(readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8"))
+      .toContain("showDoneToast('شكرًا على تقييمك', context);");
   });
 });
 
