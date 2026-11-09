@@ -52,6 +52,7 @@ import { SiteVisitCard } from "@/components/offers/SiteVisitCard";
 import { CounterOfferForm } from "@/components/offers/CounterOfferForm";
 import { safeImageUrl } from "@/lib/safe";
 import { agoLabel } from "@/lib/models/time";
+import { OFFER_REJECT_COPY, confirmReject } from "@/lib/models/offerReject";
 import { parseStamp } from "@/lib/models/askedService";
 import {
   MATERIALS_LABEL,
@@ -105,6 +106,8 @@ export function OffersList({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What landed, said as the app's toast says it («تم رفض العرض»): a status, not an alert.
+  const [notice, setNotice] = useState<string | null>(null);
 
   // One instant for the whole list, taken once on mount. Judging each card
   // against its own `Date.now()` lets two offers that expire in the same second
@@ -139,6 +142,7 @@ export function OffersList({
     }
     setBusy(offerKey(chosen));
     setError(null);
+    setNotice(null);
     try {
       const done = await (await loadOffersEngine()).approve(project, chosen, offers);
       if (!done.ok) {
@@ -168,19 +172,25 @@ export function OffersList({
     }
   }
 
+  // «رفض»: this offer alone, after the customer agrees, in the app's words (applications_section.dart's `_reject`).
   async function reject(offer: Application) {
+    if (!window.confirm(`${OFFER_REJECT_COPY.title}\n\n${confirmReject(offer.contractorName)}`)) return;
     setBusy(offerKey(offer));
     setError(null);
+    setNotice(null);
     try {
       const done = await (await loadOffersEngine()).reject(project, offer);
       if (!done.ok) {
         setError(done.message);
+        // The API's refusal by name (the offer withdrawn meanwhile, someone hired, the project closed), and the list
+        // read again, since what it refused has changed.
         router.refresh();
         return;
       }
+      setNotice(OFFER_REJECT_COPY.done);
       router.refresh();
     } catch {
-      setError("تعذر رفض العرض");
+      setError(OFFER_REJECT_COPY.failed);
     } finally {
       setBusy(null);
     }
@@ -204,6 +214,11 @@ export function OffersList({
       {error && (
         <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}
+        </p>
+      )}
+      {notice && !error && (
+        <p role="status" className="rounded-xl bg-tint px-4 py-3 text-sm text-accent">
+          {notice}
         </p>
       )}
 
@@ -454,7 +469,7 @@ export function OffersList({
                     onClick={() => reject(o)}
                     className="rounded-full border border-line px-4 py-2 text-sm text-ink-muted transition-colors duration-fast hover:border-red-300 hover:text-red-700 disabled:opacity-50"
                   >
-                    رفض
+                    {OFFER_REJECT_COPY.action}
                   </button>
                   {expired && (
                     <span className="text-xs text-ink-faint">
