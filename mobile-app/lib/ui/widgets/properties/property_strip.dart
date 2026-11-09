@@ -133,7 +133,7 @@ void openPropertiesBoard(BuildContext context) {
           BlocProvider<PropertiesCubit>.value(value: properties),
           BlocProvider<UsersCubit>.value(value: users),
         ],
-        child: const PropertiesPage(),
+        child: const PropertiesPage(pushed: true),
       ),
     ),
   );

@@ -132,10 +132,12 @@ class _MarketplacePageState extends State<MarketplacePage> {
 
   @override
   Widget build(BuildContext context) {
-    // No app bar: it would say «السوق» over a tab already labelled السوق in
-    // the bottom bar, and cost a title row plus its padding.
+    // The market is no longer a tab: it is always pushed (home's «الكل», the services page's link) and
+    // hides the tab bar, so without a title row only the phone's own back key left it (owner, 8 Nov:
+    // every page has a back button).
     return Scaffold(
       backgroundColor: AppTheme.surface,
+      appBar: AppTheme.appBar(context, 'سوق المواد والمعدات'),
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'addListing',
         backgroundColor: AppTheme.accent,

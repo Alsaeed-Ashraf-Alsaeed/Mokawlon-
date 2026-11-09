@@ -69,7 +69,11 @@ class _LocalFilters {
 /// property surface — للبيع / للإيجار / مطلوب / أخرى as the primary tabs,
 /// then city and type narrowing the server query, then the local filters.
 class PropertiesPage extends StatefulWidget {
-  const PropertiesPage({super.key});
+  const PropertiesPage({super.key, this.pushed = false});
+
+  /// Opened over home (its «الكل»), not as the «عقارات» tab: the tab bar is hidden there, so the
+  /// page carries its own title row and back arrow (owner, 8 Nov: every page has a back button).
+  final bool pushed;
 
   @override
   State<PropertiesPage> createState() => _PropertiesPageState();
@@ -131,15 +135,16 @@ class _PropertiesPageState extends State<PropertiesPage> {
 
   @override
   Widget build(BuildContext context) {
-    // No app bar.
+    // No app bar as the tab; one only when [PropertiesPage.pushed] (no tab bar there to leave by).
     //
-    // It said «العقارات» over a tab already labelled عقارات in the bottom
+    // As the tab it said «العقارات» over a tab already labelled عقارات in the bottom
     // bar, and cost a title row plus its padding — most of a phone's first
     // screen went to chrome, the filters and a repeated word before a single
     // listing. The view switch sits at the very top instead, under the status
     // bar, which is the one control on this screen that is not a filter.
     return Scaffold(
       backgroundColor: AppTheme.surface,
+      appBar: widget.pushed ? AppTheme.appBar(context, 'عقارات') : null,
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'addProperty',
         backgroundColor: AppTheme.accent,
