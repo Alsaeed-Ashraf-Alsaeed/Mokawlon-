@@ -181,6 +181,23 @@ class _Strip extends StatelessWidget {
                         sbcSealLine,
                         style: TextStyle(fontSize: 11.5, height: 1.3, color: AppTheme.textSecondary),
                       ),
+                      const Text(
+                        '  ·  ',
+                        style: TextStyle(fontSize: 12, height: 1.3, color: AppTheme.textFaint),
+                      ),
+                      // The hint is the one part that says "press me": the accent colour and an underline,
+                      // as a link reads, and a chevron after it.
+                      Text(
+                        sbcSealTapHint,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.3,
+                          fontWeight: FontWeight.w700,
+                          color: AppTheme.accent,
+                          decoration: TextDecoration.underline,
+                          decorationColor: AppTheme.accent,
+                        ),
+                      ),
                     ],
                   ),
                 ),

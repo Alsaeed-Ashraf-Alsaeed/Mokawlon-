@@ -83,6 +83,7 @@ void main() {
     final Rect bar = tester.getRect(find.byKey(const Key('bar')));
     expect(find.text(sbcSealTitle), findsOneWidget);
     expect(find.text(sbcSealLine), findsOneWidget);
+    expect(find.text(sbcSealTapHint), findsOneWidget, reason: 'the band says it can be pressed («اضغط للتحقق»)');
     expect(bar.bottom, lessThanOrEqualTo(band.top + 0.01), reason: 'the band covers the tab bar');
     expect(band.bottom, closeTo(_height, 0.01));
     expect(band.height, closeTo(SealFrame.stripHeight + _gesture, 0.01), reason: 'it covers the gesture bar\'s inset too');
@@ -151,6 +152,9 @@ void main() {
     await _pump(tester, onOpen: () async => opened++);
     await tester.tap(find.text(sbcSealTitle));
     expect(opened, 1);
+    await tester.tap(find.text(sbcSealTapHint));
+    expect(opened, 2, reason: 'the hint is part of the button');
+    opened = 1;
     await tester.tapAt(const Offset(_width / 2, _height - 4)); // in the gesture bar's inset: the band is tappable all the way down
     expect(opened, 2);
   });

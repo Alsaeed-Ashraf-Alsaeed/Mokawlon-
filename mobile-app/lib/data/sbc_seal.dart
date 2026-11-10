@@ -18,6 +18,11 @@ const String sbcSealToken = 'aTNQNFVxTTJTOG1VVW56bXBoa3d0Zz09';
 const String sbcSealTitle = 'متجر موثّق';
 const String sbcSealLine = 'موثّق لدى المركز السعودي للتنافسية والأعمال';
 
+/// What the band under every screen adds at its end, so nobody has to guess that it can be pressed (owner,
+/// 10 Nov 2026: "add tap to check label"). The band only; the profile row is a row, which already reads as
+/// one.
+const String sbcSealTapHint = 'اضغط للتحقق';
+
 /// The centre's seal page for [sbcSealToken], in Arabic: the address the site frames.
 Uri sbcSealPageUri() => Uri.https('eauthenticate.saudibusiness.gov.sa', '/EAuthSealApi/seal', {
       'token': sbcSealToken,
