@@ -48,9 +48,10 @@ describe('the card is one reviewed column list, not three that agree today', () 
   test('AND IT NAMES NONE OF THE THREE THINGS THE VIEW CARRIES AND THE CARD WITHHOLDS',
     () => {
       // `properties_live` exposes `contact_phone`, `owner_id` and `location`.
-      // G5 publishes the phone deliberately and no endpoint publishes the other
-      // two. A card is a grid tile: it needs none of them, and the way each
-      // would arrive is somebody adding a column to this constant.
+      // No endpoint publishes any of the three: G5 stopped publishing the phone
+      // on 10 November 2026 (contact through the app only). A card is a grid
+      // tile: it needs none of them, and the way each would arrive is somebody
+      // adding a column to this constant.
       for (const gone of ['contact_phone', 'owner_id', 'location', 'legacy_key',
                           'review_note', 'national_address']) {
         assert.ok(!CARD_COLUMNS.includes(gone),

@@ -157,7 +157,7 @@ describe('the listing page publishes the seller s number and no handle on them',
     listing_types: TYPES, listing_groups: GROUPS,
   });
 
-  test('THE CONTACT NUMBER IS THE POINT, and owner_id is not', async () => {
+  test('NO CONTACT NUMBER IS PUBLISHED (owner, 10 Nov), and neither is owner_id', async () => {
     resetListingCatalogue();
     const db = answering({
       listings_live: [row({ owner_id: ID, location: '(46,24)', legacy_slug: LEGACY,
@@ -165,25 +165,23 @@ describe('the listing page publishes the seller s number and no handle on them',
       spec_fields: CATALOGUE, listing_types: TYPES, listing_groups: GROUPS,
     });
     const body = (await listingById(db, ID))!;
-    assert.equal(body.contactPhone, '+966500000000', 'the call button has no number');
     assert.equal(body.locationUrl, 'https://maps.example/x');
     const shape = body as unknown as Record<string, unknown>;
-    for (const gone of ['ownerId', 'owner_id', 'location', 'legacySlug', 'legacy_slug',
+    for (const gone of ['contactPhone', 'contact_phone', 'ownerId', 'owner_id', 'location', 'legacySlug', 'legacy_slug',
                         'brandFolded', 'brand_folded', 'status', 'isActive', 'expiresAt']) {
       assert.equal(shape[gone], undefined, `the listing page carries ${gone}`);
     }
   });
 
-  test('A NULL CONTACT IS AN EMPTY STRING, never the login number', async () => {
-    // The trap G5's detail had: falling back to `accounts.phone` reintroduces
-    // the login number. A missing contact means no call button.
+  test('THE QUERY DOES NOT SELECT THE NUMBER AT ALL, so no schema is the only defence', async () => {
+    // A column that is never read cannot be published by a schema that forgot to drop it.
     resetListingCatalogue();
-    const db = answering({
-      listings_live: [row({ contact_phone: null })],
-      spec_fields: CATALOGUE, listing_types: TYPES, listing_groups: GROUPS,
-    });
-    const body = (await listingById(db, ID))!;
-    assert.equal(body.contactPhone, '', 'a null contact became something else');
+    const seen: string[] = [];
+    const inner = serve();
+    const db = { query: async (sql: string, p?: unknown[]) => { seen.push(sql); return inner.query(sql, p); } };
+    await listingById(db, ID);
+    assert.ok(seen.some((q) => q.includes('FROM listings_live')), 'the detail read did not run');
+    assert.ok(!seen.some((q) => q.includes('contact_phone')), 'the detail query selects the number');
   });
 
   test('zero quantity and zero min order are absence, not a value', async () => {
@@ -274,10 +272,11 @@ describe('the H3 route answers', () => {
     assert.equal(call, 3, 'the second look at the view was skipped');
   });
 
-  test('the schema names the phone it publishes and nothing that identifies the seller', () => {
+  test('the schema names no phone and nothing that identifies the seller', () => {
     const declared = Object.keys(LISTING_DETAIL_SCHEMA.properties as Record<string, unknown>);
-    assert.ok(declared.includes('contactPhone'), 'the call button is not declared');
-    for (const gone of ['ownerId', 'location', 'legacySlug', 'brandFolded', 'status',
+    assert.ok(declared.includes('locationUrl') && declared.includes('title'),
+      `the schema was not read: ${declared}`);
+    for (const gone of ['contactPhone', 'phone', 'whatsapp', 'ownerId', 'location', 'legacySlug', 'brandFolded', 'status',
                         'isActive', 'expiresAt', 'reviewNote']) {
       assert.ok(!declared.includes(gone), `the schema names ${gone}`);
     }

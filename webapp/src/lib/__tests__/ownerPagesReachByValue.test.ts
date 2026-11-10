@@ -98,7 +98,7 @@ const PAGES = {
       id: ID, slug: "asmant-riyadh-7h3k9q", title: "أسمنت مقاوم", description: "وصف", categoryKey: "cement", offerType: "sale",
       offerGroup: "sale", condition: "used", brand: "", model: "", quantity: 50, minOrder: 5, unitKey: "طن", unitRaw: null, price: 22,
       priceText: "", priceUnit: "perUnit", priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: null,
-      districtRaw: "", deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", contactPhone: NUMBER, locationUrl: "",
+      districtRaw: "", deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", locationUrl: "",
       specs: {}, images: ["https://files.mokawlon.com/x.webp"], postedAt: "2026-03-04T09:00:00.000Z",
     } as never, { city: "الرياض", district: null }) };
     return (await import("@/app/marketplace/[slug]/page")).default({ params: Promise.resolve({ slug: "asmant-riyadh-7h3k9q" }) } as never);
@@ -107,7 +107,7 @@ const PAGES = {
     const { detailFromCore } = await import("@/lib/models/propertyDetail");
     state.found = { kind: "page", similar: [], view: detailFromCore({
       id: ID, slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع", description: "وصف", propertyType: "villa", offerType: "sale",
-      offerGroup: "sale", advertiserRole: "owner", contactPhone: NUMBER, cityId: 1, regionId: 1, districtId: null, districtRaw: "",
+      offerGroup: "sale", advertiserRole: "owner", cityId: 1, regionId: 1, districtId: null, districtRaw: "",
       nationalAddress: "", locationUrl: "", area: 400, price: 2500000, priceNegotiable: false, dealStatus: null, adLicenseNumber: "7200012345",
       adLicenseExpiry: "2099-01-01", falLicenseNumber: "", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: {},
       images: [], postedAt: "2026-03-04T09:00:00.000Z", advertiserName: "", views: 0,
@@ -127,7 +127,7 @@ const PAGES = {
     const { contractorDetailFromCore } = await import("@/lib/models/contractorDetail");
     state.found = { kind: "page", similar: [], view: contractorDetailFromCore({
       id: ID, slug: "moassasat-albinaa-7h3k", matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1,
-      regionId: 1, verified: false, nafathVerified: false, phone: NUMBER, whatsapp: WHATSAPP, joinedAt: "2025-01-02", isAvailable: true,
+      regionId: 1, verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
       ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
       trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
       portfolio: [], portfolioTotal: 0, jobsDoneCount: 0,
@@ -137,11 +137,14 @@ const PAGES = {
 };
 
 // What each page draws for a visitor, written out: the set the walk must find, so a page that stops drawing one is seen.
+// Since 10 Nov (owner: contact through the app only) the listing's, the property's and the contractor's pages draw NO call
+// or WhatsApp link (core no longer sends the number; the build for the new backend draws «مراسلة» alone), and their
+// fixtures above carry none. The sponsored ad's page still draws both until the app's own step 2 (S3b).
 const DRAWN: Record<keyof typeof PAGES, string[]> = {
-  listing: ["call", "chat", "whatsapp"],
-  property: ["call", "chat", "whatsapp"],
+  listing: ["chat"],
+  property: ["chat"],
   ad: ["call", "whatsapp"],
-  contractor: ["call", "chat", "invite", "report", "save", "whatsapp"],
+  contractor: ["chat", "invite", "report", "save"],
 };
 
 describe("every way to reach somebody an owner's page draws is drawn inside HiddenFromOwner, read from the HTML", () => {

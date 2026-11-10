@@ -226,19 +226,28 @@ describe('the account\'s own row over HTTP (14)', () => {
     await app.close();
   });
 
-  test('A TYPED NUMBER IS SHOWN ONLY ONCE PROVED: the page keeps the login number until a code sent to it comes back (15, BE)', async (t) => {
+  test('A TYPED NUMBER IS PROVED BY A CODE SENT TO IT (15, BE) — and the public page shows NONE of the numbers, proved or not (10 Nov: contact through the app only)', async (t) => {
     if (needDb(t)) return;
     const app = server();
     const p = await signIn(app, PROVER, true, false);
-    const page = async () => (await app.inject({ method: 'GET', url: `/api/v1/contractors/me-${PROVER.slice(-4)}-x7k2m9` })).json();
+    // The contractor's public page. Since 10 Nov it carries no number at all (it used to carry the proved typed one, else the
+    // login one, which is what this test was written to hold): the page must ANSWER (a 404 would hold nothing), name the
+    // contractor, and contain none of the three numbers, before the proof, between the proofs and after a change.
+    const page = async () => {
+      const res = await app.inject({ method: 'GET', url: `/api/v1/contractors/me-${PROVER.slice(-4)}-x7k2m9` });
+      assert.equal(res.statusCode, 200, res.body);
+      for (const n of [PROVER, TYPED, TYPED_WA, '+966552170042']) assert.ok(!res.body.includes(n.slice(-9)), `the page carries ${n.slice(-4)}`);
+      const body = res.json();
+      assert.deepEqual([body.phone, body.whatsapp], [undefined, undefined]);
+      return body;
+    };
     const prove = (kind: string) => app.inject({ method: 'POST', url: '/api/v1/me/contact-proof', payload: { kind }, headers: p.headers });
     const check = (kind: string, code: string) =>
       app.inject({ method: 'POST', url: '/api/v1/me/contact-proof/verify', payload: { kind, code }, headers: p.headers });
 
     assert.deepEqual((await prove('contact')).json(), { error: { code: 'conflict', reason: 'no_number' } });
     await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: TYPED, whatsappPhone: TYPED_WA } }, headers: p.headers });
-    const before = await page();
-    assert.deepEqual([before.phone, before.whatsapp], [PROVER, PROVER], 'an unproved typed number is on the page');
+    await page();
 
     const asked = await prove('contact');
     assert.deepEqual([asked.statusCode, asked.json()], [200, { expiresInSeconds: 300 }]);
@@ -262,8 +271,7 @@ describe('the account\'s own row over HTTP (14)', () => {
     assert.equal(ok.statusCode, 200);
     assert.equal(ok.json().contractor.contactPhoneProved, true);
     assert.equal(ok.json().contractor.whatsappPhoneProved, false);
-    let now = await page();
-    assert.deepEqual([now.phone, now.whatsapp], [TYPED, TYPED], 'the proved number is not on the page');
+    await page();
     assert.equal((await check('contact', code)).json().error.code, 'no_pending_code', 'a code proved twice');
     assert.deepEqual((await prove('contact')).json(), { error: { code: 'conflict', reason: 'already_proved' } });
 
@@ -271,13 +279,11 @@ describe('the account\'s own row over HTTP (14)', () => {
     await owner!.query(`UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE kind = 'whatsapp'`);
     assert.equal((await prove('whatsapp')).statusCode, 200);
     assert.equal((await check('whatsapp', sent.get(TYPED_WA)!)).statusCode, 200);
-    now = await page();
-    assert.deepEqual([now.phone, now.whatsapp], [TYPED, TYPED_WA]);
+    await page();
 
-    // CHANGING a number unproves it at once, and the page goes back to the login number.
+    // CHANGING a number unproves it at once.
     await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: '+966552170042' } }, headers: p.headers });
-    now = await page();
-    assert.deepEqual([now.phone, now.whatsapp], [PROVER, TYPED_WA], 'a changed number kept its proof');
+    await page();
     assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me', headers: p.headers })).json().contractor.contactPhoneProved, false);
     await app.close();
   });

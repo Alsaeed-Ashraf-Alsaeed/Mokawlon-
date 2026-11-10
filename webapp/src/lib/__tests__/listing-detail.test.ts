@@ -42,7 +42,7 @@ const coreDetail = (over: Partial<ListingDetail> = {}): ListingDetail => ({
   categoryKey: "cement", offerType: "sale", offerGroup: "sale", condition: "used", brand: "اليمامة", model: "م1",
   quantity: 50, minOrder: 5, unitKey: "طن", unitRaw: null, price: 22, priceText: "", priceUnit: "perUnit",
   priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: 7, districtRaw: "RAW-SENTINEL",
-  deliveryScope: "city", deliveryAvailable: true, dealStatus: "available", contactPhone: "+966500000000",
+  deliveryScope: "city", deliveryAvailable: true, dealStatus: "available",
   locationUrl: "https://maps.example/LOCATION-URL-SENTINEL", specs: { grade: "مقاوم" },
   images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", views: 0, ...over,
 });
@@ -77,7 +77,9 @@ describe("the page's shape, from either database", () => {
     expect(pg.advertKey).toBe(coreDetail().id);
     expect(detailFromListing(listing()).advertKey).toBeNull();
     expect(JSON.stringify(pg)).not.toMatch(/SENTINEL/);
-    expect(pg.contactDigits).toBe("966500000000");
+    // No number from the new backend (owner, 10 Nov), even from a body that still carried one.
+    expect(pg.contactDigits).toBe("");
+    expect(listingDetailFromCore({ ...coreDetail(), contactPhone: "+966500000000" } as never, { city: "الرياض", district: null }).contactDigits).toBe("");
   });
 
   it("a Firestore page names its advertiser as posted; a blank name is no line", () => {

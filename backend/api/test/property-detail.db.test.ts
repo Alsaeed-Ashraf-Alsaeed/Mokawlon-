@@ -372,8 +372,9 @@ describe('a legacy address is checked against the view, not just the redirect ta
       'an injected spec key reached the page through the real catalogue');
     assert.equal(body.specs.bathrooms, 4,
       'the real spec was dropped too, so the check above proves nothing');
-    // And the endpoint carries what the board does not.
-    assert.equal(body.contactPhone, '+966500000000');
+    // And the endpoint carries what the board does not. The contact number is not it:
+    // `no-contact-numbers-published.db.test.ts` looks for the value in every body.
+    assert.equal((body as unknown as Record<string, unknown>).contactPhone, undefined);
     assert.equal(body.images.length, 3, 'images come back in ordinal order');
   });
 

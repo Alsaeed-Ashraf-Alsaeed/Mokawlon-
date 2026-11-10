@@ -1,54 +1,27 @@
 // منصة مقاولون — C2, one contractor's public page.
 //
-// ## THIS ROUTE PUBLISHES THE CONTRACTOR'S PHONE, by owner decision
+// ## THIS ROUTE PUBLISHES NO PHONE NUMBER, by owner decision of 10 November 2026
 //
-// YOUR-STEPS AQ, answered 14 September 2026. Asked "is a contractor's phone
-// public?", answered yes. The migration had built the opposite — the view
-// selected no phone, this interface declared none, and C9 was to be the only
-// route to a number — while the live site has always put it on the profile, in
-// the call button and in the structured data. The owner chose the live design.
+// It used to publish two: `phone` (the number the contractor logs in with, or their proved
+// typed contact number) and `whatsapp`. YOUR-STEPS AQ, 14 September 2026, had answered «is a
+// contractor's phone public?» with yes, and the call and WhatsApp buttons on the profile and
+// the `telephone` in its structured data followed from it. On 10 November the owner said
+// «so that the contact should be through the app only», asked where it applies and answered
+// «Everywhere a user contacts another user». That supersedes AQ for this page: a client
+// contacts a contractor by the chat (`POST /api/v1/chats` {otherUserId}), the quote
+// request or the project, all of which the server routes without ever showing the number.
 //
-// `0200_contractor_directory_phone.sql` carries the full argument, including why
-// it is `accounts.phone` and not `contractor_profiles.contact_phone`: the
-// Firestore source has a single phone per user.
+// So neither number is selected, carried or declared: not the login number, not
+// `contractor_profiles.contact_phone` or `whatsapp_phone` (and not the proof columns that
+// decided when a typed one could replace the login number, 0222, which no longer decides
+// anything here). A response schema alone was the last defence once `0202` took the column
+// out of the shared view, and it still is; the SQL no longer reads them, which is a better
+// defence than a schema that drops them. `no-contact-numbers-published.db.test.ts` looks for
+// the VALUE of the login number, the typed contact and the WhatsApp number, in every body.
 //
-// 0200's other reason — "nothing writes the two profile columns" — STOPPED BEING TRUE
-// in batch 14: B2 (`PATCH /me`, `me.ts`) lets a contractor store a contact number, a
-// WhatsApp number and a website. They are NOT published: this page still shows the
-// login number, and none of the three. Publishing a typed number instead (0200's "that
-// becomes the published number") is an owner decision not yet taken — a typed number
-// has no proof it is the contractor's (docs/YOUR-STEPS.md, BE). 0200 is applied and its
-// comment cannot change, so this is where the correction lives (mokawlon-a0).
+// WHAT STILL REACHES A PHONE: the ADDRESS. See below.
 //
-// `0202` then took the column back OUT of the shared view and this route reads
-// it from `accounts` directly. The reason is worth carrying here because it
-// generalises: `contractor_directory` is `security_invoker`, `0020` hides
-// `phone` from `mokawlon_ro`, and a caller lacking one column a view SELECTs is
-// refused the view entire — so adding the column made a bare
-// `count(*) FROM contractor_directory` fail for the reporting role
-// (`mokawlon-2f` measured it). A shared view is the wrong place for a column not
-// every reader of it may see.
-//
-// THIS IS NOT THE SELLER RULE REVERSED, and the distinction matters because the
-// two look identical from a distance. `listing-detail.ts:228` refuses to fall
-// back from a seller's published `contact_phone` to the number they log in with.
-// That still holds and is untouched. A seller's advert either carries a number
-// they chose or it carries none; a CONTRACTOR's account is itself the
-// advertisement, and the owner has decided the number on it is public.
-//
-// ## The other two defences stand, and one of them now matters more
-//
-// The database applies its rules as the API's own login, and the response schema
-// drops what it does not name. What has gone is the first of the three — the
-// view no longer lacks a contact column — so the schema is now the only thing
-// between `contractor_profiles.contact_phone`/`whatsapp_phone` and a response.
-// The adversarial tests stay for exactly that reason: they put a phone in and
-// watch something remove it, and there is one fewer layer to catch a mistake.
-//
-// THE LIST ROUTE IS NOT CHANGED. C1 selects its own columns from the same view
-// and still publishes no number: a list returns many rows per request, so a
-// phone there is a bulk-harvest surface in a way a detail page is not. A card
-// links to the profile and the profile carries the number.
+// THE LIST ROUTE IS UNCHANGED: C1 never published a number.
 //
 // WHAT IS NEW HERE IS THE ADDRESS. This route resolves three forms, and the
 // third of them IS A PHONE NUMBER: the site's old contractor pages were
@@ -122,17 +95,6 @@ export interface ContractorDetail {
   regionId: number | null;
   verified: boolean;
   nafathVerified: boolean;
-  /**
-   * The contractor's business contact. Public by owner decision (AQ) — see the
-   * header. `''` when the account somehow has none, never a fallback to
-   * anything else.
-   */
-  phone: string;
-  /**
-   * The number the WhatsApp button opens: the contractor's PROVED WhatsApp number, else
-   * `phone`. Never an unproved typed number (owner decision BE, 0222).
-   */
-  whatsapp: string;
   joinedAt: string;
   isAvailable: boolean;
   ratingCount: number;
@@ -310,8 +272,6 @@ function detail(r: Record<string, unknown>, matchedBy: MatchedBy): ContractorDet
     // account passed Nafath is the whole of the public fact, and the WHEN is
     // nobody's business.
     nafathVerified: r.nafath_verified_at !== null && r.nafath_verified_at !== undefined,
-    phone: String(r.proved_contact ?? r.login_phone ?? ''),
-    whatsapp: String(r.proved_whatsapp ?? r.proved_contact ?? r.login_phone ?? ''),
     // The Riyadh DAY, never the instant — as C1's card (`contractors.ts` says why). The
     // card rounded it and this page, one link away, still published the instant to the
     // microsecond (`mokawlon-47`, 8a verification).
@@ -359,24 +319,6 @@ export async function contractorById(
   // client that trusted the declared array type would read `null.length`.
   const { rows } = await db.query(
     `SELECT d.id, d.slug, d.name, d.image_url, d.about_me, d.city_id, d.region_id,
-            -- THE PHONE COMES FROM accounts, NOT FROM THE VIEW, and that is
-            -- not a style choice. 0200 put it in contractor_directory and made
-            -- the whole view unreadable to mokawlon_ro: 0020 hides phone from
-            -- the reporting role, the view is security_invoker, and a caller who
-            -- lacks ONE column a view selects is refused the view entire, bare
-            -- count included. 0202 took it back out.
-            --
-            -- A shared view is the wrong place for a column not every reader
-            -- may see. This subquery is one primary-key lookup on the single row
-            -- this route already fetched, and only mokawlon_app can run it.
-            (SELECT a.phone FROM accounts a WHERE a.id = d.id) AS login_phone,
-            -- A TYPED NUMBER ONLY ONCE PROVED (owner decision BE, 0222): a code sent to it
-            -- came back. Unproved, the page keeps the login number, as it always has; a
-            -- changed number is unproved again by 0222's trigger.
-            (SELECT CASE WHEN p.contact_phone_proved_at IS NOT NULL THEN p.contact_phone END
-               FROM contractor_profiles p WHERE p.account_id = d.id) AS proved_contact,
-            (SELECT CASE WHEN p.whatsapp_phone_proved_at IS NOT NULL THEN p.whatsapp_phone END
-               FROM contractor_profiles p WHERE p.account_id = d.id) AS proved_whatsapp,
             d.verification_status, d.nafath_verified_at,
             to_char(d.created_at AT TIME ZONE 'Asia/Riyadh', 'YYYY-MM-DD') AS joined_on,
             d.is_available, d.rating_count, d.rating_avg,
@@ -470,8 +412,6 @@ export const CONTRACTOR_DETAIL_SCHEMA = {
     regionId: { type: ['integer', 'null'] },
     verified: { type: 'boolean' },
     nafathVerified: { type: 'boolean' },
-    phone: { type: 'string' },
-    whatsapp: { type: 'string' },
     joinedAt: { type: 'string' },
     isAvailable: { type: 'boolean' },
     ratingCount: { type: 'integer' },

@@ -234,35 +234,29 @@ describe('what the route answers', () => {
     // own comment — "without this the schema is asserted about a value that was
     // never there" — and I wrote the merged version anyway.
     //
-    // `phone` LEFT THIS LIST ON 14 SEPTEMBER 2026 and the test is stronger for
-    // it. YOUR-STEPS AQ: the owner was asked whether a contractor's phone is
-    // public and said yes, so `d.phone` is now a declared field. The two
-    // columns beside it are NOT — `contractor_profiles.contact_phone` and
-    // `whatsapp_phone` sit on the table this view joins and `mokawlon_app` may
-    // read both. Since batch 14 a contractor writes them, and since 15 (owner
-    // decision BE) they reach the page ONLY through the query's own proved_*
-    // columns: raw, as here, they must never come through.
-    //
-    // Which makes this a sharper adversarial case than it was. Before, every
-    // phone-shaped column had to vanish, and a test that drops everything
-    // cannot tell shaping from a typo. Now the row carries THREE numbers and
-    // exactly one must survive, so the assertion distinguishes "the shaping
-    // builds a declared field list" from "the shaping drops anything that looks
-    // like a phone".
-    const OWN = '+9665YYYYYYYY';
-    const { db } = fake([[/portfolio_total/, [directoryRow({
-      contact_phone: LEAK, whatsapp_phone: LEAK, login_phone: OWN, proved_contact: null, proved_whatsapp: null,
+    // THE LIST IS ALL THE NUMBERS NOW. Until 10 November 2026 (owner: «contact through the
+    // app only», everywhere a user contacts another user) `phone` and `whatsapp` were
+    // declared fields, YOUR-STEPS AQ having made a contractor's phone public, and this test
+    // asserted exactly one of the numbers on the row survived. None does. The row below
+    // carries every number the query ever read: the raw profile columns, the login number
+    // and both proved copies, and the shaping must not build any of them into the body.
+    const { db, seen } = fake([[/portfolio_total/, [directoryRow({
+      contact_phone: LEAK, whatsapp_phone: LEAK, login_phone: LEAK, proved_contact: LEAK,
+      proved_whatsapp: LEAK, phone: LEAK, whatsapp: LEAK,
       email: 'x@y.z', suspension_reason: 'fraud', name_folded: 'x', search: 'x',
     })]]]);
     const body = await contractorById(db, ID, 'id') as unknown as Record<string, unknown>;
-    for (const leaked of ['contact_phone', 'whatsapp_phone', 'email',
+    for (const leaked of ['contact_phone', 'whatsapp_phone', 'login_phone', 'proved_contact',
+                          'proved_whatsapp', 'phone', 'whatsapp', 'email',
                           'suspension_reason', 'name_folded', 'search']) {
       assert.equal(body[leaked], undefined, `the shaping passed ${leaked} through`);
     }
-    assert.equal(body.phone, OWN, 'the contractor s own number was dropped (AQ says it is public)');
-    assert.equal(body.whatsapp, OWN, 'with nothing proved, WhatsApp is not the login number');
-    assert.ok(!JSON.stringify(body).includes('XXXX'),
-      'a number the contractor never published reached the body');
+    assert.ok(!JSON.stringify(body).includes('XXXX'), 'a number reached the body');
+    // And the query no longer READS them, which is the better defence than dropping them.
+    const sql = seen.map((q) => q.sql).join('\n');
+    for (const column of ['contact_phone', 'whatsapp_phone', 'a.phone']) {
+      assert.ok(!sql.includes(column), `the contractor query reads ${column}`);
+    }
     // The control: it did not simply return nothing.
     assert.equal(body.name, 'مؤسسة النصر');
     assert.equal(body.verified, true);
@@ -273,21 +267,19 @@ describe('what the route answers', () => {
       // Tested with the shaping out of the way — a handler that returns both
       // kinds of number directly — so this asserts the schema and not `detail()`.
       //
-      // `phone` IS DECLARED NOW (AQ, 14 September 2026) and `contactPhone` is
-      // not. So the schema must keep one and drop the other, which is a real
-      // test of the declaration rather than of the serialiser's appetite: a
-      // schema that dropped everything would pass the old version of this test.
-      const OWN = '+9665YYYYYYYY';
+      // Nothing phone-shaped is declared (10 November 2026), so a handler that returns
+      // every spelling of a number must come out with none of them, and with the name:
+      // a schema that dropped everything would pass the first half alone.
       const app = Fastify({ logger: false });
       app.get('/x', { schema: { response: { 200: CONTRACTOR_DETAIL_SCHEMA } } },
         async () => ({ id: 'a', matchedBy: 'id', name: 'n', verified: false,
-                       contactPhone: LEAK, whatsappPhone: LEAK, phone: OWN }));
+                       contactPhone: LEAK, whatsappPhone: LEAK, phone: LEAK, whatsapp: LEAK }));
       const res = await app.inject({ method: 'GET', url: '/x' });
       assert.equal(res.body.includes('XXXX'), false,
-        'the response schema kept a number the contractor never published');
-      assert.equal(res.json().phone, OWN, 'the schema dropped the declared phone');
-      assert.equal(res.json().contactPhone, undefined);
-      assert.equal(res.json().whatsappPhone, undefined);
+        'the response schema kept a number');
+      for (const gone of ['phone', 'whatsapp', 'contactPhone', 'whatsappPhone']) {
+        assert.equal(res.json()[gone], undefined, `the schema declares ${gone}`);
+      }
       assert.equal(res.json().name, 'n', 'the schema dropped everything');
       await app.close();
     });

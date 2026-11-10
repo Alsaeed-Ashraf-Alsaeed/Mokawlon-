@@ -223,7 +223,9 @@ export function detailFromCore(
     extraLicenseNumber: d.extraLicenseNumber,
     hasDisputes: d.hasDisputes,
     rightsNotes: d.rightsNotes,
-    contactPhone: d.contactPhone,
+    // No number from the new backend (owner, 10 Nov: contact through the app only): core's G5 no longer
+    // sends `contactPhone`, and the page draws no call or WhatsApp button for an empty string.
+    contactPhone: "",
     // The database's own count (content_view_counts), as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
     views: d.views,
     reportedPhone: "",

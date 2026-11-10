@@ -2,16 +2,19 @@
 //
 // The click-through from H1, and the listings analogue of G5. Same split: the
 // board carries what a grid tile needs, the detail page carries what a buyer
-// needs to act — the contact number, the seller's maps link, the full image set
-// and the specs.
+// needs to act — the seller's maps link, the full image set and the specs.
 //
-// ## The phone is published here, and it is the same argument as G5's
+// ## NO PHONE IS PUBLISHED HERE ANY MORE (owner, 10 November 2026)
 //
-// H1 withholds `contact_phone`; this endpoint serves it. A listing is somebody
-// advertising goods and the number is how you buy them — the product-versus-
-// person test lands on "product", exactly as it does for a property advert and
-// unlike a request, where the location and the phone belong to a household that
-// wants work done rather than to a thing being sold.
+// This endpoint used to serve `contact_phone`, the number a buyer rang. «So that the
+// contact should be through the app only», asked where it applies and answered «Everywhere
+// a user contacts another user»: the call and WhatsApp buttons are gone, so the number is
+// not selected, not carried and not declared. A buyer reaches the seller by the chat the
+// app opens FROM the advert (`POST /api/v1/chats` {listingId}). `contact_phone` stays in
+// `listings` for the owner's own edit form (`myListing`) and nobody else. The rule that
+// the number never falls back to the login number is therefore moot here, and the test
+// that pinned it now pins the opposite: `no-contact-numbers-published.db.test.ts`
+// looks for the VALUE, in every body.
 //
 // ## THE ADDRESS ITSELF CAN BE A PHONE NUMBER, which is new
 //
@@ -243,17 +246,6 @@ export interface ListingDetail {
   deliveryScope: string | null;
   deliveryAvailable: boolean;
   dealStatus: string | null;
-  /**
-   * The reason this endpoint exists — how a buyer reaches the seller.
-   *
-   * NEVER FALLS BACK TO THE OWNER'S LOGIN NUMBER. `contact_phone` is the number
-   * the seller chose to publish; `accounts.phone` is the one they log in with,
-   * and G5's detail page had exactly this trap. A null contact means no call
-   * button, not the login. The column is `NOT NULL DEFAULT ''` so the empty
-   * string is the absence, and `String(… ?? '')` below cannot reach for
-   * anything else. (`mokawlon-e6`.)
-   */
-  contactPhone: string;
   /** The seller's own maps link. The coordinate itself is published nowhere. */
   locationUrl: string;
   specs: Record<string, unknown>;
@@ -287,7 +279,7 @@ export async function listingById(
             l.unit_key, l.unit_raw, l.price, l.price_text, l.price_unit,
             l.price_negotiable, l.vat_included, l.city_id, l.region_id,
             l.district_id, l.district_raw, l.delivery_scope, l.delivery_available,
-            l.deal_status, l.contact_phone, l.location_url, l.specs, l.posted_at,
+            l.deal_status, l.location_url, l.specs, l.posted_at,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id),
                      '{}') AS images,
@@ -338,7 +330,6 @@ export async function listingById(
     deliveryScope: str(r.delivery_scope),
     deliveryAvailable: r.delivery_available === true,
     dealStatus: str(r.deal_status),
-    contactPhone: String(r.contact_phone ?? ''),
     locationUrl: String(r.location_url ?? ''),
     specs: filterListingSpecs(cat, families, str(r.category_key),
                               str(r.offer_group), r.specs),
@@ -381,7 +372,6 @@ export const LISTING_DETAIL_SCHEMA = {
     deliveryScope: { type: ['string', 'null'] },
     deliveryAvailable: { type: 'boolean' },
     dealStatus: { type: ['string', 'null'] },
-    contactPhone: { type: 'string' },
     locationUrl: { type: 'string' },
     specs: { type: 'object', additionalProperties: true },
     images: { type: 'array', items: { type: 'string' } },

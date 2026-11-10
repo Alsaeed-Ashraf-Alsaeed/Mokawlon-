@@ -3,9 +3,21 @@
 // The click-through from G1. What is different from the board is not the row —
 // it is the same row from the same view — but WHAT MAY BE PUBLISHED. `G1`'s
 // comment sets out the split and this is the other half of it: the detail page
-// is where `contact_phone`, `national_address`, `location_url` and the licence
-// numbers are for. A buyer deciding on a property needs the number to call and
-// the licence to check; a card in a grid needs neither.
+// is where `national_address`, `location_url` and the licence numbers are for. A
+// buyer deciding on a property needs the licence to check; a card in a grid
+// needs neither.
+//
+// ## THIS PAGE PUBLISHES NO PHONE NUMBER (owner, 10 November 2026)
+//
+// «so that the contact should be through the app only», asked where it applies and
+// answered «Everywhere a user contacts another user». The number the advertiser typed
+// (`contact_phone`) used to be here, for the call and WhatsApp buttons; those buttons are
+// gone, so the number is not selected, not carried and not declared. A buyer reaches the
+// advertiser by the chat the app opens FROM the advert (`POST /api/v1/chats`
+// {propertyId}), where the server finds the owner from the live view.
+// `contact_phone` stays in `properties` for two readers only: the owner's own edit form
+// (`myProperty`) and the moderator's review (`propertyQueue`). Pinned by
+// `no-contact-numbers-published.db.test.ts`, which looks for the VALUE in every body.
 //
 // ## `specs` is the whole problem, and the catalogue is the answer
 //
@@ -288,7 +300,6 @@ export interface PropertyDetail {
   offerType: string | null;
   offerGroup: string | null;
   advertiserRole: string | null;
-  contactPhone: string;
   cityId: number | null;
   regionId: number | null;
   districtId: number | null;
@@ -358,7 +369,7 @@ export async function propertyById(
 ): Promise<PropertyDetail | null> {
   const { rows } = await db.query(
     `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type,
-            p.offer_group, p.advertiser_role, p.contact_phone, p.city_id,
+            p.offer_group, p.advertiser_role, p.city_id,
             p.region_id, p.district_id, p.district_raw, p.national_address,
             p.location_url, p.area, p.price, p.price_negotiable, p.deal_status,
             p.ad_license_number,
@@ -400,7 +411,6 @@ export async function propertyById(
     offerType: str(r.offer_type),
     offerGroup: str(r.offer_group),
     advertiserRole: str(r.advertiser_role),
-    contactPhone: String(r.contact_phone ?? ''),
     cityId: num(r.city_id),
     regionId: num(r.region_id),
     districtId: num(r.district_id),
@@ -461,7 +471,6 @@ export const PROPERTY_DETAIL_SCHEMA = {
     offerType: { type: ['string', 'null'] },
     offerGroup: { type: ['string', 'null'] },
     advertiserRole: { type: ['string', 'null'] },
-    contactPhone: { type: 'string' },
     cityId: { type: ['integer', 'null'] },
     regionId: { type: ['integer', 'null'] },
     districtId: { type: ['integer', 'null'] },

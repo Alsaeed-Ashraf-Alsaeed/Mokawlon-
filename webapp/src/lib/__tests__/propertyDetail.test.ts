@@ -33,7 +33,7 @@ const RAW_DISTRICT = "RAW-DISTRICT-SENTINEL-5E";
 const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099a9001", slug: "villa-sale-riyadh-7h3k9q", title: "فيلا للبيع",
   description: "وصف", propertyType: "villa", offerType: "sale", offerGroup: "sale", advertiserRole: "broker",
-  contactPhone: "+966500000000", cityId: 1, regionId: 1, districtId: 7, districtRaw: RAW_DISTRICT,
+  cityId: 1, regionId: 1, districtId: 7, districtRaw: RAW_DISTRICT,
   nationalAddress: NATIONAL_ADDRESS, locationUrl: "https://maps.app.goo.gl/x", area: 400, price: 2500000,
   priceNegotiable: true, dealStatus: "reserved", adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01",
   falLicenseNumber: "1100", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: { bathrooms: 4 },
@@ -78,9 +78,9 @@ describe("the page's public surface, from both databases", () => {
 
 describe("a Postgres page's values", () => {
   it("EVERY FIELD, written out — a blanked contact or a dropped dispute is a page that lies", () => {
-    // Pinned whole: `toMatchObject` on eight fields let a blanked contactPhone (no call
-    // button on any page), hasDisputes forced false (the disclosure REGA requires)
-    // and description <- title all pass (`mokawlon-47`).
+    // Pinned whole: `toMatchObject` on eight fields let hasDisputes forced false (the
+    // disclosure REGA requires) and description <- title pass (`mokawlon-47`). The contact
+    // number is blank on purpose since 10 Nov (contact through the app only), and pinned so.
     const view = detailFromCore(core({ hasDisputes: true, rightsNotes: "رهن لدى البنك" }), PLACE, "FsAutoId");
     expect({ ...view, postedAt: view.postedAt?.toISOString() }).toEqual({
       canonicalPath: "/properties/villa-sale-riyadh-7h3k9q",
@@ -111,7 +111,8 @@ describe("a Postgres page's values", () => {
       extraLicenseNumber: "",
       hasDisputes: true,
       rightsNotes: "رهن لدى البنك",
-      contactPhone: "+966500000000",
+      // No number from the new backend (owner, 10 Nov: contact through the app only).
+      contactPhone: "",
       // The database's own count, as the listing's page shows it (rev11's FEATURE REVIEW 27, F-2).
       views: 7,
       reportedPhone: "",

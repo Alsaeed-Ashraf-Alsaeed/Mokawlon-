@@ -50,7 +50,7 @@ const fsReview: Review = {
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0001", slug: "moassasat-albinaa-7h3k", matchedBy: "slug",
   name: "مؤسسة البناء", imageUrl: "", aboutMe: "نبذة", cityId: 1, regionId: 1, verified: false,
-  nafathVerified: false, phone: PHONE, whatsapp: PHONE, joinedAt: "2025-01-02", isAvailable: true, ratingCount: 4,
+  nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true, ratingCount: 4,
   ratingAvg: 4.5, avgResponseMinutes: 42.5, hourlyRateMinor: 20000, hourlyRateText: " 200 ريال ",
   trades: [{ tradeId: 9, ordinal: 1, isPrimary: false }, { tradeId: 7, ordinal: 2, isPrimary: true }],
   serviceAreas: [{ cityId: 1, isPrimary: true }],
@@ -125,13 +125,12 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
       .toBe("/contractor/01890a5d-ac96-774b-bcce-b302099d0001");
   });
 
-  it("the contact number is in `phone` and `whatsapp` and NOWHERE ELSE: no write key, no reviewer key", () => {
-    expect(v.phone).toBe(PHONE);
-    expect(v.whatsapp).toBe(PHONE);
+  it("a Postgres page carries NO contact number (owner, 10 Nov), and no write key, no reviewer key", () => {
+    expect(v.phone).toBe("");
+    expect(v.whatsapp).toBe("");
     expect(v.writeKey).toBeNull();
     expect(v.reviews[0].raterKey).toBeNull();
-    const { phone: _phone, whatsapp: _whatsapp, ...rest } = v;
-    expect(JSON.stringify(rest)).not.toContain("552170006");
+    expect(JSON.stringify(v)).not.toContain("552170006");
     expect(pageActions(v, "firebase")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
 
@@ -149,9 +148,10 @@ describe("a Postgres contractor's page carries one number, in one field", () => 
     expect(pageActions({ ...v, saveKey: null }, "api")).toEqual({ review: false, reply: false, leadCounter: false, chat: false, save: false, report: false, invite: false });
   });
 
-  it("a separate PROVED WhatsApp number opens WhatsApp, and the call button keeps `phone` (15, BE)", () => {
-    const w = contractorDetailFromCore(core({ whatsapp: PROVED_WA }), [], names);
-    expect([w.phone, w.whatsapp]).toEqual([PHONE, PROVED_WA]);
+  it("a body that STILL carries numbers (an older server) is not read: the page gets none", () => {
+    const w = contractorDetailFromCore(core({ phone: PHONE, whatsapp: PROVED_WA } as unknown as Partial<CoreDetail>), [], names);
+    expect([w.phone, w.whatsapp]).toEqual(["", ""]);
+    expect(JSON.stringify(w)).not.toContain(PROVED_WA);
   });
 
   it("a nameless contractor reads «مقاول», never a number", () => {

@@ -92,7 +92,7 @@ const PHONE = "+966552170006";
 
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: ACCOUNT, slug: SLUG, matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1, regionId: 1,
-  verified: false, nafathVerified: false, phone: PHONE, whatsapp: PHONE, joinedAt: "2025-01-02", isAvailable: true,
+  verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
   ratingCount: 39, ratingAvg: 4.5, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
   trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
   portfolio: [], portfolioTotal: 0, jobsDoneCount: 0, ...over,

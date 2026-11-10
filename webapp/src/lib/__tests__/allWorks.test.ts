@@ -78,7 +78,7 @@ const work = (i: number): CoreDetail["portfolio"][number] => ({
 });
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: ACCOUNT, slug: SLUG, matchedBy: "slug", name: "مؤسسة البناء", imageUrl: "", aboutMe: "", cityId: 1, regionId: 1,
-  verified: false, nafathVerified: false, phone: PHONE, whatsapp: PHONE, joinedAt: "2025-01-02", isAvailable: true,
+  verified: false, nafathVerified: false, joinedAt: "2025-01-02", isAvailable: true,
   ratingCount: 0, ratingAvg: null, avgResponseMinutes: null, hourlyRateMinor: null, hourlyRateText: "",
   trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }], serviceAreas: [{ cityId: 1, isPrimary: true }],
   portfolio: Array.from({ length: 12 }, (_, i) => work(i + 1)), portfolioTotal: 23, jobsDoneCount: 0, ...over,

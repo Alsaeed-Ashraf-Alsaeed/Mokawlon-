@@ -153,7 +153,9 @@ export function listingDetailFromCore(
     // delivery was available — a contradiction the loader now resolves (6a). A consistent
     // Firestore listing that does not deliver printed no delivery line; so neither does this.
     deliveryScope: card.deliveryScope === "none" ? null : card.deliveryScope,
-    contactDigits: d.contactPhone.replace(/\D/g, ""),
+    // No number from the new backend (owner, 10 Nov: contact through the app only): the page draws no call
+    // or WhatsApp button for an empty string, and core's H3 no longer sends `contactPhone`.
+    contactDigits: "",
     specs: d.specs,
     postedAt: posted && !Number.isNaN(posted.getTime()) ? posted : null,
     views: d.views,

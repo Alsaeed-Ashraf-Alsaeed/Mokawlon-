@@ -229,8 +229,11 @@ export function contractorDetailFromCore(
     joinedAt: riyadhDay(d.joinedAt),
     trades: names.trades,
     aboutMe: d.aboutMe,
-    phone: d.phone,
-    whatsapp: d.whatsapp,
+    // NO NUMBER FROM THE NEW BACKEND (owner, 10 Nov: contact through the app only). Core's C2 no longer
+    // sends `phone` or `whatsapp`, and a body that did (an older server) is still not read: the page
+    // draws no call or WhatsApp button and no `telephone` for an empty string.
+    phone: "",
+    whatsapp: "",
     portfolio: d.portfolio.map(workFromCore),
     portfolioTotal: d.portfolioTotal,
     allWorks: allWorksLink(canonicalPath, d.portfolioTotal, d.portfolio.length),

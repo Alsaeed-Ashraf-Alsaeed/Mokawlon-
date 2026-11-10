@@ -314,23 +314,26 @@ describe('the detail body carries what a buyer needs and no handle on the seller
     posted_at: new Date('2026-03-04T09:00:00Z'), ...over,
   });
 
-  test('it carries the contact number the board drops, and drops what neither shows',
+  test('it carries the address and licence the board drops, and no number at all',
     async () => {
-      // The other half of the split argued in `properties.ts`. `contact_phone`
-      // is the reason this endpoint exists; `owner_id` and `location` are not
-      // carried by either, for reasons that do not change between them.
+      // The other half of the split argued in `properties.ts`. Since 10 November the
+      // contact number is on NEITHER (owner: contact through the app only), and
+      // `owner_id` and `location` never were, for reasons that do not change.
+      const seen: string[] = [];
       resetSpecCatalogue();
-      const db = answering({
+      const inner = answering({
         properties_live: [row({ owner_id: ID, location: '(46,24)' })],
         spec_fields: CATALOGUE,
         property_types: TYPE_GROUPS,
       });
+      const db = { query: async (sql: string, p?: unknown[]) => { seen.push(sql); return inner.query(sql, p); } };
       const body = (await propertyById(db, ID))!;
-      assert.equal(body.contactPhone, '+966500000000');
+      assert.ok(!seen.some((q) => q.includes('contact_phone')), 'the detail query selects the number');
       assert.equal(body.nationalAddress, 'RRRD2929');
       assert.equal(body.adLicenseExpiry, '2027-01-01');
       const shape = body as unknown as Record<string, unknown>;
-      for (const gone of ['ownerId', 'owner_id', 'location', 'legacyKey', 'reviewNote']) {
+      for (const gone of ['contactPhone', 'contact_phone', 'ownerId', 'owner_id', 'location',
+                          'legacyKey', 'reviewNote']) {
         assert.equal(shape[gone], undefined, `the detail page carries ${gone}`);
       }
       // The filter ran on the way through, so an injected key does not reach a
@@ -340,11 +343,12 @@ describe('the detail body carries what a buyer needs and no handle on the seller
 
   test('and the response schema names the coordinate nowhere', () => {
     const declared = Object.keys(PROPERTY_DETAIL_SCHEMA.properties as Record<string, unknown>);
-    for (const gone of ['location', 'ownerId', 'legacyKey', 'reviewNote', 'reviewedBy']) {
+    for (const gone of ['contactPhone', 'phone', 'whatsapp', 'location', 'ownerId', 'legacyKey',
+                        'reviewNote', 'reviewedBy']) {
       assert.ok(!declared.includes(gone), `the schema names ${gone}`);
     }
     // The control, and the one field whose presence is a regulatory requirement.
-    assert.ok(declared.includes('contactPhone') && declared.includes('adLicenseNumber'),
+    assert.ok(declared.includes('nationalAddress') && declared.includes('adLicenseNumber'),
       `the schema was not read: ${declared}`);
   });
 });
