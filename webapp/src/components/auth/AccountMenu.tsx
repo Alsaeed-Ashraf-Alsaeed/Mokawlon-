@@ -18,11 +18,14 @@ import { SIGNED_IN_MARK, holdsSignIn } from "@/lib/auth/signedInMark";
  * pulled the 668 KB Firebase SDK into every static, server-rendered page that
  * never touches Firestore. The cookie carries no authority — `/me` still
  * verifies the HTTP-only session server-side — it only decides whether to draw
- * "دخول" or "حسابي".
+ * "حسابي". A guest's "دخول" is the header's call to action since the owner made
+ * it the guest's main button (10 Nov 2026, `headerCta`), drawn by `SignInLink`
+ * below; this area draws nothing for a guest, so the header does not say
+ * "دخول" twice.
  *
  * Firebase is imported lazily, on click, when signing out. That is the one
  * moment the header genuinely needs it, and by then the user has asked for it.
- * (Its "دخول" links to /login, which Next prefetches. /login's form loads its
+ * (The header's "دخول" links to /login, which Next prefetches. /login's form loads its
  * engine only when it opens, so that prefetch carries no Firebase; before W-1g
  * it carried the SDK to every page a signed-out visitor opened. See `engine.ts`.)
  *
@@ -71,16 +74,35 @@ export function useSignedIn(): boolean {
   return ready === 1 && readSignedIn();
 }
 
+/** Where «دخول» leads: /login, told to come back here. The filters are part of where you were: `usePathname` alone
+ *  dropped them, so signing in from `/contractors?city=…&service=…` returned you to the unfiltered directory and made you
+ *  rebuild the search that made you want an account in the first place. */
+export function signInHref(pathname: string, search: string): string {
+  return `/login?next=${encodeURIComponent(search ? `${pathname}?${search}` : pathname)}`;
+}
+
+/** The guest's door, drawn by the header as its call to action (`headerCta`), inside a Suspense boundary as the account
+ *  area is: `useSearchParams` would otherwise opt whole static pages out of prerendering. */
+export function SignInLink({
+  className,
+  onClick,
+  children,
+}: {
+  className: string;
+  onClick?: () => void;
+  children: React.ReactNode;
+}) {
+  const pathname = usePathname();
+  const search = useSearchParams().toString();
+  return (
+    <Link href={signInHref(pathname, search)} spinner={false} onClick={onClick} className={className}>
+      {children}
+    </Link>
+  );
+}
+
 export function AccountMenu() {
   const router = useRouter();
-  const pathname = usePathname();
-  // The filters are part of where you were. `usePathname` alone dropped them,
-  // so signing in from `/contractors?city=…&service=…` returned you to the
-  // unfiltered directory and made you rebuild the search that made you want an
-  // account in the first place. `SiteHeader` puts this component in a Suspense
-  // boundary, which is what keeps `useSearchParams` from opting whole static
-  // pages out of prerendering.
-  const search = useSearchParams().toString();
   const [busy, setBusy] = useState(false);
 
   // 0 on the server and during hydration, 1 afterwards — so the markup matches
@@ -110,14 +132,8 @@ export function AccountMenu() {
   if (!ready) return <span className="w-16" aria-hidden="true" />;
 
   if (!signedIn) {
-    return (
-      <Link
-        href={`/login?next=${encodeURIComponent(search ? `${pathname}?${search}` : pathname)}`}
-        className="shrink-0 rounded-xl px-3.5 py-2 text-[15px] font-medium text-ink-muted transition-colors duration-fast hover:bg-accent-soft hover:text-accent"
-      >
-        دخول
-      </Link>
-    );
+    // A guest's «دخول» is the header's call to action beside this (`SignInLink`).
+    return null;
   }
 
   async function signOut() {

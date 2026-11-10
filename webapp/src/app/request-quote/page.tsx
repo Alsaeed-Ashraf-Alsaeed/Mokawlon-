@@ -56,7 +56,7 @@ export default async function RequestQuotePage({
   searchParams: Search;
 }) {
   const { service, city, min, max } = await searchParams;
-  // A pair the wrong way round is no budget anybody stated: the estimator never hands one over, and the form has no
+  // A pair the wrong way round is no budget anybody stated: nothing on the site links with one, and the form has no
   // budget field to correct it on, so it reads as unstated — where the new backend's D3 would refuse it
   // (budget_backwards) once the number is proven.
   const [low, high] = [budgetParam(min), budgetParam(max)];

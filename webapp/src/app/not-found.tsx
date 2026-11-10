@@ -44,7 +44,6 @@ export default function NotFound() {
               { href: "/requests", label: "طلبات المشاريع" },
               { href: "/marketplace", label: "سوق المواد" },
               { href: "/trades", label: "التخصصات" },
-              { href: "/cost-estimator", label: "حاسبة التكلفة" },
               { href: "/support", label: "الدعم" },
             ].map((l) => (
               <li key={l.href}>

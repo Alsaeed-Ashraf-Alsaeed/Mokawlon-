@@ -100,8 +100,7 @@ bookmark list, always shown to a contractor.
 `lib/ui/widgets/profile/profile_sheets.dart:510-1120`. A bottom sheet, title
 **ماذا تريد ؟ (أطلب تنفيذ خدمة أو مشروع)**, subtitle **سيظهر طلبك للمقاولين**.
 Opened from: the requests tab empty state's action, the home feed's
-`onRequestService`, the profile tab's "اطلب خدمة" row, the cost estimator
-hand-off, and a دفتر أفكار hand-off (`initialInspiration` + `inspirationSource`).
+`onRequestService`, the profile tab's "اطلب خدمة" row, and a دفتر أفكار hand-off (`initialInspiration` + `inspirationSource`).
 
 ### 1.8 `InviteToBidSheet`
 `lib/ui/widgets/request/invite_to_bid_sheet.dart`. Bottom sheet opened from a
@@ -116,7 +115,8 @@ invite notification per (project, contractor).
 
 1. Customer opens the sheet (§1.7). `initState`
    (`profile_sheets.dart:600-618`) seeds `details`, `services`, `inspiration`,
-   `budgetMin/Max` from the constructor args (estimator / ideabook hand-off),
+   `budgetMin/Max` from the constructor args (the ideabook hand-off; the budget came only from
+   the cost estimator, removed 10 Nov 2026),
    **then** attaches the draft-save listeners, so seeding is not itself recorded
    as a draft.
 2. `_restoreDraft()` runs. It reads `SharedPreferences` key

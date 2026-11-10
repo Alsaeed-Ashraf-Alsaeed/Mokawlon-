@@ -119,7 +119,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 # The build reads Firestore.
 #
 # `next build` prerenders every page that declares `revalidate` — the homepage,
-# /trades, /ideas, /cost-estimator and all eighty /trades/[trade] landing pages
+# /trades, /ideas and all eighty /trades/[trade] landing pages
 # — and whatever those pages read at build time is what ships inside the image.
 # Without credentials the reads return empty and succeed, so the build passes
 # and the image is full of pages that render nothing. The homepage shipped with

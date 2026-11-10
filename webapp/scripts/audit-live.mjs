@@ -26,7 +26,6 @@ const PAGES = [
   ["contractor-profile", `/contractor/${enc("+966559020008")}`],
   ["marketplace", "/marketplace"],
   ["ideas", "/ideas"],
-  ["cost-estimator", "/cost-estimator"],
   ["requests", "/requests"],
   ["request-quote", "/request-quote"],
   ["login", "/login"],

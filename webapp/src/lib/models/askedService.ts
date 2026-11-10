@@ -254,7 +254,7 @@ export const locationLabel = (r: AskedServiceModel): string =>
  * who wrote only a ceiling is saying "no more than this", not "exactly this".
  *
  * Western digits, `en-US`, like every other figure in the product — offer
- * prices, the plan board, the cost estimator and the city counts all use it.
+ * prices, the plan board and the city counts all use it.
  * This was the one call site on `ar-SA`, whose numbering system is `arab`, so a
  * request's budget rendered "١٢٬٣٤٥ ريال" while the offers underneath it read
  * "12,345 ريال" — the two numbers a customer is there to compare, in two

@@ -402,24 +402,12 @@ export default async function Home() {
       </Section>
 
       {/* ---------------------------------------------------------------
-          TOOLS — the calculator and the materials market, as a two-up split
-          rather than two more card grids.
+          TOOLS — the materials market, as a split rather than one more card
+          grid. It stood beside the build-cost calculator until the owner
+          removed it (10 Nov 2026).
       --------------------------------------------------------------- */}
       <Section eyebrow="أدوات تفيدك" title="قبل أن تبدأ المشروع">
-        <div className="grid gap-5 lg:grid-cols-2">
-          <FeatureSplit
-            href="/cost-estimator"
-            title="حاسبة تكلفة البناء"
-            body="أدخل مساحة الدور وعدد الأدوار ومرحلة التنفيذ والمدينة، واحصل على نطاق تكلفة تقديري قبل أن تطلب عرض سعر واحد."
-            cta="احسب التكلفة"
-            icon={
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="4" y="2.5" width="16" height="19" rx="3" />
-                <path d="M8 7h8" />
-                <path d="M8.5 11.5h.01M12 11.5h.01M15.5 11.5h.01M8.5 15.5h.01M12 15.5h.01M15.5 15.5h3" />
-              </svg>
-            }
-          />
+        <div className="grid gap-5">
           <FeatureSplit
             href="/marketplace"
             title="سوق المواد والمعدات"

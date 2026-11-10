@@ -7,7 +7,6 @@ const shots = [
   ["d-requests", "/requests", false],
   ["d-marketplace", "/marketplace", false],
   ["d-landing", `/contractors/${encodeURIComponent("الرياض")}/${encodeURIComponent("كهربائي")}`, true],
-  ["d-cost", "/cost-estimator/jeddah", true],
 ];
 for (const [name, path, full] of shots) {
   const ctx = await b.newContext({ viewport: { width: 1440, height: 900 }, locale: "ar-SA" });

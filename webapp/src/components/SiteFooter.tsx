@@ -66,10 +66,7 @@ const COLUMNS: { title: string; links: { href: string; label: string }[] }[] = [
   {
     title: "أدوات وخدمات",
     links: [
-      { href: "/cost-estimator", label: "حاسبة تكلفة البناء" },
       { href: "/marketplace", label: "سوق المواد والمعدات" },
-      { href: "/cost-estimator/riyadh", label: "تكلفة البناء في الرياض" },
-      { href: "/cost-estimator/jeddah", label: "تكلفة البناء في جدة" },
     ],
   },
   {

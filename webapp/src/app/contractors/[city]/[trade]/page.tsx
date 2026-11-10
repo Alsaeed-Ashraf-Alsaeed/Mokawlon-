@@ -241,7 +241,6 @@ export default async function CityTradePage({ params }: Params) {
           href: `/request-quote?service=${encodeURIComponent(trade)}&city=${encodeURIComponent(city)}`,
           label: "اطلب عروض أسعار",
         }}
-        secondary={{ href: "/cost-estimator", label: "احسب التكلفة أولاً" }}
       />
     </main>
   );

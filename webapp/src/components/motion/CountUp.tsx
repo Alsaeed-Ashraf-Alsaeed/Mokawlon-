@@ -10,8 +10,9 @@ import { DELIBERATE } from "@/lib/motion";
 /**
  * Counts a figure up once it scrolls into view.
  *
- * The Flutter estimator does the same when a result appears — the numbers count
- * up from 0 rather than snapping in.
+ * The app's build-cost estimator did the same when a result appeared — the
+ * numbers counted up from 0 rather than snapping in — until the owner removed it
+ * (10 Nov 2026).
  *
  * ## Why the reduced-motion check is a store and not a hook call
  *

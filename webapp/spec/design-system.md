@@ -278,8 +278,8 @@ Before `locale: const Locale('ar')` was added, `MaterialApp` fell back to
 `en_US` and `Directionality.of` returned LTR everywhere. Roughly twenty screens
 had papered over that individually — **20 page files under `lib/ui/pages/`
 still wrap their own body in `Directionality(textDirection: TextDirection.rtl)`**,
-which is now a no-op (`main.dart:174-193`). (Three further pages —
-`welcome_screen.dart`, `otp_page.dart`, `cost_estimator_page.dart` — use
+which is now a no-op (`main.dart:174-193`). (Two further pages —
+`welcome_screen.dart`, `otp_page.dart` — use
 `Directionality` only to force *LTR* islands.) Counted over `lib/`:
 
 | Primitive | Occurrences |
@@ -308,7 +308,7 @@ Islands of LTR, all deliberate:
 | `country_code_picker.dart:47-48`, `:186-187` | dial-code runs |
 | `support_sheet.dart:120-122` | the published support number |
 | `chat_room_page.dart:481-490` | `_directionOf(text)`: first strong character wins — U+0600–U+06FF ⇒ RTL, A–Z/a–z ⇒ LTR, otherwise RTL |
-| `notifications_bell.dart:93`, `reviews/review_widgets.dart:175,321,497`, `rated_workers_carousel.dart:345,404,496,507`, `cost_estimator_page.dart:106,290,357,427`, `otp_page.dart:200,405`, `bid_defaults_page.dart:102`, `verification_page.dart:139`, `sponsored_ad_form_page.dart:351`, `project_plan_editor_page.dart:293`, `quote_form.dart:280`, `blocked_accounts_page.dart:180`, `chats_page.dart:349`, `welcome_screen.dart:219,247`, `profile_sheets.dart:1105` | numerals, counts, money and timestamps |
+| `notifications_bell.dart:93`, `reviews/review_widgets.dart:175,321,497`, `rated_workers_carousel.dart:345,404,496,507`, `otp_page.dart:200,405`, `bid_defaults_page.dart:102`, `verification_page.dart:139`, `sponsored_ad_form_page.dart:351`, `project_plan_editor_page.dart:293`, `quote_form.dart:280`, `blocked_accounts_page.dart:180`, `chats_page.dart:349`, `welcome_screen.dart:219,247`, `profile_sheets.dart:1105` | numerals, counts, money and timestamps |
 
 `reverse: true` scrollables are the chat log (`chat_room_page.dart:289`, `:564`)
 and the two admin queues (`sponsored_admin_page.dart:321`,

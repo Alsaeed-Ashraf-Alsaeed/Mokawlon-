@@ -34,13 +34,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })),
     { url: `${SITE}/properties/map`, changeFrequency: "daily", priority: 0.6 },
     { url: `${SITE}/request-quote`, changeFrequency: "monthly", priority: 0.9 },
-    { url: `${SITE}/cost-estimator`, changeFrequency: "monthly", priority: 0.8 },
-    // The five regional cost pages — static constants, no reads.
-    ...["riyadh", "jeddah", "dammam", "makkah", "madinah"].map((r) => ({
-      url: `${SITE}/cost-estimator/${r}`,
-      changeFrequency: "monthly" as const,
-      priority: 0.8,
-    })),
     { url: `${SITE}/trades`, changeFrequency: "monthly", priority: 0.8 },
     { url: `${SITE}/ideas`, changeFrequency: "weekly", priority: 0.8 },
     { url: `${SITE}/terms`, changeFrequency: "yearly", priority: 0.3 },

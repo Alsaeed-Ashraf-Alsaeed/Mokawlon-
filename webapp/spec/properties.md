@@ -186,5 +186,5 @@ five steps render as five sections of one form. Numbers via
   is why the plugin is not compiled in ahead of them.
 * Follow-ups recorded in the plan: price sort, map-view board, wanted ↔
   listing matching fan-out, featured listings, `/properties/[city]` SEO
-  pages, recently-viewed row, cost-estimator cross-links, in-app chat from
+  pages, recently-viewed row, in-app chat from
   a listing (parity decision: both ends ship call+WhatsApp only for now).

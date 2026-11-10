@@ -9,8 +9,8 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
-import { AccountMenu, useSignedIn } from "@/components/auth/AccountMenu";
-import { headerCta } from "@/lib/headerCta";
+import { AccountMenu, SignInLink, useSignedIn } from "@/components/auth/AccountMenu";
+import { SIGN_IN, headerCta, type HeaderCta } from "@/lib/headerCta";
 import { AppLink, AppLink as Link } from "@/components/nav/AppLink";
 import { useHydrated } from "@/lib/useHydrated";
 
@@ -55,14 +55,52 @@ const NAV: NavItem[] = [
   },
   { href: "/requests", label: "طلبات المشاريع" },
   { href: "/marketplace", label: "سوق المواد" },
-  { href: "/cost-estimator", label: "حاسبة التكلفة" },
 ];
 
 /**
  * The one action that starts something rather than browsing something: the app's centre destination (`headerCta`) —
- * «أعلن» for a signed-in account, «احسب» for a guest. It was the property composer, which stays in «العقارات».
+ * «أعلن» for a signed-in account, «دخول» for a guest. It was the property composer, which stays in «العقارات».
  */
 const CTA_SECOND = { href: "/request-quote", label: "اطلب عروض أسعار" };
+
+/**
+ * The call to action, in each of the header's three places. A guest's is the sign-in door, sent back to where they
+ * were (`SignInLink`, in a Suspense boundary as the account area is). Kept invisible until the browser's mark has been
+ * read, holding its room: the server cannot know who is reading, and «دخول» swapped for «أعلن» a moment later reads as
+ * having been signed out.
+ */
+export function CtaLink({
+  cta,
+  ready,
+  className,
+  onClick,
+}: {
+  cta: HeaderCta;
+  ready: boolean;
+  className: string;
+  onClick?: () => void;
+}) {
+  const held = (
+    <AppLink
+      href={cta.href}
+      spinner={false}
+      onClick={onClick}
+      aria-hidden={ready ? undefined : true}
+      tabIndex={ready ? undefined : -1}
+      className={ready ? className : `${className} invisible`}
+    >
+      {cta.label}
+    </AppLink>
+  );
+  if (!ready || cta !== SIGN_IN) return held;
+  return (
+    <Suspense fallback={held}>
+      <SignInLink className={className} onClick={onClick}>
+        {cta.label}
+      </SignInLink>
+    </Suspense>
+  );
+}
 
 const AccountSlot = () => (
   <Suspense fallback={<span className="w-16" aria-hidden="true" />}>
@@ -322,19 +360,11 @@ export function SiteHeader() {
           >
             {CTA_SECOND.label}
           </AppLink>
-          <AppLink href={CTA.href} spinner={false} className="btn btn-primary px-5 py-2.5 text-sm">
-            {CTA.label}
-          </AppLink>
+          <CtaLink cta={CTA} ready={mounted} className="btn btn-primary px-5 py-2.5 text-sm" />
         </div>
 
         <div className="ms-auto flex items-center gap-1 lg:hidden">
-          <AppLink
-            href={CTA.href}
-            spinner={false}
-            className="btn btn-primary hidden px-4 py-2 text-[13px] sm:inline-flex"
-          >
-            {CTA.label}
-          </AppLink>
+          <CtaLink cta={CTA} ready={mounted} className="btn btn-primary hidden px-4 py-2 text-[13px] sm:inline-flex" />
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
@@ -467,14 +497,7 @@ export function SiteHeader() {
                   <div className="pb-1">
                     <AccountSlot />
                   </div>
-                  <AppLink
-                    href={CTA.href}
-                    spinner={false}
-                    onClick={() => setOpen(false)}
-                    className="btn btn-primary w-full"
-                  >
-                    {CTA.label}
-                  </AppLink>
+                  <CtaLink cta={CTA} ready={mounted} onClick={() => setOpen(false)} className="btn btn-primary w-full" />
                   <AppLink
                     href={CTA_SECOND.href}
                     spinner={false}

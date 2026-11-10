@@ -30,7 +30,6 @@ Primary sources:
 | Full-screen photo viewer route | `mobile-app/lib/ui/widgets/request/site_photos.dart` | ~560 |
 | OTP cell + resend switcher | `mobile-app/lib/ui/pages/otp_page.dart` | 551 |
 | Auth field focus / error grow | `mobile-app/lib/ui/widgets/auth/auth_widgets.dart` | 431 |
-| Estimator grow + cross-fade + count | `mobile-app/lib/ui/pages/cost_estimator_page.dart` | ~420 |
 | Toasts / snackbars | `mobile-app/lib/shared.dart` | 116 |
 | Motion contract tests | `mobile-app/test/motion_test.dart` | 226 |
 | Curve constants | Flutter SDK `packages/flutter/lib/src/animation/curves.dart` | — |
@@ -153,8 +152,8 @@ Full inventory of every implicit/explicit animation widget in `lib/`:
 | --- | --- | --- |
 | `AnimatedBuilder` | 17 | 5 are real animations (`motion.dart` ×2, `splash_page.dart`, `home_page.dart`, `animations.dart`); the other 12 are `Listenable` rebuild plumbing over `ChangeNotifier` singletons — see § 9.7 |
 | `AnimatedContainer` | 5 | `otp_page.dart:462`, `auth_widgets.dart:286`, `constructor_login_page.dart:236`, `sponsored_strip.dart:219`, `sponsored_ad_page.dart:703` |
-| `AnimatedSize` | 4 | `auth_widgets.dart:309`, `welcome_screen.dart:152`, `cost_estimator_page.dart:152`, `project_plan_editor_page.dart:196` |
-| `AnimatedSwitcher` | 5 | `cost_estimator_page.dart:156`, `otp_page.dart:516`, `blocked_accounts_page.dart` (`_UnblockButtonState`), `idea_tile.dart:186`, `remote_image.dart:241` |
+| `AnimatedSize` | 3 | `auth_widgets.dart:309`, `welcome_screen.dart:152`, `project_plan_editor_page.dart:196` |
+| `AnimatedSwitcher` | 4 | `otp_page.dart:516`, `blocked_accounts_page.dart` (`_UnblockButtonState`), `idea_tile.dart:186`, `remote_image.dart:241` |
 | `AnimatedScale` | 2 | `animations.dart:108` (PressableCard), `chat_room_page.dart:458` |
 | `AnimatedOpacity` | 2 | `animations.dart:112` (PressableCard), `chat_room_page.dart:462` |
 | `TweenAnimationBuilder` | 5 | `animations.dart:48` (Entrance), `animations.dart:353` (Count), `animations.dart:388` (FadeSlideIn), `home_page.dart:425` (`_LiftedIcon`), `empty_state.dart:146` (`_Disc`) |
@@ -375,16 +374,7 @@ Full inventory of every implicit/explicit animation widget in `lib/`:
 
 ### 2.10 An estimate appearing on the cost estimator
 
-1. The user edits area / storeys / stage / region. `_estimate` recomputes.
-2. `AnimatedSize(duration: 260 ms, curve: emphasized, alignment: topCenter)`
-   grows or shrinks the card's box (`cost_estimator_page.dart:152-155`).
-3. Inside it, `AnimatedSwitcher(duration: 260 ms, switchInCurve: easeOutCubic)`
-   cross-fades between `_awaitingInput()` and `_result(...)`.
-4. Inside `_result`, `AnimatedCount(value: estimate.high)` rolls the number from
-   0 to `estimate.high` over 520 ms with `easeOutCubic`. The **low** end is
-   derived from the same animation so the two ends of the range cannot cross
-   mid-roll: `fraction = high / estimate.high; low = estimate.low × fraction`
-   (`cost_estimator_page.dart:366-372`).
+Removed with the estimator (owner, 10 Nov 2026: "remove calculate the cost of the building").
 
 ### 2.11 A validation error appearing under a field
 
@@ -431,7 +421,6 @@ React these become CSS transitions on the corresponding property.
 | Sponsored-ad-page dot | `i == _page` | `sponsored_ad_page.dart:697-714` |
 | Chat send button | `_canSend` | `chat_room_page.dart:457-472` |
 | Bookmark | `Ideabooks.instance.isSaved(photoId)` | `idea_tile.dart:165` |
-| Estimator card | `_estimate == null` | `cost_estimator_page.dart:159-161` |
 | Resend row | `busy`, `secondsLeft > 0` | `otp_page.dart:516-546` |
 | Unblock button | `_busy` | `blocked_accounts_page.dart` (`_UnblockButton`) |
 
@@ -505,8 +494,7 @@ indirect couplings are worth naming so the web build wires them the same way:
    `chats_page.dart:91-92`). The exact predicates are in each feature's own spec.
 2. **`EntranceAnimation.index`** is the item's index in the list the query
    produced. Nothing about the animation depends on document contents.
-3. **`AnimatedCount.value`** is fed by model fields — `estimate.high`
-   (computed locally, `cost_estimator_page.dart:362`), `_total` (sum of local
+3. **`AnimatedCount.value`** is fed by model fields — `_total` (sum of local
    drafts, `project_plan_editor_page.dart:337`), `commulativeRating` /
    `jobsDone.length` / `hourlyRate` on a `UserModel` (`each_worker_page.dart:519-537`).
 
@@ -1022,7 +1010,6 @@ loaded pages) survives; tabs are built on first visit and kept alive
 
 | Call site | `value` | `duration` | Formatting |
 | --- | --- | --- | --- |
-| `cost_estimator_page.dart:362` | `estimate.high` | `520 ms` | `'${formatSar(estimate.low × fraction)} - ${formatSar(high)}'` where `fraction = high / estimate.high` (guard: `estimate.high == 0 → fraction = 1`); style `MyStyles.textMedium` at `26.r`, inside `Directionality(ltr)` and a `FittedBox` |
 | `project_plan_editor_page.dart:336-338` | `_total.toDouble()` | `260 ms` (`AppMotion.medium`) | `formatRiyals(value)`, `fontSize: 16.r`, bold |
 | `each_worker_page.dart:519` | `rating` (null when the contractor is new — then the static word `'جديد'` is shown instead) | `520 ms` | `v.toStringAsFixed(1)` |
 | `each_worker_page.dart:525` | `jobsDone.length.toDouble()` | `520 ms` | `v.toStringAsFixed(0)` |
@@ -1104,7 +1091,7 @@ title fades up (60 ms, 520 ms, `easeOutCubic`), message (110 ms), action (160 ms
 | 4 | `sponsored_strip.dart:219-230` (page dots) | `_page` changes (swipe or auto-advance) | `200 ms` | `Curves.linear` | `width`: `6.w → 18.w` for the active dot; `color`: `SponsoredPalette.edge @ 0.6` (`rgba(232,200,106,0.6)`) → `SponsoredPalette.ink` (`#B8860B`). `height: 6.h`, `margin: symmetric(horizontal: 3.w)`, `borderRadius: 4.r`. |
 | 5 | `sponsored_ad_page.dart:703-712` (ad photo dots) | `_page` changes | `200 ms` | `Curves.linear` | `width`: `6.w → 16.w`; `color`: `AppTheme.border` (`Colors.grey.shade300`) → `AppTheme.accent` (`#306543`). `height: 6.h`, `margin: symmetric(horizontal: 2.5.w)`, `borderRadius: 4.r`. |
 
-### 7.14 The four `AnimatedSize`s
+### 7.14 The three `AnimatedSize`s
 
 All grow/shrink their box to fit a child that appears or disappears. Flutter's
 `AnimatedSize` clips (`clipBehavior: Clip.hardEdge` by default) and aligns.
@@ -1113,21 +1100,19 @@ All grow/shrink their box to fit a child that appears or disappears. Flutter's
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | `auth_widgets.dart:309-322` | `error` set/cleared | `140 ms` | `emphasized` `cubic-bezier(0.2,0,0,1)` | `Alignment.topCenter` | `SizedBox(width: double.infinity)` (zero height) ↔ `Padding(top: 6.h)` + error `Text` |
 | 2 | `welcome_screen.dart:152-167` | `_phoneError` set/cleared | `140 ms` | `emphasized` | `Alignment.topCenter` | same shape |
-| 3 | `cost_estimator_page.dart:152-163` | `_estimate` becomes non-null / changes shape | `260 ms` | `emphasized` | `Alignment.topCenter` | `_awaitingInput()` ↔ `_result(...)` (wraps the `AnimatedSwitcher` below) |
-| 4 | `project_plan_editor_page.dart:196-212` | `_error` set/cleared | `260 ms` | `emphasized` | `Alignment.topCenter` | `SizedBox(width: double.infinity)` ↔ `FadeSlideIn(Padding(fromLTRB(16.w, 14.h, 16.w, 0), Text))` |
+| 3 | `project_plan_editor_page.dart:196-212` | `_error` set/cleared | `260 ms` | `emphasized` | `Alignment.topCenter` | `SizedBox(width: double.infinity)` ↔ `FadeSlideIn(Padding(fromLTRB(16.w, 14.h, 16.w, 0), Text))` |
 
-### 7.15 The five `AnimatedSwitcher`s
+### 7.15 The four `AnimatedSwitcher`s
 
 Flutter's default transition is `FadeTransition` and the default layout is a
 centred `Stack` holding the outgoing and incoming children together.
 
 | # | File:line | Trigger | Duration | `switchInCurve` | `switchOutCurve` | Transition | Keys |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | `cost_estimator_page.dart:156-162` | `_estimate == null` flips | `260 ms` | `easeOutCubic` | default `linear` | fade | implicit (different widget types) |
-| 2 | `otp_page.dart:516-546` | `busy` / `secondsLeft > 0` change | `260 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner, `18.r`, `strokeWidth: 2`, `MyStyles.c2`), `'waiting'` (`'يمكنك طلب رمز جديد بعد $secondsLeft ثانية'`), `'resend'` (`TextButton` `'إعادة إرسال الرمز'`) |
-| 3 | `blocked_accounts_page.dart` (`_UnblockButtonState`, its `AnimatedSwitcher`) | `_busy` flips | `140 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner `15.r`, `strokeWidth: 2`), `'label'` (`'إلغاء الحظر'`) |
-| 4 | `idea_tile.dart:186-196` | `Ideabooks.instance.isSaved(photoId)` flips | `140 ms` | default `linear` | default `linear` | **`ScaleTransition(scale: anim)`** — outgoing `1 → 0`, incoming `0 → 1` | `ValueKey<bool>(saved)`; icon `Icons.bookmark` ↔ `Icons.bookmark_border`, `size: dimension × 0.58`, `color: AppTheme.accent` |
-| 5 | `remote_image.dart:241-255` | first decoded image frame | `260 ms` | `easeOutCubic` | default `linear` | fade | `'placeholder'` / `'image'` |
+| 1 | `otp_page.dart:516-546` | `busy` / `secondsLeft > 0` change | `260 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner, `18.r`, `strokeWidth: 2`, `MyStyles.c2`), `'waiting'` (`'يمكنك طلب رمز جديد بعد $secondsLeft ثانية'`), `'resend'` (`TextButton` `'إعادة إرسال الرمز'`) |
+| 2 | `blocked_accounts_page.dart` (`_UnblockButtonState`, its `AnimatedSwitcher`) | `_busy` flips | `140 ms` | default `linear` | default `linear` | fade | `'busy'` (spinner `15.r`, `strokeWidth: 2`), `'label'` (`'إلغاء الحظر'`) |
+| 3 | `idea_tile.dart:186-196` | `Ideabooks.instance.isSaved(photoId)` flips | `140 ms` | default `linear` | default `linear` | **`ScaleTransition(scale: anim)`** — outgoing `1 → 0`, incoming `0 → 1` | `ValueKey<bool>(saved)`; icon `Icons.bookmark` ↔ `Icons.bookmark_border`, `size: dimension × 0.58`, `color: AppTheme.accent` |
+| 4 | `remote_image.dart:241-255` | first decoded image frame | `260 ms` | `easeOutCubic` | default `linear` | fade | `'placeholder'` / `'image'` |
 
 Because the `secondsLeft` counter is inside the `'waiting'` child but the key is
 constant, the countdown text updates **without** re-running the switcher — only
@@ -1379,7 +1364,7 @@ must be gated by hand on the web:
 * Push banner `SlideTransition` (`push_banner.dart:134`) — full-height slide.
 * Photo viewer `FadeTransition` route (`site_photos.dart:464`).
 * `goodes_page.dart:219` animated scroll to top.
-* The five `AnimatedContainer`s, four `AnimatedSize`s and four of the five
+* The five `AnimatedContainer`s, three `AnimatedSize`s and three of the four
   `AnimatedSwitcher`s (small, but non-zero, motion).
 
 ### 9.9 Overshoot clamps

@@ -27,9 +27,10 @@
  *
  * Two things are therefore *not* asked. **Budget**: the highest-friction and
  * least honest field in this kind of form, and `budgetMin`/`budgetMax` already
- * treat 0 as "not stated" rather than "free". It is carried through only when
- * the cost estimator hands one over, because there it is a number the customer
- * has actually seen. **Photos** are asked on the details
+ * treat 0 as "not stated" rather than "free". It is carried through only from
+ * the page's `?min` and `?max`, which the cost estimator handed over until the
+ * owner removed it (10 Nov 2026); nothing on the site links with them now.
+ * **Photos** are asked on the details
  * step now that the bucket's CORS rule covers this origin — optional, capped at
  * `MAX_REQUEST_IMAGES` to match the rule that will refuse a longer list.
  *
@@ -120,8 +121,8 @@ export function QuoteRequestForm({
 }: {
   initialService?: string;
   initialCity?: string;
-  /** Carried from the cost estimator, which is the only place a budget on this
-   *  page comes from. Zero means unstated, and stays unstated. */
+  /** The page's `?min` and `?max`, which only the removed cost estimator ever linked with. Zero means unstated, and
+   *  stays unstated. */
   budgetMin?: number;
   budgetMax?: number;
   /** `currentPhone()` from the page: the number on the session cookie, or null

@@ -7,7 +7,6 @@ const PAGES = [
   ["m-contractors", "/contractors"],
   ["m-profile", `/contractor/${enc("+966559020008")}`],
   ["m-marketplace", "/marketplace"],
-  ["m-cost", "/cost-estimator"],
   ["m-ideas", "/ideas"],
   ["m-join", "/join"],
 ];

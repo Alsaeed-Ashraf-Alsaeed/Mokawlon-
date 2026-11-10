@@ -72,8 +72,6 @@ const PAGES = [
   ["requests", "/requests"],
   ["requests-filtered", `/requests?service=${enc("تشطيب")}&city=${enc("الرياض")}`],
   ["ideas", "/ideas"],
-  ["cost", "/cost-estimator"],
-  ["cost-region", "/cost-estimator/makkah"],
   ["request-quote", "/request-quote"],
   ["login", "/login"],
   ["join", "/join"],
@@ -143,18 +141,6 @@ for (const [profile, opts] of [["desktop", DESKTOP], ["mobile", MOBILE]]) {
     await p.waitForURL(/login\?next=/, { timeout: 10000 }).then(() => pass("profile: chat → login redirect")).catch(() => note("flow-profile", "chat button did not redirect signed-out user"));
   } else note("flow-profile", "chat button missing");
   for (const e of p._errs) note("flow-profile", e);
-  await p.close();
-
-  // Cost estimator interaction.
-  p = await newPage(ctx, "flow-estimator");
-  await p.goto(`${BASE}/cost-estimator`, { waitUntil: "networkidle" });
-  await p.locator("#area").fill("250").catch(() => note("flow-estimator", "area input missing"));
-  await p.locator("button:has-text('تسليم مفتاح')").first().click().catch(() => {});
-  await p.waitForTimeout(600);
-  const out = await p.locator("main").innerText();
-  if (!out.includes("التكلفة التقديرية")) note("flow-estimator", "result headline missing after input");
-  else pass("estimator: recalculates from typed area");
-  for (const e of p._errs) note("flow-estimator", e);
   await p.close();
 
   // Request-quote wizard: walk to the phone step, check select left of input.

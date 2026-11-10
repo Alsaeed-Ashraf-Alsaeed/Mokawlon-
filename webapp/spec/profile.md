@@ -110,7 +110,6 @@ page only rebuilds for profile-shaped states, never for feed pagination states.
 - `عرضي الافتراضي` / `وفّر وقتك عند التقديم على المشاريع` — contractors → `BidDefaultsPage`
 - `متاح لاستقبال أعمال` — contractors; a `Switch` (`activeThumbColor: AppTheme.accent`), no chevron, `busy: _savingAvailability`; value `يظهر ملفك للعملاء كمتاح للعمل` / `سيظهر للعملاء أنك غير متاح حاليًا`; icon `event_available_outlined` / `event_busy_outlined`
 - `عروضي` / `كل العروض التي قدمتها ونتائجها` — contractors → `MyOffersPage`
-- `حاسبة تكلفة البناء` / `اعرف التكلفة التقريبية قبل أن تطلب` → `CostEstimatorPage`, whose `onRequestQuote` pops the estimator and re-opens the ask-service sheet pre-filled
 - `منتجاتي` / `أدر منتجاتك وضع علامة مباع` — signed-in → `MyGoodsPage`
 - `إضافه سلعة للبيع` / `أضف سلعة أو معدات للتأجير` → add-good sheet
 
@@ -376,8 +375,8 @@ as the profile does.
 Full detail belongs to the requests area; what this area owns is the entry point and the
 draft store.
 
-1. Opened from the نشاطي row, from `requestServiceSignal`, or from the cost estimator's
-   `اطلب عرض سعر` (which pops itself first and passes `details`, `budgetMin`, `budgetMax`).
+1. Opened from the نشاطي row or from `requestServiceSignal`. (The cost estimator's `اطلب عرض سعر`
+   opened it too, with `details`, `budgetMin`, `budgetMax`, until the owner removed the estimator, 10 Nov 2026.)
 2. Guard: `user == null || isGuestUser` → toast `سجل الدخول لاستخدام حسابك`.
 3. **Draft restore**: `_RequestDraftStore` keeps one draft per phone in
    `SharedPreferences` under `'askServiceDraft|<phone>'`, JSON-encoded, with a `savedAt`

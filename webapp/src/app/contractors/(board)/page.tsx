@@ -302,7 +302,6 @@ export default async function ContractorsPage({
         title="اشرح مشروعك مرة واحدة"
         body="يصلك عروض أسعار من مقاولين في مدينتك متخصصين في نوع العمل المطلوب — دون أن تتصل بأحد."
         primary={{ href: "/request-quote", label: "اطلب عروض أسعار" }}
-        secondary={{ href: "/cost-estimator", label: "احسب التكلفة أولاً" }}
       />
     </main>
   );
