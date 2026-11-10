@@ -10,6 +10,7 @@ import {
   resetScopeGroups, REQUEST_DETAIL_SCHEMA,
 } from '../../core/src/request-detail.ts';
 import { shownState } from '../../core/src/requests.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 /** Phone-SHAPED and deliberately not dialable: the X's are not digits. */
@@ -187,7 +188,8 @@ describe('the request page carries no handle on the household', () => {
     assert.equal((await requestById(db, ID))!.details, '');
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
-      async () => ({ id: ID, details: null, status: 'open', publishedAt: 'p', specs: {}, trades: [], posterRating: { average: null, count: 0 } }));
+      async () => ({ id: ID, details: null, status: 'open', publishedAt: 'p', specs: {}, trades: [], posterRating: { average: null, count: 0 },
+        posterReviews: { items: [], nextCursor: null } }));
     const res = await app.inject({ method: 'GET', url: '/x' });
     assert.equal(res.json().details, '', 'the schema let a null through');
     await app.close();
@@ -396,7 +398,8 @@ describe('W-8g: WHETHER THE CALLER BLOCKED THE CUSTOMER — one boolean from the
     // A property the schema does not declare is dropped by the serialiser, silently: the route would answer without it.
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } },
-      async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p', specs: {}, trades: [], customerBlockedByCaller: true, posterRating: { average: null, count: 0 } }));
+      async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p', specs: {}, trades: [], customerBlockedByCaller: true, posterRating: { average: null, count: 0 },
+        posterReviews: { items: [], nextCursor: null } }));
     assert.equal((await app.inject({ method: 'GET', url: '/x' })).json().customerBlockedByCaller, true, 'the schema dropped it');
     await app.close();
   });
@@ -413,9 +416,44 @@ describe('W-8g: WHETHER THE CALLER BLOCKED THE CUSTOMER — one boolean from the
     assert.match(seen[0], /CROSS JOIN LATERAL request_poster_rating\(r\.id\) pr/);
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } }, async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p',
-      specs: {}, trades: [], posterRating: { average: 4.25, count: 2, customerId: 'leak' } }));
+      specs: {}, trades: [], posterRating: { average: 4.25, count: 2, customerId: 'leak' }, posterReviews: { items: [], nextCursor: null } }));
     const body = (await app.inject({ method: 'GET', url: '/x' })).json();
     assert.deepEqual(body.posterRating, { average: 4.25, count: 2 }, 'the schema dropped the rating, or let another key through');
+    await app.close();
+  });
+
+  test('G2\'s list (0391): D2\'s jsonb shaped as the page\'s rows are — ISO times, the cursor from the last row kept — and on the wire, nothing of the reviewer', async () => {
+    resetProjectCatalogue(); resetScopeGroups();
+    // As jsonb renders a row of request_poster_reviews: numbers as numbers, times with microseconds and an offset.
+    const jsonbRow = (i: number, extra: Record<string, unknown> = {}) => ({
+      id: `01890a5d-ac96-774b-bcce-b30209a00${String(100 + i)}`, rate: 4.5, body: `تعليق ${i}`, reply: null, replied_at: null,
+      written_at: `2026-11-0${9 - i}T10:00:00.123456+00:00`, legacy: false, sort_key: `2026-11-0${9 - i} 10:00:00.123456+00`, ...extra,
+    });
+    const at = async (rows: unknown[]) => (await requestById(answering({
+      request_shown: [row({ poster_reviews: rows })], spec_fields: CATALOGUE, project_types: TYPES, project_scopes: SCOPES,
+    }), ID))!.posterReviews;
+    const four = [jsonbRow(1, { reply: 'رد', replied_at: '2026-11-09T11:00:00.5+00:00' }), jsonbRow(2), jsonbRow(3), jsonbRow(4)];
+    const page = await at(four);
+    assert.deepEqual(page.items.map((r) => [r.rate, r.body, r.reply, r.repliedAt, r.writtenAt, r.legacy]), [
+      [4.5, 'تعليق 1', 'رد', '2026-11-09T11:00:00.500Z', '2026-11-08T10:00:00.123Z', false],
+      [4.5, 'تعليق 2', null, null, '2026-11-07T10:00:00.123Z', false],
+      [4.5, 'تعليق 3', null, null, '2026-11-06T10:00:00.123Z', false],
+    ]);
+    // The fourth says there is more; the cursor is the third's stored key, not its display value.
+    assert.equal(page.nextCursor, encodeCursor('newest', '2026-11-06 10:00:00.123456+00', four[2].id));
+    assert.deepEqual(await at(four.slice(0, 3)).then((p) => p.nextCursor), null);
+    assert.deepEqual(await at([]), { items: [], nextCursor: null });
+    // Asked for one more than it shows, in the same statement as the row.
+    const seen: string[] = [];
+    await requestById({ query: async (sql: string) => { seen.push(sql); return { rows: [] }; } } as unknown as Queryer, ID);
+    assert.match(seen[0], /FROM request_poster_reviews\(r\.id, NULL, NULL, 4\) x\) AS poster_reviews/);
+    // On the wire: a key the schema does not declare is dropped, the reviewer's above all.
+    const app = Fastify({ logger: false });
+    app.get('/x', { schema: { response: { 200: REQUEST_DETAIL_SCHEMA } } }, async () => ({ id: ID, details: '', status: 'open', publishedAt: 'p',
+      specs: {}, trades: [], posterRating: { average: 4.5, count: 1 },
+      posterReviews: { items: [{ ...page.items[0], raterName: 'leak', raterId: 'leak', id: 'leak' }], nextCursor: null } }));
+    const body = (await app.inject({ method: 'GET', url: '/x' })).json();
+    assert.deepEqual(Object.keys(body.posterReviews.items[0]).sort(), ['body', 'legacy', 'rate', 'repliedAt', 'reply', 'writtenAt']);
     await app.close();
   });
 });

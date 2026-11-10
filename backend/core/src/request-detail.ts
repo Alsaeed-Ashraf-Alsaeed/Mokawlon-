@@ -80,6 +80,7 @@ import {
   type Catalogue, type SpecField, type SpecKind, readCatalogue, compose, filterValues,
 } from './spec-filter.ts';
 import { shownState } from './requests.ts';
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 
 /** How the caller's address matched. Anything but `slug` wants a 301. */
 export type MatchedBy = 'id' | 'slug' | 'legacy';
@@ -280,6 +281,86 @@ export interface RequestDetail {
    * feed no stored rating). Never who the customer is.
    */
   posterRating: { average: number | null; count: number };
+  /**
+   * G2's list (0391; the owner, 9 Nov, items 15 and 17: "a rate and comment"): the newest of those ratings, each its
+   * stars and comment and the customer's own reply, and the cursor to the rest (`posterReviews`). Never who wrote them.
+   */
+  posterReviews: PosterReviewPage;
+}
+
+/** One of a customer's ratings as a customer, as a project's page lists it (0391). Never the reviewer, nor the review's id. */
+export interface PosterReview {
+  rate: number;
+  /** The comment; '' when the reviewer left none. */
+  body: string;
+  /** The customer's answer, the one the review allows, or null. */
+  reply: string | null;
+  repliedAt: string | null;
+  writtenAt: string;
+  /** From the old app, with no hire behind it. */
+  legacy: boolean;
+}
+
+export interface PosterReviewPage { items: PosterReview[]; nextCursor: string | null }
+
+/** D2 carries the newest three; «عرض المزيد» asks for the rest a page at a time. */
+export const POSTER_REVIEWS_ON_PAGE = 3;
+export const POSTER_REVIEWS_PAGE = 15;
+export const POSTER_REVIEWS_MAX = 50;
+
+/** A time as pg hands it (a Date) or as jsonb renders it (a string with microseconds), as one ISO string. */
+function instant(v: unknown): string | null {
+  if (v === null || v === undefined) return null;
+  return (v instanceof Date ? v : new Date(String(v))).toISOString();
+}
+
+/**
+ * Rows of request_poster_reviews, asked for `limit + 1`, as a page: the extra row says there is more, and the cursor
+ * is minted from the last row KEPT, by its `::text` key (cursor.ts). One mapper for D2's jsonb and the page's rows, so
+ * the two cannot disagree about a review.
+ */
+function posterReviewPage(rows: Record<string, unknown>[], limit: number): PosterReviewPage {
+  const kept = rows.slice(0, limit);
+  const last = kept.length > 0 ? kept[kept.length - 1] : null;
+  return {
+    items: kept.map((r) => ({
+      rate: Number(r.rate),
+      body: String(r.body ?? ''),
+      reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
+      repliedAt: instant(r.replied_at),
+      writtenAt: instant(r.written_at) ?? '',
+      legacy: r.legacy === true,
+    })),
+    nextCursor: rows.length > limit && last !== null ? cursorFor(last, 'newest') : null,
+  };
+}
+
+/**
+ * G2's list, a page at a time, newest first: the rest behind D2's three («عرض المزيد»). Null for a project the caller
+ * may not open — the same `request_shown`, read as the caller, that D2 reads, so the definer is never asked about a
+ * project the page would not show. LEFT JOIN, so a project the caller may open with nobody's ratings yet is an empty
+ * page rather than a missing one. The outer ORDER BY is the function's own, restated so the order is this query's to
+ * promise, not a function scan's habit.
+ */
+export async function posterReviews(
+  db: Queryer, id: string, q: { limit?: number; cursor?: string } = {},
+): Promise<PosterReviewPage | null> {
+  const limit = Math.min(Math.max(q.limit ?? POSTER_REVIEWS_PAGE, 1), POSTER_REVIEWS_MAX);
+  let before: { key: string; id: string } | null = null;
+  if (q.cursor !== undefined) {
+    const c = decodeCursor(q.cursor, 'newest', 'instant');
+    if (c === null || c.key === null) throw new BadCursorError();
+    before = { key: c.key, id: c.id };
+  }
+  const { rows } = await db.query(
+    `SELECT pr.id, pr.rate, pr.body, pr.reply, pr.replied_at, pr.written_at, pr.legacy, pr.sort_key
+       FROM request_shown r
+       LEFT JOIN LATERAL request_poster_reviews(r.id, $2::timestamptz, $3::uuid, $4::int) pr ON true
+      WHERE r.id = $1::uuid
+      ORDER BY pr.written_at DESC, pr.id DESC`,
+    [id, before?.key ?? null, before?.id ?? null, limit + 1]);
+  if (rows.length === 0) return null;
+  return posterReviewPage(rows.filter((r) => r.id !== null), limit);
 }
 
 function iso(v: unknown): string {
@@ -336,7 +417,10 @@ export async function requestById(
             EXISTS (SELECT 1 FROM blocks bl
                      WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id) AS customer_blocked_by_caller,
             ${CHILDREN},
-            pr.average AS rating_average, pr.ratings AS rating_count
+            pr.average AS rating_average, pr.ratings AS rating_count,
+            -- G2's list (0391): the newest three and one more to say whether there are others, in the same statement.
+            (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.written_at DESC, x.id DESC), '[]'::jsonb)
+               FROM request_poster_reviews(r.id, NULL, NULL, ${POSTER_REVIEWS_ON_PAGE + 1}) x) AS poster_reviews
        FROM request_shown r
       CROSS JOIN LATERAL request_poster_rating(r.id) pr
       WHERE r.id = $1::uuid`, [id]);
@@ -374,6 +458,8 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     posterFirstName: String(r.poster_first_name ?? ''),
     customerBlockedByCaller: r.customer_blocked_by_caller === true,
     posterRating: { average: num(r.rating_average), count: Number(r.rating_count ?? 0) },
+    posterReviews: posterReviewPage(
+      Array.isArray(r.poster_reviews) ? r.poster_reviews as Record<string, unknown>[] : [], POSTER_REVIEWS_ON_PAGE),
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -391,6 +477,34 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
  * drop legitimate answers. `filterRequestSpecs` is strictly narrower than any
  * fixed list could be, and it stands between a `jsonb` column and this page.
  */
+const POSTER_REVIEW_PAGE_SCHEMA_INLINE = {
+  type: 'object',
+  properties: {
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          rate: { type: 'number' },
+          body: { type: 'string' },
+          reply: { type: ['string', 'null'] },
+          repliedAt: { type: ['string', 'null'] },
+          writtenAt: { type: 'string' },
+          legacy: { type: 'boolean' },
+        },
+        required: ['rate', 'body', 'reply', 'repliedAt', 'writtenAt', 'legacy'],
+        additionalProperties: false,
+      },
+    },
+    nextCursor: { type: ['string', 'null'] },
+  },
+  required: ['items', 'nextCursor'],
+  additionalProperties: false,
+} as const;
+
+/** G2's list as its own page (`GET /requests/:slugOrId/poster-reviews`): D2's `posterReviews`, further down. */
+export const POSTER_REVIEW_PAGE_SCHEMA = POSTER_REVIEW_PAGE_SCHEMA_INLINE;
+
 export const REQUEST_DETAIL_SCHEMA = {
   type: 'object',
   properties: {
@@ -419,10 +533,12 @@ export const REQUEST_DETAIL_SCHEMA = {
       required: ['average', 'count'],
       additionalProperties: false,
     },
+    // G2's list (0391): the newest three, and the cursor to the rest. Never the reviewer.
+    posterReviews: POSTER_REVIEW_PAGE_SCHEMA_INLINE,
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },
     inspirationPhotos: { type: 'array', items: { type: 'string' } },
   },
-  required: ['id', 'details', 'status', 'publishedAt', 'specs', 'trades', 'posterRating'],
+  required: ['id', 'details', 'status', 'publishedAt', 'specs', 'trades', 'posterRating', 'posterReviews'],
 } as const;

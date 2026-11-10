@@ -51,7 +51,7 @@ import {
   MAX_LIMIT as C_MAX_LIMIT,
 } from '../../core/src/contractor-reviews.ts';
 import {
-  resolveRequest, requestById, REQUEST_DETAIL_SCHEMA,
+  resolveRequest, requestById, REQUEST_DETAIL_SCHEMA, posterReviews, POSTER_REVIEW_PAGE_SCHEMA, POSTER_REVIEWS_MAX,
 } from '../../core/src/request-detail.ts';
 import {
   resolveListing, listingById, LISTING_DETAIL_SCHEMA,
@@ -1309,6 +1309,65 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         .send({ error: { code: 'moved' } });
     }
     return out.body;
+  });
+
+  // G2's list (0391; the owner, 9 Nov, items 15 and 17: "a rate and comment"): the rest of a project customer's ratings
+  // as a customer, behind D2's three — «عرض المزيد». The address resolves as D2's does, read as the caller in one
+  // transaction, so a project D2 would not show lists nothing here either: 404, the one answer for "nothing here". A
+  // project with nobody's ratings yet is an empty page. Never the reviewer; a cursor this route did not mint is a 400.
+  app.get('/api/v1/requests/:slugOrId/poster-reviews', {
+    schema: {
+      params: {
+        type: 'object',
+        properties: { slugOrId: { type: 'string', minLength: 1, maxLength: 200 } },
+        required: ['slugOrId'],
+      },
+      querystring: {
+        type: 'object',
+        properties: {
+          limit: { type: 'integer', minimum: 1, maximum: POSTER_REVIEWS_MAX },
+          cursor: { type: 'string', minLength: 1, maxLength: 400 },
+        },
+        additionalProperties: false,
+      },
+      response: {
+        200: POSTER_REVIEW_PAGE_SCHEMA,
+        301: ERROR_ONLY,
+        400: ERROR_WITH_ISSUES,
+        401: ERROR_ONLY,
+        404: ERROR_ONLY,
+        503: ERROR_ONLY,
+      },
+    },
+  }, async (req, reply) => {
+    if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
+    const { slugOrId } = req.params as { slugOrId: string };
+    const q = req.query as { limit?: number; cursor?: string };
+    let out;
+    try {
+      out = await asCaller(who, deps.db, async (db) => {
+        const hit = await resolveRequest(db, slugOrId);
+        if (hit === null) return { kind: 'missing' as const };
+        if (hit.matchedBy === 'legacy' && hit.slug !== null) return { kind: 'moved' as const, slug: hit.slug };
+        const page = await posterReviews(db, hit.id, q);
+        return page === null ? { kind: 'missing' as const } : { kind: 'page' as const, page };
+      });
+    } catch (err) {
+      // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
+      if (err instanceof BadCursorError) return reply.code(400).send({ error: { code: 'bad_cursor' } });
+      throw err;
+    }
+    if (out.kind === 'missing') return reply.code(404).send({ error: { code: 'not_found' } });
+    if (out.kind === 'moved') {
+      // The address that arrived may be a phone path; the reply names only the slug.
+      return reply
+        .code(301)
+        .header('location', `/api/v1/requests/${encodeURIComponent(out.slug)}/poster-reviews`)
+        .send({ error: { code: 'moved' } });
+    }
+    return out.page;
   });
 
   // G3. The map's viewport query.

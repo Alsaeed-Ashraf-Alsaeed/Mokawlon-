@@ -304,6 +304,10 @@ const APP_DEFINERS = [
   // G2: a project's customer's stars as a customer (0382) — open to everyone by the owner's decision (6 Nov).
   { sig: 'request_poster_rating(uuid)', call: "request_poster_rating('01890a5d-ac96-774b-bcce-b30209a00999')",
     open: 'the average and count of a project customer\'s reviews as a customer, which the owner shows to everyone (G2); never who the customer is' },
+  // G2's list: those reviews themselves, each a rate and a comment (0391) — open to everyone by the owner's decision (9 Nov).
+  { sig: 'request_poster_reviews(uuid,timestampwithtimezone,uuid,integer)',
+    call: "request_poster_reviews('01890a5d-ac96-774b-bcce-b30209a00999', NULL, NULL, 1)",
+    open: 'a project customer\'s reviews as a customer, a rate and a comment each, which the owner shows to everyone (G2, 9 Nov); never the reviewer nor the customer' },
   // TAKEDOWN-RO: whether the caller's OWN row was hidden by a report's takedown that still stands (0384) — false for
   // anybody else's row and for nobody signed in, and never the report itself.
   { sig: 'my_content_taken_down(report_kind,uuid,timestampwithtimezone)',
@@ -3056,6 +3060,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_track_timeline', 'complaint_track_evidence',  // 43: the pair's readers (0275)
       'complaint_case_for_me',                             // TAP GAP: a party's case from its notice (0375)
       'request_poster_rating',                             // G2: a project's customer's stars, to everyone (0382)
+      'request_poster_reviews',                            // G2: and the reviews behind them, each with its comment (0391)
       'my_content_taken_down',                             // TAKEDOWN-RO: the owner's lists keep a takedown (0384)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
@@ -3925,6 +3930,8 @@ describe('a grant cannot be talked into anything', () => {
         // G2 (0382): a project's customer's stars as a customer — an average and a count computed from the reviews
         // on every call and kept nowhere (0272: a customer's reviews feed no stored rating).
         'request_poster_rating',
+        // G2's list (0391): those reviews, a page at a time — rows read from the reviews on every call and kept nowhere.
+        'request_poster_reviews',
         // TAKEDOWN-RO (0384): the four owner lists ask it per hidden row and hand the boolean to the response; the
         // files that call it also write rows, but nothing writes its answer — the report is the record.
         'my_content_taken_down',
@@ -4263,6 +4270,7 @@ describe('a grant cannot be talked into anything', () => {
       otp_verify: 'the credential IS the hash it takes, and it returns an outcome rather than the stored hash — there is nothing to read back',
       otp_verify_firebase: 'the sign-in before identity, as otp_verify: the API has checked the Firebase ID token whose hash it passes, the token signs in once and within A1\'s daily cap, and it answers an outcome — the proof and the hashes never leave the database',
       request_poster_rating: 'the owner shows a project customer\'s rating to everyone (G2, 6 Nov): it answers an average and a count for the project it is given — the same for a project that does not exist as for an unrated customer — and never who the customer is',
+      request_poster_reviews: 'the owner shows a project customer\'s reviews to everyone, a rate and a comment each (G2, 9 Nov): it lists the live reviews they received as a customer for the project it is given — none for a project that does not exist, as for an unrated customer — at most 51 a call, and never the reviewer nor the customer',
       otp_bind_account: 'scoped by its own WHERE to a code that has already verified; with no such row it updates nothing',
       rate_limit_take: 'a counter charged against a key the caller names; it returns a boolean, and the ceilings are its parameters rather than the table',
       signup_ticket_issue: 'issues a ticket only to the caller holding the proof a fresh, unspent verification of that number minted, and returns only its expiry',
