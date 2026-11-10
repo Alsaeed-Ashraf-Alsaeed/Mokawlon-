@@ -27,6 +27,7 @@
 // field it belongs to.
 
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
+import { likePattern, searchKey, searchKeySql } from './search-key.ts';
 import { type Queryer, publishedCount } from './properties.ts';
 import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
@@ -713,15 +714,145 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
  * «الكل», newest first and paged, as the app's admin screens show it — is `propertyHistory` below (G5, 0379).
  */
 export async function propertyQueue(
-  tx: Queryer, opts: { limit?: number } = {},
+  tx: Queryer, opts: { limit?: number; filter?: PropertyQueueFilter; sort?: PropertyQueueSort } = {},
 ): Promise<QueuedProperty[]> {
+  return (await queueRows(tx, opts)).items;
+}
+
+// ---------------------------------------------------------------------------------------
+// The approval queue, narrowed and ordered (owner, 10 Nov 2026: "in the admin app when they approve proprties add. a
+// lot of filters ... the newest the oldest and with letters ... like sorting too"). PENDING ONLY, and server-side:
+// the queue is capped at fifty rows with no cursor, so a filter applied by the client could only ever look through
+// the fifty OLDEST and would report "nothing matches" for a villa waiting at row fifty-one. The history tabs are
+// keyset-paged on per-tab indexes built for one order (0379); a sort there is its own batch and the route refuses
+// the parameters on them rather than ignore them.
+//
+// THE PLAN: every filter is an ordinary predicate on the rows the `properties_queue` partial index already narrows
+// to `pending`, so the default read (no filter, `oldest`) is the statement it always was — index order, no sort.
+// A filtered or re-sorted read walks the same small set and sorts it in memory; there is no index per filter on
+// purpose (an index nobody issues is write amplification on every insert). `status = 'pending'` stays a literal:
+// under row security an enum's `=` is not leakproof, so only a literal proves the partial index's predicate.
+// ---------------------------------------------------------------------------------------
+export const PROPERTY_QUEUE_SORTS = [
+  'oldest', 'newest', 'titleAsc', 'titleDesc', 'priceAsc', 'priceDesc', 'areaAsc', 'areaDesc', 'ownerAsc',
+] as const;
+export type PropertyQueueSort = typeof PROPERTY_QUEUE_SORTS[number];
+
+/**
+ * Each sort's ORDER BY, written here and never built from a caller's text; every one ends in `id`, the tiebreak.
+ *
+ * THE ALPHABETICAL SORTS ORDER BY THE SAME FOLD THE SEARCH USES (search-key.ts), in the "C" collation: أ إ آ ا are one
+ * letter, ة sorts as ه, ى as ي, Latin case is no rank, and the short-vowel marks are no letter. After that fold the
+ * Arabic letters' code points ARE the alphabet's order (ا ب ت ث ج ح خ د ذ ر ز س ش ص ض ط ظ ع غ ف ق ك ل م ن ه و ي), so
+ * "C" gives the order a person reads, in every database, with no ICU build to be there: a COLLATE "und-x-icu" that a
+ * server without ICU rejects would turn a sort into a 500. Raw, the default collation (and ICU as well) puts «أحمد»
+ * before «إبراهيم» (the hamza above before the hamza below, ahead of the second letter); folded, ب comes before ح.
+ */
+const QUEUE_ORDER: Record<PropertyQueueSort, string> = {
+  oldest: 'p.updated_at, p.id',
+  newest: 'p.updated_at DESC, p.id DESC',
+  titleAsc: `${searchKeySql('p.title')} COLLATE "C", p.id`,
+  titleDesc: `${searchKeySql('p.title')} COLLATE "C" DESC, p.id DESC`,
+  priceAsc: 'p.price NULLS LAST, p.id',
+  priceDesc: 'p.price DESC NULLS LAST, p.id DESC',
+  areaAsc: 'p.area, p.id',
+  areaDesc: 'p.area DESC, p.id DESC',
+  ownerAsc: `${searchKeySql(`coalesce(a.name, '')`)} COLLATE "C", p.id`,
+};
+
+/** What a moderator can narrow the pending queue by. Every field optional; the set given is ANDed. */
+export interface PropertyQueueFilter {
+  /** Letters: matches the title, the owner's name and the two licence numbers, folded (search-key.ts). */
+  q?: string;
+  propertyType?: string;
+  offerType?: string;
+  advertiserRole?: string;
+  cityId?: number;
+  districtId?: number;
+  licence?: 'lapsed' | 'valid';
+  hasDisputes?: boolean;
+  hasPhotos?: boolean;
+  priceMin?: number;
+  priceMax?: number;
+  areaMin?: number;
+  areaMax?: number;
+  /** Waiting at least this many days / less than this many days, by `updated_at` (when it entered the queue). */
+  waitingOverDays?: number;
+  waitingUnderDays?: number;
+}
+
+/** The most rows the count looks at; past it the answer is "more than this" (`totalCapped`). */
+export const QUEUE_COUNT_CAP = 1000;
+
+/** The WHERE of the pending queue under `filter`; every value goes in `params`, none into the text. */
+function queueWhere(filter: PropertyQueueFilter, params: unknown[]): string {
+  const arg = (v: unknown): string => { params.push(v); return `$${params.length}`; };
+  const where = [`p.deleted_at IS NULL`, `p.status = 'pending'`];
+  if (filter.q !== undefined) {
+    const key = searchKey(filter.q);
+    if (key === '') throw new Error('queue_q_empty');
+    const pat = arg(likePattern(key));
+    where.push(`(${[
+      'p.title', 'a.name', `coalesce(p.ad_license_number, '')`, `coalesce(p.fal_license_number, '')`,
+    ].map((c) => `${searchKeySql(c)} LIKE ${pat} ESCAPE '\\'`).join(' OR ')})`);
+  }
+  if (filter.propertyType !== undefined) where.push(`p.property_type = ${arg(filter.propertyType)}`);
+  if (filter.offerType !== undefined) where.push(`p.offer_type = ${arg(filter.offerType)}`);
+  if (filter.advertiserRole !== undefined) where.push(`p.advertiser_role::text = ${arg(filter.advertiserRole)}`);
+  if (filter.cityId !== undefined) where.push(`p.city_id = ${arg(filter.cityId)}`);
+  if (filter.districtId !== undefined) where.push(`p.district_id = ${arg(filter.districtId)}`);
+  if (filter.licence === 'lapsed') where.push(LICENCE_LAPSED_SQL);
+  if (filter.licence === 'valid') where.push(`NOT ${LICENCE_LAPSED_SQL}`);
+  if (filter.hasDisputes !== undefined) where.push(filter.hasDisputes ? 'p.has_disputes' : 'NOT p.has_disputes');
+  if (filter.hasPhotos !== undefined) {
+    where.push(`${filter.hasPhotos ? '' : 'NOT '}EXISTS (SELECT 1 FROM property_images i WHERE i.property_id = p.id)`);
+  }
+  if (filter.priceMin !== undefined) where.push(`p.price >= ${arg(filter.priceMin)}`);
+  if (filter.priceMax !== undefined) where.push(`p.price <= ${arg(filter.priceMax)}`);
+  if (filter.areaMin !== undefined) where.push(`p.area >= ${arg(filter.areaMin)}`);
+  if (filter.areaMax !== undefined) where.push(`p.area <= ${arg(filter.areaMax)}`);
+  if (filter.waitingOverDays !== undefined) {
+    where.push(`p.updated_at <= now() - make_interval(days => ${arg(filter.waitingOverDays)}::int)`);
+  }
+  if (filter.waitingUnderDays !== undefined) {
+    where.push(`p.updated_at > now() - make_interval(days => ${arg(filter.waitingUnderDays)}::int)`);
+  }
+  return where.join(' AND ');
+}
+
+/** The queue's rows under `opts`, and the WHERE and its parameters so a count can ask the same question. */
+async function queueRows(
+  tx: Queryer, opts: { limit?: number; filter?: PropertyQueueFilter; sort?: PropertyQueueSort },
+): Promise<{ items: QueuedProperty[]; where: string; params: unknown[] }> {
+  const sort = opts.sort ?? 'oldest';
+  if (!Object.hasOwn(QUEUE_ORDER, sort)) throw new Error('queue_sort_unknown');
+  const params: unknown[] = [];
+  const where = queueWhere(opts.filter ?? {}, params);
+  const counted = [...params];
+  params.push(Math.min(Math.max(opts.limit ?? 25, 1), 50));
   const { rows } = await tx.query(
     `${PROPERTY_QUEUE_SELECT}
-      WHERE p.deleted_at IS NULL AND p.status = 'pending'
-      ORDER BY p.updated_at, p.id
-      LIMIT $1`,
-    [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map(queuedProperty);
+      WHERE ${where}
+      ORDER BY ${QUEUE_ORDER[sort]}
+      LIMIT $${params.length}`,
+    params);
+  return { items: rows.map(queuedProperty), where, params: counted };
+}
+
+/**
+ * The pending queue as the route answers it: the rows, how many rows match, and whether that is "more than a
+ * thousand". The count runs over a LIMIT, never over the whole set — a number that costs the same at a hundred
+ * thousand waiting rows as at a hundred (AGENTS.md: counters are bounded, never counted).
+ */
+export async function propertyQueuePage(
+  tx: Queryer, opts: { limit?: number; filter?: PropertyQueueFilter; sort?: PropertyQueueSort } = {},
+): Promise<{ items: QueuedProperty[]; total: number; totalCapped: boolean }> {
+  const { items, where, params } = await queueRows(tx, opts);
+  const { rows: [c] } = await tx.query(
+    `SELECT count(*)::int AS n FROM (SELECT 1 FROM properties p JOIN accounts a ON a.id = p.owner_id
+      WHERE ${where} LIMIT ${QUEUE_COUNT_CAP + 1}) c`, params);
+  const n = Number(c?.n ?? 0);
+  return { items, total: Math.min(n, QUEUE_COUNT_CAP), totalCapped: n > QUEUE_COUNT_CAP };
 }
 
 /**

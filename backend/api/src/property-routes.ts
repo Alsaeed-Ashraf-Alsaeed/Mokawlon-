@@ -19,9 +19,11 @@ import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, createProperty, decideProperty, editProperty, myProperties, myProperty, propertyQueue, propertyHistory,
-  setPropertyFlags, withdrawProperty, type PropertyDraft,
+  BadCursorError, createProperty, decideProperty, editProperty, myProperties, myProperty, propertyQueuePage, propertyHistory,
+  PROPERTY_QUEUE_SORTS, setPropertyFlags, withdrawProperty, type PropertyDraft, type PropertyQueueFilter,
+  type PropertyQueueSort,
 } from '../../core/src/property-write.ts';
+import { searchKey } from '../../core/src/search-key.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -409,23 +411,64 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
           status: { type: 'string', enum: ['pending', 'published', 'rejected', 'all'] },
           cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
+          // The approval queue's filters and sort (owner, 10 Nov 2026), PENDING ONLY: on a history tab any of them is
+          // a 400 `pending_only`, never a silent no-op (a filter that looks applied and is not is a lie). All optional,
+          // the set given ANDed. Values are exact (propertyType, offerType, advertiserRole) or numbers; an unknown
+          // value is a query with no rows, not an error. `q` is letters, folded (search-key.ts), 1 to 60.
+          q: { type: 'string', minLength: 1, maxLength: 60 },
+          propertyType: { type: 'string', minLength: 1, maxLength: 40 },
+          offerType: { type: 'string', minLength: 1, maxLength: 40 },
+          advertiserRole: { type: 'string', minLength: 1, maxLength: 40 },
+          // The columns' own ranges (smallint, integer): a number past them is the database's 22003, which would be a 500.
+          cityId: { type: 'integer', minimum: 1, maximum: 32767 },
+          districtId: { type: 'integer', minimum: 1, maximum: 2147483647 },
+          licence: { type: 'string', enum: ['lapsed', 'valid'] },
+          hasDisputes: { type: 'boolean' },
+          hasPhotos: { type: 'boolean' },
+          priceMin: { type: 'number', minimum: 0 },
+          priceMax: { type: 'number', minimum: 0 },
+          areaMin: { type: 'number', minimum: 0 },
+          areaMax: { type: 'number', minimum: 0 },
+          waitingOverDays: { type: 'integer', minimum: 0, maximum: 3650 },
+          waitingUnderDays: { type: 'integer', minimum: 0, maximum: 3650 },
+          sort: { type: 'string', enum: [...PROPERTY_QUEUE_SORTS] },
         },
       },
       response: {
-        200: { type: 'object', properties: { items: { type: 'array', items: QUEUED }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
+        200: {
+          type: 'object',
+          properties: {
+            items: { type: 'array', items: QUEUED }, nextCursor: { type: ['string', 'null'] },
+            // How many pending rows match (at most 1000) and whether more do. Absent on the history tabs.
+            total: { type: 'integer' }, totalCapped: { type: 'boolean' },
+          },
+          required: ['items', 'nextCursor'],
+        },
         ...REFUSALS,
       },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
-    const { status, cursor, limit } = req.query as { status?: 'pending' | HistoryTab; cursor?: string; limit?: number };
+    const { status, cursor, limit, sort, ...narrow } = req.query as {
+      status?: 'pending' | HistoryTab; cursor?: string; limit?: number; sort?: PropertyQueueSort;
+    } & PropertyQueueFilter;
+    const filter: PropertyQueueFilter = narrow;
+    const narrowed = sort !== undefined || Object.keys(filter).length > 0;
     // The pending order is unpaged: a cursor there is one this route never minted. nextCursor null, so one reader
     // serves every tab (phone, 7 Nov).
     if (status === undefined || status === 'pending') {
       if (cursor !== undefined) return fail(reply, 400, 'bad_cursor');
-      const items = await withActor(r.tx, r.actor, (tx) => propertyQueue(tx, { limit }));
-      return reply.code(200).send({ items, nextCursor: null });
+      // A q that folds to nothing (only marks, tatweel or spaces) would match every row: refused, never widened.
+      if (filter.q !== undefined && searchKey(filter.q) === '') {
+        return fail(reply, 400, 'validation_failed', { issues: ['/q must contain a letter or a digit'] });
+      }
+      if ((filter.priceMin ?? 0) > (filter.priceMax ?? Infinity) || (filter.areaMin ?? 0) > (filter.areaMax ?? Infinity)) {
+        return fail(reply, 400, 'bad_range');
+      }
+      const page = await withActor(r.tx, r.actor, (tx) => propertyQueuePage(tx, { limit, filter, sort }));
+      return reply.code(200).send({ ...page, nextCursor: null });
     }
+    if (narrowed) return fail(reply, 400, 'pending_only');
     try {
       return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => propertyHistory(tx, status, { cursor, limit })));
     } catch (err) {
