@@ -46,7 +46,7 @@ const myAd = (over: Partial<MyAd> = {}): MyAd => ({
   postedAt: "2026-09-01T07:00:00.000Z", expiresAt: "2026-10-01T07:00:00.000Z", contactPhone: CONTACT, views: 0, takenDown: false, ...over,
 });
 const coreDetail = (over: Partial<CoreDetail> = {}): CoreDetail => ({
-  ...coreCard(), contactPhone: CONTACT, locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,
+  ...coreCard(), locationUrl: "https://maps.app.goo.gl/AD-MAPS", images: ["https://x/a.webp"], ...over,
 });
 
 describe("the ad card and page carry exactly their pinned keys, on both databases", () => {
@@ -82,7 +82,7 @@ describe("a Firestore advert says what the live card and page said", () => {
   });
 });
 
-describe("a Postgres advert carries no publisher and one number, on its page", () => {
+describe("a Postgres advert carries no publisher and no number, on its page", () => {
   it("the card: the slug, «أحد المستخدمين», the kind, the catalogue place, two trades, no number", () => {
     const c = adCardFromCore(coreCard(), { trades: ["عزل", "دهان", "سباك"], place: "الرياض" });
     expect(c).toMatchObject({
@@ -95,13 +95,14 @@ describe("a Postgres advert carries no publisher and one number, on its page", (
       .toBe("/ads/01890a5d-ac96-774b-bcce-b302099e0001");
   });
 
-  it("the page: the contact number, no publisher, no report key, no maps link, no typed district", () => {
-    const v = adDetailFromCore(coreDetail(), { trades: ["عزل"], place: "الرياض · العليا" });
-    expect([v.contactPhone, v.publisher, v.reportKey]).toEqual([CONTACT, null, null]);
+  it("the page: NO number (owner, 10 Nov: contact through the app only), no publisher, no report key, no maps link, no typed district", () => {
+    // Core's I2 sends no number, so the page's is empty and the call and WhatsApp buttons are never drawn on this backend;
+    // a core row that DID carry one (a stale server, a regression) is not copied either.
+    const v = adDetailFromCore({ ...coreDetail(), contactPhone: CONTACT } as never, { trades: ["عزل"], place: "الرياض · العليا" });
+    expect([v.contactPhone, v.publisher, v.reportKey]).toEqual(["", null, null]);
     // The advert's id, what its owner-only read is asked by (PRE-2); a Firestore page has none.
     expect([v.advertKey, detailFromAd(fsAd(), null).advertKey]).toEqual([coreDetail().id, null]);
-    const { contactPhone: _c, ...rest } = v;
-    expect(JSON.stringify(rest)).not.toMatch(/552170013|552170014|AD-MAPS|TYPED-DISTRICT/);
+    expect(JSON.stringify(v)).not.toMatch(/552170013|552170014|AD-MAPS|TYPED-DISTRICT/);
   });
 
   it("the price is the advertiser's words, then the number, then none; any kind but seeking is an offer", () => {
@@ -130,7 +131,7 @@ describe("the ad surfaces from Postgres", () => {
     expect(strip[0]).toMatchObject({ place: "الرياض", trades: ["عزل", "دهان"], price: "500" });
     const db = { query: async (sql: string) => ({
       rows: /WHERE slug = \$1/.test(sql) ? [{ id: row.id, slug: row.slug }]
-        : /a\.contact_phone/.test(sql) ? [{ ...row, contact_phone: CONTACT, location_url: "", images: [] }] : [],
+        : /a\.location_url/.test(sql) ? [{ ...row, contact_phone: CONTACT, location_url: "", images: [] }] : [],
     }) };
     const page = await adPageFromPostgres(db, places, trades, "khasm-al-azl-7h3k");
     expect(page.kind === "page" && page.view.place).toBe("الرياض · العليا");
@@ -139,7 +140,7 @@ describe("the ad surfaces from Postgres", () => {
     // A district the catalogue does not know, only TYPED: the page names the city alone.
     const typedOnly = { query: async (sql: string) => ({
       rows: /WHERE slug = \$1/.test(sql) ? [{ id: row.id, slug: row.slug }]
-        : /a\.contact_phone/.test(sql)
+        : /a\.location_url/.test(sql)
           ? [{ ...row, district_id: null, contact_phone: CONTACT, location_url: "", images: [] }] : [],
     }) };
     const typed = await adPageFromPostgres(typedOnly, places, trades, "khasm-al-azl-7h3k");

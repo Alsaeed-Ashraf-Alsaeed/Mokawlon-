@@ -119,7 +119,7 @@ const PAGES = {
     state.found = { kind: "page", view: adDetailFromCore({
       id: ID, slug: "khasm-al-azl-7h3k", title: "خصم على العزل", details: "تفاصيل", kind: "offering", cityId: 1, regionId: 1,
       districtId: null, districtRaw: "", price: 500, priceText: "٥٠٠ ريال", postedAt: "2026-09-01T07:00:00.000Z", expiresAt: null,
-      coverImage: null, tradeIds: [], contactPhone: NUMBER, locationUrl: "", images: [],
+      coverImage: null, tradeIds: [], locationUrl: "", images: [],
     } as never, { trades: [], place: null }) };
     return (await import("@/app/ads/[id]/page")).default({ params: Promise.resolve({ id: "khasm-al-azl-7h3k" }) } as never);
   },
@@ -137,13 +137,14 @@ const PAGES = {
 };
 
 // What each page draws for a visitor, written out: the set the walk must find, so a page that stops drawing one is seen.
-// Since 10 Nov (owner: contact through the app only) the listing's, the property's and the contractor's pages draw NO call
-// or WhatsApp link (core no longer sends the number; the build for the new backend draws «مراسلة» alone), and their
-// fixtures above carry none. The sponsored ad's page still draws both until the app's own step 2 (S3b).
+// Since 10 Nov (owner: contact through the app only) the listing's, the property's, the contractor's AND the sponsored ad's
+// pages draw NO call or WhatsApp link (core no longer sends any of the four numbers, and their fixtures carry none). The
+// listing's and the property's draw «مراسلة»; the sponsored ad's page draws NOTHING to reach the advertiser on the new
+// backend yet: its site half («مراسلة» through { sponsoredAdId }, as the app has it) waits for the site to resume.
 const DRAWN: Record<keyof typeof PAGES, string[]> = {
   listing: ["chat"],
   property: ["chat"],
-  ad: ["call", "whatsapp"],
+  ad: [],
   contractor: ["chat", "invite", "report", "save"],
 };
 

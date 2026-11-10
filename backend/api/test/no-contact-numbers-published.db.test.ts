@@ -3,7 +3,7 @@
 // "Everywhere a user contacts another user"; S3 of the notifications lane).
 //
 // WHAT THIS HOLDS
-//  - a property, a listing and a contractor, all LIVE and all carrying numbers — the typed contact number of each advert,
+//  - a property, a listing, a sponsored ad and a contractor, all LIVE and all carrying numbers — the typed contact number of each advert,
 //    the contractor's PROVED contact and WhatsApp numbers, and the login numbers of the contractor and of the publisher —
 //    are read by a stranger, signed in and not, on EVERY GET route the server registers, with every id and slug of the
 //    fixture put in every path parameter. No body, on any of them, contains any of those numbers. By value, not by key:
@@ -15,9 +15,11 @@
 //  - the routes are enumerated from the DEFINER (`buildServer`'s `onRoute`), not from a list this file keeps, so a GET
 //    route added next month is swept by this test the day it is registered.
 //
+//  - the sponsored ad joined at S3b, once the app stopped dialling it: a LIVE sponsored ad carrying a typed number is read
+//    by the same walk (its detail page, by id and by slug, is among the routes).
+//
 // NOT HELD HERE: the moderator's queue still shows the advertiser's number (a moderator reviews it and is staff, not a user
-// contacting a user — a decision, written in the commit that made it), and the sponsored ad's number is S3b, which waits for
-// the app to stop dialling it; the ad joins this file then.
+// contacting a user — a decision, written in the commit that made it).
 //
 // The numbers are declared in `backend/etl/fixtures/known-numbers.txt`, never assembled at run time.
 import { test, describe, before, after } from 'node:test';
@@ -45,6 +47,7 @@ const NUM = {
   propertyContact: '+966590012004',
   listingContact: '+966590012005',
   publisherLogin: '+966590012006',
+  adContact: '+966590012007',
 } as const;
 type NumKey = keyof typeof NUM;
 /** What is searched for: the nine national digits, which every spelling (+966…, 966…, 0…) contains. */
@@ -64,6 +67,7 @@ async function clean(): Promise<void> {
   const mine = 'SELECT id FROM accounts WHERE legacy_phone LIKE $1';
   await inEtl(`DELETE FROM listings WHERE owner_id IN (${mine})`, [`${TAG}%`]);
   await inEtl(`DELETE FROM properties WHERE owner_id IN (${mine})`, [`${TAG}%`]);
+  await inEtl(`DELETE FROM sponsored_ads WHERE publisher_id IN (${mine})`, [`${TAG}%`]);
   await inEtl(`DELETE FROM contractor_profiles WHERE account_id IN (${mine})`, [`${TAG}%`]);
   await inEtl('DELETE FROM accounts WHERE legacy_phone LIKE $1', [`${TAG}%`]);
 }
@@ -121,6 +125,15 @@ before(async () => {
       [who.P.id, `nc-listing-${process.pid}`, NUM.listingContact])).rows[0].id as string;
     ID.listingSlug = `nc-listing-${process.pid}`;
     await owner.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`, [ID.listing]);
+    // A sponsored ad, live the way the strip shows one (sponsored_ads_live asks status, is_active, owner_visible, the run),
+    // with the number its advertiser typed into it: the one S3b took off the page.
+    ID.ad = (await owner.query(
+      `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, city_id, price_text, priority, contact_phone,
+                                  status, reviewed_at, is_active, owner_visible, expires_at)
+       VALUES ($1, $2, 'إعلان ممول بلا رقم', 'تفاصيل', 'offering', $3, '1000 ريال', 100, $4,
+               'approved', now(), true, true, now() + interval '30 days') RETURNING id`,
+      [who.P.id, `nc-ad-${process.pid}`, cities[0].id, NUM.adContact])).rows[0].id as string;
+    ID.adSlug = `nc-ad-${process.pid}`;
     await owner.query('COMMIT');
     await owner.query(`UPDATE properties SET status = 'approved', reviewed_at = now() WHERE id = $1`, [ID.property]);
     await owner.query(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '90 days' WHERE id = $1`, [ID.listing]);
@@ -141,7 +154,7 @@ async function sweep(headers: Record<string, string>): Promise<{ asked: number; 
   const app = serve();
   try {
     await app.ready();
-    const values = [ID.property, ID.propertySlug, ID.listing, ID.listingSlug, who.C.id, ID.contractorSlug, who.P.id, who.V.id];
+    const values = [ID.property, ID.propertySlug, ID.listing, ID.listingSlug, ID.ad, ID.adSlug, who.C.id, ID.contractorSlug, who.P.id, who.V.id];
     const bodies: { url: string; status: number; body: string }[] = [];
     for (const url of gets()) {
       const urls = url.includes(':') ? values.map((v) => at(url, v)) : [url];
@@ -157,15 +170,18 @@ const found = (bodies: { body: string }[], which: NumKey[]): NumKey[] =>
   which.filter((k) => bodies.some((b) => b.body.includes(core(NUM[k]))));
 const ALL = Object.keys(NUM) as NumKey[];
 
-describe('no GET route publishes a contact number to a stranger (S3a)', () => {
-  test('CONTROL: the three detail pages answer 200 with their rows, and the fixture is live', async (t) => {
+describe('no GET route publishes a contact number to a stranger (S3a, S3b)', () => {
+  test('CONTROL: the four detail pages answer 200 with their rows, and the fixture is live', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     try {
       const get = (url: string) => app.inject({ method: 'GET', url, headers: who.V.headers });
       const p = await get(`/api/v1/properties/${ID.property}`), l = await get(`/api/v1/listings/${ID.listing}`);
       const c = await get(`/api/v1/contractors/${who.C.id}`);
-      assert.deepEqual([p.statusCode, l.statusCode, c.statusCode], [200, 200, 200], `${p.body.slice(0, 120)} | ${l.body.slice(0, 120)} | ${c.body.slice(0, 120)}`);
+      const a = await get(`/api/v1/ads/${ID.ad}`), aSlug = await get(`/api/v1/ads/${ID.adSlug}`);
+      assert.deepEqual([p.statusCode, l.statusCode, c.statusCode, a.statusCode, aSlug.statusCode], [200, 200, 200, 200, 200],
+        `${p.body.slice(0, 120)} | ${l.body.slice(0, 120)} | ${c.body.slice(0, 120)} | ${a.body.slice(0, 120)} | ${aSlug.body.slice(0, 120)}`);
+      assert.equal(a.json().title, 'إعلان ممول بلا رقم');
       assert.equal(p.json().title, 'شقة للبيع بلا رقم');
       assert.equal(l.json().title, 'أسمنت بلا رقم');
       assert.equal(c.json().name, 'مؤسسة بلا رقم');
@@ -193,7 +209,7 @@ describe('no GET route publishes a contact number to a stranger (S3a)', () => {
     const { bodies } = await sweep(who.P.headers);
     const seen = found(bodies, ALL);
     // The edit forms: the advert's own number. The login number is the owner's own `GET /me`.
-    for (const k of ['propertyContact', 'listingContact', 'publisherLogin'] as NumKey[]) {
+    for (const k of ['propertyContact', 'listingContact', 'publisherLogin', 'adContact'] as NumKey[]) {
       assert.ok(seen.includes(k), `the walk cannot see ${k} even where the owner reads it, so a pass above proves nothing (saw ${seen})`);
     }
     // And NOT somebody else's.
@@ -208,7 +224,7 @@ describe('no GET route publishes a contact number to a stranger (S3a)', () => {
     const seen = found(bodies, ALL);
     assert.ok(seen.includes('contractorLogin') || seen.includes('contractorContact'),
       `the walk cannot see the contractor's numbers even in GET /me (saw ${seen})`);
-    for (const k of ['propertyContact', 'listingContact', 'publisherLogin'] as NumKey[]) {
+    for (const k of ['propertyContact', 'listingContact', 'publisherLogin', 'adContact'] as NumKey[]) {
       assert.ok(!seen.includes(k), `the contractor's walk found ${k}`);
     }
   });

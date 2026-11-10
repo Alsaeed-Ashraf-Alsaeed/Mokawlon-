@@ -15,7 +15,10 @@
  * ## The one number the page carries
  *
  * `contactPhone`: the number the advertiser typed into the advert so that people would ring
- * it, in the WhatsApp and call buttons — never the publisher's login number (core's I2).
+ * it, in the WhatsApp and call buttons — never the publisher's login number. FIRESTORE ONLY since
+ * 10 Nov 2026: the owner decided that contact is through the app only, so core's I2 carries no
+ * number and `adDetailFromCore` sets `""`. The buttons stay for the Firestore build, which the
+ * paused site still serves.
  *
  * NO LOGIN NUMBER AND NO PUBLISHER, BY OWNER DECISION (BC, 19 September 2026). The live page
  * ships the publisher's LOGIN number (the publisher link and the report menu), and F7 (17
@@ -112,7 +115,9 @@ export function adDetailFromCore(d: CoreDetail, names: { trades: string[]; place
     place: names.place,
     trades: names.trades,
     images: d.images,
-    contactPhone: d.contactPhone,
+    // Core's I2 has no number since the owner's decision of 10 Nov ("the contact should be through the app only"), and
+    // the page's call and WhatsApp buttons are drawn only for a non-empty number: on this backend they never are.
+    contactPhone: "",
     publisher: null,
     reportKey: null,
     advertKey: d.id,

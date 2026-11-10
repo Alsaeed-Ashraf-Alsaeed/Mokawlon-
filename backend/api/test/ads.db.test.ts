@@ -193,7 +193,7 @@ describe('I1 shows every live advert in turn (AD-STRIP, 0372)', () => {
 });
 
 describe('I2 resolves and serves one advert', () => {
-  test('by id and by slug, and the phone is published', async (t) => {
+  test('by id and by slug, and the phone is NOT published (owner, 10 Nov: contact through the app only)', async (t) => {
     if (needDb(t)) return;
     const byId = await resolveAd(via(client!), ads['i1-high']);
     assert.equal(byId?.matchedBy, 'id');
@@ -202,7 +202,10 @@ describe('I2 resolves and serves one advert', () => {
     assert.equal(bySlug?.id, ads['i1-high']);
 
     const body = await adById(via(client!), ads['i1-high']);
-    assert.equal(body?.contactPhone, CONTACT, 'the advert nobody can answer');
+    // The row carries CONTACT (the fixture typed it in); the page answers by chat, so it is searched BY VALUE, the nine
+    // national digits, not by the key it used to travel under.
+    assert.ok(!JSON.stringify(body).includes(CONTACT.slice(-9)), 'the advert detail published the typed number');
+    assert.equal((body as unknown as Record<string, unknown>).contactPhone, undefined);
     assert.equal(body?.images.length, 2, 'the images did not come back in full');
     assert.match(body!.images[0], /i1-high-1\.webp$/, 'the images lost their order');
   });

@@ -62,7 +62,7 @@ describe('I1 shows every live advert in turn (AD-STRIP, 0372)', () => {
     assert.equal((AD_DETAIL_SCHEMA.properties as Record<string, unknown>).priority, undefined);
   });
 
-  test('THE STRIP CARRIES NO PHONE, and the detail page does', async () => {
+  test('THE STRIP CARRIES NO PHONE (nor does the detail page, since 10 Nov)', async () => {
     const { db, seen } = spy([ad({ contact_phone: LEAK, legacy_contact_phone: LEAK })]);
     const item = (await adStrip(db))[0] as unknown as Record<string, unknown>;
     for (const gone of ['contactPhone', 'contact_phone', 'legacyContactPhone', 'locationUrl']) {
@@ -160,15 +160,26 @@ describe('I1 narrows by city, and this strip is right to', () => {
 });
 
 describe('I2 serves the advert the advertiser paid to have answered', () => {
-  test('THE PHONE AND THE MAPS LINK ARE PUBLISHED', async () => {
-    // G5 and H3 settled this: a number typed into an advertisement so people
-    // will ring it, and an advert nobody can answer is not an advert.
-    const { db } = spy([ad({ contact_phone: LEAK, location_url: 'https://maps.example/x',
-                             images: ['https://files.mokawlon.com/public/images/a.webp'] })]);
-    const body = await adById(db, ID);
-    assert.equal(body?.contactPhone, LEAK);
-    assert.equal(body?.locationUrl, 'https://maps.example/x');
-    assert.deepEqual(body?.images, ['https://files.mokawlon.com/public/images/a.webp']);
+  test('THE MAPS LINK IS PUBLISHED, THE PHONE IS NOT (owner, 10 Nov: contact through the app only)', async () => {
+    // G5 and H3 once published the number typed into the advertisement so people would ring it; the owner's decision of
+    // 10 Nov supersedes that: a reader opens a chat through { sponsoredAdId } and the server finds the advertiser.
+    const { db, seen } = spy([ad({ contact_phone: LEAK, location_url: 'https://maps.example/x',
+                                   images: ['https://files.mokawlon.com/public/images/a.webp'] })]);
+    const body = await adById(db, ID) as unknown as Record<string, unknown>;
+    assert.equal(body.locationUrl, 'https://maps.example/x');
+    assert.deepEqual(body.images, ['https://files.mokawlon.com/public/images/a.webp']);
+    // The row CARRIES the number (the spy returns it), so this fails if the mapper copies it under any key we can name,
+    // and by value if it is copied under one we cannot.
+    for (const gone of ['contactPhone', 'contact_phone', 'phone', 'whatsapp']) {
+      assert.equal(body[gone], undefined, `the detail published ${gone}`);
+    }
+    assert.ok(!JSON.stringify(body).includes('XXXX'), 'a phone reached the advert detail');
+    // AND THE STATEMENT DOES NOT ASK FOR IT: fetched-then-dropped is not absent (the strip's test says why).
+    assert.ok(!seen[0].sql.includes('contact_phone'), 'the detail selects the phone even though it does not publish it');
+    // The schema is the third place: no property, and not required.
+    assert.equal((AD_DETAIL_SCHEMA.properties as Record<string, unknown>).contactPhone, undefined);
+    assert.ok(!(AD_DETAIL_SCHEMA.required as readonly string[]).includes('contactPhone'),
+      'the schema still requires the phone, so a body without it is a 500');
   });
 
   test('LEGACY_CONTACT_PHONE IS UNREACHABLE, and the view is what makes it so', async () => {
@@ -244,11 +255,13 @@ describe('the routes serve the schemas and nothing else', () => {
     await app.close();
   });
 
-  test('the detail route serves the phone', async () => {
+  test('the detail route serves the page and no phone', async () => {
     const app = await boot([ad({ contact_phone: LEAK, images: [] })]);
     const res = await app.inject({ method: 'GET', url: `/api/v1/ads/${ID}` });
     assert.equal(res.statusCode, 200);
-    assert.equal(res.json().contactPhone, LEAK);
+    assert.equal(res.json().title, 'مواد بناء', 'the page itself was not served');
+    assert.equal(res.json().contactPhone, undefined);
+    assert.ok(!res.body.includes('XXXX'), 'the route served a phone on the detail page');
     await app.close();
   });
 

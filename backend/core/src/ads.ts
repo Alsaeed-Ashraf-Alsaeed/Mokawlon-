@@ -33,13 +33,23 @@
 // publishing it would let anyone read the rate card off the API. Withheld on the
 // strip and on the detail page alike.
 //
-// ## THE PHONE IS PUBLISHED ON THE DETAIL PAGE AND NOT ON THE STRIP
+// ## THE PHONE IS PUBLISHED NOWHERE — NOT ON THE STRIP, NOT ON THE DETAIL PAGE (owner, 10 Nov)
 //
-// Same split as G5/H3 against G1/G2/H1/H2, and for the same reason: `contact_phone`
-// is a number the advertiser typed into an advertisement so that people would
-// ring it, and an advert nobody can answer is not an advert. A strip is a glance,
-// has no call button, and would be publishing a number nobody asked for — which
-// is the shape the ideas gallery was carrying until C7 took it off.
+// "The contact should be through the app only", everywhere a user contacts another
+// user. Until 10 Nov the detail page carried `contact_phone`, the number the
+// advertiser typed into the advertisement so that people would ring it (G5/H3,
+// against the strip's G1/G2/H1/H2); that decision is SUPERSEDED. A reader who wants
+// the advertiser opens a chat through `POST /api/v1/chats { sponsoredAdId }`, where
+// the SERVER finds the owner (chat.ts), so the page needs no number and the
+// advertiser's account id is not published either.
+//
+// `contact_phone` is therefore not selected here, not copied into the body and not
+// declared in the response schema: three places, and the last is a net rather than a
+// decision (fast-json-stringify drops a property the schema does not declare, so a
+// number that crept back into the object would still not be serialised). The tests
+// hold the first two at this layer and the whole of it by value at the route. The
+// advertiser's OWN read of their advert (ad-write.ts, the edit form) keeps the
+// number: it is theirs.
 //
 // `legacy_contact_phone` is NOT in `sponsored_ads_live` at all, so it cannot be
 // reached from here even by a mistake in this file. That is the view doing the
@@ -75,8 +85,7 @@ export interface AdCard {
 
 /** I2 adds the two fields an advert exists to deliver. */
 export interface AdDetail extends AdCard {
-  /** The number the advertiser typed in. Never the publisher's login number. */
-  contactPhone: string;
+  /** No number: contact is through the app only (owner, 10 Nov). See the header. */
   locationUrl: string;
   images: string[];
 }
@@ -231,7 +240,7 @@ export async function resolveAd(
 /** I2's body, once the address is resolved. */
 export async function adById(db: Queryer, id: string): Promise<AdDetail | null> {
   const { rows } = await db.query(
-    `SELECT ${CARD_COLUMNS}, a.contact_phone, a.location_url,
+    `SELECT ${CARD_COLUMNS}, a.location_url,
             (SELECT coalesce(array_agg(i.url ORDER BY i.ordinal), '{}')
                FROM sponsored_ad_images i WHERE i.ad_id = a.id) AS images
        FROM sponsored_ads_live a
@@ -240,7 +249,6 @@ export async function adById(db: Queryer, id: string): Promise<AdDetail | null> 
   const r = rows[0];
   return {
     ...cardOf(r),
-    contactPhone: String(r.contact_phone ?? ''),
     locationUrl: String(r.location_url ?? ''),
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
   };
@@ -274,9 +282,8 @@ export const AD_DETAIL_SCHEMA = {
   type: 'object',
   properties: {
     ...AD_CARD_PROPS,
-    contactPhone: { type: 'string' },
     locationUrl: { type: 'string' },
     images: { type: 'array', items: { type: 'string' } },
   },
-  required: ['id', 'title', 'postedAt', 'contactPhone'],
+  required: ['id', 'title', 'postedAt'],
 } as const;
