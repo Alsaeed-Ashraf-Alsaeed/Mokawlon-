@@ -515,20 +515,30 @@ summary."
 
 ### Journey 13 — The report doorbell (push)
 
-1. A report document lands in `reports/{reportId}`.
-2. `onContentReportCreated` fires (details in §5) and pushes to **every** phone in
-   `MODERATOR_PHONES`.
-3. The moderator taps the notification. `PushService._handleTap`
-   (`lib/logic/push/push_service.dart:344-385`):
-   * `targetType == 'chat'` → open the chat room
-   * `targetType == 'report'` (`_reportTarget`, `push_service.dart:390`) and
-     `data['reportedPhone']` non-empty → `_openWorker(context, reported)` →
-     `NotificationsCubit.loadTargetWorker(phone)` → push `EachWorkerPage`; if the
-     account is gone, fall back to the notifications inbox
-   * otherwise → open the notifications inbox
-   The comment at `:366-372` records why the special case exists: a report push is
-   the one push in the app with **no inbox document behind it**, so the default
-   branch used to open an inbox that said nothing about the report.
+1. A report is filed: a `reports` row (0288).
+2. `trg_reports_tell_moderators` (0288, pointed at a page by 0374) writes one
+   inbox notice, «بلاغ جديد» — «وردت بلاغات جديدة بانتظار المراجعة في قائمة
+   البلاغات.» — with `opens = 'reportQueue'`, to every live moderator
+   (`moderators.revoked_at IS NULL`) except the reporter. Once per moderator per
+   quarter hour, never per filing: a report filed inside the window rides the
+   notice already sent.
+3. The worker pushes that row as it pushes any notice: the push's `targetType`
+   is the row's `opens` (`worker.ts`, then `fcmMessage` in `fcm-sender.ts`).
+4. The moderator taps the push. `PushService._handleTap`: not a chat push, so it
+   tells the inbox (`_tellTheInbox`) and opens the notifications page, and
+   nothing else (the owner, 10 Nov 2026: "Notifications page only"). The
+   «بلاغ جديد» row is there, and its own tap goes through the list's resolver,
+   `resolveNotificationTarget`: `reportQueue` → `ReportQueueApiPage`, the report
+   queue behind the second factor.
+5. The site has no push. The same row in the site's notifications list links to
+   `/admin/reports` (`PLACE_QUEUES` in `src/lib/models/notification.ts`).
+
+Before 10 Nov this journey described the Firebase build's doorbell:
+`onContentReportCreated` pushed `targetType: 'report'` with `reportedPhone` to
+`MODERATOR_PHONES`, wrote no inbox row, and opened the reported contractor's
+page. That branch had already left `push_service.dart` before then;
+`_tellTheInbox` still skips the literal `'report'` type, which the API build
+never receives.
 
 ### Journey 14 — Verification triage: approve
 
