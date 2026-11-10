@@ -527,6 +527,12 @@ export const stagedMatchesPrice = (a: Application): boolean =>
 /** What a list keys an offer by: its address on the new backend, else the contractor's phone (Firebase's document id). */
 export const offerKey = (a: Application): string => a.apiId || a.contractorPhone;
 
+/** Whether a site visit is past arranging on this offer because the project's work has ended: finished, or cancelled.
+ *  A cancelled project is `closed` to both sides, and its hired offer stays `approved`, so the offer alone still reads
+ *  as live; a closed project under an approved offer is the cancelled one (the app's _visitsOver, phone's walk C1). */
+export const visitsOver = (a: Pick<Application, "status">, project: string): boolean =>
+  project === "completed" || (a.status === "approved" && project === "closed");
+
 /** Whether the reader proposed the visit on the table: the API's answer where it gave one, else Firebase's phone. */
 export const visitIsMine = (a: Application, myPhone: string): boolean =>
   a.visitProposedByMe ?? (!!a.visitProposedBy && a.visitProposedBy === myPhone);

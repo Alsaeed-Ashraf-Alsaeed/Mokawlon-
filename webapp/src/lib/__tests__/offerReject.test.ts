@@ -54,7 +54,7 @@ function confirmer(yes: boolean) {
 const OFFER = applicationFromJson({ contractorName: "مؤسسة السباكة", status: "pending", price: 9000 }, "+966590008011");
 const draw = () => {
   hooks.i = 0;
-  return OffersList({ offers: [OFFER], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true }) as unknown;
+  return OffersList({ offers: [OFFER], customerPhone: "+966590008020", serviceDate: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a09", requestIsOpen: true, projectStatus: "open" }) as unknown;
 };
 const tapReject = async () => {
   const b = all(draw(), "button").find((x) => text(x) === "رفض");

@@ -75,6 +75,7 @@ import {
   lowestPrice,
   offerKey,
   validUntil,
+  visitsOver,
   type Application,
 } from "@/lib/models/application";
 
@@ -90,6 +91,7 @@ export function OffersList({
   customerPhone,
   serviceDate,
   requestIsOpen,
+  projectStatus,
   projectSummary = "",
   wholeList = true,
 }: {
@@ -98,6 +100,8 @@ export function OffersList({
   /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
   requestIsOpen: boolean;
+  /** Where the project stands: no visit is offered once its work has ended (`visitsOver`). */
+  projectStatus: string;
   /** The project's line in a conversation about it (`projectLabelOf`), on the new backend. */
   projectSummary?: string;
   /** Whether `offers` is every quote on the project, or one page of more (D11-PAGE): no cursor came in, none goes out. */
@@ -335,7 +339,7 @@ export function OffersList({
                   them back untouched and showed nothing, so a visit the
                   contractor proposed from their phone was invisible to the
                   customer in the browser, and no answer could be given. */}
-              {actionable && (
+              {actionable && !visitsOver(o, projectStatus) && (
                 <SiteVisitCard
                   offer={o}
                   myPhone={customerPhone}

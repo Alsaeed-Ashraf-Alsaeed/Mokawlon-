@@ -185,6 +185,7 @@ export default async function MyRequestPage({ params, searchParams }: Params) {
           customerPhone={phone}
           serviceDate={serviceDate}
           requestIsOpen={request.isOpen}
+          projectStatus={request.status}
           projectSummary={projectLabelOf(request.serviceDetails)}
           wholeList={cursor === null && next === null}
         />

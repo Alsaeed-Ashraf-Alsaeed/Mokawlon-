@@ -551,7 +551,7 @@ describe("the offers' engine is the build's", () => {
 describe("the offers' components, after the W-2o review", () => {
   it("no offer yet: the sentence that the project is shown to contractors only for an open project (N1)", async () => {
     const { OffersList } = await vi.importActual<typeof import("@/components/me/OffersList")>("@/components/me/OffersList");
-    const draw = (requestIsOpen: boolean) => renderToStaticMarkup(createElement(OffersList, { offers: [], customerPhone: "+966590008020", serviceDate: P, requestIsOpen }));
+    const draw = (requestIsOpen: boolean) => renderToStaticMarkup(createElement(OffersList, { offers: [], customerPhone: "+966590008020", serviceDate: P, requestIsOpen, projectStatus: requestIsOpen ? "open" : "closed" }));
     expect(draw(true)).toContain("لم يصلك أي عرض بعد. المشروع يظهر للمقاولين في تخصصه ومدينته.");
     expect(draw(false)).toContain("لم يصلك أي عرض بعد.");
     expect(draw(false)).not.toContain("يظهر للمقاولين");
@@ -570,7 +570,7 @@ describe("the offers' components, after the W-2o review", () => {
     });
     const offers = [quote(1, "+966590008001", 5001, "included"), quote(2, "+966590008002", 6000, "excluded")];
     const draw = (wholeList?: boolean) => renderToStaticMarkup(createElement(OffersList, {
-      offers, customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, ...(wholeList === undefined ? {} : { wholeList }),
+      offers, customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open", ...(wholeList === undefined ? {} : { wholeList }),
     }));
     const NOTE = "بعض العروض شاملة الضريبة وبعضها غير شاملة";
     const badges = (html: string) => html.split("الأقل سعراً").length - 1;
@@ -597,7 +597,7 @@ describe("the offers' components, after the W-2o review", () => {
         rounds: [{ by: "contractor", kind: "counter", price: 14000, durationDays: 0, note: "", at }],
       });
       return renderToStaticMarkup(createElement(OffersList,
-        { offers: [rejected], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true }));
+        { offers: [rejected], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open" }));
     };
     try {
       const api = await draw("api");
@@ -621,7 +621,7 @@ describe("the offers' components, after the W-2o review", () => {
       rounds: [{ by, kind: "counter", price: 14000, durationDays: 0, note: "", at }],
     });
     const draw = (status: string, by: string) => renderToStaticMarkup(createElement(OffersList,
-      { offers: [quote(status, by)], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true }));
+      { offers: [quote(status, by)], customerPhone: "+966590008020", serviceDate: P, requestIsOpen: true, projectStatus: "open" }));
     const mine = draw("pending", "customer");
     expect(mine).toContain("بانتظار رد الطرف الآخر");
     expect(mine).not.toContain("ردّ على السعر");
