@@ -60,12 +60,17 @@ import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
 /// of what you can do - with the destructive actions last and in red.
 ///
 /// The owner, 10 Nov 2026: "in the profile changing anything should be under a section and on the top are
-/// the activities", answered "edits on their own page". So this scroll is who you are, the banners that ask
-/// for something, then «نشاطي»; and ONE row, [kSettingsTitle], opens a page holding every edit (the
-/// profile, a contractor's services and work, the settings) with help, legal, signing out and deletion. A
-/// guest has nothing to edit and keeps the help and legal rows here.
-/// The row on «حسابي» and the title of the page it opens.
-const String kSettingsTitle = 'تعديل حسابي والإعدادات';
+/// the activities", answered "edits on their own page"; and later the same day, of the header's tap-to-edit
+/// on the photo and the name: "this has to be in a profile edit page under a button called my profile". So
+/// this scroll is who you are (the header only shows, it edits nothing), the banners that ask for
+/// something, then «نشاطي»; then two rows: [kMyProfileTitle] opens the profile's edits (name, photo, about,
+/// city, a contractor's services and work) and [kSettingsTitle] the settings with help, legal, signing
+/// out and deletion. A guest has nothing to edit and keeps the help and legal rows here.
+/// The row on «حسابي» that opens the profile's edits, and that page's title.
+const String kMyProfileTitle = 'ملفي الشخصي';
+
+/// The row on «حسابي» that opens the settings, help, legal, signing out and deletion, and that page's title.
+const String kSettingsTitle = 'الإعدادات';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -91,9 +96,9 @@ class _ProfilePageState extends State<ProfilePage> {
   bool isSigningOut = false;
   bool isDeletingAccount = false;
 
-  /// Bumped on every [setState] here. The page [_openSettings] pushes is its own route, which this
-  /// page's rebuilds do not reach, yet its rows read this state (the avatar's spinner, the
-  /// availability switch, signing out, deleting): it listens to this and redraws with it.
+  /// Bumped on every [setState] here. The pages [_openMyProfile] and [_openSettings] push are their own
+  /// routes, which this page's rebuilds do not reach, yet their rows read this state (the avatar's
+  /// spinner, the availability switch, signing out, deleting): they listen to this and redraw with it.
   final ValueNotifier<int> _redraws = ValueNotifier<int>(0);
 
   @override
@@ -172,12 +177,12 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: NotificationsBell(iconSize: 22.r),
                     ),
                   ),
+                // Shows who you are and edits nothing: the photo and the name are changed on
+                // «ملفي الشخصي» (owner, 10 Nov).
                 ProfileHeaderCard(
                   user: user,
                   isGuest: isGuestUser,
                   uploadingAvatar: uploadingAvatar,
-                  onChangeAvatar: _updateProfileImage,
-                  onEditName: _openEditName,
                 ),
                 SizedBox(height: 18.h),
                 ...<Widget>[
@@ -215,8 +220,8 @@ class _ProfilePageState extends State<ProfilePage> {
                     _buildActivityGroup(),
                   ],
                   if (_isContractor) const CommissionPanel(),
-                  // Every edit, help and legal behind one row; a guest has no account to edit.
-                  if (isGuestUser) _buildAccountGroup() else _buildSettingsEntry(),
+                  // Every edit, help and legal behind two rows; a guest has no account to edit.
+                  if (isGuestUser) _buildAccountGroup() else _buildAccountEntries(),
                 ].asMap().entries.map(
                       (MapEntry<int, Widget> e) => EntranceAnimation(
                         index: e.key,
@@ -232,31 +237,61 @@ class _ProfilePageState extends State<ProfilePage> {
     );
   }
 
-  // ------------------------------------------------- تعديل حسابي والإعدادات
+  // ------------------------------------------------------ ملفي الشخصي / الإعدادات
 
-  Widget _buildSettingsEntry() {
+  Widget _buildAccountEntries() {
     return ProfileGroup(
       title: 'الحساب',
       children: [
+        // A profile that has not arrived yet has nothing to edit; the settings row still gives it
+        // help, legal and sign out.
+        if (_isSignedIn)
+          ProfileTile(
+            title: kMyProfileTitle,
+            value: _isContractor
+                ? 'الاسم والصورة والنبذة والمدينة وخدماتي وأعمالي'
+                : 'الاسم والصورة والمدينة',
+            icon: Icons.person_outline,
+            onTap: _openMyProfile,
+          ),
         ProfileTile(
           title: kSettingsTitle,
-          value: 'الملف الشخصي والإشعارات والدعم والخروج',
-          icon: Icons.manage_accounts_outlined,
+          value: 'الإشعارات والدعم والخروج',
+          icon: Icons.settings_outlined,
           onTap: _openSettings,
         ),
       ],
     );
   }
 
-  /// The edits page. It is built from this state, so every row keeps the flow it had on «حسابي» (the
-  /// same sheets, dialogs and spinners), and it redraws on [_redraws] and on the profile's own
-  /// updates. Signed-in only: a profile that has not arrived yet still gets help, legal and sign out.
+  /// «ملفي الشخصي»: the name, the photo, the about, the city, and a contractor's services and work.
+  void _openMyProfile() {
+    _pushAccountPage(kMyProfileTitle, (UserModel? user) => <Widget>[
+          if (_isSignedIn && user != null) ...<Widget>[
+            _buildProfileGroup(user),
+            if (_isContractor) _buildWorkGroup(user),
+          ],
+        ]);
+  }
+
+  /// «الإعدادات»: the settings, then help, legal, signing out and deletion. A profile that has not
+  /// arrived yet still gets help, legal and sign out.
   void _openSettings() {
+    _pushAccountPage(kSettingsTitle, (UserModel? user) => <Widget>[
+          if (_isSignedIn && user != null) _buildPreferencesGroup(user),
+          _buildAccountGroup(),
+        ]);
+  }
+
+  /// A page pushed from «حسابي». It is built from this state, so every row keeps the flow it had on
+  /// «حسابي» (the same sheets, dialogs and spinners), and it redraws on [_redraws] and on the profile's
+  /// own updates.
+  void _pushAccountPage(String title, List<Widget> Function(UserModel? user) rows) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (BuildContext routeContext) => Scaffold(
           backgroundColor: AppTheme.surface,
-          appBar: AppTheme.appBar(routeContext, kSettingsTitle),
+          appBar: AppTheme.appBar(routeContext, title),
           body: SafeArea(
             top: false,
             child: BlocBuilder<UsersCubit, UserStates>(
@@ -264,20 +299,10 @@ class _ProfilePageState extends State<ProfilePage> {
               buildWhen: (previous, current) => current is UserDataStates,
               builder: (BuildContext _, UserStates __) => ValueListenableBuilder<int>(
                 valueListenable: _redraws,
-                builder: (BuildContext _, int __, Widget? ___) {
-                  final UserModel? user = _user;
-                  return ListView(
-                    padding: EdgeInsetsDirectional.only(top: 12.h, bottom: 32.h),
-                    children: <Widget>[
-                      if (_isSignedIn && user != null) ...<Widget>[
-                        _buildProfileGroup(user),
-                        if (_isContractor) _buildWorkGroup(user),
-                        _buildPreferencesGroup(user),
-                      ],
-                      _buildAccountGroup(),
-                    ],
-                  );
-                },
+                builder: (BuildContext _, int __, Widget? ___) => ListView(
+                  padding: EdgeInsetsDirectional.only(top: 12.h, bottom: 32.h),
+                  children: rows(_user),
+                ),
               ),
             ),
           ),

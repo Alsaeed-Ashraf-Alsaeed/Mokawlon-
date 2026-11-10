@@ -203,8 +203,11 @@ class ProfileTile extends StatelessWidget {
   }
 }
 
-/// The profile header: avatar (tap to change), name (tap to edit), role, city
-/// and — for contractors — rating / completed jobs / hourly rate.
+/// The profile header: avatar, name, role, city and — for contractors — rating /
+/// completed jobs / hourly rate. It shows and edits nothing: the photo and the
+/// name are changed on «ملفي الشخصي» (owner, 10 Nov 2026: "this has to be in a
+/// profile edit page under a button called my profile"). The avatar still shows
+/// the upload's spinner, which may outlast that page.
 ///
 /// Rewritten as an ordinary profile header. It used to be the dark textured
 /// `back.jpg` slab with white text, sitting on a light-green page — the last
@@ -230,15 +233,11 @@ class ProfileHeaderCard extends StatelessWidget {
     required this.user,
     required this.isGuest,
     required this.uploadingAvatar,
-    required this.onChangeAvatar,
-    required this.onEditName,
   });
 
   final UserModel? user;
   final bool isGuest;
   final bool uploadingAvatar;
-  final VoidCallback onChangeAvatar;
-  final VoidCallback onEditName;
 
   bool get _isContractor => !isGuest && user != null && !user!.wasCustomer;
 
@@ -283,37 +282,20 @@ class ProfileHeaderCard extends StatelessWidget {
         children: [
           _buildAvatar(u),
           SizedBox(height: 14.h),
-          InkWell(
-            borderRadius: BorderRadius.circular(10.r),
-            onTap: (isGuest || u == null) ? null : onEditName,
-            child: Padding(
-              padding: EdgeInsetsDirectional.symmetric(
-                horizontal: 8.w,
-                vertical: 4.h,
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (!isGuest && u != null) ...[
-                    Icon(Icons.edit_outlined,
-                        size: 15.r, color: AppTheme.textFaint),
-                    SizedBox(width: 6.w),
-                  ],
-                  Flexible(
-                    child: Text(
-                      name,
-                      textAlign: TextAlign.center,
-                      textDirection: TextDirection.rtl,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 19.r,
-                        fontWeight: FontWeight.bold,
-                        color: AppTheme.textPrimary,
-                      ),
-                    ),
-                  ),
-                ],
+          Padding(
+            padding: EdgeInsetsDirectional.symmetric(
+              horizontal: 8.w,
+              vertical: 4.h,
+            ),
+            child: Text(
+              name,
+              textAlign: TextAlign.center,
+              textDirection: TextDirection.rtl,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 19.r,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary,
               ),
             ),
           ),
@@ -445,11 +427,9 @@ class ProfileHeaderCard extends StatelessWidget {
     );
   }
 
-  /// One circle, sized by the avatar itself.
-  ///
-  /// The badge is placed with `Positioned` inside a `Stack` sized to the
-  /// circle's real diameter, so it sits on the rim rather than at the corner of
-  /// an oversized invisible box.
+  /// One circle, sized by the avatar itself, with the upload's spinner over it
+  /// while a new photo is on its way. No camera badge: the photo is changed on
+  /// «ملفي الشخصي».
   Widget _buildAvatar(UserModel? u) {
     final double diameter = 96.r;
 
@@ -506,25 +486,6 @@ class ProfileHeaderCard extends StatelessWidget {
                       strokeWidth: 2.5,
                     ),
                   ),
-                ),
-              ),
-            )
-          else if (!isGuest && u != null)
-            Positioned(
-              right: 0,
-              bottom: 2.h,
-              child: InkWell(
-                onTap: onChangeAvatar,
-                customBorder: const CircleBorder(),
-                child: Container(
-                  padding: EdgeInsets.all(6.r),
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: AppTheme.accent,
-                    border: Border.all(color: AppTheme.card, width: 2),
-                  ),
-                  child: Icon(Icons.photo_camera_outlined,
-                      size: 15.r, color: Colors.white),
                 ),
               ),
             ),

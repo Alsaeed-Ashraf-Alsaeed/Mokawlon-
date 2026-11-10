@@ -3,11 +3,13 @@
 // المؤلف: السيد بدير
 //
 // The owner, 10 Nov 2026: "in the profile changing anything should be under a section and on the top are the
-// activities", answered "edits on their own page". «حسابي» is the header, the banners that ask for something,
-// then «نشاطي»; one row «تعديل حسابي والإعدادات» opens a page with every edit, the settings, help, legal,
-// signing out and deletion. A guest keeps the help and legal rows on «حسابي». Held here, at the source (the
-// page needs the whole signed-in shell to pump): which rows each group holds, which groups each screen draws,
-// and that the pushed page redraws with the state it reads.
+// activities", answered "edits on their own page"; then, of the header's tap-to-edit on the photo and the
+// name: "this has to be in a profile edit page under a button called my profile". «حسابي» is the header
+// (it shows, it edits nothing), the banners that ask for something, then «نشاطي»; two rows follow:
+// «ملفي الشخصي» opens the profile's edits, «الإعدادات» the settings, help, legal, signing out and deletion.
+// A guest keeps the help and legal rows on «حسابي». Held here, at the source (the page needs the whole
+// signed-in shell to pump): which rows each group holds, which groups each screen draws, that the header
+// has no door, and that the pushed pages redraw with the state they read.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -68,28 +70,69 @@ void main() {
     expect(account, isNot(contains(title('الحسابات المحظورة'))));
   });
 
-  test('«حسابي» DRAWS THE ACTIVITIES AND ONE ROW, never an edit group; a guest keeps help and legal', () {
+  test('«حسابي» DRAWS THE ACTIVITIES AND TWO ROWS, never an edit group; a guest keeps help and legal', () {
     final String build = member('Widget build(BuildContext context)');
     expect(build, contains('_buildActivityGroup()'));
-    expect(build, contains('if (isGuestUser) _buildAccountGroup() else _buildSettingsEntry(),'));
+    expect(build, contains('if (isGuestUser) _buildAccountGroup() else _buildAccountEntries(),'));
     for (final String g in <String>['_buildProfileGroup(', '_buildWorkGroup(', '_buildPreferencesGroup(']) {
       expect(build, isNot(contains(g)), reason: g);
     }
-    expect(build.indexOf('_buildActivityGroup()'), lessThan(build.indexOf('_buildSettingsEntry()')));
-    final String entry = member('Widget _buildSettingsEntry()');
-    expect(entry, contains('title: kSettingsTitle'));
-    expect(entry, contains('onTap: _openSettings'));
-    expect(code, contains("const String kSettingsTitle = 'تعديل حسابي والإعدادات';"));
+    expect(build.indexOf('_buildActivityGroup()'), lessThan(build.indexOf('_buildAccountEntries()')));
+    final String entries = member('Widget _buildAccountEntries()');
+    expect(entries, contains('title: kMyProfileTitle'));
+    expect(entries, contains('onTap: _openMyProfile'));
+    expect(entries, contains('title: kSettingsTitle'));
+    expect(entries, contains('onTap: _openSettings'));
+    expect(entries.indexOf('kMyProfileTitle'), lessThan(entries.indexOf('kSettingsTitle')));
+    expect(code, contains("const String kMyProfileTitle = 'ملفي الشخصي';"));
+    expect(code, contains("const String kSettingsTitle = 'الإعدادات';"));
   });
 
-  test('THE PUSHED PAGE HOLDS EVERY EDIT GROUP AND REDRAWS WITH THIS STATE', () {
-    final String open = member('void _openSettings()');
-    for (final String g in <String>['_buildProfileGroup(user)', '_buildWorkGroup(user)', '_buildPreferencesGroup(user)', '_buildAccountGroup()']) {
-      expect(open, contains(g), reason: g);
+  test('THE HEADER ON «حسابي» EDITS NOTHING: no tap on the photo or the name, no camera badge, no pencil', () {
+    final String shell = File('lib/ui/widgets/profile/profile_shell.dart')
+        .readAsLinesSync()
+        .where((String l) => !l.trimLeft().startsWith('//'))
+        .join('\n');
+    final int from = shell.indexOf('class ProfileHeaderCard ');
+    final int to = shell.indexOf('class ProfileGuestCard ');
+    expect(from, isNonNegative);
+    expect(to, greaterThan(from));
+    final String header = shell.substring(from, to);
+    for (final String door in <String>[
+      'onTap', 'InkWell', 'GestureDetector', 'onPressed', 'onChangeAvatar', 'onEditName',
+      'Icons.photo_camera_outlined', 'Icons.edit_outlined',
+    ]) {
+      expect(header, isNot(contains(door)), reason: door);
     }
-    expect(open, contains('valueListenable: _redraws'));
-    expect(open, contains('bloc: usersCubit'));
-    // Every setState of «حسابي» reaches the pushed route.
+    final String build = member('Widget build(BuildContext context)');
+    final String card = build.substring(build.indexOf('ProfileHeaderCard('), build.indexOf('),', build.indexOf('ProfileHeaderCard(')));
+    expect(card, isNot(contains('_openEditName')));
+    expect(card, isNot(contains('_updateProfileImage')));
+  });
+
+  test('«ملفي الشخصي» HOLDS THE PROFILE\'S EDITS, «الإعدادات» THE REST, and both redraw with this state', () {
+    final String mine = member('void _openMyProfile()');
+    for (final String g in <String>['_buildProfileGroup(user)', '_buildWorkGroup(user)']) {
+      expect(mine, contains(g), reason: g);
+    }
+    for (final String g in <String>['_buildPreferencesGroup(', '_buildAccountGroup(']) {
+      expect(mine, isNot(contains(g)), reason: g);
+    }
+    expect(mine, contains('_pushAccountPage(kMyProfileTitle,'));
+    final String settings = member('void _openSettings()');
+    for (final String g in <String>['_buildPreferencesGroup(user)', '_buildAccountGroup()']) {
+      expect(settings, contains(g), reason: g);
+    }
+    for (final String g in <String>['_buildProfileGroup(', '_buildWorkGroup(']) {
+      expect(settings, isNot(contains(g)), reason: g);
+    }
+    expect(settings, contains('_pushAccountPage(kSettingsTitle,'));
+    final String push = member('void _pushAccountPage(');
+    expect(push, contains('appBar: AppTheme.appBar(routeContext, title)'));
+    expect(push, contains('valueListenable: _redraws'));
+    expect(push, contains('bloc: usersCubit'));
+    expect(push, contains('children: rows(_user)'));
+    // Every setState of «حسابي» reaches the pushed routes.
     final String set = member('void setState(VoidCallback fn)');
     expect(set, contains('super.setState(fn);'));
     expect(set, contains('_redraws.value++;'));
