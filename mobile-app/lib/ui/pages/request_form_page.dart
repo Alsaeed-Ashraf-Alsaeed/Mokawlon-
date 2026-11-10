@@ -430,13 +430,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
       case 2:
         if (!AllCities.isPlace(_city)) return 'اختر مدينة المشروع';
-        // Refused here, not silently dropped at render: a customer who pasted
-        // the wrong thing should learn it while they can still fix it, not
-        // publish a request whose location button never appears.
-        final String pasted = _locationUrl.text.trim();
-        if (pasted.isNotEmpty && AskedService.mapsUrlOrEmpty(pasted).isEmpty) {
-          return 'رابط الموقع يجب أن يكون رابطًا من خرائط قوقل أو خرائط آبل';
-        }
+        // No pasted-link check any more: the form has no link field (owner, 10 Nov 2026: "google map link
+        // remove it"), so a link the customer cannot see or fix must not stop them. One that an old draft
+        // or an edited request still carries is cleaned by `mapsUrlOrEmpty` on the way out.
         break;
 
       case 4:
@@ -1141,7 +1137,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       SizedBox(height: 16.h),
       // The property form's own map (the owner, 6 Nov 2026: "make it like publish a property
       // where they pick the location then mapbox"): search, a pin on the map, and the pasted link
-      // kept as an option below it. The city stays the step's own field above, so the picker's is
+      // was kept as an option below it until the owner, 10 Nov 2026, asked for it gone. The city stays the step's own field above, so the picker's is
       // hidden; the map's camera follows it.
       _label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),
       SizedBox(height: 8.h),
@@ -1149,6 +1145,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
         value: _location..city = _city,
         enabled: !_busy,
         showPlaceField: false,
+        showLinkField: false,
         onChanged: (PropertyLocation next) => setState(() {
           _locationUrl.text = next.locationUrl;
           _error = null;

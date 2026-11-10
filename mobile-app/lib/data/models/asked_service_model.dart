@@ -505,9 +505,10 @@ class AskedService {
   /// Whether a budget was stated at all.
   bool get hasBudget => budgetMin > 0 || budgetMax > 0;
 
-  /// Whether a usable site link was attached. Runs the same gate the renderer
-  /// does, so a request carrying a rejected URL reads as having none.
-  bool get hasSiteLocation => mapsUrlOrEmpty(locationUrl).isNotEmpty;
+  /// Whether the site's place is known: a pin on the map (the form's only way since 10 Nov 2026, when the pasted
+  /// link was taken out of it), or a usable link an older request carries. The link runs the same gate the
+  /// renderer does, so a request carrying a rejected URL reads as having none.
+  bool get hasSiteLocation => (lat != null && lng != null) || mapsUrlOrEmpty(locationUrl).isNotEmpty;
 
   /// [raw] when it is a link this app is willing to open, `''` otherwise.
   ///

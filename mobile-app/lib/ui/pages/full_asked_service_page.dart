@@ -16,6 +16,7 @@ import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:real_state/ui/widgets/request/site_photos.dart';
 import 'package:real_state/ui/widgets/request/trade_picker.dart';
+import 'package:real_state/ui/widgets/properties/location_picker.dart' show propertyMapsUrl;
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -396,10 +397,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               ],
             ),
           ],
-          // The site itself, when the customer attached a maps link. Half of
-          // pricing is distance, and until this button contractors asked for
-          // the location in chat on every single job. The URL has already
-          // passed the maps-host gate in `AskedService.fromJson`.
+          // The site itself, when the customer pinned it on the map (or an older request carries a maps link).
+          // Half of pricing is distance, and until this button contractors asked for the location in chat on
+          // every single job. A link has already passed the maps-host gate in `AskedService.fromJson`;
+          // a pin is two numbers, built into the URL by [propertyMapsUrl].
           if (widget.askedService.hasSiteLocation) ...<Widget>[
             SizedBox(height: 12.h),
             SizedBox(
@@ -407,8 +408,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               child: OutlinedButton.icon(
                 onPressed: () => openExternalUri(
                   context,
-                  Uri.parse(AskedService.mapsUrlOrEmpty(
-                      widget.askedService.locationUrl)),
+                  Uri.parse(propertyMapsUrl(
+                    locationUrl: widget.askedService.locationUrl,
+                    lat: widget.askedService.lat,
+                    lng: widget.askedService.lng,
+                  )),
                   failureMessage: 'تعذر فتح الخرائط',
                 ),
                 icon: Icon(Icons.location_on_outlined,

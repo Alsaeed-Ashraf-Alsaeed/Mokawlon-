@@ -157,6 +157,21 @@ void main() {
     );
   });
 
+  test('a pin on the map is a site location: the form has no link field since 10 Nov 2026', () {
+    // The owner: "google map link remove it". A project posted with only a pin must still earn the ten
+    // points and show the detail page's «افتح موقع المشروع» button; both read `hasSiteLocation`.
+    final AskedService pinned = request()
+      ..lat = 24.7136
+      ..lng = 46.6753;
+    expect(pinned.hasSiteLocation, isTrue);
+    expect(RequestCompleteness.of(pinned).percent, 10);
+
+    // One coordinate is not a place.
+    final AskedService half = request()..lat = 24.7136;
+    expect(half.hasSiteLocation, isFalse);
+    expect(RequestCompleteness.of(half).percent, 0);
+  });
+
   test('the bucket boundaries are exactly 40 and 75', () {
     RequestReadiness at(int images, num budget, String url, List<String> t,
             String details) =>

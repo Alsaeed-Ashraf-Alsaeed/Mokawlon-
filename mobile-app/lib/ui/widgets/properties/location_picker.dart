@@ -84,6 +84,7 @@ class PropertyLocationPicker extends StatefulWidget {
     this.enabled = true,
     this.pinRequired = false,
     this.showPlaceField = true,
+    this.showLinkField = true,
   });
 
   final PropertyLocation value;
@@ -93,6 +94,11 @@ class PropertyLocationPicker extends StatefulWidget {
   /// 2026: «post a project» asked the customer to paste a link; "make it like publish a property
   /// where they pick the location then mapbox". The map's camera still follows [value]'s city.
   final bool showPlaceField;
+
+  /// False where the form does not ask for a pasted maps link (the request form, owner 10 Nov 2026:
+  /// "google map link remove it"): the pin is the location, and a link already stored on the value
+  /// is carried through an edit untouched, not shown and not wiped.
+  final bool showLinkField;
   final ValueChanged<PropertyLocation> onChanged;
   final bool enabled;
 
@@ -301,28 +307,30 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             _pinRow(),
           ],
         ],
-        SizedBox(height: 16.h),
-        _label(
-          'رابط الموقع من الخرائط',
-          'اختياري — الصق رابطًا من خرائط قوقل أو آبل',
-        ),
-        SizedBox(height: 8.h),
-        CustomField(
-          width: double.infinity,
-          height: 52.h,
-          maxLength: 500,
-          controller: _mapsUrl,
-          enabled: widget.enabled,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.left,
-          keyType: TextInputType.url,
-          hint: 'https://maps.app.goo.gl/…',
-          onChanged: (String text) {
-            widget.value.locationUrl = text.trim();
-            _emit();
-          },
-          onTap: () => adjustCursor(_mapsUrl, setState),
-        ),
+        if (widget.showLinkField) ...<Widget>[
+          SizedBox(height: 16.h),
+          _label(
+            'رابط الموقع من الخرائط',
+            'اختياري — الصق رابطًا من خرائط قوقل أو آبل',
+          ),
+          SizedBox(height: 8.h),
+          CustomField(
+            width: double.infinity,
+            height: 52.h,
+            maxLength: 500,
+            controller: _mapsUrl,
+            enabled: widget.enabled,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.left,
+            keyType: TextInputType.url,
+            hint: 'https://maps.app.goo.gl/…',
+            onChanged: (String text) {
+              widget.value.locationUrl = text.trim();
+              _emit();
+            },
+            onTap: () => adjustCursor(_mapsUrl, setState),
+          ),
+        ],
       ],
     );
   }
