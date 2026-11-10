@@ -17,7 +17,7 @@ import 'tokens.dart';
 /// contractor's ACCOUNT (`ServiceApplication.contractorId`, `UserModel.apiId`) and the project's
 /// address. The entitlement — a hire on this project — is the database's (0070's foreign key,
 /// 0271's doors), answered by name.
-class ReviewsApi implements ProjectReviews, ContractorReviews {
+class ReviewsApi implements ProjectReviews, ContractorReviews, PartyReviews {
   ReviewsApi(this._client);
 
   factory ReviewsApi.fromEnvironment() => ReviewsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
@@ -46,6 +46,34 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
     // Only a project and a contractor the API answered have an address to review by.
     if (project.apiId.isEmpty || !canAddress(quote)) throw StateError('لم يعد هذا المشروع متاحًا');
     await _file(quote.contractorId, project.apiId, review);
+  }
+
+  // ---- PartyReviews (C2): the contractor's review of the customer, by the project alone.
+
+  String _projectReviews(AskedService project) => '/requests/${Uri.encodeComponent(project.apiId)}/reviews';
+
+  /// F5's two answers, each read for itself, as F2's are: the caller's review, if there is one to
+  /// show, and `canReview` — 0389's `can_review` (the hire ended, done or cancelled, and nothing
+  /// written, a review taken down included). A project with no address asks nothing.
+  @override
+  Future<ReviewStanding> partyStanding(AskedService project) async {
+    if (project.apiId.isEmpty) return ReviewStanding.none;
+    final Map<String, dynamic> json = await _client.getJson('${_projectReviews(project)}/mine', auth: true);
+    return ReviewStanding(written: json['review'] is Map, mayWrite: json['canReview'] == true);
+  }
+
+  /// F4: the stars, and the text when there is any — nobody named; the door finds the other party
+  /// and tells them (0271), as the plan page's rating (`ApiPlanStore.rate`) does.
+  @override
+  Future<void> reviewParty(AskedService project, RateModel review) async {
+    if (project.apiId.isEmpty) throw StateError('لم يعد هذا المشروع متاحًا');
+    try {
+      await _client.postJson(_projectReviews(project), partyReviewToApi(review), auth: true);
+    } on ApiException catch (e) {
+      // The page already knows this refusal by name.
+      if (e.code == 'already_reviewed') throw const AlreadyReviewedException();
+      rethrow;
+    }
   }
 
   // ---- ContractorReviews (H6-2): the profile page's review, by the contractor's account.
@@ -106,6 +134,17 @@ class ReviewsApi implements ProjectReviews, ContractorReviews {
 /// each criterion by the name the API enumerates — the app's `ReviewCriterion` names, one for one.
 Map<String, dynamic> reviewToApi(String projectId, RateModel review) => <String, dynamic>{
       'projectId': projectId,
+      'rate': review.rate,
+      if (review.body.trim().isNotEmpty) 'body': review.body.trim(),
+      if (review.criteria.isNotEmpty)
+        'criteria': <String, dynamic>{
+          for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value,
+        },
+    };
+
+/// A review as F4 takes it: the stars, the text when there is any, and each criterion by name when
+/// there are any — no project in the body (it is the address) and no account.
+Map<String, dynamic> partyReviewToApi(RateModel review) => <String, dynamic>{
       'rate': review.rate,
       if (review.body.trim().isNotEmpty) 'body': review.body.trim(),
       if (review.criteria.isNotEmpty)

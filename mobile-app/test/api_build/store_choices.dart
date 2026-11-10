@@ -215,6 +215,7 @@ void main() {
       'quoteNegotiation': same(chosen['contractorQuotes']),
       'projectReviews': isA<ReviewsApi>(),
       'contractorReviews': same(chosen['projectReviews']),
+      'partyReviews': same(chosen['projectReviews']),
       'verification': isA<VerificationApi>(),
       'ownAdvert': isA<OwnAdvertCheck>(),
     });

@@ -94,6 +94,49 @@ void main() {
     expect(nowhere.requests, isEmpty);
   });
 
+  test('F5, SIGNED, by the project alone (C2): no account and no query; a review there is written and none may be added, '
+      'none there may be written once the hire has ended, and a project with no address asks nothing', () async {
+    final _Server written = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{
+          'review': <String, dynamic>{'id': 'r', 'rate': 4, 'body': '', 'reply': null, 'repliedAt': null, 'writtenAt': 'x', 'raterName': 'مقاول', 'legacy': false, 'criteria': <String, dynamic>{}},
+          'canReview': false}), 200, headers: _json));
+    expect(_facts(await written.api().partyStanding(_project())), 'written=true mayWrite=false');
+    final http.Request req = written.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.url.query, req.headers['authorization']],
+        <Object?>['GET', '/api/v1/requests/$_p1/reviews/mine', '', 'Bearer acc']);
+
+    final _Server open = _Server();
+    expect(_facts(await open.api().partyStanding(_project())), 'written=false mayWrite=true');
+    final _Server live = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'review': null, 'canReview': false}), 200, headers: _json));
+    expect(_facts(await live.api().partyStanding(_project())), 'written=false mayWrite=false');
+    expect(_facts(await open.api().partyStanding(_project(apiId: ''))), 'written=false mayWrite=false');
+    expect(open.requests.length, 1);
+    final _Server stranger = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
+    await expectLater(stranger.api().partyStanding(_project()),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+  });
+
+  test('F4, SIGNED, by the project alone (C2): the stars and the trimmed text, no project in the body and nobody named; '
+      '"already reviewed" is the exception the page knows, any other refusal as the server named it; no address sends nothing',
+      () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'id': 'r-2'}), 201, headers: _json));
+    await s.api().reviewParty(_project(), RateModel(rateAdderPhone: '', date: 'x', rate: 3, body: '  تأخر في دفعة  '));
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['POST', '/api/v1/requests/$_p1/reviews', 'Bearer acc']);
+    expect(jsonDecode(req.body), <String, dynamic>{'rate': 3.0, 'body': 'تأخر في دفعة'});
+    final _Server bare = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'id': 'r-3'}), 201, headers: _json));
+    await bare.api().reviewParty(_project(), RateModel(rateAdderPhone: '', date: 'x', rate: 5, body: '   '));
+    expect(jsonDecode(bare.requests.single.body), <String, dynamic>{'rate': 5.0});
+
+    final _Server again = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'already_reviewed'}}), 409, headers: _json));
+    await expectLater(again.api().reviewParty(_project(), _review()), throwsA(isA<AlreadyReviewedException>()));
+    final _Server stranger = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found'}}), 404, headers: _json));
+    await expectLater(stranger.api().reviewParty(_project(), _review()),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
+    final _Server nowhere = _Server();
+    await expectLater(nowhere.api().reviewParty(_project(apiId: ''), _review()), throwsA(isA<StateError>()));
+    expect(nowhere.requests, isEmpty);
+  });
+
   test('WHICH QUOTES EACH STORE CAN ADDRESS: the API by the contractor\'s account, Firestore by their phone (API)', () {
     final ReviewsApi api = _Server().api();
     expect(<bool>[api.canAddress(_quote()), api.canAddress(_quote(contractorId: '', phone: _phone))], <bool>[true, false]);

@@ -194,6 +194,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// work is under way (rev, H6-1; H6-2 F1). `null` until asked.
   ReviewStanding? _review;
 
+  /// Where the hired contractor stands on reviewing the CUSTOMER for this project (C2): written
+  /// (thank them), may write (offer «قيّم العميل»), or neither. Asked only once the hire has ended —
+  /// done, or cancelled — and `null` until then.
+  ReviewStanding? _partyReview;
+
   /// How the customer is ordering the offers. Newest-first by default: a
   /// customer opening their project wants to see what has just arrived, not to
   /// find the list silently re-ranked.
@@ -355,6 +360,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           _loading = false;
           _error = null;
         });
+        // One extra read, only for the hired contractor of a project whose hire has ended: whether
+        // the customer is theirs to rate (F5). Never on a live hire, where the answer is known.
+        if (_partyReviewDue) await _askPartyStanding();
       } else {
         setState(() => _loading = false);
       }
@@ -1034,6 +1042,100 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return p.isCompleted || (offer.isApproved && p.status == AskedServiceStatus.closed);
   }
 
+  /// The contractor's hire on this project has ended — finished, or cancelled (a closed project
+  /// under their approved quote, `_visitsOver`'s reading) — so the customer may be theirs to rate
+  /// (owner, 9 Nov, item 13). Whether one may be written is F5's answer, never this page's.
+  bool get _partyReviewDue => _mine != null && _mine!.isApproved && _visitsOver(_mine!);
+
+  /// F5, on its own path: a failure — or `not_found` — hides the card and nothing else.
+  Future<void> _askPartyStanding() async {
+    ReviewStanding standing;
+    try {
+      standing = await _usersCubit.partyReviewStanding(widget.askedService);
+    } catch (e) {
+      debugPrint('applications_section: the customer review could not be asked: $e');
+      standing = ReviewStanding.none;
+    }
+    if (!mounted) return;
+    setState(() => _partyReview = standing);
+  }
+
+  /// «قيّم العميل» under the contractor's hired quote, once the hire has ended: the thank-you once
+  /// their review is written, the card while F5 says one may be, and nothing otherwise.
+  Widget _partyReviewCard() {
+    final ReviewStanding? standing = _partyReview;
+    if (standing == null) return const SizedBox.shrink();
+    if (!standing.written && !standing.mayWrite) return const SizedBox.shrink();
+    return Container(
+      margin: EdgeInsets.only(top: 12.h),
+      padding: EdgeInsets.all(14.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint,
+        borderRadius: BorderRadius.circular(14.r),
+      ),
+      child: standing.written
+          ? Text(kRateCustomerDone, textAlign: TextAlign.right, style: AppTheme.caption.copyWith(height: 1.6))
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(kRateCustomerTitle, textAlign: TextAlign.right, style: AppTheme.title.copyWith(fontSize: 14.r)),
+                SizedBox(height: 6.h),
+                Text(
+                  widget.askedService.isCompleted ? kRateCustomerCompletedBody : kRateCustomerCancelledBody,
+                  textAlign: TextAlign.right,
+                  style: AppTheme.caption.copyWith(height: 1.6),
+                ),
+                SizedBox(height: 12.h),
+                SizedBox(
+                  height: 42.h,
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppTheme.accent,
+                      side: BorderSide(color: AppTheme.accent),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                    ),
+                    onPressed: _openPartyReview,
+                    icon: Icon(Icons.rate_review_outlined, size: 17.r),
+                    label: Text(kRateCustomerTitle, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  /// The composer, then F4. Recorded only on the store's word: a refusal as «سبق أن قيّمت هذا
+  /// المشروع» reads F5 again and draws what it says, never "recorded" on the refusal alone.
+  Future<void> _openPartyReview() async {
+    final UserModel? me = _usersCubit.currentUserModel;
+    if (me == null || !(_partyReview?.mayWrite ?? false) || !mounted) return;
+    final RateModel? review = await showModalBottomSheet<RateModel>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => CustomerReviewSheet(raterName: me.name),
+    );
+    if (review == null || !mounted) return;
+    try {
+      await _usersCubit.reviewParty(widget.askedService, review);
+    } on AlreadyReviewedException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(kRateCustomerAlready)));
+      await _askPartyStanding();
+      return;
+    } on ApiException catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(apiMessage(e))));
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذر إضافة التقييم، حاول مرة أخرى')));
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _partyReview = const ReviewStanding(written: true, mayWrite: false));
+  }
+
   Widget _completionCard(ServiceApplication approved) {
     final bool completed = widget.askedService.isCompleted;
     final bool cancelled = widget.askedService.isCancelled;
@@ -1678,6 +1780,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   ? ''
                   : widget.askedService.services.first,
             ),
+          _partyReviewCard(),
         ],
       ),
     );

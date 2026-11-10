@@ -228,6 +228,12 @@ class UsersCubit extends Cubit<UserStates> {
   ContractorReviews? _contractorReviewsChosen;
   ContractorReviews get _contractorReviews => _contractorReviewsChosen ??= contractorReviews ?? _reviewsApi;
 
+  /// The project page's review of the CUSTOMER by the contractor they hired (C2): F5 and F4, by
+  /// the project alone.
+  PartyReviews? partyReviews;
+  PartyReviews? _partyReviewsChosen;
+  PartyReviews get _partyReviews => _partyReviewsChosen ??= partyReviews ?? _reviewsApi;
+
   /// Every store above, chosen, by the field a test hands one in through — for the tests that pin
   /// each choice. Reading it makes every choice, as first use would.
   @visibleForTesting
@@ -243,6 +249,7 @@ class UsersCubit extends Cubit<UserStates> {
         'quoteNegotiation': _negotiation,
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
+        'partyReviews': _partyReviews,
         'verification': _verificationStore,
         'ownAdvert': _ownAdvert,
       };
@@ -283,6 +290,15 @@ class UsersCubit extends Cubit<UserStates> {
   /// project — arrive as the `ApiException` itself, which the page words through `apiMessage`.
   Future<void> reviewQuote(AskedService project, ServiceApplication quote, RateModel review) =>
       _projectReviews.review(project, quote, review);
+
+  /// Where the signed-in contractor stands on reviewing the customer who hired them for [project]
+  /// — written, and may write (F5's two answers on the API). Throws the store's refusal.
+  Future<ReviewStanding> partyReviewStanding(AskedService project) => _partyReviews.partyStanding(project);
+
+  /// Writes the signed-in contractor's review of the customer who hired them for [project] (F4).
+  /// Throws `AlreadyReviewedException` as the store names it; the API's other refusals arrive as the
+  /// `ApiException` itself, which the page words through `apiMessage`.
+  Future<void> reviewParty(AskedService project, RateModel review) => _partyReviews.reviewParty(project, review);
 
   /// Phone number of the signed-in user, or `''` for a guest.
   ///

@@ -514,6 +514,130 @@ class ReviewCriteriaSummary extends StatelessWidget {
   }
 }
 
+/// «قيّم العميل» (C2): the contractor's review of the customer who hired them, once the hire has
+/// ended, done or cancelled (owner, 9 Nov, item 13; 0389). Word for word as agreed with the site.
+const String kRateCustomerTitle = 'قيّم العميل';
+const String kRateCustomerCompletedBody = 'تم إنجاز المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.';
+const String kRateCustomerCancelledBody = 'أُلغي المشروع. كيف كان التعامل مع العميل؟ تقييمك يساعد المقاولين الآخرين.';
+const String kRateCustomerHint = 'كيف كان التواصل والالتزام بالدفعات؟';
+const String kRateCustomerNote = 'يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.';
+const String kRateCustomerSend = 'أرسل التقييم';
+const String kRateCustomerDone = 'شكرًا، تم تسجيل تقييمك لهذا العميل.';
+const String kRateCustomerAlready = 'سبق أن قيّمت هذا المشروع';
+
+/// «قيّم العميل» — the stars and the words, nothing else: the customer has no detailed scores, and
+/// the review names nobody (F4 finds the customer). «أرسل التقييم» waits for a star, and a star
+/// only chooses: a rating is published and final (the note says so). Pops with the composed
+/// [RateModel], or with `null` if dismissed; the caller owns the write.
+class CustomerReviewSheet extends StatefulWidget {
+  const CustomerReviewSheet({super.key, required this.raterName});
+
+  /// The contractor's own name, as the review is stamped locally; the server keeps its own.
+  final String raterName;
+
+  @override
+  State<CustomerReviewSheet> createState() => _CustomerReviewSheetState();
+}
+
+class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
+  final TextEditingController _body = TextEditingController();
+  double _stars = 0;
+
+  @override
+  void dispose() {
+    _body.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    if (_stars < 1) return;
+    Navigator.of(context).pop(RateModel(
+      rateAdderPhone: '',
+      date: DateTime.now().toString(),
+      rate: _stars,
+      raterName: widget.raterName,
+      body: _body.text.trim(),
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Padding(
+        // Clear of the keyboard, which otherwise covers the field.
+        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Container(
+          padding: EdgeInsets.all(16.r),
+          decoration: BoxDecoration(
+            color: AppTheme.card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
+          ),
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text(kRateCustomerTitle, textAlign: TextAlign.center, style: AppTheme.title),
+                  SizedBox(height: 16.h),
+                  Center(
+                    child: StarInput(value: _stars, onChanged: (double value) => setState(() => _stars = value)),
+                  ),
+                  SizedBox(height: 6.h),
+                  Center(
+                    child: Text(
+                      labelForScore(_stars),
+                      style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                    ),
+                  ),
+                  SizedBox(height: 12.h),
+                  TextField(
+                    controller: _body,
+                    maxLines: 4,
+                    maxLength: kMaxReviewBodyChars,
+                    textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
+                    style: TextStyle(fontSize: 13.r, height: 1.6),
+                    decoration: InputDecoration(
+                      hintText: kRateCustomerHint,
+                      hintStyle: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12.r)),
+                    ),
+                  ),
+                  Text(
+                    kRateCustomerNote,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary),
+                  ),
+                  SizedBox(height: 10.h),
+                  SizedBox(
+                    height: 46.h,
+                    child: ElevatedButton.icon(
+                      onPressed: _stars < 1 ? null : _send,
+                      style: ElevatedButton.styleFrom(
+                        elevation: 0,
+                        backgroundColor: AppTheme.accent,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+                      ),
+                      icon: Icon(Icons.send, size: 17.r, color: Colors.white),
+                      label: Text(
+                        kRateCustomerSend,
+                        style: TextStyle(fontSize: 14.r, color: Colors.white, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// "قيّم هذا المقاول" — stars, the detailed scores, and the words, in one pass.
 ///
 /// Replaces two separate flows that produced two unrelated records: a slider

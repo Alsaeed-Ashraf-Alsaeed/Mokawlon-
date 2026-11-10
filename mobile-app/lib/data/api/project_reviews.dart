@@ -27,6 +27,22 @@ abstract class ProjectReviews {
   Future<void> review(AskedService project, ServiceApplication quote, RateModel review);
 }
 
+/// The contractor's review of the CUSTOMER who hired them, for ONE project (C2): offered on the
+/// project's own page once the hire has ended, done or cancelled (owner, 9 Nov, item 13; 0389).
+/// `ReviewsApi` implements it by the project's address alone — F5 to ask where the caller stands,
+/// F4 to write it. Neither names an account, in or out: the server finds the other party from the
+/// caller's own row on that project's hire. A seam, so a test hands the cubit a store of its own.
+abstract class PartyReviews {
+  /// Where the caller stands on reviewing the other party of [project]'s hire: whether their review
+  /// is written (and shown), and whether one may be written now. Throws the store's refusal — on
+  /// the API, `not_found` for a project the caller was never hired on.
+  Future<ReviewStanding> partyStanding(AskedService project);
+
+  /// Writes [review] of the other party of [project]'s hire. Throws `AlreadyReviewedException` when
+  /// the store says it is written already; any other refusal is the store's to raise.
+  Future<void> reviewParty(AskedService project, RateModel review);
+}
+
 /// Two facts about one customer's review of one hire, each the store's own (rev, H6-1): whether
 /// their review is WRITTEN — there to thank them for — and whether one MAY be written now. They are
 /// not each other's negation: after a moderator took a review down, it is not shown and another may
