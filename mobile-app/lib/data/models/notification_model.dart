@@ -21,7 +21,7 @@ enum NotificationType {
   /// written as, and the distinction is the whole point of the
   /// `matchingProjects` switch in notification settings. That switch is first
   /// in the list and exists to make a busy trade survivable — one published
-  /// project notifies up to 25 contractors — but while this shared a type with
+  /// project notifies every contractor (0392; it was up to 25) — but while this shared a type with
   /// stage moves, plan proposals and bid invitations there was no way for
   /// `channelFor` to route it separately, so the switch mapped to nothing and
   /// turning it off changed nothing at all.

@@ -465,17 +465,24 @@ class PushService {
     }
 
     _tellTheInbox(message);
+
+    // THE NOTIFICATIONS PAGE IS ALWAYS OPENED (the owner, 10 Nov 2026: a notification pressed "should open the
+    // notifications page", where each one redirects to its linked page — "when the app is closed ... like normal
+    // ones"). It goes UNDER the linked page, so a tap still lands on what the notice is about (the owner, 6 Nov:
+    // a push "should work even if the app is on and in the foreground") and Back is the list of notices, not the
+    // screen the user happened to be on. A push with no target, a target that is gone and a read that fails all
+    // stop at the list, where the row still is. [openNotificationsPage] never stacks a second copy.
+    unawaited(openNotificationsPage(context));
     if (!NotificationTarget.opens(targetType, targetId)) {
       debugPrint('Push tap without a target: ${message.messageId}');
-      unawaited(openNotificationsPage(context));
       return;
     }
     unawaited(_openTarget(context, targetType, targetId));
   }
 
-  /// [_handleTap]'s second half for a target: one read, then its page; the
-  /// inbox when there is nothing to open. The navigator is re-read after the
-  /// read, as [_routeToChat] does: the screen underneath may have changed.
+  /// [_handleTap]'s second half for a target: one read, then its page on top of the inbox [_handleTap] opened; the
+  /// inbox alone when there is nothing to open. The navigator is re-read after the read, as [_routeToChat] does:
+  /// the screen underneath may have changed.
   Future<void> _openTarget(BuildContext context, String targetType, String targetId) async {
     Widget? page;
     try {
@@ -485,10 +492,8 @@ class PushService {
     }
     final BuildContext? now = navigatorKey.currentContext;
     if (now == null || !now.mounted) return;
-    if (page == null) {
-      unawaited(openNotificationsPage(now));
-      return;
-    }
+    // Nothing to open: the inbox is already there, and is the answer.
+    if (page == null) return;
     final Widget destination = page;
     unawaited(Navigator.of(now).push(MaterialPageRoute<void>(builder: (_) => destination)));
   }

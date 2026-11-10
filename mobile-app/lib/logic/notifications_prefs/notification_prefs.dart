@@ -15,11 +15,13 @@ import '../../data/models/notification_model.dart';
 /// screen nobody finishes reading, so this groups them into the four questions
 /// somebody actually has an opinion about.
 enum NotificationChannel {
-  /// New projects matching a contractor's trades.
+  /// New projects. Publishing one tells EVERY contractor (the owner, 10 Nov
+  /// 2026): the best fits that it suits their trade, everyone else that it is
+  /// new, both as `matchingProject` (migration 0392).
   ///
-  /// First in the list because it is the loudest: publishing one project can
-  /// notify up to 25 contractors, and this is the switch that exists to make
-  /// that survivable for someone in a busy trade.
+  /// First in the list because it is the loudest — it now reaches every
+  /// contractor — and this is the switch that exists to make that survivable,
+  /// for someone in a busy trade or anyone who does not want every project.
   matchingProjects,
 
   /// Offers, acceptances, rejections, withdrawals, plan and stage movement —
@@ -35,7 +37,7 @@ enum NotificationChannel {
   String get label {
     switch (this) {
       case NotificationChannel.matchingProjects:
-        return 'مشاريع جديدة تناسب تخصصك';
+        return 'مشاريع جديدة';
       case NotificationChannel.myWork:
         return 'تحديثات أعمالك وعروضك';
       case NotificationChannel.reputationAndLeads:
@@ -48,7 +50,7 @@ enum NotificationChannel {
   String get description {
     switch (this) {
       case NotificationChannel.matchingProjects:
-        return 'يصلك إشعار عند نشر مشروع في أحد تخصصاتك';
+        return 'يصلك إشعار عند نشر أي مشروع جديد على المنصة';
       case NotificationChannel.myWork:
         return 'قبول عروضك، ومراحل التنفيذ والدفعات';
       case NotificationChannel.reputationAndLeads:

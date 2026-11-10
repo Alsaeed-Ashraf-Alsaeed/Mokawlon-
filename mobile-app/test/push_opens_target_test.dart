@@ -4,7 +4,12 @@
 //
 // The owner, 6 Nov 2026: "notifcation all of them should work even if the app is on and in the
 // forgruoud". A push tap, from the tray or from the in-app banner while the app is open, opens the
-// page its target names, through the inbox's own resolver; the inbox only when there is nothing to open.
+// page its target names, through the inbox's own resolver.
+//
+// The owner, 10 Nov 2026: a notification pressed "should open the notifications page", and each one there
+// redirects to its linked page. So the notifications page is ALWAYS opened, and the linked page goes on top of
+// it: a tap lands on what the notice is about, and Back is the list. A push with no target, a target that is
+// gone and a read that fails stop at the list.
 import 'dart:io';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -66,15 +71,31 @@ void main() {
   tearDown(() => PushService.instance.resolveTarget = resolveNotificationTarget);
 
   for (final String type in <String>['property', 'listing', 'sponsoredAd', 'request', 'worker', 'good']) {
-    testWidgets('a $type push opens its own page, not the inbox', (WidgetTester tester) async {
+    testWidgets('a $type push lands on its own page, with the notifications page under it', (WidgetTester tester) async {
       await _pump(tester);
       PushService.instance.tapForTesting(_push(type, _id));
       await _settle(tester);
       expect(asked, <String>['$type $_id']);
-      expect(find.text('$type $_id'), findsOneWidget);
-      expect(find.byType(NotificationsPage), findsNothing);
+      expect(find.text('$type $_id'), findsOneWidget, reason: 'the tap lands on the page the notice is about');
+      expect(find.byType(NotificationsPage), findsNothing, reason: 'the list is not what is on screen');
+      expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget, reason: 'but it is in the stack, once');
+      // Back from the linked page is the list of notices, not the screen the user was on.
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await _settle(tester);
+      expect(find.byType(NotificationsPage), findsOneWidget);
+      expect(find.text('$type $_id'), findsNothing);
     });
   }
+
+  testWidgets('a push tapped while the notifications page is open adds no second copy of it', (WidgetTester tester) async {
+    await _pump(tester);
+    PushService.instance.tapForTesting(_push('', ''));
+    await _settle(tester);
+    PushService.instance.tapForTesting(_push('property', _id));
+    await _settle(tester);
+    expect(find.text('property $_id'), findsOneWidget);
+    expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget, reason: 'the list was stacked twice');
+  });
 
   testWidgets('a target that is gone, and a push with none, open the inbox', (WidgetTester tester) async {
     await _pump(tester);

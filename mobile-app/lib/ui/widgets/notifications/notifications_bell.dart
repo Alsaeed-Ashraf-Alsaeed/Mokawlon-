@@ -125,15 +125,27 @@ const String notificationsRouteName = 'notifications';
 /// chat message opens this screen, so a user who taps three notifications from
 /// the tray used to get three identical copies of the inbox stacked on top of
 /// each other and three back presses to escape. Named rather than compared by
-/// type because `ModalRoute.of` gives the route, not the widget it built.
+/// type because a route gives its settings, not the widget it built.
+///
+/// "Already the top route" is read from the NAVIGATOR, not from the caller's own
+/// route (`ModalRoute.of(context)` was this check's first form). That held only
+/// for a context that sits inside a route, like the bell's; a push tap hands
+/// over `PushService.navigatorKey`'s context, which is above every route, so the
+/// check never matched there and a push tapped while the list was open stacked
+/// another copy of it (found 10 Nov by a test that taps a push over the open
+/// list). `popUntil` with a predicate that answers true at once pops nothing and
+/// shows the top route.
 Future<void> openNotificationsPage(BuildContext context) {
-  final ModalRoute<Object?>? current = ModalRoute.of(context);
-  if (current?.settings.name == notificationsRouteName && current!.isCurrent) {
-    return Future<void>.value();
-  }
+  final NavigatorState navigator = Navigator.of(context);
+  bool onTop = false;
+  navigator.popUntil((Route<dynamic> route) {
+    onTop = route.settings.name == notificationsRouteName;
+    return true;
+  });
+  if (onTop) return Future<void>.value();
 
   final NotificationsCubit cubit = context.read<NotificationsCubit>();
-  return Navigator.of(context).push(
+  return navigator.push(
     MaterialPageRoute<void>(
       settings: const RouteSettings(name: notificationsRouteName),
       builder: (BuildContext ctx) => BlocProvider<NotificationsCubit>.value(

@@ -10,7 +10,7 @@ import '../../styles/app_theme.dart';
 /// "إعدادات الإشعارات".
 ///
 /// This screen exists because the app started sending more. Publishing one
-/// project now notifies up to 25 contractors in the matching trades, which is
+/// project now notifies every contractor (the best fits that it suits their trade), which is
 /// the point — but a مقاول عام in Riyadh could reasonably see that several
 /// times a day, and an app that cannot be turned down is an app that gets its
 /// notifications disabled wholesale at the OS level, taking the ones that
