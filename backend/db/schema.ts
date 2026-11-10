@@ -1017,6 +1017,12 @@ export interface Ideabooks {
   updatedAt: Generated<Timestamp>;
 }
 
+export interface IdeaSaveNotices {
+  accountId: string;
+  at: Generated<Timestamp>;
+  portfolioId: string;
+}
+
 export interface LegacySlugs {
   entity: NotificationTarget;
   entityId: string;
@@ -2212,6 +2218,7 @@ export interface DB {
   ideabookContents: IdeabookContents;
   ideabookItems: IdeabookItems;
   ideabooks: Ideabooks;
+  ideaSaveNotices: IdeaSaveNotices;
   legacySlugs: LegacySlugs;
   listingFamilies: ListingFamilies;
   listingGroups: ListingGroups;

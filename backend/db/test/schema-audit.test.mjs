@@ -3019,6 +3019,8 @@ describe('nothing is declared and then forgotten', () => {
       'report_tells_owner',                               // NOTIFY-ALL C2/C3: a takedown and its undoing tell the owner (0377)
       'report_tells_reporter',                            // item 4 N4: a report leaving the queue tells its reporter (0387)
       'trg_saved_advert_tells_owner',                     // NOTIFY-ALL E: an advert's first save by an account tells its owner (0378)
+      'trg_saved_person_or_project_tells_owner',          // NOTIFY-ALL A: a contractor's or a project's first save tells its owner (0393)
+      'trg_idea_saved_tells_contractor',                  // NOTIFY-ALL A: a gallery photo's first idea-book save tells its contractor (0393)
       'portfolio_add', 'portfolio_remove',                // 19d: past work, from checked uploads (0237)
       'portfolio_photos_put',                             // GALLERY-EDIT: a project's pictures edited in place (0368)
       'trg_requests_customer_only',                       // NOT-A-CUSTOMER: a contractor's account posts no request (0369)
