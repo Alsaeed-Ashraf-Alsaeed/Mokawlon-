@@ -2,16 +2,15 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A contact's notice to the contractor (P-34). A call or a WhatsApp opened from a contractor's
-// profile says so to C9 (W-8j) by the contractor's ACCOUNT, signed, and sends nothing of the
-// caller — the server writes the notice in its own copy. The page tells once per visit, not for a
-// guest, not on one's own profile, and nothing to a contractor the store cannot address; a
-// refusal is reported, never thrown, and the dialler opens regardless.
+// A contact's notice to the contractor (P-34), C9. The API and the cubit keep the door: a contact is
+// said by the contractor's ACCOUNT, signed, and sends nothing of the caller — the server writes the
+// notice in its own copy; a refusal is reported, never thrown. The PROFILE PAGE no longer calls it
+// (owner, 10 Nov 2026: contact is through the app only — no call and no WhatsApp between users, so
+// there is no dial to announce): the page draws neither button and tells nobody.
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -117,16 +116,6 @@ Future<void> _pump(WidgetTester tester, _Told bell, UsersCubit viewer, UserModel
   await _settle(tester);
 }
 
-/// Both contact buttons, call then WhatsApp — one visit. Neither app exists in a test, so each
-/// launch fails into its toast, which is let run out.
-Future<void> _callThenWhatsApp(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('اتصال'));
-  await _settle(tester);
-  await tester.tap(find.byTooltip('واتساب'));
-  await _settle(tester);
-  await tester.pump(const Duration(seconds: 6));
-}
-
 void main() {
   late bool wasGuest;
   late String? wasPhone;
@@ -192,63 +181,25 @@ void main() {
     await refused.close();
   });
 
-  testWidgets('THE PAGE: call then WhatsApp is ONE contact, told through C9 by the account', (WidgetTester tester) async {
+  testWidgets('THE PAGE draws «مراسلة» and no call or WhatsApp, and tells C9 nothing, signed in, as a guest, or on one\'s own profile',
+      (WidgetTester tester) async {
     final _Leads leads = _Leads();
-    final _Told bell = _Told(leads);
-    await _pump(tester, bell, _Viewer(_me()), _apiProfile());
-    await _callThenWhatsApp(tester);
-    expect(leads.told, <String>['$_c1 by $_customer']);
-  });
+    await _pump(tester, _Told(leads), _Viewer(_me()), _apiProfile());
+    expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length],
+        <int>[1, 0, 0]);
+    expect(leads.asked, 0);
 
-  testWidgets('THE PAGE tells nobody it cannot address, nobody on their own profile, and nothing for a guest', (WidgetTester tester) async {
-    // A contractor the store cannot address: no account.
-    final _Leads unaddressable = _Leads();
-    await _pump(tester, _Told(unaddressable), _Viewer(_me()), _noAccount());
-    await _callThenWhatsApp(tester);
-    expect(unaddressable.told, isEmpty);
+    isGuestUser = true;
+    userPhone = null;
+    await _pump(tester, _Told(leads), _Viewer(_me()), _apiProfile());
+    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[0, 0], reason: 'a guest');
 
-    // One's own profile, by the account: its phone is the contact C2 publishes, and its owner
-    // signed in with another number (PRE-2b). No call or WhatsApp is drawn there, and the page's
-    // own guard tells nobody if notifyContacted is reached any other way.
-    final _Leads self = _Leads();
+    isGuestUser = false;
     userPhone = _contractorSignIn;
     final UserModel owner =
         UserModel.fromJson(<String, dynamic>{'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': _contractorSignIn, 'wasCustomer': false});
-    await _pump(tester, _Told(self), _Viewer(owner), _apiProfile());
-    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[0, 0]);
-    (tester.state(find.byType(EachWorkerPage)) as dynamic).notifyContacted();
-    await _settle(tester);
-    expect(self.asked, 0);
-
-    // A guest: the buttons ask them to sign in.
-    final _Leads guest = _Leads();
-    isGuestUser = true;
-    userPhone = null;
-    await _pump(tester, _Told(guest), _Viewer(_me()), _apiProfile());
-    await _callThenWhatsApp(tester);
-    expect(guest.told, isEmpty);
-    // And the page's own guard, which the buttons' sign-in prompt stands in front of: a guest
-    // reaching notifyContacted by any other way tells nobody either, though the cubit still holds
-    // a signed-in model from before.
-    (tester.state(find.byType(EachWorkerPage)) as dynamic).notifyContacted();
-    await _settle(tester);
-    expect(guest.asked, 0);
-  });
-
-  testWidgets('A REFUSED notice does not stop the call: the page still tries the dialler, and asks no second time in the visit', (WidgetTester tester) async {
-    final _Leads leads = _Leads(refusal: const ApiException(0, 'network'));
-    final _Told bell = _Told(leads);
-    // The launcher's channel, recorded: what the page asked the device to open.
-    final List<String> launched = <String>[];
-    const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
-      if (call.method == 'launch') launched.add('${(call.arguments as Map<Object?, Object?>)['url']}'.split(':').first);
-      return true;
-    });
-    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
-    await _pump(tester, bell, _Viewer(_me()), _apiProfile());
-    await _callThenWhatsApp(tester);
-    expect(launched, <String>['tel', 'whatsapp'], reason: 'both apps were asked for, the refusal notwithstanding');
-    expect(leads.asked, 1);
+    await _pump(tester, _Told(leads), _Viewer(owner), _apiProfile());
+    expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length], <int>[0, 0], reason: 'one\'s own profile');
+    expect(leads.asked, 0);
   });
 }

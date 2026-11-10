@@ -57,19 +57,19 @@ String planAsText(ProjectPlan plan, {String? projectTitle}) {
 }
 
 /// Share / copy the plan, from the plan screen's app bar.
+///
+/// The share has NO recipient (owner, 10 Nov 2026: contact is through the app only): it used to
+/// open WhatsApp straight to the other party's number, which is a call-grade door between users.
+/// It now hands the text to WhatsApp's own chooser, as every other share in the app does, and the
+/// two parties talk in the project's conversation.
 class PlanShareButton extends StatelessWidget {
   const PlanShareButton({
     Key? key,
     required this.plan,
-    required this.otherPartyPhone,
     this.projectTitle,
   }) : super(key: key);
 
   final ProjectPlan plan;
-
-  /// Whoever the viewer would be sending this to. Empty for a guest, who gets
-  /// copy-to-clipboard only.
-  final String otherPartyPhone;
 
   final String? projectTitle;
 
@@ -100,44 +100,47 @@ class PlanShareButton extends StatelessWidget {
           ),
           child: SafeArea(
             top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                Text('مشاركة الخطة',
-                    textAlign: TextAlign.center, style: AppTheme.title),
-                SizedBox(height: 14.h),
-                if (otherPartyPhone.isNotEmpty)
+            // The sheet paints its own white box; a ListTile paints its ink on the nearest Material
+            // BELOW that box, or the tap's splash is hidden by it (the framework asserts it).
+            child: Material(
+              type: MaterialType.transparency,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Text('مشاركة الخطة',
+                      textAlign: TextAlign.center, style: AppTheme.title),
+                  SizedBox(height: 14.h),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: Icon(Icons.chat, color: AppTheme.accent, size: 22.r),
-                    title: Text('إرسال عبر واتساب', style: AppTheme.body),
+                    title: Text('مشاركة عبر واتساب', style: AppTheme.body),
                     onTap: () async {
                       Navigator.of(sheetContext).pop();
                       await openExternalUri(
                         context,
-                        whatsAppUri(phone: otherPartyPhone, message: text),
+                        whatsAppShareUri(message: text),
                         failureMessage: 'تعذر فتح واتساب على هذا الجهاز',
                       );
                     },
                   ),
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading:
-                      Icon(Icons.copy_all, color: AppTheme.accent, size: 22.r),
-                  title: Text('نسخ النص', style: AppTheme.body),
-                  // Always offered, and the only option for a guest: WhatsApp
-                  // may not be installed, and a share sheet that can fail
-                  // needs a path that cannot.
-                  onTap: () async {
-                    await Clipboard.setData(ClipboardData(text: text));
-                    if (!sheetContext.mounted) return;
-                    Navigator.of(sheetContext).pop();
-                    if (!context.mounted) return;
-                    showDoneToast('تم نسخ الخطة', context);
-                  },
-                ),
-              ],
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading:
+                        Icon(Icons.copy_all, color: AppTheme.accent, size: 22.r),
+                    title: Text('نسخ النص', style: AppTheme.body),
+                    // Always offered: WhatsApp may not be installed, and a share
+                    // sheet that can fail needs a path that cannot.
+                    onTap: () async {
+                      await Clipboard.setData(ClipboardData(text: text));
+                      if (!sheetContext.mounted) return;
+                      Navigator.of(sheetContext).pop();
+                      if (!context.mounted) return;
+                      showDoneToast('تم نسخ الخطة', context);
+                    },
+                  ),
+                ],
+              ),
             ),
           ),
         ),

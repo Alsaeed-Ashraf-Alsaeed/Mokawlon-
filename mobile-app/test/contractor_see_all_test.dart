@@ -206,10 +206,7 @@ void main() {
       expect(<Object?>[card.portfolioTotal, card.whatsapp], <Object?>[null, '']);
     });
 
-    test('واتساب dials the proved WhatsApp number, else the phone; the works count is the served total, else the shelf', () {
-      expect(profileWhatsAppUri(_profile(whatsapp: '+966552180148')).queryParameters['phone'], '+966552180148');
-      expect(profileWhatsAppUri(_profile(whatsapp: '  ')).queryParameters['phone'], '+966552180146');
-      expect(profileWhatsAppUri(_profile()).queryParameters['text'], 'مرحبا، أتواصل معك عبر منصة مقاولون');
+    test('the works count is the served total, else the shelf (the profile has no WhatsApp button: contact is through the app)', () {
       expect(_profile(portfolioTotal: null, shelf: 3).portfolioCount, 3);
       expect(_profile(portfolioTotal: 23, shelf: 12).portfolioCount, 23);
     });

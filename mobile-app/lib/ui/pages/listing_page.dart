@@ -17,6 +17,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/marketplace/listing_card.dart';
@@ -163,6 +164,8 @@ class _ListingPageState extends State<ListingPage> {
       body: ListView(
         padding: EdgeInsets.only(bottom: 20.h),
         children: <Widget>[
+          // «إعلانك», to the publisher only: by the row or by the server's word, as the contact bar and the report menu are.
+          if (_isMine || _mineOnServer) const OwnContentBanner.advert(),
           if (listing.images.isNotEmpty) _gallery(),
           Padding(
             padding: EdgeInsets.fromLTRB(16.w, 14.h, 16.w, 0),
@@ -583,18 +586,15 @@ class _ListingPageState extends State<ListingPage> {
 
   // ----------------------------------------------------------------- actions
 
-  /// «مراسلة» where the chat can open a conversation with the
-  /// publisher ([_publisher]); the call and WhatsApp where there is a number to
-  /// dial. The API names no publisher's phone (D1), so a listing
-  /// with no contact number has none, and «مراسلة» — by the listing — is its
-  /// one door.
+  /// «مراسلة», the one door to the publisher (owner, 10 Nov 2026: contact is through the app only — no
+  /// call and no WhatsApp between users), drawn where the chat can open a conversation with them
+  /// ([_publisher]). The API names no publisher's phone (D1); the listing's number is never shown
+  /// or dialled, it only names the party where the row carries no account.
   Widget _contactBar() {
     final String phone = listing.contactPhone.trim().isEmpty
         ? listing.ownerPhone.trim()
         : listing.contactPhone.trim();
-    final bool dial = phone.isNotEmpty;
-    final bool chat = BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone));
-    if (!dial && !chat) return const SizedBox.shrink();
+    if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher(phone))) return const SizedBox.shrink();
     return Container(
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 12.h),
       decoration: BoxDecoration(
@@ -603,99 +603,38 @@ class _ListingPageState extends State<ListingPage> {
       ),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: <Widget>[
-            if (!chat)
-              const Spacer()
-            else ...<Widget>[
-              Expanded(
-                child: SizedBox(
-                  height: 44.h,
-                  child: ElevatedButton.icon(
-                    onPressed: _openingChat ? null : () => _message(phone),
-                    icon: _openingChat
-                        ? SizedBox(
-                            width: 17.r,
-                            height: 17.r,
-                            child: const CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor:
-                                  AlwaysStoppedAnimation<Color>(Colors.white),
-                            ),
-                          )
-                        : Icon(Icons.forum_outlined,
-                            size: 17.r, color: Colors.white),
-                    label: Text(
-                      'مراسلة',
-                      style: TextStyle(
-                        fontSize: 13.r,
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                      ),
+        child: SizedBox(
+          width: double.infinity,
+          height: 44.h,
+          child: ElevatedButton.icon(
+            onPressed: _openingChat ? null : () => _message(phone),
+            icon: _openingChat
+                ? SizedBox(
+                    width: 17.r,
+                    height: 17.r,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
                     ),
-                    style: ElevatedButton.styleFrom(
-                      elevation: 0,
-                      backgroundColor: MyStyles.c2,
-                      disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12.r),
-                      ),
-                    ),
-                  ),
-                ),
+                  )
+                : Icon(Icons.forum_outlined, size: 17.r, color: Colors.white),
+            label: Text(
+              'مراسلة',
+              style: TextStyle(
+                fontSize: 13.r,
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
               ),
-              if (dial) SizedBox(width: 10.w),
-            ],
-            if (dial) ...<Widget>[
-              _externalButton(
-                icon: Icons.call,
-                tooltip: 'اتصال',
-                onPressed: () => openExternalUri(
-                  context,
-                  Uri.parse('tel:$phone'),
-                  failureMessage: 'تعذر إجراء الاتصال على هذا الجهاز',
-                ),
+            ),
+            style: ElevatedButton.styleFrom(
+              elevation: 0,
+              backgroundColor: MyStyles.c2,
+              disabledBackgroundColor: MyStyles.c2.withValues(alpha: 0.6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12.r),
               ),
-              SizedBox(width: 8.w),
-              _externalButton(
-                icon: Icons.chat,
-                tooltip: 'واتساب',
-                onPressed: () => openExternalUri(
-                  context,
-                  whatsAppUri(
-                    phone: phone,
-                    message: 'مرحبا، أتواصل معك بخصوص «${listing.title}» '
-                        'عبر منصة مقاولون',
-                  ),
-                  failureMessage: 'تعذر فتح الواتساب على هذا الجهاز',
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _externalButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onPressed,
-  }) {
-    return SizedBox(
-      width: 44.w,
-      height: 44.h,
-      child: Tooltip(
-        message: tooltip,
-        child: OutlinedButton(
-          onPressed: onPressed,
-          style: OutlinedButton.styleFrom(
-            padding: EdgeInsets.zero,
-            side: BorderSide(color: MyStyles.c2),
-            shape:
-                RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+            ),
           ),
-          child: Icon(icon, size: 19.r, color: MyStyles.c2),
         ),
       ),
     );

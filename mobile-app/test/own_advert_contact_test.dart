@@ -4,7 +4,10 @@
 //
 // PRE-2 and PRE-2b (the owner, 2 Nov 2026): a viewer looking at their own advert — a listing, a
 // property, a sponsored advert — or at their own contractor profile is offered no «مراسلة», call
-// or WhatsApp. A page that already knows the advert is theirs hides the bar and asks nothing. An
+// or WhatsApp; and, since 10 Nov 2026, is told it is theirs by the banner «إعلانك» (and on a project
+// «مشروعك»). Contact through the app only (the owner, 10 Nov 2026): a listing, a property and a
+// contractor's profile offer «مراسلة» alone — no call, no WhatsApp; only the sponsored advert still
+// dials, until its chat door (J2 by the advert) lands. A page that already knows the advert is theirs hides the bar and asks nothing. An
 // API row names no publisher (D1), so a signed-in viewer's page asks their own door once,
 // `GET /me/listings|properties|ads/:id`, which answers a stranger's advert 404 as it answers none:
 // only its 200 takes the bar away, and a 404, a refusal or no network keeps it. A guest is asked
@@ -48,6 +51,7 @@ import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/own_content_banner.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -360,14 +364,15 @@ void main() {
       ('A PROPERTY', (String o) => PropertyPage(property: _property(owner: o)), 'properties', false),
       ('A SPONSORED ADVERT', (String o) => SponsoredAdPage(ad: _ad(owner: o)), 'ads', true),
     ]) {
-      // The sponsored page offers the call and WhatsApp alone: no «مراسلة».
-      final List<int> whole = byText ? <int>[0, 1, 1] : <int>[1, 1, 1];
+      // The sponsored page offers the call and WhatsApp alone: no «مراسلة» (yet). The others offer «مراسلة» alone.
+      final List<int> whole = byText ? <int>[0, 1, 1] : <int>[1, 0, 0];
 
       testWidgets("$what the server says is the viewer's (200): no contact bar; their own door asked once", (WidgetTester tester) async {
         final _Doors doors = _Doors(200);
         await _pump(tester, page(''), check: doors.check());
         expect(_bar(byText: byText), <int>[0, 0, 0]);
         expect(doors.said, <String>['GET /api/v1/me/$door/$_id Bearer acc']);
+        expect(find.text(kOwnAdvertBanner), findsOneWidget, reason: '«إعلانك» to its publisher, by the server\'s word');
       });
 
       for (final int status in <int>[404, 403, 0]) {
@@ -376,6 +381,7 @@ void main() {
           await _pump(tester, page(''), check: doors.check());
           expect(_bar(byText: byText), whole);
           expect(doors.said, <String>['GET /api/v1/me/$door/$_id Bearer acc']);
+          expect(find.text(kOwnAdvertBanner), findsNothing, reason: 'not to a stranger');
         });
       }
 
@@ -384,6 +390,7 @@ void main() {
         await _pump(tester, page(''), check: doors.check(), guest: true);
         expect(_bar(byText: byText), whole);
         expect(doors.said, isEmpty);
+        expect(find.text(kOwnAdvertBanner), findsNothing, reason: 'not to a guest');
       });
 
       // REPORT-BY-CONTENT: the same word takes the report menu away; any other answer leaves it, by the advert's id.
@@ -413,10 +420,12 @@ void main() {
         await _pump(tester, page(''), check: _Doors(0).check());
         expect(find.byIcon(Icons.more_vert), findsOneWidget);
         expect(_bar(byText: byText), whole);
+        expect(find.text(kOwnAdvertBanner), findsNothing);
         tester.widget<ModerationMenu>(find.byType(ModerationMenu)).onOwnContent!.call();
         await tester.pump();
         expect(find.byType(ModerationMenu), findsNothing);
         expect(_bar(byText: byText), <int>[0, 0, 0]);
+        expect(find.text(kOwnAdvertBanner), findsOneWidget, reason: 'the 409 self is the word the banner then has');
       });
 
       testWidgets('$what seen by a guest: the report menu, by the advert\'s id, and nothing asked', (WidgetTester tester) async {
@@ -433,6 +442,7 @@ void main() {
         expect(_bar(byText: byText), <int>[0, 0, 0]);
         expect(find.byType(ModerationMenu), findsNothing, reason: 'no report menu on your own advert');
         expect(doors.said, isEmpty);
+        expect(find.text(kOwnAdvertBanner), findsOneWidget, reason: '«إعلانك» to its publisher, by the row');
       });
     }
 
@@ -442,11 +452,11 @@ void main() {
           <String, dynamic>{'apiId': _me, 'phone': _publisher}, true),
       ("ANOTHER CONTRACTOR'S PROFILE", <String, dynamic>{'apiId': _other, 'phone': _publisher}, false),
     ]) {
-      testWidgets('$what: ${mine ? 'no contact bar' : 'the bar, whole'}', (WidgetTester tester) async {
+      testWidgets('$what: ${mine ? 'no contact bar' : '«مراسلة» alone — no call, no WhatsApp'}', (WidgetTester tester) async {
         await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
           ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
         })));
-        expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 1, 1]);
+        expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 0, 0]);
       });
     }
 
@@ -460,11 +470,11 @@ void main() {
       }
     });
 
-    testWidgets("A CONTRACTOR'S PROFILE seen by a guest: the bar, whole", (WidgetTester tester) async {
+    testWidgets("A CONTRACTOR'S PROFILE seen by a guest: «مراسلة» alone", (WidgetTester tester) async {
       await _pump(tester, EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
         'apiId': _me, 'phone': _customer, 'name': 'مقاول الاختبار', 'wasCustomer': false,
       })), guest: true);
-      expect(_bar(), <int>[1, 1, 1]);
+      expect(_bar(), <int>[1, 0, 0]);
     });
   });
 }

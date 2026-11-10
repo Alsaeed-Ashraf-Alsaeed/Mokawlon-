@@ -71,7 +71,10 @@ describe("the contact field says what an empty number does", () => {
     expect(CONTACT_HINT_NEW_BACKEND).toBe(AGREED);
     expect(CONTACT_HINT_PROPERTY_NEW_BACKEND).toBe(PROPERTY);
     expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form").toContain(`'${AGREED}'`);
-    expect(readFileSync(join(APP, "property_form_page.dart"), "utf8"), "the app's property form").toContain(`'${PROPERTY}'`);
+    // The app's property form stopped asking for the number (owner, 10 Nov 2026: contact is through the app only —
+    // no call, no WhatsApp between users). The site's property form still asks it: its half is parked, the site being
+    // paused until the app ships. Pinned as it stands, so the app's field coming back, or the site half landing, is seen.
+    expect(readFileSync(join(APP, "property_form_page.dart"), "utf8"), "the app's property form no longer asks").not.toContain(`'${PROPERTY}'`);
   });
 
   it("a build for the new backend: the ad form says no number means no contact buttons, the property form that «مراسلة» is then the one; the property form shows no number as its hint and promises none", async () => {

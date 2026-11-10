@@ -45,9 +45,11 @@ Property _property({
   double? lat,
   double? lng,
   bool isActive = true,
+  String contactPhone = '',
   Map<String, dynamic>? specs,
 }) {
   return Property(
+    contactPhone: contactPhone,
     id: id,
     title: title,
     description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.',
@@ -250,10 +252,10 @@ void main() {
     });
   });
 
-  group('the contact number, on the last step', () {
+  group('the contact number, on the last step (no field since 10 Nov 2026: contact is through the app only)', () {
     // A wanted advert passes the photo floor, so a widget test reaches the
     // last step without a picture; the pin comes from the fixture.
-    Future<void> lastStep(WidgetTester tester, {PropertiesWrites? writes}) async {
+    Future<void> lastStep(WidgetTester tester, {PropertiesWrites? writes, String contact = ''}) async {
       userPhone = _author;
       isGuestUser = false;
       final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
@@ -275,6 +277,7 @@ void main() {
               offerType: PropertyOfferType.wantedBuy,
               lat: 24.83,
               lng: 46.65,
+              contactPhone: contact,
               specs: <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد', 'floorNumber': 1},
             ),
           ),
@@ -286,19 +289,37 @@ void main() {
         await tester.pumpAndSettle();
       }
       expect(find.text('عنوان الإعلان'), findsOneWidget, reason: 'the last step, or nothing below proves anything');
-      await tester.scrollUntilVisible(find.text('رقم التواصل'), 200,
+      await tester.scrollUntilVisible(find.text('إعادة الإرسال للمراجعة'), 200,
           scrollable: find.descendant(of: find.byType(ListView).last, matching: find.byType(Scrollable)).first);
       await tester.pumpAndSettle();
     }
 
-    testWidgets('on the new backend says what an empty one does — «مراسلة» alone, no call and no WhatsApp — and names no account number',
-        (tester) async {
+    testWidgets('the form asks for none — no field, no hint, no account number', (tester) async {
       await lastStep(tester, writes: _NewBackend());
-      expect(find.text('رقم التواصل'), findsOneWidget);
-      expect(find.text('اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة'), findsOneWidget);
-      expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
+      expect(find.text('رقم التواصل', skipOffstage: false), findsNothing);
+      expect(find.text('اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة', skipOffstage: false), findsNothing);
+      expect(find.textContaining('اتركه فارغًا لاستخدام', skipOffstage: false), findsNothing);
       expect(find.text(_author), findsNothing);
     });
+
+    // An edit never loses what is stored: the field is gone, the number stays on the advert until the server's own rule
+    // says otherwise, and a save sends it back as it was. A blank one stays blank — the login number is never filled in.
+    for (final (String stored, String what) in <(String, String)>[
+      ('+966552160051', 'the stored number goes back as it was'),
+      ('', 'none stays none: the login number is never filled in'),
+    ]) {
+      testWidgets('an edit: $what', (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final _Answering writes = _Answering(PropertyStatus.pending);
+        await lastStep(tester, writes: writes, contact: stored);
+        await tester.tap(find.text('إعادة الإرسال للمراجعة'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(writes.asked, 1, reason: 'the edit reached the store, or nothing below proves anything');
+        expect(writes.sent.single.contactPhone, stored);
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
 
     // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
@@ -384,10 +405,12 @@ class _Answering implements PropertiesWrites {
 
   final PropertyStatus answer;
   int asked = 0;
+  final List<Property> sent = <Property>[];
 
   @override
   Future<PropertyStatus> updateContent(Property property) async {
     asked++;
+    sent.add(property);
     return answer;
   }
 

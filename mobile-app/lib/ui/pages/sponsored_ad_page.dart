@@ -13,6 +13,7 @@ import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../main.dart' show userPhone;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/own_content_banner.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
@@ -210,6 +211,8 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
       body: ListView(
         padding: EdgeInsets.only(bottom: 24.h),
         children: <Widget>[
+          // «إعلانك», to the publisher only: by the row or by the server's word, as the contact bar and the report menu are.
+          if (_isMine || _mineOnServer) const OwnContentBanner.advert(),
           Padding(
             padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
             child: Column(

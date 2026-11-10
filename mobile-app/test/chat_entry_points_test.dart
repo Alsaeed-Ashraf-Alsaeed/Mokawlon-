@@ -278,12 +278,12 @@ void main() {
     ('A LISTING', (String c) => ListingPage(listing: _listing(contact: c)), 'حديد تسليح للبيع', 'listingId'),
   ]) {
     testWidgets("$what on the API's store offers «مراسلة», which opens the conversation by the advert — J2, whose otherId "
-        "the room names the publisher by, with no J3 between — and keeps the call and WhatsApp", (WidgetTester tester) async {
+        "the room names the publisher by, with no J3 between — and draws no call or WhatsApp (owner, 10 Nov 2026: contact is through the app only)", (WidgetTester tester) async {
       final _Wire wire = _Wire();
       final ChatCubit chat = ChatCubit(store: wire.api());
       addTearDown(chat.close);
       await _pump(tester, chat, page(_publisher));
-      expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[1, 1]);
+      expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[0, 0]);
       await tester.tap(find.text('مراسلة'));
       await _settle(tester);
       expect(wire.said.take(2), <String>['POST /api/v1/chats', 'GET /api/v1/chats/$_thread/stream'],
@@ -350,21 +350,21 @@ void main() {
     ('A LISTING awaiting review', () => ListingPage(listing: _listing(status: 'pending'))),
   ]) {
     testWidgets("$what, as the moderators' queue opens it on the API's store, offers no «مراسلة» — J2 by advert answers an "
-        'advert nobody else can see with 404, which the page said as «العنصر غير موجود» — and keeps the call and WhatsApp '
-        '(rev22, Q-N3)', (WidgetTester tester) async {
+        'advert nobody else can see with 404, which the page said as «العنصر غير موجود» — and, with no call or WhatsApp '
+        'any more (owner, 10 Nov 2026), draws no bar at all (rev22, Q-N3)', (WidgetTester tester) async {
       final _Wire wire = _Wire();
       final ChatCubit chat = ChatCubit(store: wire.api());
       addTearDown(chat.close);
       await _pump(tester, chat, page());
       expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length,
-        find.byTooltip('واتساب').evaluate().length], <int>[0, 1, 1]);
+        find.byTooltip('واتساب').evaluate().length], <int>[0, 0, 0]);
       expect(wire.said, isEmpty);
     });
   }
 
   testWidgets("A PROPERTY OPENED FROM A BOARD'S CARD reads the advert whole, once (G3), and draws it: the card carried no contact "
-      'number, so the page offered «مراسلة» alone, where the advert has the call and WhatsApp (rev22, O-2); a whole advert asks '
-      'nothing', (WidgetTester tester) async {
+      'number; the page reads the advert whole once (rev22, O-2) and offers «مراسلة» alone, as it does with no call or WhatsApp '
+      'since 10 Nov 2026 — so the read count, not the bar, is what proves the read; a whole advert asks nothing', (WidgetTester tester) async {
     final _Wire wire = _Wire();
     final ChatCubit chat = ChatCubit(store: wire.api());
     addTearDown(chat.close);
@@ -373,7 +373,7 @@ void main() {
     await _pump(tester, chat, PropertyPage(property: card), properties: properties);
     expect(properties.read, <String>[_id]);
     expect(<int>[find.text('مراسلة').evaluate().length, find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length],
-        <int>[1, 1, 1]);
+        <int>[1, 0, 0]);
     final _Properties none = _Properties(whole: _property());
     await _pump(tester, chat, PropertyPage(property: _property()), properties: none);
     expect(none.read, isEmpty, reason: 'an advert handed in whole was read again');
@@ -388,7 +388,7 @@ void main() {
     final _Listings listings = _Listings(whole: _listing());
     await _pump(tester, chat, ListingPage(listing: card()), listings: listings);
     expect(listings.read, <String>[_id]);
-    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[1, 1]);
+    expect(<int>[find.byTooltip('اتصال').evaluate().length, find.byTooltip('واتساب').evaluate().length], <int>[0, 0]);
     final _Listings gone = _Listings();
     await _pump(tester, chat, ListingPage(listing: card()), listings: gone);
     expect(<Object>[gone.read, find.text('حديد تسليح للبيع').evaluate().isNotEmpty, find.byTooltip('اتصال').evaluate().length],

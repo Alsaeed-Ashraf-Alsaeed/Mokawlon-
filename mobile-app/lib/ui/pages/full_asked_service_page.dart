@@ -21,6 +21,7 @@ import 'package:real_state/ui/widgets/properties/location_picker.dart' show prop
 
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import '../widgets/applications_section.dart';
 import '../../data/models/request_completeness.dart';
@@ -232,6 +233,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               // The page arrives a block at a time rather than all at once,
               // in the order it is read: who posted it, the numbers that decide
               // whether to bid, then the detail behind them.
+              // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
+              if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
               FadeSlideIn(child: _posterCard()),
               // Marking a request closed is how the customer stops new
               // applications once they have chosen someone.

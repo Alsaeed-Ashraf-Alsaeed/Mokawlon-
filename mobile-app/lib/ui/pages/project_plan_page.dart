@@ -388,16 +388,7 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> {
                 if (state is! ProjectPlanReady || state.plan == null) {
                   return const SizedBox.shrink();
                 }
-                return PlanShareButton(
-                  plan: state.plan!,
-                  // Whichever party the viewer is not. A guest gets no
-                  // recipient and so gets copy-only.
-                  otherPartyPhone: cubit.isCustomer
-                      ? cubit.contractorPhone
-                      : cubit.isContractor
-                          ? cubit.customerPhone
-                          : '',
-                );
+                return PlanShareButton(plan: state.plan!);
               },
             ),
             BlocBuilder<ProjectPlanCubit, ProjectPlanStates>(

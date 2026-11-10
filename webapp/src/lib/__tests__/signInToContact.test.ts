@@ -97,9 +97,11 @@ describe("SignInToContact: a guest's tap asks sign-in, as the app's", () => {
 
   it("the words are the app's, word for word", () => {
     expect(SIGN_IN_TO_CONTACT).toBe("الرجاء تسجيل الدخول للتواصل مع المقاول");
+    // The app's profile has no call or WhatsApp button any more (owner, 10 Nov 2026: contact is through the app only), so
+    // there is no `_externalContactButton` to read the words from. The site's buttons stay until its half is built (the
+    // site is paused until the app ships); pinned as it stands, so the app's buttons coming back is seen.
     const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
-    const button = dart.slice(dart.indexOf("Widget _externalContactButton("));
-    expect(button.slice(0, 1200)).toMatch(/if \(isGuestUser\) \{\s*showAlertToast\('الرجاء تسجيل الدخول للتواصل مع المقاول', context\);\s*return;\s*\}/);
+    expect(dart).not.toContain("_externalContactButton(");
   });
 });
 
@@ -122,8 +124,9 @@ describe("the contractor page wires it", () => {
   it("WhatsApp opens with the app's words typed", () => {
     expect(callLinks).toContain('href={`https://wa.me/${(whatsapp || phone).replace(/\\D/g, "")}?text=${encodeURIComponent(WHATSAPP_HELLO)}`}');
     expect(src).toContain('const WHATSAPP_HELLO = "مرحبا، أتواصل معك عبر منصة مقاولون";');
+    // The app's `profileWhatsAppUri` went with its buttons (owner, 10 Nov 2026); the site's words stay until its half is built.
     const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
-    expect(dart).toMatch(/Uri profileWhatsAppUri\(UserModel contractor\) => whatsAppUri\(\s*phone: contractor\.whatsappNumber,\s*message: 'مرحبا، أتواصل معك عبر منصة مقاولون',\s*\);/);
+    expect(dart).not.toContain("profileWhatsAppUri");
   });
 
   it("the encoded link is the one a browser opens", () => {

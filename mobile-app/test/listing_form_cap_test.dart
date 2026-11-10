@@ -201,7 +201,6 @@ Map<String, dynamic> get _draft => <String, dynamic>{
       'offer': ListingOfferType.wantedBuy.name,
       'specs': _filled(kListingTypes[_wantedType]!),
       'city': 'الرياض',
-      'contact': _seller,
       'title': 'مطلوب للشراء بالرياض',
     };
 
@@ -282,6 +281,7 @@ void main() {
     final _ApiWrites api = _ApiWrites();
     await _send(tester, api: api);
     expect(api.published.single.title, 'مطلوب للشراء بالرياض');
+    expect(api.published.single.contactPhone, '', reason: 'the form asks no number, and never fills in the login one (owner, 10 Nov)');
     expect(<int>[find.text(_cap).evaluate().length, find.text(_formGeneral).evaluate().length], <int>[0, 0]);
     await tester.pump(const Duration(seconds: 5)); // «تم إرسال عرضك للمراجعة»'s toast, gone
   });
@@ -340,6 +340,7 @@ void main() {
       final _ApiWrites api = _ApiWrites()..answer = arm.key;
       final ListingsCubit cubit = await _fromMyListings(tester, mine: <Listing>[_liveWanted()], api: api, edit: true);
       expect(api.updated, hasLength(1), reason: 'the edit reached the store');
+      expect(api.updated.single.contactPhone, _seller, reason: 'the stored number goes back as it was; the form has no field to lose it from');
       final List<String> sentences = <String>['لم يتغيّر شيء في العرض، فبقي كما كان', 'تم إرسال التعديل للمراجعة', 'تم إرسال عرضك للمراجعة'];
       expect(<int>[for (final String s in sentences) find.text(s).evaluate().length],
           <int>[for (final String s in sentences) s == arm.value[0] ? 1 : 0]);

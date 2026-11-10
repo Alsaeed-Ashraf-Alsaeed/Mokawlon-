@@ -38,6 +38,7 @@ import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/poster_reviews.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
+import 'package:real_state/ui/widgets/own_content_banner.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-00000000dd01';
 const String _brief = 'ترميم مطبخ كامل مع تغيير البلاط';
@@ -355,6 +356,7 @@ void main() {
       await tester.pump();
       expect(find.byType(ModerationMenu), findsNothing);
       expect(cubit.asked, <String>['GET /api/v1/me/requests/$_id Bearer acc']);
+      expect(find.text(kOwnProjectBanner), findsOneWidget, reason: '«مشروعك» to its publisher, by the server\'s word');
     });
 
     for (final int status in <int>[404, 500, 0]) {
@@ -371,6 +373,7 @@ void main() {
         await tester.tapAt(Offset.zero);
         await tester.pumpAndSettle();
         expect(cubit.asked, <String>['GET /api/v1/me/requests/$_id Bearer acc']);
+        expect(find.text(kOwnProjectBanner), findsNothing, reason: 'not to a stranger');
       });
     }
 
@@ -382,9 +385,11 @@ void main() {
       await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
       await tester.pump();
       expect(find.byIcon(Icons.more_vert), findsOneWidget);
+      expect(find.text(kOwnProjectBanner), findsNothing);
       _theMenu(tester).onOwnContent!.call();
       await tester.pump();
       expect(find.byType(ModerationMenu), findsNothing);
+      expect(find.text(kOwnProjectBanner), findsOneWidget, reason: 'the 409 self is the word the banner then has');
     });
 
     testWidgets('A GUEST asks nothing of a door that is signed, and keeps the report', (WidgetTester tester) async {
@@ -394,6 +399,7 @@ void main() {
       await tester.pump();
       expect(cubit.asked, isEmpty);
       expect(_theMenu(tester).content?.body, <String, String>{'requestId': _id});
+      expect(find.text(kOwnProjectBanner), findsNothing, reason: 'not to a guest');
     });
 
     testWidgets("THE VIEWER'S OWN REQUEST, from «طلباتي» (its phone is theirs): no menu, and nothing asked", (WidgetTester tester) async {
@@ -408,6 +414,7 @@ void main() {
       await tester.pump();
       expect(find.byType(ModerationMenu), findsNothing);
       expect(cubit.asked, isEmpty);
+      expect(find.text(kOwnProjectBanner), findsOneWidget, reason: '«مشروعك» to its publisher, by the row');
     });
 
     testWidgets('A SIGNED-IN CUSTOMER browsing reads the description, as a guest does — no line about who may', (WidgetTester tester) async {

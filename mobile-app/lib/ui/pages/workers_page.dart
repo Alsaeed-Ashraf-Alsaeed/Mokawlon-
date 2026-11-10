@@ -345,7 +345,7 @@ class _WorkersPageState extends State<WorkersPage> {
                         // the document was public either way, and
                         // [EachWorkerPage] has always been written for a
                         // guest: `loadHire` returns early for one, the review
-                        // composer is hidden, and اتصال and واتساب ask for
+                        // composer is hidden, and «مراسلة» asks for
                         // sign-in at the point of contact. Sign-in is gated
                         // where it earns something — reaching a phone number,
                         // posting, quoting, messaging — not at the door.

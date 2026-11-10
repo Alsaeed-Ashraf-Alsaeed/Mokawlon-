@@ -53,14 +53,6 @@ import 'package:real_state/data/riyadh_time.dart';
 /// held by a test and not by a reading.
 bool profileNeedsFetch(UserModel worker) => !worker.isPublicProfile;
 
-/// The profile's واتساب: the proved WhatsApp number where the contractor has one, else the phone
-/// (C2's `whatsapp`; main2's parity sweep, rule 2 — the site's button dials the same number with the
-/// same words).
-Uri profileWhatsAppUri(UserModel contractor) => whatsAppUri(
-      phone: contractor.whatsappNumber,
-      message: 'مرحبا، أتواصل معك عبر منصة مقاولون',
-    );
-
 class EachWorkerPage extends StatefulWidget {
   const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
 
@@ -239,48 +231,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     });
   }
 
-  /// Opens an external app, reporting failure as an Arabic toast.
-  ///
-  /// The `canLaunchUrl` pre-check this used to make was the reason the WhatsApp
-  /// and call buttons did nothing on modern Android: from API 30 that call
-  /// answers out of the manifest's `<queries>` list, which this app did not
-  /// have, so it returned false for WhatsApp on every phone that had WhatsApp
-  /// installed and the launch was skipped without ever being attempted.
-  Future<void> openExternal(Uri uri, String failureMessage) {
-    // Both contact buttons on this page (call and WhatsApp) come through here,
-    // so the contractor is told about a lead from one place rather than from
-    // each button.
-    notifyContacted();
-    return openExternalUri(context, uri, failureMessage: failureMessage);
-  }
-
-  /// Whether this visit has already announced itself to the contractor.
-  ///
-  /// Tapping call and then WhatsApp in the same visit is one lead, not two, and
-  /// a contractor who gets pinged twice for one customer stops reading the
-  /// notification. Scoped to the page instance on purpose: coming back days
-  /// later genuinely is a new approach, so it is not persisted the way
-  /// `registerAskedServiceView` persists a view.
-  bool _announcedContact = false;
-
-  /// Tells the contractor somebody opened a contact channel to them — through
-  /// the inbox's store ([NotificationsCubit.tellContacted]): the API's C9,
-  /// which writes the server's own notice.
-  ///
-  /// Fire-and-forget, like the rating and comment notices below: opening the
-  /// dialler must not wait on the write, and must not fail if it fails.
-  void notifyContacted() {
-    if (_announcedContact || isGuestUser || isViewingSelf) return;
-
-    final UserModel? me = currentUser;
-    final UserModel? contractor = eachWorker;
-    if (me == null || contractor == null || !notificationsCubit.canTellContacted(contractor)) return;
-    if (contractor.phone.isNotEmpty && contractor.phone == me.phone) return;
-
-    _announcedContact = true;
-    notificationsCubit.tellContacted(contractor, me);
-  }
-
   /// The legacy `assessments` array, parsed.
   ///
   /// What every build before the migration read, and what this one still falls
@@ -403,9 +353,9 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// Forwards this profile as a WhatsApp message.
   ///
   /// Composed from what is already on screen — no read, no write, and nothing
-  /// in it the profile does not show publicly. The phone number goes in
-  /// because it *is* the contractor's contact detail on their public profile,
-  /// and a forwarded card the recipient cannot act on is not a referral.
+  /// in it the profile does not show publicly. No phone number goes in (owner,
+  /// 10 Nov 2026: contact is through the app only): the person it is forwarded
+  /// to finds the contractor in the app and writes to them there.
   Future<void> _shareProfile() async {
     final UserModel worker = eachWorker ?? widget.worker;
 
@@ -425,9 +375,6 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final num? rating = worker.commulativeRating;
     if (rating != null && rating > 0) {
       lines.add('التقييم: ${rating.toDouble().clamp(0, 5).toStringAsFixed(1)} من 5');
-    }
-    if (worker.phone.trim().isNotEmpty) {
-      lines.add('للتواصل: ${worker.phone.trim()}');
     }
 
     await openExternalUri(
@@ -1234,24 +1181,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
 
   /// Contact stays pinned so it is reachable from anywhere on a long profile.
   ///
-  /// ## Why مراسلة leads, and اتصال and واتساب do not
-  ///
-  /// This bar used to be exactly two buttons: `tel:` and `whatsapp://`. That
-  /// was the whole of contacting a contractor, which made the app a directory
-  /// that hands the conversation to another app — and App Review said so, in
-  /// those words: "only offer services via phone and WhatsApp" (Guideline
-  /// 4.2.2, 4 September 2026).
-  ///
-  /// They reviewed on an iPad Air. An iPad places no calls, so `tel:` did
-  /// nothing; WhatsApp was not installed, so `whatsapp://` did nothing either.
-  /// Both buttons on the only screen that contacts anybody were dead, and the
-  /// app's real conversation — [ChatRoomPage], with photo attachments, unread
-  /// counts and push — was reachable only after accepting a quote.
-  ///
-  /// So the in-app conversation is the primary action here, and it works on
-  /// every device with no other app installed. The external two remain,
-  /// smaller, because a contractor on a scaffold does answer a phone faster
-  /// than a chat — but they are now the alternative rather than the product.
+  /// «مراسلة» is the one door (owner, 10 Nov 2026: contact is through the app only — no call and
+  /// no WhatsApp between users). It used to lead two smaller buttons, `tel:` and `whatsapp://`, which
+  /// App Review had called "only offer services via phone and WhatsApp" (Guideline 4.2.2, 4
+  /// September 2026) and which did nothing on an iPad; the in-app conversation, [ChatRoomPage], works
+  /// on every device and is where a quote, a rating and «تمّ؟» all happen.
   Widget _contactBar() {
     return Container(
       padding: EdgeInsets.fromLTRB(
@@ -1308,61 +1242,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ),
             ),
           ),
-          SizedBox(width: 10.w),
-          _externalContactButton(
-            icon: Icons.phone,
-            tooltip: 'اتصال',
-            onPressed: () => openExternal(
-              Uri.parse('tel:${eachWorker!.phone}'),
-              'تعذر فتح تطبيق الهاتف على هذا الجهاز',
-            ),
-          ),
-          SizedBox(width: 8.w),
-          _externalContactButton(
-            icon: Icons.chat,
-            tooltip: 'واتساب',
-            onPressed: () => openExternal(
-              profileWhatsAppUri(eachWorker!),
-              'تعذر فتح واتساب على هذا الجهاز',
-            ),
-          ),
         ],
-      ),
-    );
-  }
-
-  /// One of the two square, secondary buttons that leave the app.
-  ///
-  /// Guests are asked to sign in here rather than being shown a dead control:
-  /// a phone number is the thing the account earns, and handing it to anyone
-  /// who scrolls past is what the sign-in on this specific action protects.
-  Widget _externalContactButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onPressed,
-  }) {
-    return SizedBox(
-      width: 48.w,
-      height: 48.h,
-      child: Tooltip(
-        message: tooltip,
-        child: OutlinedButton(
-          onPressed: () {
-            if (isGuestUser) {
-              showAlertToast('الرجاء تسجيل الدخول للتواصل مع المقاول', context);
-              return;
-            }
-            onPressed();
-          },
-          style: OutlinedButton.styleFrom(
-            padding: EdgeInsets.zero,
-            side: BorderSide(color: AppTheme.accent),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12.r),
-            ),
-          ),
-          child: Icon(icon, size: 20.r, color: AppTheme.accent),
-        ),
       ),
     );
   }

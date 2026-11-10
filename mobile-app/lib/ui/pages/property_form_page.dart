@@ -43,7 +43,6 @@ class _Limits {
   static const int title = 80;
   static const int titleMin = 5;
   static const int description = 2000;
-  static const int contact = 20;
   static const int licence = 40;
   static const int rightsNotes = 500;
 }
@@ -197,6 +196,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         text: existing == null || existing.area <= 0
             ? ''
             : existing.area.toInt().toString());
+    // No field asks for it any more (owner, 10 Nov 2026: contact is through the app only): a new
+    // advert carries none, and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     // A lapsed licence never carries over — see the class doc.
     final bool freshLicence = existing?.isLicenceExpired ?? false;
@@ -269,7 +270,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         'negotiable': _negotiable,
         'images': _images.toDraft(),
         'role': _role.name,
-        'contact': _contact.text,
         'adLicense': _adLicense.text,
         'adLicenseExpiry': _adLicenseExpiry?.toString(),
         'falLicense': _falLicense.text,
@@ -349,7 +349,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxPropertyImages);
       }
       _role = _roleFromName((d['role'] ?? '').toString());
-      _contact.text = (d['contact'] ?? '').toString();
+      // No 'contact': the form asks no number now (a draft saved before that held what the owner typed there).
       _adLicense.text = (d['adLicense'] ?? '').toString();
       _adLicenseExpiry =
           DateTime.tryParse((d['adLicenseExpiry'] ?? '').toString());
@@ -1198,31 +1198,6 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           onTap: () => adjustCursor(_extraLicense, setState),
         ),
       ],
-      SizedBox(height: 14.h),
-      // An advertisement without a number has no call and no WhatsApp, and its
-      // page offers «مراسلة» alone — by the advert (J-2a) — and the form says
-      // so. The site's property page offers it by the advert too (the site
-      // lane's W-14c), and its form says these words.
-      _label(
-        'رقم التواصل',
-        'اختياري — بدونه لا يظهر في الإعلان إلا زر المراسلة',
-      ),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.contact,
-        controller: _contact,
-        enabled: !_busy,
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        keyType: TextInputType.phone,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
-        ],
-        hint: '',
-        onTap: () => adjustCursor(_contact, setState),
-      ),
       SizedBox(height: 14.h),
       Row(
         children: <Widget>[

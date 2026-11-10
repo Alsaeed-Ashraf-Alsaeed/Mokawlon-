@@ -39,7 +39,6 @@ class _Limits {
   static const int title = 80;
   static const int titleMin = 5;
   static const int description = 2000;
-  static const int contact = 20;
 
   /// Kept although nothing types into the حي any more: it is the ceiling
   /// `firestore.rules` enforces on the Firestore field, and the number the
@@ -187,11 +186,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _description = TextEditingController(text: existing?.description ?? '');
     _brand = TextEditingController(text: existing?.brand ?? '');
     _model = TextEditingController(text: existing?.model ?? '');
-    // Pre-filled with the signed-in number, as `ListingForm.tsx` does. It was
-    // empty here, so an app seller retyped a number the app already knew while
-    // a web seller did not.
-    _contact = TextEditingController(
-        text: existing?.contactPhone ?? _sessionPhone);
+    // No field asks for it any more (owner, 10 Nov 2026: contact is through the app only), so a new
+    // listing carries none — the login number is never published — and an edit re-sends the stored one.
+    _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _district = TextEditingController(text: existing?.district ?? '');
     _quantity = TextEditingController(
         text: existing == null || existing.quantity <= 0
@@ -261,7 +258,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
         'negotiable': _negotiable,
         'city': _city,
         'district': _district.text,
-        'contact': _contact.text,
         'title': _title.text,
         'description': _description.text,
         'brand': _brand.text,
@@ -335,7 +331,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       final String city = (d['city'] ?? '').toString();
       if (AllCities.isPlace(city)) _city = city;
       _district.text = (d['district'] ?? '').toString();
-      _contact.text = (d['contact'] ?? '').toString();
+      // No 'contact': the form asks no number now, and a draft saved before that held the login number the form used to fill in.
       _title.text = (d['title'] ?? '').toString();
       _description.text = (d['description'] ?? '').toString();
       _brand.text = (d['brand'] ?? '').toString();
@@ -392,7 +388,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
         if (!AllCities.isPlace(_city)) return 'اختر المدينة من القائمة';
         final String? district = Districts.refusalFor(_city, _district.text);
         if (district != null) return district;
-        if (_contact.text.trim().isEmpty) return 'أدخل رقم التواصل';
         return null;
       case 4:
         final String title = _title.text.trim();
@@ -1124,22 +1119,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
           });
         },
       ),
-      SizedBox(height: 18.h),
-      _label('رقم التواصل', 'الرقم الذي يصلك عليه المشترون'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.contact,
-        controller: _contact,
-        enabled: !_busy,
-        keyType: TextInputType.phone,
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: '05xxxxxxxx',
-        onChanged: (_) => setState(() {}),
-        onTap: () => adjustCursor(_contact, setState),
-      ),
     ]);
   }
 
@@ -1160,7 +1139,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         onTap: () => adjustCursor(_title, setState),
       ),
       SizedBox(height: 14.h),
-      _label('الوصف', 'اختياري — لكنه ما يقنع المشتري بالاتصال'),
+      _label('الوصف', 'اختياري — لكنه ما يقنع المشتري بمراسلتك'),
       SizedBox(height: 8.h),
       CustomField(
         width: double.infinity,
