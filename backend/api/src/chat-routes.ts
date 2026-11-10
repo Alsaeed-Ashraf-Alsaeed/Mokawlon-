@@ -9,6 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
+  type Advert,
 } from '../../core/src/chat.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -89,9 +90,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     return reply.code(200).send({ unread: await withActor(r.tx, r.actor, (tx) => chatUnread(tx)) });
   });
 
-  // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's or a listing's id, whose
-  // owner the server finds (owner, 27 Oct 2026), so an advertiser's account reaches no card or detail page. Exactly one
-  // of the three. A blocked pair is refused openly (decision P); opening by advert is metered (core's CHAT_BY_ADVERT),
+  // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's, a listing's or a sponsored
+  // ad's id, whose owner the server finds (owner, 27 Oct 2026; the sponsored ad since 10 Nov, when contact became the app's
+  // alone), so an advertiser's account reaches no card or detail page. Exactly one of the four. A blocked pair is refused
+  // openly (decision P); opening by advert is metered (core's CHAT_BY_ADVERT),
   // and carries no `requestId`: a thread from an advert has no request, and a request that is no request would fail the
   // call after the meter's take, rolling the take back with it (J-2a's review, F1). By account, a `requestId` naming no
   // request is a 404 on that field. The summary refuses a NUL, which Postgres text cannot hold: bound, it failed the call
@@ -104,15 +106,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     schema: {
       body: { type: 'object', additionalProperties: false,
         properties: {
-          otherUserId: UUID, propertyId: UUID, listingId: UUID,
+          otherUserId: UUID, propertyId: UUID, listingId: UUID, sponsoredAdId: UUID,
           projectSummary: { type: ['string', 'null'], maxLength: 200, pattern: '^[^\\u0000]*$' },
           requestId: { ...UUID, type: ['string', 'null'] },
         },
         // The two rules stand apart. Inside an advert's branch, the requestId rule made that branch fail, so a body naming
         // an account AND an advert beside a requestId matched the account's branch alone — valid, opened by account, the
         // advert ignored (J-2a's review, F4).
-        oneOf: [{ required: ['otherUserId'] }, { required: ['propertyId'] }, { required: ['listingId'] }],
-        not: { anyOf: [{ required: ['propertyId', 'requestId'] }, { required: ['listingId', 'requestId'] }] } },
+        oneOf: [{ required: ['otherUserId'] }, { required: ['propertyId'] }, { required: ['listingId'] }, { required: ['sponsoredAdId'] }],
+        not: { anyOf: [{ required: ['propertyId', 'requestId'] }, { required: ['listingId', 'requestId'] },
+                       { required: ['sponsoredAdId', 'requestId'] }] } },
       response: {
         200: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' }, otherId: { type: ['string', 'null'] } },
           required: ['id', 'created', 'otherId'] },
@@ -121,12 +124,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { otherUserId, propertyId, listingId, projectSummary, requestId } = req.body as {
-      otherUserId?: string; propertyId?: string; listingId?: string; projectSummary?: string | null; requestId?: string | null;
+    const { otherUserId, propertyId, listingId, sponsoredAdId, projectSummary, requestId } = req.body as {
+      otherUserId?: string; propertyId?: string; listingId?: string; sponsoredAdId?: string;
+      projectSummary?: string | null; requestId?: string | null;
     };
+    // The schema's one-of made exactly one of the four present, so the last arm is the sponsored ad's.
+    const advert: Advert = propertyId !== undefined ? { kind: 'property', id: propertyId }
+      : listingId !== undefined ? { kind: 'listing', id: listingId } : { kind: 'sponsoredAd', id: sponsoredAdId! };
     const out = await withActor(r.tx, r.actor, (tx) => otherUserId !== undefined
       ? openThread(tx, otherUserId, projectSummary, requestId)
-      : openThreadByAdvert(tx, propertyId !== undefined ? { kind: 'property', id: propertyId } : { kind: 'listing', id: listingId! }, projectSummary));
+      : openThreadByAdvert(tx, advert, projectSummary));
     switch (out.outcome) {
       case 'opened': return reply.code(200).send({ id: out.id, created: out.created, otherId: out.otherId });
       case 'unknown': return fail(reply, 404, 'not_found');
