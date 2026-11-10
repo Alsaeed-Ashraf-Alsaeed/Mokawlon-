@@ -106,6 +106,8 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   plan_unpaid: "ما زالت في خطة الدفع دفعات غير مسددة — يكتمل المشروع عند سداد آخر دفعة",
   plan_unaccepted: "لم يوافق المقاول بعد على خطة الدفع بصيغتها الحالية",
   blocked: "لا يمكن التواصل مع هذا الحساب",
+  // A rating of the other party already on record for this project (F4's 409; C2, the contractor's «قيّم العميل»).
+  already_reviewed: "سبق أن قيّمت هذا المشروع",
   // A contractor's own quote (D13, D14; W-2s), as the app's offer sheet reads the codes: a staged bid with one milestone
   // twice, or more than twelve — the offer's twelve, which the plan's own words override for a plan (planMessages.ts) —
   // and a quote taken back and filed again too often in a short while (0307's budget).

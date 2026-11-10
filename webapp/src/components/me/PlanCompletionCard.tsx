@@ -87,8 +87,8 @@ export function PlanCompletionCard({
   );
 }
 
-/** The stars, the comment, and the button that files them. */
-function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boolean; onRate: (stars: number, body: string) => void }) {
+/** The stars, the comment, and the button that files them; also the contractor's «قيّم العميل» on the project page (RateCustomerCard). */
+export function RatingForm({ role, busy, onRate }: { role: PlanRole; busy: boolean; onRate: (stars: number, body: string) => void }) {
   const [stars, setStars] = useState(0);
   const [body, setBody] = useState("");
   const id = useId();

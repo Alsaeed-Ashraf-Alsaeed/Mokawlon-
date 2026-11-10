@@ -57,6 +57,19 @@ export async function planSideOf(
   return { side: "contractor", quotedTotal: Number.isFinite(price) && price > 0 ? price : 0 };
 }
 
+const finding = new Map<string, Promise<PlanSide | null>>();
+
+/** planSideOf, shared by the asks that overlap: this door and the contractor's «قيّم العميل» (RateCustomerCard) on a
+ *  finished project ask it together, and send one D10 and one D12 between them. Forgotten the moment it answers, as
+ *  askIfMine's read is, so the next view or the next sign-in asks afresh. */
+export function planSideShared(requestId: string): Promise<PlanSide | null> {
+  const pending = finding.get(requestId);
+  if (pending) return pending;
+  const read = planSideOf(requestId).finally(() => finding.delete(requestId));
+  finding.set(requestId, read);
+  return read;
+}
+
 /** Where each side's schedule lives: the customer's own project's, and the hired contractor's (SITE-CONTRACTOR-PLAN). */
 export function planHrefFor(side: PlanSide["side"], requestId: string): string {
   const id = encodeURIComponent(requestId);
@@ -91,7 +104,7 @@ function Asked({ requestId }: { requestId: string }) {
   const [found, setFound] = useState<PlanSide | null>(null);
   useEffect(() => {
     let live = true;
-    void planSideOf(requestId).then((s) => {
+    void planSideShared(requestId).then((s) => {
       if (live) setFound(s);
     }, () => {});
     return () => {
