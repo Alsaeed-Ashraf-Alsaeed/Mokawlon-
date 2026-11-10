@@ -3112,6 +3112,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_suspend', 'account_unsuspend', 'moderation_bars',
       'account_delete',                                   // decision AA, self-service
       'account_delete_code_issue', 'account_delete_confirm', // and BG: only with a code (0224)
+      'account_away_tells_hires',                         // NOTIFY-ALL C (0398): what a deletion or a suspension tells a hire's other side
       // W on the complaints register: the per-moderator bar, the shared
       // "is anybody able to act" predicate, the deadlock permit built on it,
       // and the standing list of cases nobody may decide.
@@ -3754,6 +3755,9 @@ describe('a grant cannot be talked into anything', () => {
         // and the delete itself, now reached only through the confirm (0224): it marks the
         // account and ends what it holds, and returns nothing.
         'account_delete',
+        // NOTIFY-ALL C (0398): what a deletion and a suspension tell the other side of a live hire — its own rows, and a
+        // count its two callers discard.
+        'account_away_tells_hires',
         // 18a: the worker's sweeps (api/src/worker.ts). Each writes its own rows — retires an
         // advert, ends a suspension, marks a session expired, writes a notice — and answers a
         // count or the rows it handled, which the worker logs and never stores. The ETL's
