@@ -234,6 +234,11 @@ class UsersCubit extends Cubit<UserStates> {
   PartyReviews? _partyReviewsChosen;
   PartyReviews get _partyReviews => _partyReviewsChosen ??= partyReviews ?? _reviewsApi;
 
+  /// The project page's «عرض المزيد» under its customer's ratings as a customer (0391): G2's list.
+  PosterReviewsReads? posterReviewsReads;
+  PosterReviewsReads? _posterReviewsChosen;
+  PosterReviewsReads get _posterReviews => _posterReviewsChosen ??= posterReviewsReads ?? _reviewsApi;
+
   /// Every store above, chosen, by the field a test hands one in through — for the tests that pin
   /// each choice. Reading it makes every choice, as first use would.
   @visibleForTesting
@@ -250,6 +255,7 @@ class UsersCubit extends Cubit<UserStates> {
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
         'partyReviews': _partyReviews,
+        'posterReviewsReads': _posterReviews,
         'verification': _verificationStore,
         'ownAdvert': _ownAdvert,
       };
@@ -294,6 +300,11 @@ class UsersCubit extends Cubit<UserStates> {
   /// Where the signed-in contractor stands on reviewing the customer who hired them for [project]
   /// — written, and may write (F5's two answers on the API). Throws the store's refusal.
   Future<ReviewStanding> partyReviewStanding(AskedService project) => _partyReviews.partyStanding(project);
+
+  /// The next page of [project]'s customer's ratings as a customer after [cursor] (G2's list) —
+  /// null when the project is no longer shown. Throws the store's refusal.
+  Future<PosterReviewsPage?> loadPosterReviews(AskedService project, String cursor) =>
+      _posterReviews.posterReviewsAfter(project, cursor);
 
   /// Writes the signed-in contractor's review of the customer who hired them for [project] (F4).
   /// Throws `AlreadyReviewedException` as the store names it; the API's other refusals arrive as the

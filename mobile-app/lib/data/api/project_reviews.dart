@@ -43,6 +43,16 @@ abstract class PartyReviews {
   Future<void> reviewParty(AskedService project, RateModel review);
 }
 
+/// The rest of a project customer's ratings as a customer (G2's list, 0391; the owner, 9 Nov,
+/// items 15 and 17), behind the three D2 sends: the project page's «عرض المزيد». `ReviewsApi`
+/// implements it, read as whoever is signed in, as D2 is. A seam, so a test hands the cubit its own.
+abstract class PosterReviewsReads {
+  /// The page of [project]'s customer's ratings after [cursor] — null when the project is no
+  /// longer one the caller may open. Throws the store's refusal: on the API, `bad_cursor` for a
+  /// cursor it did not mint.
+  Future<PosterReviewsPage?> posterReviewsAfter(AskedService project, String cursor);
+}
+
 /// Two facts about one customer's review of one hire, each the store's own (rev, H6-1): whether
 /// their review is WRITTEN — there to thank them for — and whether one MAY be written now. They are
 /// not each other's negation: after a moderator took a review down, it is not shown and another may

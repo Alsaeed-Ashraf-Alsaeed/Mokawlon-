@@ -390,6 +390,12 @@ class AskedService {
   /// [toJson].
   PosterRating? posterRating;
 
+  /// G2's list (0391; the owner, 9 Nov, items 15 and 17: "a rate and comment"): the newest of
+  /// those ratings, each its stars, comment and the customer's own reply, and where the list
+  /// continues — D2's `posterReviews`. Never who wrote them. Null where D2 did not answer (a board
+  /// card, a server before 0391). Never written by [toJson].
+  PosterReviewsPage? posterReviews;
+
   AskedService({
     required this.customerName,
     required this.customerImageUrl,
@@ -426,6 +432,7 @@ class AskedService {
     this.posterFirstName = '',
     this.customerBlockedByCaller = false,
     this.posterRating,
+    this.posterReviews,
   })  : status = status ??
             (isOpen ? AskedServiceStatus.open : AskedServiceStatus.closed),
         // Cut where the photo lists are cut, so the two stay paired by position.
@@ -703,6 +710,7 @@ class AskedService {
       posterFirstName: asString(e['posterFirstName']),
       customerBlockedByCaller: e['customerBlockedByCaller'] == true,
       posterRating: PosterRating.fromJson(e['posterRating']),
+      posterReviews: PosterReviewsPage.fromJson(e['posterReviews']),
     );
   }
 }
@@ -736,6 +744,51 @@ class PosterRating {
   }
 
   bool get rated => label != 'لا يوجد تقييم بعد';
+}
+
+/// One of a customer's ratings as a customer (G2, 0391): the stars, the comment, the customer's
+/// reply, and when each was written — and nothing of who wrote it, which the server never sends.
+class PosterReview {
+  const PosterReview({required this.rate, this.body = '', this.reply = '', this.repliedAt = '', this.writtenAt = ''});
+
+  final double rate;
+  final String body;
+  final String reply;
+  final String repliedAt;
+
+  /// When it was written, ISO, as the server stamped it.
+  final String writtenAt;
+}
+
+/// D2's `posterReviews`, and each page of G2's list after it: the ratings newest first, and the
+/// cursor to the rest — null at the end of the list.
+class PosterReviewsPage {
+  const PosterReviewsPage({required this.items, this.nextCursor});
+
+  final List<PosterReview> items;
+  final String? nextCursor;
+
+  /// Null for anything that is not the server's object: a missing field is a server that sends
+  /// none. An item that is not an object is skipped; a cursor that is not a string ends the list.
+  static PosterReviewsPage? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final Object? items = raw['items'];
+    final Object? next = raw['nextCursor'];
+    return PosterReviewsPage(
+      items: <PosterReview>[
+        for (final Object? m in items is List ? items : const <Object?>[])
+          if (m is Map)
+            PosterReview(
+              rate: m['rate'] is num ? (m['rate'] as num).toDouble() : 0,
+              body: asString(m['body']).trim(),
+              reply: asString(m['reply']).trim(),
+              repliedAt: asString(m['repliedAt']),
+              writtenAt: asString(m['writtenAt']),
+            ),
+      ],
+      nextCursor: next is String && next.isNotEmpty ? next : null,
+    );
+  }
 }
 
 /// The uploads behind a gallery as an owner read carries them: a string per

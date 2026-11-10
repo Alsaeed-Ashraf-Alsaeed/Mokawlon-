@@ -7,6 +7,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/ui/widgets/request/reputation_badge.dart';
+import 'package:real_state/ui/widgets/request/poster_reviews.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -114,7 +115,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           ..contractScope = whole.contractScope
           ..status = whole.status
           ..posterFirstName = whole.posterFirstName
-          ..posterRating = whole.posterRating;
+          ..posterRating = whole.posterRating
+          ..posterReviews = whole.posterReviews;
       });
     } catch (_) {
       // Left as the card had it.
@@ -122,13 +124,16 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   }
 
   /// G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's rating
-  /// as a customer on their own project, from D2 — one read on open, and nothing else of D2 is
-  /// taken over the row «طلباتي» gave. If it fails the row is not drawn.
+  /// as a customer on their own project, and the ratings themselves (0391), from D2 — one read on
+  /// open, and nothing else of D2 is taken over the row «طلباتي» gave. If it fails neither is drawn.
   Future<void> _loadRating() async {
     try {
       final AskedService? whole = await usersCubit.loadBoardProject(widget.askedService.apiId);
-      if (!mounted || whole?.posterRating == null) return;
-      setState(() => widget.askedService.posterRating = whole!.posterRating);
+      if (!mounted || whole == null) return;
+      final AskedService r = widget.askedService;
+      setState(() => r
+        ..posterRating = whole.posterRating ?? r.posterRating
+        ..posterReviews = whole.posterReviews ?? r.posterReviews);
     } catch (_) {
       // No row.
     }
@@ -262,6 +267,7 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                 hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
               ),
               _addPhotosPrompt(),
+              _posterReviewsCard(),
               _scopeCard(),
               _briefCard(),
               _readinessCard(),
@@ -542,6 +548,32 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   /// The three cards previously each built their own right-aligned icon-and-
   /// text row at slightly different sizes, which is why they never quite lined
   /// up down the page.
+  /// «تقييمات المقاولين لصاحب الطلب» (0391; the owner, 9 Nov, items 15 and 17), after the
+  /// photographs, as the site places it: D2's newest three and «عرض المزيد». Nothing for a
+  /// customer nobody has rated, or until D2 answers.
+  Widget _posterReviewsCard() {
+    final PosterReviewsPage? list = widget.askedService.posterReviews;
+    if (list == null || list.items.isEmpty) return const SizedBox.shrink();
+    return Container(
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
+      padding: EdgeInsets.all(14.r),
+      decoration: AppTheme.cardDecoration,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          _cardHeading(Icons.star_outline, kPosterReviewsTitle),
+          SizedBox(height: 12.h),
+          PosterReviewsList(
+            // A new D2 answer is a new list, not more of the old one.
+            key: ObjectKey(list),
+            first: list,
+            loadMore: (String cursor) => usersCubit.loadPosterReviews(widget.askedService, cursor),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _cardHeading(IconData icon, String title) {
     return Row(
       children: <Widget>[

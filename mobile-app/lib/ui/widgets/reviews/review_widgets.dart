@@ -113,9 +113,16 @@ class ReviewTile extends StatelessWidget {
     required this.review,
     this.onReply,
     this.reportable = true,
+    this.replyLabel = 'رد المقاول',
+    this.replyIcon = Icons.storefront_outlined,
   });
 
   final RateModel review;
+
+  /// Who answered, over the answer: the reviewed contractor on a profile («رد المقاول»), the
+  /// customer under their ratings as a customer («رد صاحب الطلب», 0391).
+  final String replyLabel;
+  final IconData replyIcon;
 
   /// Whether to offer the report control.
   ///
@@ -351,11 +358,11 @@ class ReviewTile extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(Icons.storefront_outlined,
+              Icon(replyIcon,
                   size: 13.r, color: AppTheme.accent),
               SizedBox(width: 5.w),
               Text(
-                'رد المقاول',
+                replyLabel,
                 style: TextStyle(
                   fontSize: 11.r,
                   fontWeight: FontWeight.bold,

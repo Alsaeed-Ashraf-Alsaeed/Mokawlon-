@@ -28,9 +28,9 @@ class _Server {
   _Server({this.answer});
   final http.Response Function(http.Request req)? answer;
   final List<http.Request> requests = <http.Request>[];
-  ReviewsApi api() => ReviewsApi(ApiClient(
+  ReviewsApi api({bool guest = false}) => ReviewsApi(ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-        tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
+        tokens: guest ? MemoryTokenStore() : MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
             refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
         client: MockClient((http.Request req) async {
           requests.add(req);
@@ -135,6 +135,35 @@ void main() {
     final _Server nowhere = _Server();
     await expectLater(nowhere.api().reviewParty(_project(apiId: ''), _review()), throwsA(isA<StateError>()));
     expect(nowhere.requests, isEmpty);
+  });
+
+  test('G2, ITEM 15: «عرض المزيد» asks the project\'s address with the cursor alone, signed when signed in and as a guest '
+      'otherwise; a project no longer shown is null; a cursor the server did not mint is its refusal; no address asks nothing', () async {
+    http.Response list(http.Request _) => http.Response(jsonEncode(<String, dynamic>{
+          'items': <dynamic>[<String, dynamic>{'rate': 4, 'body': ' تعامل راقٍ ', 'reply': 'شكرًا لك', 'repliedAt': '2026-11-02T09:00:00.000Z',
+              'writtenAt': '2026-11-01T09:00:00.000Z', 'legacy': false}],
+          'nextCursor': 'pr-3'}), 200, headers: _json);
+    final _Server s = _Server(answer: list);
+    final PosterReviewsPage page = (await s.api().posterReviewsAfter(_project(), 'pr-2'))!;
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.url.queryParameters, req.headers['authorization']],
+        <Object?>['GET', '/api/v1/requests/$_p1/poster-reviews', <String, String>{'cursor': 'pr-2'}, 'Bearer acc']);
+    final PosterReview r = page.items.single;
+    expect(<Object?>[r.rate, r.body, r.reply, r.repliedAt, r.writtenAt, page.nextCursor],
+        <Object?>[4.0, 'تعامل راقٍ', 'شكرًا لك', '2026-11-02T09:00:00.000Z', '2026-11-01T09:00:00.000Z', 'pr-3']);
+
+    final _Server guest = _Server(answer: list);
+    expect((await guest.api(guest: true).posterReviewsAfter(_project(), 'pr-2'))!.items.length, 1);
+    expect(guest.requests.single.headers.containsKey('authorization'), isFalse, reason: 'a guest reads the list too');
+
+    http.Response refusal(int status, String code) =>
+        http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code}}), status, headers: _json);
+    expect(await _Server(answer: (_) => refusal(404, 'not_found')).api().posterReviewsAfter(_project(), 'pr-2'), isNull);
+    await expectLater(_Server(answer: (_) => refusal(400, 'bad_cursor')).api().posterReviewsAfter(_project(), 'x'),
+        throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 400)));
+    final _Server none = _Server();
+    expect(await none.api().posterReviewsAfter(_project(apiId: ''), 'pr-2'), isNull);
+    expect(none.requests, isEmpty);
   });
 
   test('WHICH QUOTES EACH STORE CAN ADDRESS: the API by the contractor\'s account, Firestore by their phone (API)', () {

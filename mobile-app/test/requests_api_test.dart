@@ -271,6 +271,35 @@ void main() {
     expect(<Object?>[unrated.average, unrated.count], <Object?>[null, 0], reason: 'unrated is still a rating to show');
   });
 
+  test('G2, ITEM 15: D2\'s posterReviews reaches the page as its ratings and cursor; a board card has none; the model never writes it', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1, details: _brief)], 'nextCursor': null},
+    ])..detail = <String, dynamic>{..._card(_p1), 'posterReviews': <String, dynamic>{
+        'items': <dynamic>[
+          <String, dynamic>{'rate': 5, 'body': '  عميل ملتزم بالدفعات  ', 'reply': null, 'repliedAt': null, 'writtenAt': '2026-11-03T08:00:00.000Z', 'legacy': false},
+          <String, dynamic>{'rate': 3.5, 'body': '', 'reply': ' شكرًا ', 'repliedAt': '2026-11-02T08:00:00.000Z', 'writtenAt': '2026-11-01T08:00:00.000Z', 'legacy': true},
+        ],
+        'nextCursor': 'pr-2'}};
+    expect(_models(await s.api().fetchBoard(reset: true)).single.posterReviews, isNull, reason: 'a board card carries no ratings');
+    final AskedService page = (await s.api().fetchOne(_p1))!;
+    expect(<String>[for (final PosterReview r in page.posterReviews!.items) '${r.rate}|${r.body}|${r.reply}|${r.repliedAt}|${r.writtenAt}'], <String>[
+      '5.0|عميل ملتزم بالدفعات|||2026-11-03T08:00:00.000Z',
+      '3.5||شكرًا|2026-11-02T08:00:00.000Z|2026-11-01T08:00:00.000Z',
+    ]);
+    expect(page.posterReviews!.nextCursor, 'pr-2');
+    expect(page.toJson().containsKey('posterReviews'), isFalse);
+    s.detail = <String, dynamic>{..._card(_p1)};
+    expect((await s.api().fetchOne(_p1))!.posterReviews, isNull, reason: 'a D2 without the list is no list');
+  });
+
+  test('G2, ITEM 15: anything but the server\'s object is no list; an item that is not an object is skipped; a cursor that is not a string ends the list', () {
+    expect(PosterReviewsPage.fromJson(null), isNull);
+    expect(PosterReviewsPage.fromJson(const <dynamic>[]), isNull);
+    expect(PosterReviewsPage.fromJson(<String, dynamic>{'items': 'x', 'nextCursor': 7})!.items, isEmpty);
+    final PosterReviewsPage p = PosterReviewsPage.fromJson(<String, dynamic>{'items': <dynamic>['x', <String, dynamic>{'rate': 'x'}], 'nextCursor': ''})!;
+    expect(<Object?>[p.items.length, p.items.single.rate, p.items.single.body, p.nextCursor], <Object?>[1, 0.0, '', null]);
+  });
+
   test('G2: the rating in the old badge\'s words, the site\'s six cases (posterRating.test.ts)', () {
     String label(double? average, int count) => PosterRating(average: average, count: count).label;
     expect(label(4.25, 3), '4.3 · 3 تقييم');

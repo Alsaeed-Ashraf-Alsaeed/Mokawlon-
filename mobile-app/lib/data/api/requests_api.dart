@@ -159,6 +159,8 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'customerBlockedByCaller': a['customerBlockedByCaller'] == true,
     // G2 (0382): D2's customer rating as a customer, as it came — absent on a board card.
     if (a['posterRating'] is Map) 'posterRating': Map<String, dynamic>.from(a['posterRating'] as Map),
+    // G2's list (0391): D2's newest three of those ratings and the cursor to the rest, as they came.
+    if (a['posterReviews'] is Map) 'posterReviews': Map<String, dynamic>.from(a['posterReviews'] as Map),
     'isUrgent': a['isUrgent'] == true,
     'projectType': a['projectTypeKey'] ?? '',
     'contractScope': a['contractScope'] ?? '',

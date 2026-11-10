@@ -17,7 +17,7 @@ import 'tokens.dart';
 /// contractor's ACCOUNT (`ServiceApplication.contractorId`, `UserModel.apiId`) and the project's
 /// address. The entitlement — a hire on this project — is the database's (0070's foreign key,
 /// 0271's doors), answered by name.
-class ReviewsApi implements ProjectReviews, ContractorReviews, PartyReviews {
+class ReviewsApi implements ProjectReviews, ContractorReviews, PartyReviews, PosterReviewsReads {
   ReviewsApi(this._client);
 
   factory ReviewsApi.fromEnvironment() => ReviewsApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
@@ -72,6 +72,26 @@ class ReviewsApi implements ProjectReviews, ContractorReviews, PartyReviews {
     } on ApiException catch (e) {
       // The page already knows this refusal by name.
       if (e.code == 'already_reviewed') throw const AlreadyReviewedException();
+      rethrow;
+    }
+  }
+
+  // ---- PosterReviewsReads (0391): G2's list after D2's three, by the project's address.
+
+  /// G2's next page (fifteen, the server's own size), asked as whoever is signed in — the read D2's
+  /// three came from — so a project the page would not show lists nothing: its 404 is null.
+  @override
+  Future<PosterReviewsPage?> posterReviewsAfter(AskedService project, String cursor) async {
+    if (project.apiId.isEmpty) return null;
+    try {
+      final Map<String, dynamic> json = await _client.getJson(
+        '/requests/${Uri.encodeComponent(project.apiId)}/poster-reviews',
+        query: <String, Object?>{'cursor': cursor},
+        authIfSignedIn: true,
+      );
+      return PosterReviewsPage.fromJson(json) ?? const PosterReviewsPage(items: <PosterReview>[]);
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
       rethrow;
     }
   }

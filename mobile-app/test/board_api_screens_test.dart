@@ -34,7 +34,9 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore;
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
+import 'package:real_state/ui/widgets/request/poster_reviews.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 
 const String _id = '01a0c1d2-0000-7000-8000-00000000dd01';
@@ -67,6 +69,14 @@ class _Cubit extends UsersCubit {
 
   @override
   Future<void> registerAskedServiceView(AskedService askedService) async => viewsRegistered++;
+
+  /// Every «عرض المزيد» the page asked for, as `project cursor`.
+  final List<String> posterPages = <String>[];
+  @override
+  Future<PosterReviewsPage?> loadPosterReviews(AskedService project, String cursor) async {
+    posterPages.add('${project.apiId} $cursor');
+    return const PosterReviewsPage(items: <PosterReview>[PosterReview(rate: 2, body: 'تقييم أقدم')]);
+  }
 
   /// Every poster the page asked for — an API row has none to read.
   final List<String> posterReads = <String>[];
@@ -449,6 +459,44 @@ void main() {
       expect(find.text('تقييم صاحب الطلب'), findsOneWidget);
       expect(find.text('4.0 · 1 تقييم'), findsOneWidget);
       expect(find.text('نص آخر'), findsNothing, reason: 'nothing else of D2 replaces the owner\'s row');
+    });
+
+    testWidgets('G2, ITEM 15: THE CUSTOMER\'S RATINGS from D2 list under «تقييمات المقاولين لصاحب الطلب», to a guest, a party and the poster '
+        'alike; «عرض المزيد» asks by this project and D2\'s cursor; no section for a customer nobody rated, or a D2 without the list', (WidgetTester tester) async {
+      const PosterReviewsPage list = PosterReviewsPage(items: <PosterReview>[
+        PosterReview(rate: 5, body: 'عميل ملتزم بالدفعات', reply: 'شكرًا لك', repliedAt: '2026-11-04T08:00:00.000Z', writtenAt: '2026-11-03T08:00:00.000Z'),
+      ], nextCursor: 'pr-2');
+      Future<void> open(AskedService row, AskedService whole, {_Cubit? cubit}) async {
+        await tester.pumpWidget(const SizedBox.shrink()); // a fresh page: the State reads D2 in initState
+        await _pump(tester, FullAskedServcePoge(askedService: row), cubit: cubit ?? _Cubit(whole: whole));
+        await tester.pump();
+      }
+
+      for (final bool guest in <bool>[true, false]) {
+        isGuestUser = guest;
+        await open(_row(), _row()..posterReviews = list);
+        expect(find.text(kPosterReviewsTitle), findsOneWidget, reason: 'guest=$guest');
+        expect(find.text('عميل ملتزم بالدفعات'), findsOneWidget, reason: 'guest=$guest');
+        expect(find.text(kPosterReplyLabel), findsOneWidget, reason: 'guest=$guest');
+        expect(find.text('شكرًا لك'), findsOneWidget, reason: 'guest=$guest');
+      }
+      // The poster's own «طلباتي» row: only D2's rating and ratings are taken from D2.
+      isGuestUser = false;
+      final _Cubit poster = _Cubit(whole: _row(details: 'نص آخر')..posterReviews = list);
+      await open(_row()..customerPhone = '+966552160053', _row(), cubit: poster);
+      expect(find.text(kPosterReviewsTitle), findsOneWidget, reason: 'the poster sees them too');
+      expect(find.text('نص آخر'), findsNothing);
+      await tester.ensureVisible(find.text(kLoadMore));
+      await tester.tap(find.text(kLoadMore));
+      await tester.pump();
+      await tester.pump();
+      expect(poster.posterPages, <String>['$_id pr-2']);
+      expect(find.text('تقييم أقدم'), findsOneWidget);
+
+      await open(_row(), _row()..posterReviews = const PosterReviewsPage(items: <PosterReview>[]));
+      expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'nobody has rated this customer: no section');
+      await open(_row(), _row());
+      expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'CONTROL: D2 without the list draws none');
     });
 
     testWidgets('THE PAGE TAKES D2\'s DESCRIPTION: a text the customer edited since the card was read replaces the card\'s', (WidgetTester tester) async {
