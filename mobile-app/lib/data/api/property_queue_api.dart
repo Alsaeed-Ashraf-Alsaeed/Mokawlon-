@@ -8,6 +8,7 @@ import 'api_client.dart';
 import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
+import 'property_queue_filter.dart';
 import 'secure_token_store.dart';
 
 /// The moderators' queue of property advertisements over the API (G13, G14),
@@ -36,15 +37,33 @@ class PropertyQueueApi {
   /// the advertisement publishes, the licence, the فال number, a disputed
   /// right. G13 sends no account phone of the owner's and none is stamped, so
   /// no page takes the moderator for the owner.
-  Future<List<Property>> pending() async {
+  Future<List<Property>> pending() async => (await search(const PropertyQueueFilter())).items;
+
+  /// G13 narrowed and ordered by [filter] (b1f86760, PENDING ONLY): the fifty it answers, and how
+  /// many pending advertisements match — at most a thousand, [PropertyQueuePage.totalCapped] past
+  /// it. The default filter asks exactly what [pending] always asked, `status` and `limit` alone.
+  /// A filter with a [PropertyQueueFilter.problem] is the caller's to stop: it is refused here, as
+  /// 400 `validation_failed`, never sent. G13's own refusals of one are 400s with their codes,
+  /// `validation_failed` and `bad_range`.
+  Future<PropertyQueuePage<Property>> search(PropertyQueueFilter filter) async {
+    if (filter.problem != null) throw const ApiException(400, 'validation_failed');
     final PlaceNames names = await _places.catalogue();
     final Map<String, dynamic> json = await _client.getJson('/admin/properties',
-        query: <String, String>{'status': 'pending', 'limit': '$pageSize'}, auth: true);
-    return <Property>[
-      for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
-        if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names),
-    ];
+        query: <String, String>{'status': 'pending', 'limit': '$pageSize', ...filter.toQuery()}, auth: true);
+    final Object? total = json['total'];
+    return PropertyQueuePage<Property>(
+      <Property>[
+        for (final Object? item in json['items'] is List ? json['items'] as List : const <dynamic>[])
+          if (item is Map) _fromQueue(Map<String, dynamic>.from(item), names),
+      ],
+      total: total is int && total >= 0 ? total : null,
+      totalCapped: json['totalCapped'] == true,
+    );
   }
+
+  /// The places catalogue the queue reads its rows by: the filter sheet maps a picked place to
+  /// G13's ids through it, as the board does.
+  Future<PlaceNames> places() => _places.catalogue();
 
   /// G5: one tab, by status. «قيد المراجعة» is [pending]'s read with a null cursor; the others are
   /// the history, newest changed first, [pageSize] a page, [cursor] the previous page's.

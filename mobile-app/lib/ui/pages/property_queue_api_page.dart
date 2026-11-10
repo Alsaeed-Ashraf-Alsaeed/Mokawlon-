@@ -7,13 +7,16 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
+import '../../data/api/places_api.dart';
 import '../../data/api/property_queue_api.dart';
+import '../../data/api/property_queue_filter.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/property_schema.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/moderation/property_queue_filters.dart';
 import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
@@ -27,8 +30,10 @@ import '../widgets/moderator_takedown.dart';
 /// are the site's (`PROPERTY_QUEUE_COPY`,
 /// webapp/src/lib/models/propertyQueueApi.ts).
 ///
-/// What the API does not serve is not drawn: no filter (G13 serves the pending
-/// only), no delete (no moderator's delete of an advertisement on this
+/// «قيد المراجعة» is searched, filtered and sorted by the server (b1f86760, the owner, 10 Nov
+/// 2026): the bar above it ([PropertyQueueFilterBar]) changes the question G13 is asked, never the
+/// list already read. The history tabs have none (G13 refuses them there). What the API does not
+/// serve is not drawn: no delete (no moderator's delete of an advertisement on this
 /// backend), no paging (G13 is unpaged at fifty, and says so when full, as the
 /// site does), and no account phone of the owner's (G13 sends the number the
 /// advertisement publishes instead, which the site shows as «رقم التواصل»).
@@ -66,6 +71,20 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
   bool _full = false;
   String? _error;
 
+  /// What «قيد المراجعة» is narrowed to and in what order; the search box's text is asked only
+  /// when submitted, so a read is one per intent, never one per keystroke.
+  PropertyQueueFilter _filter = const PropertyQueueFilter();
+  final TextEditingController _search = TextEditingController();
+
+  /// G13's count of the matching rows at the last read (at most 1000, [_capped] past it), less the
+  /// rows decided here since; null from a server that sends none.
+  int? _total;
+  bool _capped = false;
+
+  /// Which read is the latest: a slower answer to an earlier question never lands over a later
+  /// one (the filter can change while a read is out).
+  int _reads = 0;
+
   /// Per-row busy, not a global flag — deciding on one advertisement must not
   /// lock the whole queue.
   final Set<String> _busy = <String>{};
@@ -79,6 +98,12 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   /// The elevation lapsed: forgotten, and the page leaves for the gate — once,
@@ -99,26 +124,73 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
   Future<void> _load() async {
+    final int read = ++_reads;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final List<Property> properties = await _queue.pending();
-      if (!mounted) return;
+      final PropertyQueuePage<Property> page = await _queue.search(_filter);
+      if (!mounted || read != _reads) return;
       setState(() {
-        _properties = properties;
-        _full = properties.length >= PropertyQueueApi.pageSize;
+        _properties = page.items;
+        _total = page.total;
+        _capped = page.totalCapped;
+        _full = page.moreThanShown(PropertyQueueApi.pageSize);
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       if (_lapsed(e)) return _stepUp();
       setState(() {
         _loading = false;
-        _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل القائمة، تحقق من الاتصال';
+        _error = e is ApiException && e.isNetwork
+            ? apiMessage(e)
+            // G13's refusals of a filter by code: the app checks first, so these are a server
+            // stricter than the app, said as such and never as a network failure.
+            : e is ApiException && const <String>{'validation_failed', 'bad_range', 'pending_only'}.contains(e.code)
+                ? kPropertyQueueFilterRefused
+                : 'تعذر تحميل القائمة، تحقق من الاتصال';
       });
     }
+  }
+
+  /// [next] asked, unless it has a problem, which is said and asks nothing.
+  void _ask(PropertyQueueFilter next) {
+    final PropertyQueueFilterProblem? problem = next.problem;
+    if (problem != null) {
+      showAlertToast(kPropertyQueueProblems[problem]!, context);
+      return;
+    }
+    setState(() => _filter = next);
+    _load();
+  }
+
+  /// The search box's text as it stands goes with every change, so what the box shows is what was
+  /// asked.
+  PropertyQueueFilter get _typed => _filter.withQuery(_search.text);
+
+  Future<void> _openFilters() async {
+    final PlaceNames names;
+    try {
+      names = await _queue.places();
+    } catch (e) {
+      if (mounted) showAlertToast(e is ApiException ? apiMessage(e) : kPropertyQueueFilterRefused, context);
+      return;
+    }
+    if (!mounted) return;
+    final PropertyQueueFilter? next = await showPropertyQueueFilterSheet(context, current: _typed, names: names);
+    if (next != null && mounted) _ask(next);
+  }
+
+  void _clearFilters() {
+    _search.clear();
+    _ask(_filter.cleared());
+  }
+
+  /// One row fewer waiting than the last count said: decided here, or gone before it could be.
+  void _countOneOut() {
+    if (_total != null && _total! > 0) _total = _total! - 1;
   }
 
   Future<bool> _approve(Property property) async {
@@ -149,7 +221,10 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
         return false;
       }
       if (e is ApiException && e.code == 'not_found') {
-        setState(() => _properties = _without(property));
+        setState(() {
+          _properties = _without(property);
+          _countOneOut();
+        });
         showAlertToast(kPropertyQueueGone, context);
         _readAgainIfEmptied();
       } else {
@@ -161,6 +236,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     setState(() {
       _busy.remove(property.id);
       _properties = _without(property);
+      _countOneOut();
     });
     // The decision only: G14 answers its status, and whether the advert goes
     // live also turns on its licence (0350), which the server judges (rev22,
@@ -235,8 +311,26 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     if (t == QueueTab.pending) _load();
   }
 
-  /// «قيد المراجعة»: the queue as it was.
+  /// «قيد المراجعة»: the bar, then the queue as G13 answers the bar's question. The bar stays
+  /// through a read, an empty answer and a refusal, so the question can always be changed.
   Widget _pendingBody() {
+    return Column(
+      children: <Widget>[
+        PropertyQueueFilterBar(
+          filter: _filter,
+          search: _search,
+          onSearch: (String text) => _ask(_filter.withQuery(text)),
+          onFilters: _openFilters,
+          onSort: (PropertyQueueSort sort) => _ask(_typed.withSort(sort)),
+          onClear: _clearFilters,
+        ),
+        Expanded(child: _pendingList()),
+      ],
+    );
+  }
+
+  Widget _pendingList() {
+    final Widget? head = _countNote();
     return _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
@@ -246,19 +340,23 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                   child: _properties.isEmpty
                       ? ListView(
                           physics: const AlwaysScrollableScrollPhysics(),
-                          children: const <Widget>[
-                            // The site's words (PROPERTY_QUEUE_COPY.empty), rev22's Q-N4.
-                            PropertiesEmptyState(
-                                icon: Icons.fact_check_outlined, message: 'لا توجد إعلانات عقارية بانتظار المراجعة'),
+                          children: <Widget>[
+                            if (_filter.narrows) ...<Widget>[
+                              const PropertiesEmptyState(icon: Icons.search_off, message: kPropertyQueueNoMatch),
+                              Center(child: TextButton(onPressed: _clearFilters, child: const Text(kPropertyQueueClear))),
+                            ] else
+                              // The site's words (PROPERTY_QUEUE_COPY.empty), rev22's Q-N4.
+                              const PropertiesEmptyState(
+                                  icon: Icons.fact_check_outlined, message: 'لا توجد إعلانات عقارية بانتظار المراجعة'),
                           ],
                         )
                       : ListView.builder(
                           physics: const AlwaysScrollableScrollPhysics(),
                           padding: EdgeInsets.only(top: 4.h, bottom: 30.h),
-                          itemCount: _properties.length + (_full ? 1 : 0),
+                          itemCount: _properties.length + (head != null ? 1 : 0),
                           itemBuilder: (BuildContext ctx, int index) {
-                            if (_full && index == 0) return _truncated();
-                            final Property property = _properties[index - (_full ? 1 : 0)];
+                            if (head != null && index == 0) return head;
+                            final Property property = _properties[index - (head != null ? 1 : 0)];
                             return PropertyListTile(
                               property: property,
                               onTap: () => openPropertyPage(context, property,
@@ -269,6 +367,17 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
                           },
                         ),
                 );
+  }
+
+  /// What the list says above its rows: with G13's count, how many of how many (or that a narrowed
+  /// queue shows all it matched); with none, from an older server, the full page said as full.
+  Widget? _countNote() {
+    final int shown = _properties.length;
+    if (_total == null) return _full ? _note(propertyQueueTruncated(PropertyQueueApi.pageSize)) : null;
+    if (_capped) return _note(propertyQueueShowingCapped(shown));
+    if (_total! > shown) return _note(propertyQueueShowing(shown, _total!));
+    if (_filter.narrows) return _note(propertyQueueMatches(_total!));
+    return null;
   }
 
   Widget _history() => QueueHistoryList<Property>(
@@ -300,7 +409,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
     );
   }
 
-  Widget _truncated() {
+  Widget _note(String text) {
     return Container(
       margin: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 8.h),
       padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
@@ -310,7 +419,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
         border: Border.all(color: AppTheme.accent.withValues(alpha: 0.2)),
       ),
       child: Text(
-        propertyQueueTruncated(PropertyQueueApi.pageSize),
+        text,
         textAlign: TextAlign.right,
         style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
       ),
@@ -327,6 +436,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
             Text(_error!, textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
             SizedBox(height: 10.h),
             TextButton(onPressed: _load, child: const Text('إعادة المحاولة')),
+            if (_filter.narrows) TextButton(onPressed: _clearFilters, child: const Text(kPropertyQueueClear)),
           ],
         ),
       ),
