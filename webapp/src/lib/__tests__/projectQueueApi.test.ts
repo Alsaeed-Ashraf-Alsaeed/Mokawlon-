@@ -132,7 +132,11 @@ describe("the half and the page", () => {
     expect(half).not.toMatch(/href=|[`"']\/(contractor|requests|projects)\//);
     const detail = readFileSync(join(REPO, "backend/core/src/request-detail.ts"), "utf8");
     expect(detail).toContain("FROM request_shown r");
-    expect(detail).not.toMatch(/FROM requests\s/);
+    // The base table is read ONCE (0390, «ملغي»): for the cancel time alone, and only for the row the view already returned
+    // (`q.id = r.id`), so it publishes no project the view withholds. Any other read of it would; the party test that
+    // gates the value is pinned by backend/api/test/request-cancelled-band.db.test.ts, by value.
+    expect(detail.match(/FROM requests\s/g)).toHaveLength(1);
+    expect(detail).toMatch(/\(SELECT q\.cancelled_at FROM requests q\s+WHERE q\.id = r\.id /);
   });
 
   it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says when it is full", () => {

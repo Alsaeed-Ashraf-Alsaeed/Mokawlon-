@@ -381,9 +381,11 @@ describe('W-8g: WHETHER THE CALLER BLOCKED THE CUSTOMER — one boolean from the
     assert.ok(clause, `the page does not ask the caller's blocks: ${page}`);
     assert.equal(clause[1].replace(/\s+/g, ' ').trim(), 'bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id',
       'not the caller\'s own block of the customer — the other direction would tell a customer who blocked them');
-    // The customer is read twice — by the party flag and by this one — and selected by neither.
+    // The customer is read three times — by the party flag, by this one, and by «ملغي»'s party test (0390: the cancel time is
+    // told to the customer and the hire it ended, so the caller is compared with the project's customer, on the table's own
+    // row) — and selected by none: each is a comparison with the caller, never a column returned.
     assert.deepEqual(page.match(/[\w.]*customer_id[^,\n]*/g)?.map((m) => m.replace(/\s+/g, ' ').trim()),
-      ['r.customer_id = app_account_id()', 'r.customer_id) AS customer_blocked_by_caller'],
+      ['r.customer_id = app_account_id()', 'r.customer_id) AS customer_blocked_by_caller', 'q.customer_id = app_account_id()'],
       'the customer is read somewhere else, or selected');
   });
 

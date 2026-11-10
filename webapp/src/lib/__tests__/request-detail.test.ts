@@ -34,6 +34,7 @@ const request = (over: Record<string, unknown> = {}): AskedServiceModel => asked
   specs: {}, date: DATE, ...over,
 }, { customerPhone: PHONE, id: DATE });
 
+const CANCELLED_AT = "2026-11-09T08:30:00.000Z";
 const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "sabaka-riyadh-7h3k9q", details: "ترميم دورة مياه",
   cityId: 1, regionId: 1, districtId: null, projectTypeKey: null, contractScope: null,
@@ -43,6 +44,9 @@ const core = (over: Partial<CoreDetail> = {}): CoreDetail => ({
   // W-8g: D2 says whether the caller blocked the customer. Set, so the pinned keys below show the page never carries
   // it: the site reads D2 as nobody, and a key the mapper copied would reach the page's HTML.
   customerBlockedByCaller: true, posterRating: { average: 4.25, count: 2 },
+  // 0390: D2 tells a PARTY when the customer cancelled the project. Set, like the block above, so the pins show the page never
+  // carries it: the site reads D2 as nobody, and a value the mapper copied would reach the page's HTML.
+  cancelledAt: CANCELLED_AT,
   posterReviews: { items: [], nextCursor: null }, ...over,
 });
 const names = { trades: ["سباك"], city: "الرياض" };
@@ -51,6 +55,13 @@ describe("the page's shape, from either database", () => {
   it("both mappers produce exactly the pinned keys", () => {
     expect(Object.keys(detailFromRequest(request())).sort()).toEqual(DETAIL_KEYS);
     expect(Object.keys(requestDetailFromCore(core(), names)).sort()).toEqual(DETAIL_KEYS);
+  });
+
+  it("a cancel time D2 told a party never reaches the page: not under its key, not under another (by value)", () => {
+    const html = JSON.stringify(requestDetailFromCore(core(), names));
+    expect(html).not.toContain(CANCELLED_AT);
+    expect(html).not.toContain(CANCELLED_AT.slice(0, 19));
+    expect(html).not.toMatch(/cancel/i);
   });
 
   it("the two read one request the same way where both can say it", () => {

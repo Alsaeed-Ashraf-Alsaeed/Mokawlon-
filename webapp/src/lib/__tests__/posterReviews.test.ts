@@ -53,7 +53,7 @@ const core = (posterReviews: CoreDetail["posterReviews"]): CoreDetail => ({
   projectTypeKey: null, contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status: "open",
   applicationsCount: 0, views: 0, publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [], sitePhotos: [],
   inspirationPhotos: [], posterFirstName: "", customerBlockedByCaller: false, posterRating: { average: 3.8, count: 5 },
-  posterReviews,
+  posterReviews, cancelledAt: null,
 });
 const TWO: PosterReviewView[] = [
   { rate: 4.5, body: "أنصح بالعمل معه", reply: null, when: "2026-11-08T10:00:00.000Z" },

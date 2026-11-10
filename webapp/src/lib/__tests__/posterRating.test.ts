@@ -10,7 +10,7 @@ const core = (posterRating: CoreDetail["posterRating"]): CoreDetail => ({
   projectTypeKey: null, contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status: "open",
   applicationsCount: 0, views: 0, publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [], sitePhotos: [],
   inspirationPhotos: [], posterFirstName: "", customerBlockedByCaller: false, posterRating,
-  posterReviews: { items: [], nextCursor: null },
+  posterReviews: { items: [], nextCursor: null }, cancelledAt: null,
 });
 
 describe("the customer's stars on their project's page", () => {

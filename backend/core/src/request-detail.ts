@@ -291,6 +291,13 @@ export interface RequestDetail {
    * stars and comment and the customer's own reply, and the cursor to the rest (`posterReviews`). Never who wrote them.
    */
   posterReviews: PosterReviewPage;
+  /**
+   * «ملغي» (0390; the owner, 9-10 Nov: the project and its chat say it was cancelled, on both sides): when the customer cancelled
+   * this hired project — told to its PARTIES ALONE: the customer, and the contractor whose hire the cancel ended — and `null` to a
+   * guest, to a stranger, to a contractor who only quoted or whose hire ended EARLIER (an un-hire), and for every project that was
+   * not cancelled. The page's `status` says «مغلق» to everyone, as before: who cancelled what is the parties' to know (0390).
+   */
+  cancelledAt: string | null;
 }
 
 /** One of a customer's ratings as a customer, as a project's page lists it (0391). Never the reviewer, nor the review's id. */
@@ -421,6 +428,22 @@ export async function requestById(
             -- Whether the caller blocked the customer (W-8g): the caller's own rows, as D1's clause reads them.
             EXISTS (SELECT 1 FROM blocks bl
                      WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = r.customer_id) AS customer_blocked_by_caller,
+            -- «ملغي» (0390): when the customer cancelled this project, told to its PARTIES ALONE and to nobody else, whatever the
+            -- project. It is not in the shown view (no migration), so it is read from the table, as the caller and under the
+            -- row policy the view runs under, and ONLY for a closed project: a cancel closes it (request_cancel), so an open,
+            -- hired or finished project's page pays nothing for it. The parties are the customer and a contractor whose own
+            -- hire ENDED WITH IT: request_cancel stamps the project and every live hire with one now() in one transaction,
+            -- so a contractor un-hired EARLIER (another stamp) and one who only quoted (no hire; and the hire table's row
+            -- policy shows a caller their own hires alone) are nobody's party to it. A guest's app_account_id() is null:
+            -- both comparisons are then not-true and the answer is null.
+            CASE WHEN r.status = 'closed' THEN
+              (SELECT q.cancelled_at FROM requests q
+                WHERE q.id = r.id AND q.cancelled_at IS NOT NULL
+                  AND (q.customer_id = app_account_id()
+                       OR EXISTS (SELECT 1 FROM engagements e
+                                   WHERE e.request_id = q.id AND e.contractor_id = app_account_id()
+                                     AND e.cancelled_at = q.cancelled_at)))
+            END AS cancelled_at,
             ${CHILDREN},
             pr.average AS rating_average, pr.ratings AS rating_count,
             -- G2's list (0391): the newest three and one more to say whether there are others, in the same statement.
@@ -465,6 +488,8 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     posterRating: { average: num(r.rating_average), count: Number(r.rating_count ?? 0) },
     posterReviews: posterReviewPage(
       Array.isArray(r.poster_reviews) ? r.poster_reviews as Record<string, unknown>[] : [], POSTER_REVIEWS_ON_PAGE),
+    // Null unless the query told THIS caller (the SQL decides who; nothing here widens it).
+    cancelledAt: r.cancelled_at === null || r.cancelled_at === undefined ? null : iso(r.cancelled_at),
     specs: (status === 'open' || r.is_party === true ? filterRequestSpecs : publicOffBoardSpecs)(
       cat, groups, str(r.project_type_key), str(r.contract_scope), r.specs),
     trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
@@ -540,6 +565,9 @@ export const REQUEST_DETAIL_SCHEMA = {
     },
     // G2's list (0391): the newest three, and the cursor to the rest. Never the reviewer.
     posterReviews: POSTER_REVIEW_PAGE_SCHEMA_INLINE,
+    // «ملغي» (0390): when the customer cancelled this project, to its parties alone; null to everyone else and on every
+    // project not cancelled. Declared, because a response schema strips what it does not name.
+    cancelledAt: { type: ['string', 'null'] },
     specs: { type: 'object', additionalProperties: true },
     trades: { type: 'array', items: { type: 'integer' } },
     sitePhotos: { type: 'array', items: { type: 'string' } },
