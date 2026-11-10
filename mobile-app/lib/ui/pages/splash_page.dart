@@ -12,6 +12,7 @@ import '../../logic/push/push_service.dart';
 import '../../main.dart';
 import '../../styles/motion.dart';
 import 'home_page.dart';
+import '../widgets/sbc_seal_strip.dart';
 import 'update_required_page.dart';
 import 'welcome_screen.dart';
 
@@ -268,6 +269,7 @@ class _SplashPageState extends State<SplashPage>
         Future<AppVersionStatus>.value(AppVersionGate.current));
     if (!mounted) return;
     if (status.mustUpdate) {
+      // The update wall is a dead end the seal has no business on, and it is the one place the band is never let go.
       Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
           builder: (_) => UpdateRequiredPage(status: status),
@@ -298,10 +300,12 @@ class _SplashPageState extends State<SplashPage>
     //
     // Held back by the length of the cross-fade above so the target lands *on*
     // the destination instead of racing it onto the screen.
-    Future<void>.delayed(
-      AppMotion.slow,
-      () => PushService.instance.routeLaunchTap(phone: userPhone),
-    );
+    Future<void>.delayed(AppMotion.slow, () {
+      // The launch has landed: the seal's band (owner, 9 Nov 2026) may come in under it. Not before, because this
+      // route's first frame is the OS launch screen's last, and a band at the bottom of it would break the handoff.
+      SealFrame.held.value = false;
+      PushService.instance.routeLaunchTap(phone: userPhone);
+    });
   }
 
   // ------------------------------------------------------------------ build

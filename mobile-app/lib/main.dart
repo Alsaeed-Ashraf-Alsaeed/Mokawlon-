@@ -19,6 +19,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/properties/maps_config.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import 'package:real_state/ui/pages/update_required_page.dart';
+import 'package:real_state/ui/widgets/sbc_seal_strip.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/favourites/bid_defaults.dart';
@@ -264,6 +265,10 @@ class MyApp extends StatelessWidget {
                 ),
               ),
               onGenerateRoute: onRouteGenerate,
+              // The «متجر موثّق» band under every screen (owner, 9 Nov 2026); see [SealFrame] for why it is a
+              // band under the navigator and not a badge over it, and for when it is held back.
+              builder: (BuildContext context, Widget? navigator) =>
+                  SealFrame(child: navigator ?? const SizedBox.shrink()),
             ),
           );
         });
@@ -328,6 +333,9 @@ Route<dynamic>? onRouteGenerate(RouteSettings settings) {
 /// [userPhone]. Post-frame because the rebuilt tree has to be mounted before
 /// the navigator can be driven.
 void restartApp(BuildContext context) {
+  // The launch route is on its way back, and its first frame must not carry the seal's band
+  // ([SealFrame]); the splash lets it go once the destination is up.
+  SealFrame.held.value = true;
   Phoenix.rebirth(context);
   WidgetsBinding.instance.addPostFrameCallback((_) {
     PushService.instance.navigatorKey.currentState
