@@ -148,13 +148,7 @@ void main() {
     expect(await resolveNotificationTarget(ctx, 'account', null), isNull);
   });
 
-  testWidgets('a push naming a place with no id reaches the resolver, not the inbox', (WidgetTester tester) async {
-    final List<String> asked = <String>[];
-    PushService.instance.resolveTarget = (BuildContext context, String type, String id) async {
-      asked.add(type);
-      return const Scaffold(body: Text('opened'));
-    };
-    addTearDown(() => PushService.instance.resolveTarget = resolveNotificationTarget);
+  testWidgets('a push naming a place with no id lands on the notifications page, where the row opens the place', (WidgetTester tester) async {
     await _pump(tester, _Inbox());
     for (final String type in <String>[..._queues.keys, 'account']) {
       PushService.instance.tapForTesting(RemoteMessage(
@@ -164,10 +158,11 @@ void main() {
       for (int i = 0; i < 10; i++) {
         await tester.pump(const Duration(milliseconds: 100));
       }
-      expect(find.byType(NotificationsPage), findsNothing, reason: type);
+      // The owner, 10 Nov: a tapped push lands on the notifications page only. The list's own row opens the place
+      // (the resolver tests above), so the push reads nothing and opens nothing else.
+      expect(find.byType(NotificationsPage), findsOneWidget, reason: type);
       PushService.instance.navigatorKey.currentState!.popUntil((Route<dynamic> r) => r.isFirst);
       await tester.pump();
     }
-    expect(asked, <String>[..._queues.keys, 'account']);
   });
 }

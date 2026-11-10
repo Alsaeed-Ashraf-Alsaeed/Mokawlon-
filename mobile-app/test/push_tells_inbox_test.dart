@@ -69,10 +69,7 @@ void main() {
   testWidgets('A PUSH TAPPED tells the inbox before it opens it', (WidgetTester tester) async {
     final _Inbox inbox = _Inbox();
     addTearDown(inbox.close);
-    // The target's own read answers "gone", so the tap lands on the inbox;
-    // push_opens_target_test holds what a found target opens.
-    PushService.instance.resolveTarget = (BuildContext context, String type, String id) async => null;
-    addTearDown(() => PushService.instance.resolveTarget = resolveNotificationTarget);
+    // A tapped push lands on the inbox and nowhere else (the owner, 10 Nov); push_opens_target_test holds that.
     await _pump(tester, _app(inbox));
     PushService.instance.tapForTesting(_push('request'));
     expect(inbox.heard, 1);

@@ -17,7 +17,6 @@ import '../../data/models/chat_thread_model.dart';
 import '../../data/models/notification_model.dart';
 import 'package:real_state/data/api/app_version_gate.dart';
 import '../../ui/pages/chat_room_page.dart';
-import '../../ui/pages/notifications_page.dart' show resolveNotificationTarget;
 import '../../ui/widgets/notifications/notifications_bell.dart';
 import '../../ui/widgets/notifications/push_banner.dart';
 import '../chat_cubit/chat_cubit.dart';
@@ -453,12 +452,8 @@ class PushService {
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;
 
-    // A chat push opens the conversation itself. Any other push with a target
-    // opens that target's page (the owner, 6 Nov 2026: "notifcation all of them
-    // should work even if the app is on and in the forgruoud"), through the
-    // inbox's own resolver, [resolveNotificationTarget], so the two cannot
-    // disagree. A push with no target, or one whose target is gone, opens the
-    // inbox, where the row still is.
+    // A chat push opens the conversation itself: a chat message writes no inbox row (see [_tellTheInbox]), so
+    // the list would have nothing to tap to reach it.
     if (targetType == NotificationTarget.chat && targetId.isNotEmpty) {
       _openChat(context, chatId: targetId, data: data);
       return;
@@ -466,43 +461,15 @@ class PushService {
 
     _tellTheInbox(message);
 
-    // THE NOTIFICATIONS PAGE IS ALWAYS OPENED (the owner, 10 Nov 2026: a notification pressed "should open the
-    // notifications page", where each one redirects to its linked page — "when the app is closed ... like normal
-    // ones"). It goes UNDER the linked page, so a tap still lands on what the notice is about (the owner, 6 Nov:
-    // a push "should work even if the app is on and in the foreground") and Back is the list of notices, not the
-    // screen the user happened to be on. A push with no target, a target that is gone and a read that fails all
-    // stop at the list, where the row still is. [openNotificationsPage] never stacks a second copy.
+    // EVERY OTHER PUSH LANDS ON THE NOTIFICATIONS PAGE, AND ON NOTHING ELSE (the owner, 10 Nov 2026: a notification
+    // pressed "should open the notifications page", where each one redirects to its linked page — "when the app is
+    // closed ... like normal ones" — and, asked where a tapped push should land, "Notifications page only"). The
+    // row there opens its own page through [resolveNotificationTarget], so there is one resolver and it is the
+    // list's. This replaces the 6 Nov reading, a push that opened its page directly. A push with no target, one
+    // whose target is gone and one whose read fails all land the same way. [openNotificationsPage] never
+    // stacks a second copy.
     unawaited(openNotificationsPage(context));
-    if (!NotificationTarget.opens(targetType, targetId)) {
-      debugPrint('Push tap without a target: ${message.messageId}');
-      return;
-    }
-    unawaited(_openTarget(context, targetType, targetId));
   }
-
-  /// [_handleTap]'s second half for a target: one read, then its page on top of the inbox [_handleTap] opened; the
-  /// inbox alone when there is nothing to open. The navigator is re-read after the read, as [_routeToChat] does:
-  /// the screen underneath may have changed.
-  Future<void> _openTarget(BuildContext context, String targetType, String targetId) async {
-    Widget? page;
-    try {
-      page = await resolveTarget(context, targetType, targetId);
-    } catch (e, s) {
-      _log('openTarget', e, s);
-    }
-    final BuildContext? now = navigatorKey.currentContext;
-    if (now == null || !now.mounted) return;
-    // Nothing to open: the inbox is already there, and is the answer.
-    if (page == null) return;
-    final Widget destination = page;
-    unawaited(Navigator.of(now).push(MaterialPageRoute<void>(builder: (_) => destination)));
-  }
-
-  /// What a target opens: the inbox's [resolveNotificationTarget], replaced by
-  /// the tests that tap a push without the cubits behind it.
-  @visibleForTesting
-  Future<Widget?> Function(BuildContext context, String targetType, String targetId) resolveTarget =
-      resolveNotificationTarget;
 
   /// Tells the inbox a notice landed, so the bell and the list show it
   /// without waiting for the next ask (NotificationsCubit.heardOfArrival; P-32).
