@@ -228,6 +228,7 @@ describe("the public page hands the form its key", () => {
     contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status, applicationsCount: 0, views: 0,
     publishedAt: "2026-10-20T09:00:00.000Z", specs: {}, trades: [7], sitePhotos: [], inspirationPhotos: [], posterFirstName: "",
     posterRating: { average: null, count: 0 },
+    posterReviews: { items: [], nextCursor: null },
   } as never, { trades: ["سباك"], city: "الرياض" });
 
   it("in a build for the new backend, an open project's id and no number; a closed one, no form", async () => {

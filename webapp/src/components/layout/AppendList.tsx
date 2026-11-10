@@ -125,23 +125,28 @@ export function AppendList({
         ))}
       </ul>
 
-      {cursor && href && (
+      {cursor && (
         <div className="mt-12 flex items-center gap-5">
           <span aria-hidden="true" className="h-px flex-1 bg-line/70" />
-          <Link
-            href={href}
-            spinner={false}
-            onClick={more}
-            aria-busy={pending}
-            className="btn btn-outline shrink-0"
-          >
-            {pending ? <Spinner className="size-4" /> : label}
-            {!pending && (
-              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M6 9l6 6 6-6" />
-              </svg>
-            )}
-          </Link>
+          {href ? (
+            <Link
+              href={href}
+              spinner={false}
+              onClick={more}
+              aria-busy={pending}
+              className="btn btn-outline shrink-0"
+            >
+              {pending ? <Spinner className="size-4" /> : label}
+              {!pending && <MoreChevron />}
+            </Link>
+          ) : (
+            // A list with no page of its own to link to — a project's ratings, on the project's page (0391) — is a
+            // button: the append, with nothing underneath for a reader without JavaScript, who sees the first page.
+            <button type="button" onClick={more} aria-busy={pending} className="btn btn-outline shrink-0">
+              {pending ? <Spinner className="size-4" /> : label}
+              {!pending && <MoreChevron />}
+            </button>
+          )}
           <span aria-hidden="true" className="h-px flex-1 bg-line/70" />
         </div>
       )}
@@ -156,5 +161,13 @@ export function AppendList({
         <p className="mt-10 text-center text-sm text-ink-faint">{endLabel}</p>
       )}
     </>
+  );
+}
+
+function MoreChevron() {
+  return (
+    <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M6 9l6 6 6-6" />
+    </svg>
   );
 }

@@ -89,6 +89,33 @@ export interface RequestDetailView {
    * (null when unrated) and the count. Postgres only; `null` on a Firestore row.
    */
   posterRating: { average: number | null; count: number } | null;
+  /**
+   * G2's list (0391; the owner, 9 Nov, items 15 and 17: "a rate and comment"): the newest of those ratings, each its
+   * stars, comment and the customer's own reply, and the cursor to the rest. Never who wrote them. Postgres only;
+   * `null` on a Firestore row.
+   */
+  posterReviews: { items: PosterReviewView[]; nextCursor: string | null } | null;
+}
+
+/** One of the customer's ratings as a customer, as the page draws it: the stars, the comment, the customer's reply. */
+export interface PosterReviewView {
+  rate: number;
+  body: string;
+  reply: string | null;
+  /** When it was written, ISO. */
+  when: string;
+}
+
+/** The list's words, the app's word for word (agreed with the app's lane, 9 Nov). */
+export const POSTER_REVIEWS_TITLE = "تقييمات المقاولين لصاحب الطلب";
+/** Each review's author line: the reviewer is never named. */
+export const POSTER_REVIEW_AUTHOR = "مقاول";
+/** The customer's answer under a review. */
+export const POSTER_REPLY_LABEL = "رد صاحب الطلب";
+
+/** Core's page of them (D2's three, or «عرض المزيد»'s next) as the page's shape. */
+export function posterReviewViews(items: readonly { rate: number; body: string; reply: string | null; writtenAt: string }[]): PosterReviewView[] {
+  return items.map((r) => ({ rate: r.rate, body: r.body, reply: r.reply, when: r.writtenAt }));
 }
 
 /**
@@ -207,6 +234,7 @@ export function detailFromRequest(r: AskedServiceModel): RequestDetailView {
     quoteKey: null,
     poster: null,
     posterRating: null,
+    posterReviews: null,
   };
 }
 
@@ -249,6 +277,7 @@ export function requestDetailFromCore(
     quoteKey: d.id,
     poster: d.posterFirstName || null,
     posterRating: { average: d.posterRating.average, count: d.posterRating.count },
+    posterReviews: { items: posterReviewViews(d.posterReviews.items), nextCursor: d.posterReviews.nextCursor },
   };
 }
 

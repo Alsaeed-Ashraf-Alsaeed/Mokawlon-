@@ -21,6 +21,9 @@ import { places } from "./placeCatalogue";
 import { trades } from "./tradeCatalogue";
 import { getRequestByDate } from "./requests";
 import { requestPageFromPostgres, type RequestPageResult } from "./requestPagePostgres";
+import { posterReviews } from "../../../../backend/core/src/request-detail.ts";
+import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
+import { posterReviewViews, type PosterReviewView } from "@/lib/models/requestDetail";
 
 export type { RequestPageResult };
 
@@ -33,4 +36,22 @@ export async function loadRequestPage(segment: string): Promise<RequestPageResul
   const r = await getRequestByDate(date);
   if (!r || awaitingReview(r.status)) return { kind: "missing" };
   return { kind: "page", view: detailFromRequest(r) };
+}
+
+/**
+ * G2's list, further down (0391): the next page of a project customer's ratings after `cursor`, the page's «عرض المزيد».
+ * Read as the page reads (`publicReader`), so a project the page would not show lists nothing. `null` for a cursor
+ * core refuses, a project no longer shown, or off Postgres — the list says it could not load more.
+ */
+export async function morePosterReviews(
+  projectId: string, cursor: string,
+): Promise<{ items: PosterReviewView[]; nextCursor: string | null } | null> {
+  if (publicReadsFrom(process.env) !== "postgres") return null;
+  try {
+    const page = await posterReviews(await publicReader(), projectId, { cursor });
+    return page === null ? null : { items: posterReviewViews(page.items), nextCursor: page.nextCursor };
+  } catch (e) {
+    if (e instanceof BadCursorError) return null;
+    throw e;
+  }
 }

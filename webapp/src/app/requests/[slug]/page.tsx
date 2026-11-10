@@ -27,6 +27,7 @@ import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { PlanEntry } from "@/components/PlanEntry";
 import { DetailSection, RequestDescription } from "@/components/RequestDescription";
+import { PosterReviews } from "@/components/PosterReviews";
 
 // A page rendered while its project was open keeps that render — the access notes included — for up to
 // these fifteen minutes after the project closes, when only its parties read them (the owner, 4 October
@@ -231,6 +232,12 @@ export default async function RequestPage({ params }: Params) {
             images={request.inspirationPhotos}
             alt="صورة مرجعية للتصميم المطلوب"
           />
+
+          {/* G2's list (0391): the customer's ratings as a customer, each a rate and a comment, to everyone — on a
+              Postgres page, where the panel's average comes from; never who wrote them. */}
+          {request.posterReviews && request.quoteKey && (
+            <PosterReviews projectId={request.quoteKey} list={request.posterReviews} />
+          )}
 
           {/*
             THE MAPS PIN IS NOT PUBLISHED, and its absence is the decision.
