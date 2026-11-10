@@ -10,6 +10,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/chat_store.dart';
+import '../../data/api/chat_unread.dart';
 import '../../data/api/page.dart' show PageCursor;
 import '../../data/api/photo_uploads.dart';
 import '../../data/api/secure_token_store.dart';
@@ -469,6 +470,8 @@ class ChatCubit extends Cubit<ChatStates> {
     }
     try {
       await _store.markRead(chatId: chatId, myPhone: myPhone);
+      // The tab's red count: one read after the conversation is marked read.
+      ChatUnread.refreshShared();
     } catch (_) {
       // Cosmetic only — never surface a failure to clear a badge.
     }

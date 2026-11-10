@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/push_tokens_api.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/chat_unread.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -388,6 +389,8 @@ class PushService {
   /// double every notification.
   void _handleForeground(RemoteMessage message) {
     onForegroundMessage?.call(message);
+    // A chat push while the app is open: the tab's red count moves by one read, whatever the banner does.
+    if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) ChatUnread.refreshShared();
     _tellTheInbox(message);
     if (_systemDrawsForegroundBanner) return;
 

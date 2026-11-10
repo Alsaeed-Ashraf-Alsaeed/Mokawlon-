@@ -13,7 +13,9 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
 import 'properties_page.dart';
+import 'package:real_state/data/api/chat_unread.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
+import 'package:real_state/ui/widgets/chat_unread_badge.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -45,7 +47,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, WidgetsBindingObserver {
   late final UsersCubit usersCubit;
 
   /// Drives the fade-through when switching tabs. The IndexedStack itself is
@@ -114,12 +116,26 @@ class _HomePageState extends State<HomePage>
       // safe to run on every build of the shell; unawaited because nothing on
       // this screen depends on its outcome.
       PushService.instance.bind(widget.phone);
+      // The «المحادثات» tab's red count: read when the shell opens, and again each time the app comes
+      // back to the front ([didChangeAppLifecycleState]); a chat push and a conversation marked read
+      // read it too, where they happen.
+      ChatUnread.clearShared();
+      ChatUnread.refreshShared();
+    } else {
+      ChatUnread.clearShared();
     }
+    WidgetsBinding.instance.addObserver(this);
     super.initState();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !isGuestUser) ChatUnread.refreshShared();
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     tabFade.dispose();
     super.dispose();
   }
@@ -523,6 +539,18 @@ class _HomePageState extends State<HomePage>
                     NavigationDestination(
                       icon: NafathTabDot(child: Icon(destinations[i].icon)),
                       selectedIcon: NafathTabDot(
+                        child: _LiftedIcon(
+                          icon: destinations[i].selectedIcon,
+                          active: currentIndex == i,
+                        ),
+                      ),
+                      label: destinations[i].label,
+                    )
+                  else if (destinations[i].id == _TabId.chats)
+                    // The unread total (owner, 10 Nov 2026): a red count, «99+» above 99, none at zero.
+                    NavigationDestination(
+                      icon: ChatUnreadBadge(child: Icon(destinations[i].icon)),
+                      selectedIcon: ChatUnreadBadge(
                         child: _LiftedIcon(
                           icon: destinations[i].selectedIcon,
                           active: currentIndex == i,
