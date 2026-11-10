@@ -248,7 +248,9 @@ class _HomePageState extends State<HomePage>
       if (!isGuestUser)
         _HomeTab(
           id: _TabId.requests,
-          label: isCustomer ? 'طلباتي' : 'الطلبات',
+          // A customer's own requests; for a contractor the same page is the projects customers have posted
+          // (owner, 10 Nov 2026: "contractor app in the bottom bar instead of orders make it projects").
+          label: isCustomer ? 'طلباتي' : 'المشاريع',
           icon: Icons.assignment_outlined,
           selectedIcon: Icons.assignment,
           builder: (context) => MyRequestsPage(

@@ -6,7 +6,7 @@
 // open board and, since 0317, a closed tab — and no list of both (`RequestsReads`, divergence 1), so
 // a page showing the board offers «المفتوحة» and «المغلقة» there, and never a «الكل» that would
 // answer only the open board. The board is shown on TWO pages: the home feed's «see more»
-// (`AskedServicesPage`) and the contractor's own «الطلبات» tab (`MyRequestsPage`, not `onlyMine`).
+// (`AskedServicesPage`) and the contractor's own «المشاريع» tab (`MyRequestsPage`, not `onlyMine`).
 // Each is built here over the real `RequestsApi`; the customer's «طلباتي», whose rows are their own,
 // keeps all three.
 import 'dart:convert';

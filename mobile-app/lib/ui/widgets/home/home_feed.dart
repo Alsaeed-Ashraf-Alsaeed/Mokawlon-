@@ -27,7 +27,7 @@ import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 /// The home tab: a summary and entry point, not a copy of every other tab.
 ///
 /// The full service grid lives in the "الخدمات" tab now, and contractors get
-/// the requests list from the "الطلبات" tab, so neither is duplicated here.
+/// the projects customers have posted from the "المشاريع" tab, so neither is duplicated here.
 class HomeFeedView extends StatefulWidget {
   const HomeFeedView({
     super.key,

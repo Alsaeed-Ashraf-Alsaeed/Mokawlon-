@@ -13,7 +13,7 @@ import 'page.dart';
 ///   1. THE BOARD HAS TWO TABS: the open board and «المغلقة», every published project that is no
 ///      longer open — closed, under way, finished (0317; the owner, 29 September 2026: "add cloded
 ///      tab"); it has no «الكل», which the owner did not ask back — not on the home feed's «see
-///      more» (`AskedServicesPage`), nor on the contractor's own «الطلبات» tab (`MyRequestsPage`,
+///      more» (`AskedServicesPage`), nor on the contractor's own «المشاريع» tab (`MyRequestsPage`,
 ///      not `onlyMine`), which reads the same board (rev, H5-0b-2c). [AskedServiceFilter.all] still
 ///      answers the open board. The customer's «طلباتي» keeps all three: its rows are
 ///      `RequestsOwnerReads`, which hold every state.
