@@ -102,9 +102,10 @@ export type NotificationChannel =
   | "messages";
 
 export const CHANNELS: readonly NotificationChannel[] = [
-  // First because it is the loudest: publishing one project can notify up to 25
-  // contractors, and this is the switch that makes that survivable for someone
-  // in a busy trade.
+  // First because it is the loudest: publishing one project now tells every
+  // contractor (0392; the owner, 10 Nov 2026 — it was up to 25 in the matching
+  // trades), and this is the switch that makes that survivable, for someone in a
+  // busy trade or anyone who does not want every project.
   "matchingProjects",
   "myWork",
   "reputationAndLeads",
@@ -112,14 +113,14 @@ export const CHANNELS: readonly NotificationChannel[] = [
 ];
 
 export const CHANNEL_LABEL: Record<NotificationChannel, string> = {
-  matchingProjects: "مشاريع جديدة تناسب تخصصك",
+  matchingProjects: "مشاريع جديدة",
   myWork: "تحديثات أعمالك وعروضك",
   reputationAndLeads: "التقييمات والتعليقات والاهتمام",
   messages: "الرسائل",
 };
 
 export const CHANNEL_DESCRIPTION: Record<NotificationChannel, string> = {
-  matchingProjects: "يصلك إشعار عند نشر مشروع في أحد تخصصاتك",
+  matchingProjects: "يصلك إشعار عند نشر أي مشروع جديد على المنصة",
   myWork: "قبول عروضك، ومراحل التنفيذ والدفعات",
   reputationAndLeads: "عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك",
   messages: "رسائل المحادثات المباشرة",

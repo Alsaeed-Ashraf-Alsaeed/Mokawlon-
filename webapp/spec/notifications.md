@@ -741,10 +741,15 @@ declaration order:
 
 | Value | `label` | `description` | `canMute` |
 | --- | --- | --- | --- |
-| `matchingProjects` | مشاريع جديدة تناسب تخصصك | يصلك إشعار عند نشر مشروع في أحد تخصصاتك | true |
+| `matchingProjects` | مشاريع جديدة | يصلك إشعار عند نشر أي مشروع جديد على المنصة | true |
 | `myWork` | تحديثات أعمالك وعروضك | قبول عروضك، ومراحل التنفيذ والدفعات | true |
 | `reputationAndLeads` | التقييمات والتعليقات والاهتمام | عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك | true |
 | `messages` | الرسائل | رسائل المحادثات المباشرة | **false** |
+
+The first row's words are those of 10 Nov 2026, when publishing a project began to tell every contractor
+(0392) rather than up to 25 in the matching trades; until then it read «مشاريع جديدة تناسب تخصصك» /
+«يصلك إشعار عند نشر مشروع في أحد تخصصاتك». The site's `CHANNEL_LABEL` and `CHANNEL_DESCRIPTION` in
+`src/lib/prefs.ts` are held to the Dart's by `notificationPrefsCopy.test.ts`.
 
 `messages` cannot be muted, and is listed anyway with the switch fixed on, so
 "why am I still getting these?" has a visible answer instead of looking like a
