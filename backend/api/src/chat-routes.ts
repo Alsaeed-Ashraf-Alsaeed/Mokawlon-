@@ -8,7 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, chatPhoto, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
+  BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
 } from '../../core/src/chat.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -74,6 +74,19 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
       throw err;
     }
+  });
+
+  // J8 — how many unread messages I have in all: the chats tab's red number (owner, 10 Nov 2026). Core's chatUnread:
+  // a sum of the counters the server keeps, over the open threads the list shows, capped at 100 (the badge's «99+»).
+  // The site calls it for its header on every signed-in page, which is why it is a sum and capped, never a count.
+  app.get('/api/v1/chats/unread', {
+    schema: {
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+      response: { 200: { type: 'object', additionalProperties: false, properties: { unread: { type: 'integer' } }, required: ['unread'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    return reply.code(200).send({ unread: await withActor(r.tx, r.actor, (tx) => chatUnread(tx)) });
   });
 
   // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's or a listing's id, whose

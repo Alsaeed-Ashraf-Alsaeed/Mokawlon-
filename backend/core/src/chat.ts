@@ -315,6 +315,26 @@ export async function chatPhoto(tx: Queryer, conversationId: string, messageId: 
   return r ? { key: String(r.image_url) } : null;
 }
 
+/** Where the chats tab's total stops: the badge reads «99+», so the server counts no further. */
+export const CHAT_UNREAD_CAP = 100;
+
+/**
+ * J8. How many unread messages the caller has across their open threads: the red number on the chats tab (owner,
+ * 10 Nov 2026: "chats tab has to show the numner of the unread meesseages in red"). The app and the site both read it,
+ * so neither sums a partial list of threads.
+ *
+ * A SUM of the per-thread counters the server already keeps (a message sent raises the other party's, J6 zeroes the
+ * reader's), never a count over messages. It reads the same view as the list (`chat_threads_open`), so a thread a block
+ * has closed is in neither. Its cost is the caller's own threads, found through conversations_of_low/_high. Capped at
+ * CHAT_UNREAD_CAP: a backlog of thousands answers, and reads, the same as a hundred on the badge.
+ */
+export async function chatUnread(tx: Queryer): Promise<number> {
+  const { rows: [r] } = await tx.query(
+    `SELECT coalesce(sum(CASE WHEN t.party_low = app_account_id() THEN t.unread_low ELSE t.unread_high END), 0) AS n
+       FROM chat_threads_open t`);
+  return Math.min(Number(r?.n ?? 0), CHAT_UNREAD_CAP);
+}
+
 /** J6. The caller has read the thread: their counter goes to zero. `unknown` for a non-party or a closed pair. */
 export async function markRead(tx: Queryer, conversationId: string): Promise<'read' | 'unknown'> {
   if (!(await threadIsOpen(tx, conversationId))) return 'unknown';
