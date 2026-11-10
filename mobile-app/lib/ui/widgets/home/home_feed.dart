@@ -233,27 +233,6 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
             onCreateRequest: _isContractor ? null : widget.onRequestService,
           ),
           const SectionDivider(),
-          // Below the projects, by the owner's word (6 Nov 2026: "controactor
-          // ideas in the home should be below the lainched projects"). It was
-          // above them, as the top of the funnel: a customer browses pictures,
-          // saves a few, and publishes a request out of them.
-          SectionHeader(
-            // The gallery's trade filter lives on the cubit and outlives the
-            // gallery page, so this carousel can be showing a narrowed slice.
-            // Naming it is the difference between a user thinking the platform
-            // is quiet and knowing it is filtered — the same reason the
-            // requests header below says so.
-            title: usersCubit.ideasTrade == null
-                ? 'أفكار من أعمال المقاولين'
-                : 'أفكار في ${usersCubit.ideasTrade}',
-            subtitle: 'تصفح الأعمال المنفذة واحفظ ما يعجبك',
-            icon: Icons.photo_library_outlined,
-            onSeeMore: () => _push(const IdeaGalleryPage()),
-          ),
-          IdeasCarousel(
-            onAddProject: _isContractor ? widget.onOpenProfile : null,
-          ),
-          const SectionDivider(),
           SectionHeader(
             // «معرض المنتجات» until the rebuild. It is the same name the site
             // and the bottom of the الخدمات tab now use, so the section, the
@@ -282,6 +261,28 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
           RatedWorkersSection(
             onSeeMore: () => _push(const WorkersByRatingPage()),
             onBrowse: widget.onBrowseServices,
+          ),
+          // LAST, by the owner's word (10 Nov 2026: "projects then the market place then best rates
+          // then constructors ideas"). It was below the projects (6 Nov: "contractor ideas in the home
+          // should be below the launched projects") and is now below everything. Its divider is its own
+          // and always drawn: the rated contractors above carry theirs inside and vanish whole when
+          // nobody has a rating, so the line under the market is this one.
+          const SectionDivider(),
+          SectionHeader(
+            // The gallery's trade filter lives on the cubit and outlives the
+            // gallery page, so this carousel can be showing a narrowed slice.
+            // Naming it is the difference between a user thinking the platform
+            // is quiet and knowing it is filtered — the same reason the
+            // requests header below says so.
+            title: usersCubit.ideasTrade == null
+                ? 'أفكار من أعمال المقاولين'
+                : 'أفكار في ${usersCubit.ideasTrade}',
+            subtitle: 'تصفح الأعمال المنفذة واحفظ ما يعجبك',
+            icon: Icons.photo_library_outlined,
+            onSeeMore: () => _push(const IdeaGalleryPage()),
+          ),
+          IdeasCarousel(
+            onAddProject: _isContractor ? widget.onOpenProfile : null,
           ),
           SizedBox(height: 20.h),
         ],

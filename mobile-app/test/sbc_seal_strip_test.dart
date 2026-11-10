@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The owner, 9 Nov 2026: "add a badge that is on top of all the screens that says verified, like the site now".
+// The owner, 10 Nov 2026: "add a badge that is on top of all the screens that says verified, like the site now".
 // It is a band under the navigator (SealFrame), because a badge laid over the bottom of a screen covers the tab
 // bar and the call and chat bars. What is held here: nothing is ever under it, the screens are told the room they
 // really have, the keyboard has the bottom to itself, showing and hiding it never rebuilds a screen, and the

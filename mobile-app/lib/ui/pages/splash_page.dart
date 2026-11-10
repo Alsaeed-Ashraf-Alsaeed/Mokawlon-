@@ -92,7 +92,7 @@ class SplashPage extends StatefulWidget {
   ///
   /// Android has a native launch screen that animates (12 and up) and a still
   /// before that, and the owner saw this route's own animation come after it as
-  /// a second splash (9 Nov 2026: "for the android there are two splashes, the
+  /// a second splash (10 Nov 2026: "for the android there are two splashes, the
   /// native and the dart second one, remove the second one"). So on Android
   /// this route draws its first frame — the launch image, to the pixel, which
   /// is what makes the handoff invisible — and goes on at once to what it
@@ -301,7 +301,7 @@ class _SplashPageState extends State<SplashPage>
     // Held back by the length of the cross-fade above so the target lands *on*
     // the destination instead of racing it onto the screen.
     Future<void>.delayed(AppMotion.slow, () {
-      // The launch has landed: the seal's band (owner, 9 Nov 2026) may come in under it. Not before, because this
+      // The launch has landed: the seal's band (owner, 10 Nov 2026) may come in under it. Not before, because this
       // route's first frame is the OS launch screen's last, and a band at the bottom of it would break the handoff.
       SealFrame.held.value = false;
       PushService.instance.routeLaunchTap(phone: userPhone);

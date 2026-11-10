@@ -265,7 +265,7 @@ class MyApp extends StatelessWidget {
                 ),
               ),
               onGenerateRoute: onRouteGenerate,
-              // The «متجر موثّق» band under every screen (owner, 9 Nov 2026); see [SealFrame] for why it is a
+              // The «متجر موثّق» band under every screen (owner, 10 Nov 2026); see [SealFrame] for why it is a
               // band under the navigator and not a badge over it, and for when it is held back.
               builder: (BuildContext context, Widget? navigator) =>
                   SealFrame(child: navigator ?? const SizedBox.shrink()),

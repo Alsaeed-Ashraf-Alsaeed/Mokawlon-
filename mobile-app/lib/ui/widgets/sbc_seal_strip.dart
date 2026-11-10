@@ -9,7 +9,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 
 /// The Saudi Business Center's «متجر موثّق» badge, on every screen — the app's answer to the frame the
-/// site fixes to a corner of every page (owner, 9 Nov 2026: "add a badge that is on top of all the
+/// site fixes to a corner of every page (owner, 10 Nov 2026: "add a badge that is on top of all the
 /// screens that says verified, like the site now").
 ///
 /// ## A strip under the screen, not a badge floating over it

@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The owner, 9 Nov 2026: "for the android there are two splashes, the native and the dart second one,
+// The owner, 10 Nov 2026: "for the android there are two splashes, the native and the dart second one,
 // remove the second one". On Android the Dart route now draws its first frame — the launch image — and
 // goes on at once; on iOS, whose launch screen is a still, it still plays.
 import 'package:flutter/foundation.dart';
