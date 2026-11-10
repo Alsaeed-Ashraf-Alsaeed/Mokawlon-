@@ -66,13 +66,35 @@ export async function writeReview(
  * decides everything else, by name, as for F1 — `job_not_ended` included (0389).
  */
 export async function writeCounterpartyReview(tx: Queryer, requestId: string, draft: ReviewDraft): Promise<WriteOutcome> {
+  const subject = await counterpartyOf(tx, requestId);
+  if (subject === null) return { outcome: 'not_hired' };
+  return writeReview(tx, subject, requestId, draft);
+}
+
+/**
+ * The other party of the caller's latest hire on `requestId`, from the caller's own party row (0050), or null when the
+ * caller is party to no hire there. F4 writes to it and F5 reads by it, so the two name the same person; it never
+ * leaves core.
+ */
+async function counterpartyOf(tx: Queryer, requestId: string): Promise<string | null> {
   const { rows: [p] } = await tx.query(
     `SELECT ep.counterparty_id
        FROM engagement_parties ep JOIN engagements e ON e.id = ep.engagement_id
       WHERE ep.account_id = app_account_id() AND e.request_id = $1
       ORDER BY e.hired_at DESC, e.id DESC LIMIT 1`, [requestId]);
-  if (!p) return { outcome: 'not_hired' };
-  return writeReview(tx, String(p.counterparty_id), requestId, draft);
+  return p ? String(p.counterparty_id) : null;
+}
+
+/**
+ * F5. F2 for F4 (C2, agreed with the app's lane, 9 Nov): the caller's own review of THE OTHER PARTY of their hire on
+ * `requestId`, and whether one may be written now, without naming that party — the subject is F4's, read from the
+ * caller's own party row. So the contractor's view of a project asks «قيّم العميل» without the customer's account id
+ * ever reaching it. `null` when the caller is party to no hire on the project: no such project, never hired there,
+ * or somebody else's, one answer.
+ */
+export async function myCounterpartyReview(tx: Queryer, requestId: string): Promise<MyReviewAnswer | null> {
+  const subject = await counterpartyOf(tx, requestId);
+  return subject === null ? null : myReview(tx, subject, requestId);
 }
 
 export interface MyReviewAnswer {

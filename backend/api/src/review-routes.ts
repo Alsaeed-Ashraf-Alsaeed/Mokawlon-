@@ -1,5 +1,5 @@
 // منصة مقاولون — reviews over HTTP: F1 write, F2 read back, F3 reply (batch 39, migration 0271),
-// and F4, the other party on a project reviewed without being named (E-4).
+// F4, the other party on a project reviewed without being named (E-4), and F5, F4's read back (C2).
 //
 // The entitlement is the database's (0070's foreign key, 0271's doors); a route here says who
 // is asking and maps the door's names to answers. "Not hired with them for that job" is ONE
@@ -9,7 +9,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { CRITERIA } from '../../core/src/contractor-reviews.ts';
-import { myReview, replyToReview, writeCounterpartyReview, writeReview, type ReviewDraft, type WriteOutcome } from '../../core/src/reviews-write.ts';
+import { myCounterpartyReview, myReview, replyToReview, writeCounterpartyReview, writeReview, type ReviewDraft, type WriteOutcome } from '../../core/src/reviews-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
@@ -117,6 +117,28 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     const { id } = req.params as { id: string };
     const { projectId } = req.query as { projectId: string };
     const out = await withActor(r.tx, r.actor, (tx) => myReview(tx, id, projectId));
+    return reply.code(200).send(out);
+  });
+
+  // F5 — F2 for F4 (C2, agreed with the app's lane, 9 Nov): the caller's own review of THE OTHER PARTY of their hire
+  // on this project, and whether one may be written now, the subject read from the caller's own party row as F4 writes
+  // it. Nothing on the wire names that party: the review is the caller's own, F2's shape. 404 for a project the caller
+  // is party to no hire on — none, never hired there, somebody else's — one answer, so it cannot be walked to learn
+  // who hired whom.
+  app.get('/api/v1/requests/:id/reviews/mine', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      querystring: { type: 'object', additionalProperties: false, properties: {} },
+      response: {
+        200: { type: 'object', properties: { review: { ...REVIEW, type: ['object', 'null'] }, canReview: { type: 'boolean' } }, required: ['review', 'canReview'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => myCounterpartyReview(tx, id));
+    if (out === null) return fail(reply, 404, 'not_found');
     return reply.code(200).send(out);
   });
 
