@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Thirty-nine triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0370. A loader that inserts a row at its final
+// Forty-two triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0396 (thirty-nine at 0370). A loader that inserts a row at its final
 // state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-five have nothing to present on load, each declared in
+// and thirty-six have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -97,6 +97,13 @@ const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes ba
   + 'submission is inserted once, at its status: one pending is in the moderators\' queue by that '
   + 'status, and the INSERT trigger that tells them of a new one runs the same function, which returns '
   + 'for the load (`app_is_etl()`), so the load sends no notice either way.';
+// 0396 (S-A, the property deal): an ad leaving the live set voids its OPEN deal proposal. A deal is born only after cutover, by
+// an owner's proposal in the app; Firebase has no such document and no loader writes `property_deals`, so a property the load
+// inserts at its final state has no open proposal for the leaving to void. The function writes only `property_deals`, and only
+// rows in state 'proposed'.
+const VOIDS_DEAL = 'it voids the open deal proposal of an ad that leaves the live set (0396). A deal is made only by an '
+  + 'owner\'s proposal in the app after cutover and no loader writes `property_deals`, so a property inserted at its final '
+  + 'state has no open proposal for it to void.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -146,6 +153,7 @@ export const NO_TRANSITION = {
   properties: {
     properties_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     properties_touch: by('touch_updated_at', STAMPS),
+    properties_void_deals: by('trg_properties_void_deals', VOIDS_DEAL),
   },
   // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by
   // B5 and B6 dropping a picture under it after cutover (`portfolio_report_hold`); no loader writes

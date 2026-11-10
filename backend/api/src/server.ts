@@ -87,6 +87,7 @@ import { registerQuoteReadRoutes } from './quote-read-routes.ts';
 import { registerPlanRoutes } from './plan-routes.ts';
 import { registerReviewRoutes } from './review-routes.ts';
 import { registerChatRoutes } from './chat-routes.ts';
+import { registerDealRoutes } from './deal-routes.ts';
 import { registerNotificationRoutes } from './notification-routes.ts';
 import { registerStreamRoutes } from './stream-routes.ts';
 import { registerComplaintRoutes } from './complaint-routes.ts';
@@ -459,6 +460,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerPlanRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
   registerReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerChatRoutes(app, { auth: deps.auth, tx: deps.tx, store: deps.store });
+  registerDealRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });
   registerComplaintRoutes(app, { auth: deps.auth, tx: deps.tx, nidKey: deps.nidKey, store: deps.store });

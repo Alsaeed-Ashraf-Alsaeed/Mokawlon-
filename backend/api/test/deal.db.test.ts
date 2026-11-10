@@ -1,0 +1,552 @@
+// منصة مقاولون — the property deal over HTTP, against the database (S-A, migrations 0395/0396; owner, 10 Nov 2026).
+//
+// The owner of a live property proposes «تم الاتفاق مع فلان» to a person who contacted THAT ad through the app; only the person named
+// closes the ad. The doors and the void trigger are proved in backend/db/test/0396_*.test.mjs; this file proves what the ROUTES make
+// of them: the contact the chat route records, the four routes' answers by value (the raw body, so a field a schema forgot to strip
+// shows), the one 404 for "not yours" and "not there", the 409 reasons, the 403, the 429 with its retry header, and the strip's read.
+import { test, describe, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { DEAL_STATES } from '../../core/src/deals.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const O = '+966552180174', T = '+966552180175', S = '+966552180176', G = '+966552180177';
+const PHONES = [O, T, S, G];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+/** o: publishes the ads. t: contacts them and is named. s: a stranger who has a thread with o but contacted none of o's ads. g: leaves. */
+let o: Who, t: Who, s: Who, g: Who;
+const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00998';
+const TITLE = 'شقة للبيع في حي الملقا';
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+type Server = ReturnType<typeof buildServer>;
+
+async function inEtl<T = pg.QueryResult>(sql: string, params: unknown[] = []): Promise<pg.QueryResult> {
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); const r = await owner!.query(sql, params); await owner!.query('COMMIT'); return r; }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+async function clean(): Promise<void> {
+  const mine = 'SELECT id FROM accounts WHERE phone = ANY($1)';
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await inEtl(`DELETE FROM property_deals WHERE owner_id IN (${mine}) OR taker_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM advert_contacts WHERE owner_id IN (${mine}) OR other_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM notifications WHERE account_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM blocks WHERE blocker_id IN (${mine}) OR blocked_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM properties WHERE owner_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM listings WHERE owner_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM sponsored_ads WHERE publisher_id IN (${mine})`, [PHONES]);
+  await inEtl("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
+  await inEtl('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+}
+/** Every test starts from the same empty cast: no deal, no contact, no block, no ad, no meter taken, nothing in anybody's inbox. */
+const fresh = async () => {
+  const ids = [o.id, t.id, s.id, g.id];
+  await inEtl('DELETE FROM property_deals WHERE owner_id = ANY($1) OR taker_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM advert_contacts WHERE owner_id = ANY($1) OR other_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM blocks WHERE blocker_id = ANY($1) OR blocked_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM properties WHERE owner_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM listings WHERE owner_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM sponsored_ads WHERE publisher_id = ANY($1)', [ids]);
+  await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = ANY($1)', [ids]);
+  await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair', 'chat_by_advert')");
+  await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [ids]);
+};
+
+/** Only what the people were told: for a test that has made its deal and now reads what the next step tells. */
+const clearInbox = () => inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [[o.id, t.id, s.id, g.id]]);
+
+let n = 0;
+/** One property of `by`, live as the board reads it (the photo floor, a licence, approved); `wanted` makes it a wanted ad. */
+async function advert(by: Who, title = TITLE, group: 'sale' | 'wanted' = 'sale'): Promise<string> {
+  // The ad and its three photos in ONE transaction: the floor is checked at commit.
+  let id: string;
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    id = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, $3, 'apartment', $4, $5, 3, 900000, '{}'::jsonb, '7200012345', ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400)) RETURNING id`,
+      [by.id, `deal-${process.pid}-${++n}`, title, group === 'wanted' ? 'wantedBuy' : 'sale', group])).rows[0].id as string;
+    await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  await inEtl(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days' WHERE id = $1`, [id]);
+  return id;
+}
+const contactsOf = async (ad: string) => (await owner!.query('SELECT kind, owner_id, other_id FROM advert_contacts WHERE advert_id = $1 ORDER BY other_id', [ad])).rows;
+const dealRows = async (ad: string) => (await owner!.query('SELECT id, state::text, owner_id, taker_id, answered_at, property_title FROM property_deals WHERE property_id = $1 ORDER BY id', [ad])).rows;
+const dealStatus = async (ad: string) => (await owner!.query('SELECT deal_status::text AS d FROM properties WHERE id = $1', [ad])).rows[0].d as string;
+const notices = async (a: Who) => (await owner!.query(
+  'SELECT type::text, title, body, target_type::text, target_id, opens::text, actor_id, by_system FROM notifications WHERE account_id = $1 ORDER BY id', [a.id])).rows;
+const meters = async () => Number((await owner!.query("SELECT count(*) AS n FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')")).rows[0].n);
+
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = serve();
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    try { o = await signIn(O, 'ناشر'); t = await signIn(T, 'آخذ'); s = await signIn(S, 'غريب'); g = await signIn(G, 'مغادر'); }
+    finally { await first.close(); }
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+beforeEach(async () => { if (pool) await fresh(); });
+function needDb(c: { skip(r: string): void }): boolean { if (pool) return false; c.skip(`no database: ${why}`); return true; }
+
+const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string } } }) => ({ status: res.statusCode, ...res.json().error });
+const open = (app: Server, who: Who, body: object) => app.inject({ method: 'POST', url: '/api/v1/chats', headers: who.headers, payload: body });
+const propose = (app: Server, who: Who, ad: string, threadId: string) =>
+  app.inject({ method: 'POST', url: `/api/v1/properties/${ad}/deal`, headers: who.headers, payload: { threadId } });
+const answer = (app: Server, who: Who, deal: string, accept: unknown) =>
+  app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/answer`, headers: who.headers, payload: { accept } });
+const withdraw = (app: Server, who: Who, deal: string) => app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/withdraw`, headers: who.headers });
+const strip = (app: Server, who: Who, thread: string) => app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: who.headers });
+/** t contacts `ad` through the app; the pair's one thread comes back. */
+async function contact(app: Server, ad: string): Promise<string> {
+  const r = await open(app, t, { propertyId: ad });
+  assert.equal(r.statusCode, 200, r.body);
+  return r.json().id as string;
+}
+/** A live ad of o's that t contacted, and the pair's thread. */
+async function contacted(app: Server, title = TITLE): Promise<{ ad: string; thread: string }> {
+  const ad = await advert(o, title); return { ad, thread: await contact(app, ad) };
+}
+/** An open proposal over HTTP: `{ ad, thread, id }`. */
+async function proposed(app: Server): Promise<{ ad: string; thread: string; id: string }> {
+  const c = await contacted(app);
+  const r = await propose(app, o, c.ad, c.thread);
+  assert.equal(r.statusCode, 200, r.body);
+  return { ...c, id: r.json().deal.id as string };
+}
+
+describe('the vocabulary the routes answer in (S-A)', () => {
+  test('the five states a route may send are the database\'s enum, in its order — a state the enum gains must reach the route\'s schema', async (c) => {
+    if (needDb(c)) return;
+    const { rows } = await owner!.query('SELECT unnest(enum_range(NULL::property_deal_state))::text AS v');
+    assert.deepEqual([...DEAL_STATES], rows.map((r) => r.v));
+  });
+});
+
+describe('the contact the chat route records (S-A)', () => {
+  test('a person who opens a chat from a live property is recorded once, for its owner; opening again keeps the first time', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const ad = await advert(o);
+      assert.deepEqual(await contactsOf(ad), []);
+      const first = await open(app, t, { propertyId: ad });
+      assert.equal(first.statusCode, 200, first.body);
+      assert.deepEqual(await contactsOf(ad), [{ kind: 'property', owner_id: o.id, other_id: t.id }]);
+      const at = (await owner!.query('SELECT first_at FROM advert_contacts WHERE advert_id = $1', [ad])).rows[0].first_at as Date;
+      const again = await open(app, t, { propertyId: ad });
+      assert.equal(again.json().id, first.json().id, 'the pair has one thread');
+      assert.equal(again.json().created, false);
+      assert.equal((await contactsOf(ad)).length, 1);
+      assert.equal(((await owner!.query('SELECT first_at FROM advert_contacts WHERE advert_id = $1', [ad])).rows[0].first_at as Date).getTime(), at.getTime(), 'the first contact time moved');
+    } finally { await app.close(); }
+  });
+
+  test('opening by ACCOUNT, an ad of one\'s own, a wanted ad, a listing and a sponsored ad record no contact', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      // By account: s opens a chat with o by o's id. A thread, and no contact (no ad was named).
+      assert.equal((await open(app, s, { otherUserId: o.id })).statusCode, 200);
+      const count = async () => Number((await owner!.query('SELECT count(*) AS n FROM advert_contacts WHERE owner_id = ANY($1) OR other_id = ANY($1)', [[o.id, t.id, s.id]])).rows[0].n);
+      assert.equal(await count(), 0);
+      // The caller's own ad is refused (409 self) and records nothing.
+      const mine = await advert(t);
+      assert.equal((await open(app, t, { propertyId: mine })).statusCode, 409);
+      assert.equal(await count(), 0);
+      // A wanted ad opens a thread like any live ad, but is not an ad anybody takes: no contact.
+      const wanted = await advert(o, 'مطلوب شقة', 'wanted');
+      const w = await open(app, t, { propertyId: wanted });
+      assert.equal(w.statusCode, 200, w.body);
+      assert.equal(await count(), 0);
+      // A listing and a sponsored ad: the contact is a PROPERTY's only.
+      await owner!.query('BEGIN');
+      let listing: string;
+      try {
+        await owner!.query("SELECT set_config('app.role', 'etl', true)");
+        listing = (await owner!.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, quantity)
+          VALUES ($1, $2, 'أسمنت مقاوم', 'cement', 'sale', 'sale', 1) RETURNING id`, [o.id, `deal-listing-${process.pid}`])).rows[0].id as string;
+        await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1,1,'https://x/1.webp')`, [listing]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      await inEtl(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '90 days' WHERE id = $1`, [listing]);
+      assert.equal((await open(app, t, { listingId: listing })).statusCode, 200);
+      const sponsored = (await inEtl(
+        `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, city_id, price_text, priority, status, reviewed_at, is_active, owner_visible, expires_at)
+         VALUES ($1, $2, 'إعلان ممول', 'تفاصيل', 'offering', 3, '1000 ريال', 100, 'approved', now(), true, true, now() + interval '30 days') RETURNING id`,
+        [o.id, `deal-sponsored-${process.pid}`])).rows[0].id as string;
+      assert.equal((await open(app, t, { sponsoredAdId: sponsored })).statusCode, 200);
+      assert.equal(await count(), 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
+  test('200 {deal}: the raw body by value, no extra field; the person named is asked once; both parties read it, each as their side', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);
+      const res = await propose(app, o, ad, thread);
+      assert.equal(res.statusCode, 200, res.body);
+      const row = (await dealRows(ad))[0];
+      assert.equal(res.body, JSON.stringify({ deal: {
+        id: row.id, propertyId: ad, propertyTitle: TITLE, state: 'proposed', mine: 'owner',
+        proposedAt: (await owner!.query('SELECT proposed_at FROM property_deals WHERE id = $1', [row.id])).rows[0].proposed_at.toISOString(), answeredAt: null } }));
+      for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
+      assert.deepEqual([row.owner_id, row.taker_id, row.state], [o.id, t.id, 'proposed']);
+      // The person named is asked, once, by a notice that opens the chat list and names the sender.
+      assert.deepEqual(await notices(t), [{
+        type: 'dealProposed', title: 'هل أخذت هذا العقار؟',
+        body: `يفيد صاحب «${TITLE}» بأنكما اتفقتما وأنك أخذت العقار. أكّد ذلك أو ارفضه من المحادثة؛ تأكيدك يُغلق الإعلان ويتيح لك تقييم صاحبه.`,
+        target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
+      assert.deepEqual(await notices(o), [], 'the owner is told nothing of their own proposal');
+      // Each party reads the same deal from the thread, as their own side.
+      const mineSide = (await strip(app, o, thread)).json();
+      const theirSide = (await strip(app, t, thread)).json();
+      assert.deepEqual([mineSide.deal.id, mineSide.deal.mine, theirSide.deal.id, theirSide.deal.mine], [row.id, 'owner', row.id, 'taker']);
+      assert.equal(await dealStatus(ad), 'available', 'a proposal closes nothing');
+    } finally { await app.close(); }
+  });
+
+  test('404, one answer, for an ad that is not the caller\'s, an ad that is not there, a thread that is not theirs, and a person who never contacted THIS ad — and nothing is written', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);
+      const other = await advert(o, 'شقة لم يتصل بها أحد');
+      // s has a thread with o (by account) but never contacted either ad; t has one with s that o is not in.
+      const sThread = (await open(app, s, { otherUserId: o.id })).json().id as string;
+      const foreign = (await open(app, t, { otherUserId: s.id })).json().id as string;
+      const cases: Array<[string, Who, string, string]> = [
+        ['an ad that is not the caller\'s', t, ad, thread],
+        ['an ad that is not there', o, NOWHERE, thread],
+        ['a thread that is not there', o, ad, NOWHERE],
+        ['a thread the owner is not in', o, ad, foreign],
+        ['a person who contacted another ad but not this', o, other, thread],
+        // The case that isolates the owner guard: the person named DID contact this ad, but the caller is not its owner.
+        ['a stranger holding a thread with a person who contacted the ad', s, ad, foreign],
+        ['a person who contacted none', o, ad, sThread],
+      ];
+      const bodies = new Set<string>();
+      for (const [what, who, a, th] of cases) {
+        const r = await propose(app, who, a, th);
+        assert.deepEqual(refusal(r), { status: 404, code: 'not_found' }, what);
+        bodies.add(r.body);
+      }
+      assert.equal(bodies.size, 1, 'the refusals are not one answer');
+      assert.deepEqual([(await dealRows(ad)).length, (await dealRows(other)).length, await meters(), (await notices(t)).length], [0, 0, 0, 0]);
+    } finally { await app.close(); }
+  });
+
+  test('409 conflict with its reason: a wanted ad, an ad off the live view, a second open proposal, a person who left; each writes nothing', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const wanted = await advert(o, 'مطلوب شقة', 'wanted');
+      const w = await open(app, t, { propertyId: wanted }); assert.equal(w.statusCode, 200, w.body);
+      // The chat route records no contact for a wanted ad, so the owner cannot name anybody for it: the one 404.
+      assert.deepEqual(refusal(await propose(app, o, wanted, w.json().id)), { status: 404, code: 'not_found' });
+      // With a contact row planted (an ad that was contacted and then edited into a wanted ad), the reason is told.
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, o.id, t.id]);
+      assert.deepEqual(refusal(await propose(app, o, wanted, w.json().id)), { status: 409, code: 'conflict', reason: 'wanted' });
+
+      const { ad, thread } = await contacted(app);
+      await inEtl('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
+      assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'not_live' });
+      await inEtl('UPDATE properties SET owner_visible = true WHERE id = $1', [ad]);
+
+      assert.equal((await propose(app, o, ad, thread)).statusCode, 200);
+      assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'already_proposed' });
+      assert.equal((await dealRows(ad)).length, 1);
+
+      // A person who left the platform cannot be named.
+      const gone = await advert(o); const gThread = (await open(app, g, { propertyId: gone })).json().id as string;
+      await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [g.id]);
+      try { assert.deepEqual(refusal(await propose(app, o, gone, gThread)), { status: 409, code: 'conflict', reason: 'taker_gone' }); }
+      finally { await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [g.id]); }
+      assert.equal((await dealRows(gone)).length, 0);
+      assert.equal((await dealRows(wanted)).length, 0);
+    } finally { await app.close(); }
+  });
+
+  test('403 blocked, in either direction, when the pair blocked each other after the contact; nothing is written and no take is spent', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);
+      for (const [blocker, blocked] of [[o, t], [t, o]] as const) {
+        await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker.id, blocked.id]);
+        try {
+          assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 403, code: 'blocked' });
+          assert.deepEqual([(await dealRows(ad)).length, await meters(), (await notices(t)).length], [0, 0, 0]);
+        } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [blocker.id, blocked.id]); }
+      }
+      assert.equal((await propose(app, o, ad, thread)).statusCode, 200, 'the block lifted, the proposal goes');
+    } finally { await app.close(); }
+  });
+
+  test('429 rate_limited with a retry-after: three proposals a day to one person, the fourth is refused and writes nothing', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const made: Array<{ ad: string; thread: string }> = [];
+      for (let i = 0; i < 4; i++) made.push(await contacted(app, `شقة رقم ${i + 1}`));
+      for (const m of made.slice(0, 3)) assert.equal((await propose(app, o, m.ad, m.thread)).statusCode, 200);
+      const fourth = await propose(app, o, made[3].ad, made[3].thread);
+      assert.deepEqual(refusal(fourth), { status: 429, code: 'rate_limited' });
+      assert.equal(fourth.headers['retry-after'], '3600');
+      assert.equal((await dealRows(made[3].ad)).length, 0);
+      assert.equal((await notices(t)).length, 3, 'the refused proposal asked nobody');
+    } finally { await app.close(); }
+  });
+
+  test('the body and the path are held: a bad id, a missing thread, an extra field are 400; no token is 401', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);
+      const post = (url: string, payload: unknown, headers = o.headers) => app.inject({ method: 'POST', url, headers, payload: payload as object });
+      assert.equal((await post('/api/v1/properties/not-a-uuid/deal', { threadId: thread })).statusCode, 400);
+      assert.equal((await post(`/api/v1/properties/${ad}/deal`, {})).statusCode, 400);
+      assert.equal((await post(`/api/v1/properties/${ad}/deal`, { threadId: 'x' })).statusCode, 400);
+      assert.equal((await post(`/api/v1/properties/${ad}/deal`, { threadId: thread, takerId: t.id })).statusCode, 400);
+      assert.equal((await post(`/api/v1/properties/${ad}/deal`, { threadId: thread }, APP)).statusCode, 401);
+      assert.equal((await dealRows(ad)).length, 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
+  test('yes: 200 confirmed, the ad is closed, the publisher is told once; the answer cannot be given twice, and nobody but the person named can give it', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread, id } = await proposed(app);
+      // Not the owner, not a stranger, not a deal that is not there: ONE answer, and the deal stays open.
+      const refused = [await answer(app, o, id, true), await answer(app, s, id, true), await answer(app, t, NOWHERE, true)];
+      for (const r of refused) assert.deepEqual(refusal(r), { status: 404, code: 'not_found' });
+      assert.equal(new Set(refused.map((r) => r.body)).size, 1);
+      assert.deepEqual([(await dealRows(ad))[0].state, await dealStatus(ad)], ['proposed', 'available']);
+
+      await clearInbox();
+      const res = await answer(app, t, id, true);
+      assert.equal(res.statusCode, 200, res.body);
+      const d = res.json().deal;
+      assert.equal(res.body, JSON.stringify({ deal: {
+        id, propertyId: ad, propertyTitle: TITLE, state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt } }));
+      assert.ok(typeof d.answeredAt === 'string' && !Number.isNaN(Date.parse(d.answeredAt)));
+      assert.equal(await dealStatus(ad), 'closed');
+      assert.deepEqual(await notices(o), [{
+        type: 'dealConfirmed', title: 'تأكيد أخذ عقارك',
+        body: `أُغلق إعلان «${TITLE}» بعد تأكيد الطرف الآخر، ويمكنه الآن تقييمك.`,
+        target_type: 'property', target_id: ad, opens: null, actor_id: t.id, by_system: false }]);
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+      assert.deepEqual(refusal(await answer(app, t, id, false)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+      assert.equal((await notices(o)).length, 1, 'a refused answer told nobody');
+      // A confirmed deal stands in the thread for both sides.
+      assert.deepEqual([(await strip(app, o, thread)).json().deal.state, (await strip(app, t, thread)).json().deal.state], ['confirmed', 'confirmed']);
+    } finally { await app.close(); }
+  });
+
+  test('no: 200 declined, the ad stands, the publisher is told; the same person cannot be named for that ad again for a day', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread, id } = await proposed(app);
+      await clearInbox();
+      const res = await answer(app, t, id, false);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.json().deal.state, 'declined'); assert.equal(res.json().deal.mine, 'taker');
+      assert.equal(await dealStatus(ad), 'available', 'a no closes nothing');
+      assert.deepEqual((await notices(o)).map((x) => [x.type, x.title, x.target_id]), [['dealDeclined', 'لم يتم تأكيد أخذ العقار', ad]]);
+      assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'declined_recently' });
+      assert.equal((await dealRows(ad)).length, 1);
+    } finally { await app.close(); }
+  });
+
+  test('an ad that ran out by TIME since the proposal: the strip already says voided; the answer is 409 voided, voids the row, and closes nothing', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread, id } = await proposed(app);
+      await inEtl("UPDATE properties SET expires_at = now() - interval '1 hour' WHERE id = $1", [ad]);
+      assert.equal((await dealRows(ad))[0].state, 'proposed', 'a leave-by-time changes no row, so no trigger saw it');
+      assert.equal((await strip(app, t, thread)).json().deal.state, 'voided', 'the strip reads the live view');
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'voided' });
+      assert.deepEqual([(await dealRows(ad))[0].state, await dealStatus(ad)], ['voided', 'available']);
+      // Settled now: the next answer is the plain "not open".
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+    } finally { await app.close(); }
+  });
+
+  test('an ad taken off the live view by a write voids the proposal at once, tells nobody, and the answer finds it voided', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, id } = await proposed(app);
+      await clearInbox();
+      await inEtl('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
+      assert.equal((await dealRows(ad))[0].state, 'voided');
+      assert.deepEqual([(await notices(o)).length, (await notices(t)).length], [0, 0], 'a void tells nobody');
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+    } finally { await app.close(); }
+  });
+
+  test('403 blocked when the owner blocked the person named: the deal stays open and nothing is closed', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, id } = await proposed(app);
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [o.id, t.id]);
+      try {
+        assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 403, code: 'blocked' });
+        assert.deepEqual([(await dealRows(ad))[0].state, await dealStatus(ad)], ['proposed', 'available']);
+      } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [o.id, t.id]); }
+    } finally { await app.close(); }
+  });
+
+  test('the body is held: accept must be present, a boolean, alone; the id must be a uuid; no token is 401', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, id } = await proposed(app);
+      const post = (url: string, payload: unknown, headers = t.headers) => app.inject({ method: 'POST', url, headers, payload: payload as object });
+      assert.equal((await post(`/api/v1/deals/${id}/answer`, {})).statusCode, 400);
+      assert.equal((await post(`/api/v1/deals/${id}/answer`, { accept: 'maybe' })).statusCode, 400);
+      assert.equal((await post(`/api/v1/deals/${id}/answer`, { accept: true, note: 'x' })).statusCode, 400);
+      assert.equal((await post('/api/v1/deals/nope/answer', { accept: true })).statusCode, 400);
+      assert.equal((await post(`/api/v1/deals/${id}/answer`, { accept: true }, APP)).statusCode, 401);
+      assert.deepEqual([(await dealRows(ad))[0].state, await dealStatus(ad)], ['proposed', 'available']);
+    } finally { await app.close(); }
+  });
+});
+
+describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
+  test('200 withdrawn: the person named is told by a system notice; only the owner can; it cannot be done twice; the ad can be proposed again at once', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread, id } = await proposed(app);
+      for (const who of [t, s]) assert.deepEqual(refusal(await withdraw(app, who, id)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await withdraw(app, o, NOWHERE)), { status: 404, code: 'not_found' });
+      assert.equal((await dealRows(ad))[0].state, 'proposed');
+
+      await clearInbox();
+      const res = await withdraw(app, o, id);
+      assert.equal(res.statusCode, 200, res.body);
+      const d = res.json().deal;
+      assert.equal(res.body, JSON.stringify({ deal: {
+        id, propertyId: ad, propertyTitle: TITLE, state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt } }));
+      assert.deepEqual(await notices(t), [{
+        type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${TITLE}».`,
+        target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
+      assert.deepEqual(refusal(await withdraw(app, o, id)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+      assert.equal(await dealStatus(ad), 'available');
+      // A withdrawal is no refusal: no cooldown, the ad goes again.
+      assert.equal((await propose(app, o, ad, thread)).statusCode, 200);
+    } finally { await app.close(); }
+  });
+
+  test('the path is held: a bad id is 400, no token is 401', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { id } = await proposed(app);
+      assert.equal((await withdraw(app, o, 'nope')).statusCode, 400);
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/deals/${id}/withdraw`, headers: APP })).statusCode, 401);
+    } finally { await app.close(); }
+  });
+});
+
+describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
+  test('no deal yet: null, and the ads this person contacted that can be proposed, newest contact first, wanted ads left out; the person named is offered none', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const a = await contacted(app, 'الأولى'); const b = await contacted(app, 'الثانية');
+      const wanted = await advert(o, 'مطلوب', 'wanted'); await contact(app, wanted);
+      // The route never records a contact for a wanted ad, so a contact row is planted (an ad edited into a wanted ad after it was
+      // contacted); and an ad contacted and then paused. Neither is offered: a filter that the route's own records never test.
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, o.id, t.id]);
+      const paused = await advert(o, 'موقوفة'); await contact(app, paused);
+      await inEtl('UPDATE properties SET is_active = false WHERE id = $1', [paused]);
+      const res = await strip(app, o, a.thread);
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ propertyId: b.ad, title: 'الثانية' }, { propertyId: a.ad, title: 'الأولى' }] }));
+      assert.equal((await strip(app, t, a.thread)).body, JSON.stringify({ deal: null, candidates: [] }));
+      // The stranger has a thread with o but contacted none of o's ads: nothing to propose to them.
+      const sThread = (await open(app, s, { otherUserId: o.id })).json().id as string;
+      assert.equal((await strip(app, o, sThread)).body, JSON.stringify({ deal: null, candidates: [] }));
+    } finally { await app.close(); }
+  });
+
+  test('at most five candidates, and an ad with an open proposal is not offered again', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const made: Array<{ ad: string; thread: string }> = [];
+      for (let i = 0; i < 6; i++) made.push(await contacted(app, `شقة ${i + 1}`));
+      const r = (await strip(app, o, made[0].thread)).json();
+      assert.deepEqual(r.candidates.map((x: { propertyId: string }) => x.propertyId), made.slice(1).reverse().map((m) => m.ad));
+      assert.equal((await propose(app, o, made[5].ad, made[0].thread)).statusCode, 200);
+      const after = (await strip(app, o, made[0].thread)).json();
+      assert.deepEqual(after.candidates.map((x: { propertyId: string }) => x.propertyId), made.slice(0, 5).reverse().map((m) => m.ad), 'the proposed ad left the offer and the sixth came in');
+      assert.equal(after.deal.propertyId, made[5].ad); assert.equal(after.deal.state, 'proposed');
+    } finally { await app.close(); }
+  });
+
+  test('the pair\'s open proposal comes first even when a settled deal is NEWER; with nothing open, the newest deal; a new proposal comes first again', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const a = await proposed(app);                                       // open, and the OLDEST
+      const b = await contacted(app, 'شقة ثانية');
+      const pb = await propose(app, o, b.ad, b.thread); assert.equal(pb.statusCode, 200, pb.body);
+      assert.equal((await withdraw(app, o, pb.json().deal.id)).statusCode, 200);   // settled, and NEWER than a
+      for (const who of [o, t]) {
+        const r = (await strip(app, who, a.thread)).json();
+        assert.deepEqual([r.deal.propertyId, r.deal.state], [a.ad, 'proposed'], 'a newer settled deal hid the open one');
+      }
+      // Nothing open any more: the newest deal is b's, withdrawn.
+      assert.equal((await answer(app, t, a.id, false)).statusCode, 200);
+      const settled = (await strip(app, o, a.thread)).json();
+      assert.deepEqual([settled.deal.propertyId, settled.deal.state], [b.ad, 'withdrawn']);
+      // A new proposal is open again, and comes first for both sides.
+      const d = await contacted(app, 'شقة ثالثة');
+      assert.equal((await propose(app, o, d.ad, d.thread)).statusCode, 200);
+      const now = (await strip(app, t, a.thread)).json();
+      assert.deepEqual([now.deal.propertyId, now.deal.state, now.deal.mine], [d.ad, 'proposed', 'taker']);
+    } finally { await app.close(); }
+  });
+
+  test('404 for a thread that is not there, a thread the caller is not in, and a pair that blocked each other; 400 for a bad id; 401 for no token', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread } = await contacted(app);
+      const foreign = (await open(app, t, { otherUserId: s.id })).json().id as string;
+      assert.deepEqual(refusal(await strip(app, o, NOWHERE)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await strip(app, o, foreign)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await strip(app, g, thread)), { status: 404, code: 'not_found' });
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t.id, o.id]);
+      try { assert.deepEqual(refusal(await strip(app, o, thread)), { status: 404, code: 'not_found' }); }
+      finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [t.id, o.id]); }
+      assert.equal((await strip(app, o, 'nope')).statusCode, 400);
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: APP })).statusCode, 401);
+    } finally { await app.close(); }
+  });
+});

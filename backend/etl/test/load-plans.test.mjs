@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 41, planned: 6, excused: 35 },
-    'the forty-one, six planned and thirty-five excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 42, planned: 6, excused: 36 },
+    'the forty-two, six planned and thirty-six excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 41, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 42, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,7 +286,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The fifteen functions the excuses name.
+  // The sixteen functions the excuses name.
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
   complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
@@ -300,6 +300,7 @@ const BODIES = {
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
+  trg_properties_void_deals: '9db59b4c4eeef3da5ce1af9f0bedd8fe',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
   trg_submission_tells_moderators: 'ca92ad1748562f3ee09d6f1bcab9953b',
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which

@@ -437,7 +437,7 @@ void main() {
       await pumpEventQueue();
       expect(inbox.mutedAtAsk.last, <NotificationType>{
         NotificationType.newRating, NotificationType.newComment, NotificationType.matchingProject,
-        NotificationType.goodInterest, NotificationType.contactRequest,
+        NotificationType.goodInterest, NotificationType.contactRequest, NotificationType.propertyRated,
       });
       await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, false);
       await pumpEventQueue();

@@ -137,12 +137,16 @@ export enum NotificationTarget {
 export enum NotificationType {
   APPLICATION_UPDATE = "applicationUpdate",
   CONTACT_REQUEST = "contactRequest",
+  DEAL_CONFIRMED = "dealConfirmed",
+  DEAL_DECLINED = "dealDeclined",
+  DEAL_PROPOSED = "dealProposed",
   GOOD_INTEREST = "goodInterest",
   LISTING_UPDATE = "listingUpdate",
   MATCHING_PROJECT = "matchingProject",
   NEW_COMMENT = "newComment",
   NEW_MESSAGE = "newMessage",
   NEW_RATING = "newRating",
+  PROPERTY_RATED = "propertyRated",
   PROPERTY_UPDATE = "propertyUpdate",
   REQUEST_UPDATE = "requestUpdate",
   SERVICE_REQUESTED = "serviceRequested",
@@ -175,6 +179,14 @@ export enum PriceUnit {
   PER_WEEK = "perWeek",
   TOTAL = "total",
   UNSTATED = "unstated",
+}
+
+export enum PropertyDealState {
+  CONFIRMED = "confirmed",
+  DECLINED = "declined",
+  PROPOSED = "proposed",
+  VOIDED = "voided",
+  WITHDRAWN = "withdrawn",
 }
 
 export enum PropertyDealStatus {
@@ -409,6 +421,14 @@ export interface Accounts {
   verificationNote: Generated<string>;
   verificationStatus: Generated<VerificationStatus>;
   verifiedAt: Timestamp | null;
+}
+
+export interface AdvertContacts {
+  advertId: string;
+  firstAt: Generated<Timestamp>;
+  kind: string;
+  otherId: string;
+  ownerId: string;
 }
 
 export interface AppConfig {
@@ -1569,6 +1589,17 @@ export interface PropertiesLive {
   updatedAt: Timestamp | null;
 }
 
+export interface PropertyDeals {
+  answeredAt: Timestamp | null;
+  id: Generated<string>;
+  ownerId: string;
+  propertyId: string;
+  propertyTitle: string;
+  proposedAt: Generated<Timestamp>;
+  state: Generated<PropertyDealState>;
+  takerId: string;
+}
+
 export interface PropertyGroups {
   key: string;
   label: string;
@@ -2181,6 +2212,7 @@ export interface DB {
   accountIdentity: AccountIdentity;
   accountModeration: AccountModeration;
   accounts: Accounts;
+  advertContacts: AdvertContacts;
   appConfig: AppConfig;
   appConfigPublic: AppConfigPublic;
   applications: Applications;
@@ -2261,6 +2293,7 @@ export interface DB {
   projectTypeTrades: ProjectTypeTrades;
   properties: Properties;
   propertiesLive: PropertiesLive;
+  propertyDeals: PropertyDeals;
   propertyGroups: PropertyGroups;
   propertyImages: PropertyImages;
   propertyOfferTypes: PropertyOfferTypes;

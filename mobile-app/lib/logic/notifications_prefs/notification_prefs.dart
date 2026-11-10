@@ -80,7 +80,15 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.newMessage:
       return NotificationChannel.messages;
 
+    // The property deal (S-A). ONLY the question can never be muted: «هل أخذت هذا العقار؟» is a person waiting on the recipient's
+    // answer, the standing a direct message has. The results are not: nobody waits on the owner's reply to «تأكيد أخذ عقارك», so
+    // they ride the switch that already says "something of mine moved" (beside propertyUpdate), and a rating of the owner rides
+    // the ratings switch (beside newRating). A table test (prefs_and_profile_test.dart) holds all four exactly.
+    case NotificationType.dealProposed:
+      return NotificationChannel.messages;
+
     case NotificationType.newRating:
+    case NotificationType.propertyRated:
     case NotificationType.newComment:
     case NotificationType.goodInterest:
     case NotificationType.contactRequest:
@@ -117,6 +125,8 @@ NotificationChannel channelFor(NotificationType type) {
     // Same grouping and same reasoning as the sponsored ads: a decision on
     // your own listing is "something of mine moved".
     case NotificationType.propertyUpdate:
+    case NotificationType.dealConfirmed:
+    case NotificationType.dealDeclined:
       return NotificationChannel.myWork;
 
     // And the marketplace's decisions with them. Note what this means for an

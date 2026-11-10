@@ -54,6 +54,8 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 export const NOTIFICATION_TYPES = [
   'newRating', 'newComment', 'serviceRequested', 'matchingProject', 'goodInterest', 'applicationUpdate',
   'requestUpdate', 'contactRequest', 'newMessage', 'sponsoredAdUpdate', 'propertyUpdate', 'listingUpdate', 'system',
+  // 0395, the property deal (S-A): the four move as one set with the enum and the apps. propertyRated has no sender until S-B.
+  'dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated',
 ] as const;
 export type NotificationType = typeof NOTIFICATION_TYPES[number];
 

@@ -180,7 +180,12 @@ describe('what firestore.rules re-types by hand', () => {
     const block = /request\.resource\.data\.type in \[([\s\S]*?)\]/.exec(rules);
     assert.ok(block, 'the notification type allowlist moved');
     const listed = [...block[1].matchAll(/'([a-zA-Z]+)'/g)].map((m) => m[1]);
-    assert.deepEqual(pgEnums.get('notification_type'), listed);
+    // The four DEAL types (0395) are the server's alone: nothing on Firestore creates them, so the client-write allowlist
+    // does NOT carry them, and this pin holds that — widening it would let any Firestore client write a deal notice into
+    // another account's inbox.
+    const DEAL = ['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated'];
+    assert.deepEqual(pgEnums.get('notification_type').filter((t) => !DEAL.includes(t)), listed);
+    for (const t of DEAL) assert.ok(!listed.includes(t), `${t} must stay out of the client-write allowlist`);
   });
 
   test('notification_target matches, minus the push-only one', () => {
@@ -222,7 +227,10 @@ describe('the deliberate divergences, so they are decisions and not drift', () =
     // calls its own uploader — and the four kinds are the store's prefixes (plan §8).
     // `notification_place` (0374) is the server's: what a tap opens when a notice is about no row. Its source is core's
     // NOTIFICATION_PLACES, which 0374's test holds it equal to; the app reads the names as targetType.
-    const invented = ['request_photo_kind', 'saved_kind', 'device_platform', 'outbox_status', 'upload_kind', 'notification_place'];
+    // `property_deal_state` (0396) is the server's: how a property deal stands. The apps read the strings off the deal
+    // route's answer; its source is core's DEAL_STATES, which 0396's test holds it equal to.
+    const invented = ['request_photo_kind', 'saved_kind', 'device_platform', 'outbox_status', 'upload_kind', 'notification_place',
+      'property_deal_state'];
     const external = ['registry_outcome', 'complaint_actor', 'otp_channel', 'notification_target'];
     const accounted = new Set([...Object.keys(PORTS), ...invented, ...external]);
     const orphans = [...pgEnums.keys()].filter((n) => !accounted.has(n));

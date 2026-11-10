@@ -1,0 +1,138 @@
+// منصة مقاولون — the property deal over HTTP (S-A, migrations 0395/0396; owner, 10 Nov 2026):
+//   POST /api/v1/properties/:id/deal   {threadId}  the owner proposes «تم الاتفاق مع فلان» to the other party of a thread
+//   POST /api/v1/deals/:id/answer      {accept}    the person named says yes (closes the ad) or no
+//   POST /api/v1/deals/:id/withdraw                the owner takes an open proposal back
+//   GET  /api/v1/chats/:id/deal                    what the chat strip draws: this pair's deal, and the ads that can be proposed
+// Every route is signed-in only and party-only. "Not yours" and "not there" are ONE answer, 404, on all four: a deal id or a
+// property id cannot be walked to learn whose it is, and a person who never contacted the ad is a stranger the owner cannot name.
+// The refusals about the caller's OWN ad and OWN thread are 403 `blocked` and 409 `conflict` with a `reason` (below).
+import type { FastifyInstance } from 'fastify';
+import { withActor } from '../../core/src/actor.ts';
+import { answerDeal, proposeDeal, threadDeal, withdrawDeal, DEAL_STATES } from '../../core/src/deals.ts';
+import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
+import { UUID_PATTERN } from '../../core/src/ids.ts';
+
+const ERROR_WITH_FIELD = {
+  type: 'object',
+  properties: {
+    error: {
+      type: 'object',
+      properties: { code: { type: 'string' }, reason: { type: 'string' }, field: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } } },
+      required: ['code'],
+    },
+  },
+  required: ['error'],
+} as const;
+
+// The wire reason for "this deal is already settled" (confirmed, declined, withdrawn or voided). NOT `not_open`: that is D13's reason for a
+// project that takes no more quotes, and the apps map it to THAT sentence. The database door's own outcome is still `not_open`.
+const SETTLED = 'deal_settled';
+
+export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
+  const { signedIn } = guards(deps);
+  const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
+  const REFUSALS = { ...errorResponses, 400: ERROR_WITH_FIELD, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };
+  const DEAL = {
+    type: 'object', additionalProperties: false,
+    properties: {
+      id: { type: 'string' }, propertyId: { type: 'string' }, propertyTitle: { type: 'string' },
+      state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
+      proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
+    },
+    required: ['id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt'],
+  } as const;
+  const ONE_DEAL = { type: 'object', additionalProperties: false, properties: { deal: DEAL }, required: ['deal'] } as const;
+
+  // The owner proposes. 200 {deal}. 404 for an ad that is not theirs, a thread that is not theirs, or a person who never contacted
+  // THIS ad; 403 `blocked`; 409 `conflict` with reason wanted | not_live | taker_gone | already_proposed | declined_recently;
+  // 429 `rate_limited` (ten an hour and thirty a day per owner, three a day per person named). Its `Retry-After: 3600` is a MINIMUM wait,
+  // not a promise: the hourly meter clears in an hour, but the daily ones (thirty an owner, three a pair) can need longer, and the door
+  // answers one outcome for both, so a client that retries after an hour may be refused once more, at no cost.
+  app.post('/api/v1/properties/:id/deal', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['threadId'], properties: { threadId: UUID } },
+      response: { 200: ONE_DEAL, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { threadId } = req.body as { threadId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => proposeDeal(tx, id, threadId));
+    switch (out.outcome) {
+      case 'proposed': return reply.code(200).send({ deal: out.deal });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'blocked': return fail(reply, 403, 'blocked');
+      case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+      case 'wanted': case 'not_live': case 'taker_gone': case 'already_proposed': case 'declined_recently':
+        return fail(reply, 409, 'conflict', { reason: out.outcome });
+    }
+  });
+
+  // The person named answers. 200 {deal} (state confirmed | declined). 404 for a deal that is not theirs; 403 `blocked`; 409
+  // `conflict` reason deal_settled (already settled) or voided (the ad left the live set: the deal is voided now, nothing closed).
+  app.post('/api/v1/deals/:id/answer', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['accept'], properties: { accept: { type: 'boolean' } } },
+      response: { 200: ONE_DEAL, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { accept } = req.body as { accept: boolean };
+    const out = await withActor(r.tx, r.actor, (tx) => answerDeal(tx, id, accept));
+    switch (out.outcome) {
+      case 'confirmed': case 'declined': return reply.code(200).send({ deal: out.deal });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'blocked': return fail(reply, 403, 'blocked');
+      case 'voided': return fail(reply, 409, 'conflict', { reason: 'voided' });
+      case 'not_open': return fail(reply, 409, 'conflict', { reason: SETTLED });
+    }
+  });
+
+  // The owner withdraws. 200 {deal} (state withdrawn). 404 for a deal that is not theirs; 409 `conflict` reason deal_settled.
+  app.post('/api/v1/deals/:id/withdraw', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      response: { 200: ONE_DEAL, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => withdrawDeal(tx, id));
+    switch (out.outcome) {
+      case 'withdrawn': return reply.code(200).send({ deal: out.deal });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_open': return fail(reply, 409, 'conflict', { reason: SETTLED });
+    }
+  });
+
+  // What the strip draws for this thread: {deal: this pair's open proposal or newest deal | null, candidates: the caller's ads this
+  // person contacted that can be proposed, at most five}. 404 for a thread the caller is not a party to or a block has closed.
+  app.get('/api/v1/chats/:id/deal', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      response: {
+        200: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            deal: { anyOf: [DEAL, { type: 'null' }] },
+            candidates: {
+              type: 'array',
+              items: { type: 'object', additionalProperties: false, properties: { propertyId: { type: 'string' }, title: { type: 'string' } }, required: ['propertyId', 'title'] },
+            },
+          },
+          required: ['deal', 'candidates'],
+        },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => threadDeal(tx, id));
+    if (!out) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(out);
+  });
+}

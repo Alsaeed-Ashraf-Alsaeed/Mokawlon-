@@ -73,6 +73,23 @@ enum NotificationType {
   listingUpdate,
 
   system,
+
+  // THE PROPERTY DEAL (S-A, migrations 0395/0396; owner, 10 Nov 2026). The server writes all four, person to person, and they
+  // are in the database's enum after the thirteen above, in this order. They are NOT in `firestore.rules`: nothing on Firestore
+  // creates them, so the client-write allowlist stays as narrow as it was. An older build that does not know them draws a
+  // generic notice ([notificationTypeFromWire]).
+
+  /// The publisher says «تم الاتفاق مع فلان»: the person named is asked «هل أخذت هذا العقار؟». Opens the chats list.
+  dealProposed,
+
+  /// The person named said yes: the ad is closed and the publisher may be rated. Opens the ad.
+  dealConfirmed,
+
+  /// The person named said no: the ad stands. Opens the ad.
+  dealDeclined,
+
+  /// The person named rated the publisher (S-B, a later push: the value ships now so the set moves as one). Opens the account.
+  propertyRated,
 }
 
 /// Wire encoding for [NotificationType].
@@ -105,6 +122,14 @@ extension NotificationTypeWire on NotificationType {
         return 'listingUpdate';
       case NotificationType.system:
         return 'system';
+      case NotificationType.dealProposed:
+        return 'dealProposed';
+      case NotificationType.dealConfirmed:
+        return 'dealConfirmed';
+      case NotificationType.dealDeclined:
+        return 'dealDeclined';
+      case NotificationType.propertyRated:
+        return 'propertyRated';
     }
   }
 }

@@ -235,7 +235,15 @@ export async function openThreadByAdvert(
   const { rows: [ad] } = await tx.query(`SELECT ${src.owner} AS owner_id, title FROM ${src.view} WHERE id = $1`, [advert.id]);
   if (!ad) return { outcome: 'unknown' };
   const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
-  return openThread(tx, String(ad.owner_id), summary, null);
+  const out = await openThread(tx, String(ad.owner_id), summary, null);
+  // S-A (0396): a property's contact is written down once the thread is open, so the owner can later name this person — and only
+  // a person who contacted THAT ad — in a deal. Only a thread the caller can read (`otherId` set: not closed by a block), and
+  // only a property: a listing's or a sponsored ad's contact is not a deal's. The door re-reads the live set itself and records
+  // nothing for a wanted ad, the owner's own ad, or an ad that is not live.
+  if (out.outcome === 'opened' && out.otherId !== null && advert.kind === 'property') {
+    await tx.query(`SELECT advert_contact_note('property', $1)`, [advert.id]);
+  }
+  return out;
 }
 
 /**

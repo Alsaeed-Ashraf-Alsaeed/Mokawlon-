@@ -39,6 +39,14 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.inventory_2_outlined;
     case NotificationType.system:
       return Icons.info_outline;
+    case NotificationType.dealProposed:
+      return Icons.handshake_outlined;
+    case NotificationType.dealConfirmed:
+      return Icons.task_alt_outlined;
+    case NotificationType.dealDeclined:
+      return Icons.highlight_off_outlined;
+    case NotificationType.propertyRated:
+      return Icons.star_outline_rounded;
   }
 }
 
@@ -78,6 +86,16 @@ Color notificationTypeColor(NotificationType type) {
       return MyStyles.c2;
     case NotificationType.system:
       return const Color(0xFF5B6B60);
+    // The property deal: a question (the brand green), the yes (the approval green), the no, and the star the rating row
+    // already wears (newRating's amber).
+    case NotificationType.dealProposed:
+      return MyStyles.c2;
+    case NotificationType.dealConfirmed:
+      return const Color(0xFF2F8F5B);
+    case NotificationType.dealDeclined:
+      return const Color(0xFFB3402B);
+    case NotificationType.propertyRated:
+      return const Color(0xFFE0A612);
   }
 }
 

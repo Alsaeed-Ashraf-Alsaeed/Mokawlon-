@@ -226,6 +226,12 @@ const APP_DEFINERS = [
   // only for a row properties_live shows, and NULL otherwise, as for nobody.
   { sig: 'property_advertiser_name(uuid)', call: 'property_advertiser_name($1)',
     open: 'the advertiser name REGA requires beside a live advert, which the page publishes; NULL for anything not live' },
+  // S-A (0396): the property deal. Each derives the caller and refuses one with no session; the deal's three doors answer
+  // `unknown` for a deal or an ad that is not the caller's, as for one that is not there.
+  { sig: 'advert_contact_note(text,uuid)', call: "advert_contact_note('property', $1)", open: null },
+  { sig: 'property_deal_propose(uuid,uuid)', call: 'property_deal_propose($1, $2)', open: null },
+  { sig: 'property_deal_answer(uuid,boolean)', call: 'property_deal_answer($1, true)', open: null },
+  { sig: 'property_deal_withdraw(uuid)', call: 'property_deal_withdraw($1)', open: null },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
   { sig: 'contractor_is_visible(uuid)', call: 'contractor_is_visible($1)',
@@ -1171,8 +1177,11 @@ describe('every table can be addressed and secured', () => {
     // `mokawlon_app` 103 -> 104 and `mokawlon_ro` 75 -> 76: `contractor_portfolio_photos` (0365), a project's pictures
     // after its cover, read as the project is read (its policy asks the parent), by the two roles that read the
     // portfolio; the worker reads neither.
+    // `mokawlon_app` 104 -> 106: `advert_contacts` and `property_deals` (0396), the property deal's two tables. The app reads
+    // them under their policies (the owner reads the contacts of their own ads; the two parties read their deal); the
+    // reporting role and the worker read neither.
     const EXPECTED_READABLE = {
-      mokawlon_app: 104, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 106, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -2985,6 +2994,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_reviews_gate', 'trg_reviews_reply', 'trg_reviews_aggregate',
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
+      'trg_properties_void_deals',                         // S-A: an ad that left the live set voids its open proposal (0396)
+      'advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw',  // S-A: the property deal (0396)
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
@@ -3979,6 +3990,11 @@ describe('a grant cannot be talked into anything', () => {
       // row and the badge. Each writes what it was TOLD — nothing a new body could recompute.
       ['نفاذ\'s handshake: claimed, settled, bound (0293), and the identity written by nafath_assert (0170)',
        ['nafath_transaction_claim', 'nafath_transaction_settle', 'nafath_bind', 'nafath_assert']],
+      // S-A (0396): the property deal. The contact is written down once; a proposal, an answer and a withdrawal write the state
+      // the people SAID, with the notice that tells the other side — a record of a moment, called from core (chat.ts, deals.ts)
+      // inside the write itself. No row holds a result of another function that a new body could recompute differently.
+      ['the property deal: a contact noted, a proposal made, answered and withdrawn (0396), first called from core',
+       ['advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

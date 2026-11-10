@@ -91,6 +91,21 @@ void main() {
       expect(NotificationChannel.matchingProjects.canMute, isTrue);
     });
 
+    test('the property deal (S-A): the question can never be muted, its results ride the switches that name them — each exactly', () {
+      // A table, not a spot check: moving dealProposed into a mutable channel would cost a person the question they were asked, and
+      // the other three drifting would put a result behind a switch that does not say so.
+      expect(channelFor(NotificationType.dealProposed), NotificationChannel.messages);
+      expect(channelFor(NotificationType.dealConfirmed), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.dealDeclined), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.propertyRated), NotificationChannel.reputationAndLeads);
+      expect(channelFor(NotificationType.dealProposed).canMute, isFalse);
+      for (final NotificationType t in <NotificationType>[
+        NotificationType.dealConfirmed, NotificationType.dealDeclined, NotificationType.propertyRated,
+      ]) {
+        expect(channelFor(t).canMute, isTrue, reason: '$t has a switch of its own to silence it');
+      }
+    });
+
     test('everything is on by default', () {
       for (final NotificationChannel channel in NotificationChannel.values) {
         expect(NotificationPrefs.instance.isEnabled(channel), isTrue);
