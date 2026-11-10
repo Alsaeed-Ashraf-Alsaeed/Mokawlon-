@@ -58,6 +58,15 @@ import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
 /// add a good) now lives in a bottom sheet or a pushed sub-page. What is left
 /// here is what a profile should be: who you are, then a short, grouped index
 /// of what you can do - with the destructive actions last and in red.
+///
+/// The owner, 10 Nov 2026: "in the profile changing anything should be under a section and on the top are
+/// the activities", answered "edits on their own page". So this scroll is who you are, the banners that ask
+/// for something, then «نشاطي»; and ONE row, [kSettingsTitle], opens a page holding every edit (the
+/// profile, a contractor's services and work, the settings) with help, legal, signing out and deletion. A
+/// guest has nothing to edit and keeps the help and legal rows here.
+/// The row on «حسابي» and the title of the page it opens.
+const String kSettingsTitle = 'تعديل حسابي والإعدادات';
+
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
     super.key,
@@ -82,6 +91,17 @@ class _ProfilePageState extends State<ProfilePage> {
   bool isSigningOut = false;
   bool isDeletingAccount = false;
 
+  /// Bumped on every [setState] here. The page [_openSettings] pushes is its own route, which this
+  /// page's rebuilds do not reach, yet its rows read this state (the avatar's spinner, the
+  /// availability switch, signing out, deleting): it listens to this and redraws with it.
+  final ValueNotifier<int> _redraws = ValueNotifier<int>(0);
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _redraws.value++;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -89,6 +109,12 @@ class _ProfilePageState extends State<ProfilePage> {
     if (widget.requestServiceSignal > 0) {
       _handleRequestServiceSignal();
     }
+  }
+
+  @override
+  void dispose() {
+    _redraws.dispose();
+    super.dispose();
   }
 
   @override
@@ -186,12 +212,11 @@ class _ProfilePageState extends State<ProfilePage> {
                       user: user,
                       onFix: _fixProfileGap,
                     ),
-                    _buildProfileGroup(user),
-                    if (_isContractor) _buildWorkGroup(user),
                     _buildActivityGroup(),
                   ],
                   if (_isContractor) const CommissionPanel(),
-                  _buildAccountGroup(),
+                  // Every edit, help and legal behind one row; a guest has no account to edit.
+                  if (isGuestUser) _buildAccountGroup() else _buildSettingsEntry(),
                 ].asMap().entries.map(
                       (MapEntry<int, Widget> e) => EntranceAnimation(
                         index: e.key,
@@ -204,6 +229,118 @@ class _ProfilePageState extends State<ProfilePage> {
           },
         ),
       ),
+    );
+  }
+
+  // ------------------------------------------------- تعديل حسابي والإعدادات
+
+  Widget _buildSettingsEntry() {
+    return ProfileGroup(
+      title: 'الحساب',
+      children: [
+        ProfileTile(
+          title: kSettingsTitle,
+          value: 'الملف الشخصي والإشعارات والدعم والخروج',
+          icon: Icons.manage_accounts_outlined,
+          onTap: _openSettings,
+        ),
+      ],
+    );
+  }
+
+  /// The edits page. It is built from this state, so every row keeps the flow it had on «حسابي» (the
+  /// same sheets, dialogs and spinners), and it redraws on [_redraws] and on the profile's own
+  /// updates. Signed-in only: a profile that has not arrived yet still gets help, legal and sign out.
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext routeContext) => Scaffold(
+          backgroundColor: AppTheme.surface,
+          appBar: AppTheme.appBar(routeContext, kSettingsTitle),
+          body: SafeArea(
+            top: false,
+            child: BlocBuilder<UsersCubit, UserStates>(
+              bloc: usersCubit,
+              buildWhen: (previous, current) => current is UserDataStates,
+              builder: (BuildContext _, UserStates __) => ValueListenableBuilder<int>(
+                valueListenable: _redraws,
+                builder: (BuildContext _, int __, Widget? ___) {
+                  final UserModel? user = _user;
+                  return ListView(
+                    padding: EdgeInsetsDirectional.only(top: 12.h, bottom: 32.h),
+                    children: <Widget>[
+                      if (_isSignedIn && user != null) ...<Widget>[
+                        _buildProfileGroup(user),
+                        if (_isContractor) _buildWorkGroup(user),
+                        _buildPreferencesGroup(user),
+                      ],
+                      _buildAccountGroup(),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ------------------------------------------------------------- الإعدادات
+
+  Widget _buildPreferencesGroup(UserModel user) {
+    return ProfileGroup(
+      title: 'الإعدادات',
+      children: [
+        ProfileTile(
+          title: 'إعدادات الإشعارات',
+          value: 'اختر ما يصلك من تنبيهات',
+          icon: Icons.notifications_none,
+          onTap: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => const NotificationSettingsPage(),
+            ),
+          ),
+        ),
+        if (_isContractor)
+          ProfileTile(
+            title: 'عرضي الافتراضي',
+            value: 'وفّر وقتك عند التقديم على المشاريع',
+            icon: Icons.bolt_outlined,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => const BidDefaultsPage(),
+              ),
+            ),
+          ),
+        // A contractor whose yard is full still sat at the top of the
+        // directory and still had to turn people away one call at a time.
+        if (_isContractor)
+          ProfileTile(
+            title: 'متاح لاستقبال أعمال',
+            value: user.isAvailable
+                ? 'يظهر ملفك للعملاء كمتاح للعمل'
+                : 'سيظهر للعملاء أنك غير متاح حاليًا',
+            icon: user.isAvailable
+                ? Icons.event_available_outlined
+                : Icons.event_busy_outlined,
+            showChevron: false,
+            busy: _savingAvailability,
+            trailing: Switch(
+              value: user.isAvailable,
+              activeThumbColor: AppTheme.accent,
+              onChanged: _savingAvailability
+                  ? null
+                  : (bool next) => _setAvailability(next),
+            ),
+          ),
+        ProfileTile(
+          title: 'الحسابات المحظورة',
+          value: 'إدارة من حظرتهم',
+          icon: Icons.block,
+          onTap: _openBlockedAccounts,
+        ),
+      ],
     );
   }
 
@@ -293,7 +430,6 @@ class _ProfilePageState extends State<ProfilePage> {
   // ------------------------------------------------------------------ نشاطي
 
   Widget _buildActivityGroup() {
-    final UserModel? user = _user;
     return ProfileGroup(
       title: 'نشاطي',
       children: [
@@ -320,17 +456,6 @@ class _ProfilePageState extends State<ProfilePage> {
             value: 'إعلاناتك العقارية وحالة مراجعتها',
             icon: Icons.home_work_outlined,
             onTap: _openMyProperties,
-          ),
-        if (!isGuestUser)
-          ProfileTile(
-            title: 'إعدادات الإشعارات',
-            value: 'اختر ما يصلك من تنبيهات',
-            icon: Icons.notifications_none,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const NotificationSettingsPage(),
-              ),
-            ),
           ),
         // Open to everyone, including guests: the shortlist is device-local,
         // and a guest browsing the directory is the person most likely to want
@@ -380,38 +505,6 @@ class _ProfilePageState extends State<ProfilePage> {
             onTap: _openIdeabooks,
           ),
         ),
-        if (!_isCustomer && !isGuestUser)
-          ProfileTile(
-            title: 'عرضي الافتراضي',
-            value: 'وفّر وقتك عند التقديم على المشاريع',
-            icon: Icons.bolt_outlined,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const BidDefaultsPage(),
-              ),
-            ),
-          ),
-        // A contractor whose yard is full still sat at the top of the
-        // directory and still had to turn people away one call at a time.
-        if (!_isCustomer && !isGuestUser && user != null)
-          ProfileTile(
-            title: 'متاح لاستقبال أعمال',
-            value: user.isAvailable
-                ? 'يظهر ملفك للعملاء كمتاح للعمل'
-                : 'سيظهر للعملاء أنك غير متاح حاليًا',
-            icon: user.isAvailable
-                ? Icons.event_available_outlined
-                : Icons.event_busy_outlined,
-            showChevron: false,
-            busy: _savingAvailability,
-            trailing: Switch(
-              value: user.isAvailable,
-              activeThumbColor: AppTheme.accent,
-              onChanged: _savingAvailability
-                  ? null
-                  : (bool next) => _setAvailability(next),
-            ),
-          ),
         // The contractor's half of "طلباتي": every offer they have filed, what
         // they quoted on each, and what the accepted ones add up to. Lives here
         // rather than as a sixth bottom-nav tab — five is already the limit of
@@ -456,12 +549,6 @@ class _ProfilePageState extends State<ProfilePage> {
           value: 'واتساب الدعم',
           icon: Icons.call_end,
           onTap: _contactSupport,
-        ),
-        ProfileTile(
-          title: 'الحسابات المحظورة',
-          value: 'إدارة من حظرتهم',
-          icon: Icons.block,
-          onTap: _openBlockedAccounts,
         ),
         // Guideline 5.1.1(i) wants the terms and privacy policy reachable from
         // inside the app, not only on the sign-up screen where they are
