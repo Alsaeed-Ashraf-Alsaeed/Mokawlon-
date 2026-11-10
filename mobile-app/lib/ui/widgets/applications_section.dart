@@ -1003,6 +1003,51 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
+  /// The customer, as the contractor hired on this project addresses them: the project's page names
+  /// no account for them (D2 sends a first name alone), so the conversation is opened BY THE PROJECT
+  /// they are hired on, and the server finds the customer (J2 by hire; owner item 21a).
+  ChatParty get _customerParty => ChatParty(
+        name: widget.askedService.posterFirstName,
+        hiredOnRequestId: widget.askedService.apiId,
+      );
+
+  /// «فتح المحادثة» for the contractor the customer hired: the thread the approval opened (one per
+  /// pair), or one about this project when none stands, and its room. A project the server does not
+  /// hold this contractor on (un-hired meanwhile, or gone) is refused in the API's own sentence.
+  Future<void> _openCustomerChat() async {
+    final navigator = Navigator.of(context);
+    final chatCubit = BlocProvider.of<ChatCubit>(context);
+    final me = _usersCubit.currentUserModel;
+    final String customerName = widget.askedService.posterFirstName.trim();
+    try {
+      final ChatOpened chat = await chatCubit.open(
+        myPhone: userPhone ?? '',
+        myName: me?.name ?? 'مقاول',
+        other: _customerParty,
+        projectSummary: _projectLabel,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chat.chatId,
+              myPhone: userPhone ?? '',
+              otherPhone: chat.otherKey,
+              otherName: customerName.isEmpty ? 'العميل' : customerName,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(ChatCubit.openFailure(error))),
+      );
+    }
+  }
+
   Future<void> _openContractorProfile(ServiceApplication application) async {
     final UserModel worker = contractorCardOf(application);
     await Navigator.of(context).push(
@@ -1710,13 +1755,37 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           //    pending — which the hire trigger read as a withdrawal and
           //    answered by deleting the customer's hire record and any
           //    confirmed site visit. Changing an accepted deal is a
-          //    conversation in the chat the acceptance opened, not a form.
+          //    conversation in the chat the acceptance opened, not a form —
+          //    so the slot is the door to that chat (J2 by hire), where the
+          //    chat can address the customer at all.
           //  * A request off the market (closed, being built, or finished)
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
           //  * Otherwise: apply, or edit what was sent.
           if (applied && _mine!.isApproved)
-            const SizedBox.shrink()
+            BlocProvider.of<ChatCubit>(context).canOpen(_customerParty)
+                ? SizedBox(
+                    height: 48.h,
+                    child: ElevatedButton.icon(
+                      key: const ValueKey<String>('hiredChatDoor'),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: MyStyles.c2,
+                        foregroundColor: Colors.white,
+                        elevation: 0,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14.r),
+                        ),
+                      ),
+                      onPressed: _openCustomerChat,
+                      icon: Icon(Icons.chat_bubble_outline, size: 17.r),
+                      label: Text(
+                        'فتح المحادثة',
+                        style: MyStyles.textsmall.copyWith(
+                            fontSize: 14.r, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  )
+                : const SizedBox.shrink()
           else if (!widget.askedService.isOpen)
             Container(
               padding: EdgeInsets.all(12.r),

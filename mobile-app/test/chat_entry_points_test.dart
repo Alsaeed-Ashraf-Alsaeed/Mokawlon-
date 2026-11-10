@@ -54,6 +54,7 @@ const String _c1 = '01a0c1d2-0000-7000-8000-00000000cc71';
 const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 const String _thread = '01a0c1d2-0000-7000-8000-00000000ff01';
 const String _owner = '01a0c1d2-0000-7000-8000-00000000cc51';
+const String _project = '01a0c1d2-0000-7000-8000-00000000ee71';
 
 /// The API's chat store over J2 and J3 as the server answers them for an advert's publisher, each
 /// request recorded; J2 refused with [refusal] when one is set (a conflict's reason `self`), and
@@ -84,6 +85,13 @@ class _Wire {
                 : _json(no.$1, <String, dynamic>{
                     'error': <String, dynamic>{'code': no.$2, if (no.$2 == 'conflict') 'reason': 'self'},
                   });
+          }
+          // J2 BY HIRE: the same answers as J2's, at the project's own path.
+          if (p == '/api/v1/requests/$_project/chat' && req.method == 'POST') {
+            final (int, String)? no = refusal;
+            return no == null
+                ? _json(200, <String, dynamic>{'id': _thread, 'created': false, 'otherId': otherId})
+                : _json(no.$1, <String, dynamic>{'error': <String, dynamic>{'code': no.$2}});
           }
           if (p == '/api/v1/chats/$_thread' && req.method == 'GET') {
             return _json(200, <String, dynamic>{
@@ -410,5 +418,57 @@ void main() {
     final _Listings none = _Listings(whole: _listing());
     await _pump(tester, chat, ListingPage(listing: _listing()), listings: none);
     expect(none.read, isEmpty, reason: 'a listing handed in whole was read again');
+  });
+
+  group('J2 BY HIRE on the API\'s store (owner item 21a): the contractor hired on a project opens the conversation by the project', () {
+    const ChatParty hired = ChatParty(name: 'خالد', hiredOnRequestId: _project);
+
+    test('POST /requests/:id/chat with the summary alone — no account, no request in the body — and the customer is whom the answer names', () async {
+      final _Wire wire = _Wire();
+      final ChatApi api = wire.api();
+      expect(api.canOpen(hired), isTrue);
+      final ChatOpened opened =
+          await api.open(myPhone: _contractor, myName: 'مقاول', other: hired, projectSummary: '  ترميم مطبخ  ', requestId: _project);
+      expect(<String>[opened.chatId, opened.otherKey], <String>[_thread, _owner]);
+      expect(wire.said, <String>['POST /api/v1/requests/$_project/chat']);
+      expect(jsonDecode(wire.requests.single.body), <String, dynamic>{'projectSummary': 'ترميم مطبخ'},
+          reason: 'the project is the path\'s: the body names no one and no request');
+      wire.requests.clear();
+      await api.open(myPhone: _contractor, myName: 'مقاول', other: hired);
+      expect(jsonDecode(wire.requests.single.body), <String, dynamic>{}, reason: 'no summary, no key');
+    });
+
+    test('anything that names the other party outranks it: an account goes by account, an advert by advert — and a project id that is no API id opens nothing', () async {
+      final _Wire wire = _Wire();
+      final ChatApi api = wire.api();
+      await api.open(myPhone: _contractor, myName: 'مقاول', other: const ChatParty(name: 'م', accountId: _owner, hiredOnRequestId: _project));
+      await api.open(myPhone: _contractor, myName: 'مقاول', other: const ChatParty(name: 'م', propertyId: _id, hiredOnRequestId: _project));
+      expect(wire.said, <String>['POST /api/v1/chats', 'POST /api/v1/chats']);
+      expect(wire.requests.map((http.Request r) => jsonDecode(r.body) as Map<String, dynamic>).toList(),
+          <Map<String, dynamic>>[<String, dynamic>{'otherUserId': _owner}, <String, dynamic>{'propertyId': _id}]);
+      const ChatParty nowhere = ChatParty(name: 'م', hiredOnRequestId: 'not-an-api-id');
+      expect(api.canOpen(nowhere), isFalse);
+      await expectLater(api.open(myPhone: _contractor, myName: 'مقاول', other: nowhere), throwsArgumentError);
+      expect(wire.requests, hasLength(2), reason: 'a project that names nothing reached the wire');
+    });
+
+    test('a refusal is the API\'s: 404 (not hired on it, whatever the reason), 403 blocked; and a conversation a block has closed (otherId null) is said as a blocked pair', () async {
+      for (final (int, String) refusal in <(int, String)>[(404, 'not_found'), (403, 'blocked')]) {
+        final _Wire wire = _Wire()..refusal = refusal;
+        try {
+          await wire.api().open(myPhone: _contractor, myName: 'مقاول', other: hired);
+          fail('${refusal.$2} opened a room');
+        } on ApiException catch (e) {
+          expect(<Object>[e.status, e.code], <Object>[refusal.$1, refusal.$2]);
+        }
+      }
+      final _Wire closed = _Wire()..otherId = null;
+      try {
+        await closed.api().open(myPhone: _contractor, myName: 'مقاول', other: hired);
+        fail('a closed conversation opened a room');
+      } on ApiException catch (e) {
+        expect(<Object>[e.status, e.code], <Object>[403, 'blocked']);
+      }
+    });
   });
 }

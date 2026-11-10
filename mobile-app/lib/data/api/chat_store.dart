@@ -15,8 +15,10 @@ import 'sse.dart';
 
 /// Who a conversation is opened with: their name, their phone, and their account, which J2 takes; or,
 /// from a property's or a listing's page, the advert, whose publisher J2 finds itself (owner, 27 Oct
-/// 2026): the new backend names no advertiser's account on a card or a detail page (D1). A screen
-/// gives what it holds and '' for the rest.
+/// 2026): the new backend names no advertiser's account on a card or a detail page (D1); or, from the
+/// page of a project the user is HIRED on, that project, whose customer J2 finds itself (owner item 21a,
+/// 10 Nov 2026): a project's page names no customer to anybody. A screen gives what it holds and '' for
+/// the rest.
 class ChatParty {
   const ChatParty({
     required this.name,
@@ -25,6 +27,7 @@ class ChatParty {
     this.propertyId = '',
     this.listingId = '',
     this.sponsoredAdId = '',
+    this.hiredOnRequestId = '',
   });
 
   final String name;
@@ -36,6 +39,11 @@ class ChatParty {
   /// A sponsored advert, whose publisher the server finds (J2 by advert; owner, 10 Nov 2026: contact is
   /// through the app only, so a sponsored advert opens a conversation, not a call).
   final String sponsoredAdId;
+
+  /// The API's id of a project the user is hired on, whose customer the server finds (J2 BY HIRE, POST
+  /// /requests/:id/chat): the hired contractor's «فتح المحادثة». Answered 404 for anyone who is not
+  /// hired on it, whatever the reason.
+  final String hiredOnRequestId;
 }
 
 /// A conversation opened: its id, and the key the room names the other party by — their account
@@ -94,8 +102,8 @@ abstract class ChatStore {
   /// room it does not list is left ([ChatCubit.leaveRoom]). Null when the answer names no thread.
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone});
 
-  /// Whether a conversation with [other] can be opened here: by their account, or the advert it is
-  /// opened from.
+  /// Whether a conversation with [other] can be opened here: by their account, the advert it is
+  /// opened from, or the project the user is hired on.
   bool canOpen(ChatParty other);
 
   /// Opens my conversation with [other], or finds the one we already have. [projectSummary] labels
@@ -284,9 +292,15 @@ class ChatApi implements ChatStore {
 
   @override
   bool canOpen(ChatParty other) =>
-      isApiId(other.accountId) || isApiId(other.propertyId) || isApiId(other.listingId) || isApiId(other.sponsoredAdId);
+      isApiId(other.accountId) ||
+      isApiId(other.propertyId) ||
+      isApiId(other.listingId) ||
+      isApiId(other.sponsoredAdId) ||
+      isApiId(other.hiredOnRequestId);
 
-  /// J2. The other party is named by account, or by the advert it is opened from, and nothing else:
+  /// J2. The other party is named by account, by the advert it is opened from, or by the project the
+  /// user is hired on (J2 BY HIRE: the project is the path's, `POST /requests/:id/chat`, and the server
+  /// finds the customer; a 404 is every way of not being hired on it), and nothing else:
   /// their phone is never sent. A blocked pair (403 blocked), the user's own account (409 self), an
   /// account or an advert that is not there (404) and, by advert, the server's meter (429
   /// rate_limited) are refused, each in its own sentence (apiMessage). The user's own advert is
@@ -312,26 +326,35 @@ class ChatApi implements ChatStore {
     if (!canOpen(other)) throw ArgumentError.value(other.accountId, 'other', 'not an account the API names');
     final String summary = cutText(projectSummary.trim(), maxProjectSummary);
     final bool byAccount = isApiId(other.accountId);
+    // By hire only when nothing else names the other party: the account and the adverts keep their precedence.
+    final bool byHire = !byAccount &&
+        !isApiId(other.propertyId) &&
+        !isApiId(other.listingId) &&
+        !isApiId(other.sponsoredAdId);
     final Map<String, dynamic> json;
     try {
       json = await _client.postJson(
-          '/chats',
+          // By hire the project is the path's, so the body names no one and no request.
+          byHire ? '/requests/${Uri.encodeComponent(other.hiredOnRequestId)}/chat' : '/chats',
           <String, dynamic>{
-            if (byAccount)
-              'otherUserId': other.accountId
-            else if (isApiId(other.propertyId))
-              'propertyId': other.propertyId
-            else if (isApiId(other.listingId))
-              'listingId': other.listingId
-            else
-              'sponsoredAdId': other.sponsoredAdId,
+            if (!byHire)
+              ...<String, dynamic>{
+                if (byAccount)
+                  'otherUserId': other.accountId
+                else if (isApiId(other.propertyId))
+                  'propertyId': other.propertyId
+                else if (isApiId(other.listingId))
+                  'listingId': other.listingId
+                else
+                  'sponsoredAdId': other.sponsoredAdId,
+              },
             if (summary.isNotEmpty) 'projectSummary': summary,
             // An advert's conversation has no project: J2 refuses one beside an advert.
             if (byAccount && isApiId(requestId)) 'requestId': requestId,
           },
           auth: true);
     } on ApiException catch (e) {
-      if (!byAccount && e.code == 'conflict' && e.reason == 'self') throw const ApiException(409, 'own_advert');
+      if (!byAccount && !byHire && e.code == 'conflict' && e.reason == 'self') throw const ApiException(409, 'own_advert');
       rethrow;
     }
     final String id = _text(json['id']);

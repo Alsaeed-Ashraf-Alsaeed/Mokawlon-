@@ -49,8 +49,9 @@ class ChatCubit extends Cubit<ChatStates> {
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'chat': _store};
 
-  /// Whether a conversation with [other] can be opened: by their account or
-  /// the advert it is opened from (J2). A screen offers «مراسلة» only where it can.
+  /// Whether a conversation with [other] can be opened: by their account, the
+  /// advert it is opened from, or the project the user is hired on (J2). A
+  /// screen offers «مراسلة» only where it can.
   bool canOpen(ChatParty other) => _store.canOpen(other);
 
   /// Opens my conversation with [other], or finds the one we have
