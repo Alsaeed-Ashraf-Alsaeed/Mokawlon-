@@ -371,7 +371,8 @@ export interface MyRequest {
   completedAt: string | null;
   /** «إلغاء المشروع» (0390; owner, 9 Nov, item 14): when the customer cancelled this hired project, null otherwise. Its
    *  status is then `closed`, which every reader handles; this says why, so the customer's own views say «ملغى» and
-   *  offer no reopen (request_set_open refuses it). Only the customer's own reads carry it — the public page says «مغلق». */
+   *  offer no reopen (request_set_open refuses it). The customer's own reads carry it, and so does D2, to the project's
+   *  parties alone (the customer, and the contractor whose hire this cancel ended); a stranger's page says «مغلق». */
   cancelledAt: string | null;
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
    *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */

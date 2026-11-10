@@ -182,7 +182,8 @@ export default async function RequestPage({ params }: Params) {
             <PlanEntry requestId={request.quoteKey} />
           )}
           {/* «قيّم العميل», the app's C2 card: the hired contractor rates the customer once the project is done or
-              cancelled (a cancelled hire reads «مغلق»). Asked in the browser, of the approved contractor alone. */}
+              cancelled (a cancelled hire's status is `closed`; D2 also gives the hired contractor the cancel time, 0390, which
+              the site, paused until the app ships, does not draw). Asked in the browser, of the approved contractor alone. */}
           {signIn === "api" && request.quoteKey && (request.status === "completed" || request.status === "closed") && (
             <RateCustomerCard requestId={request.quoteKey} status={request.status} />
           )}

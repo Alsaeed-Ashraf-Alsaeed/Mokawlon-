@@ -1,6 +1,7 @@
 // منصة مقاولون — no site visit is offered once a project's work has ended (phone's walk C1, 9 Nov; the app's _visitsOver
-// in d25ef889): finished, or cancelled — a cancelled project is «مغلق» to both sides and its hired offer stays approved,
-// so the offer alone still read as live and the customer's list kept offering «حدد موعد المعاينة» on it.
+// in d25ef889): finished, or cancelled — a cancelled project's status is `closed` to both sides (D2 also tells the hired
+// contractor when, 0390; the site, paused, reads the status alone) and its hired offer stays approved, so the offer
+// alone still read as live and the customer's list kept offering «حدد موعد المعاينة» on it.
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

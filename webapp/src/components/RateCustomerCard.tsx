@@ -43,7 +43,8 @@ export const RATE_NOT_FILED = "تعذر إضافة التقييم، حاول م�
 /** F4's `already_reviewed` here: the app's toast, the same sentence as its table's for the code. */
 export const RATE_CUSTOMER_ALREADY = "سبق أن قيّمت هذا المشروع";
 
-/** How the project ended, as D2 shows it: done, or closed — a hired project cancelled reads «مغلق». */
+/** How the project ended, as D2's status shows it: done, or closed — a hired project cancelled is closed too. D2 also gives
+ *  the hired contractor the cancel time (cancelledAt, 0390), which this card does not read: the site is paused. */
 export type EndedStatus = "completed" | "closed";
 
 /** What the card draws: the thanks, the ask, or nothing. */
