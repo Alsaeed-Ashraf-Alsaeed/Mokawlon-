@@ -767,6 +767,8 @@ export interface PropertyQueueFilter {
   propertyType?: string;
   offerType?: string;
   advertiserRole?: string;
+  /** A whole province (the pickers' first rung, the board's `region`): every city in it, its seat included. */
+  regionId?: number;
   cityId?: number;
   districtId?: number;
   licence?: 'lapsed' | 'valid';
@@ -799,6 +801,9 @@ function queueWhere(filter: PropertyQueueFilter, params: unknown[]): string {
   if (filter.propertyType !== undefined) where.push(`p.property_type = ${arg(filter.propertyType)}`);
   if (filter.offerType !== undefined) where.push(`p.offer_type = ${arg(filter.offerType)}`);
   if (filter.advertiserRole !== undefined) where.push(`p.advertiser_role::text = ${arg(filter.advertiserRole)}`);
+  // The region is the property's own column, read from its city when it was written (property-write's place
+  // check), so a province is one equality and not a join through the catalogue.
+  if (filter.regionId !== undefined) where.push(`p.region_id = ${arg(filter.regionId)}`);
   if (filter.cityId !== undefined) where.push(`p.city_id = ${arg(filter.cityId)}`);
   if (filter.districtId !== undefined) where.push(`p.district_id = ${arg(filter.districtId)}`);
   if (filter.licence === 'lapsed') where.push(LICENCE_LAPSED_SQL);

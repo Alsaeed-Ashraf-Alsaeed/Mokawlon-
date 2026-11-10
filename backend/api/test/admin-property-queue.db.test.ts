@@ -3,7 +3,7 @@
 // and with letters and so on like sorting too"). GET /api/v1/admin/properties, PENDING only, as the elevated moderator.
 //
 // What this holds, each by a fixture whose answer differs if the line under test is gone:
-//  - every filter alone, and ANDed with another;
+//  - every filter alone, and ANDed with another; a province (regionId) is every city in it, not its seat alone;
 //  - `q` is letters: case, hamza forms of the alef, ى/ي, ة/ه and the short-vowel marks do not matter; the licence and
 //    فال numbers are searched; `%` and `_` match themselves and widen nothing;
 //  - every sort, the alphabetical ones by the search's own fold (أ إ ا are one letter, upper and lower case are one letter), prices with
@@ -32,7 +32,7 @@ const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
 let owner: pg.Client | null = null, pool: pg.Pool | null = null, why = '', auth: AuthDeps;
 let moderator = '', session = '', headers: Record<string, string> = {};
 let app: ReturnType<typeof buildServer> | null = null;
-let cityX = 0, cityY = 0, districtX = 0;
+let cityX = 0, cityY = 0, cityZ = 0, districtX = 0, regionX = 0, regionY = 0;
 
 async function etl(work: () => Promise<void>): Promise<void> {
   await owner!.query('BEGIN');
@@ -55,8 +55,9 @@ const ROWS = (): Record<string, Row> => ({
         city: cityY, district: null, expiry: '-1 month', disputes: true, ad: '', fal: '', photos: 3, age: '5 days' },
   r3: { title: 'أرض تجارية على الطريق', who: 'D', type: 'residentialLand', offer: 'sale', price: null, area: 900, role: 'broker',
         city: cityX, district: null, expiry: null, disputes: false, ad: '', fal: 'FAL-77', photos: 3, age: '47 hours' },
+  // r4 is filed in ANOTHER city of cityX's province: in the province, not in cityX (the regionId filter's case).
   r4: { title: 'Abd مبنى سكني مؤجر 100% كامل', who: 'C', type: 'residentialBuilding', offer: 'sale', price: 5_000_000, area: 300, role: 'agent',
-        city: cityY, district: null, expiry: '+1 year', disputes: false, ad: '', fal: '', photos: 3, age: '25 hours' },
+        city: cityZ, district: null, expiry: '+1 year', disputes: false, ad: '', fal: '', photos: 3, age: '25 hours' },
   r5: { title: 'مزرعة_خاصة للبيع', who: 'A', type: 'farm', offer: 'sale', price: 750_000, area: 5000, role: 'owner',
         city: cityX, district: null, expiry: '-1 month', disputes: false, ad: '', fal: '', photos: 3, age: '3 hours' },
   // r9's title starts with lower-case Latin and r4's with a capital: raw, in code-point order the capital sorts FIRST
@@ -73,6 +74,10 @@ async function fixture(): Promise<void> {
   cityX = (await owner!.query('SELECT id FROM cities ORDER BY id LIMIT 1')).rows[0].id;
   cityY = (await owner!.query('SELECT id FROM cities WHERE id <> $1 ORDER BY id LIMIT 1', [cityX])).rows[0].id;
   districtX = (await owner!.query('SELECT id FROM districts WHERE city_id = $1 ORDER BY id LIMIT 1', [cityX])).rows[0].id;
+  regionX = (await owner!.query('SELECT region_id FROM cities WHERE id = $1', [cityX])).rows[0].region_id;
+  regionY = (await owner!.query('SELECT region_id FROM cities WHERE id = $1', [cityY])).rows[0].region_id;
+  cityZ = (await owner!.query('SELECT id FROM cities WHERE region_id = $1 AND id <> $2 ORDER BY id LIMIT 1', [regionX, cityX])).rows[0].id;
+  assert.notEqual(regionX, regionY, 'CONTROL: the two cities are in two provinces');
   await etl(async () => {
     const acc = async (tag: string, name: string): Promise<string> => (await owner!.query(
       'INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [TAG + tag, name])).rows[0].id;
@@ -82,9 +87,9 @@ async function fixture(): Promise<void> {
     for (const [k, r] of Object.entries(ROWS())) {
       const id = (await owner!.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, price, area, advertiser_role,
-                                 city_id, district_id, ad_license_expiry, has_disputes, ad_license_number, fal_license_number,
+                                 city_id, region_id, district_id, ad_license_expiry, has_disputes, ad_license_number, fal_license_number,
                                  is_active, posted_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, (SELECT group_key FROM property_offer_types WHERE key = $5), $6, $7, $8::advertiser_role, $9, $10,
+         VALUES ($1, $2, $3, $4, $5, (SELECT group_key FROM property_offer_types WHERE key = $5), $6, $7, $8::advertiser_role, $9, (SELECT region_id FROM cities WHERE id = $9), $10,
                  CASE WHEN $11::text IS NULL THEN NULL ELSE (now() AT TIME ZONE 'Asia/Riyadh')::date + $11::text::interval END,
                  $12, $13, $14, false, now() - $15::interval, now() - $15::interval) RETURNING id`,
         [who[r.who], `${TAG}${k}`, r.title, r.type, r.offer, r.price, r.area, r.role, r.city, r.district, r.expiry,
@@ -161,7 +166,9 @@ describe('the pending queue, narrowed (owner, 10 Nov 2026)', () => {
     const cases: Array<[string, string[]]> = [
       ['propertyType=villa', ['r1']], ['propertyType=residentialBuilding', ['r4', 'r9']], ['propertyType=apartment', ['r2', 'r10']], ['offerType=yearlyRent', ['r2']], ['offerType=sale', ['r1', 'r3', 'r4', 'r5', 'r9']],
       ['advertiserRole=broker', ['r3']], ['advertiserRole=agent', ['r4']],
-      [`cityId=${cityX}`, ['r1', 'r3', 'r5']], [`districtId=${districtX}`, ['r1']],
+      [`cityId=${cityX}`, ['r1', 'r3', 'r5']], [`districtId=${districtX}`, ['r1']], [`cityId=${cityZ}`, ['r4']],
+      // A province is every city in it, its seat (cityX) and another (cityZ's r4): not the seat's rows alone.
+      [`regionId=${regionX}`, ['r1', 'r3', 'r4', 'r5']], [`regionId=${regionY}`, ['r2']],
       ['licence=lapsed', ['r2', 'r3', 'r5']], ['licence=valid', ['r1', 'r4', 'r9', 'r10']],
       ['hasDisputes=true', ['r2']], ['hasDisputes=false', ['r1', 'r3', 'r4', 'r5', 'r9', 'r10']],
       ['hasPhotos=true', ['r1', 'r2', 'r3', 'r4', 'r5', 'r9']], ['hasPhotos=false', ['r10']],
@@ -180,6 +187,7 @@ describe('the pending queue, narrowed (owner, 10 Nov 2026)', () => {
     assert.ok(!(await ask('priceMax=999999999')).includes('r3'));
     assert.deepEqual(await ask('propertyType=castle'), []);
     assert.deepEqual(await ask('cityId=32767'), [], 'the largest city number the column holds');
+    assert.deepEqual(await ask('regionId=32767'), [], 'and the largest region number');
     assert.deepEqual(await ask('districtId=2147483647'), []);
     same(await ask('priceMax=1e30'), ['r1', 'r2', 'r4', 'r5', 'r9', 'r10'], 'a huge ceiling keeps every priced advert and not r3, which has none');
     same(await ask('priceMax=Infinity'), ['r1', 'r2', 'r4', 'r5', 'r9', 'r10'], 'Infinity (which the schema lets through) is no ceiling, not an error');
@@ -193,6 +201,8 @@ describe('the pending queue, narrowed (owner, 10 Nov 2026)', () => {
     assert.deepEqual(await ask(`${q('أحمد')}&licence=lapsed&propertyType=farm`), ['r5']);
     assert.deepEqual(await ask(`${q('أحمد')}&licence=lapsed&propertyType=villa`), []);
     assert.deepEqual(await ask(`cityId=${cityX}&licence=lapsed&priceMin=1`), ['r5']);
+    assert.deepEqual(await ask(`regionId=${regionX}&cityId=${cityZ}`), ['r4'], 'a city inside the province');
+    assert.deepEqual(await ask(`regionId=${regionX}&cityId=${cityY}`), [], 'a city outside it: nothing, not an error');
   });
 
   test('q is letters: case, hamza forms, ى/ي, ة/ه and the short-vowel marks do not matter', async (t) => {
@@ -293,7 +303,7 @@ describe('what the route refuses', () => {
     if (needDb(t)) return;
     for (const tab of ['published', 'rejected', 'all']) {
       assert.equal((await get(`status=${tab}`)).status, 200, `${tab} alone`);
-      for (const extra of ['q=abc', 'sort=newest', 'hasPhotos=false', 'cityId=1', 'licence=lapsed', 'priceMin=1', 'waitingOverDays=1']) {
+      for (const extra of ['q=abc', 'sort=newest', 'hasPhotos=false', 'cityId=1', 'regionId=1', 'licence=lapsed', 'priceMin=1', 'waitingOverDays=1']) {
         const r = await get(`status=${tab}&${extra}`);
         assert.deepEqual([r.status, r.body.error?.code], [400, 'pending_only'], `${tab} + ${extra}`);
       }
@@ -306,7 +316,7 @@ describe('what the route refuses', () => {
     if (needDb(t)) return;
     const bad: Array<[string, RegExp]> = [
       [`q=${'x'.repeat(61)}`, /\/q/], ['sort=bogus', /\/sort/], ['priceMin=-1', /\/priceMin/], ['areaMax=-5', /\/areaMax/],
-      ['cityId=0', /\/cityId/], ['cityId=32768', /\/cityId/], ['districtId=2147483648', /\/districtId/], ['licence=maybe', /\/licence/], ['hasPhotos=perhaps', /\/hasPhotos/],
+      ['cityId=0', /\/cityId/], ['cityId=32768', /\/cityId/], ['regionId=0', /\/regionId/], ['regionId=32768', /\/regionId/], ['districtId=2147483648', /\/districtId/], ['licence=maybe', /\/licence/], ['hasPhotos=perhaps', /\/hasPhotos/],
       ['waitingOverDays=-1', /\/waitingOverDays/], ['colour=red', /colour|additional/i],
     ];
     for (const [qs, field] of bad) {

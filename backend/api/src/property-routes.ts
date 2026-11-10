@@ -420,6 +420,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
           offerType: { type: 'string', minLength: 1, maxLength: 40 },
           advertiserRole: { type: 'string', minLength: 1, maxLength: 40 },
           // The columns' own ranges (smallint, integer): a number past them is the database's 22003, which would be a 500.
+          // regionId is a whole province, every city in it (phone, 10 Nov: the pickers stop at a province); cityId
+          // alone would be the province's seat only, a filter that looks applied and is not.
+          regionId: { type: 'integer', minimum: 1, maximum: 32767 },
           cityId: { type: 'integer', minimum: 1, maximum: 32767 },
           districtId: { type: 'integer', minimum: 1, maximum: 2147483647 },
           licence: { type: 'string', enum: ['lapsed', 'valid'] },
