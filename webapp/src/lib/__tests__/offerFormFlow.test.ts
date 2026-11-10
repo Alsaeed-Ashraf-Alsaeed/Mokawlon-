@@ -159,6 +159,8 @@ describe("the form asks only its engine", () => {
   it("withdraws through the engine once asked, and says so; a refusal in its words; the visit card asks by the API's word, no phone", async () => {
     engine.opened = { me: "", existing: QUOTE() };
     const draw = await form();
+    const { SiteVisitCard } = await import("@/components/offers/SiteVisitCard");
+    expect(all(draw(), (e) => e.type === SiteVisitCard)[0].props).toMatchObject({ myPhone: "", serviceDate: P, customerPhone: "" });
     vi.stubGlobal("window", { confirm: () => false });
     await (button(draw(), "سحب العرض").props.onClick as () => Promise<void>)();
     expect(engine.withdraw).not.toHaveBeenCalled();
@@ -166,8 +168,8 @@ describe("the form asks only its engine", () => {
     await (button(draw(), "سحب العرض").props.onClick as () => Promise<void>)();
     expect(engine.withdraw.mock.calls[0][0]).toMatchObject({ id: P });
     expect(text(draw())).toContain("تم سحب عرضك");
-    const { SiteVisitCard } = await import("@/components/offers/SiteVisitCard");
-    expect(all(draw(), (e) => e.type === SiteVisitCard)[0].props).toMatchObject({ myPhone: "", serviceDate: P, customerPhone: "" });
+    // A withdrawn quote holds no visit to arrange: the app's rule (isActionableAt) takes the card away with it.
+    expect(all(draw(), (e) => e.type === SiteVisitCard)).toHaveLength(0);
   });
 });
 

@@ -52,12 +52,17 @@ export function SiteVisitCard({
   myPhone,
   customerPhone,
   serviceDate,
+  onWritten,
 }: {
   offer: Application;
   myPhone: string;
   customerPhone: string;
   /** The project's own id: Firebase's document (its date), or the new backend's. */
   serviceDate: string;
+  /** Told once a write has been answered, taken or refused, by a card whose offer is the browser's own state rather
+   *  than the server page's: router.refresh() redraws the page and leaves that state as it was, so the holder reads the
+   *  offer again (the contractor's two cards; the customer's list comes from the page and needs nothing). */
+  onWritten?: () => void;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -93,10 +98,12 @@ export function SiteVisitCard({
         // A quote no longer live, a proposal already answered: read again, as the app does after a refused visit (the
         // W-2o review's N2).
         router.refresh();
+        onWritten?.();
         return;
       }
       setPicking(false);
       router.refresh();
+      onWritten?.();
     } catch {
       // The engine itself did not arrive: nothing was written.
       setError("تعذر حفظ الموعد، برجاء المحاولة مرة أخرى");
@@ -129,14 +136,17 @@ export function SiteVisitCard({
         : "معاينة الموقع هي ما يحوّل السعر التقديري إلى سعر حقيقي. " +
           "حدد موعدًا يبقى مكتوبًا عند الطرفين.";
 
+  // Its own surface and its own ink: the customer's list draws it on a light card, the contractor's two on the project
+  // page's deep panel, whose white text a card that inherited it drew on its own light background (the confirmed state's
+  // «تغيير الموعد», white on pale green) and whose deep green the muted line could not be read against.
   return (
     <div
-      className={`mt-3 rounded-xl border p-3.5 ${
+      className={`mt-3 rounded-xl border p-3.5 text-ink ${
         confirmed
           ? "border-accent/40 bg-accent-soft"
           : owesAnswer
-            ? "border-accent/45"
-            : "border-black/10 bg-black/[0.02]"
+            ? "border-accent/45 bg-card"
+            : "border-black/10 bg-card"
       }`}
     >
       <p className={`text-sm font-bold ${confirmed ? "text-accent" : ""}`}>

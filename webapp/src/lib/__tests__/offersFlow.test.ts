@@ -641,7 +641,8 @@ describe("the offers' components, after the W-2o review", () => {
       expect(at, action).toBeGreaterThan(-1);
       expect(list.slice(at, at + 400), action).toMatch(/if \(!done\.ok\) \{\n\s+setError\(done\.message\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
     }
-    expect(read("components/offers/SiteVisitCard.tsx")).toMatch(/setError\(done\.message\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
+    // The visit card also tells its holder, whose quote the page's refresh does not reach (visitUnderWay.test.ts).
+    expect(read("components/offers/SiteVisitCard.tsx")).toMatch(/setError\(done\.message\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+onWritten\?\.\(\);\n\s+return;/);
     expect(read("components/me/CompleteProject.tsx")).toMatch(/setError\(done\.message\);\n\s+setBusy\(false\);\n(\s+\/\/[^\n]*\n)*\s+router\.refresh\(\);\n\s+return;/);
     expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("// closed — said as it is, and the list read again, since what it refused has changed.");
   });

@@ -68,6 +68,7 @@ import {
   MAX_QUOTE_PRICE,
   MIN_OFFER_MESSAGE,
   canWithdraw,
+  isActionableAt,
   stageProblem,
   type Application,
   type QuoteMaterials,
@@ -161,6 +162,19 @@ export function OfferFormLive({
       live = false;
     };
   }, [customerPhone, serviceDate]);
+
+  // The visit card's write is answered on the quote this form holds in its own state, which router.refresh() leaves as
+  // it was: the quote is read again (D12, or Firebase's document) and only it is replaced, never the fields being typed.
+  async function reread() {
+    try {
+      const opened = await (await loadQuoteEngine()).open({
+        customerPhone, id: serviceDate, customerName: "", projectSummary: "", projectLocation: "",
+      });
+      if (opened?.existing) setExisting(opened.existing);
+    } catch {
+      // A read that failed leaves the card as it was drawn; the next visit asks again.
+    }
+  }
 
   // Nobody signed in, once the engine has looked: the gate in front (OfferForm) drew the sign-in link for them.
   if (me === null) return null;
@@ -314,14 +328,16 @@ export function OfferFormLive({
           back untouched by this form to satisfy the create rule, under a note
           saying a visit is arranged from the app — so a contractor working in
           a browser could neither propose one nor see that the customer had.
-          Only once an offer is on file: there is nothing to attach a visit to
-          before that. */}
-      {existing && typeof me === "string" && (
+          Only once an offer is on file, and only while it is live and in
+          date — the app's rule for its card (`isActionableAt`; this form is
+          drawn on an open project, where no visit is past arranging). */}
+      {existing && typeof me === "string" && isActionableAt(existing) && (
         <SiteVisitCard
           offer={existing}
           myPhone={me}
           customerPhone={customerPhone}
           serviceDate={serviceDate}
+          onWritten={reread}
         />
       )}
 
