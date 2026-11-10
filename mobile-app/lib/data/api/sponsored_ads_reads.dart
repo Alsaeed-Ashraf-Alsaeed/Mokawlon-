@@ -39,7 +39,8 @@ class SponsoredAdsApi implements SponsoredAdsReads {
 
   factory SponsoredAdsApi.fromEnvironment() {
     // A token store, or the optional sign-in has no session to read and the strip goes as a guest's.
-    final ApiClient client = ApiClient.fromEnvironment(tokens: SecureTokenStore());
+    final ApiClient client =
+        ApiClient.fromEnvironment(tokens: SecureTokenStore());
     return SponsoredAdsApi(client, PlacesApi.shared(), TradesApi.shared());
   }
 
@@ -55,15 +56,17 @@ class SponsoredAdsApi implements SponsoredAdsReads {
   Future<SponsoredAdsPage> fetchStrip() async {
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
-    final Map<String, dynamic> json =
-        await _client.getJson('/ads/strip', authIfSignedIn: true, query: <String, Object?>{'limit': '$stripLimit'});
+    final Map<String, dynamic> json = await _client.getJson('/ads/strip',
+        authIfSignedIn: true, query: <String, Object?>{'limit': '$stripLimit'});
     // I1 answers a bare array, which the client hands back under `value`.
     final Object? rows = json['value'];
     final List<SponsoredAd> ads = (rows is List ? rows : const <dynamic>[])
         .whereType<Map>()
         .map((Map m) => Map<String, dynamic>.from(m))
         .where((Map<String, dynamic> m) => '${m['id'] ?? ''}'.isNotEmpty)
-        .map((Map<String, dynamic> m) => SponsoredAd.fromJson(adJsonFromPublic(m, names, trades), id: '${m['id']}'))
+        .map((Map<String, dynamic> m) => SponsoredAd.fromJson(
+            adJsonFromPublic(m, names, trades),
+            id: '${m['id']}'))
         .toList();
     return SponsoredAdsPage(ads: ads, cursor: null, exhausted: true);
   }
@@ -74,8 +77,10 @@ class SponsoredAdsApi implements SponsoredAdsReads {
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
     try {
-      final Map<String, dynamic> a = await _client.getJson('/ads/${Uri.encodeComponent(id.trim())}');
-      return SponsoredAd.fromJson(adJsonFromPublic(a, names, trades), id: '${a['id']}');
+      final Map<String, dynamic> a =
+          await _client.getJson('/ads/${Uri.encodeComponent(id.trim())}');
+      return SponsoredAd.fromJson(adJsonFromPublic(a, names, trades),
+          id: '${a['id']}');
     } on ApiException catch (e) {
       if (e.status == 404) return null;
       rethrow;
@@ -87,25 +92,33 @@ class SponsoredAdsApi implements SponsoredAdsReads {
 ///   cityId → location (the city's name) · tradeIds → services (the catalogue's labels; an id it
 ///   does not know is dropped) · priceText → price (the model's free text) · images (I2), or the
 ///   card's coverImage (I1) → images · postedAt → date · expiresAt → the model's stamp
-///   ([adEndFromWire], as «إعلاناتي»'s, R22-RN-1) · contactPhone (I2; '' on a
-///   card) · status approved and running: I1 and I2 serve only what is live · publisherPhone,
+///   ([adEndFromWire], as «إعلاناتي»'s, R22-RN-1) · contactPhone: '' ALWAYS — neither
+///   read draws a way to reach the advertiser outside the app (owner, 10 Nov 2026: contact is
+///   through the app), the server stopped sending the number on I2 (S3b), and one that still does
+///   is not read: the owner's own number is the owner's read's (`sponsored_ads_owner.dart`) ·
+///   status approved and running: I1 and I2 serve only what is live · publisherPhone,
 ///   publisherName, publisherImageUrl: '' — the API names no publisher on a public advert (the
 ///   owner's answer BC: no publisher card, only the number typed).
-Map<String, dynamic> adJsonFromPublic(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
+Map<String, dynamic> adJsonFromPublic(
+    Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
   final List<String> services = <String>[];
-  for (final Object? id in (a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[])) {
+  for (final Object? id
+      in (a['tradeIds'] is List ? a['tradeIds'] as List : const <dynamic>[])) {
     final String? label = id is num ? trades.labels[id.toInt()] : null;
     if (label != null && !services.contains(label)) services.add(label);
   }
   final Object? cover = a['coverImage'];
   final List<String> images = a['images'] is List
-      ? <String>[for (final Object? u in a['images'] as List) if (u is String && u.isNotEmpty) u]
+      ? <String>[
+          for (final Object? u in a['images'] as List)
+            if (u is String && u.isNotEmpty) u
+        ]
       : <String>[if (cover is String && cover.isNotEmpty) cover];
   return <String, dynamic>{
     'title': a['title'] ?? '',
     'details': a['details'] ?? '',
     'kind': a['kind'] ?? '',
-    'contactPhone': a['contactPhone'] ?? '',
+    'contactPhone': '',
     'location': names.cityName(a['cityId']),
     'services': services,
     'price': a['priceText'] ?? '',

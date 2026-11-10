@@ -83,6 +83,7 @@ class _Api {
         }
         if (p.endsWith('/ads/$_id')) {
           return http.Response(jsonEncode(<String, dynamic>{
+            // A server before S3b (99d19d2d) still sends the number on the detail; the app must not take it.
             ..._card(_id, end: end), 'contactPhone': _typed, 'locationUrl': '',
             'images': <String>['https://files.example.invalid/ads/a.webp', 'https://files.example.invalid/ads/b.webp'],
           }), 200, headers: _json);
@@ -174,11 +175,12 @@ void main() {
       expect(<Object?>[b.location, b.images], <Object?>['', <String>[]], reason: 'a national placement, and a card with no cover');
     });
 
-    test('I2: the whole advert — the number typed and every photograph; none (404) is null; a strip card is not whole, and no view is counted', () async {
+    test('I2: the whole advert — every photograph, and NO number even from a server that still sends one (S3b); none (404) is null; a strip card is not whole, and no view is counted', () async {
       final _Api api = _Api();
       final SponsoredAdsApi reads = api.reads();
       final SponsoredAd? whole = await reads.fetchById(_id);
-      expect(<Object?>[whole?.contactPhone, whole?.callablePhone, whole?.images.length], <Object?>[_typed, _typed, 2]);
+      expect(<Object?>[whole?.contactPhone, whole?.callablePhone, whole?.images.length], <Object?>['', '', 2],
+          reason: "the fixture's detail still carries the number (a server before S3b): the app does not take it");
       expect(api.requests.last.headers['authorization'], isNull, reason: 'one advert is the same for everybody');
       expect(await reads.fetchById('01a0c1d2-0000-7000-8000-00000000dead'), isNull);
     });
