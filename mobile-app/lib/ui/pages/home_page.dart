@@ -19,6 +19,7 @@ import 'package:real_state/ui/widgets/chat_unread_badge.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
+import 'package:real_state/ui/widgets/home/bar_label_size.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_feed.dart';
 import 'package:real_state/data.dart';
@@ -432,6 +433,29 @@ class _HomePageState extends State<HomePage>
     }
   }
 
+  /// The one size of the bar's labels: 11 while they all fit their slot on one line, smaller when the bar has
+  /// so many destinations that the widest (a customer's «أضف مشروع») would wrap and lift its button above the
+  /// rest. Measured with the bar's own style and the text scale its labels are clamped to (1.3).
+  double _labelSize(BuildContext context, List<_HomeTab> destinations) {
+    final TextScaler scaler = MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.3);
+    return homeBarLabelSize(
+      labels: <String>[for (final _HomeTab tab in destinations) tab.label],
+      slotWidth: MediaQuery.sizeOf(context).width / destinations.length,
+      base: 11.r,
+      floor: 8.r,
+      measure: (String label, double size) {
+        final TextPainter painter = TextPainter(
+          text: TextSpan(text: label, style: MyStyles.textsmall.copyWith(fontSize: size, fontWeight: FontWeight.bold)),
+          textDirection: TextDirection.rtl,
+          textScaler: scaler,
+        )..layout();
+        final double width = painter.width;
+        painter.dispose();
+        return width;
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final List<_HomeTab> destinations = tabs;
@@ -508,7 +532,7 @@ class _HomePageState extends State<HomePage>
               labelTextStyle: WidgetStatePropertyAll<TextStyle>(
                 MyStyles.textsmall.copyWith(
                   color: MyStyles.c2,
-                  fontSize: 11.r,
+                  fontSize: _labelSize(context, destinations),
                   fontWeight: FontWeight.bold,
                 ),
               ),
@@ -630,6 +654,10 @@ class _LiftedIcon extends StatelessWidget {
 /// opening the wrong tab the moment anything was inserted before them.
 enum _TabId { home, services, properties, publish, requests, chats, notifications, profile, admin }
 
+/// The height of the icon row of a Material 3 navigation bar destination (its indicator's height): every icon is
+/// centred in it, and the label hangs below.
+const double kHomeBarIconRow = 32;
+
 /// The publish destination's glyph: filled, not outlined.
 ///
 /// Every other entry in the bar is a place you can be, and shows that by
@@ -644,14 +672,26 @@ class _ActionIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    // The circle is a little taller than the 32 dp icon row every other destination has, and the bar centres
+    // an icon and its label as one stack: laid out at its own height it pushed its label a pixel or two below
+    // its neighbours' (the owner, 10 Nov 2026: the add-project button "is not aligned"). So it takes the
+    // row's height in the layout and is only PAINTED at its own, the overflow shared evenly above and below.
+    return SizedBox(
       width: 34.r,
-      height: 34.r,
-      decoration: BoxDecoration(
-        color: MyStyles.c2,
-        shape: BoxShape.circle,
+      height: kHomeBarIconRow,
+      child: OverflowBox(
+        minHeight: 0,
+        maxHeight: double.infinity,
+        child: Container(
+          width: 34.r,
+          height: 34.r,
+          decoration: BoxDecoration(
+            color: MyStyles.c2,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, size: 20.r, color: Colors.white),
+        ),
       ),
-      child: Icon(icon, size: 20.r, color: Colors.white),
     );
   }
 }
