@@ -6,8 +6,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
-import 'package:real_state/ui/widgets/request/reputation_badge.dart';
-import 'package:real_state/ui/widgets/request/poster_reviews.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -32,6 +30,7 @@ import '../../data/models/content_report_model.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 
 /// One published service request.
@@ -69,9 +68,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
     });
     if (_isPublicApiRow) {
       _loadWhole();
-    } else if (widget.askedService.apiId.isNotEmpty) {
-      // G2: the poster's own row («طلباتي») is whole already, but its rating is D2's alone.
-      _loadRating();
     }
     // No «إبلاغ» or «حظر» on your own request (REPORT-BY-CONTENT). A board's row names no customer, so the
     // viewer's own door is asked once; only its 200 takes the menu away.
@@ -115,28 +111,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
           ..projectType = whole.projectType
           ..contractScope = whole.contractScope
           ..status = whole.status
-          ..posterFirstName = whole.posterFirstName
-          ..posterRating = whole.posterRating
-          ..posterReviews = whole.posterReviews;
+          ..cancelledAt = whole.cancelledAt
+          ..posterFirstName = whole.posterFirstName;
       });
     } catch (_) {
       // Left as the card had it.
-    }
-  }
-
-  /// G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's rating
-  /// as a customer on their own project, and the ratings themselves (0391), from D2 — one read on
-  /// open, and nothing else of D2 is taken over the row «طلباتي» gave. If it fails neither is drawn.
-  Future<void> _loadRating() async {
-    try {
-      final AskedService? whole = await usersCubit.loadBoardProject(widget.askedService.apiId);
-      if (!mounted || whole == null) return;
-      final AskedService r = widget.askedService;
-      setState(() => r
-        ..posterRating = whole.posterRating ?? r.posterRating
-        ..posterReviews = whole.posterReviews ?? r.posterReviews);
-    } catch (_) {
-      // No row.
     }
   }
 
@@ -233,6 +212,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               // The page arrives a block at a time rather than all at once,
               // in the order it is read: who posted it, the numbers that decide
               // whether to bid, then the detail behind them.
+              // «تم إلغاء هذا المشروع», to both sides and to a stranger: a cancelled project says so first
+              // (owner, 10 Nov: a status on the top of the project, both sides).
+              if (widget.askedService.isCancelled) const ProjectCancelledBanner(),
               // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
               if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
               FadeSlideIn(child: _posterCard()),
@@ -270,7 +252,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
                 hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
               ),
               _addPhotosPrompt(),
-              _posterReviewsCard(),
               _scopeCard(),
               _briefCard(),
               _readinessCard(),
@@ -392,20 +373,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               AskedServiceStatusBadge(status: widget.askedService.status, label: widget.askedService.statusLabel),
             ],
           ),
-          // G2 (0382; the owner, 6 Nov: shown to everyone, the poster included): the customer's
-          // stars as a customer, from D2 — the site's «تقييم صاحب الطلب» row. Nothing until D2 answers.
-          if (widget.askedService.posterRating != null) ...<Widget>[
-            Divider(height: 22.h, color: AppTheme.divider),
-            Row(
-              children: <Widget>[
-                Expanded(
-                  child: Text('تقييم صاحب الطلب',
-                      style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
-                ),
-                PosterRatingPill(rating: widget.askedService.posterRating!),
-              ],
-            ),
-          ],
           // The site itself, when the customer pinned it on the map (or an older request carries a maps link).
           // Half of pricing is distance, and until this button contractors asked for the location in chat on
           // every single job. A link has already passed the maps-host gate in `AskedService.fromJson`;
@@ -551,32 +518,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
   /// The three cards previously each built their own right-aligned icon-and-
   /// text row at slightly different sizes, which is why they never quite lined
   /// up down the page.
-  /// «تقييمات المقاولين لصاحب الطلب» (0391; the owner, 9 Nov, items 15 and 17), after the
-  /// photographs, as the site places it: D2's newest three and «عرض المزيد». Nothing for a
-  /// customer nobody has rated, or until D2 answers.
-  Widget _posterReviewsCard() {
-    final PosterReviewsPage? list = widget.askedService.posterReviews;
-    if (list == null || list.items.isEmpty) return const SizedBox.shrink();
-    return Container(
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: AppTheme.cardDecoration,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          _cardHeading(Icons.star_outline, kPosterReviewsTitle),
-          SizedBox(height: 12.h),
-          PosterReviewsList(
-            // A new D2 answer is a new list, not more of the old one.
-            key: ObjectKey(list),
-            first: list,
-            loadMore: (String cursor) => usersCubit.loadPosterReviews(widget.askedService, cursor),
-          ),
-        ],
-      ),
-    );
-  }
-
   Widget _cardHeading(IconData icon, String title) {
     return Row(
       children: <Widget>[

@@ -7,6 +7,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -97,6 +99,25 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     _roomSub = _cubit.stream.listen(_markIncomingRead);
     _scroll.addListener(_onScroll);
     _composer.addListener(_onComposerChanged);
+    unawaited(_loadProjectState());
+  }
+
+  /// Whether the project this conversation is about was cancelled (owner, 10 Nov: a status on the top of the
+  /// project and of the chat, both sides). One read of the thread and, only for a conversation about a project,
+  /// one of that project; nothing is drawn if either fails.
+  bool _projectCancelled = false;
+
+  Future<void> _loadProjectState() async {
+    try {
+      final UsersCubit users = BlocProvider.of<UsersCubit>(context);
+      final thread = await _cubit.thread(widget.chatId, myPhone: widget.myPhone);
+      if (thread == null || thread.requestId.isEmpty) return;
+      final project = await users.loadBoardProject(thread.requestId);
+      if (!mounted || project == null || !project.isCancelled) return;
+      setState(() => _projectCancelled = true);
+    } catch (_) {
+      // No band.
+    }
   }
 
   @override
@@ -274,6 +295,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
         listener: _say,
         child: Column(
           children: [
+            // «تم إلغاء هذا المشروع», to both sides, above the messages.
+            if (_projectCancelled) const ProjectCancelledBanner(),
             Expanded(
               child: BlocBuilder<ChatCubit, ChatStates>(
                 buildWhen: (_, s) => _isMine(s),

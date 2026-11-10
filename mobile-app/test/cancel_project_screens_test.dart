@@ -344,7 +344,9 @@ void main() {
     }
 
     final _PageCubit cubit = await open(_project('closed', cancelledAt: _stamp));
-    expect(cubit.loaded, <String>[_p1], reason: 'D2 was read, or its «مغلق» was never there to win');
+    // The poster's own row is whole, so the page no longer reads D2 for it (the rating that read fetched is
+    // gone from this page, owner 10 Nov): D2's «مغلق» can never win over the row's own cancel.
+    expect(cubit.loaded, isEmpty, reason: 'the poster\'s own row is not read again');
     expect(find.text('ملغي'), findsOneWidget);
     expect(find.text('مغلق'), findsNothing);
     await open(_project('closed'));

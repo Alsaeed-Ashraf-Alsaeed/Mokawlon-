@@ -26,6 +26,7 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -434,76 +435,69 @@ void main() {
       expect(find.text('مفتوح'), findsNothing);
     });
 
-    testWidgets('G2: THE CUSTOMER\'S RATING from D2 shows under the poster as «تقييم صاحب الطلب», to a guest and to a party alike; none until D2 answers with one', (WidgetTester tester) async {
-      for (final bool guest in <bool>[true, false]) {
-        isGuestUser = guest;
-        await tester.pumpWidget(const SizedBox.shrink()); // a fresh page: the State reads D2 in initState
-        await tester.pumpWidget(const SizedBox.shrink());
-      await _pump(tester, FullAskedServcePoge(askedService: _row()),
-            cubit: _Cubit(whole: _row()..posterRating = const PosterRating(average: 4.25, count: 3)));
-        await tester.pump();
-        expect(find.text('تقييم صاحب الطلب'), findsOneWidget, reason: 'guest=$guest');
-        expect(find.text('4.3 · 3 تقييم'), findsOneWidget, reason: 'guest=$guest');
-      }
-      await tester.pumpWidget(const SizedBox.shrink());
-      await _pump(tester, FullAskedServcePoge(askedService: _row()),
-          cubit: _Cubit(whole: _row()..posterRating = const PosterRating(average: null, count: 0)));
-      await tester.pump();
-      expect(find.text('لا يوجد تقييم بعد'), findsOneWidget, reason: 'unrated is said, not hidden');
-      await tester.pumpWidget(const SizedBox.shrink());
-      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: _Cubit(whole: _row()));
-      await tester.pump();
-      expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'CONTROL: D2 without a rating draws no row');
-    });
-
-    testWidgets('G2: THE POSTER sees their own rating too — their «طلباتي» row is whole, so only D2\'s rating is taken from it', (WidgetTester tester) async {
-      isGuestUser = false;
-      final AskedService mine = _row()..customerPhone = '+966552160053';
-      await tester.pumpWidget(const SizedBox.shrink());
-      await _pump(tester, FullAskedServcePoge(askedService: mine),
-          cubit: _Cubit(whole: _row(details: 'نص آخر')..posterRating = const PosterRating(average: 4, count: 1)));
-      await tester.pump();
-      expect(find.text('تقييم صاحب الطلب'), findsOneWidget);
-      expect(find.text('4.0 · 1 تقييم'), findsOneWidget);
-      expect(find.text('نص آخر'), findsNothing, reason: 'nothing else of D2 replaces the owner\'s row');
-    });
-
-    testWidgets('G2, ITEM 15: THE CUSTOMER\'S RATINGS from D2 list under «تقييمات المقاولين لصاحب الطلب», to a guest, a party and the poster '
-        'alike; «عرض المزيد» asks by this project and D2\'s cursor; no section for a customer nobody rated, or a D2 without the list', (WidgetTester tester) async {
+    testWidgets('THE PROJECT PAGE DRAWS NO RATING OF ITS CUSTOMER (owner, 10 Nov: "remove the ratings from that page it should be in the user details page only"): '
+        'neither «تقييم صاحب الطلب» nor «تقييمات المقاولين لصاحب الطلب», to a guest, a party or the poster, even when D2 sends them', (WidgetTester tester) async {
       const PosterReviewsPage list = PosterReviewsPage(items: <PosterReview>[
         PosterReview(rate: 5, body: 'عميل ملتزم بالدفعات', reply: 'شكرًا لك', repliedAt: '2026-11-04T08:00:00.000Z', writtenAt: '2026-11-03T08:00:00.000Z'),
       ], nextCursor: 'pr-2');
-      Future<void> open(AskedService row, AskedService whole, {_Cubit? cubit}) async {
+      AskedService withRatings({String details = 'نص آخر'}) => _row(details: details)
+        ..posterRating = const PosterRating(average: 4.25, count: 3)
+        ..posterReviews = list;
+      Future<void> open(AskedService row, _Cubit cubit) async {
         await tester.pumpWidget(const SizedBox.shrink()); // a fresh page: the State reads D2 in initState
-        await _pump(tester, FullAskedServcePoge(askedService: row), cubit: cubit ?? _Cubit(whole: whole));
+        await _pump(tester, FullAskedServcePoge(askedService: row), cubit: cubit);
         await tester.pump();
       }
 
       for (final bool guest in <bool>[true, false]) {
         isGuestUser = guest;
-        await open(_row(), _row()..posterReviews = list);
-        expect(find.text(kPosterReviewsTitle), findsOneWidget, reason: 'guest=$guest');
-        expect(find.text('عميل ملتزم بالدفعات'), findsOneWidget, reason: 'guest=$guest');
-        expect(find.text(kPosterReplyLabel), findsOneWidget, reason: 'guest=$guest');
-        expect(find.text('شكرًا لك'), findsOneWidget, reason: 'guest=$guest');
+        await open(_row(), _Cubit(whole: withRatings()));
+        expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'guest=$guest');
+        expect(find.text('4.3 · 3 تقييم'), findsNothing, reason: 'guest=$guest');
+        expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'guest=$guest');
+        expect(find.text('عميل ملتزم بالدفعات'), findsNothing, reason: 'guest=$guest');
+        expect(find.text(kLoadMore), findsNothing, reason: 'guest=$guest');
       }
-      // The poster's own «طلباتي» row: only D2's rating and ratings are taken from D2.
+      // The poster's own «طلباتي» row: the page no longer reads D2 for a rating it does not draw.
       isGuestUser = false;
-      final _Cubit poster = _Cubit(whole: _row(details: 'نص آخر')..posterReviews = list);
-      await open(_row()..customerPhone = '+966552160053', _row(), cubit: poster);
-      expect(find.text(kPosterReviewsTitle), findsOneWidget, reason: 'the poster sees them too');
-      expect(find.text('نص آخر'), findsNothing);
-      await tester.ensureVisible(find.text(kLoadMore));
-      await tester.tap(find.text(kLoadMore));
-      await tester.pump();
-      await tester.pump();
-      expect(poster.posterPages, <String>['$_id pr-2']);
-      expect(find.text('تقييم أقدم'), findsOneWidget);
+      final _Cubit poster = _Cubit(whole: withRatings());
+      await open(_row()..customerPhone = '+966552160053', poster);
+      expect(find.text('تقييم صاحب الطلب'), findsNothing, reason: 'the poster sees none either');
+      expect(find.text(kPosterReviewsTitle), findsNothing);
+      expect(find.text('نص آخر'), findsNothing, reason: 'nothing of D2 replaces the owner\'s row');
+      expect(poster.posterPages, isEmpty);
+      // CONTROL: the page itself still draws (the row's own description).
+      await open(_row(details: 'ترميم مطبخ كامل'), _Cubit(whole: _row(details: 'ترميم مطبخ كامل')));
+      expect(find.text('ترميم مطبخ كامل'), findsWidgets, reason: 'CONTROL: the page is there');
+    });
 
-      await open(_row(), _row()..posterReviews = const PosterReviewsPage(items: <PosterReview>[]));
-      expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'nobody has rated this customer: no section');
+    testWidgets('A CANCELLED PROJECT SAYS SO FIRST (owner, 10 Nov: "a status on the top of this project, both sides"): the band «تم إلغاء هذا المشروع» '
+        'to a guest, a party and the poster; D2\'s cancelledAt reaches a card that did not carry it; none for a project that is not cancelled', (WidgetTester tester) async {
+      AskedService cancelled() => _row()
+        ..status = AskedServiceStatus.closed
+        ..cancelledAt = '2026-11-09T08:00:00.000Z';
+      Future<void> open(AskedService row, AskedService whole) async {
+        await tester.pumpWidget(const SizedBox.shrink()); // a fresh page: the State reads D2 in initState
+        await _pump(tester, FullAskedServcePoge(askedService: row), cubit: _Cubit(whole: whole));
+        await tester.pump();
+      }
+
+      for (final bool guest in <bool>[true, false]) {
+        isGuestUser = guest;
+        await open(cancelled(), cancelled());
+        expect(find.text(kProjectCancelledBanner), findsOneWidget, reason: 'guest=$guest');
+      }
+      isGuestUser = false;
+      await open(cancelled()..customerPhone = '+966552160053', cancelled());
+      expect(find.text(kProjectCancelledBanner), findsOneWidget, reason: 'the poster sees it too');
+      // A board card is read before the project is cancelled; the page's own read brings the word.
+      await open(_row(), cancelled());
+      expect(find.text(kProjectCancelledBanner), findsOneWidget, reason: 'D2 says cancelled: the page says so');
+      // CONTROL: closed without a cancel, and open, draw none.
+      await open(_row()..status = AskedServiceStatus.closed, _row()..status = AskedServiceStatus.closed);
+      expect(find.text(kProjectCancelledBanner), findsNothing, reason: 'CONTROL: closed is not cancelled');
       await open(_row(), _row());
-      expect(find.text(kPosterReviewsTitle), findsNothing, reason: 'CONTROL: D2 without the list draws none');
+      expect(find.text(kProjectCancelledBanner), findsNothing, reason: 'CONTROL: an open project');
     });
 
     testWidgets('THE PAGE TAKES D2\'s DESCRIPTION: a text the customer edited since the card was read replaces the card\'s', (WidgetTester tester) async {

@@ -360,6 +360,7 @@ class ChatApi implements ChatStore {
       lastMessageSender: !spoken ? '' : (row['lastMessageMine'] == true ? myPhone : other),
       unread: <String, int>{myPhone: unread is num ? unread.toInt() : 0},
       projectSummary: _text(row['projectSummary']),
+      requestId: _text(row['requestId']),
     );
   }
 

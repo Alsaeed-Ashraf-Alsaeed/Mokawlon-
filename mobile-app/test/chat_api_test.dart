@@ -34,11 +34,13 @@ import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
+import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -282,6 +284,23 @@ class _Filer implements ReportFiler {
   @override
   Future<void> file(ContentReport report, {String reportedId = ''}) async =>
       filed.add('${report.kind.name}|${report.reportedPhone}|$reportedId|${report.contentId}');
+}
+
+/// The users cubit a room reads its project from: one stubbed read.
+class _ProjectUsers extends UsersCubit {
+  _ProjectUsers({required this.cancelled});
+  final bool cancelled;
+  final List<String> loaded = <String>[];
+  @override
+  Future<AskedService?> loadBoardProject(String apiId) async {
+    loaded.add(apiId);
+    return AskedService.fromJson(<String, dynamic>{
+      'apiId': apiId, 'customerName': '', 'customerImageUrl': '', 'customerPhone': '', 'posterFirstName': '',
+      'serviceDetails': 'ترميم مطبخ', 'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض',
+      'isOpen': !cancelled, 'status': cancelled ? 'closed' : 'open', 'cancelledAt': cancelled ? '2026-11-09T08:00:00.000Z' : null,
+      'services': <String>['سباكة'], 'photoCount': 0, 'budgetMin': 0, 'budgetMax': 0,
+    });
+  }
 }
 
 UsersCubit _signedIn() => UsersCubit()
@@ -1310,6 +1329,47 @@ void main() {
         find.text('ابدأ المحادثة برسالة').evaluate().length,
         find.byType(TextField).evaluate().length,
       ], <int>[1, 0, 0]);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('A CANCELLED PROJECT SAYS SO IN ITS CHAT TOO (owner, 10 Nov: "a status on the top of this project, both sides, even the chat"): '
+        'the room reads its thread, then that project once, and only for a conversation about one', (WidgetTester tester) async {
+      Future<_ProjectUsers> open({required String? requestId, required bool cancelled}) async {
+        final _Server server = _Server(retries: <int>[]);
+        server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
+        server.j3 = _thread(_t1)..['requestId'] = requestId;
+        final ChatCubit cubit = ChatCubit(store: server.api());
+        addTearDown(cubit.close);
+        final _ProjectUsers users = _ProjectUsers(cancelled: cancelled)..currentUserModel = _signedIn().currentUserModel;
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            home: BlocProvider<UsersCubit>.value(
+              value: users,
+              child: BlocProvider<ChatCubit>.value(
+                value: cubit,
+                child: const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name),
+              ),
+            ),
+          ),
+        ));
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        return users;
+      }
+
+      final _ProjectUsers cancelledOne = await open(requestId: 'req-1', cancelled: true);
+      expect(find.text(kProjectCancelledBanner), findsOneWidget, reason: 'a cancelled project: the band');
+      expect(cancelledOne.loaded, <String>['req-1'], reason: 'the project is read once, by the thread\'s requestId');
+      await tester.pump(const Duration(seconds: 5));
+      final _ProjectUsers live = await open(requestId: 'req-1', cancelled: false);
+      expect(find.text(kProjectCancelledBanner), findsNothing, reason: 'CONTROL: a project that is not cancelled');
+      expect(live.loaded, <String>['req-1']);
+      await tester.pump(const Duration(seconds: 5));
+      final _ProjectUsers none = await open(requestId: null, cancelled: true);
+      expect(find.text(kProjectCancelledBanner), findsNothing, reason: 'CONTROL: a conversation about no project');
+      expect(none.loaded, isEmpty, reason: 'and no project is read for it');
       await tester.pump(const Duration(seconds: 5));
     });
 

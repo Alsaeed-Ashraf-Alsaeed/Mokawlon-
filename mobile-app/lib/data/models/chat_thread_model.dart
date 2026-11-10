@@ -19,6 +19,7 @@ class ChatThreadModel {
     required this.lastMessageSender,
     required this.unread,
     this.projectSummary = '',
+    this.requestId = '',
   });
 
   final String id;
@@ -52,6 +53,10 @@ class ChatThreadModel {
   /// Empty for threads created before this existed, and for any opened outside
   /// a project. The UI omits the line entirely rather than showing a blank.
   final String projectSummary;
+
+  /// The project this conversation is about, by the API's id (the server's thread carries it); empty for one about
+  /// none. A live link, unlike [projectSummary]: a room reads that project once to say it was cancelled.
+  final String requestId;
 
   /// Deterministic id from the two numbers, sorted.
   ///
@@ -114,6 +119,7 @@ class ChatThreadModel {
       lastMessageSender: asString(json['lastMessageSender']),
       unread: unread,
       projectSummary: asString(json['projectSummary']),
+      requestId: asString(json['requestId']),
     );
   }
 }
