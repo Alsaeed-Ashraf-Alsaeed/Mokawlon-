@@ -138,6 +138,48 @@ export function compose(
 }
 
 /**
+ * «أخرى», THE ANSWER A FORM ADDS TO EVERY CHOICE (owner, 10 Nov 2026: "add other with every select").
+ *
+ * It is not one of a field's declared options and never will be — the options are stored verbatim and
+ * append-only — so it is a reserved SHAPE: the prefix «أخرى: » and what the customer wrote, 1 to 100 characters
+ * after trimming, in the same flat `specs` entry (no new key, so the 40/50-key cap is untouched). The
+ * mobile app's `otherAnswer` in `spec_field.dart` writes exactly this.
+ *
+ * NARROW ON PURPOSE, because it is the one place a `choice` holds text the catalogue does not bound:
+ *   * the prefix is exact, and what follows is trimmed BEFORE it is measured (an all-space answer is empty);
+ *   * a control character (a newline, a tab, NUL) or a bidi / invisible format character (LRM, RLM, the
+ *     embeddings and overrides U+202A–202E, the isolates U+2066–2069, U+061C, the zero-width and word-joiner
+ *     marks) is refused whole, so an answer cannot reorder or hide the text around it on a page;
+ *   * the stored value is the CANONICAL form, trimmed, so two spellings of one answer are one.
+ * It is free text, so it has the same measured phone gap the `text` arm documents (see the note in
+ * `property-detail.ts`): a phone typed into it reaches the page exactly as one typed into `description` does.
+ * That is the same class of exposure, not a new one.
+ */
+export const OTHER_PREFIX = 'أخرى: ';
+export const OTHER_TEXT_MAX = 100;
+const OTHER_FORBIDDEN = /[\p{Cc}\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/u;
+
+/** The canonical stored form of a written «أخرى», or null when `v` is not one. */
+export function otherAnswer(v: unknown): string | null {
+  if (typeof v !== 'string' || !v.startsWith(OTHER_PREFIX)) return null;
+  const text = v.slice(OTHER_PREFIX.length).trim();
+  if (text.length < 1 || text.length > OTHER_TEXT_MAX) return null;
+  if (OTHER_FORBIDDEN.test(text)) return null;
+  return OTHER_PREFIX + text;
+}
+
+export interface FilterOptions {
+  /**
+   * Whether a `choice` may be «أخرى: …» and a `multiChoice` may hold one such entry among its options.
+   * FALSE BY DEFAULT: a caller that is not named strict stays exactly as strict as before. True only for the
+   * property and project catalogues, on the paths that show the owner's own answers; never the listing
+   * catalogue, and never a page the public reads once a project is off the open board
+   * (`publicOffBoardSpecs`), where free text is the parties' (owner, 4 Oct 2026).
+   */
+  allowOther?: boolean;
+}
+
+/**
  * Keep only what the allowed set declares, and only where the value matches the
  * declared kind.
  *
@@ -150,8 +192,9 @@ export function compose(
  * coverage gap rather than an exemption anybody granted.
  */
 export function filterValues(
-  allowed: Map<string, SpecField>, specs: unknown,
+  allowed: Map<string, SpecField>, specs: unknown, opts: FilterOptions = {},
 ): Record<string, unknown> {
+  const allowOther = opts.allowOther === true;
   if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return {};
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(specs as Record<string, unknown>)) {
@@ -190,16 +233,28 @@ export function filterValues(
         // AGAINST THE DECLARED OPTIONS, not merely "is a string". This arm was
         // once byte-for-byte identical to `text` and therefore no check at all.
         if (typeof v === 'string' && field.options.includes(v)) out[k] = v;
-        break;
-      case 'multiChoice':
-        // The same rule per element: an array of arbitrary strings is the same
-        // hole one container deeper.
-        if (Array.isArray(v)
-            && v.length > 0
-            && v.every((x) => typeof x === 'string' && field.options.includes(x))) {
-          out[k] = v;
+        else if (allowOther) {
+          const other = otherAnswer(v);
+          if (other !== null) out[k] = other;
         }
         break;
+      case 'multiChoice': {
+        // The same rule per element: an array of arbitrary strings is the same
+        // hole one container deeper. With «أخرى» allowed, ONE element may be a written one; a second, or
+        // a malformed one, drops the whole answer as any other bad element does.
+        if (!Array.isArray(v) || v.length === 0) break;
+        const kept: string[] = [];
+        let others = 0;
+        let ok = true;
+        for (const x of v) {
+          if (typeof x === 'string' && field.options.includes(x)) { kept.push(x); continue; }
+          const other = allowOther ? otherAnswer(x) : null;
+          if (other === null || ++others > 1) { ok = false; break; }
+          kept.push(other);
+        }
+        if (ok) out[k] = kept;
+        break;
+      }
       case 'text':
         if (typeof v === 'string') out[k] = v;
         break;

@@ -272,7 +272,9 @@ export function filterSpecs(
 
   const allowed = compose(cat, propertyType, owners);
   if (allowed === null) return {};
-  return filterValues(allowed, specs);
+  // «أخرى: …» is a good answer on a property, on the way in and on the way out (owner, 10 Nov 2026); see
+  // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
+  return filterValues(allowed, specs, { allowOther: true });
 }
 
 // ---------------------------------------------------------------------------

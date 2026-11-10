@@ -160,7 +160,9 @@ export function filterRequestSpecs(
   projectType: string | null, contractScope: string | null, specs: unknown,
 ): Record<string, unknown> {
   const allowed = requestFields(cat, groups, projectType, contractScope);
-  return allowed === null ? {} : filterValues(allowed, specs);
+  // «أخرى: …» is a good answer on a project that is on the open board or whose party is reading (owner, 10 Nov
+  // 2026); see `otherAnswer` in spec-filter.ts. NOT in `publicOffBoardSpecs` below, which stays strict.
+  return allowed === null ? {} : filterValues(allowed, specs, { allowOther: true });
 }
 
 /** The fields a project of this type and scope may carry: `filterRequestSpecs`'s set. */
@@ -194,6 +196,9 @@ export function publicOffBoardSpecs(
 ): Record<string, unknown> {
   const allowed = requestFields(cat, groups, projectType, contractScope);
   if (allowed === null) return {};
+  // STRICT, no `allowOther`: this page's allowlist admits a `choice` because the catalogue BOUNDS its values,
+  // and a written «أخرى: …» is free text, which off the board is the parties' (owner, 4 Oct 2026). A
+  // non-party reads the question unanswered rather than a customer's words.
   return filterValues(new Map([...allowed].filter(([key, field]) =>
     PUBLIC_OFF_BOARD_KINDS.has(field.kind) || PUBLIC_OFF_BOARD_TEXT.has(key))), specs);
 }
