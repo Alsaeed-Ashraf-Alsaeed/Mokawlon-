@@ -957,6 +957,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
         value: _location,
         enabled: !_busy,
         pinRequired: !_isWanted,
+        // The pin is the location; no pasted maps link (owner, 10 Nov 2026: "remove google maps link from
+        // there too"). A link a stored ad already carries is kept as it is, and the detail page builds
+        // its «افتح في الخرائط» from the pin when there is none.
+        showLinkField: false,
         onChanged: (_) => setState(() {}),
       ),
     ]);
