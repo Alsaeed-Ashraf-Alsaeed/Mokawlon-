@@ -238,6 +238,43 @@ export async function openThreadByAdvert(
   return openThread(tx, String(ad.owner_id), summary, null);
 }
 
+/**
+ * J2 BY HIRE (owner item 21a, 10 Nov 2026): «فتح المحادثة» on the project page of the contractor HIRED on it. The project's
+ * page names no customer to anybody (D2 sends a first name alone), so the hired contractor cannot ask J2 by account; the
+ * customer is found HERE, from the hire the caller holds: `engagements` (UNIQUE (request_id, contractor_id), readable to
+ * its two parties alone) joined to the project as the caller reads it, a deleted one being nobody's page. The rest is
+ * `openThread`'s, with the project as the thread's request: a pair blocked and with no thread is `blocked`; a thread that
+ * exists is found (`created: false`) and, when a block has closed it since, answered with `otherId` null, as J2 answers;
+ * `unknown_request` cannot be said (the hire proves the project), so the 404 field the account door names is not here.
+ *
+ * "HIRED" IS D2's WORD (request-detail.ts, the `cancelled_at` read): a hire in force or finished (`cancelled_at` null),
+ * or one that ENDED WITH THE PROJECT'S CANCEL (the same stamp as `requests.cancelled_at`: request_cancel writes both under
+ * one now()), because the customer and the contractor they hired still have a project to talk about. A contractor
+ * UN-HIRED earlier (another stamp: `cancelled_at` set, the project not cancelled or cancelled at another time) is not
+ * hired any longer, and is not given the customer's handle, which the 200 carries as `otherId`; a RE-HIRE clears the
+ * stamp, and is hired again.
+ *
+ * ONE ANSWER for every miss: no such project, a deleted one, the project's customer, an applicant who was not hired, an
+ * un-hired contractor and a stranger are all `unknown` — the 404 every other miss is — so the door tells nobody which of
+ * the six they are. It can only ever answer the caller's OWN hires, so it walks nothing and takes no meter (J2 by advert
+ * is metered because it answers which advertiser an advert belongs to).
+ *
+ * A CUSTOMER WHO HAS LEFT OR IS SUSPENDED hides the project (`owner_visible`, 0309: the row policy shows it to nobody
+ * else) and with it the hire, so the hired contractor is the same 404 — as D2's answer for that project. That is the
+ * INNER JOIN's doing and the row policy's, not a predicate written here: a LEFT JOIN would keep a hire whose project the
+ * caller cannot read, and open a thread with a customer who is gone. Pinned by chat-by-hire.db.test.ts.
+ */
+export async function openThreadAsHired(tx: Queryer, requestId: string, projectSummary?: string | null): Promise<OpenOutcome> {
+  const { rows: [hire] } = await tx.query(
+    `SELECT e.customer_id
+       FROM engagements e
+       JOIN requests q ON q.id = e.request_id
+      WHERE e.request_id = $1 AND e.contractor_id = app_account_id() AND q.deleted_at IS NULL
+        AND (e.cancelled_at IS NULL OR e.cancelled_at = q.cancelled_at)`, [requestId]);
+  if (!hire) return { outcome: 'unknown' };
+  return openThread(tx, String(hire.customer_id), projectSummary, requestId);
+}
+
 /** True when `id` names a thread the caller is a party to and that is not closed by a block. */
 export async function threadIsOpen(tx: Queryer, id: string): Promise<boolean> {
   const { rows } = await tx.query('SELECT 1 FROM chat_threads_open WHERE id = $1', [id]);

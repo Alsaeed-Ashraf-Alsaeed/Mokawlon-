@@ -8,7 +8,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
+  BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadAsHired, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
   type Advert,
 } from '../../core/src/chat.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -141,6 +141,39 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
       case 'blocked': return fail(reply, 403, 'blocked');
       case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+    }
+  });
+
+  // J2 BY HIRE — the contractor HIRED on a project opens (or finds) their thread with its customer (owner item 21a, 10 Nov
+  // 2026), whom the project's page does not name: the server finds them from the caller's own hire (core's openThreadAsHired).
+  // ONE 404, with one body, for every miss — no such project, a deleted one, the project's own customer, an applicant who
+  // was not hired, a contractor un-hired earlier, a stranger — so the door tells nobody which of them they are; a guest is
+  // the 401 every route here gives. No meter: it can only answer the caller's OWN hires, so it walks nothing. The 200 is J2's,
+  // and its `otherId` is the customer as J3 names them on that thread (null when a block has closed it). The summary is
+  // bounded, and used only when this call creates the thread — which is the exception, since approving a quote already
+  // opens one (0259); a NUL in it is refused at the door on every route (B-NUL), so it carries no pattern of its own.
+  app.post('/api/v1/requests/:id/chat', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false,
+        properties: { projectSummary: { type: ['string', 'null'], maxLength: 200 } } },
+      response: {
+        200: { type: 'object', properties: { id: { type: 'string' }, created: { type: 'boolean' }, otherId: { type: ['string', 'null'] } },
+          required: ['id', 'created', 'otherId'] },
+        ...REFUSALS,
+      },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { projectSummary } = req.body as { projectSummary?: string | null };
+    const out = await withActor(r.tx, r.actor, (tx) => openThreadAsHired(tx, id, projectSummary));
+    switch (out.outcome) {
+      case 'opened': return reply.code(200).send({ id: out.id, created: out.created, otherId: out.otherId });
+      case 'blocked': return fail(reply, 403, 'blocked');
+      // The miss, in every spelling: `unknown_request` (the project deleted between the hire's read and the thread's insert)
+      // and `self` (the customer is the caller; engagements' CHECK makes it impossible) are not a different answer.
+      case 'unknown': case 'unknown_request': case 'self': return fail(reply, 404, 'not_found');
     }
   });
 
