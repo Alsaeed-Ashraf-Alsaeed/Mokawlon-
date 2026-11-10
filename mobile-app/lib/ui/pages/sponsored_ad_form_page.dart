@@ -2,7 +2,6 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -47,7 +46,6 @@ class _Limits {
   /// this is text at all.
   static const int price = 40;
 
-  static const int contact = 20;
 
   // There is deliberately no `location` entry. The city is chosen from
   // `AllCities` through [CityField], never typed, so there is no keystroke here
@@ -128,6 +126,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     _title = TextEditingController(text: existing?.title ?? '');
     _details = TextEditingController(text: existing?.details ?? '');
     _price = TextEditingController(text: existing?.price ?? '');
+    // No field asks for it any more (owner, 10 Nov 2026: contact is through the app only): a new advert
+    // carries none, and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _kind = existing?.kind ?? SponsoredAdKind.offering;
     _trades = <String>[...?existing?.services];
@@ -357,30 +357,6 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 perText: 'ريال',
                 hint: 'مثال: 5000 أو «حسب الاتفاق»',
                 onTap: () => adjustCursor(_price, setState),
-              ),
-              SizedBox(height: 18.h),
-              // An advert shows only the number typed (BC) — none, no contact
-              // buttons — and the form says so, in the sentence agreed with the
-              // site (P23-1).
-              _label(
-                'رقم التواصل',
-                'اختياري — بدونه لا تظهر أزرار التواصل في الإعلان',
-              ),
-              SizedBox(height: 8.h),
-              CustomField(
-                width: double.infinity,
-                height: 52.h,
-                maxLength: _Limits.contact,
-                controller: _contact,
-                enabled: !_busy,
-                textDirection: TextDirection.ltr,
-                textAlign: TextAlign.left,
-                keyType: TextInputType.phone,
-                inputFormatters: <TextInputFormatter>[
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9+]')),
-                ],
-                hint: '',
-                onTap: () => adjustCursor(_contact, setState),
               ),
               SizedBox(height: 18.h),
               _label(

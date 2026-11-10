@@ -338,15 +338,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets("on the new backend the contact field says what an empty one does — no contact buttons — and names no account number",
+    testWidgets("the form asks for no contact number — none, no hint, no account number (owner, 10 Nov 2026: contact is through the app only)",
         (WidgetTester tester) async {
       await pumpForm(tester, writes: _NewBackend());
-      expect(await scrollTo(tester, find.text('رقم التواصل')), findsOneWidget);
-      expect(find.text('اختياري — بدونه لا تظهر أزرار التواصل في الإعلان'), findsOneWidget, reason: 'the sentence agreed with the site (P23-1)');
-      expect(await scrollTo(tester, find.text('صور الإعلان')), findsOneWidget,
-          reason: 'the field below the number is built, so the number field is');
-      expect(find.textContaining('اتركه فارغًا لاستخدام'), findsNothing);
-      expect(find.text('+966500000001'), findsNothing);
+      expect(await scrollTo(tester, find.text('صور الإعلان')), findsOneWidget, reason: 'the form is built down to its photos');
+      expect(find.text('رقم التواصل', skipOffstage: false), findsNothing);
+      expect(find.text('اختياري — بدونه لا تظهر أزرار التواصل في الإعلان', skipOffstage: false), findsNothing);
+      expect(find.text('+966500000001', skipOffstage: false), findsNothing);
     });
 
     testWidgets('says the ad is reviewed before it appears',

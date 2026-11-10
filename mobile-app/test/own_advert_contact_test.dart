@@ -5,9 +5,8 @@
 // PRE-2 and PRE-2b (the owner, 2 Nov 2026): a viewer looking at their own advert — a listing, a
 // property, a sponsored advert — or at their own contractor profile is offered no «مراسلة», call
 // or WhatsApp; and, since 10 Nov 2026, is told it is theirs by the banner «إعلانك» (and on a project
-// «مشروعك»). Contact through the app only (the owner, 10 Nov 2026): a listing, a property and a
-// contractor's profile offer «مراسلة» alone — no call, no WhatsApp; only the sponsored advert still
-// dials, until its chat door (J2 by the advert) lands. A page that already knows the advert is theirs hides the bar and asks nothing. An
+// «مشروعك»). Contact through the app only (the owner, 10 Nov 2026): a listing, a property, a
+// sponsored advert and a contractor's profile offer «مراسلة» alone — no call, no WhatsApp. A page that already knows the advert is theirs hides the bar and asks nothing. An
 // API row names no publisher (D1), so a signed-in viewer's page asks their own door once,
 // `GET /me/listings|properties|ads/:id`, which answers a stranger's advert 404 as it answers none:
 // only its 200 takes the bar away, and a 404, a refusal or no network keeps it. A guest is asked
@@ -20,7 +19,7 @@ import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter/services.dart' show FontLoader, MethodCall, MethodChannel;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -364,8 +363,8 @@ void main() {
       ('A PROPERTY', (String o) => PropertyPage(property: _property(owner: o)), 'properties', false),
       ('A SPONSORED ADVERT', (String o) => SponsoredAdPage(ad: _ad(owner: o)), 'ads', true),
     ]) {
-      // The sponsored page offers the call and WhatsApp alone: no «مراسلة» (yet). The others offer «مراسلة» alone.
-      final List<int> whole = byText ? <int>[0, 1, 1] : <int>[1, 0, 0];
+      // Every advert page offers «مراسلة» alone (the sponsored one by its advert, J2 `sponsoredAdId`).
+      final List<int> whole = <int>[1, 0, 0];
 
       testWidgets("$what the server says is the viewer's (200): no contact bar; their own door asked once", (WidgetTester tester) async {
         final _Doors doors = _Doors(200);
@@ -457,6 +456,34 @@ void main() {
           ...worker, 'name': 'مقاول الاختبار', 'wasCustomer': false,
         })));
         expect(_bar(), mine ? <int>[0, 0, 0] : <int>[1, 0, 0]);
+      });
+    }
+
+    // Owner, 10 Nov 2026: contact is through the app only — a forwarded advert or contractor carries no number, so
+    // the person it reaches finds them in the app and writes to them there.
+    for (final (String what, Widget page, String tooltip) in <(String, Widget, String)>[
+      ('A SPONSORED ADVERT', SponsoredAdPage(ad: _ad()), 'مشاركة الإعلان'),
+      ("A CONTRACTOR'S PROFILE", EachWorkerPage(worker: UserModel.fromJson(<String, dynamic>{
+        'apiId': _other, 'phone': _publisher, 'name': 'مقاول الاختبار', 'wasCustomer': false,
+      })), 'مشاركة الملف'),
+    ]) {
+      testWidgets('$what: the shared text carries no phone number', (WidgetTester tester) async {
+        final List<String> launched = <String>[];
+        const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
+          if (call.method == 'launch') launched.add('${(call.arguments as Map<Object?, Object?>)['url']}');
+          return true;
+        });
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+        await _pump(tester, page);
+        await tester.tap(find.byTooltip(tooltip));
+        await _settle(tester);
+        expect(launched, hasLength(1), reason: 'the share opened WhatsApp, or nothing below proves anything');
+        final String text = Uri.parse(launched.single).queryParameters['text'] ?? '';
+        expect(text, isNotEmpty);
+        expect(text, isNot(contains('للتواصل')));
+        expect(text, isNot(contains('552160051')));
+        await tester.pump(const Duration(seconds: 5));
       });
     }
 

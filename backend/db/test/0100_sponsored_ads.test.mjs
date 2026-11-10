@@ -560,7 +560,9 @@ describe('the announcement document is fully covered', () => {
     assert.equal(form.title, limits.title);
     assert.equal(form.details, limits.details);
     assert.equal(form.price, limits.price);
-    assert.equal(form.contact, limits.contactPhone);
+    // The app's form asks no contact number any more (owner, 10 Nov 2026: contact is through the app only), so it declares
+    // no limit for one; the TypeScript's and the rules' own bounds stay, for the site's form and the stored value.
+    assert.ok(!('contact' in form), "the app's ad form declares no contact limit");
     assert.equal(Number(/kMaxAdImages = (\d+)/.exec(read(DART))[1]), limits.images);
     const rules = /match \/sponsoredAds\/\{adId\} \{[\s\S]*?\n    \}/.exec(read('firestore.rules'))[0];
     assert.match(rules, new RegExp(`isString\\('title', ${limits.title}\\)`));

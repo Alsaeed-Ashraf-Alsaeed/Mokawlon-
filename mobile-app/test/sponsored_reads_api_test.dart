@@ -19,6 +19,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'sponsored_chat_support.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/content_ref.dart';
@@ -139,12 +141,16 @@ SponsoredAd _ad(String id, {String contact = '', String publisher = '', String t
 SponsoredCubit _cubit(_Reads reads) =>
     SponsoredCubit()..adsReads = reads;
 
+// The chat cubit sits ABOVE the app, as the shell's does, so a page the strip pushes finds it.
 Future<void> _pump(WidgetTester tester, Widget child) => tester.pumpWidget(
-      ScreenUtilInit(
-        designSize: const Size(400, 800),
-        builder: (BuildContext context, Widget? _) => MaterialApp(
-          locale: const Locale('ar'),
-          home: Directionality(textDirection: TextDirection.rtl, child: child),
+      BlocProvider<ChatCubit>.value(
+        value: openChatCubit(),
+        child: ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            locale: const Locale('ar'),
+            home: Directionality(textDirection: TextDirection.rtl, child: child),
+          ),
         ),
       ),
     );
@@ -299,7 +305,8 @@ void main() {
       expect(reads.asked, contains('ad $_id'));
       expect(find.byType(SponsoredAdPage), findsOneWidget);
       expect(find.text('مؤسسة الإنشاءات الكاملة'), findsWidgets);
-      expect(find.text('اتصال'), findsOneWidget, reason: 'the whole advert carries the number typed');
+      expect(<int>[find.text('مراسلة').evaluate().length, find.text('اتصال').evaluate().length], <int>[1, 0],
+          reason: 'the whole advert: «مراسلة» by the advert, and no call though it carries a number');
     });
 
     testWidgets('A SECOND TAP while the advert is being read is ignored: one read, one page', (WidgetTester tester) async {
@@ -357,18 +364,18 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('no number, no contact buttons; no publisher, no publisher card', (WidgetTester tester) async {
+    testWidgets('no number: «مراسلة» alone, no call or WhatsApp; no publisher, no publisher card', (WidgetTester tester) async {
       await pumpPage(tester, _ad(_id));
+      expect(find.text('مراسلة'), findsOneWidget);
       expect(find.text('اتصال'), findsNothing);
       expect(find.text('واتساب'), findsNothing);
       expect(find.text('أحد المستخدمين'), findsNothing);
       expect(find.text('مؤسسة الإنشاءات'), findsWidgets, reason: 'the page drew, or this proves nothing');
     });
 
-    testWidgets('the number typed draws both buttons; a Firestore advert keeps its publisher card (API)', (WidgetTester tester) async {
+    testWidgets('a number typed draws neither button — contact is through the app only (owner, 10 Nov 2026): «مراسلة» alone', (WidgetTester tester) async {
       await pumpPage(tester, _ad(_id, contact: _typed, publisher: _typed));
-      expect(find.text('اتصال'), findsOneWidget);
-      expect(find.text('واتساب'), findsOneWidget);
+      expect(<int>[find.text('مراسلة').evaluate().length, find.text('اتصال').evaluate().length, find.text('واتساب').evaluate().length], <int>[1, 0, 0]);
     });
   });
 }

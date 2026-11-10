@@ -70,7 +70,10 @@ describe("the contact field says what an empty number does", () => {
     const { CONTACT_HINT_NEW_BACKEND, CONTACT_HINT_PROPERTY_NEW_BACKEND } = await import("@/lib/contactHint");
     expect(CONTACT_HINT_NEW_BACKEND).toBe(AGREED);
     expect(CONTACT_HINT_PROPERTY_NEW_BACKEND).toBe(PROPERTY);
-    expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form").toContain(`'${AGREED}'`);
+    // The app's ad form stopped asking for the number too (owner, 10 Nov 2026: contact is through the app only; the
+    // sponsored advert's page opens «مراسلة» by the advert now). The site's ad form still asks it: its half is parked,
+    // the site being paused until the app ships. Pinned as it stands, so the app's field coming back is seen.
+    expect(readFileSync(join(APP, "sponsored_ad_form_page.dart"), "utf8"), "the app's ad form no longer asks").not.toContain(`'${AGREED}'`);
     // The app's property form stopped asking for the number (owner, 10 Nov 2026: contact is through the app only —
     // no call, no WhatsApp between users). The site's property form still asks it: its half is parked, the site being
     // paused until the app ships. Pinned as it stands, so the app's field coming back, or the site half landing, is seen.

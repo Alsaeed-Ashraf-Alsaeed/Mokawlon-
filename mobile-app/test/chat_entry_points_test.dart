@@ -32,6 +32,9 @@ import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -172,6 +175,9 @@ class _Properties extends PropertiesCubit {
   }
 }
 
+/// A sponsored cubit that asks no door: these tests are about the conversation, not about whose advert it is.
+class _Sponsored extends SponsoredCubit {}
+
 class _Listings extends ListingsCubit {
   _Listings({this.whole}) : super();
 
@@ -201,6 +207,11 @@ Listing _listing({String contact = _publisher, String status = 'approved'}) => L
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': status, 'isActive': true,
     }, id: _id);
 
+/// A sponsored advert as the new backend serves it: no publisher, the contact number typed if any, live.
+SponsoredAd _ad({String contact = _publisher, SponsoredAdStatus status = SponsoredAdStatus.approved}) => SponsoredAd(
+      id: _id, title: 'مؤسسة الإنشاءات', details: 'خدمات صيانة', publisherPhone: '', publisherName: '',
+      date: '2026-10-01T10:00:00.000Z', contactPhone: contact, status: status, expiresAt: '2099-01-01T00:00:00.000Z');
+
 Future<void> _settle(WidgetTester tester) async {
   for (int i = 0; i < 6; i++) {
     await tester.pump(const Duration(milliseconds: 100));
@@ -219,6 +230,7 @@ Future<void> _pump(WidgetTester tester, ChatCubit chat, Widget page, {_Propertie
           BlocProvider<UsersCubit>(create: (_) => _Viewer()),
           BlocProvider<PropertiesCubit>(create: (_) => properties ?? _Properties()),
           BlocProvider<ListingsCubit>(create: (_) => listings ?? _Listings()),
+          BlocProvider<SponsoredCubit>(create: (_) => _Sponsored()),
           BlocProvider<ChatCubit>.value(value: chat),
         ],
         child: Directionality(textDirection: TextDirection.rtl, child: page),
@@ -276,6 +288,7 @@ void main() {
       in <(String, Widget Function(String), String, String)>[
     ('A PROPERTY', (String c) => PropertyPage(property: _property(contact: c)), 'شقة للبيع', 'propertyId'),
     ('A LISTING', (String c) => ListingPage(listing: _listing(contact: c)), 'حديد تسليح للبيع', 'listingId'),
+    ('A SPONSORED ADVERT', (String c) => SponsoredAdPage(ad: _ad(contact: c)), 'مؤسسة الإنشاءات', 'sponsoredAdId'),
   ]) {
     testWidgets("$what on the API's store offers «مراسلة», which opens the conversation by the advert — J2, whose otherId "
         "the room names the publisher by, with no J3 between — and draws no call or WhatsApp (owner, 10 Nov 2026: contact is through the app only)", (WidgetTester tester) async {
@@ -347,6 +360,7 @@ void main() {
 
   for (final (String what, Widget Function() page) in <(String, Widget Function())>[
     ('A PROPERTY awaiting review', () => PropertyPage(property: _property(status: 'pending'))),
+    ('A SPONSORED ADVERT awaiting review', () => SponsoredAdPage(ad: _ad(status: SponsoredAdStatus.pending))),
     ('A LISTING awaiting review', () => ListingPage(listing: _listing(status: 'pending'))),
   ]) {
     testWidgets("$what, as the moderators' queue opens it on the API's store, offers no «مراسلة» — J2 by advert answers an "

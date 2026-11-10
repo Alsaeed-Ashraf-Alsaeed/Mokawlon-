@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'sponsored_chat_support.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/page.dart';
@@ -98,6 +100,7 @@ void main() {
           providers: [
             BlocProvider<SponsoredCubit>.value(value: sponsored),
             BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: openChatCubit()),
           ],
           child: SponsoredAdPage(ad: ad),
         ),
@@ -208,6 +211,7 @@ void main() {
           providers: [
             BlocProvider<SponsoredCubit>.value(value: sponsored),
             BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: openChatCubit()),
           ],
           child: MySponsoredAdsPage(
             user: UserModel.fromJson(<String, dynamic>{
@@ -373,6 +377,7 @@ void main() {
           providers: [
             BlocProvider<SponsoredCubit>.value(value: sponsored),
             BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: openChatCubit()),
           ],
           child: MySponsoredAdsPage(
             user: UserModel.fromJson(<String, dynamic>{

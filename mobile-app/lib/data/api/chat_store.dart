@@ -18,13 +18,24 @@ import 'sse.dart';
 /// 2026): the new backend names no advertiser's account on a card or a detail page (D1). A screen
 /// gives what it holds and '' for the rest.
 class ChatParty {
-  const ChatParty({required this.name, this.phone = '', this.accountId = '', this.propertyId = '', this.listingId = ''});
+  const ChatParty({
+    required this.name,
+    this.phone = '',
+    this.accountId = '',
+    this.propertyId = '',
+    this.listingId = '',
+    this.sponsoredAdId = '',
+  });
 
   final String name;
   final String phone;
   final String accountId;
   final String propertyId;
   final String listingId;
+
+  /// A sponsored advert, whose publisher the server finds (J2 by advert; owner, 10 Nov 2026: contact is
+  /// through the app only, so a sponsored advert opens a conversation, not a call).
+  final String sponsoredAdId;
 }
 
 /// A conversation opened: its id, and the key the room names the other party by — their account
@@ -272,7 +283,8 @@ class ChatApi implements ChatStore {
   }
 
   @override
-  bool canOpen(ChatParty other) => isApiId(other.accountId) || isApiId(other.propertyId) || isApiId(other.listingId);
+  bool canOpen(ChatParty other) =>
+      isApiId(other.accountId) || isApiId(other.propertyId) || isApiId(other.listingId) || isApiId(other.sponsoredAdId);
 
   /// J2. The other party is named by account, or by the advert it is opened from, and nothing else:
   /// their phone is never sent. A blocked pair (403 blocked), the user's own account (409 self), an
@@ -309,8 +321,10 @@ class ChatApi implements ChatStore {
               'otherUserId': other.accountId
             else if (isApiId(other.propertyId))
               'propertyId': other.propertyId
+            else if (isApiId(other.listingId))
+              'listingId': other.listingId
             else
-              'listingId': other.listingId,
+              'sponsoredAdId': other.sponsoredAdId,
             if (summary.isNotEmpty) 'projectSummary': summary,
             // An advert's conversation has no project: J2 refuses one beside an advert.
             if (byAccount && isApiId(requestId)) 'requestId': requestId,

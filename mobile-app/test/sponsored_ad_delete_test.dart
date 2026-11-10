@@ -11,6 +11,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'sponsored_chat_support.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
@@ -143,6 +145,7 @@ void main() {
       await _pump(tester, <BlocProvider<dynamic>>[
         BlocProvider<SponsoredCubit>.value(value: cubit),
         BlocProvider<UsersCubit>.value(value: users),
+            BlocProvider<ChatCubit>.value(value: openChatCubit()),
       ], SponsoredAdPage(ad: ad), pushed: true);
       return api;
     }

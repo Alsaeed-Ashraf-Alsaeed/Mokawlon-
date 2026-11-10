@@ -6,14 +6,19 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/api/api_messages.dart';
+import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
+import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
+import '../../logic/chat_cubit/chat_cubit.dart';
+import '../../logic/users_cubit/user_cubit.dart';
 import '../../data/models/sponsored_ad_model.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_states.dart';
-import '../../main.dart' show userPhone;
+import '../../main.dart' show isGuestUser, userPhone;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
+import 'chat_room_page.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
@@ -77,24 +82,61 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
 
   // ------------------------------------------------------------------ actions
 
-  Future<void> _call() async {
-    await openExternalUri(
-      context,
-      Uri.parse('tel:${ad.callablePhone}'),
-      failureMessage: 'تعذر فتح تطبيق الاتصال',
-    );
+  /// True while [_message] is opening the thread.
+  bool _openingChat = false;
+
+  /// Opens the in-app conversation with whoever published this ad (owner, 10 Nov 2026: contact is through
+  /// the app only — no call and no WhatsApp between users). By the advert: the server finds its publisher
+  /// (J2, `sponsoredAdId`), and refuses one's own ad (409 self, said as «own_advert»), a blocked pair
+  /// (403) and a miss (404).
+  Future<void> _message() async {
+    if (isGuestUser) {
+      showAlertToast('الرجاء تسجيل الدخول لمراسلة المعلن', context);
+      return;
+    }
+    final NavigatorState navigator = Navigator.of(context);
+    final ChatCubit chatCubit = BlocProvider.of<ChatCubit>(context);
+    final UserModel? me = context.read<UsersCubit>().currentUserModel;
+    final String myPhone = me?.phone ?? userPhone ?? '';
+    if (myPhone.isEmpty) return;
+
+    setState(() => _openingChat = true);
+    try {
+      final ChatOpened chat = await chatCubit.open(
+        myPhone: myPhone,
+        myName: me?.name ?? 'مهتم',
+        other: _publisher(),
+        projectSummary: ad.title,
+      );
+      if (!mounted) return;
+      await navigator.push(
+        MaterialPageRoute<void>(
+          builder: (_) => BlocProvider<ChatCubit>.value(
+            value: chatCubit,
+            child: ChatRoomPage(
+              chatId: chat.chatId,
+              myPhone: myPhone,
+              otherPhone: chat.otherKey,
+              otherName: ad.publisherName,
+            ),
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      showAlertToast(ChatCubit.openFailure(error), context);
+    } finally {
+      if (mounted) setState(() => _openingChat = false);
+    }
   }
 
-  Future<void> _whatsApp() async {
-    await openExternalUri(
-      context,
-      whatsAppUri(
-        phone: ad.callablePhone,
-        message: 'السلام عليكم، بخصوص إعلانكم في مقاولون: ${ad.title}',
-      ),
-      failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
-    );
-  }
+  /// Who «مراسلة» opens a conversation with: the publisher, by this advert, only while it is live — the
+  /// server answers an advert nobody else can see with 404, so one awaiting review, opened from the
+  /// moderators' queue, names none and draws no «مراسلة» there.
+  ChatParty _publisher() => ChatParty(
+        name: ad.publisherName,
+        sponsoredAdId: ad.isLive ? ad.id : '',
+      );
 
   /// Forwards the ad as a WhatsApp message — the advertiser's reach extended
   /// by the readers themselves, which is worth more to them than the placement.
@@ -108,9 +150,6 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     }
     if (ad.hasPrice) {
       lines.add('السعر: ${ad.price}');
-    }
-    if (ad.callablePhone.trim().isNotEmpty) {
-      lines.add('للتواصل: ${ad.callablePhone.trim()}');
     }
 
     await openExternalUri(
@@ -203,7 +242,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer || ad.callablePhone.trim().isEmpty ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on
@@ -383,13 +422,10 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
     );
   }
 
-  /// The two contact actions, pinned to the bottom of the screen.
-  ///
-  /// WhatsApp first — in this market it is how the conversation actually
-  /// starts, and under RTL "first" puts it against the right edge where the
-  /// thumb rests. Both buttons carry the brand colour of the thing they open,
-  /// so they are recognisable before they are read.
+  /// «مراسلة», the one door to the publisher, pinned to the bottom of the screen where the chat can open
+  /// a conversation with them ([_publisher]). No call and no WhatsApp (owner, 10 Nov 2026).
   Widget _contactBar() {
+    if (!BlocProvider.of<ChatCubit>(context).canOpen(_publisher())) return const SizedBox.shrink();
     return SafeArea(
       top: false,
       child: Container(
@@ -398,55 +434,37 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> {
           color: Colors.white,
           border: Border(top: BorderSide(color: AppTheme.border)),
         ),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: _action(
-                label: 'واتساب',
-                icon: Icons.chat_outlined,
-                color: const Color(0xFF25D366),
-                onTap: _whatsApp,
+        child: SizedBox(
+          width: double.infinity,
+          height: 50.h,
+          child: ElevatedButton.icon(
+            onPressed: _openingChat ? null : _message,
+            icon: _openingChat
+                ? SizedBox(
+                    width: 18.r,
+                    height: 18.r,
+                    child: const CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                    ),
+                  )
+                : Icon(Icons.forum_outlined, size: 20.r, color: Colors.white),
+            label: Text(
+              'مراسلة',
+              style: TextStyle(
+                fontSize: 15.r,
+                fontWeight: FontWeight.bold,
+                color: Colors.white,
               ),
             ),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: _action(
-                label: 'اتصال',
-                icon: Icons.phone_outlined,
-                color: AppTheme.accent,
-                onTap: _call,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppTheme.accent,
+              disabledBackgroundColor: AppTheme.accent.withValues(alpha: 0.6),
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14.r),
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _action({
-    required String label,
-    required IconData icon,
-    required Color color,
-    required VoidCallback onTap,
-  }) {
-    return SizedBox(
-      height: 50.h,
-      child: ElevatedButton.icon(
-        onPressed: onTap,
-        icon: Icon(icon, size: 20.r, color: Colors.white),
-        label: Text(
-          label,
-          style: TextStyle(
-            fontSize: 15.r,
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: color,
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14.r),
           ),
         ),
       ),
