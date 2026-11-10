@@ -174,8 +174,17 @@ describe('the decision (D21)', () => {
       assert.deepEqual(refusal(await decide(app, customer, id, { status: 'open' })), { status: 403, code: 'forbidden', reason: 'not_elevated' });
       const r = await decide(app, moderator, id, { status: 'open' });
       assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
-      // The contractor and the rival both hold the trade in the city: two announced.
-      assert.deepEqual(r.json(), { status: 'open', announced: 2 });
+      // 0264 told the contractors in the trade and city, and that was two here. Since 0392 EVERY available live
+      // contractor is told (owner, 10 Nov), so the count is everyone eligible: the number is read with a plain
+      // query written here and not with the door's own, because a count the door is asked for would agree with
+      // itself. The two fixtures are among them, and they hold the trade in the city, so they are the best fits.
+      const everyone = Number((await owner!.query(
+        `SELECT count(*) FROM contractor_profiles cp JOIN accounts a ON a.id = cp.account_id
+          WHERE cp.is_available AND a.id <> $1 AND a.deleted_at IS NULL AND account_is_live(a.id)
+            AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = a.id AND b.blocked_id = $1) OR (b.blocker_id = $1 AND b.blocked_id = a.id))`,
+        [customer.id])).rows[0].count);
+      assert.ok(everyone >= 2, 'the two fixture contractors are eligible, so the count cannot be smaller');
+      assert.deepEqual(r.json(), { status: 'open', announced: everyone });
       const row = (await owner!.query('SELECT status::text AS status, published_at FROM requests WHERE id = $1', [id])).rows[0];
       assert.equal(row.status, 'open'); assert.ok(row.published_at);
       assert.equal((await notices(customer.id, 'requestUpdate')).at(-1)?.title, 'تم نشر مشروعك');
