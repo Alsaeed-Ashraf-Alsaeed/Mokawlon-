@@ -37,6 +37,7 @@ const EXCEPTIONS = new Map<string, string>([
   ['connection.ts', 'the checks every caller runs on its connection first — two callers, and two copies of a safety check drift'],
   ['errors.ts', 'describes a failure safely for whoever prints it — shared by the callers of the reads, not by the reads'],
   ['cookies.ts', 'the one reading of a Cookie header, the API\'s and the website\'s — two readers that pick different cookies out of one header are one request with two identities (W-1a, Z1)'],
+  ['search-key.ts', 'the one fold of Arabic letters a search reads with (أ إ آ، ى، ة، the marks, case), in TypeScript for what was typed and as SQL text for the column — two folds that differ are a search that finds nothing it should, so the route and the query share ONE (admin property queue, 10 Nov)'],
   // `actor.ts` (11a) and `auth.ts` (11b) were declared here until 11c's routes served
   // them, and the both-ways check forced them out. Both now meet the rule: `auth.ts` as a
   // WRITE, `actor.ts` as a served module that runs the transaction's own statements
