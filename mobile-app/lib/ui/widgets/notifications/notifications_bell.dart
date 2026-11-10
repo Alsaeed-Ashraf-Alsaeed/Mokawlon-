@@ -114,6 +114,38 @@ class NotificationsBell extends StatelessWidget {
   }
 }
 
+/// The «الإشعارات» tab's red count (owner, 10 Nov 2026): the bell's own number, from the same
+/// [NotificationsCubit], so the tab and the bell never disagree and the badge reads nothing of its own.
+/// None at zero; «20+» past the inbox's cap, as the bell says it.
+class NotificationsUnreadBadge extends StatelessWidget {
+  const NotificationsUnreadBadge({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocBuilder<NotificationsCubit, NotificationsStates>(
+      buildWhen: (NotificationsStates previous, NotificationsStates current) =>
+          current is NotificationsUnreadState,
+      builder: (BuildContext context, NotificationsStates state) {
+        final NotificationsCubit cubit = context.read<NotificationsCubit>();
+        if (cubit.unreadCount <= 0) return child;
+        return Badge(
+          key: const ValueKey<String>('notificationsUnreadBadge'),
+          backgroundColor: Colors.red.shade600,
+          textColor: Colors.white,
+          textStyle: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, height: 1),
+          label: Text(
+            cubit.unreadCapped ? '${NotificationsInbox.unreadBadgeCap}+' : '${cubit.unreadCount}',
+            textDirection: TextDirection.ltr,
+          ),
+          child: child,
+        );
+      },
+    );
+  }
+}
+
 /// The inbox route's name, used to recognise it in [openNotificationsPage].
 const String notificationsRouteName = 'notifications';
 

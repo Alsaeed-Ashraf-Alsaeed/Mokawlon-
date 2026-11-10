@@ -34,6 +34,7 @@ const SRC = join(__dirname, "..", "..");
 const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
 const web = (p: string) => readFileSync(join(SRC, p), "utf8");
 const home = repo("mobile-app/lib/ui/pages/home_page.dart");
+const profile = repo("mobile-app/lib/ui/pages/profile_page.dart");
 type El = ReactElement<Record<string, unknown>>;
 const text = (n: unknown): string =>
   typeof n === "string" ? n : Array.isArray(n) ? n.map(text).join("") : isValidElement(n) ? text((n as El).props.children) : "";
@@ -45,10 +46,16 @@ afterEach(() => {
 });
 
 describe("the header's call to action is the app's centre", () => {
-  it("«أعلن» for a signed-in account, «دخول» for a guest — publishLabel's two, word for word", () => {
+  // THE APP, later on 10 Nov 2026 (owner: "add advert in the bottom [bar] move to the profile as a section"): the
+  // app's «أعلن» left its bar for a section of حسابي that opens the same paid-ad form; the bar's centre is a guest's
+  // «دخول» and a customer's «أضف مشروع». These pins say what is now true of the APP. The site's header still offers
+  // «أعلن» to a signed-in account: the site is paused until the app ships (owner, 10 Nov), and moving it is that half.
+  it("«أعلن» is the app's حسابي section, «دخول» the guest's centre — word for word", () => {
     const body = home.slice(home.indexOf("String get publishLabel {"), home.indexOf("}", home.indexOf("String get publishLabel {")));
     expect(body).toContain(`if (isGuestUser) return '${SIGN_IN.label}';`);
-    expect(body).toContain(`return '${ADVERTISE.label}';`);
+    expect(home).not.toContain(`'${ADVERTISE.label}'`);
+    const advertise = profile.slice(profile.indexOf("Widget _buildAdvertiseGroup() {"), profile.indexOf("\n  }\n", profile.indexOf("Widget _buildAdvertiseGroup() {")));
+    expect(advertise).toContain(`title: '${ADVERTISE.label}',`);
     expect(headerCta(true)).toEqual(ADVERTISE);
     expect(headerCta(false)).toEqual(SIGN_IN);
     expect(SIGN_IN).toEqual({ href: "/login", label: "دخول" });
@@ -56,10 +63,10 @@ describe("the header's call to action is the app's centre", () => {
 
   it("each opens what the app's opens: the advert form; for a guest the sign-in door, which leads on to a new account", () => {
     const body = (head: string) => home.slice(home.indexOf(head), home.indexOf("\n  }", home.indexOf(head)));
-    // The customer's branch (the app's «أضف مشروع», owner 10 Nov) may stand between the two; the site's follows it.
-    expect(body("void openPrimaryAction() {")).toMatch(
-      /if \(isGuestUser\) \{\s*openSignIn\(\);\s*return;\s*\}\s*(?:if \(isCustomer\) \{(?:\s*\/\/[^\n]*)*\s*openRequestService\(\);\s*return;\s*\}\s*)?openPublishAd\(\);/,
-    );
+    expect(body("void openPrimaryAction() {")).toMatch(/if \(isGuestUser\) \{\s*openSignIn\(\);\s*return;\s*\}/);
+    // The app's «أعلن» opens the paid-ad form, as the site's /me/ads/new is.
+    const open = profile.slice(profile.indexOf("void _openPublishAd() {"), profile.indexOf("\n  }\n", profile.indexOf("void _openPublishAd() {")));
+    expect(open).toContain("SponsoredAdFormPage(user: user, cubit: usersCubit)");
     // The app's door: the welcome screen, where «تسجيل الدخول» and «إنشاء حساب» both start.
     expect(body("void openSignIn() {")).toMatch(/isGuestUser = false;\s*userPhone = null;\s*restartApp\(context\);/);
     expect(home).not.toContain("openCostEstimator");

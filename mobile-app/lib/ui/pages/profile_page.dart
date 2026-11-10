@@ -41,7 +41,7 @@ import 'package:real_state/ui/widgets/support_sheet.dart';
 import 'package:real_state/ui/pages/verification_page.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
-import 'package:real_state/ui/widgets/home/commission_panel.dart';
+import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
@@ -219,7 +219,9 @@ class _ProfilePageState extends State<ProfilePage> {
                     ),
                     _buildActivityGroup(),
                   ],
-                  if (_isContractor) const CommissionPanel(),
+                  // «دفع العمولة» (the 1% calculator, the IBAN and the Salla link) is gone (owner, 10 Nov 2026:
+                  // "pay the commission section in the profile remove it"). «أعلن» moved here from the bar.
+                  if (_isSignedIn) _buildAdvertiseGroup(),
                   // Every edit, help and legal behind two rows; a guest has no account to edit.
                   if (isGuestUser) _buildAccountGroup() else _buildAccountEntries(),
                 ].asMap().entries.map(
@@ -449,6 +451,39 @@ class _ProfilePageState extends State<ProfilePage> {
           onTap: _openPublicPage,
         ),
       ],
+    );
+  }
+
+  // ------------------------------------------------------------------ أعلن
+
+  /// «أعلن», moved off the bottom bar (owner, 10 Nov 2026: "add advert in the bottom [bar] move to the
+  /// profile as a section"): the paid-ad form, for every signed-in account, as the bar's button was.
+  Widget _buildAdvertiseGroup() {
+    return ProfileGroup(
+      title: 'أعلن',
+      children: [
+        ProfileTile(
+          title: 'أضف إعلانًا ممولًا',
+          value: 'يظهر في الصفحة الرئيسية لكل الزوار',
+          icon: Icons.campaign_outlined,
+          onTap: _openPublishAd,
+        ),
+      ],
+    );
+  }
+
+  /// The paid-ad form. Needs the loaded account: the form copies the author's name and photo onto the ad,
+  /// and an ad written before the profile arrived would carry neither.
+  void _openPublishAd() {
+    final UserModel? user = _user;
+    if (user == null) {
+      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (BuildContext _) => SponsoredAdFormPage(user: user, cubit: usersCubit),
+      ),
     );
   }
 

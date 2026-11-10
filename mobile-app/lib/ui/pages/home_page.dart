@@ -22,13 +22,12 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/home/home_feed.dart';
 import 'package:real_state/data.dart';
-import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
-import 'package:real_state/shared.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
-import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
+import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 import 'package:real_state/ui/widgets/nafath/nafath_notice.dart';
 
 /// The app shell: a bottom-navigation host around the home feed, the browse
@@ -58,7 +57,14 @@ class _HomePageState extends State<HomePage>
     value: 1,
   );
 
-  int currentIndex = 0;
+  /// The tab drawn, by NAME, not by position. The bar's length changes after the shell opens (a
+  /// customer's centre «أضف مشروع» is inserted once the profile says it is a customer, the admin tab
+  /// once the moderators' list says so), and a position held across that change would point at
+  /// another tab.
+  _TabId currentTab = _TabId.home;
+
+  /// Where [currentTab] sits in the bar now.
+  int get currentIndex => indexOf(currentTab);
 
   /// Bumped when the user asks for a service from the feed, so the profile
   /// tab can scroll to the request section.
@@ -66,8 +72,8 @@ class _HomePageState extends State<HomePage>
 
   /// Tabs are built the first time they are opened and kept alive afterwards,
   /// so switching tabs never resets their scroll position, and the app does
-  /// not fire every page's queries at launch.
-  final Set<int> visitedTabs = <int>{0};
+  /// not fire every page's queries at launch. By name, for the reason [currentTab] is.
+  final Set<_TabId> visitedTabs = <_TabId>{_TabId.home};
 
   @override
   void initState() {
@@ -257,6 +263,17 @@ class _HomePageState extends State<HomePage>
           selectedIcon: Icons.chat_bubble,
           builder: (context) => ChatsPage(myPhone: widget.phone, asTab: true),
         ),
+      // THE OWNER, 10 Nov 2026: "make a new bottom [tab] for notifications". The inbox's own page in its
+      // tab form, built the first time the tab is opened (so a launch reads nothing more), with the bell's
+      // unread count on its icon. A push still opens the pushed inbox ([openNotificationsPage]).
+      if (!isGuestUser)
+        _HomeTab(
+          id: _TabId.notifications,
+          label: 'الإشعارات',
+          icon: Icons.notifications_none,
+          selectedIcon: Icons.notifications,
+          builder: (context) => const NotificationsPage(asTab: true),
+        ),
       _HomeTab(
         id: _TabId.profile,
         label: 'حسابي',
@@ -277,6 +294,9 @@ class _HomePageState extends State<HomePage>
         ),
     ];
 
+    // A contractor's bar has no centre button: its «أعلن» moved to حسابي as a section of its own
+    // (owner, 10 Nov 2026: "add advert in the bottom [bar] move to the profile as a section").
+    if (!hasCentre) return content;
     final int middle = content.length ~/ 2;
     return <_HomeTab>[
       ...content.take(middle),
@@ -336,9 +356,8 @@ class _HomePageState extends State<HomePage>
   //   * a customer's action is to post the job they came here to get done;
   //   * a contractor's is to publish, which is what the composer already is.
   //
-  // Contractors therefore keep exactly the destination they had. Nobody loses
-  // the composer: it also lives on حسابي → إعلاناتي for every signed-in
-  // account.
+  // (Superseded for the contractor on 10 Nov 2026, below: the composer is now
+  // حسابي's «أعلن» section, and إعلاناتي's, for every signed-in account.)
   // ==========================================================================
 
   // THE OWNER, 6 Nov 2026 (asked, with 4.2.2 named): «أعلن» is every signed-in account's centre
@@ -350,18 +369,25 @@ class _HomePageState extends State<HomePage>
   // stays at حسابي → إعلاناتي for everyone. Contractors cannot post projects (0369), so only a customer is
   // offered it, and the bar keeps its seven destinations. The site's header call to action says the same,
   // and pins the guest and contractor lines below word for word (headerCta.test.ts).
+  //
+  // THE OWNER, 10 Nov 2026, later: "add advert in the bottom [bar] move to the profile as a section and
+  // make a new bottom [tab] for notifications". «أعلن» left the bar: the paid-ad form opens from
+  // حسابي's «أعلن» section, for every signed-in account (ProfilePage._buildAdvertiseGroup), and a
+  // contractor's bar has no centre button. A guest keeps «دخول» and a customer «أضف مشروع».
+  /// Whether the bar has a centre button: a guest's «دخول», a customer's «أضف مشروع». A signed-in
+  /// account whose profile has not arrived has none until it does: its role is not known yet.
+  bool get hasCentre => isGuestUser || isCustomer;
+
   /// The label under the centre destination.
   String get publishLabel {
     if (isGuestUser) return 'دخول';
-    if (isCustomer) return 'أضف مشروع';
-    return 'أعلن';
+    return 'أضف مشروع';
   }
 
   /// The centre destination's glyph. Filled by [_ActionIcon] either way.
   IconData get publishIcon {
     if (isGuestUser) return Icons.login_outlined;
-    if (isCustomer) return Icons.add;
-    return Icons.campaign_outlined;
+    return Icons.add;
   }
 
   /// Runs the centre destination.
@@ -370,13 +396,9 @@ class _HomePageState extends State<HomePage>
       openSignIn();
       return;
     }
-    if (isCustomer) {
-      // The same door as the home feed's «اطلب خدمة»: the profile tab, with the request form opened by
-      // the signal, so a customer's project is one tap from any tab.
-      openRequestService();
-      return;
-    }
-    openPublishAd();
+    // The same door as the home feed's «اطلب خدمة»: the profile tab, with the request form opened by
+    // the signal, so a customer's project is one tap from any tab.
+    openRequestService();
   }
 
   /// A guest's centre button: the same door as the header's «تسجيل الدخول» chip — the guest flag and the phone
@@ -385,34 +407,6 @@ class _HomePageState extends State<HomePage>
     isGuestUser = false;
     userPhone = null;
     restartApp(context);
-  }
-
-  /// Opens the sponsored-ad composer.
-  ///
-  /// A pushed route rather than a tab, which is what the missing builder on
-  /// that destination encodes. Publishing is something you finish and come back
-  /// from; a tab is somewhere you live, and making this one would leave the
-  /// user parked on a half-filled form every time they tapped away.
-  Future<void> openPublishAd() async {
-    if (isGuestUser) {
-      showAlertToast('سجّل الدخول أولًا حتى تتمكن من نشر إعلان', context);
-      return;
-    }
-    final UserModel? me = usersCubit.currentUserModel;
-    if (me == null) {
-      // The profile is still loading. Saying so beats opening a form that would
-      // publish an ad with no author name on it.
-      showAlertToast('جارٍ تحميل بياناتك، حاول بعد لحظة', context);
-      return;
-    }
-    await Navigator.of(context).push(
-      MaterialPageRoute<bool>(
-        builder: (BuildContext ctx) => SponsoredAdFormPage(
-          user: me,
-          cubit: usersCubit,
-        ),
-      ),
-    );
   }
 
   void selectTab(int index) {
@@ -427,10 +421,11 @@ class _HomePageState extends State<HomePage>
       return;
     }
 
-    final bool changed = currentIndex != index;
+    final _TabId target = destinations[index].id;
+    final bool changed = currentTab != target;
     setState(() {
-      currentIndex = index;
-      visitedTabs.add(index);
+      currentTab = target;
+      visitedTabs.add(target);
     });
     if (changed && !reduceMotion(context)) {
       tabFade.forward(from: 0.35);
@@ -496,10 +491,14 @@ class _HomePageState extends State<HomePage>
                   // An action destination keeps a slot so every other tab's
                   // index still matches its position in the bar, but it never
                   // has a page — [selectTab] refuses to make it current.
-                  if (builder == null) return const SizedBox.shrink();
-                  return visitedTabs.contains(index)
-                      ? builder(context)
-                      : const SizedBox.shrink();
+                  // Keyed by the tab's name, so a tab inserted before it (the centre, the admin tab)
+                  // moves its page with it and keeps its state, instead of handing it to its neighbour.
+                  final _TabId id = destinations[index].id;
+                  if (builder == null) return SizedBox.shrink(key: ValueKey<_TabId>(id));
+                  return KeyedSubtree(
+                    key: ValueKey<_TabId>(id),
+                    child: visitedTabs.contains(id) ? builder(context) : const SizedBox.shrink(),
+                  );
                 },
               ),
             ),
@@ -551,6 +550,18 @@ class _HomePageState extends State<HomePage>
                     NavigationDestination(
                       icon: ChatUnreadBadge(child: Icon(destinations[i].icon)),
                       selectedIcon: ChatUnreadBadge(
+                        child: _LiftedIcon(
+                          icon: destinations[i].selectedIcon,
+                          active: currentIndex == i,
+                        ),
+                      ),
+                      label: destinations[i].label,
+                    )
+                  else if (destinations[i].id == _TabId.notifications)
+                    // The inbox's unread count, the bell's own number (NotificationsCubit), red, none at zero.
+                    NavigationDestination(
+                      icon: NotificationsUnreadBadge(child: Icon(destinations[i].icon)),
+                      selectedIcon: NotificationsUnreadBadge(
                         child: _LiftedIcon(
                           icon: destinations[i].selectedIcon,
                           active: currentIndex == i,
@@ -617,7 +628,7 @@ class _LiftedIcon extends StatelessWidget {
 /// literal, and the two that survived into the home feed's callbacks
 /// (`selectTab(1)`, `selectTab(isGuestUser ? 1 : 2)`) would have started
 /// opening the wrong tab the moment anything was inserted before them.
-enum _TabId { home, services, properties, publish, requests, chats, profile, admin }
+enum _TabId { home, services, properties, publish, requests, chats, notifications, profile, admin }
 
 /// The publish destination's glyph: filled, not outlined.
 ///

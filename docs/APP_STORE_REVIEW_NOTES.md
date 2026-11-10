@@ -66,7 +66,7 @@ MODERATION (Guideline 1.2):
 
 SPONSORED CONTENT: the labelled strip at the top of the home tab is eight ads in the whole database, sold to contractors. It is one row of one tab — the marketplace, directory, gallery, messaging and the whole transaction are reachable without tapping one.
 
-THE ONE EXTERNAL LINK (3.1.1 / 3.1.5): the دفع العمولة panel pays Mokawlon's 1% commission on completed physical construction work or goods — a marketplace fee handled outside IAP, as 3.1.5(a) requires. Nothing here sells digital content or unlockable features.
+PAYMENTS (3.1.1): the app takes no payment and links to no payment page; the commission panel (دفع العمولة) and its link were removed on 10 Nov 2026. Nothing here sells digital content or unlockable features.
 
 ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact needed; the account and its data are deleted.
 ```
@@ -83,7 +83,7 @@ support URL page.
 Connect will not ask at upload. The app uses only HTTPS, which is exempt.
 
 Verified rather than assumed: every outbound URL in `lib/` is `https://`
-(`appsenders.com`, the `cloudfunctions.net` region host, `salla.sa`), and
+(`appsenders.com`, the `cloudfunctions.net` region host), and
 `Info.plist` declares no `NSAppTransportSecurity` exception. ATS is fully
 strict, and no cleartext endpoint will silently fail on device.
 
