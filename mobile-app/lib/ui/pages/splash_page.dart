@@ -87,6 +87,19 @@ class SplashPage extends StatefulWidget {
   /// and with `values-v31/styles.xml`.
   static const Color ground = Color(0xFF0D854D);
 
+  /// Whether this route plays no animation of its own on [platform].
+  ///
+  /// Android has a native launch screen that animates (12 and up) and a still
+  /// before that, and the owner saw this route's own animation come after it as
+  /// a second splash (9 Nov 2026: "for the android there are two splashes, the
+  /// native and the dart second one, remove the second one"). So on Android
+  /// this route draws its first frame — the launch image, to the pixel, which
+  /// is what makes the handoff invisible — and goes on at once to what it
+  /// always went on to. iOS keeps the animation: its launch screen is a still,
+  /// and this is the only brand moment it has.
+  static bool skipsAnimationOn(TargetPlatform platform) =>
+      platform == TargetPlatform.android;
+
   @override
   State<SplashPage> createState() => _SplashPageState();
 }
@@ -187,6 +200,16 @@ class _SplashPageState extends State<SplashPage>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+
+    if (SplashPage.skipsAnimationOn(Theme.of(context).platform)) {
+      // Nothing is started, so every animated value stays at its identity and
+      // this frame is the launch image. Routing waits for that frame to be on
+      // screen: `_leave` replaces this route, and a route replaced inside its
+      // own first build would never have been shown at all, which leaves the
+      // OS launch screen to cut straight to the destination.
+      WidgetsBinding.instance.addPostFrameCallback((_) => _leave());
+      return;
+    }
 
     if (prefersReducedMotion(context)) {
       // Hold the launch image, then go. `value = 1` is deliberate: it puts
