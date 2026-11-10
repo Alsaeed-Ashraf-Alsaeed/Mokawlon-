@@ -7,7 +7,6 @@ import 'package:real_state/logic/session/session_teardown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/arabic_count.dart';
-import 'package:real_state/data/build_cost.dart';
 import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -23,7 +22,6 @@ import 'package:real_state/ui/widgets/place_picker.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
-import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/bid_defaults_page.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
@@ -425,17 +423,6 @@ class _ProfilePageState extends State<ProfilePage> {
             icon: Icons.local_offer_outlined,
             onTap: _openMyOffers,
           ),
-        // حاسبة تكلفة البناء was built, then orphaned: the home-feed banner
-        // that opened it was removed and nothing replaced it, so a finished
-        // screen with a researched rate table became unreachable code. It lives
-        // here rather than back on the feed — that removal was deliberate — and
-        // beside "اطلب خدمة", which is where its answer leads.
-        ProfileTile(
-          title: 'حاسبة تكلفة البناء',
-          value: 'اعرف التكلفة التقريبية قبل أن تطلب',
-          icon: Icons.calculate_outlined,
-          onTap: _openCostEstimator,
-        ),
         if (!isGuestUser)
           ProfileTile(
             // «عروضي في السوق», not «عروضي». There is already a tile called
@@ -857,36 +844,6 @@ class _ProfilePageState extends State<ProfilePage> {
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
           child: const MyOffersPage(),
-        ),
-      ),
-    );
-  }
-
-  /// Opens the estimator, and turns its answer into a request.
-  ///
-  /// The estimator is free to run — pure arithmetic on the device, no request
-  /// and no upload — so it stays open to guests and contractors too. Only the
-  /// hand-off into a request needs an account, and `_openAskService` is what
-  /// asks for one.
-  Future<void> _openCostEstimator() async {
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => CostEstimatorPage(
-          onRequestQuote: (BuildCostEstimate estimate, BuildStage stage) {
-            // Leaves the estimator first, so returning from the request sheet
-            // lands back on the profile rather than on a calculator the
-            // customer has finished with.
-            Navigator.of(ctx).pop();
-            _openAskService(
-              details: 'مشروع ${stage.labelAr} بمساحة '
-                  '${estimate.totalArea.round()} م². '
-                  'التكلفة التقديرية من حاسبة مقاولون: '
-                  '${BuildCostCalculator.formatSar(estimate.low)} '
-                  'إلى ${BuildCostCalculator.formatSar(estimate.high)} ريال.',
-              budgetMin: estimate.low.round(),
-              budgetMax: estimate.high.round(),
-            );
-          },
         ),
       ),
     );

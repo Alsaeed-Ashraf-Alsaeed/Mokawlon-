@@ -14,7 +14,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
-import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
 import 'package:real_state/ui/pages/constructor_login_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
@@ -89,10 +88,6 @@ void main() {
 
   testWidgets('contractor login', (WidgetTester t) async {
     await _shot(t, const ConstructorLoginPage(), 'app-login-contractor', height: 1800);
-  });
-
-  testWidgets('cost estimator', (WidgetTester t) async {
-    await _shot(t, const CostEstimatorPage(), 'app-cost-estimator', height: 2600);
   });
 
   testWidgets('identity verification', (WidgetTester t) async {

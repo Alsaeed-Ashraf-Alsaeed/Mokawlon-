@@ -103,7 +103,7 @@ void main() {
 
   group('a lapsed price leaves the comparison', () {
     test('it cannot set the floor of the range', () {
-      // The reason the window exists: `build_cost.dart` records rebar moving
+      // The reason the window exists: the Saudi Contractors Authority put rebar up
       // 25-28% inside five months, so a stale quote is not a live price.
       final QuoteSummary summary = QuoteSummary.of(
         <ServiceApplication>[

@@ -74,7 +74,6 @@ In this build, مراسلة (Message) is the primary action on every one of thos
 
 Tap الدخول كزائر (Continue as guest) on the first screen:
 
-  * احسب, centre of the bottom bar — the build-cost estimator. Enter an area, floors, construction stage and city; a cost range in Saudi riyals recomputes live as you change any input. This is on-device arithmetic: no server, no web page, and it works in airplane mode.
   * الخدمات — hundreds of live listings of materials, equipment and services, with photos, prices, search and city/trade filters.
   * Any contractor profile — portfolio photographs of finished work, trades, city, availability, rating and customer reviews.
 

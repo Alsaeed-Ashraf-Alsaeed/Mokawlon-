@@ -240,9 +240,8 @@ class AskedService {
   /// to publish, and a fictional budget is worse than none. Legacy documents
   /// read as unstated.
   ///
-  /// Stated as a range rather than a single figure because that is what the
-  /// build-cost estimator produces, and because a range is what a customer
-  /// actually holds in their head.
+  /// Stated as a range rather than a single figure because a range is what a
+  /// customer actually holds in their head.
   num budgetMin;
   num budgetMax;
 

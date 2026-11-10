@@ -549,8 +549,9 @@ class ServiceApplication {
   /// How many days the quoted price is held for, from [date]. `0` = open-ended.
   ///
   /// This is not bureaucracy, it is the material reality of the trade this app
-  /// serves. `build_cost.dart` records the Saudi Contractors Authority putting
-  /// rebar up **24.9%–28.5% between January and May 2026**, and steel and
+  /// serves. The Saudi Contractors Authority put
+  /// rebar up **24.9%–28.5% between January and May 2026** (the figure the
+  /// app's removed building-cost estimator carried), and steel and
   /// concrete are 35–45% of shell cost. A price quoted in March is not a price
   /// in July, and a contractor who has no way to say so is choosing between
   /// honouring a number that now loses them money and looking like they went

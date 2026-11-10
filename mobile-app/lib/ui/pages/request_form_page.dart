@@ -102,8 +102,8 @@ class RequestFormPage extends StatefulWidget {
   /// The request being edited, or null when publishing a new one.
   final AskedService? existing;
 
-  /// What the build-cost estimator hands over, so a customer who costed a job
-  /// does not retype the range it was costed at.
+  /// A starting text and budget range the form opens with, for a caller that
+  /// already knows them, so the customer does not retype them.
   final String? initialDetails;
   final num initialBudgetMin;
   final num initialBudgetMax;

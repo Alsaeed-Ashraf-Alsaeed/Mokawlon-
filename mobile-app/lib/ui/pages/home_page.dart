@@ -14,7 +14,6 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
 import 'properties_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
-import 'package:real_state/ui/pages/cost_estimator_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -315,7 +314,9 @@ class _HomePageState extends State<HomePage>
   // "buy an ad":
   //
   //   * a guest has not told us who they are, so the action is the one thing
-  //     that needs no account and no network — the build-cost estimator;
+  //     only they can do first — sign in or create an account (the owner, 10
+  //     Nov 2026: the building-cost estimator that stood here is removed, and
+  //     the guest's button "sign in / create account");
   //   * a customer's action is to post the job they came here to get done;
   //   * a contractor's is to publish, which is what the composer already is.
   //
@@ -328,42 +329,31 @@ class _HomePageState extends State<HomePage>
   // action, a customer's too; a customer still posts a job from the home feed's «اطلب خدمة».
   /// The label under the centre destination.
   String get publishLabel {
-    if (isGuestUser) return 'احسب';
+    if (isGuestUser) return 'دخول';
     return 'أعلن';
   }
 
   /// The centre destination's glyph. Filled by [_ActionIcon] either way.
   IconData get publishIcon {
-    if (isGuestUser) return Icons.calculate_outlined;
+    if (isGuestUser) return Icons.login_outlined;
     return Icons.campaign_outlined;
   }
 
   /// Runs the centre destination.
   void openPrimaryAction() {
     if (isGuestUser) {
-      openCostEstimator();
+      openSignIn();
       return;
     }
     openPublishAd();
   }
 
-  /// The build-cost estimator, pushed over whatever tab is showing.
-  ///
-  /// No cubit and no `BlocProvider`, because [CostEstimatorPage] reads nothing
-  /// from the server — it is pure arithmetic on the device. That is the point of
-  /// putting it in a guest's hands: it works on a cold start, with no account
-  /// and no signal, which no amount of browsing does.
-  ///
-  /// `onRequestQuote` is deliberately left null here. The hand-off from an
-  /// estimate into a priced request needs the sheet that حسابي owns, and a
-  /// guest has nothing to post it as; the estimator's own screen is the whole
-  /// of what this destination promises.
-  void openCostEstimator() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext ctx) => const CostEstimatorPage(),
-      ),
-    );
+  /// A guest's centre button: the same door as the header's «تسجيل الدخول» chip — the guest flag and the phone
+  /// are dropped and the app restarts into the welcome screen, which offers both «تسجيل الدخول» and «إنشاء حساب».
+  void openSignIn() {
+    isGuestUser = false;
+    userPhone = null;
+    restartApp(context);
   }
 
   /// Opens the sponsored-ad composer.

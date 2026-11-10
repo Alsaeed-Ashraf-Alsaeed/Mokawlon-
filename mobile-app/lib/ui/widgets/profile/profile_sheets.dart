@@ -136,14 +136,12 @@ Future<bool> showHourlyRateSheet(
 /// six-step form generated from `data/projects/project_schema.dart` — the sheet
 /// it replaced asked a paragraph, two budget numbers and a switch, which is not
 /// something a contractor can price. The name and the signature are kept
-/// deliberately so the five call sites — the profile tile, the home tab's
-/// empty state, the two ideabook screens and the cost estimator's hand-off —
-/// keep working untouched.
+/// deliberately so the call sites — the profile tile, the home tab's
+/// empty state and the two ideabook screens — keep working untouched.
 ///
-/// [initialDetails] and the budget bounds are what the build-cost estimator
-/// hands over when a customer taps "اطلب عرض سعر" on an estimate, so the
-/// request arrives already carrying the range the job was costed at instead of
-/// making them retype it.
+/// [initialDetails] and the budget bounds are a starting text and range for a
+/// caller that already knows them (the building-cost estimator that used to
+/// hand one over was removed on 10 Nov 2026).
 Future<bool> showAskServiceSheet(
   BuildContext context, {
   required UsersCubit cubit,
