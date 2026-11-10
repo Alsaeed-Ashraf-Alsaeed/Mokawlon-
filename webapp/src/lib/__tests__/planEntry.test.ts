@@ -84,8 +84,10 @@ describe("the door", () => {
     const dart = repo("mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart");
     expect(dart).toContain(`'${PLAN_ENTRY_TITLE}',`);
     expect(dart).toContain(`quotedTotal > 0\n                            ? '${PLAN_ENTRY_FROM_PRICE}'\n                            : '${PLAN_ENTRY_LEDE}',`);
-    // The app draws it for the contractor on an approved quote alone.
-    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (_mine != null && _mine!.isApproved)\n            PlanEntryCard(");
+    // The app draws it for the contractor on an approved quote, on a project being worked on or finished — the page's
+    // own rule (inProgress|completed): a cancelled project keeps its approved quote and has no schedule (walk C1, 9 Nov).
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("if (_mine != null && _mine!.isApproved && _planDoorOpen)\n            PlanEntryCard(");
+    expect(repo("mobile-app/lib/ui/widgets/applications_section.dart")).toContain("bool get _planDoorOpen => widget.askedService.isInProgress || widget.askedService.isCompleted;");
   });
 
   it("the cached page carries no door: a guest's render, and the server's, draw nothing", async () => {
