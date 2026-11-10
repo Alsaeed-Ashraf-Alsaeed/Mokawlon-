@@ -327,15 +327,24 @@ class _HomePageState extends State<HomePage>
 
   // THE OWNER, 6 Nov 2026 (asked, with 4.2.2 named): «أعلن» is every signed-in account's centre
   // action, a customer's too; a customer still posts a job from the home feed's «اطلب خدمة».
+  //
+  // THE OWNER, 10 Nov 2026 (asked, the dialog's answer "centre, instead of أعلن"): "for the normal user add an
+  // add a project button so that they can add a project directly in the bottom nav bar". The centre of a
+  // normal user's bar is now «أضف مشروع»; «أعلن» stays the centre of a contractor's, and the paid-ad form
+  // stays at حسابي → إعلاناتي for everyone. Contractors cannot post projects (0369), so only a customer is
+  // offered it, and the bar keeps its seven destinations. The site's header call to action says the same,
+  // and pins the guest and contractor lines below word for word (headerCta.test.ts).
   /// The label under the centre destination.
   String get publishLabel {
     if (isGuestUser) return 'دخول';
+    if (isCustomer) return 'أضف مشروع';
     return 'أعلن';
   }
 
   /// The centre destination's glyph. Filled by [_ActionIcon] either way.
   IconData get publishIcon {
     if (isGuestUser) return Icons.login_outlined;
+    if (isCustomer) return Icons.add;
     return Icons.campaign_outlined;
   }
 
@@ -343,6 +352,12 @@ class _HomePageState extends State<HomePage>
   void openPrimaryAction() {
     if (isGuestUser) {
       openSignIn();
+      return;
+    }
+    if (isCustomer) {
+      // The same door as the home feed's «اطلب خدمة»: the profile tab, with the request form opened by
+      // the signal, so a customer's project is one tap from any tab.
+      openRequestService();
       return;
     }
     openPublishAd();
