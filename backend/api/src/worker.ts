@@ -9,6 +9,10 @@
 //     retire_expired_listings  — an advert past its end leaves the board. The views already
 //                                hide it; the sweep keeps the partial indexes small, which is
 //                                what keeps the boards fast (etl/src/sweep.mjs, measured).
+//   * ended_runs_tell_owners   — an approved property, listing or sponsored ad whose run ended in the last
+//                                seven days tells its owner, once per run (owner, 10 Nov: every action
+//                                notifies; 0394). The sweeps above switch an advert off and tell nobody, and a
+//                                property has no run sweep at all, so this reads the run's end itself.
 //   * suspension_end_sweep     — a fixed-term suspension ends, the adverts come back, and the
 //                                person is told (owner, 17 September; 0211).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
@@ -53,6 +57,7 @@ export const SWEEPS: readonly Sweep[] = [
   { name: 'property_licence_sweep', sql: 'SELECT property_licence_sweep(200) AS n' },
   { name: 'retire_expired_ads', sql: 'SELECT count(*)::int AS n FROM retire_expired_ads(200)' },
   { name: 'retire_expired_listings', sql: 'SELECT count(*)::int AS n FROM retire_expired_listings(200)' },
+  { name: 'ended_runs_tell_owners', sql: 'SELECT ended_runs_tell_owners(200) AS n' },
   { name: 'suspension_end_sweep', sql: 'SELECT suspension_end_sweep(200) AS n' },
   { name: 'session_expire_due', sql: 'SELECT session_expire_due(500) AS n' },
   // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`

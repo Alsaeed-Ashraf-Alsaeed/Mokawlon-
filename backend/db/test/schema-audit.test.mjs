@@ -2383,6 +2383,7 @@ describe('every table can be addressed and secured', () => {
       'retire_expired_properties(integer)', 'owner_visibility_sweep(integer)',
       'suspension_end_sweep(integer)', 'property_licence_sweep(integer)',
       'session_expire_due(integer)',
+      'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
       // Uploads: what nobody finished, what nobody references, and forgetting one.
       'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
       'uploads_let_go(integer)',                         // 59d-1: letting go what nothing holds (0296)
@@ -3006,6 +3007,7 @@ describe('nothing is declared and then forgotten', () => {
       'retire_expired_properties',
       'property_licence_complete',                        // 0322: one definition of a complete licence
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
+      'ended_runs_tell_owners',                           // NOTIFY-ALL B1: the worker's, an ended run's notice (0394)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
       'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
@@ -3748,6 +3750,8 @@ describe('a grant cannot be talked into anything', () => {
         // is why the scan never saw them until the worker named them.
         'property_licence_sweep', 'retire_expired_ads', 'retire_expired_listings', 'retire_expired_properties',
         'suspension_end_sweep', 'session_expire_due',
+        // NOTIFY-ALL B1 (0394): writes run_end_notices and the notices; answers a count the worker logs and never stores.
+        'ended_runs_tell_owners',
         // 18b: delivering a push. The queue's own doors write the row's state; the worker
         // takes the ceiling itself (0229) and retires a dead device. `push_job` is not here:
         // since 0229 it writes nothing — it answers the words and the live devices, and the
@@ -4739,6 +4743,8 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     + "as a literal beside `deleted_at IS NULL`, and api/test/admin-lists.db.test.ts EXPLAINs every tab through core as an "
     + 'elevated moderator on the app login';
   const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
+  const A_RUN_END = "the worker's ended_runs_tell_owners (0394) writes status = 'approved' AND deleted_at IS NULL AND the run's end verbatim; "
+    + '0394\'s test counts this index\'s scans through the real function with sequential scans priced out';
   const AN_ETL = 'an ETL worklist: no route reads it, verifiers and humans do';
 
   const ACCOUNTED = new Map([
@@ -4805,6 +4811,7 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // it is the same shape as brand, one table over, and the old arm (a)
     // exempted it by substring rather than by subset.
     ['properties_licence_sweep', A_SWEEP],
+    ['properties_run_end', A_RUN_END], ['listings_run_end', A_RUN_END], ['sponsored_ads_run_end', A_RUN_END],
 
     // H4a-1 (0297): the create's pending cap probes exactly a seller's live waiting rows.
     // Built and measured as the app role, not "unbuilt" like the queues above.

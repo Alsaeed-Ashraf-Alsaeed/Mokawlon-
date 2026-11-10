@@ -1885,6 +1885,13 @@ export interface Reviews {
   writtenAt: Generated<Timestamp>;
 }
 
+export interface RunEndNotices {
+  advertId: string;
+  at: Generated<Timestamp>;
+  kind: NotificationTarget;
+  runEndedAt: Timestamp;
+}
+
 export interface SavedAll {
   accountId: string | null;
   at: Timestamp | null;
@@ -2280,6 +2287,7 @@ export interface DB {
   reviewCriteriaScores: ReviewCriteriaScores;
   reviewFeed: ReviewFeed;
   reviews: Reviews;
+  runEndNotices: RunEndNotices;
   savedAll: SavedAll;
   savedContractors: SavedContractors;
   savedListings: SavedListings;
