@@ -1,8 +1,9 @@
 // منصة مقاولون — how a notification reaches a phone (plan §6, "Push").
 //
 // A seam, like the code sender: the only real push path is FCM v1, which needs a Google
-// service account on the server, and servers come last (owner, 13 September 2026). Until it
-// is ported:
+// service account on the server. It is `fcm-sender.ts` (10 Nov), chosen by PUSH_SENDER=fcm
+// (`pushSenderFromEnv`, below); servers come last (owner, 13 September 2026), so what was
+// built is tested against a stand-in, and nothing was sent to Google. Besides it:
 //
 //  - `log` writes what it would have sent to a sink the worker names, so a developer can see
 //    the fan-out without a Google account. It reports every token as delivered.
@@ -13,9 +14,12 @@
 // one push path. What crosses this seam is a title, a body and a target id — never a phone
 // number, a name or anything else the payload does not need.
 //
-// A token that FCM calls UNREGISTERED or INVALID_ARGUMENT is dead: the app was uninstalled,
-// or the token was replaced. The worker retires those (`push_token_bury`). Anything else —
-// a 429, a 5xx, a network failure — is the gateway's weather, and the event is tried again.
+// A token that FCM calls UNREGISTERED (or INVALID_ARGUMENT in words that name the registration
+// token) is dead: the app was uninstalled, or the token was replaced. The worker retires those
+// (`push_token_bury`). Anything else — a 429, a 5xx, a network failure, an INVALID_ARGUMENT about
+// the payload — is the gateway's weather or ours, and the event is tried again.
+
+import { fcmSender, readServiceAccount } from './fcm-sender.ts';
 
 export interface PushTarget { token: string; platform: string }
 
@@ -48,4 +52,26 @@ export function logPushSender(sink: (line: string) => void): PushSender {
       return targets.map((t) => ({ token: t.token, ok: true as const }));
     },
   };
+}
+
+/**
+ * The sender the worker runs, chosen by PUSH_SENDER:
+ *   - unset: none — the queue is left alone and the worker says so (a push nobody sent is not recorded as sent);
+ *   - `log`: the development sender, refused in production;
+ *   - `fcm`: FCM v1 (fcm-sender.ts), with the service account read from the FILE FCM_SERVICE_ACCOUNT_FILE names.
+ * A setting this build does not know, or `fcm` with a file it cannot use, THROWS: a worker that boots without the
+ * sender the operator asked for would look healthy and deliver nothing. The message says what is wrong, never what
+ * is in the file. FCM_URL and FCM_TOKEN_URL point the sender at a stand-in and are refused in production — the
+ * signed assertion and the access token go wherever the token URL says.
+ */
+export function pushSenderFromEnv(env: Record<string, string | undefined>, report: (line: string) => void): PushSender | null {
+  const choice = (env.PUSH_SENDER ?? '').trim();
+  const production = env.NODE_ENV === 'production';
+  if (choice === '') return null;
+  if (choice === 'log') return production ? null : logPushSender(report);
+  if (choice !== 'fcm') throw new Error(`PUSH_SENDER=${choice.slice(0, 20)} is not a sender this build has (log, fcm)`);
+  const file = (env.FCM_SERVICE_ACCOUNT_FILE ?? '').trim();
+  if (!file) throw new Error('PUSH_SENDER=fcm needs FCM_SERVICE_ACCOUNT_FILE, the path of the service account JSON');
+  if (production && (env.FCM_URL || env.FCM_TOKEN_URL)) throw new Error('FCM_URL and FCM_TOKEN_URL are for stand-ins and are refused in production');
+  return fcmSender({ account: readServiceAccount(file), url: env.FCM_URL || undefined, tokenUrl: env.FCM_TOKEN_URL || undefined, report });
 }

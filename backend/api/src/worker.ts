@@ -35,7 +35,7 @@
 // tried again next round.
 
 import pg from 'pg';
-import { logPushSender, type PushSender, type PushTarget } from './push-sender.ts';
+import { pushSenderFromEnv, type PushSender, type PushTarget } from './push-sender.ts';
 import type { ObjectStore } from './object-store.ts';
 import { RUNGS, rungKey } from '../../core/src/me.ts';
 import { cutText } from '../../core/src/text.ts';
@@ -131,6 +131,10 @@ export interface DeliverOptions {
   /** At most this many pushes to ONE recipient in one round: 450 lapsed licences are 450
    *  notifications by design, and must not be 450 buzzes (mokawlon-a0, 18a). */
   perRecipient?: number;
+  /** Who has been pushed to so far, kept by the CALLER across several calls that make up one round — the push
+   *  loop's passes and lanes share one, or the cap above would reset at every pass of a fast drain and a
+   *  recipient with a burst would be buzzed three times per pass instead of three times in all. */
+  pushedTo?: Map<string, number>;
 }
 
 /**
@@ -154,7 +158,7 @@ export async function deliverPushes(
   const { rows: events } = await db.query(
     `SELECT id, event_type, aggregate_id, created_at, attempts FROM outbox_claim_kinds(ARRAY['notification.created', 'message.created'], ${Number(batch) | 0})`);
   out.claimed = events.length;
-  const pushedTo = new Map<string, number>();
+  const pushedTo = opts.pushedTo ?? new Map<string, number>();
   for (const e of events) {
     const id = String(e.id);
     const age = Date.now() - new Date(String(e.created_at)).getTime();
@@ -408,6 +412,54 @@ export function startWorker(
   return () => { stopped = true; if (timer) clearTimeout(timer); };
 }
 
+export interface PushLoopOptions {
+  /** How long to rest when the queue is drained. */
+  everyMs?: number;
+  /** Claims run side by side in one pass; the claims are disjoint (SKIP LOCKED), so no event is sent twice. */
+  lanes?: number;
+  /** Events one lane claims per pass. */
+  batch?: number;
+  /** A tick stops draining after this many passes and rests, so a flood cannot hold the loop for good. */
+  maxPasses?: number;
+}
+
+/**
+ * The pushes' own clock. `startWorker` sweeps every five minutes, and a push that waits for the sweep reaches a
+ * closed app up to five minutes late — not "like a normal notification" (owner, 10 Nov) — with twenty events a
+ * round besides, so a project announced to a thousand contractors took most of a day to go out. This claims often,
+ * and when a claim comes back full it claims again at once until the queue is drained.
+ *
+ * One `pushedTo` per tick, shared by every pass and lane: the per-recipient cap (`perRecipient`) is a cap on a burst,
+ * and it must hold across the passes of one drain. Rounds never overlap. Answers a stop function.
+ */
+export function startPushLoop(
+  db: Db, push: PushSender, report: (line: string) => void, o: PushLoopOptions = {},
+): () => void {
+  const everyMs = o.everyMs ?? 5_000, lanes = o.lanes ?? 4, batch = o.batch ?? 50, maxPasses = o.maxPasses ?? 40;
+  let stopped = false;
+  let timer: NodeJS.Timeout | null = null;
+  const tick = async () => {
+    if (stopped) return;
+    try {
+      const pushedTo = new Map<string, number>();
+      const total: Record<string, number> = {};
+      for (let pass = 0; pass < maxPasses && !stopped; pass++) {
+        const rounds = await Promise.all(Array.from({ length: lanes }, () => deliverPushes(db, push, () => {}, { batch, pushedTo })));
+        for (const r of rounds) for (const [k, v] of Object.entries(r)) total[k] = (total[k] ?? 0) + v;
+        // Every lane came back short of a full claim: the queue is drained for now.
+        if (rounds.every((r) => r.claimed < batch)) break;
+      }
+      const said = Object.entries(total).filter(([, v]) => v > 0);
+      if (said.length) report(`worker: pushes ${said.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+    } catch {
+      /* the next tick is still scheduled below */
+    }
+    if (!stopped) timer = setTimeout(tick, everyMs);
+  };
+  void tick();
+  return () => { stopped = true; if (timer) clearTimeout(timer); };
+}
+
 if (import.meta.main) {
   const url = process.env.DATABASE_URL;
   if (!url) { console.error('DATABASE_URL is required: this never guesses a database'); process.exit(2); }
@@ -417,14 +469,25 @@ if (import.meta.main) {
   // A pool's idle-client error is an event, not a rejection: heard, or it ends the process raw.
   pool.on('error', () => console.error('worker: a pooled connection failed; it will be replaced'));
   await assertWorkerConnection(pool);
-  // The dev sender until FCM is ported, and only where it is not production: a log line is
-  // not a push, and a queue marked sent by nobody is worse than a queue left alone.
-  const push = process.env.PUSH_SENDER === 'log' && process.env.NODE_ENV !== 'production'
-    ? logPushSender((line) => console.log(line))
-    : null;
+  // PUSH_SENDER=fcm in production (FCM v1, the service account read from FCM_SERVICE_ACCOUNT_FILE), `log` for development
+  // only: a log line is not a push, and a queue marked sent by nobody is worse than a queue left alone. A setting the
+  // sender cannot honour ends the boot here — a worker that started without it would look healthy and deliver nothing.
+  let push: PushSender | null;
+  try {
+    push = pushSenderFromEnv(process.env, (line) => console.log(line));
+  } catch (err) {
+    console.error(`worker: ${err instanceof Error ? err.message : 'the push sender could not be set up'}`);
+    process.exit(2);
+  }
   if (!push) console.log('worker: PUSH_SENDER is not set to a sender this build has; nothing is pushed');
-  const stop = startWorker(pool, every, (line) => console.log(line), push);
+  // The sweeps keep their five-minute clock; the pushes get a faster one of their own (startPushLoop).
+  const pushEvery = Number(process.env.PUSH_EVERY_SECONDS ?? 5) * 1000;
+  const lanes = Number(process.env.PUSH_LANES ?? 4);
+  if (!Number.isFinite(pushEvery) || pushEvery < 1_000 || pushEvery > 300_000) { console.error('PUSH_EVERY_SECONDS must be 1 to 300'); process.exit(2); }
+  if (!Number.isInteger(lanes) || lanes < 1 || lanes > 16) { console.error('PUSH_LANES must be 1 to 16'); process.exit(2); }
+  const stopSweeps = startWorker(pool, every, (line) => console.log(line), null);
+  const stopPushes = push ? startPushLoop(pool, push, (line) => console.log(line), { everyMs: pushEvery, lanes }) : () => {};
   for (const sig of ['SIGINT', 'SIGTERM'] as const) {
-    process.on(sig, () => { stop(); void pool.end().then(() => process.exit(0)); });
+    process.on(sig, () => { stopSweeps(); stopPushes(); void pool.end().then(() => process.exit(0)); });
   }
 }

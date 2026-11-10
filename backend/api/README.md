@@ -489,8 +489,9 @@ boards will not expect:
   A picture may not appear in both, which `uniqueItems` cannot catch because it guards each
   list separately.
 * **A duplicate check nothing else has.** Same customer, same trade set, `similarity > 0.85`
-  over the details, within 24 hours → 409 `duplicate_request`. Approval fans out to as many as
-  25 contractors' inboxes, so a double-tap is refused rather than discouraged. Three
+  over the details, within 24 hours → 409 `duplicate_request`. Approval fans out to EVERY
+  contractor's inbox (0392; the 25 best fits first, in the words «يناسب تخصصك»), so a double-tap
+  is refused rather than discouraged. Three
   narrowings, each tested: 24 hours not for ever, trade sets must match exactly, and withdrawn
   projects never block a repost.
 
@@ -677,7 +678,23 @@ which applies the block and the live-recipient rule itself — the worker holds 
 on an inbox or a device. The sixty-a-day ceiling is taken by the worker, after the cap and
 once per event, so it is spent only on a push that goes out (0229). `PUSH_SENDER=log` prints what it would send, and is
 refused in production; with no sender the queue is LEFT ALONE rather than marked sent.
-FCM is not ported: it needs a Google service account on the server. Two rules worth
+
+**FCM v1 is `src/fcm-sender.ts`** (10 Nov). `PUSH_SENDER=fcm` and `FCM_SERVICE_ACCOUNT_FILE=<path of the
+service account JSON>` — a FILE, never the repository and never an environment value; the boot ends with an
+error about the file (never its contents) when it cannot be used, so a worker never starts looking healthy and
+delivering nothing. It mints an OAuth2 token with `node:crypto` (JWT bearer, cached, renewed five minutes early,
+one mint at a time) and sends one request per device, ten at a time. `FCM_URL` and `FCM_TOKEN_URL` point it at a
+stand-in and are refused in production. A device is retired only when FCM says its token is gone (UNREGISTERED,
+SENDER_ID_MISMATCH, or an INVALID_ARGUMENT that names the registration token); any other refusal, including a
+payload fault, leaves the devices alone and the event is tried again. The message carries a `notification` block
+(so a closed app's tray entry is drawn by the OS), the channel `mokawlon_default` the app creates, high priority,
+a day to live, and `targetType`/`targetId` for the tap. NOT verified against Google: tests run against a stand-in
+on 127.0.0.1 with a key generated in the test; the first real send needs the owner's service account.
+
+**The pushes have their own clock** (`startPushLoop`): every `PUSH_EVERY_SECONDS` (default 5, 1 to 300) it claims
+`PUSH_LANES` (default 4, 1 to 16) disjoint batches side by side and claims again at once while they come back
+full, so a project told to every contractor goes out in minutes, not over the sweep's five-minute rounds at twenty
+events each. One `pushedTo` serves a whole tick, so the cap below holds across its passes. Two rules worth
 knowing: an event older than 24 hours is dropped unsent (the notification stays in the
-inbox), and one recipient gets at most 3 pushes a round, so 450 lapsed licences are not 450
+inbox), and one recipient gets at most 3 pushes a tick, so 450 lapsed licences are not 450
 buzzes.
