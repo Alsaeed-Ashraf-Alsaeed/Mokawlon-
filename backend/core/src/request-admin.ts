@@ -109,8 +109,9 @@ export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | {
 
 /**
  * D21. The decision, and everything it sets off is the door's (0264): the customer is told,
- * and a first publication is announced to up to twenty-five contractors whose trades and
- * place fit. `announced` is how many were told — the door's own return, since the app role
+ * and a first publication is announced to EVERY available, live contractor (0392): the best
+ * twenty-five fits are told it suits their trade, all the others that it is new. `announced`
+ * is how many were told, both tiers — the door's own return, since the app role
  * cannot read anybody else's notifications to count them — so the caller and the tests have
  * positive evidence the fan-out ran.
  *

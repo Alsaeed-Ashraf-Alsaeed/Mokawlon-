@@ -122,8 +122,20 @@ const project = async ({ status = 'pending', city = cityA, trades = [tradeA, tra
   return id;
 };
 const decide = (id, status, note = null) => asMod('SELECT request_review($1, $2::request_status, $3) AS announced', [id, status, note]);
+const FIT = 'مشروع جديد يناسب تخصصك', NEW_FOR_ALL = 'مشروع جديد على منصة مقاولون';
+// `told` is the FIRST tier (0264's best fits) when it asks for the announcement's type, so every 0264 assertion below
+// still reads exactly what it read; `toldTheRest` is 0392's second tier. Both are type `matchingProject`.
 const told = async (id, type = 'matchingProject') => (await db.query(
-  'SELECT account_id, title, body, actor_id, by_system FROM notifications WHERE target_id = $1 AND type = $2 ORDER BY created_at, account_id', [id, type])).rows;
+  `SELECT account_id, title, body, actor_id, by_system FROM notifications WHERE target_id = $1 AND type = $2
+      AND ($2 <> 'matchingProject' OR title = $3) ORDER BY created_at, account_id`, [id, type, FIT])).rows;
+const toldTheRest = async (id) => (await db.query(
+  `SELECT account_id, type::text AS type, title, body, actor_id, by_system FROM notifications WHERE target_id = $1 AND title = $2 ORDER BY account_id`, [id, NEW_FOR_ALL])).rows;
+// What the second tier must reach, written as a plain query and not as the door writes it: every contractor profile that is
+// available and live, not the customer, with no block either way — whatever the trade or the city.
+const everyoneEligible = async (customer) => Number((await db.query(
+  `SELECT count(*) FROM contractor_profiles cp JOIN accounts a ON a.id = cp.account_id
+    WHERE cp.is_available AND a.id <> $1 AND a.deleted_at IS NULL AND account_is_live(a.id)
+      AND NOT EXISTS (SELECT 1 FROM blocks b WHERE (b.blocker_id = a.id AND b.blocked_id = $1) OR (b.blocker_id = $1 AND b.blocked_id = a.id))`, [customer])).rows[0].count);
 const row = async (id) => (await db.query('SELECT status::text AS status, review_note, published_at, reviewed_by FROM requests WHERE id = $1', [id])).rows[0];
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 const DETAILS = 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس';
@@ -167,7 +179,8 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     const r = await row(id);
     assert.equal(r.status, 'open'); assert.ok(r.published_at, 'open without published_at'); assert.equal(r.reviewed_by, ids.moderator);
     const t = await told(id);
-    assert.equal(announced, 25, 'the door\'s own count'); assert.equal(t.length, 25, 'the rows');
+    const rest = (await toldTheRest(id)).length;
+    assert.equal(announced, 25 + rest, 'the door\'s own count, both tiers'); assert.equal(t.length, 25, 'the rows of the first tier');
     const who = new Set(t.map((x) => x.account_id));
     // The twelve newest of trade A's fourteen; the two oldest (12, 13) not.
     for (const i of A.slice(0, 12)) assert.ok(who.has(con[i]), `A's contractor ${i} was not told`);
@@ -196,10 +209,12 @@ describe('0264 D21: the decision tells the customer and announces the project', 
   });
   test('a project is new ONCE: a second publication announces nobody, and a re-decision tells the customer again', async () => {
     const id = await project();
-    assert.equal(Number((await decide(id, 'open')).rows[0].announced), 25);
+    const first = Number((await decide(id, 'open')).rows[0].announced);
+    assert.equal(first, 25 + (await toldTheRest(id)).length);
     assert.equal(Number((await decide(id, 'rejected', 'نحتاج صورًا للموقع')).rows[0].announced), 0);
     assert.equal(Number((await decide(id, 'open')).rows[0].announced), 0, 'a re-publication announced the project again');
     assert.equal((await told(id)).length, 25);
+    assert.equal((await toldTheRest(id)).length, first - 25, 'a re-publication told the rest again');
     assert.equal((await told(id, 'requestUpdate')).length, 3);
   });
   test('the place: a region reaches every city in it; no place reaches everyone; no budget, no budget words', async () => {
@@ -240,7 +255,9 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     await db.query('UPDATE contractor_profiles SET is_available = false WHERE account_id = ANY($1)', [newest]);
     try {
       const id = await project({ trades: [tradeA] });
-      assert.equal(Number((await decide(id, 'open')).rows[0].announced), 4, 'the page was taken before the exclusions');
+      const announced = Number((await decide(id, 'open')).rows[0].announced);
+      assert.equal((await told(id)).length, 4, 'the page was taken before the exclusions');
+      assert.equal(announced, 4 + (await toldTheRest(id)).length);
       const who = new Set((await told(id)).map((x) => x.account_id));
       for (const i of A.slice(0, 12)) assert.ok(!who.has(con[i]), `unavailable contractor ${i} was told`);
       for (const i of [12, 13, 14, 15]) assert.ok(who.has(con[i]), `available contractor ${i}, behind the page, was not told`);
@@ -248,9 +265,49 @@ describe('0264 D21: the decision tells the customer and announces the project', 
       await db.query('UPDATE contractor_profiles SET is_available = true WHERE account_id = ANY($1)', [newest]);
     }
   });
+  test('EVERY OTHER CONTRACTOR IS TOLD TOO (owner, 10 Nov): any trade, any city, once — and the exclusions hold', async () => {
+    const id = await project();
+    const announced = Number((await decide(id, 'open')).rows[0].announced);
+    const fits = await told(id), rest = await toldTheRest(id);
+    const everyone = await everyoneEligible(ids.customer);
+    assert.equal(fits.length, 25, 'the first tier is 0264\'s, unchanged');
+    assert.equal(rest.length, everyone - 25, 'every eligible contractor is told, the 25 fits by their own words');
+    assert.equal(announced, everyone, 'the door counts both tiers');
+    const hears = new Set([...fits, ...rest].map((x) => x.account_id));
+    assert.equal(hears.size, fits.length + rest.length, 'somebody heard of one project twice');
+    assert.equal(hears.size, everyone);
+    const restSet = new Set(rest.map((x) => x.account_id));
+    // The ones the first tier left out — behind its page of twelve, past its cap of 25, another city — are in the second.
+    for (const i of [12, 13, 26, 27, 29, 30]) assert.ok(restSet.has(con[i]), `contractor ${i} was not told the project is new`);
+    assert.ok(restSet.has(ids.otherCity), 'a contractor in another region was not told: "all the contractors" has no place');
+    // And the exclusions of the first tier hold for the second.
+    for (const [k, v] of Object.entries({ blocked: ids.blocked, unavailable: ids.unavailable, dead: ids.dead, customer: ids.customer }))
+      assert.ok(!hears.has(v), `${k} was announced the project`);
+    // The words, the actor, the system mark, and the type that the existing «مشاريع جديدة» switch mutes.
+    const cityName = (await db.query('SELECT name_ar FROM cities WHERE id = $1', [cityA])).rows[0].name_ar;
+    const x = rest.find((y) => y.account_id === con[12]);
+    assert.deepEqual([x.type, x.title, x.body, x.actor_id, x.by_system],
+      ['matchingProject', NEW_FOR_ALL, `تم نشر مشروع "${labelA}" في ${cityName} بميزانية حتى 60,000 ريال. اطّلع عليه وقدّم عرضك`, ids.customer, true]);
+    assert.ok(!x.body.includes('يناسب'), 'the second tier must not claim the project suits a trade it may not');
+  });
+  test('the second tier with no place and no budget says neither; a rejection or a re-publication tells the rest nothing', async () => {
+    const id = await project({ city: null, trades: [tradeB], budgetMax: 0 });
+    await decide(id, 'open');
+    const rest = await toldTheRest(id);
+    assert.ok(rest.length > 0);
+    const labelB = (await db.query('SELECT label FROM trades WHERE id = $1', [tradeB])).rows[0].label;
+    assert.ok(rest.every((y) => y.body === `تم نشر مشروع "${labelB}". اطّلع عليه وقدّم عرضك`), 'the first trade\'s name, no place, no budget words');
+    const rejected = await project();
+    await decide(rejected, 'rejected', 'ناقص');
+    assert.equal((await toldTheRest(rejected)).length, 0, 'a project that was refused was announced');
+    await decide(id, 'open');
+    assert.equal((await toldTheRest(id)).length, rest.length, 'a second approval told the rest again');
+  });
   test('a moderator deciding on their own project is not told', async () => {
     const own = await project({ customer: ids.moderator, trades: [tradeA] });
-    assert.equal(Number((await decide(own, 'open')).rows[0].announced), 12);
+    const ownAnnounced = Number((await decide(own, 'open')).rows[0].announced);
+    assert.equal((await told(own)).length, 12);
+    assert.equal(ownAnnounced, 12 + (await toldTheRest(own)).length);
     assert.equal((await told(own, 'requestUpdate')).length, 0);
   });
 });

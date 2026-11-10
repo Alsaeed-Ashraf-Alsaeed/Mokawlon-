@@ -202,7 +202,7 @@ async function setPhotos(tx: Queryer, id: string, draft: RequestDraft): Promise<
  *
  * THE DUPLICATE CHECK IS THE THING NO OTHER BOARD HAS. A customer who taps «post» twice, or
  * re-describes the same job an hour later, floods every matching contractor's inbox — the
- * fan-out on approval reaches up to 25 of them (D21). So a project is refused when the SAME
+ * fan-out on approval reaches every contractor (D21, 0392). So a project is refused when the SAME
  * customer already has one, posted within a day, asking for the SAME set of trades, whose
  * details read the same: `similarity(...) > 0.85`, which is `pg_trgm` over the raw text.
  *

@@ -477,7 +477,7 @@ describe('the sixty-a-day ceiling is a ceiling under concurrency', () => {
 
   test('the system and an actorless notification are outside it, and do not consume it', async () => {
     // The exemption lives in the meter rather than in the worker, so there is
-    // no branch to forget: the project fan-out reaches twenty-five inboxes
+    // no branch to forget: the project fan-out reaches every contractor's inbox
     // under one customer's number and is the product doing its job.
     const sent = async () => Number(
       (await one('SELECT coalesce(sum(sent),0)::int AS v FROM push_quota WHERE account_id=$1', [a])) ?? 0);

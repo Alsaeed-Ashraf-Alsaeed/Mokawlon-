@@ -12,7 +12,7 @@
 //   * TWO GALLERIES. `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
 //     is what the customer wants. Six each, and they are ONE save (0254).
 //   * A DUPLICATE CHECK. Posting the same job twice inside a day is refused, because approval
-//     fans out to as many as 25 contractors' inboxes.
+//     fans out to every contractor's inbox (0392).
 
 import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
