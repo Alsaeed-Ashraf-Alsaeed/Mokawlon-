@@ -722,7 +722,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
               text: last
                   ? (_isEditing ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة')
                   : 'التالي',
-              icon: last ? Icons.fact_check_outlined : Icons.arrow_back,
+              // `arrow_forward` is the one that points LEFT in this right-to-left app: the Material arrows
+              // mirror with the text direction, so «next» is the forward arrow, drawn «←» (owner, 10 Nov 2026).
+              icon: last ? Icons.fact_check_outlined : Icons.arrow_forward,
               busy: _busy,
               onTap: last ? _submit : _next,
             ),
