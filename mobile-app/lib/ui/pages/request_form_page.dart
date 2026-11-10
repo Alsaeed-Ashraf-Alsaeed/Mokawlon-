@@ -1148,7 +1148,6 @@ class _RequestFormPageState extends State<RequestFormPage> {
         value: _location..city = _city,
         enabled: !_busy,
         showPlaceField: false,
-        showLinkField: false,
         onChanged: (PropertyLocation next) => setState(() {
           _locationUrl.text = next.locationUrl;
           _error = null;

@@ -11,10 +11,8 @@ import 'package:http/http.dart' as http;
 import '../../../data/models/asked_service_model.dart' show AskedService;
 import '../../../data/places.dart';
 import '../../../data/properties/maps_config.dart';
-import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../place_picker.dart';
-import '../custom_textformfield.dart';
 import 'pin_map.dart';
 
 /// Where a listing is: the answer the location step collects.
@@ -84,21 +82,20 @@ class PropertyLocationPicker extends StatefulWidget {
     this.enabled = true,
     this.pinRequired = false,
     this.showPlaceField = true,
-    this.showLinkField = true,
   });
 
   final PropertyLocation value;
 
   /// False where the form asks the place itself (the request form's own city step), so the
-  /// picker brings only the search, the map, the pin and the optional link — the owner, 6 Nov
-  /// 2026: «post a project» asked the customer to paste a link; "make it like publish a property
-  /// where they pick the location then mapbox". The map's camera still follows [value]'s city.
+  /// picker brings only the search, the map and the pin — the owner, 6 Nov 2026: «post a project»
+  /// asked the customer to paste a link; "make it like publish a property where they pick the
+  /// location then mapbox". The map's camera still follows [value]'s city.
+  ///
+  /// No form asks for a pasted maps link any more (owner, 10 Nov 2026: "google map link remove it",
+  /// then "remove google maps link from there too", then the same for the marketplace, whose form
+  /// never had one): the pin is the location. A link already stored on [value] is carried through
+  /// an edit untouched, not shown and not wiped, and [propertyMapsUrl] still opens it.
   final bool showPlaceField;
-
-  /// False where the form does not ask for a pasted maps link (the request form, owner 10 Nov 2026:
-  /// "google map link remove it"): the pin is the location, and a link already stored on the value
-  /// is carried through an edit untouched, not shown and not wiped.
-  final bool showLinkField;
   final ValueChanged<PropertyLocation> onChanged;
   final bool enabled;
 
@@ -113,8 +110,6 @@ class PropertyLocationPicker extends StatefulWidget {
 }
 
 class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
-  late final TextEditingController _mapsUrl =
-      TextEditingController(text: widget.value.locationUrl);
   final TextEditingController _search = TextEditingController();
 
   Timer? _debounce;
@@ -124,7 +119,6 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   @override
   void dispose() {
     _debounce?.cancel();
-    _mapsUrl.dispose();
     _search.dispose();
     super.dispose();
   }
@@ -306,30 +300,6 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             SizedBox(height: 8.h),
             _pinRow(),
           ],
-        ],
-        if (widget.showLinkField) ...<Widget>[
-          SizedBox(height: 16.h),
-          _label(
-            'رابط الموقع من الخرائط',
-            'اختياري — الصق رابطًا من خرائط قوقل أو آبل',
-          ),
-          SizedBox(height: 8.h),
-          CustomField(
-            width: double.infinity,
-            height: 52.h,
-            maxLength: 500,
-            controller: _mapsUrl,
-            enabled: widget.enabled,
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.left,
-            keyType: TextInputType.url,
-            hint: 'https://maps.app.goo.gl/…',
-            onChanged: (String text) {
-              widget.value.locationUrl = text.trim();
-              _emit();
-            },
-            onTap: () => adjustCursor(_mapsUrl, setState),
-          ),
         ],
       ],
     );

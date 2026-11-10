@@ -417,8 +417,11 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("_label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),");
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("showPlaceField: false,");
     const picker = APP("lib/ui/widgets/properties/location_picker.dart");
-    for (const said of ["'تم تحديد الموقع على الخريطة'", "'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه'",
-      "'رابط الموقع من الخرائط'", "'اختياري — الصق رابطًا من خرائط قوقل أو آبل'"]) expect(picker).toContain(said);
+    for (const said of ["'تم تحديد الموقع على الخريطة'", "'اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه'"]) expect(picker).toContain(said);
+    // The app's picker has no pasted-link box any more (owner, 10 Nov 2026: "google map link remove it", for
+    // every form). The site's form still draws one until its parked half lands (the owner paused the site until
+    // the app ships), so linkLabel and linkHint above are the site's words for now, no longer the app's.
+    for (const gone of ["'رابط الموقع من الخرائط'", "'اختياري — الصق رابطًا من خرائط قوقل أو آبل'"]) expect(picker).not.toContain(gone);
   });
 
   it("D3 takes the form's pin; a new project with none sends none", async () => {
