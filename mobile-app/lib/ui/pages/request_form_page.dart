@@ -1068,6 +1068,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
           field: field,
           value: _specs[field.key],
           enabled: !_busy,
+          allowOther: true,
           onChanged: (Object? v) => setState(() {
             if (v == null) {
               _specs.remove(field.key);

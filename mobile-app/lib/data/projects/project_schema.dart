@@ -1194,7 +1194,7 @@ String? validateProjectSpecs(
     return 'عدد المواصفات أكبر من المسموح';
   }
   for (final SpecField field in fieldsFor(spec, scope)) {
-    final String? problem = validateSpecField(field, specs[field.key]);
+    final String? problem = validateSpecField(field, specs[field.key], allowOther: true);
     if (problem != null) return problem;
   }
 
@@ -1225,7 +1225,7 @@ String? validateProjectSpecsSection(
   final List<SpecSection> sections = sectionsFor(spec, scope);
   if (sectionIndex < 0 || sectionIndex >= sections.length) return null;
   for (final SpecField field in sections[sectionIndex].fields) {
-    final String? problem = validateSpecField(field, specs[field.key]);
+    final String? problem = validateSpecField(field, specs[field.key], allowOther: true);
     if (problem != null) return problem;
   }
   return null;

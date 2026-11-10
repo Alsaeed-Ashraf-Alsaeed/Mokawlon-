@@ -1171,7 +1171,7 @@ String? validateSpecs(
     // One field, one message, in `catalogue/spec_field.dart` — the marketplace
     // catalogue asks the same questions of its own answers, and two copies of
     // this switch would be two dialects of the same refusal.
-    final String? problem = validateSpecField(field, specs[field.key]);
+    final String? problem = validateSpecField(field, specs[field.key], allowOther: true);
     if (problem != null) return problem;
   }
   return null;

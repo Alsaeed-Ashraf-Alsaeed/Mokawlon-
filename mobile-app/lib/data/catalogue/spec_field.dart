@@ -56,6 +56,34 @@ class SpecField {
   final bool required;
 }
 
+/// «أخرى» — the choice every select of the property and project forms ends with (owner, 10 Nov 2026: "add
+/// other with every select"). It is not one of a field's [SpecField.options] and never was: the options are
+/// stored verbatim and are append-only, so «أخرى» is a reserved answer the form adds, not a catalogue edit.
+const String kOtherOption = 'أخرى';
+
+/// What a chosen «أخرى» is stored as: this prefix and then what the customer wrote («أخرى: عزل مائي»), so a
+/// detail page that prints the stored value prints the words, and the flat `specs` map keeps one entry per
+/// question (the API bounds its size, `kMaxProjectSpecEntries`). Bare [kOtherOption] is the half-made answer:
+/// «أخرى» chosen and nothing written yet; it is held in the form and refused by [validateSpecField].
+const String kOtherPrefix = 'أخرى: ';
+
+/// The longest text after [kOtherPrefix].
+const int kOtherTextMax = 100;
+
+/// The stored answer for «أخرى» with [text] written after it; bare [kOtherOption] while it is blank.
+String otherAnswer(String text) {
+  final String t = text.trim();
+  return t.isEmpty ? kOtherOption : '$kOtherPrefix$t';
+}
+
+/// Whether [answer] is an «أخرى» answer, written or not.
+bool isOtherAnswer(Object? answer) =>
+    answer is String && (answer == kOtherOption || answer.startsWith(kOtherPrefix));
+
+/// What follows «أخرى: » in [answer] ('' when nothing does, or when it is not an «أخرى» answer).
+String otherText(Object? answer) =>
+    answer is String && answer.startsWith(kOtherPrefix) ? answer.substring(kOtherPrefix.length) : '';
+
 /// Whether an answer counts as given.
 ///
 /// Shared because both catalogues need the same reading of "missing": an empty
@@ -67,7 +95,19 @@ bool specAnswerMissing(Object? value) =>
     (value is String && value.trim().isEmpty) ||
     (value is List<dynamic> && value.isEmpty);
 
+/// Why an «أخرى» answer is not acceptable, or null when it is a written one within [kOtherTextMax].
+String? _otherProblem(SpecField field, String answer) {
+  final String text = otherText(answer).trim();
+  if (text.isEmpty) return '${field.label}: اكتب ما تقصده في «أخرى»';
+  if (text.length > kOtherTextMax) return '${field.label}: نص «أخرى» أطول من المسموح';
+  return null;
+}
+
 /// The one problem to report for `field`, or null when the answer is fine.
+///
+/// [allowOther] is true only for the property and project catalogues, whose forms add «أخرى» to every choice
+/// (see [kOtherOption]): a choice may then be «أخرى: …» as well as one of its options, a multi-choice may hold
+/// one such entry among them. The marketplace catalogue leaves it false and is exactly as strict as before.
 ///
 /// Returns a single Arabic sentence, the house style for every form in this
 /// app: a list of errors is a list nobody reads, and the first one is the one
@@ -81,7 +121,7 @@ bool specAnswerMissing(Object? value) =>
 ///
 /// Each catalogue wraps this in its own `validateSpecs`, which adds the map
 /// size ceiling and iterates `fieldsFor(...)`.
-String? validateSpecField(SpecField field, Object? value) {
+String? validateSpecField(SpecField field, Object? value, {bool allowOther = false}) {
   if (specAnswerMissing(value)) {
     return field.required ? 'أدخل ${field.label}' : null;
   }
@@ -101,15 +141,26 @@ String? validateSpecField(SpecField field, Object? value) {
       }
       return null;
     case SpecKind.choice:
+      // A field's own options come first: a few questions already list a plain «أخرى» among them, and that
+      // stays a good answer as it always was.
+      if (value is String && field.options.contains(value)) return null;
+      if (allowOther && isOtherAnswer(value)) return _otherProblem(field, value! as String);
       if (value is! String || !field.options.contains(value)) {
         return '${field.label}: اختر من القائمة';
       }
       return null;
     case SpecKind.multiChoice:
-      if (value is! List<dynamic> ||
-          value.any(
-              (dynamic v) => v is! String || !field.options.contains(v))) {
-        return '${field.label}: اختر من القائمة';
+      if (value is! List<dynamic>) return '${field.label}: اختر من القائمة';
+      int others = 0;
+      for (final dynamic v in value) {
+        if (v is String && field.options.contains(v)) continue;
+        if (allowOther && isOtherAnswer(v)) {
+          if (++others > 1) return '${field.label}: «أخرى» مرة واحدة فقط';
+          final String? problem = _otherProblem(field, v as String);
+          if (problem != null) return problem;
+        } else if (v is! String || !field.options.contains(v)) {
+          return '${field.label}: اختر من القائمة';
+        }
       }
       return null;
     case SpecKind.boolean:

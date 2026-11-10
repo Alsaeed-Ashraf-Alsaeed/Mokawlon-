@@ -997,6 +997,7 @@ class _PropertyFormPageState extends State<PropertyFormPage> {
           field: field,
           value: _specs[field.key],
           enabled: !_busy,
+          allowOther: true,
           // setState, not a bare mutation: [SpecFieldInput] is controlled —
           // it draws its chips and its switch from `widget.value` and keeps no
           // copy of its own. Writing into the map without rebuilding stored
