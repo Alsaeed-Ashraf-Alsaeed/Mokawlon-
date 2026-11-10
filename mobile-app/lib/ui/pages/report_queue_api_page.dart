@@ -157,7 +157,11 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
         _decided(report);
         showAlertToast(kReportQueueGone, context);
       } else if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
-        // The report still waits, for another moderator: the row stays.
+        // The report still waits, for another moderator: the row stays — and now says so up front instead of offering
+        // the same two buttons again (an older server that never sent the flag, or a tie made since the read).
+        setState(() {
+          _reports = <QueuedReport>[for (final QueuedReport r in _reports) r.id == report.id ? r.asRouted() : r];
+        });
         showAlertToast(kReportQueueRouted, context);
       } else {
         showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
@@ -366,6 +370,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
     ].join('  ·  ');
 
     return Container(
+      key: ValueKey<String>('report-card-${report.id}'),
       margin: EdgeInsets.only(bottom: 10.h),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,
@@ -402,6 +407,30 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
             ],
           ),
           SizedBox(height: 10.h),
+          // Another moderator decides this one (0399): said before anything else on the card, in the site's sentence, and the
+          // verdict buttons below are not drawn. Only a waiting row: a closed one never had them.
+          if (status == ReportStatus.pending && report.routed) ...<Widget>[
+            Container(
+              key: ValueKey<String>('report-routed-${report.id}'),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(10.r)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.info_outline, size: 16.r, color: AppTheme.accent),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      kReportQueueRouted,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 10.h),
+          ],
           Text(
             report.reasonLabel,
             textAlign: TextAlign.right,
@@ -507,7 +536,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
                   label: Text('عرض الحساب', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
                   style: OutlinedButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 10.w)),
                 ),
-              if (status == ReportStatus.pending)
+              if (status == ReportStatus.pending && !report.routed)
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[

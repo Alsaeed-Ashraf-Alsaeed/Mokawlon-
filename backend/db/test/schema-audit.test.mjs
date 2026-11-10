@@ -423,6 +423,10 @@ const APP_DEFINERS = [
   { sig: 'complaint_decide(text,complaint_status,complaint_action,text)', call: "complaint_decide('x','resolved'::complaint_status)", open: null },
   { sig: 'report_resolve(uuid,report_status,text,boolean)', call: "report_resolve($1,'dismissed'::report_status)", open: null },
   { sig: 'report_restore(uuid,text)', call: 'report_restore($1)', open: null },
+  // 0399: which reports (at most 100) another moderator must decide because the CALLER is tied to a party — the door's
+  // predicate as a read. A set, so a caller with no session gets no row (the probe reads that as a refusal, as
+  // `moderation_bars` is read); the behaviour itself is 0399's test.
+  { sig: 'reports_routed_away(uuid[])', call: 'reports_routed_away(ARRAY[$1]::uuid[])', open: null },
   { sig: 'review_delete(uuid,text)', call: 'review_delete($1)', open: null },
   { sig: 'moderator_elevate(uuid,bigint,inet)', call: 'moderator_elevate($1, 1)', open: null },
   { sig: 'moderator_totp_challenge()', call: 'moderator_totp_challenge()', open: null },
@@ -3066,6 +3070,7 @@ describe('nothing is declared and then forgotten', () => {
       'verification_document_open',                         // 46b: the look, recorded (0284)
       'trg_reports_tell_moderators',                        // 47: a filing is heard (0288)
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
+      'reports_routed_away',                              // 0399: which reports another moderator must decide
       'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
       'complaint_sla_days', 'complaint_appeal_window', 'complaint_digest',
@@ -3728,7 +3733,10 @@ describe('a grant cannot be talked into anything', () => {
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id',
         // W-12 F0: which of two refusals the site's /admin gate draws — core's moderatorStanding returns it (0346).
-        'app_is_listed_moderator']],
+        'app_is_listed_moderator',
+        // 0399: which reports on a page the caller may not decide — reports-admin.ts folds it into each card's `routed`
+        // and the card says so; it is the door's refusal read ahead, and nothing stores it.
+        'reports_routed_away']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         'plan_open', 'plan_save_structure',

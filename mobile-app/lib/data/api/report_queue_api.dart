@@ -28,6 +28,7 @@ class QueuedReport {
     required this.reportedPhone,
     required this.othersOpen,
     this.heldPhotos = const <String>[],
+    this.routed = false,
   });
 
   /// Tolerant of missing and wrong-typed fields, as [ContentReport.fromJson]
@@ -62,6 +63,9 @@ class QueuedReport {
                 if (u is String && u.trim().isNotEmpty) u.trim(),
             ].take(maxHeldPhotos).toList()
           : const <String>[],
+      // 0399: only a literal true. A server that does not send the field is an older one, which has never said a
+      // report was routed away, so the buttons stay (and its 409 still flips the card, see [asRouted]).
+      routed: j['routed'] == true,
     );
   }
 
@@ -98,9 +102,20 @@ class QueuedReport {
   /// for any other report, and once the report closes.
   final List<String> heldPhotos;
 
+  /// Another moderator must decide this report: the signed-in moderator is tied to a party of it (0399's
+  /// `reports_routed_away`, the door's own refusal read ahead), or a press was answered 409 `routed` meanwhile.
+  /// The card says so and offers no verdict.
+  final bool routed;
+
   /// This row once another open report against the same account is decided:
   /// one fewer besides itself, never below none.
-  QueuedReport oneFewerOpen() => QueuedReport(
+  QueuedReport oneFewerOpen() => _with(othersOpen: max(0, othersOpen - 1));
+
+  /// This row once a press was refused as routed: the same report, now known to be another moderator's.
+  QueuedReport asRouted() => _with(routed: true);
+
+  /// One copy for both, so a field added to the row cannot be kept by one of them and dropped by the other.
+  QueuedReport _with({int? othersOpen, bool? routed}) => QueuedReport(
         id: id,
         kindLabel: kindLabel,
         reasonLabel: reasonLabel,
@@ -113,8 +128,9 @@ class QueuedReport {
         reportedId: reportedId,
         reportedName: reportedName,
         reportedPhone: reportedPhone,
-        othersOpen: max(0, othersOpen - 1),
+        othersOpen: othersOpen ?? this.othersOpen,
         heldPhotos: heldPhotos,
+        routed: routed ?? this.routed,
       );
 }
 

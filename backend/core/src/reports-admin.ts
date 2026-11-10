@@ -36,6 +36,10 @@ export interface QueuedReport {
    *  held first, at most HELD_PHOTOS_MAX. Empty for any other report, and for this one once it closes (closing lets them
    *  go). */
   heldPhotos: string[];
+  /** Another moderator must decide this report: the CALLER is tied to a party of it, so `report_resolve` would refuse them with
+   *  `report_routed` (0399's `reports_routed_away`: the door's own predicate, read ahead). The card says so and offers no
+   *  verdict. false for a caller who is not an elevated moderator, who has no card. */
+  routed: boolean;
 }
 
 /** At most this many held pictures on one report's card: a project shows ten, and edits can drop more over time. */
@@ -60,6 +64,14 @@ async function heldPhotosOf(tx: Queryer, ids: readonly string[]): Promise<Map<st
   return out;
 }
 
+/** Which of the reports `ids` the CALLER may not decide because they are tied to a party (0399): one query for the page.
+ *  The function answers ids only and at most 100 of them; a page is at most 50 (`reportQueue`'s own cap below). */
+async function routedAwayOf(tx: Queryer, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await tx.query('SELECT reports_routed_away($1::uuid[]) AS id', [ids]);
+  return new Set(rows.map((r) => String(r.id)));
+}
+
 export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
@@ -70,7 +82,7 @@ const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details
         q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
         q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available`;
-const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>): QueuedReport => ({
+const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
   filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
@@ -78,6 +90,7 @@ const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>): Q
   reporterId: strOrNull(r.reporter_id), reporterPhone: strOrNull(r.reporter_phone), reportedId: strOrNull(r.reported_id), reportedPhone: strOrNull(r.reported_phone), reportedName: strOrNull(r.reported_name),
   openAgainstReported: Number(r.open_against_reported ?? 0), takedownAvailable: r.takedown_available === true,
   heldPhotos: held.get(String(r.id)) ?? [],
+  routed: routed.has(String(r.id)),
 });
 
 /**
@@ -99,7 +112,8 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
   const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = ANY($1::uuid[])`, [ids]);
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const held = await heldPhotosOf(tx, ids);
-  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held));
+  const routed = await routedAwayOf(tx, ids);
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held, routed));
   const last = page[limit - 1];
   return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
 }
@@ -107,7 +121,7 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
 /** O2's one row. */
 export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
   const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
-  return r ? row(r, await heldPhotosOf(tx, [id])) : null;
+  return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id])) : null;
 }
 
 export type ResolveOutcome =

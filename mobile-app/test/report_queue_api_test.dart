@@ -7,6 +7,7 @@
 // paging, a tab changed mid-read, and «عرض الحساب» by the account's id.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -46,7 +47,7 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
         String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
-        Object heldPhotos = const <String>[]}) =>
+        Object heldPhotos = const <String>[], bool routed = false}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
@@ -55,7 +56,7 @@ Map<String, dynamic> _row(String id,
       'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
       'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
       'reportedName': reportedId == null ? null : 'مقاول التجربة', 'openAgainstReported': open, 'takedownAvailable': false,
-      'heldPhotos': heldPhotos,
+      'heldPhotos': heldPhotos, 'routed': routed,
     };
 
 class _Server {
@@ -168,6 +169,36 @@ void main() {
       expect(held(_row(_r1, heldPhotos: 'https://img.mokawlon.test/a.webp')), isEmpty);
       final QueuedReport kept = QueuedReport.fromJson(_row(_r1, open: 3, heldPhotos: eleven.take(2).toList())).oneFewerOpen();
       expect(<Object>[kept.othersOpen, kept.heldPhotos], <Object>[1, eleven.take(2).toList()]);
+    });
+
+    test('0399: routed is read as true only when it is true — a missing field (an older server), null, a string, a number and false are all false; kept when the count is lowered; marking a row routed changes nothing else', () async {
+      final Map<String, dynamic> missing = _row(_r1)..remove('routed');
+      expect(QueuedReport.fromJson(missing).routed, isFalse, reason: 'an older server never says it: the buttons stay');
+      for (final Object? v in <Object?>[null, 'true', 1, 0, false, <Object?>[]]) {
+        expect(QueuedReport.fromJson(<String, dynamic>{..._row(_r1), 'routed': v}).routed, isFalse, reason: '$v');
+      }
+      final QueuedReport routed = QueuedReport.fromJson(_row(_r1, routed: true, open: 3));
+      expect(routed.routed, isTrue);
+      expect(<Object>[routed.oneFewerOpen().routed, routed.oneFewerOpen().othersOpen], <Object>[true, 1],
+          reason: 'lowering the count dropped the flag, or did not lower the count');
+      final QueuedReport plain = QueuedReport.fromJson(_row(_r1, open: 3, heldPhotos: <String>['https://x/y.webp']));
+      final QueuedReport marked = plain.asRouted();
+      expect(marked.routed, isTrue);
+      expect(<Object>[marked.id, marked.othersOpen, marked.reportedId, marked.reportedName, marked.reporterPhone, marked.heldPhotos, marked.status, marked.details],
+          <Object>[plain.id, plain.othersOpen, plain.reportedId, plain.reportedName, plain.reporterPhone, plain.heldPhotos, plain.status, plain.details],
+          reason: 'marking a row routed changed another field');
+      expect(plain.routed, isFalse, reason: 'the original is not changed in place');
+    });
+
+    test('0399: the key the app reads is the one the server writes — core\'s QueuedReport and its row(), and the route\'s response schema, where a field must be REQUIRED or the route strips it', () {
+      final String core = File('../backend/core/src/reports-admin.ts').readAsStringSync();
+      final String route = File('../backend/api/src/report-routes.ts').readAsStringSync();
+      expect(core, contains('routed: boolean;'));
+      expect(core, contains('routed: routed.has(String(r.id)),'));
+      expect(core, contains('reports_routed_away(\$1::uuid[])'));
+      expect(route, contains("routed: { type: 'boolean' }"));
+      expect(RegExp(r"required: \[[^\]]*'routed'[^\]]*\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require');
+      expect(File('lib/data/api/report_queue_api.dart').readAsStringSync(), contains("routed: j['routed'] == true,"));
     });
 
     test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
@@ -470,25 +501,70 @@ void main() {
       await _drainToasts(tester);
     });
 
-    testWidgets('REFUSED VERDICTS: routed (409) keeps the row, said in the site\'s words; anything else keeps it, in the app\'s own; gone (404) leaves it, in the site\'s', (WidgetTester tester) async {
-      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1)]);
+    testWidgets('ROUTED UP FRONT (0399): a waiting row the moderator is tied to says so first, in the site\'s sentence and in its own box, and offers no verdict while «عرض الحساب» stays; the row beside it keeps both verdicts and says nothing', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1, routed: true), _row(_r2, details: 'بلاغ آخر')]);
+      await pump(tester, s);
+      final Finder routedCard = find.byKey(const ValueKey<String>('report-card-$_r1'));
+      final Finder plainCard = find.byKey(const ValueKey<String>('report-card-$_r2'));
+      expect(<int>[routedCard.evaluate().length, plainCard.evaluate().length], <int>[1, 1], reason: 'both rows drawn: the controls');
+      expect(find.descendant(of: routedCard, matching: find.text(kReportQueueRouted)), findsOneWidget);
+      expect(find.descendant(of: plainCard, matching: find.text(kReportQueueRouted)), findsNothing);
+      expect(find.text(kReportQueueRouted), findsOneWidget, reason: 'one sentence on the screen: the routed row\'s');
+      expect(<int>[
+        find.descendant(of: routedCard, matching: find.text('صرف النظر')).evaluate().length,
+        find.descendant(of: routedCard, matching: find.widgetWithText(ElevatedButton, 'تمت المعالجة')).evaluate().length,
+      ], <int>[0, 0], reason: 'a routed row offered a verdict it would be refused');
+      expect(<int>[
+        find.descendant(of: plainCard, matching: find.text('صرف النظر')).evaluate().length,
+        find.descendant(of: plainCard, matching: find.widgetWithText(ElevatedButton, 'تمت المعالجة')).evaluate().length,
+      ], <int>[1, 1], reason: 'the row beside it lost its verdicts');
+      expect(find.descendant(of: routedCard, matching: find.text('عرض الحساب')), findsOneWidget, reason: 'looking at the account decides nothing');
+      // Up front: above the reason the report was filed for, not under the account line.
+      expect(tester.getTopLeft(find.descendant(of: routedCard, matching: find.text(kReportQueueRouted))).dy,
+          lessThan(tester.getTopLeft(find.descendant(of: routedCard, matching: find.text('محاولة نصب أو احتيال'))).dy));
+      expect(s.said, <String>[_read], reason: 'saying so asks the server nothing more');
+    });
+
+    testWidgets('ROUTED on a closed tab says nothing: a closed row never had the verdict buttons, so there is nothing to explain', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) {
+        final String status = req.url.queryParameters['status']!;
+        return http.Response(jsonEncode(<String, dynamic>{'items': <Object>[if (status == 'resolved') _row(_r1, status: status, note: 'تم', routed: true)]}), 200, headers: _json);
+      };
+      await pump(tester, s);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+      await _settle(tester);
+      expect(find.text('القرار: تم'), findsOneWidget, reason: 'the closed row is drawn: the control');
+      expect(find.text(kReportQueueRouted), findsNothing);
+    });
+
+    testWidgets('REFUSED VERDICTS: routed (409) keeps the row, said in the site\'s words, and turns its card into the routed one with no verdict; anything else keeps the other row and its buttons, in the app\'s own words; gone (404) leaves it, in the site\'s', (WidgetTester tester) async {
+      // Two rows: the first is refused as routed and stops offering a verdict, the second takes the other two refusals.
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1), _row(_r2, details: 'بلاغ آخر')]);
       s.decision = () => _refusal(409, 'conflict', 'routed');
       await pump(tester, s);
-      await tester.tap(find.text('صرف النظر'));
+      expect(find.text(kReportQueueRouted), findsNothing, reason: 'nothing is routed before a press says so');
+      await tester.tap(find.text('صرف النظر').first);
       await _settle(tester);
-      expect(<int>[find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length, find.text(kReportQueueRouted).evaluate().length], <int>[1, 1]);
+      final Finder routedCard = find.byKey(const ValueKey<String>('report-card-$_r1'));
+      expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'the refused row stays');
+      expect(find.text(kReportQueueRouted), findsNWidgets(2), reason: 'the toast, and the card that now says it');
+      expect(find.descendant(of: routedCard, matching: find.text('صرف النظر')), findsNothing, reason: 'the same two buttons were offered again');
+      expect(find.text('صرف النظر'), findsOneWidget, reason: 'the other row keeps its verdicts');
       await _drainToasts(tester);
+      expect(find.text(kReportQueueRouted), findsOneWidget, reason: 'the card keeps saying it once the toast has gone');
       s.decision = () => _refusal(500, 'internal');
       await tester.tap(find.text('صرف النظر'));
       await _settle(tester);
-      expect(<int>[find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[1, 1]);
+      expect(<int>[find.text('بلاغ آخر').evaluate().length, find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       expect(tester.widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'صرف النظر')).onPressed, isNotNull,
           reason: 'a failed verdict left its row\'s buttons disabled');
       s.decision = () => _refusal(404, 'not_found');
       await tester.tap(find.text('صرف النظر'));
       await _settle(tester);
-      expect(<int>[find.text('يطلب تحويل المبلغ خارج المنصة').evaluate().length, find.text(kReportQueueGone).evaluate().length], <int>[0, 1]);
+      expect(<int>[find.text('بلاغ آخر').evaluate().length, find.text(kReportQueueGone).evaluate().length], <int>[0, 1]);
+      expect(find.text('يطلب تحويل المبلغ خارج المنصة'), findsOneWidget, reason: 'the routed row is another moderator\'s and stays');
       await _drainToasts(tester);
     });
 

@@ -30,9 +30,11 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       openAgainstReported: { type: 'integer' }, takedownAvailable: { type: 'boolean' },
       // REPORT-HOLD (0370/0371): the pictures dropped from the reported project while the report is open, kept for it.
       heldPhotos: { type: 'array', items: { type: 'string' } },
+      // 0399: another moderator must decide it, because the CALLER is tied to a party (the door's refusal, read ahead).
+      routed: { type: 'boolean' },
     },
     required: ['id', 'kind', 'kindLabel', 'reason', 'reasonLabel', 'details', 'contentId', 'contentKey', 'contentSummary', 'filedAt', 'status', 'resolvedBy', 'resolvedAt',
-      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos'],
+      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed'],
   } as const;
 
   // O1 — file. A guest may (0120); a signed-in caller is the reporter. The address has a share.

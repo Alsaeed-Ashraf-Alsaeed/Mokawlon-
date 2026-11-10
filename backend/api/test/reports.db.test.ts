@@ -23,7 +23,10 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const MODERATOR = '+966552180115', REPORTER = '+966552180116', REPORTED = '+966552180117';
-const PHONES = [MODERATOR, REPORTER, REPORTED];
+// The last two are the stranger pair of the routed test (0399): neither is tied to the moderator. Eight digits after the
+// country code, so no scan reads them as a Saudi mobile.
+const STRANGER_A = '+96656230191', STRANGER_B = '+96656230192';
+const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -177,6 +180,43 @@ describe('the queue, the verdict and its undo (O2, O3)', () => {
       const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [reporter.id])).rows[0].id as string;
       assert.equal((await withActor(pool!, { role: 'user', accountId: reporter.id, sessionId: session }, (tx) => reportQueue(tx, {}))).items.length, 0);
     } finally { await app.close(); }
+  });
+});
+
+describe('a moderator tied to a party is told up front that another moderator decides the report (0399)', () => {
+  test('O2 and its one row carry routed: true where the signed-in moderator is tied, false beside it; the press the card no longer offers is refused in the words the flag stands for; a verdict that works answers routed: false', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const stranger = async (phone: string): Promise<string> =>
+        (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, 'غريب'])).rows[0].id as string;
+      const [a, b] = [await stranger(STRANGER_A), await stranger(STRANGER_B)];
+      const insert = async (by: string, about: string): Promise<string> =>
+        (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'تدقيق') RETURNING id", [by, about])).rows[0].id as string;
+      // The tie is the MODERATOR's own act: they reported A. A report about A by anyone is then theirs to refuse. It is A, not
+      // the pair every other test here reports about, so the tie outlives this test without refusing the next one's verdict.
+      await insert(moderator.id, a);
+      const tied = await insert(reporter.id, a);
+      const free = await insert(reporter.id, b);
+      const items = (await queue(app, moderator, '?status=pending&limit=50')).json().items as { id: string; routed: boolean }[];
+      assert.equal(items.find((x) => x.id === tied)?.routed, true, 'the queue does not say the tied report is another moderator\'s');
+      assert.equal(items.find((x) => x.id === free)?.routed, false);
+      assert.equal((await one(app, moderator, tied)).json().routed, true);
+      assert.equal((await one(app, moderator, free)).json().routed, false);
+      // The flag and the door say the same: the press is refused as routed, and the report is still waiting.
+      assert.deepEqual(refusal(await resolve(app, moderator, tied, { status: 'dismissed' })), { status: 409, code: 'conflict', reason: 'routed' });
+      assert.equal((await one(app, moderator, tied)).json().status, 'pending');
+      // And the other one is decided, its answer not routed.
+      const done = await resolve(app, moderator, free, { status: 'dismissed' });
+      assert.equal(done.statusCode, 200, done.body);
+      assert.equal(done.json().report.routed, false);
+    } finally { await app.close(); }
+  });
+
+  test('core: the page carries routed for an elevated moderator, and for nobody else a page at all', async (t) => {
+    if (needDb(t)) return;
+    const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
+    const page = await withActor(pool!, { role: 'moderator', accountId: moderator.id, sessionId: session }, (tx) => reportQueue(tx, { limit: 50 }));
+    assert.ok(page.items.length > 0 && page.items.every((x) => typeof x.routed === 'boolean'), 'a row came back without the flag');
   });
 });
 
