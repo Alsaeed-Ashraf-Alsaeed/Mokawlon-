@@ -4,7 +4,8 @@
 //
 // «قيّم العميل» (C2; owner, 9 Nov, item 13; 0389): the hired contractor's review of the customer, on
 // the project's own page under their quote, once the hire has ended — done, or cancelled (a closed
-// project under their approved quote: D2 tells them only «مغلق»). Whether one may be written is
+// project under their approved quote: the page reads that and the hire alone, with or without the
+// cancel's time D2 also sends them). Whether one may be written is
 // F5's answer, never the page's; F5 is not asked on a live hire. The customer's side is unchanged.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'package:flutter/material.dart';

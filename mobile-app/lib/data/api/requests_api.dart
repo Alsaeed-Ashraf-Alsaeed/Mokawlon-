@@ -124,8 +124,10 @@ class RequestsApi implements RequestsReads {
 ///   before 0317, is open · photoCount (D1) as is · sitePhotos / inspirationPhotos
 ///   (D2) → images / inspirationImages · projectTypeKey → projectType · contractScope, specs,
 ///   budgets, isUrgent, applicationsCount, views by name · posterFirstName (0318) as is, '' when the
-///   server sends none · customer*: '' — the first name travels as posterFirstName, never as the
-///   customer's name, and the API sends no photo or phone.
+///   server sends none · cancelledAt (0390: D2 carries it to the project's parties alone, so a card, a
+///   guest, a stranger and a contractor who was not hired read null and an older server sends none) as
+///   is when it is a string, '' otherwise · customer*: '' — the first name travels as posterFirstName,
+///   never as the customer's name, and the API sends no photo or phone.
 Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
   final List<String> services = <String>[];
   for (final Object? id in (a['trades'] is List ? a['trades'] as List : const <dynamic>[])) {
@@ -154,6 +156,10 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
     'inspirationImages': a['inspirationPhotos'] is List ? a['inspirationPhotos'] : const <String>[],
     'photoCount': a['photoCount'] ?? 0,
     'posterFirstName': a['posterFirstName'] is String ? a['posterFirstName'] : '',
+    // 0390: when the customer cancelled it, which D2 tells the project's parties and nobody else (a stranger's
+    // page says only «مغلق»). A string or nothing: `isCancelled` reads any non-empty text as a time, so a number
+    // here would make a project cancelled that nobody cancelled.
+    'cancelledAt': a['cancelledAt'] is String ? a['cancelledAt'] : '',
     // D2 to a signed caller (W-8g): true only when the caller blocked the customer; absent — a
     // guest, a board card, an older server — is false.
     'customerBlockedByCaller': a['customerBlockedByCaller'] == true,

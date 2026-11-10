@@ -131,8 +131,10 @@ AskedServiceStatus _statusFrom(dynamic value, {required bool isOpen}) {
 const int kMaxRequestImages = 6;
 
 /// The chip of a project its customer cancelled after hiring («إلغاء المشروع»; owner, 9 Nov,
-/// item 14; 0390): the site's STATUS_LABEL.cancelled, word for word. Its status is `closed`; only
-/// D9 and D10, the customer's own reads, say it was cancelled, so the public board still says «مغلق».
+/// item 14; 0390): the site's STATUS_LABEL.cancelled, word for word. Its status is `closed`; D9 and
+/// D10 (the customer's own reads) and D2 (to the customer, and to the contractor whose hire the cancel
+/// ended) say it was cancelled. A stranger, a guest, an applicant who was not hired, a contractor
+/// un-hired earlier and every board card are told no such time, so they still read «مغلق».
 const String kCancelledProjectLabel = 'ملغي';
 
 class AskedService {
@@ -151,7 +153,9 @@ class AskedService {
   String completedAt;
 
   /// When the customer cancelled this project after hiring («إلغاء المشروع», 0390), as the API
-  /// says it; empty for every other project, and on every read but the customer's own (D9, D10).
+  /// says it; empty for every other project, and on every read that is not a party's to the cancel:
+  /// D9 and D10 (the customer's) and D2 (the customer, and the contractor whose hire the cancel
+  /// ended) carry it; a board card and everybody else's read of the project do not.
   /// A cancelled project is `closed` for good: no reopen, and both sides may rate.
   String cancelledAt;
 

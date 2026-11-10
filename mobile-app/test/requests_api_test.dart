@@ -231,6 +231,30 @@ void main() {
     expect((await s.api().fetchOne(_p1))!.customerBlockedByCaller, isFalse, reason: 'absent — a guest, an older server — is false');
   });
 
+  test('THE CANCELLATION (0390): D2\'s cancelledAt reaches the row as the text it is — null (everybody but the parties), nothing (an older server), a blank and a number all read as "", a card carries none, and only a CLOSED project with a time is cancelled', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': null},
+    ])..detail = <String, dynamic>{..._card(_p1), 'status': 'closed', 'cancelledAt': '2026-11-09T08:00:00.000Z'};
+    final AskedService party = (await s.api().fetchOne(_p1))!;
+    expect(<Object>[party.status, party.cancelledAt, party.isCancelled], <Object>[AskedServiceStatus.closed, '2026-11-09T08:00:00.000Z', true],
+        reason: 'a party is told when, and the band has what it draws on');
+    // Everybody else: a stranger and a guest are sent null, an older server sends nothing, and a blank or a number
+    // is no time. None of them is «ملغي»; the public page says only «مغلق».
+    for (final Map<String, dynamic> wire in <Map<String, dynamic>>[
+      <String, dynamic>{'cancelledAt': null},
+      <String, dynamic>{},
+      <String, dynamic>{'cancelledAt': ''},
+      <String, dynamic>{'cancelledAt': 5},
+    ]) {
+      s.detail = <String, dynamic>{..._card(_p1), 'status': 'closed', ...wire};
+      final AskedService other = (await s.api().fetchOne(_p1))!;
+      expect(<Object>[other.status, other.cancelledAt, other.isCancelled], <Object>[AskedServiceStatus.closed, '', false], reason: '$wire');
+    }
+    s.detail = <String, dynamic>{..._card(_p1), 'status': 'inProgress', 'cancelledAt': '2026-11-09T08:00:00.000Z'};
+    expect((await s.api().fetchOne(_p1))!.isCancelled, isFalse, reason: 'a time on a project that is not closed does not cancel it');
+    expect(_models(await s.api().fetchBoard(reset: true)).single.cancelledAt, '', reason: 'a board card carries none');
+  });
+
   test("THE FLAG'S NAME is D2's: backend/core declares it a boolean on REQUEST_DETAIL_SCHEMA, and the app reads that key — a rename on either side is red", () {
     final String core = File('../backend/core/src/request-detail.ts').readAsStringSync();
     final int at = core.indexOf('export const REQUEST_DETAIL_SCHEMA');
@@ -240,6 +264,18 @@ void main() {
         reason: 'D2 no longer declares the flag the saved projects page reads');
     expect(File('lib/data/api/requests_api.dart').readAsStringSync(),
         contains("'customerBlockedByCaller': a['customerBlockedByCaller'] == true,"),
+        reason: 'the app reads another key than D2 declares');
+  });
+
+  test("THE CANCELLATION'S NAME is D2's: backend/core declares it a string or null on REQUEST_DETAIL_SCHEMA, and the app reads that key as text — a rename on either side is red", () {
+    final String core = File('../backend/core/src/request-detail.ts').readAsStringSync();
+    final int at = core.indexOf('export const REQUEST_DETAIL_SCHEMA');
+    expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+    final String schema = core.substring(at, core.indexOf('} as const;', at));
+    expect(RegExp(r"\n    cancelledAt: \{ type: \['string', 'null'\] \},").hasMatch(schema), isTrue,
+        reason: 'D2 no longer declares the time the cancelled band reads');
+    expect(File('lib/data/api/requests_api.dart').readAsStringSync(),
+        contains("'cancelledAt': a['cancelledAt'] is String ? a['cancelledAt'] : '',"),
         reason: 'the app reads another key than D2 declares');
   });
 

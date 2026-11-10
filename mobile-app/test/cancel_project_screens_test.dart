@@ -120,7 +120,8 @@ ServiceApplication _hired() => ServiceApplication.fromJson(<String, dynamic>{
       'message': 'عرض', 'price': 40000, 'date': DateTime.now().subtract(const Duration(days: 3)).toIso8601String(),
     });
 
-/// The project page reads D2 on open, whose public status says only «مغلق» (0390 left D2 as it was).
+/// The project page reads D2 on open; this one answers as a read that carries no cancelledAt does (a
+/// stranger's, or an older server's): «مغلق» alone.
 class _PageCubit extends _Cubit {
   _PageCubit() : super(_Quotes(const <ServiceApplication>[]), _Reviews(), _Writes(), _Mine(null), customer: true);
   final List<String> loaded = <String>[];
@@ -280,7 +281,7 @@ void main() {
     expect(find.text(_planDoor), findsOneWidget, reason: 'CONTROL: the hired contractor\'s schedule door');
     expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: the hired contractor may arrange a visit');
 
-    // The same project once the customer cancelled it: D2 tells the contractor only «مغلق».
+    // The same project once the customer cancelled it, read with no cancelledAt (an older server's D2): «مغلق» alone.
     await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: false),
         _project('closed'));
     expect(find.text('تم قبول عرضك'), findsOneWidget, reason: 'CONTROL: still the contractor\'s own view');
@@ -319,7 +320,7 @@ void main() {
     expect(find.text('إعادة فتح الطلب'), findsOneWidget, reason: 'CONTROL: a closed project still reopens');
   });
 
-  testWidgets('THE PROJECT PAGE heads the customer\'s own cancelled project «ملغي», though D2 says only «مغلق»; one merely '
+  testWidgets('THE PROJECT PAGE heads the customer\'s own cancelled project «ملغي» from the row it holds, with no D2 read; one merely '
       'closed says «مغلق»', (WidgetTester tester) async {
     Future<_PageCubit> open(AskedService project) async {
       final _PageCubit cubit = _PageCubit();

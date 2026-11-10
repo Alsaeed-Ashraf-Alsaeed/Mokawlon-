@@ -212,8 +212,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               // The page arrives a block at a time rather than all at once,
               // in the order it is read: who posted it, the numbers that decide
               // whether to bid, then the detail behind them.
-              // «تم إلغاء هذا المشروع», to both sides and to a stranger: a cancelled project says so first
-              // (owner, 10 Nov: a status on the top of the project, both sides).
+              // «تم إلغاء هذا المشروع», first, for the project's parties (owner, 10 Nov: a status on the top of the
+              // project, both sides). It draws for whatever this page holds that reads as cancelled: the customer's
+              // own row (D10 carries it) and a hired contractor's D2 read. A stranger's D2 carries no cancelledAt
+              // (0390: the public page says only «مغلق»), so a stranger is never shown this.
               if (widget.askedService.isCancelled) const ProjectCancelledBanner(),
               // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
               if (_isOwner || _mineOnServer) const OwnContentBanner.project(),

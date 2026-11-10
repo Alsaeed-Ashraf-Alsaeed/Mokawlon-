@@ -1035,8 +1035,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// No site visit is arranged once the project's work has ended: finished, or cancelled (0390).
   /// The hired offer stays `approved` after a cancel, so the offer alone still reads as live (walk
-  /// C1, 9 Nov). A cancelled project is `closed` to both sides — the contractor is told only
-  /// «مغلق» (D2) — so a closed project under an approved offer is the cancelled one, on either side.
+  /// C1, 9 Nov). A cancelled project is `closed` to both sides, and this reads the status and the
+  /// hire alone, whether or not the read also carried [AskedService.cancelledAt] (D2 sends it to the
+  /// hired contractor): a closed project under an approved offer is the cancelled one, on either side.
   bool _visitsOver(ServiceApplication offer) {
     final AskedService p = widget.askedService;
     return p.isCompleted || (offer.isApproved && p.status == AskedServiceStatus.closed);
