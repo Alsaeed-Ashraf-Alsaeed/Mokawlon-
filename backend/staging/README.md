@@ -5,7 +5,7 @@ Riyadh LightNode box — instead of a database and API per agent on a laptop. Ow
 
 | | |
 |---|---|
-| API | `https://api.130-94-59-228.sslip.io` (`--dart-define=API_URL=…`) |
+| API | `https://api.130-94-59-228.sslip.io` — the app's build takes **`--dart-define=API_URL=https://api.130-94-59-228.sslip.io/api/v1`** (the `/api/v1` belongs in the build, `mobile-app/lib/data/api/api_config.dart`; the server's root answers only `/health`) |
 | Files | `https://files.130-94-59-228.sslip.io` |
 | Sign-in codes | `ssh root@130.94.59.228 docker logs --tail 5 mkstage-api` (no real SMS/WhatsApp; Nafath is the mock) |
 | Put a change there | `MKSTAGE_WHO=<your session> backend/staging/deploy-staging.sh root@130.94.59.228` |
