@@ -372,6 +372,27 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
     } finally { await app.close(); }
   });
 
+  test('a REOPENED ad (0401): the owner reopens a closed ad through G10, proposes to someone else, and that person\'s yes is 200 confirmed — it was a 500', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, id } = await proposed(app);
+      // The second person contacts the ad while it is live (a closed ad takes no contact), then the first is confirmed.
+      const sTalk = (await open(app, s, { propertyId: ad })).json().id as string;
+      assert.equal((await answer(app, t, id, true)).statusCode, 200);
+      assert.equal(await dealStatus(ad), 'closed');
+      // Closed, the ad takes no proposal; reopened by its owner through the real route, it takes one.
+      const reopen = await app.inject({ method: 'PATCH', url: `/api/v1/properties/${ad}/flags`, headers: o.headers, payload: { dealStatus: 'available' } });
+      assert.equal(reopen.statusCode, 200, reopen.body);
+      const again = await propose(app, o, ad, sTalk);
+      assert.equal(again.statusCode, 200, again.body);
+      const yes = await answer(app, s, again.json().deal.id as string, true);
+      assert.equal(yes.statusCode, 200, yes.body);
+      assert.equal(yes.json().deal.state, 'confirmed');
+      assert.equal(await dealStatus(ad), 'closed');
+      assert.deepEqual((await dealRows(ad)).map((r) => r.state), ['confirmed', 'confirmed']);
+    } finally { await app.close(); }
+  });
+
   test('no: 200 declined, the ad stands, the publisher is told; the same person cannot be named for that ad again for a day', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {

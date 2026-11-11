@@ -533,13 +533,14 @@ describe('0396 the void: an ad that leaves the live set by a row change voids it
 });
 
 describe('0396 the table says what the doors say', () => {
-  test('one open and one confirmed deal per ad, and answered_at is null exactly while proposed', async () => {
+  test('one OPEN deal per ad (0401 dropped the one-confirmed index: a reopened ad is confirmed again), and answered_at is null exactly while proposed', async () => {
     const { ad, id } = await proposed();
     const dup = await refusalOf(() => db.query("INSERT INTO property_deals (property_id, owner_id, taker_id, property_title) VALUES ($1,$2,$3,'x')", [ad, ids.owner, ids.other]));
     assert.equal(dup.constraint, 'property_deals_one_open');
     await answer(ids.taker, id, true);
+    // 0401: a second CONFIRMED row for the ad is storable (the ad was reopened and sold again); 0396 had refused it by an index.
     const two = await refusalOf(() => db.query("INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, answered_at) VALUES ($1,$2,$3,'x','confirmed',now())", [ad, ids.owner, ids.other]));
-    assert.equal(two.constraint, 'property_deals_one_confirmed');
+    assert.equal(two.code, null, 'the confirmed deals of one ad accumulate');
     const open = await refusalOf(() => db.query("INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state) VALUES ($1,$2,$3,'x','declined')", [ad, ids.owner, ids.other]));
     assert.equal(open.constraint, 'property_deals_check1');
     const self = await refusalOf(() => db.query("INSERT INTO property_deals (property_id, owner_id, taker_id, property_title) VALUES ($1,$2,$2,'x')", [ad, ids.owner]));
