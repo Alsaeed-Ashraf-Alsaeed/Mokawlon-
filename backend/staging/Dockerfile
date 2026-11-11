@@ -7,8 +7,8 @@
 # Node runs the TypeScript directly (strip-only; there is no build step), so the file that runs is the
 # file in the repository. `api/src` reaches `../../core/src`, hence the two sibling directories.
 #
-# NODE_ENV is not set here, on purpose: NODE_ENV=production refuses OTP_SENDER=log (auth-config.ts), and
-# real SMS/WhatsApp stays off until the end. See README.md.
+# NODE_ENV is not set here, on purpose: NODE_ENV=production refuses OTP_SENDER=log (auth-config.ts) and the Nafath
+# mock. It is the server's .env/compose that decides; see compose.yml and README.md.
 FROM node:26-slim
 WORKDIR /app/backend/api
 COPY api/package.json api/package-lock.json ./

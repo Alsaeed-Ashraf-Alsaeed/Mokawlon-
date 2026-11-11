@@ -36,7 +36,8 @@ for opt in "$@"; do
   esac
 done
 # Who holds the lock, for the next person who meets it. MKSTAGE_WHO=<your session's name> makes it readable.
-WHO=${MKSTAGE_WHO:-$(whoami)@$(hostname -s)}
+# Fixed default, never the login and machine name: this text is published by /_version.
+WHO=${MKSTAGE_WHO:-unspecified}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BACKEND="$(cd "$HERE/.." && pwd)"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15)
@@ -129,9 +130,14 @@ else
 fi
 CTX="$TMP/ctx"
 mkdir -p "$CTX/api" "$CTX/core"
-cp "$BACKEND/api/package.json" "$BACKEND/api/package-lock.json" "$CTX/api/"
-cp -R "$BACKEND/api/src" "$CTX/api/src"
-cp -R "$BACKEND/core/src" "$BACKEND/core/package.json" "$CTX/core/"
+# TRACKED files only: a stray .env or .pem left in api/src must not reach an image, and an untracked new source file
+# would be silently missing from it, so that stops the deploy instead.
+if git -C "$BACKEND" status --porcelain -- api core 2>/dev/null | /usr/bin/grep -q '^??'; then
+  echo "refusing: untracked files under backend/api or backend/core (git add them, or remove them):" >&2
+  git -C "$BACKEND" status --porcelain -- api core | /usr/bin/grep '^??' >&2
+  exit 4
+fi
+( cd "$BACKEND" && git ls-files -z -- api/package.json api/package-lock.json api/src core/src core/package.json | tar -cf - --null -T - ) | tar -xf - -C "$CTX"
 cp "$HERE/Dockerfile" "$CTX/Dockerfile"
 docker build -q ${PLATFORM[@]+"${PLATFORM[@]}"} -t "mkstage-api:$TAG" "$CTX" >/dev/null
 echo "    mkstage-api:$TAG"
@@ -277,4 +283,10 @@ if [ "$LOCAL" = 0 ]; then
 fi
 
 printf '\nDONE. image mkstage-api:%s · app API_URL https://%s/api/v1 · files https://%s\n' "$TAG" "$API_HOST" "$FILES_HOST"
-printf 'Sign-in codes: ssh %s docker logs mkstage-api   ·   back one version: ssh %s "cd %s && bash box.sh rollback"\n' "$TARGET" "$TARGET" "$DIR"
+OTPS=$(box secret OTP_SENDER 2>/dev/null | tr -d '[:space:]' || true)
+if [ "${OTPS:-log}" = log ]; then
+  printf 'Sign-in codes (OTP_SENDER=log): ssh %s docker logs --tail 5 mkstage-api\n' "$TARGET"
+else
+  printf 'Sign-in codes: real WhatsApp messages (OTP_SENDER=%s); they are NOT in the log\n' "$OTPS"
+fi
+printf 'Back one version: ssh %s "cd %s && bash box.sh rollback"\n' "$TARGET" "$DIR"

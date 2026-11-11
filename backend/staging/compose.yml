@@ -66,8 +66,8 @@ services:
       db: { condition: service_healthy }
       store: { condition: service_started }
     environment:
-      # NO NODE_ENV. 'production' refuses OTP_SENDER=log, and the owner has ruled real SMS/WhatsApp out
-      # until the end: sign-in codes go to this container's log (`docker logs mkstage-api`).
+      # NO NODE_ENV for now: 'production' refuses OTP_SENDER=log, and the Nafath MOCK below is on. Before real people's
+      # accounts live here, set OTP_SENDER=appsenders, remove the mock, and THEN set NODE_ENV=production.
       HOST: 0.0.0.0
       PORT: "3001"
       DATABASE_URL: postgres://mokawlon_app:${PG_APP_PASSWORD:?}@db:5432/mokawlon
