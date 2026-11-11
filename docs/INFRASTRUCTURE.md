@@ -78,6 +78,8 @@ does not affect deployment, which uses the key.
 /opt/mokawlon/service-account.json   root-only, 600
 /etc/caddy/Caddyfile                 TLS + reverse proxy
 docker container "mokawlon"          restart=unless-stopped, 127.0.0.1:3000
+/opt/mkstage/                        the shared TEST backend (Postgres, MinIO, API, worker as
+                                     containers mkstage-*); never the site's, see backend/staging/README.md
 ```
 
 The container binds **127.0.0.1**, not `0.0.0.0` — it is reachable only through

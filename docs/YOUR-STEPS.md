@@ -3,7 +3,7 @@
 ## Answered on 22 October 2026
 
 Four items, put to you in conversation while building the website's sign-in on the new backend (W-1), the last
-two while the reviewer audited T-1. None is live: the new backend is not deployed.
+two while the reviewer audited T-1. None is in production: the new backend runs only as the shared test server (backend/staging/README.md), and the live app still reads Firebase.
 
 | item | your answer | what happens |
 |---|---|---|

@@ -12,6 +12,10 @@ showed.
 | db | 10.8.0.2 | Postgres 18, pgbouncer, pgBackRest | **to order** |
 | store | 10.8.0.3 | MinIO, Caddy, the backup repository | **to order** |
 
+Until the db and store boxes exist, the same pieces run as a shared **test** stack beside the site on the web box
+(`130.94.59.228`): containers `mkstage-*` in `/opt/mkstage`, ports on 127.0.0.1, Caddy on sslip.io names. That is
+`backend/staging/` (see its README), not this layout: it has no WireGuard, no pgBackRest and no pgbouncer.
+
 ## What you need to do
 
 Nine things. Everything else is scripted.

@@ -28,6 +28,9 @@ The app and the website both talk **directly to Firestore**. There is no server
 of ours in between. That is the single most important fact about the current
 system, and the reason for everything in section 2.
 
+(Since 11 November 2026 a *test* build of the app, given `API_URL`, talks to the new API on the shared test server
+(`backend/staging/README.md`). The released app and the live site still do not.)
+
 | Piece | Size | What it does |
 |---|---|---|
 | `firestore.rules` | 2,748 lines | The **entire** permission and validation layer. If a rule does not refuse something, nothing does. |
