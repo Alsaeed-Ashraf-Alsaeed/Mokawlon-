@@ -20,9 +20,10 @@ container afterwards. One deploy at a time: a lock on the box names the holder.
 
 * **Deploy only origin's tip, in push order.** Migrations apply in number order; one numbered *below* one already applied is
   refused (check-order) and the only remedy is `--wipe-db`, which deletes everybody's accounts. So a deploy is refused when
-  `db/migrations`, `db/sql` or `staging/after-migrate.sql` has uncommitted changes (`MKSTAGE_ALLOW_DIRTY_DB=1`), or when a
-  commit of yours adds or changes one of them that is not on `origin/backend-migration` yet (`MKSTAGE_ALLOW_UNPUSHED_DB=1`,
-  for the author who holds that number and has told the others).
+  one of the files it feeds the database (`db/migrations`, `db/sql`, `db/seeds/0010_reference.sql`,
+  `staging/after-migrate.sql`) has uncommitted changes (`MKSTAGE_ALLOW_DIRTY_DB=1`), or when a commit of yours adds, changes
+  or renames one of them and it is not on `origin/backend-migration` yet (`MKSTAGE_ALLOW_UNPUSHED_DB=1`, for the author who
+  holds that number and has told the others).
 * `GET /_version` shows what runs there: the image, the commit, the migrations tree and the last migration.
 
 ## What stays local

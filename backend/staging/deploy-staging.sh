@@ -118,9 +118,11 @@ COMMIT="$(git -C "$BACKEND" rev-parse --short=8 HEAD)"
 # The migrations and after-migrate.sql also come from THIS tree and are applied to a long-lived shared database
 # (node-pg-migrate matches by name: the same name with other content later is silent divergence, and a file under
 # a lower number is refused with --wipe-db as the only remedy). So what ships to the database is held to two rules:
-# it is committed, and it is on origin (README "Rules of the shared database"). Only db/migrations, db/sql and
-# staging/after-migrate.sql reach the database; a dirty db TEST does not stop a deploy. (general, round 2: F1, F1b, nit.)
-DBSHIP="db/migrations db/sql staging/after-migrate.sql"
+# it is committed, and it is on origin (README "Rules of the shared database"). The files this script feeds to the
+# database are exactly these: db/migrations (npm run migrate), db/sql (bootstrap.sql), db/seeds/0010_reference.sql
+# (box seed, on an empty countries table) and staging/after-migrate.sql (box hook); a dirty db TEST does not stop a
+# deploy. (general, round 2: F1, F1b, nit; gen4, round 2: F1 the seed.)
+DBSHIP="db/migrations db/sql db/seeds/0010_reference.sql staging/after-migrate.sql"
 # shellcheck disable=SC2086
 if [ -n "$(git -C "$BACKEND" status --porcelain -- $DBSHIP 2>/dev/null)" ] && [ "${MKSTAGE_ALLOW_DIRTY_DB:-0}" != 1 ]; then
   echo "refusing: what ships to the database has uncommitted changes — an unpushed migration would be applied to the SHARED database under a clean-looking version." >&2
@@ -132,8 +134,13 @@ if [ "${MKSTAGE_ALLOW_UNPUSHED_DB:-0}" != 1 ]; then
     echo "refusing: could not fetch origin/backend-migration to check which migrations are not pushed yet (MKSTAGE_ALLOW_UNPUSHED_DB=1 skips the check)." >&2
     exit 4
   fi
+  # --no-renames: with rename detection on (git's default) a committed renumber of a pushed migration (0403 -> 0404 after
+  # a collision) is status R and the A/M filter drops it, so the deploy would pass. (gen4, round 2: F2.)
   # shellcheck disable=SC2086
-  UNPUSHED=$(git -C "$BACKEND" diff --name-only --diff-filter=AM origin/backend-migration...HEAD -- $DBSHIP 2>/dev/null)
+  UNPUSHED=$(git -C "$BACKEND" diff --no-renames --name-only --diff-filter=AM origin/backend-migration...HEAD -- $DBSHIP 2>/dev/null) || {
+    echo "refusing: could not compare HEAD with origin/backend-migration (no common ancestor, or the ref is missing); MKSTAGE_ALLOW_UNPUSHED_DB=1 skips the check." >&2
+    exit 4
+  }
   if [ -n "$UNPUSHED" ]; then
     echo "refusing: these files reach the SHARED database and are not on origin/backend-migration yet:" >&2
     printf '  %s\n' $UNPUSHED >&2
