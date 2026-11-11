@@ -103,6 +103,10 @@ if [ "$LOCAL" = 0 ]; then
   PROD_BEFORE=$(r "docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Status}}' mokawlon" 2>/dev/null || echo "none")
   echo "    mokawlon: $PROD_BEFORE"
   r "docker compose version >/dev/null && df -BG --output=avail / | tail -1" | sed 's/^/    free disk: /'
+  # The live site shares this machine: refuse to start a deploy when memory is already short.
+  AVAIL=$(r "awk '/MemAvailable/{print int(\$2/1024)}' /proc/meminfo")
+  echo "    memory available: ${AVAIL} MB (floor ${MKSTAGE_MIN_AVAIL_MB:-400})"
+  if [ "${AVAIL:-0}" -lt "${MKSTAGE_MIN_AVAIL_MB:-400}" ]; then echo "refusing: less memory available than the floor; the live site is on this machine" >&2; exit 5; fi
 fi
 
 # ---------------------------------------------------------------- 1. build
@@ -110,7 +114,15 @@ step "building the image (context: api/package*.json, api/src, core — nothing 
 # A clean tree is named by its commit alone: the same code is the same tag, and a box that already has it is not
 # sent it again. A dirty tree is not the commit, so it gets a timestamp.
 COMMIT="$(git -C "$BACKEND" rev-parse --short=8 HEAD)"
-if [ -n "$(git -C "$BACKEND" status --porcelain -- api core 2>/dev/null)" ]; then
+# The migrations and after-migrate.sql also come from THIS tree and are applied to a long-lived shared database
+# (node-pg-migrate matches by name: the same name with other content later is silent divergence, and a file under
+# a lower number is refused with --wipe-db as the only remedy). So uncommitted changes under db/ stop the deploy.
+if [ -n "$(git -C "$BACKEND" status --porcelain -- db 2>/dev/null)" ] && [ "${MKSTAGE_ALLOW_DIRTY_DB:-0}" != 1 ]; then
+  echo "refusing: backend/db has uncommitted changes — an unpushed migration would be applied to the SHARED database under a clean-looking version." >&2
+  echo "Commit it, or run with MKSTAGE_ALLOW_DIRTY_DB=1 if you mean it." >&2
+  exit 4
+fi
+if [ -n "$(git -C "$BACKEND" status --porcelain -- api core db staging 2>/dev/null)" ]; then
   TAG="${COMMIT}-dirty-$(date +%Y%m%d%H%M%S)"
 else
   TAG="$COMMIT"
@@ -175,9 +187,17 @@ if [ "$WIPE" = 1 ]; then
 fi
 box up-data
 
-if [ "$(box roles-exist | tr -d '[:space:]')" = "0" ]; then
-  step "first time: bootstrap (superuser), role passwords, buckets"
-  r "cd $DIR && bash box.sh bootstrap" < "$BACKEND/db/sql/bootstrap.sql"
+FIRST=0
+if [ "$(box roles-exist | tr -d '[:space:]')" = "0" ]; then FIRST=1; fi
+# bootstrap.sql runs on EVERY deploy, not only when the first role is missing: it is not one transaction, so a first
+# run that was cut leaves the roles and none of the event trigger or role settings at its end, and a check keyed on
+# the first thing it creates would never run it again. Verified safe to repeat on a fully migrated database (general,
+# 11 Nov: every ACL, role setting and trigger identical before and after, bar the trigger function revoking PUBLIC
+# from itself). It also lets a later change to the role settings reach the box without a wipe.
+step "bootstrap (superuser; safe to repeat) and role passwords"
+r "cd $DIR && bash box.sh bootstrap" < "$BACKEND/db/sql/bootstrap.sql"
+if [ "$FIRST" = 1 ]; then
+  step "first time: buckets"
   box store-buckets < "$BACKEND/infra/scripts/store-buckets.sh"
 fi
 box passwords
@@ -204,7 +224,7 @@ fi
 # after-migrate.sql beside this script. It runs on EVERY deploy, as the owner role, so it must be idempotent.
 if [ -f "$HERE/after-migrate.sql" ]; then
   step "after-migrate.sql (runs on every deploy; must be idempotent)"
-  r "cd $DIR && bash box.sh seed" < "$HERE/after-migrate.sql"
+  box hook < "$HERE/after-migrate.sql"
 fi
 
 # ---------------------------------------------------------------- 5. swap
@@ -219,12 +239,22 @@ if [ "$LOCAL" = 0 ]; then
   # even when the API is down. Public by design on a test server; it holds no secret (a tag, a sha, a migration).
   safe() { printf '%s' "$1" | tr -cd 'A-Za-z0-9@._:+ /-'; }
   LAST=$(box last-migration | tr -d '\r' | head -1)
-  VERSION="image=mkstage-api:$TAG commit=$(git -C "$BACKEND" rev-parse HEAD) migrations=$(safe "$LAST") deployed=$(date -u +%Y-%m-%dT%H:%M:%SZ) by=$(safe "$WHO")"
+  VERSION="image=mkstage-api:$TAG commit=$(git -C "$BACKEND" rev-parse HEAD) migrations-tree=$(git -C "$BACKEND" rev-parse HEAD:backend/db/migrations) migrations=$(safe "$LAST") deployed=$(date -u +%Y-%m-%dT%H:%M:%SZ) by=$(safe "$WHO")"
   if [ -n "${MKSTAGE_NOTE:-}" ]; then VERSION="$VERSION note=$(safe "$MKSTAGE_NOTE")"; fi
+  # The text lives in a FILE that Caddy serves, so the Caddy snippet below does not change between deploys and
+  # production's Caddy is reloaded only on the first install or when a host changes.
+  printf '%s\n' "$VERSION" > "$TMP/version.txt"
+  put "$TMP/version.txt" "$DIR/version.txt"
+  r "chmod 644 $DIR/version.txt"
   {
-    printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\theader Content-Type "text/plain; charset=utf-8"\n\t\trespond "%s" 200\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$VERSION" "${API_PORT:-3001}"
+    printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\troot * %s\n\t\trewrite * /version.txt\n\t\theader Cache-Control "no-store"\n\t\tfile_server\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$DIR" "${API_PORT:-3001}"
     sh "$BACKEND/infra/scripts/caddyfile-for.sh" "$FILES_HOST" 127.0.0.1 < "$BACKEND/infra/caddy/Caddyfile.store" \
-      | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g"
+      | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g" \
+      | awk '{print} /reverse_proxy https:\/\/127\.0\.0\.1:[0-9]+ \{/ {print "\t\t\theader_up Host {host}"}'
+    # ^ MEASURED 11 Nov (Caddy v2.11.4, MinIO's own request trace): to an HTTPS upstream Caddy sends Host: <upstream
+    # address>, not the client's. A presigned URL is signed for the PUBLIC host, so every upload failed with
+    # SignatureDoesNotMatch while the same PUT sent straight to MinIO succeeded. Caddyfile.store's comment that Host is
+    # passed through by default, "no header_up Host, ever", is false for this setup — the line above puts it back.
   } > "$TMP/caddy-snippet"
   put "$TMP/caddy-snippet" "$DIR/caddy-snippet"
   box caddy-install
@@ -240,10 +270,11 @@ if [ "$LOCAL" = 0 ]; then
   step "the production site container, after"
   PROD_AFTER=$(r "docker inspect -f '{{.Id}} {{.State.StartedAt}} {{.State.Status}}' mokawlon" 2>/dev/null || echo "none")
   echo "    mokawlon: $PROD_AFTER"
+  r "free -m | sed -n 2p" | sed 's/^/    memory after (total used free shared cache available): /'
   if [ "$PROD_BEFORE" = "$PROD_AFTER" ]; then echo "    SAME container, untouched."; else echo "    !! DIFFERENT from before — look at it now" >&2; exit 1; fi
   code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 10 https://mokawlon.com/ || true)
   echo "    https://mokawlon.com/ → HTTP $code"
 fi
 
-printf '\nDONE. image mkstage-api:%s · API https://%s · files https://%s\n' "$TAG" "$API_HOST" "$FILES_HOST"
+printf '\nDONE. image mkstage-api:%s · app API_URL https://%s/api/v1 · files https://%s\n' "$TAG" "$API_HOST" "$FILES_HOST"
 printf 'Sign-in codes: ssh %s docker logs mkstage-api   ·   back one version: ssh %s "cd %s && bash box.sh rollback"\n' "$TARGET" "$TARGET" "$DIR"

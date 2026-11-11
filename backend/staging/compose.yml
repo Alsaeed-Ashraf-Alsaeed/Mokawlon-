@@ -29,6 +29,8 @@ services:
     volumes: ["db:/var/lib/postgresql"]
     ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
     mem_limit: 420m
+    oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
+    cpus: "0.5"          # half of the one vCPU at most: the live site shares it
     healthcheck:
       # Over TCP: the entrypoint's temporary server answers on the socket seconds before the real one exists.
       test: ["CMD-SHELL", "psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'select 1' >/dev/null"]
@@ -52,6 +54,7 @@ services:
     volumes: ["store:/data", "./certs:/root/.minio/certs:ro"]
     ports: ["127.0.0.1:${STORE_PORT:-9000}:9000"]
     mem_limit: 220m
+    oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
     logging: *logging
     networks: [net]
 
@@ -100,6 +103,8 @@ services:
     volumes: ["./certs/public.crt:/certs/public.crt:ro"]
     ports: ["127.0.0.1:${API_PORT:-3001}:3001"]
     mem_limit: 230m
+    oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
+    cpus: "0.5"          # half of the one vCPU at most: the live site shares it
     logging: *logging
     networks: [net]
 
@@ -123,6 +128,8 @@ services:
       NODE_OPTIONS: --max-old-space-size=100
     volumes: ["./certs/public.crt:/certs/public.crt:ro"]
     mem_limit: 150m
+    oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
+    cpus: "0.5"          # half of the one vCPU at most: the live site shares it
     logging: *logging
     networks: [net]
 

@@ -72,7 +72,10 @@ case "${1:?subcommand}" in
   last-migration)  # "<count> <last name>", from the box's own pgmigrations table
     docker exec mkstage-db psql -U mokawlon_owner -d mokawlon -tAc "select count(*) || ' ' || max(name) from pgmigrations" ;;
 
-  seed)  # SQL on stdin, as the owner role (the reference seed; after-migrate.sql)
+  hook)  # after-migrate.sql on stdin: ONE transaction (-1), and not quiet, so the deploy log shows what it did
+    docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
+
+  seed)  # SQL on stdin, as the owner role (the reference seed)
     docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
 
   up-app)  # (re)creates the API and the worker only if their image changed
@@ -95,6 +98,13 @@ case "${1:?subcommand}" in
   caddy-install)  # caddy-snippet beside this file → /etc/caddy/Caddyfile, between markers, validated first
     F=/etc/caddy/Caddyfile
     [ -f "$F.pre-mkstage" ] || cp -p "$F" "$F.pre-mkstage"
+    nb=$(grep -c '^# BEGIN mkstage' "$F" || true); ne=$(grep -c '^# END mkstage' "$F" || true)
+    if [ "$nb" != "$ne" ] || [ "$nb" -gt 1 ]; then
+      echo "caddy: the mkstage markers in $F are unbalanced (BEGIN=$nb END=$ne); NOTHING was changed — fix the file by hand" >&2; exit 1
+    fi
+    if [ "$nb" = 1 ] && [ "$(grep -n '^# BEGIN mkstage' "$F" | cut -d: -f1)" -gt "$(grep -n '^# END mkstage' "$F" | cut -d: -f1)" ]; then
+      echo "caddy: END comes before BEGIN in $F; NOTHING was changed" >&2; exit 1
+    fi
     awk '/^# BEGIN mkstage/{skip=1} !skip{a[++n]=$0} /^# END mkstage/{skip=0}
          END{while(n>0 && a[n]=="") n--; for(i=1;i<=n;i++) print a[i]}' "$F" > "$DIR/Caddyfile.rest"
     { cat "$DIR/Caddyfile.rest"; echo; echo "# BEGIN mkstage (backend/staging/deploy-staging.sh owns everything down to the END marker)"
@@ -105,7 +115,8 @@ case "${1:?subcommand}" in
       cat "$DIR/caddy-validate.err" >&2
       exit 1
     fi
-    install -m 644 "$DIR/Caddyfile.next" "$F"
+    cp -p "$F" "$F.last-mkstage"   # the freshest copy; Caddyfile.pre-mkstage is only the first run's
+    install -m "$(stat -c %a "$F")" -o "$(stat -c %U "$F")" -g "$(stat -c %G "$F")" "$DIR/Caddyfile.next" "$F"
     systemctl reload caddy
     echo "caddy: reloaded" ;;
 

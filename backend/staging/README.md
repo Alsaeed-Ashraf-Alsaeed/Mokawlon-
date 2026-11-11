@@ -16,6 +16,13 @@ A deploy builds the image on **your** Mac (so Docker Desktop must be running), s
 through an ssh tunnel, swaps the API and worker, and checks that the `mokawlon` production container is the same
 container afterwards. One deploy at a time: a lock on the box names the holder.
 
+## Rules of the shared database
+
+* **Deploy only origin's tip, in push order.** Migrations apply in number order; one numbered *below* one already applied is
+  refused (check-order) and the only remedy is `--wipe-db`, which deletes everybody's accounts. A deploy with uncommitted
+  changes under `backend/db` is refused (`MKSTAGE_ALLOW_DIRTY_DB=1` overrides it).
+* `GET /_version` shows what runs there: the image, the commit, the migrations tree and the last migration.
+
 ## What stays local
 
 * `npm run test:db`, the schema audit, mutation rounds and the pre-push hook build **their own throwaway
