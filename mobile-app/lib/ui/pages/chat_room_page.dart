@@ -12,13 +12,16 @@ import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../data/api/deals_api.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
+import '../../logic/deal_cubit/deal_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/chat/deal_strip.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart';
@@ -38,11 +41,17 @@ class ChatRoomPage extends StatefulWidget {
     required this.otherPhone,
     required this.otherName,
     this.pickPhoto,
+    this.deals,
   }) : super(key: key);
 
   /// The gallery, by default; a test hands its own picture.
   @visibleForTesting
   final Future<XFile?> Function()? pickPhoto;
+
+  /// The property deal's cubit (S-A); a test hands its own (over a store of its own, or a spy on what the room asks of it),
+  /// the room builds the API's by default and closes only what it built.
+  @visibleForTesting
+  final DealCubit? deals;
 
   final String chatId;
   final String myPhone;
@@ -56,10 +65,20 @@ class ChatRoomPage extends StatefulWidget {
   State<ChatRoomPage> createState() => _ChatRoomPageState();
 }
 
-class _ChatRoomPageState extends State<ChatRoomPage> {
+class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
   late final ChatCubit _cubit;
+
+  /// This conversation's property deal (S-A; owner, 10 Nov 2026): the publisher's «تم الاتفاق», the other person's question,
+  /// what came of it. One read when the room opens; again when the other party writes or the app comes back (at most every
+  /// twenty seconds), and after anything this person does with it.
+  late final DealCubit _deals;
+  late final bool _dealsBuilt;
+
+  /// Whether the keyboard is up. The deal strip gives its room to the conversation while it is; told here, once each way,
+  /// because a Scaffold hides the keyboard's inset from its body.
+  bool _keyboardUp = false;
 
   /// Whether the composer holds anything worth sending. Tracked so the send
   /// button can show that it is live, instead of looking identical whether or
@@ -94,6 +113,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<ChatCubit>(context);
+    _dealsBuilt = widget.deals == null;
+    _deals = widget.deals ?? DealCubit(DealApi.fromEnvironment(), widget.chatId);
+    unawaited(_deals.load());
+    WidgetsBinding.instance.addObserver(this);
     _attachment = _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
     _roomSub = _cubit.stream.listen(_markIncomingRead);
@@ -142,6 +165,20 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
     if (last.id == _lastMarkedMessageId) return;
     _lastMarkedMessageId = last.id;
     _cubit.markRead(chatId: widget.chatId, myPhone: widget.myPhone);
+    // The other party is writing: they may have answered, or proposed, since the strip was read.
+    unawaited(_deals.refresh());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_deals.refresh());
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    final bool up = View.of(context).viewInsets.bottom > 0;
+    if (up != _keyboardUp) setState(() => _keyboardUp = up);
   }
 
   void _onComposerChanged() => _refreshCanSend();
@@ -154,6 +191,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    if (_dealsBuilt) unawaited(_deals.close());
     _roomSub?.cancel();
     _scroll
       ..removeListener(_onScroll)
@@ -297,6 +336,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> {
           children: [
             // «تم إلغاء هذا المشروع», to both sides, above the messages.
             if (_projectCancelled) const ProjectCancelledBanner(),
+            // The property deal (S-A): the publisher's question, the wait, the other person's question, or what came of it.
+            DealStrip(cubit: _deals, otherName: widget.otherName, hidden: _keyboardUp),
             Expanded(
               child: BlocBuilder<ChatCubit, ChatStates>(
                 buildWhen: (_, s) => _isMine(s),

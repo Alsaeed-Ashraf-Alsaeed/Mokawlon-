@@ -1,0 +1,84 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/property_model.dart';
+import '../../../data/properties/property_schema.dart';
+import '../../../styles/app_theme.dart';
+
+// THE PROPERTY DEAL IN «عقاراتي» (A-1; owner, 10 Nov 2026: the publisher is told that closing the deal in the chat is what earns
+// a rating, which the people who read the ad see). The words are the contract's (contract-deal-rating-profile.md, A-1), pointed
+// at the chat: closing the ad by the switch in the menu rates nobody, so the line says where the deal is closed.
+
+/// Under an ad of the owner's that can still be taken.
+const String kDealHint = 'تم الاتفاق؟ أغلق الإعلان من محادثة المهتم لتحصل على تقييم';
+
+/// Once, the first time an owner opens «عقاراتي» with such an ad.
+const String kDealFirstTip = 'أغلق إعلانك عند الاتفاق لتحصل على تقييم يرفع ثقة المهتمين';
+const String kDealFirstTipOk = 'فهمت';
+
+/// Where the tip is remembered as seen.
+const String kDealTipSeenKey = 'dealTipSeen';
+
+/// An ad that carries the hint: one still on the board (the admin's yes, the switch on, not closed, not run out, the licence
+/// good: the model's own `isLive`) and not a «مطلوب» post, which has no deal and no rating.
+bool showsDealHint(Property p) => p.isLive && p.offerGroup != PropertyOfferGroup.wanted;
+
+/// One line under such an ad's card.
+class DealHint extends StatelessWidget {
+  const DealHint({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey<String>('dealHint'),
+      margin: EdgeInsets.only(bottom: 8.h),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.35), borderRadius: BorderRadius.circular(12.r)),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.handshake_outlined, size: 16.r, color: AppTheme.accent),
+          SizedBox(width: 8.w),
+          Expanded(child: Text(kDealHint, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textPrimary))),
+        ],
+      ),
+    );
+  }
+}
+
+/// The tip above the list, until the owner says they understood.
+class DealFirstTip extends StatelessWidget {
+  const DealFirstTip({super.key, required this.onDismiss});
+
+  final VoidCallback onDismiss;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey<String>('dealFirstTip'),
+      width: double.infinity,
+      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 4.h),
+      padding: EdgeInsets.all(12.r),
+      decoration: BoxDecoration(
+        color: AppTheme.tint.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.star_outline_rounded, size: 22.r, color: AppTheme.accent),
+          SizedBox(width: 10.w),
+          Expanded(child: Text(kDealFirstTip, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, height: 1.5, color: AppTheme.textPrimary))),
+          SizedBox(width: 8.w),
+          TextButton(
+            key: const ValueKey<String>('dealFirstTipOk'),
+            onPressed: onDismiss,
+            child: Text(kDealFirstTipOk, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+          ),
+        ],
+      ),
+    );
+  }
+}

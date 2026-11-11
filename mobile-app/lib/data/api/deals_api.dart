@@ -1,0 +1,244 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE PROPERTY DEAL over the API (S-A, migrations 0395/0396; owner, 10 Nov 2026: in the chat opened from a property
+// ad, the publisher says «تم الاتفاق مع فلان» and only the person named, by «نعم، أخذت العقار», closes the ad and opens
+// a rating of the publisher). The server holds the deal; this file is the client of its four routes:
+//   GET  /chats/:id/deal            what the chat's strip draws: this pair's open proposal or newest deal, and the ads of
+//                                   the caller's that this person contacted and that can be proposed (at most five)
+//   POST /properties/:id/deal       {threadId}  the publisher proposes
+//   POST /deals/:id/answer          {accept}    the person named says yes or no
+//   POST /deals/:id/withdraw                    the publisher takes an open proposal back
+// Every route is signed and party-only. Its refusals are read BY CODE and, for a conflict, by REASON, in this file's own
+// table first: `not_open` is the quote door's reason (D13) with a sentence of its own in api_messages.dart, and a settled
+// deal's reason is `deal_settled`.
+import 'api_client.dart';
+import 'api_messages.dart';
+import 'secure_token_store.dart';
+
+/// How a deal stands: the server's `property_deal_state`, in its order. A word this build does not know is [unknown] and
+/// draws nothing, so a state added later cannot show as a question that is not one.
+enum DealPhase { proposed, confirmed, declined, withdrawn, voided, unknown }
+
+DealPhase dealPhaseFrom(Object? wire) {
+  switch (wire) {
+    case 'proposed':
+      return DealPhase.proposed;
+    case 'confirmed':
+      return DealPhase.confirmed;
+    case 'declined':
+      return DealPhase.declined;
+    case 'withdrawn':
+      return DealPhase.withdrawn;
+    case 'voided':
+      return DealPhase.voided;
+    default:
+      return DealPhase.unknown;
+  }
+}
+
+/// Which side of the deal the CALLER is: the ad's publisher who proposed, or the person named.
+enum DealSide { owner, taker }
+
+/// One deal as its parties read it.
+class Deal {
+  const Deal({
+    required this.id,
+    required this.propertyId,
+    required this.propertyTitle,
+    required this.phase,
+    required this.mine,
+    required this.proposedAt,
+    this.answeredAt,
+    this.review,
+    this.canRate = false,
+  });
+
+  final String id;
+  final String propertyId;
+
+  /// The ad's title when it was proposed: a closed ad is no longer in the live view, and the strip still names it.
+  final String propertyTitle;
+  final DealPhase phase;
+  final DealSide mine;
+  final DateTime proposedAt;
+  final DateTime? answeredAt;
+
+  /// The rating the person who took the property gave its publisher (S-B), as both of them read it: null until there is one,
+  /// and null again when a moderator took it down.
+  final DealReview? review;
+
+  /// Whether the CALLER may rate now: only the person who took the property, on a confirmed deal, while their pair has no
+  /// rating (one rating per pair, ever). The server decides; a server that does not send it has no ratings yet, so absent
+  /// reads as no.
+  final bool canRate;
+
+  /// The server's DEAL object, or null for anything that is not one: a deal with no id or no ad, or a side that is neither,
+  /// is not something to draw a question about.
+  static Deal? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final Object? id = json['id'], propertyId = json['propertyId'];
+    if (id is! String || id.isEmpty || propertyId is! String || propertyId.isEmpty) return null;
+    final DealSide? mine = switch (json['mine']) {
+      'owner' => DealSide.owner,
+      'taker' => DealSide.taker,
+      _ => null,
+    };
+    if (mine == null) return null;
+    final Object? title = json['propertyTitle'], proposed = json['proposedAt'], answered = json['answeredAt'];
+    return Deal(
+      id: id,
+      propertyId: propertyId,
+      propertyTitle: title is String ? title.trim() : '',
+      phase: dealPhaseFrom(json['state']),
+      mine: mine,
+      proposedAt: (proposed is String ? DateTime.tryParse(proposed) : null) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
+      answeredAt: answered is String ? DateTime.tryParse(answered) : null,
+      review: DealReview.tryParse(json['review']),
+      canRate: json['canRate'] == true,
+    );
+  }
+}
+
+/// The rating the person who took the property gave its publisher (S-B).
+class DealReview {
+  const DealReview({required this.id, required this.rate, required this.body});
+
+  final String id;
+
+  /// One to five, in halves.
+  final double rate;
+
+  /// The rater's words; empty when they wrote none.
+  final String body;
+
+  /// Null for anything that is not a rating: no id, no number, or a score outside one to five.
+  static DealReview? tryParse(Object? json) {
+    if (json is! Map) return null;
+    final Object? id = json['id'], rate = json['rate'], body = json['body'];
+    if (id is! String || id.isEmpty || rate is! num) return null;
+    final double stars = rate.toDouble();
+    if (!(stars >= 1 && stars <= 5)) return null;
+    return DealReview(id: id, rate: stars, body: body is String ? body.trim() : '');
+  }
+}
+
+/// An ad of the caller's that this thread's other party contacted and that can be proposed now.
+class DealCandidate {
+  const DealCandidate({required this.propertyId, required this.title});
+
+  final String propertyId;
+  final String title;
+}
+
+/// What the chat strip needs about one thread.
+class ThreadDeal {
+  const ThreadDeal({this.deal, this.candidates = const <DealCandidate>[]});
+
+  /// The most the server sends, newest contact first (core's deals.ts, LIMIT 5); a longer list is cut here too.
+  static const int maxCandidates = 5;
+
+  /// The pair's open proposal if there is one, else its newest deal; null when they have none.
+  final Deal? deal;
+  final List<DealCandidate> candidates;
+
+  /// Tolerant, as the other readers here are: a row with no ad id is dropped, never the whole answer.
+  factory ThreadDeal.fromJson(Map<String, dynamic> json) {
+    final Object? rows = json['candidates'];
+    final List<DealCandidate> candidates = <DealCandidate>[];
+    if (rows is List) {
+      for (final Object? row in rows) {
+        if (row is! Map) continue;
+        final Object? id = row['propertyId'], title = row['title'];
+        if (id is! String || id.isEmpty) continue;
+        candidates.add(DealCandidate(propertyId: id, title: title is String ? title.trim() : ''));
+        if (candidates.length == maxCandidates) break;
+      }
+    }
+    return ThreadDeal(deal: Deal.tryParse(json['deal']), candidates: candidates);
+  }
+}
+
+/// The deal's four routes as a seam, so the strip's cubit is driven by a store of a test's own.
+abstract class DealStore {
+  Future<ThreadDeal> threadDeal(String chatId);
+
+  /// The publisher proposes [propertyId] to the other party of [chatId]; answers the new deal.
+  Future<Deal> propose({required String propertyId, required String chatId});
+
+  /// The person named answers; answers the deal as it now stands (confirmed or declined).
+  Future<Deal> answer(String dealId, {required bool accept});
+
+  /// The publisher takes an open proposal back; answers the deal as it now stands (withdrawn).
+  Future<Deal> withdraw(String dealId);
+}
+
+class DealApi implements DealStore {
+  DealApi(this._client);
+
+  factory DealApi.fromEnvironment() => DealApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+
+  final ApiClient _client;
+
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async =>
+      ThreadDeal.fromJson(await _client.getJson('/chats/${Uri.encodeComponent(chatId)}/deal', auth: true));
+
+  @override
+  Future<Deal> propose({required String propertyId, required String chatId}) async => _deal(await _client.postJson(
+        '/properties/${Uri.encodeComponent(propertyId)}/deal',
+        <String, dynamic>{'threadId': chatId},
+        auth: true,
+      ));
+
+  @override
+  Future<Deal> answer(String dealId, {required bool accept}) async => _deal(await _client.postJson(
+        '/deals/${Uri.encodeComponent(dealId)}/answer',
+        <String, dynamic>{'accept': accept},
+        auth: true,
+      ));
+
+  @override
+  Future<Deal> withdraw(String dealId) async =>
+      _deal(await _client.postJson('/deals/${Uri.encodeComponent(dealId)}/withdraw', <String, dynamic>{}, auth: true));
+
+  /// A 200 that does not carry a deal is not an answer the person can act on: read as a failed call, so the strip says
+  /// so and reads the thread again instead of drawing a state nobody sent.
+  Deal _deal(Map<String, dynamic> json) {
+    final Deal? deal = Deal.tryParse(json['deal']);
+    if (deal == null) throw const ApiException(0, 'network');
+    return deal;
+  }
+}
+
+/// The sentences of the deal's refusals, by the conflict's REASON (propose: the first five; answer: `deal_settled`,
+/// `voided`; withdraw: `deal_settled`). A person's own ad and own thread are all these name, so each says what to do.
+const Map<String, String> kDealReasonMessages = <String, String>{
+  'wanted': 'لا يُغلق إعلان «مطلوب» بهذه الطريقة، أغلقه من إعلاناتي',
+  'not_live': 'هذا الإعلان لم يعد منشورًا، فلا يمكن تأكيد الاتفاق عليه',
+  'taker_gone': 'تعذّر إتمام الاتفاق، فحساب الطرف الآخر لم يعد متاحًا',
+  'already_proposed': 'أرسلت طلب تأكيد لهذا الإعلان من قبل، وهو بانتظار الرد',
+  'declined_recently': 'رفض الطرف الآخر هذا الطلب قبل قليل، حاول مرة أخرى بعد يوم',
+  'deal_settled': 'سبق الرد على هذا الطلب',
+  'voided': 'هذا الإعلان لم يعد منشورًا، فأُلغي طلب التأكيد',
+};
+
+/// A deal that is not there for the caller (404): an ad or a thread that is not theirs, or a person who never contacted this ad.
+const String kDealNotFound = 'تعذّر إتمام هذا الإجراء، أعد فتح المحادثة وحاول مرة أخرى';
+
+/// The budget of proposals (429): ten an hour and thirty a day per publisher, three a day per person named.
+const String kDealRateLimited = 'أرسلت طلبات كثيرة خلال وقت قصير، حاول لاحقًا';
+
+/// What a person reads when one of the four calls fails. The deal's own reasons first, then the API's table by code
+/// (a block, the network, a session that ended), and the general line for anything else.
+String dealFailureText(Object error) {
+  if (error is! ApiException) return kApiGenericMessage;
+  if (error.code == 'conflict') {
+    final String? reason = error.reason;
+    if (reason != null && kDealReasonMessages.containsKey(reason)) return kDealReasonMessages[reason]!;
+  }
+  if (error.code == 'not_found') return kDealNotFound;
+  if (error.code == 'rate_limited') return kDealRateLimited;
+  return apiMessage(error);
+}

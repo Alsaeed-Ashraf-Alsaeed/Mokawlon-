@@ -1,9 +1,12 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/api/api_messages.dart';
 import '../../data/models/company_model.dart';
@@ -16,6 +19,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/properties/deal_hint.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/taken_down.dart';
@@ -38,11 +42,15 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
   final ScrollController _scroll = ScrollController();
   final Set<String> _busyIds = <String>{};
 
+  /// Whether the first-deal tip was dismissed before (A-1); null until the device's store has answered.
+  bool? _dealTipSeen;
+
   @override
   void initState() {
     super.initState();
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     cubit.loadMine();
+    unawaited(_readDealTip());
     _scroll.addListener(() {
       // A failed page waits for «إعادة المحاولة» or a refresh (PropertiesCubit.mineFailed).
       if (cubit.mineFailed) return;
@@ -57,6 +65,26 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
+  }
+
+  Future<void> _readDealTip() async {
+    bool seen;
+    try {
+      seen = (await SharedPreferences.getInstance()).getBool(kDealTipSeenKey) ?? false;
+    } catch (_) {
+      // A store that cannot be read shows no tip, rather than the same tip at every opening.
+      seen = true;
+    }
+    if (mounted) setState(() => _dealTipSeen = seen);
+  }
+
+  Future<void> _dismissDealTip() async {
+    setState(() => _dealTipSeen = true);
+    try {
+      await (await SharedPreferences.getInstance()).setBool(kDealTipSeenKey, true);
+    } catch (_) {
+      // Gone for this opening; it may come back at the next.
+    }
   }
 
   @override
@@ -86,7 +114,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
           final PropertiesCubit cubit = context.read<PropertiesCubit>();
           final PropertiesMineState? mine =
               state is PropertiesMineState ? state : null;
-          return RefreshIndicator(
+          final Widget list = RefreshIndicator(
             onRefresh: () => cubit.loadMine(reset: true),
             child: mine == null
                 ? ListView(children: <Widget>[
@@ -143,6 +171,13 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                         },
                       ),
           );
+          // The first-deal tip (A-1): once, above the list, when there is an ad it is about. The list sits in the same place
+          // with or without the tip, so the tip coming and going does not rebuild it (and throw the person back to the top).
+          final bool tip = _dealTipSeen == false && mine != null && mine.properties.any(showsDealHint);
+          return Column(children: <Widget>[
+            if (tip) DealFirstTip(onDismiss: _dismissDealTip) else const SizedBox.shrink(),
+            Expanded(child: list),
+          ]);
         },
       ),
     );
@@ -203,6 +238,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
               ),
             ),
           ),
+        // Where a deal is closed (A-1): in the chat of the person who took it, which is what earns a rating.
+        if (showsDealHint(property)) const DealHint(),
         Row(
           children: <Widget>[
             PropertyStatusPill(property: property),

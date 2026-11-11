@@ -1,0 +1,207 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE PROPERTY DEAL IN THE CHAT ROOM ITSELF (S-A/A-1; owner, 10 Nov 2026): the strip is in the room, between the header and the
+// messages; the room reads the deal when it opens, again when the other party writes (not when this person does) and when the
+// app comes back, and gives the conversation the keyboard's room. The strip's own words and buttons are deal_strip_test.dart's.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
+import 'package:real_state/ui/pages/chat_room_page.dart';
+import 'package:real_state/ui/widgets/chat/deal_strip.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _me = '+966552160053', _other = '+966552160050';
+const String _chat = '966552160050_966552160053';
+
+class _Live implements ChatStore {
+  final StreamController<List<ChatMessageModel>> live = StreamController<List<ChatMessageModel>>.broadcast();
+
+  @override
+  Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) => live.stream;
+
+  @override
+  Future<void> markRead({required String chatId, required String myPhone}) async {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Deals implements DealStore {
+  ThreadDeal thread = const ThreadDeal(candidates: <DealCandidate>[DealCandidate(propertyId: 'a-1', title: 'شقة للإيجار في حي الملقا')]);
+
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async => thread;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// A cubit that counts what the room asks of it.
+class _Spy extends DealCubit {
+  _Spy(DealStore store) : super(store, _chat);
+
+  int loads = 0, refreshes = 0;
+
+  @override
+  Future<void> load() {
+    loads++;
+    return super.load();
+  }
+
+  @override
+  Future<void> refresh({Duration age = const Duration(seconds: 20)}) {
+    refreshes++;
+    return super.refresh(age: age);
+  }
+}
+
+ChatMessageModel _msg(String id, String from) => ChatMessageModel(id: id, senderPhone: from, text: 'رسالة $id', sentAt: DateTime.utc(2026, 11, 10, 12));
+
+final Finder _strip = find.byKey(const ValueKey<String>('dealStrip'));
+
+/// A room's first page shimmers while it loads, so it never settles: a few frames, not pumpAndSettle.
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 60));
+  }
+}
+
+void main() {
+  late _Live room;
+  late _Spy deals;
+
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    room = _Live();
+    deals = _Spy(_Deals());
+  });
+  tearDown(() async {
+    // A room that closed the cubit it was HANDED has closed it inside the test's fake clock, where this `await` could never be
+    // answered: the test would hang instead of saying so. `isClosed` is set at once; the test below it names the fault.
+    if (!deals.isClosed) await deals.close();
+    await room.live.close();
+  });
+
+  /// [own]: hand the room NO cubit, so it builds (and must close) the API's, as it does in the app.
+  Future<void> pump(WidgetTester tester, {_Spy? cubit, bool own = false}) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    final ChatCubit chat = ChatCubit(store: room);
+    addTearDown(chat.close);
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => BlocProvider<ChatCubit>.value(
+        value: chat,
+        child: MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: ChatRoomPage(chatId: _chat, myPhone: _me, otherPhone: _other, otherName: 'سلطان', deals: own ? null : (cubit ?? deals)),
+          ),
+        ),
+      ),
+    ));
+    await _frames(tester);
+  }
+
+  testWidgets('THE STRIP IS IN THE ROOM: read once when it opens, drawn between the header and the messages', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.loads, 1, reason: 'one read of the thread\'s deal on open');
+    expect(find.byKey(const ValueKey<String>('dealBand-propose')), findsOneWidget);
+    expect(find.text('اتفقت مع سلطان؟'), findsOneWidget);
+    final double header = tester.getBottomLeft(find.byType(AppBar)).dy;
+    final double strip = tester.getTopLeft(_strip).dy;
+    final double composer = tester.getTopLeft(find.byType(TextField)).dy;
+    expect(strip, greaterThanOrEqualTo(header), reason: 'under the header');
+    expect(strip, lessThan(composer), reason: 'above the box the person types in');
+  });
+
+  testWidgets('a conversation with no deal has no strip', (WidgetTester tester) async {
+    final _Spy none = _Spy(_Deals()..thread = const ThreadDeal());
+    addTearDown(() async {
+      if (!none.isClosed) await none.close();
+    });
+    await pump(tester, cubit: none);
+    expect(_strip, findsNothing);
+  });
+
+  testWidgets('THE OTHER PARTY WRITES: the room asks again; a message of this person\'s own does not', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.refreshes, 0);
+
+    room.live.add(<ChatMessageModel>[_msg('m1', _other)]);
+    await tester.pump();
+    await tester.pump();
+    expect(deals.refreshes, 1, reason: 'they wrote: they may have answered since');
+
+    room.live.add(<ChatMessageModel>[_msg('m2', _me), _msg('m1', _other)]);
+    await tester.pump();
+    await tester.pump();
+    expect(deals.refreshes, 1, reason: 'this person\'s own message says nothing about the deal');
+
+    room.live.add(<ChatMessageModel>[_msg('m3', _other), _msg('m2', _me), _msg('m1', _other)]);
+    await tester.pump();
+    await tester.pump();
+    expect(deals.refreshes, 2, reason: 'a new message of theirs');
+  });
+
+  testWidgets('THE APP COMES BACK: the room asks again', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.refreshes, 0);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(deals.refreshes, 0, reason: 'going away asks nothing');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(deals.refreshes, 1);
+  });
+
+  testWidgets('THE KEYBOARD takes the room, through the room\'s own Scaffold: the strip is hidden while it is up and back after', (WidgetTester tester) async {
+    await pump(tester);
+    expect(_strip, findsOneWidget);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    await _frames(tester);
+    expect(_strip, findsNothing, reason: 'the keyboard is up');
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await _frames(tester);
+    expect(_strip, findsOneWidget, reason: 'the keyboard is down');
+  });
+
+  testWidgets('a cubit the room was handed is not the room\'s to close', (WidgetTester tester) async {
+    await pump(tester);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(deals.isClosed, isFalse);
+  });
+
+  testWidgets('and the cubit the room BUILT is the room\'s to close: it is closed with the room', (WidgetTester tester) async {
+    await pump(tester, own: true);
+    final DealCubit built = tester.widget<DealStrip>(find.byType(DealStrip)).cubit;
+    expect(built.isClosed, isFalse, reason: 'open while the room is');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(built.isClosed, isTrue, reason: 'the room built it, so the room closes it');
+  });
+
+  testWidgets('A ROOM THAT IS GONE is not asked again when the app comes back: the observer goes with the room', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.refreshes, 0);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(deals.refreshes, 0, reason: 'the room is gone: nothing of it may still be listening to the app');
+  });
+}

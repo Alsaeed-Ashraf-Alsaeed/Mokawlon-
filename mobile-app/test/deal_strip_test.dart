@@ -1,0 +1,413 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE PROPERTY DEAL'S STRIP IN THE CHAT (S-A/A-1; owner, 10 Nov 2026), DRAWN: which band each state of a thread makes and what
+// each says and does (the publisher's «تم الاتفاق» and its confirmation, the wait and its withdrawal, the other person's
+// «نعم، أخذت العقار» / «لا», what came of it), the refusals said once, the keyboard's room, and a phone's width at a large
+// text size. A recorded call is not a drawn result: every assertion about words is on the screen.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
+import 'package:real_state/ui/widgets/chat/deal_strip.dart';
+
+const String _chat = 'chat-1';
+const String _name = 'سلطان';
+
+Deal _deal({String id = 'd-1', String ad = 'a-1', String title = 'شقة للإيجار في حي الملقا', DealPhase phase = DealPhase.proposed, DealSide mine = DealSide.owner}) =>
+    Deal(id: id, propertyId: ad, propertyTitle: title, phase: phase, mine: mine, proposedAt: DateTime.utc(2026, 11, 10, 10));
+
+DealCandidate _ad(int n, [String? title]) => DealCandidate(propertyId: 'a-$n', title: title ?? 'إعلان رقم $n');
+
+class _Store implements DealStore {
+  ThreadDeal thread = const ThreadDeal();
+  final List<String> calls = <String>[];
+  Object? writeFails;
+  Completer<Deal>? writeGate;
+  Deal Function()? writeAnswer;
+
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async => thread;
+
+  Future<Deal> _write(String call, Deal Function() fallback) async {
+    calls.add(call);
+    if (writeFails != null) throw writeFails!;
+    final Completer<Deal>? g = writeGate;
+    if (g != null) return g.future;
+    return (writeAnswer ?? fallback)();
+  }
+
+  @override
+  Future<Deal> propose({required String propertyId, required String chatId}) =>
+      _write('propose $propertyId $chatId', () => _deal(ad: propertyId));
+
+  @override
+  Future<Deal> answer(String dealId, {required bool accept}) => _write(
+      'answer $dealId $accept', () => _deal(id: dealId, phase: accept ? DealPhase.confirmed : DealPhase.declined, mine: DealSide.taker));
+
+  @override
+  Future<Deal> withdraw(String dealId) => _write('withdraw $dealId', () => _deal(id: dealId, phase: DealPhase.withdrawn));
+}
+
+Finder _band(String kind) => find.byKey(ValueKey<String>('dealBand-$kind'));
+Finder _key(String k) => find.byKey(ValueKey<String>(k));
+bool _enabled(WidgetTester tester, String key) {
+  final Widget w = tester.widget(_key(key));
+  if (w is ElevatedButton) return w.onPressed != null;
+  if (w is OutlinedButton) return w.onPressed != null;
+  throw StateError('$key is not a button');
+}
+
+void main() {
+  group('which bands a thread makes (dealBandsOf)', () {
+    List<DealBandKind> kinds(ThreadDeal? t) => <DealBandKind>[for (final DealBand b in dealBandsOf(t)) b.kind];
+    final List<DealCandidate> ads = <DealCandidate>[_ad(1), _ad(2)];
+
+    test('no thread, nothing to propose and nothing yet: no strip', () {
+      expect(kinds(null), isEmpty);
+      expect(kinds(const ThreadDeal()), isEmpty);
+    });
+
+    test('ads the other person contacted and no deal: the publisher is asked «اتفقت؟»', () {
+      expect(kinds(ThreadDeal(candidates: ads)), <DealBandKind>[DealBandKind.propose]);
+      expect(dealBandsOf(ThreadDeal(candidates: ads)).single.candidates, ads);
+    });
+
+    test('an OPEN proposal is the only thing drawn: the wait for the publisher, the question for the person named', () {
+      expect(kinds(ThreadDeal(deal: _deal(), candidates: ads)), <DealBandKind>[DealBandKind.waiting], reason: 'no second proposal over an open one');
+      expect(kinds(ThreadDeal(deal: _deal(mine: DealSide.taker), candidates: ads)), <DealBandKind>[DealBandKind.answer], reason: 'the question comes before one\'s own ads');
+    });
+
+    test('a confirmed deal is told to both sides; the ads left are still offered', () {
+      for (final DealSide side in DealSide.values) {
+        expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: side))), <DealBandKind>[DealBandKind.confirmed]);
+      }
+      expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.confirmed), candidates: ads)), <DealBandKind>[DealBandKind.confirmed, DealBandKind.propose]);
+    });
+
+    test('a refusal is told only to the publisher who asked; the person who said no is told nothing', () {
+      expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.declined))), <DealBandKind>[DealBandKind.declined]);
+      expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.declined), candidates: ads)), <DealBandKind>[DealBandKind.declined, DealBandKind.propose]);
+      expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.declined, mine: DealSide.taker))), isEmpty);
+      expect(kinds(ThreadDeal(deal: _deal(phase: DealPhase.declined, mine: DealSide.taker), candidates: ads)), <DealBandKind>[DealBandKind.propose]);
+    });
+
+    test('a withdrawn deal, a voided one and a state this build does not know draw nothing of their own', () {
+      for (final DealPhase p in <DealPhase>[DealPhase.withdrawn, DealPhase.voided, DealPhase.unknown]) {
+        for (final DealSide side in DealSide.values) {
+          expect(kinds(ThreadDeal(deal: _deal(phase: p, mine: side))), isEmpty, reason: '$p/$side');
+          expect(kinds(ThreadDeal(deal: _deal(phase: p, mine: side), candidates: ads)), <DealBandKind>[DealBandKind.propose], reason: '$p/$side');
+        }
+      }
+    });
+  });
+
+  group('drawn in the room', () {
+    late _Store store;
+    late DealCubit cubit;
+
+    setUp(() => store = _Store());
+
+    Future<void> pumpStrip(WidgetTester tester, {double width = 360, double textScale = 1, String name = _name}) async {
+      tester.view.physicalSize = Size(width * 3, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          builder: (BuildContext context, Widget? child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Directionality(textDirection: TextDirection.rtl, child: child!),
+          ),
+          home: Scaffold(
+            body: Column(children: <Widget>[DealStrip(cubit: cubit, otherName: name), const Expanded(child: SizedBox())]),
+          ),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    testWidgets('nothing between the two: a thread with no deal draws no strip at all', (WidgetTester tester) async {
+      await pumpStrip(tester);
+      expect(_key('dealStrip'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('THE PUBLISHER, one ad: «اتفقت مع سلطان؟», the ad, the reason it matters, «تم الاتفاق»', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]);
+      await pumpStrip(tester);
+      expect(_band('propose'), findsOneWidget);
+      expect(find.text('اتفقت مع سلطان؟'), findsOneWidget);
+      expect(find.text('«شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('تأكيد أخذ العقار يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
+      expect(find.text('تم الاتفاق'), findsOneWidget);
+    });
+
+    testWidgets('«رجوع» sends nothing; «تأكيد» proposes that ad in this thread, and the wait is drawn with its withdrawal', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]);
+      await pumpStrip(tester);
+
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد أخذ العقار'), findsOneWidget, reason: 'the dialog\'s title');
+      expect(find.text('سيُغلق الإعلان، ويُطلب من سلطان تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.'), findsOneWidget);
+      expect(find.text('«شقة للإيجار في حي الملقا»'), findsNWidgets(2), reason: 'the ad is named in the strip and again in the dialog');
+      expect(find.text('اختر الإعلان الذي اتفقتما عليه'), findsNothing, reason: 'one ad needs no choosing');
+
+      await tester.tap(_key('dealDialogBack'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد أخذ العقار'), findsNothing);
+      expect(store.calls, isEmpty, reason: '«رجوع» asks nothing of the server');
+      expect(_band('propose'), findsOneWidget);
+
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      store.thread = ThreadDeal(deal: _deal());
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose a-1 $_chat']);
+      expect(_band('propose'), findsNothing);
+      expect(_band('waiting'), findsOneWidget);
+      expect(find.text('بانتظار تأكيد سلطان لأخذ «شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('سحب الطلب'), findsOneWidget);
+    });
+
+    testWidgets('SEVERAL ADS: the strip says how many, the dialog asks which (the newest contact first), and the pick is what is proposed', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1), _ad(2), _ad(3)]);
+      await pumpStrip(tester);
+      expect(find.text('تواصل معك بشأن 3 إعلانات من إعلاناتك'), findsOneWidget);
+
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('اختر الإعلان الذي اتفقتما عليه'), findsOneWidget);
+      for (int i = 1; i <= 3; i++) {
+        expect(find.text('إعلان رقم $i'), findsOneWidget);
+      }
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget, reason: 'the first is already chosen');
+      expect(find.byIcon(Icons.radio_button_off), findsNWidgets(2));
+
+      await tester.tap(_key('dealDialogPick-1'));
+      await tester.pump();
+      expect(find.byIcon(Icons.radio_button_checked), findsOneWidget, reason: 'one choice at a time');
+      store.thread = ThreadDeal(deal: _deal(ad: 'a-2'));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose a-2 $_chat'], reason: 'the second ad, not the first');
+    });
+
+    testWidgets('two ads read «إعلانين»', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1), _ad(2)]);
+      await pumpStrip(tester);
+      expect(find.text('تواصل معك بشأن إعلانين من إعلاناتك'), findsOneWidget);
+    });
+
+    testWidgets('THE WAIT: «سحب الطلب» takes the proposal back, and the ad is offered again', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal());
+      await pumpStrip(tester);
+      expect(_band('waiting'), findsOneWidget);
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.withdrawn), candidates: <DealCandidate>[_ad(1)]);
+      await tester.tap(_key('dealWithdraw'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['withdraw d-1']);
+      expect(_band('waiting'), findsNothing);
+      expect(_band('propose'), findsOneWidget);
+    });
+
+    testWidgets('THE PERSON NAMED: the question in the publisher\'s words, and «نعم، أخذت العقار» says yes', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpStrip(tester);
+      expect(_band('answer'), findsOneWidget);
+      expect(find.text('سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('«شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(find.text('نعم، أخذت العقار'), findsOneWidget);
+      expect(find.text('لا'), findsOneWidget);
+
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, phase: DealPhase.confirmed));
+      await tester.tap(_key('dealYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(_band('answer'), findsNothing);
+      expect(_band('confirmed'), findsOneWidget);
+      expect(find.text('أكدت أخذ العقار وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+    });
+
+    testWidgets('«لا» says no, and the person who said it is left with nothing on the screen', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpStrip(tester);
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, phase: DealPhase.declined));
+      await tester.tap(_key('dealNo'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 false']);
+      expect(_key('dealStrip'), findsNothing);
+    });
+
+    testWidgets('WHAT CAME OF IT, to the publisher: the agreement closed the ad; a no is told, and the ad can be asked again', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed));
+      await pumpStrip(tester);
+      expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.declined), candidates: <DealCandidate>[_ad(1)]);
+      await cubit.load();
+      await tester.pumpAndSettle();
+      expect(find.text('سلطان لم يؤكد أخذ العقار «شقة للإيجار في حي الملقا»'), findsOneWidget);
+      expect(_band('propose'), findsOneWidget, reason: 'a new proposal is still the publisher\'s to make (the server holds the wait)');
+    });
+
+    testWidgets('an ad with no title is still named by what it is, never by empty guillemets', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(title: '', phase: DealPhase.confirmed));
+      await pumpStrip(tester);
+      expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان'), findsOneWidget);
+      store.thread = ThreadDeal(deal: _deal(title: '', mine: DealSide.taker));
+      await cubit.load();
+      await tester.pumpAndSettle();
+      expect(find.textContaining('«»'), findsNothing);
+      expect(find.text('سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟'), findsOneWidget);
+    });
+
+    testWidgets('a name the room does not have reads «الطرف الآخر»', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1)]);
+      await pumpStrip(tester, name: '  ');
+      expect(find.text('اتفقت مع الطرف الآخر؟'), findsOneWidget);
+    });
+
+    testWidgets('WITHDRAWN and VOIDED: the strip is gone, and a proposal that expired leaves no question to answer', (WidgetTester tester) async {
+      for (final DealPhase p in <DealPhase>[DealPhase.withdrawn, DealPhase.voided]) {
+        store.thread = ThreadDeal(deal: _deal(phase: p, mine: DealSide.taker));
+        await pumpStrip(tester);
+        expect(_key('dealStrip'), findsNothing, reason: '$p');
+      }
+    });
+
+    testWidgets('A REFUSAL is said once, in its own sentence, on a snack bar', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1)]);
+      await pumpStrip(tester);
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'declined_recently'});
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(kDealReasonMessages['declined_recently']!), findsOneWidget);
+      expect(_band('propose'), findsOneWidget, reason: 'nothing changed: it can be asked again later');
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('A REFUSAL is said ONCE: not again by the read that follows it, nor by a call that then took', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1)]);
+      await pumpStrip(tester);
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'declined_recently'});
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(kDealReasonMessages['declined_recently']!), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5)); // its 4 s timer fires and the exit animation starts
+      await tester.pump(const Duration(seconds: 1)); // the bar leaves; a second one queued by the read after the refusal would take its place
+      expect(find.text(kDealReasonMessages['declined_recently']!), findsNothing, reason: 'said once');
+      store.writeFails = null; // the server takes it this time
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(kDealReasonMessages['declined_recently']!), findsNothing, reason: 'a call that took does not say the old refusal again');
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('WHILE A CALL IS ON ITS WAY the publisher\'s buttons are off too: «تم الاتفاق» and «سحب الطلب»', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1)]);
+      await pumpStrip(tester);
+      expect(_enabled(tester, 'dealPropose'), isTrue);
+      final Completer<Deal> proposing = Completer<Deal>();
+      store.writeGate = proposing;
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pump();
+      expect(_enabled(tester, 'dealPropose'), isFalse, reason: 'a second tap would open a second dialog for a request already sent');
+      proposing.complete(_deal(ad: 'a-1'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose a-1 $_chat']);
+
+      store.calls.clear();
+      store.thread = ThreadDeal(deal: _deal());
+      await cubit.load();
+      await tester.pumpAndSettle(); // the stream's event is delivered after the first frame is asked for
+      expect(_enabled(tester, 'dealWithdraw'), isTrue);
+      final Completer<Deal> withdrawing = Completer<Deal>();
+      store.writeGate = withdrawing;
+      await tester.tap(_key('dealWithdraw'));
+      await tester.pump();
+      expect(_enabled(tester, 'dealWithdraw'), isFalse, reason: 'a second tap would be a second withdrawal');
+      withdrawing.complete(_deal(phase: DealPhase.withdrawn));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['withdraw d-1']);
+    });
+
+    testWidgets('WHILE A CALL IS ON ITS WAY the buttons are off, so a second tap cannot be a second request', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpStrip(tester);
+      expect(_enabled(tester, 'dealYes'), isTrue);
+      final Completer<Deal> gate = Completer<Deal>();
+      store.writeGate = gate;
+      await tester.tap(_key('dealYes'));
+      await tester.pump();
+      expect(_enabled(tester, 'dealYes'), isFalse);
+      expect(_enabled(tester, 'dealNo'), isFalse);
+      gate.complete(_deal(mine: DealSide.taker, phase: DealPhase.confirmed));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+    });
+
+    testWidgets('HIDDEN (the room says the keyboard is up): nothing is drawn, and the strip is back when it is not', (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1)]);
+      await pumpStrip(tester);
+      expect(_band('propose'), findsOneWidget);
+      Future<void> room({required bool hidden}) => tester.pumpWidget(ScreenUtilInit(
+            designSize: const Size(400, 800),
+            builder: (BuildContext context, Widget? _) => MaterialApp(
+              home: Scaffold(body: DealStrip(cubit: cubit, otherName: _name, hidden: hidden)),
+            ),
+          ));
+      await room(hidden: true);
+      expect(_key('dealStrip'), findsNothing);
+      expect(_band('propose'), findsNothing);
+      await room(hidden: false);
+      expect(_band('propose'), findsOneWidget);
+    });
+
+    testWidgets('A PHONE\'S WIDTH at a large text size: no band overflows, the buttons stay reachable', (WidgetTester tester) async {
+      const String long = 'شقة فاخرة للإيجار السنوي في حي الملقا شمال الرياض بجوار طريق الملك فهد مع موقف سيارتين';
+      final List<ThreadDeal> threads = <ThreadDeal>[
+        ThreadDeal(candidates: <DealCandidate>[_ad(1, long)]),
+        ThreadDeal(candidates: <DealCandidate>[_ad(1, long), _ad(2, long), _ad(3, long), _ad(4, long), _ad(5, long)]),
+        ThreadDeal(deal: _deal(title: long)),
+        ThreadDeal(deal: _deal(title: long, mine: DealSide.taker)),
+        ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed)),
+        ThreadDeal(deal: _deal(title: long, phase: DealPhase.declined)),
+      ];
+      for (final ThreadDeal t in threads) {
+        store.thread = t;
+        await pumpStrip(tester, width: 320, textScale: 1.6, name: 'عبد الرحمن بن محمد العتيبي');
+        expect(_key('dealStrip'), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'a band overflowed');
+      }
+      // And the dialog with five long ads at the same size.
+      store.thread = threads[1];
+      await pumpStrip(tester, width: 320, textScale: 1.6, name: 'عبد الرحمن بن محمد العتيبي');
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: 'the dialog overflowed');
+      expect(_key('dealDialogConfirm'), findsOneWidget);
+    });
+  });
+}

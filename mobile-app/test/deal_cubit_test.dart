@@ -1,0 +1,327 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// ONE ROOM'S PROPERTY DEAL (S-A; owner, 10 Nov 2026): what is read for the thread, the four things a person does with it,
+// the order answers are allowed to land in, the rate a room may read it, and what is said when the server says no.
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
+
+const String _chat = 'chat-1';
+
+Deal _deal({String id = 'd-1', String ad = 'a-1', DealPhase phase = DealPhase.proposed, DealSide mine = DealSide.owner}) => Deal(
+      id: id,
+      propertyId: ad,
+      propertyTitle: 'شقة $ad',
+      phase: phase,
+      mine: mine,
+      proposedAt: DateTime.utc(2026, 11, 10, 10),
+    );
+
+const DealCandidate _a1 = DealCandidate(propertyId: 'a-1', title: 'شقة a-1');
+const DealCandidate _a2 = DealCandidate(propertyId: 'a-2', title: 'شقة a-2');
+const DealCandidate _a3 = DealCandidate(propertyId: 'a-3', title: 'شقة a-3');
+
+/// The server, as the cubit sees it: what a read answers is a field a test sets, and every call is recorded in order.
+class _Store implements DealStore {
+  ThreadDeal thread = const ThreadDeal();
+  final List<String> calls = <String>[];
+
+  /// When set, a read waits for it; a test releases reads in the order it likes.
+  Completer<ThreadDeal>? gate;
+  Object? readFails;
+  Object? writeFails;
+  Completer<Deal>? writeGate;
+  Deal Function(String call)? writeAnswer;
+
+  @override
+  Future<ThreadDeal> threadDeal(String chatId) async {
+    calls.add('read $chatId');
+    if (readFails != null) throw readFails!;
+    final Completer<ThreadDeal>? g = gate;
+    if (g != null) return g.future;
+    return thread;
+  }
+
+  Future<Deal> _write(String call, Deal fallback) async {
+    calls.add(call);
+    if (writeFails != null) throw writeFails!;
+    final Completer<Deal>? g = writeGate;
+    if (g != null) return g.future;
+    return (writeAnswer ?? (String _) => fallback)(call);
+  }
+
+  @override
+  Future<Deal> propose({required String propertyId, required String chatId}) =>
+      _write('propose $propertyId $chatId', _deal(ad: propertyId));
+
+  @override
+  Future<Deal> answer(String dealId, {required bool accept}) =>
+      _write('answer $dealId $accept', _deal(id: dealId, phase: accept ? DealPhase.confirmed : DealPhase.declined, mine: DealSide.taker));
+
+  @override
+  Future<Deal> withdraw(String dealId) => _write('withdraw $dealId', _deal(id: dealId, phase: DealPhase.withdrawn));
+}
+
+Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+void main() {
+  late _Store store;
+  late DateTime now;
+  late DealCubit cubit;
+
+  setUp(() {
+    store = _Store();
+    now = DateTime.utc(2026, 11, 10, 12);
+    cubit = DealCubit(store, _chat, clock: () => now);
+  });
+  tearDown(() => cubit.close());
+
+  group('reading the thread', () {
+    test('nothing is drawn until the first read answers; then what the server said', () async {
+      expect(cubit.state.data, isNull);
+      store.thread = ThreadDeal(deal: _deal(), candidates: const <DealCandidate>[_a2]);
+      await cubit.load();
+      expect(store.calls, <String>['read $_chat']);
+      expect(cubit.state.data!.deal!.id, 'd-1');
+      expect(cubit.state.data!.candidates.single.propertyId, 'a-2');
+    });
+
+    test('a first read that fails draws nothing and says nothing: the room is for the conversation', () async {
+      store.readFails = const ApiException(0, 'network');
+      await cubit.load();
+      expect(cubit.state.data, isNull);
+      expect(cubit.state.error, isNull);
+      expect(cubit.state.errors, 0);
+    });
+
+    test('a later read that fails keeps what was drawn', () async {
+      store.thread = ThreadDeal(deal: _deal());
+      await cubit.load();
+      store.readFails = const ApiException(500, 'internal');
+      await cubit.load();
+      expect(cubit.state.data!.deal!.id, 'd-1');
+      expect(cubit.state.errors, 0);
+    });
+
+    test('a slow read never lands over a newer one: the later read\'s answer is the one drawn', () async {
+      final Completer<ThreadDeal> slow = Completer<ThreadDeal>();
+      store.gate = slow;
+      final Future<void> first = cubit.load();
+      store.gate = null;
+      store.thread = ThreadDeal(deal: _deal(id: 'new'));
+      await cubit.load();
+      expect(cubit.state.data!.deal!.id, 'new');
+      slow.complete(ThreadDeal(deal: _deal(id: 'old')));
+      await first;
+      expect(cubit.state.data!.deal!.id, 'new', reason: 'the old answer came back last and was dropped');
+    });
+
+    test('a read in flight when a call is made never lands over the call\'s result', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1]);
+      await cubit.load();
+      final Completer<ThreadDeal> slow = Completer<ThreadDeal>();
+      store.gate = slow;
+      final Future<void> read = cubit.load();
+      store.gate = null;
+      store.thread = ThreadDeal(deal: _deal());
+      expect(await cubit.propose(_a1), isTrue);
+      slow.complete(const ThreadDeal(candidates: <DealCandidate>[_a1]));
+      await read;
+      await _settle();
+      expect(cubit.state.data!.deal, isNotNull, reason: 'the stale read would have put the ad back as if nothing was proposed');
+    });
+  });
+
+  group('a read and a call at once', () {
+    test('a read that comes back while a call is on its way is dropped: the call alone changes what is drawn until it answers', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1]);
+      await cubit.load();
+      final Completer<ThreadDeal> slow = Completer<ThreadDeal>();
+      store.gate = slow;
+      final Future<void> read = cubit.load();
+      store.gate = null;
+      final Completer<Deal> write = Completer<Deal>();
+      store.writeGate = write;
+      final Future<bool> call = cubit.propose(_a1);
+      slow.complete(ThreadDeal(deal: _deal(id: 'older')));
+      await read;
+      expect(cubit.state.data!.deal, isNull, reason: 'an old read must not be drawn while the call is on its way');
+      expect(cubit.state.busy, isTrue);
+      write.complete(_deal());
+      expect(await call, isTrue);
+    });
+  });
+
+  group('how often a room may read', () {
+    test('refresh reads when nothing was read, and then at most once in twenty seconds', () async {
+      await cubit.refresh();
+      expect(store.calls.where((String c) => c.startsWith('read')).length, 1);
+      now = now.add(const Duration(seconds: 19));
+      await cubit.refresh();
+      expect(store.calls.where((String c) => c.startsWith('read')).length, 1, reason: 'nineteen seconds is too soon');
+      now = now.add(const Duration(seconds: 1));
+      await cubit.refresh();
+      expect(store.calls.where((String c) => c.startsWith('read')).length, 2, reason: 'twenty is not');
+    });
+
+    test('a read that failed does not start the clock: the next refresh tries again at once', () async {
+      store.readFails = const ApiException(0, 'network');
+      await cubit.refresh();
+      store.readFails = null;
+      await cubit.refresh();
+      expect(store.calls.where((String c) => c.startsWith('read')).length, 2);
+      expect(cubit.state.data, isNotNull);
+    });
+
+    test('load itself is never throttled: the room\'s first read and the read after a call always go', () async {
+      await cubit.load();
+      await cubit.load();
+      expect(store.calls.length, 2);
+    });
+  });
+
+  group('the publisher proposes', () {
+    test('the ad and the thread go to the server; the new deal is drawn at once without that ad, then the server\'s own word', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1, _a2]);
+      await cubit.load();
+      // The read that follows the call waits here, so what is drawn first is what the CALL answered.
+      final Completer<ThreadDeal> followUp = Completer<ThreadDeal>();
+      store.gate = followUp;
+      final bool ok = await cubit.propose(_a1);
+      expect(ok, isTrue);
+      expect(store.calls, <String>['read $_chat', 'propose a-1 $_chat', 'read $_chat'], reason: 'the call, then the server asked again');
+      expect(cubit.state.busy, isFalse);
+      expect(cubit.state.data!.deal!.phase, DealPhase.proposed);
+      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.propertyId), <String>['a-2'], reason: 'the ad proposed leaves the list');
+      followUp.complete(ThreadDeal(deal: _deal(), candidates: const <DealCandidate>[_a2, _a3]));
+      await _settle();
+      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.propertyId), <String>['a-2', 'a-3'], reason: 'the server\'s word replaces the local one');
+    });
+
+    test('while one call is on its way a second tap is ignored: one request, not two', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1]);
+      await cubit.load();
+      final Completer<Deal> gate = Completer<Deal>();
+      store.writeGate = gate;
+      final Future<bool> first = cubit.propose(_a1);
+      expect(cubit.state.busy, isTrue);
+      expect(await cubit.propose(_a1), isFalse, reason: 'the second tap');
+      gate.complete(_deal());
+      expect(await first, isTrue);
+      expect(store.calls.where((String c) => c.startsWith('propose')).length, 1);
+    });
+
+    test('a refusal is said in its own sentence, once; the strip is read again because the world usually moved', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1]);
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'declined_recently'});
+      store.thread = const ThreadDeal();
+      expect(await cubit.propose(_a1), isFalse);
+      expect(cubit.state.error, kDealReasonMessages['declined_recently']);
+      expect(cubit.state.errors, 1);
+      expect(cubit.state.busy, isFalse);
+      await _settle();
+      expect(store.calls.last, 'read $_chat');
+      expect(cubit.state.data!.candidates, isEmpty, reason: 'what the read found replaces the list the refusal came from');
+    });
+
+    test('the same refusal twice is two failures to say', () async {
+      store.writeFails = const ApiException(429, 'rate_limited');
+      await cubit.propose(_a1);
+      await cubit.propose(_a1);
+      expect(cubit.state.errors, 2);
+      expect(cubit.state.error, kDealRateLimited);
+    });
+  });
+
+  group('the person named answers', () {
+    test('only an open proposal addressed to them can be answered: nothing is sent otherwise', () async {
+      expect(await cubit.answer(true), isFalse, reason: 'nothing read yet');
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.owner));
+      await cubit.load();
+      expect(await cubit.answer(true), isFalse, reason: 'the publisher cannot answer their own question');
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, phase: DealPhase.confirmed));
+      await cubit.load();
+      expect(await cubit.answer(true), isFalse, reason: 'a settled deal');
+      expect(store.calls.where((String c) => c.startsWith('answer')), isEmpty);
+    });
+
+    test('yes and no go with the deal\'s id; the deal as it now stands is drawn, the publisher\'s other ads kept', () async {
+      for (final bool accept in <bool>[true, false]) {
+        store = _Store()..thread = ThreadDeal(deal: _deal(mine: DealSide.taker), candidates: const <DealCandidate>[_a2]);
+        final DealCubit c = DealCubit(store, _chat, clock: () => now);
+        addTearDown(c.close);
+        await c.load();
+        store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, phase: accept ? DealPhase.confirmed : DealPhase.declined), candidates: const <DealCandidate>[_a2]);
+        expect(await c.answer(accept), isTrue);
+        expect(store.calls[1], 'answer d-1 $accept');
+        expect(c.state.data!.deal!.phase, accept ? DealPhase.confirmed : DealPhase.declined);
+        expect(c.state.data!.candidates.single.propertyId, 'a-2');
+      }
+    });
+
+    test('an ad that left the live set meanwhile is said so, and the strip is read again', () async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'voided'});
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, phase: DealPhase.voided));
+      expect(await cubit.answer(true), isFalse);
+      expect(cubit.state.error, kDealReasonMessages['voided']);
+      await _settle();
+      expect(cubit.state.data!.deal!.phase, DealPhase.voided);
+    });
+  });
+
+  group('the publisher takes the proposal back', () {
+    test('only their own open proposal; the ad it frees comes back with the server\'s next read', () async {
+      expect(await cubit.withdraw(), isFalse);
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await cubit.load();
+      expect(await cubit.withdraw(), isFalse, reason: 'the person named cannot withdraw it');
+      store.thread = ThreadDeal(deal: _deal());
+      await cubit.load();
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.withdrawn), candidates: const <DealCandidate>[_a1]);
+      expect(await cubit.withdraw(), isTrue);
+      expect(store.calls.where((String c) => c.startsWith('withdraw')), <String>['withdraw d-1']);
+      await _settle();
+      expect(cubit.state.data!.deal!.phase, DealPhase.withdrawn);
+      expect(cubit.state.data!.candidates.single.propertyId, 'a-1');
+    });
+
+    test('a deal already settled is said so', () async {
+      store.thread = ThreadDeal(deal: _deal());
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'deal_settled'});
+      expect(await cubit.withdraw(), isFalse);
+      expect(cubit.state.error, kDealReasonMessages['deal_settled']);
+    });
+  });
+
+  test('a call that comes back after the room is gone changes nothing and breaks nothing', () async {
+    store.thread = const ThreadDeal(candidates: <DealCandidate>[_a1]);
+    await cubit.load();
+    final Completer<Deal> gate = Completer<Deal>();
+    store.writeGate = gate;
+    final Future<bool> call = cubit.propose(_a1);
+    await cubit.close();
+    gate.complete(_deal());
+    expect(await call, isTrue, reason: 'the server took it, whatever became of the room');
+    await _settle();
+    expect(cubit.isClosed, isTrue);
+  });
+
+  test('a read that comes back after the room is gone changes nothing and breaks nothing', () async {
+    final Completer<ThreadDeal> gate = Completer<ThreadDeal>();
+    store.gate = gate;
+    final Future<void> read = cubit.load();
+    await cubit.close();
+    gate.complete(ThreadDeal(deal: _deal()));
+    await read;
+    expect(cubit.isClosed, isTrue);
+  });
+}

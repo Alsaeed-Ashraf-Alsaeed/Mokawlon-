@@ -1,0 +1,117 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'dart:async';
+
+import 'package:flutter_bloc/flutter_bloc.dart';
+
+import '../../data/api/deals_api.dart';
+
+/// What the chat room's deal strip draws (S-A; owner, 10 Nov 2026).
+class DealStripState {
+  const DealStripState({this.data, this.busy = false, this.error, this.errors = 0});
+
+  /// The thread's deal and the ads that can be proposed; null until the first read answers, and after a first read that
+  /// failed: a strip is a help beside the conversation, so what it cannot read it does not draw.
+  final ThreadDeal? data;
+
+  /// One call is on its way: a second tap on a button waits for it.
+  final bool busy;
+
+  /// The sentence the last failed call came to, said once by whoever listens to [errors].
+  final String? error;
+
+  /// How many calls have failed. The same sentence twice in a row is still two failures to say.
+  final int errors;
+
+  DealStripState copyWith({ThreadDeal? data, bool? busy, String? error, int? errors}) => DealStripState(
+        data: data ?? this.data,
+        busy: busy ?? this.busy,
+        error: error ?? this.error,
+        errors: errors ?? this.errors,
+      );
+}
+
+/// One room's view of the property deal: what is read for its thread, and the four things a person does with it (S-A).
+///
+/// Reads are numbered: an answer that comes back after a newer read or a call began is dropped, so a slow first read can
+/// never put an old proposal back over the deal that call has just made.
+class DealCubit extends Cubit<DealStripState> {
+  DealCubit(this._store, this.chatId, {DateTime Function()? clock})
+      : _clock = clock ?? DateTime.now,
+        super(const DealStripState());
+
+  final DealStore _store;
+  final String chatId;
+  final DateTime Function() _clock;
+
+  int _reads = 0;
+  DateTime? _answeredAt;
+
+  /// Reads the thread's deal. A failed read keeps what was drawn and says nothing: the room is for the conversation.
+  Future<void> load() async {
+    final int mine = ++_reads;
+    try {
+      final ThreadDeal data = await _store.threadDeal(chatId);
+      if (isClosed || mine != _reads) return;
+      _answeredAt = _clock();
+      emit(state.copyWith(data: data));
+    } catch (_) {
+      // Nothing is drawn for a read that failed, and nothing is said.
+    }
+  }
+
+  /// A read, unless one was answered less than [age] ago: for the moments the room only SUSPECTS the deal moved (the other
+  /// party wrote, the app came back), so a chatty pair does not read it on every message.
+  Future<void> refresh({Duration age = const Duration(seconds: 20)}) async {
+    final DateTime? at = _answeredAt;
+    if (at != null && _clock().difference(at) < age) return;
+    await load();
+  }
+
+  /// The publisher proposes [pick] to the other party of this thread. True when the server took it.
+  Future<bool> propose(DealCandidate pick) => _call(
+        () => _store.propose(propertyId: pick.propertyId, chatId: chatId),
+        (ThreadDeal before, Deal made) => ThreadDeal(
+          deal: made,
+          candidates: <DealCandidate>[for (final DealCandidate c in before.candidates) if (c.propertyId != made.propertyId) c],
+        ),
+      );
+
+  /// The person named answers the open proposal addressed to them. True when the server took it.
+  Future<bool> answer(bool accept) {
+    final Deal? open = state.data?.deal;
+    if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.taker) return Future<bool>.value(false);
+    return _call(() => _store.answer(open.id, accept: accept), _keepCandidates);
+  }
+
+  /// The publisher takes their open proposal back. True when the server took it.
+  Future<bool> withdraw() {
+    final Deal? open = state.data?.deal;
+    if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.owner) return Future<bool>.value(false);
+    return _call(() => _store.withdraw(open.id), _keepCandidates);
+  }
+
+  static ThreadDeal _keepCandidates(ThreadDeal before, Deal now) => ThreadDeal(deal: now, candidates: before.candidates);
+
+  /// One call: drawn at once from the deal it answers, then read again, because the server knows the rest (the ad a
+  /// withdrawal frees, a proposal that voided meanwhile). A refusal is read again too: it usually means the world moved.
+  Future<bool> _call(Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw) async {
+    if (isClosed || state.busy) return false;
+    final ThreadDeal before = state.data ?? const ThreadDeal();
+    emit(state.copyWith(busy: true));
+    _reads++;
+    try {
+      final Deal now = await call();
+      if (isClosed) return true;
+      emit(DealStripState(data: draw(before, now), busy: false, error: state.error, errors: state.errors));
+      unawaited(load());
+      return true;
+    } catch (e) {
+      if (isClosed) return false;
+      emit(state.copyWith(busy: false, error: dealFailureText(e), errors: state.errors + 1));
+      unawaited(load());
+      return false;
+    }
+  }
+}
