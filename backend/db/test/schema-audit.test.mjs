@@ -232,6 +232,11 @@ const APP_DEFINERS = [
   { sig: 'property_deal_propose(uuid,uuid)', call: 'property_deal_propose($1, $2)', open: null },
   { sig: 'property_deal_answer(uuid,boolean)', call: 'property_deal_answer($1, true)', open: null },
   { sig: 'property_deal_withdraw(uuid)', call: 'property_deal_withdraw($1)', open: null },
+  // S-B (0402): the property rating. The doors derive the caller and refuse one with no session; the button's question answers false for it.
+  { sig: 'property_review_write(uuid,numeric,text)', call: "property_review_write($1, 4, 'x')", open: null },
+  { sig: 'property_review_reply(uuid,text)', call: "property_review_reply($1, 'x')", open: null },
+  { sig: 'property_review_can_write(uuid)', call: 'property_review_can_write($1)',
+    open: 'answers only about the caller\'s own deal as the person named; a caller with no session is nobody, and gets false' },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
   { sig: 'contractor_is_visible(uuid)', call: 'contractor_is_visible($1)',
@@ -1184,15 +1189,22 @@ describe('every table can be addressed and secured', () => {
     // `mokawlon_app` 104 -> 106: `advert_contacts` and `property_deals` (0396), the property deal's two tables. The app reads
     // them under their policies (the owner reads the contacts of their own ads; the two parties read their deal); the
     // reporting role and the worker read neither.
+    // `mokawlon_app` 106 -> 108: `property_reviews` and `account_ratings` (0402), the property rating and the two counters. The app
+    // reads them under their policies (a live account's are public); the reporting role and the worker read neither.
     const EXPECTED_READABLE = {
-      mokawlon_app: 106, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 108, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
+    // Every role's client is closed in the `finally` below. The exact-count `assert.fail` further down fires between the connect
+    // and the `c.end()`, and an open client keeps node alive after the last test: a red here did not fail the run, it never
+    // finished it (a grant given to mokawlon_ro hung this file for 15 minutes, found by a mutation round).
+    const opened = [];
     try {
       for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) {
         const c = new pg.Client({ connectionString: url.replace('mokawlon_owner', role) });
         await c.connect();
+        opened.push(c);
         const rels = (await db.query(`
           SELECT c.relname AS r FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
            WHERE n.nspname = 'public' AND c.relkind IN ('r','v','m')
@@ -1235,6 +1247,7 @@ describe('every table can be addressed and secured', () => {
         seen[role] = broke; vacuous[role] = empty;
       }
     } finally {
+      for (const c of opened) await c.end().catch(() => {});
       await db.query('BEGIN');
       await db.query("SELECT set_config('app.role','etl',true)");
       await db.query('DELETE FROM accounts WHERE id = $1', [who]);
@@ -3000,6 +3013,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'trg_properties_void_deals',                         // S-A: an ad that left the live set voids its open proposal (0396)
       'advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw',  // S-A: the property deal (0396)
+      'property_review_write', 'property_review_reply', 'property_review_can_write',  // S-B: the property rating (0402)
+      'account_rating_add', 'trg_rating_delta',            // S-B: the rating counters, by delta (0402)
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)
@@ -4014,6 +4029,10 @@ describe('a grant cannot be talked into anything', () => {
       // inside the write itself. No row holds a result of another function that a new body could recompute differently.
       ['the property deal: a contact noted, a proposal made, answered and withdrawn (0396), first called from core',
        ['advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw']],
+      // S-B (0402): the property rating. A rating is a moment (the person's stars and words, the day), and the counters move by
+      // the delta of the row that changed: no row holds a result of another function that a new body could recompute differently.
+      ['the property rating: written, answered once, asked about (0402), first called from core; and the counter writer the trigger calls',
+       ['property_review_write', 'property_review_reply', 'property_review_can_write', 'account_rating_add']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

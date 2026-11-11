@@ -376,6 +376,14 @@ export interface AccountModeration {
   until: Timestamp | null;
 }
 
+export interface AccountRatings {
+  accountId: string;
+  projectCount: Generated<number>;
+  projectSum: Generated<Numeric>;
+  propertyCount: Generated<number>;
+  propertySum: Generated<Numeric>;
+}
+
 export interface Accounts {
   aboutMe: Generated<string>;
   cityId: number | null;
@@ -1622,6 +1630,22 @@ export interface PropertyOfferTypes {
   priceUnitLabel: Generated<string>;
 }
 
+export interface PropertyReviews {
+  body: Generated<string>;
+  dealId: string;
+  deletedAt: Timestamp | null;
+  deletedBy: string | null;
+  deleteReason: string | null;
+  id: Generated<string>;
+  propertyId: string;
+  rate: Numeric;
+  raterId: string;
+  repliedAt: Timestamp | null;
+  reply: string | null;
+  subjectId: string;
+  writtenAt: Generated<Timestamp>;
+}
+
 export interface PropertyTypeOffers {
   offerKey: string;
   ordinal: number;
@@ -2211,6 +2235,7 @@ export interface DB {
   accountDeleteCodes: AccountDeleteCodes;
   accountIdentity: AccountIdentity;
   accountModeration: AccountModeration;
+  accountRatings: AccountRatings;
   accounts: Accounts;
   advertContacts: AdvertContacts;
   appConfig: AppConfig;
@@ -2297,6 +2322,7 @@ export interface DB {
   propertyGroups: PropertyGroups;
   propertyImages: PropertyImages;
   propertyOfferTypes: PropertyOfferTypes;
+  propertyReviews: PropertyReviews;
   propertyTypeOffers: PropertyTypeOffers;
   propertyTypes: PropertyTypes;
   proposedStages: ProposedStages;

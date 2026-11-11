@@ -48,7 +48,8 @@ void main() {
   test('every field the server requires of a DEAL is one the client reads, and the two sides are `owner` and `taker`', () {
     final RegExpMatch required = RegExp(r"required: \[('id'[^\]]*)\]").firstMatch(_routes)!;
     final Set<String> fields = <String>{for (final RegExpMatch m in RegExp(r"'([a-zA-Z]+)'").allMatches(required[1]!)) m[1]!};
-    expect(fields, <String>{'id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt'});
+    // `review` (the deal's one live rating, or null) and `canRate` (may the caller rate it now) are S-B's (migration 0402); the client reads both.
+    expect(fields, <String>{'id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'});
     for (final String f in fields) {
       expect(_client, contains("json['$f']"), reason: 'the client never reads `$f`');
     }

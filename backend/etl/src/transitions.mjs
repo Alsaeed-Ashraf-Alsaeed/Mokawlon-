@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-six have nothing to present on load, each declared in
+// and thirty-eight have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -104,6 +104,15 @@ const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes ba
 const VOIDS_DEAL = 'it voids the open deal proposal of an ad that leaves the live set (0396). A deal is made only by an '
   + 'owner\'s proposal in the app after cutover and no loader writes `property_deals`, so a property inserted at its final '
   + 'state has no open proposal for it to void.';
+// 0402 (S-B, the rating counters): a review that is re-rated, taken down, put back or moved to another subject moves the counter of
+// the account it is about (`account_ratings`). The loader inserts each review ONCE, at its final state, taken down or not, and the
+// AFTER INSERT trigger of the same function counts what is inserted (`reviews_rating_delta_row`, `property_reviews_rating_delta_row`:
+// a review that arrives taken down adds nothing), so a row inserted at its final state skips nothing this one does. A change after
+// cutover is an UPDATE and fires it. Verifier H holds the claim by a recount: every account's counters against the reviews that loaded.
+const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a review\'s rate, takedown or subject makes (0402). The '
+  + 'load inserts each review once, at its final state, and the INSERT trigger of the same function counts a review as inserted '
+  + '(nothing, for one that arrives taken down), so a row inserted at its final state skips nothing it does; verifier H recounts '
+  + 'every account\'s counters against the reviews that loaded.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -155,6 +164,7 @@ export const NO_TRANSITION = {
     properties_touch: by('touch_updated_at', STAMPS),
     properties_void_deals: by('trg_properties_void_deals', VOIDS_DEAL),
   },
+  property_reviews: { property_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by
   // B5 and B6 dropping a picture under it after cutover (`portfolio_report_hold`); no loader writes
   // `report_held_photos`, so a report the load inserts at its closed status holds nothing for the close to let go.
@@ -169,6 +179,7 @@ export const NO_TRANSITION = {
     requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     requests_touch: by('touch_updated_at', STAMPS),
   },
+  reviews: { reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   sponsored_ads: {
     sponsored_ads_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     sponsored_ads_touch: by('touch_updated_at', STAMPS),

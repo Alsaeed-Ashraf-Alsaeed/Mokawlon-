@@ -15,6 +15,16 @@ import type { Queryer } from './properties.ts';
 export const DEAL_STATES = ['proposed', 'confirmed', 'declined', 'withdrawn', 'voided'] as const;
 export type DealState = typeof DEAL_STATES[number];
 
+/** The one rating a confirmed deal carries (S-B, 0402): the person named's stars and words about the owner, and the owner's reply. */
+export interface DealReview {
+  id: string;
+  rate: number;
+  body: string;
+  writtenAt: string;
+  reply: string | null;
+  repliedAt: string | null;
+}
+
 export interface Deal {
   id: string;
   propertyId: string;
@@ -25,6 +35,10 @@ export interface Deal {
   mine: 'owner' | 'taker';
   proposedAt: string;
   answeredAt: string | null;
+  /** The live rating of this deal, as either party reads it; null when none (a taken-down one reads as none). */
+  review: DealReview | null;
+  /** Whether the CALLER may rate this deal now: only the person named, on a confirmed deal, nothing rated for the deal or the PAIR. */
+  canRate: boolean;
 }
 
 /** An ad of the caller's that this thread's other party contacted and that can be proposed now. */
@@ -33,16 +47,35 @@ export interface DealCandidate { propertyId: string; title: string }
 export interface ThreadDeal {
   /** The pair's open proposal if there is one, else its newest deal; null when they have none. */
   deal: Deal | null;
-  /** The caller's ads the other party contacted, live, not wanted, with no open proposal: at most five, newest contact first. */
+  /**
+   * The caller's ads the other party contacted, live, not wanted, with no open proposal and none THIS person declined in the last day
+   * (the door's declined_recently: the strip does not offer what the door will refuse): at most five, newest contact first.
+   */
   candidates: DealCandidate[];
 }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
 
+// `review` is read through row security (a taken-down rating is not shown to anybody on a deal), `can_rate` through the button's
+// question (property_review_can_write, 0402), which also sees a taken-down rating: it is the door's own rule.
 const DEAL_COLUMNS = `d.id, d.property_id, d.property_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
         CASE WHEN d.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM properties_live l WHERE l.id = d.property_id)
-             THEN 'voided' ELSE d.state::text END AS state`;
+             THEN 'voided' ELSE d.state::text END AS state,
+        (SELECT jsonb_build_object('id', r.id, 'rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
+                                   'reply', r.reply, 'repliedAt', r.replied_at)
+           FROM property_reviews r WHERE r.deal_id = d.id) AS review,
+        property_review_can_write(d.id) AS can_rate`;
+
+const dealReview = (v: unknown): DealReview | null => {
+  if (v === null || v === undefined) return null;
+  const r = v as Record<string, unknown>;
+  return {
+    id: String(r.id), rate: Number(r.rate), body: String(r.body ?? ''), writtenAt: iso(r.writtenAt),
+    reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
+    repliedAt: r.repliedAt === null || r.repliedAt === undefined ? null : iso(r.repliedAt),
+  };
+};
 
 const deal = (r: Record<string, unknown>): Deal => ({
   id: String(r.id),
@@ -52,6 +85,8 @@ const deal = (r: Record<string, unknown>): Deal => ({
   mine: r.is_owner === true ? 'owner' : 'taker',
   proposedAt: iso(r.proposed_at),
   answeredAt: r.answered_at === null || r.answered_at === undefined ? null : iso(r.answered_at),
+  review: dealReview(r.review),
+  canRate: r.can_rate === true,
 });
 
 /** One deal as its parties read it (row security: anybody else gets null, one answer for not-yours and not-there). */
@@ -86,6 +121,9 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
        FROM advert_contacts c JOIN properties_live l ON l.id = c.advert_id
       WHERE c.kind = 'property' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
         AND NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')
+        AND NOT EXISTS (SELECT 1 FROM property_deals x
+                         WHERE x.property_id = l.id AND x.taker_id = $2 AND x.state = 'declined'
+                           AND x.answered_at > now() - interval '24 hours')
       ORDER BY c.first_at DESC, c.advert_id DESC
       LIMIT 5`, [me, other]);
   return {

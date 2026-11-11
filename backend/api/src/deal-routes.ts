@@ -28,19 +28,40 @@ const ERROR_WITH_FIELD = {
 // project that takes no more quotes, and the apps map it to THAT sentence. The database door's own outcome is still `not_open`.
 const SETTLED = 'deal_settled';
 
+// The deal on the wire, here and in the rating route (property-review-routes.ts), which answers the same object. `review` is the
+// deal's one live rating (S-B, 0402) and `canRate` whether the CALLER may rate it now.
+// The list of required fields STAYS ABOVE `properties`: the app's pin (mobile-app/test/deals_wire_pin_test.dart) reads the first such list in
+// this file that begins with the id as the deal's field set, and the rating nested below has a list of its own, which must come after it
+// (and no comment here may spell the list out, for the pin reads comments too).
+export const DEAL_SCHEMA = {
+  type: 'object', additionalProperties: false,
+  required: ['id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'],
+  properties: {
+    id: { type: 'string' }, propertyId: { type: 'string' }, propertyTitle: { type: 'string' },
+    state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
+    proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
+    review: {
+      anyOf: [
+        {
+          type: 'object', additionalProperties: false,
+          properties: {
+            id: { type: 'string' }, rate: { type: 'number' }, body: { type: 'string' }, writtenAt: { type: 'string' },
+            reply: { type: ['string', 'null'] }, repliedAt: { type: ['string', 'null'] },
+          },
+          required: ['id', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt'],
+        },
+        { type: 'null' },
+      ],
+    },
+    canRate: { type: 'boolean' },
+  },
+} as const;
+
 export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const REFUSALS = { ...errorResponses, 400: ERROR_WITH_FIELD, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };
-  const DEAL = {
-    type: 'object', additionalProperties: false,
-    properties: {
-      id: { type: 'string' }, propertyId: { type: 'string' }, propertyTitle: { type: 'string' },
-      state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
-      proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
-    },
-    required: ['id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt'],
-  } as const;
+  const DEAL = DEAL_SCHEMA;
   const ONE_DEAL = { type: 'object', additionalProperties: false, properties: { deal: DEAL }, required: ['deal'] } as const;
 
   // The owner proposes. 200 {deal}. 404 for an ad that is not theirs, a thread that is not theirs, or a person who never contacted

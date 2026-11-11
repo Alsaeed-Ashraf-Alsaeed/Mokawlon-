@@ -706,7 +706,7 @@ export const countersRecompute = {
 };
 
 /**
- * H — every contractor's rating and criteria averages equal a recount of the reviews that loaded.
+ * H — every contractor's rating and criteria averages, and every account's rating counters (0402), equal a recount of the reviews that loaded.
  *
  * `trg_reviews_aggregate` and `trg_review_criteria_touch` maintain them, with no ETL guard today, so
  * the load recomputes each subject as its reviews arrive, from scratch. This repo adds `IF
@@ -757,7 +757,32 @@ export const ratingsRecount = {
       bad.push(`profile ${c.account_id.slice(0, 8)}: ${c.criterion} is ${c.held ?? 'absent'} `
                + `but a recount of its reviews gives ${c.want ?? 'none'}`);
     }
-    return { ok: bad.length === 0, counts: { profilesOff: profiles.length, criteriaOff: criteria.length },
+    // THE COUNTERS BY DELTA (S-B, 0402): `account_ratings` is kept by trigger from the reviews and the property reviews, for EVERY
+    // subject (a customer too, which the contractor cache is not). A trigger that stood aside for the loader (`IF app_is_etl()`)
+    // would leave every counter at nothing while the load looked fine, so the recount is made here as well: the live (not taken
+    // down) rows, per subject, against the row held. A held row at zero beside no reviews is right, and so is no row.
+    const { rows: counters } = await sql.query(
+      `WITH want AS (
+         SELECT account_id, sum(pc)::int AS project_count, sum(ps) AS project_sum, sum(rc)::int AS property_count, sum(rs) AS property_sum
+           FROM (SELECT subject_id AS account_id, count(*) AS pc, sum(rate) AS ps, 0 AS rc, 0::numeric AS rs
+                   FROM reviews WHERE deleted_at IS NULL GROUP BY 1
+                 UNION ALL
+                 SELECT subject_id, 0, 0::numeric, count(*), sum(rate) FROM property_reviews WHERE deleted_at IS NULL GROUP BY 1) u
+          GROUP BY 1)
+       SELECT coalesce(h.account_id, w.account_id) AS account_id,
+              coalesce(h.project_count, 0) AS hpc, coalesce(h.project_sum, 0)::numeric(12,1)::text AS hps,
+              coalesce(h.property_count, 0) AS hrc, coalesce(h.property_sum, 0)::numeric(12,1)::text AS hrs,
+              coalesce(w.project_count, 0) AS wpc, coalesce(w.project_sum, 0)::numeric(12,1)::text AS wps,
+              coalesce(w.property_count, 0) AS wrc, coalesce(w.property_sum, 0)::numeric(12,1)::text AS wrs
+         FROM account_ratings h FULL JOIN want w USING (account_id)
+        WHERE coalesce(h.project_count, 0) <> coalesce(w.project_count, 0) OR coalesce(h.project_sum, 0) <> coalesce(w.project_sum, 0)
+           OR coalesce(h.property_count, 0) <> coalesce(w.property_count, 0) OR coalesce(h.property_sum, 0) <> coalesce(w.property_sum, 0)`);
+    for (const c of counters) {
+      // the WHOLE id: the first eight characters of a uuidv7 are its creation minute, shared by every account a load made in that minute
+      bad.push(`account ${c.account_id}: counters ${c.hpc}/${c.hps} projects and ${c.hrc}/${c.hrs} properties `
+               + `but a recount gives ${c.wpc}/${c.wps} and ${c.wrc}/${c.wrs}`);
+    }
+    return { ok: bad.length === 0, counts: { profilesOff: profiles.length, criteriaOff: criteria.length, countersOff: counters.length },
              detail: bad.slice(0, 8) };
   },
 };
@@ -862,7 +887,7 @@ export const engagementsWellFormed = {
  *
  * WHAT ITS SET IS. Every trigger that fires on UPDATE and never on INSERT, read
  * from `pg_trigger.tgtype`'s bits, Postgres's own definition: forty-one at
- * 0373, forty-two at 0396. It was the ones whose definition reads `UPDATE OF`, seven, which left a
+ * 0373, forty-two at 0396, forty-four at 0402. It was the ones whose definition reads `UPDATE OF`, seven, which left a
  * transition written with `WHEN` alone outside it (LB-6f F2). And it is checked a
  * TRIGGER at a time, as `table.trigger`, where the plan was a table at a time and
  * a second such trigger on a planned table passed (LB-6f F1).

@@ -221,7 +221,8 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
       const row = (await dealRows(ad))[0];
       assert.equal(res.body, JSON.stringify({ deal: {
         id: row.id, propertyId: ad, propertyTitle: TITLE, state: 'proposed', mine: 'owner',
-        proposedAt: (await owner!.query('SELECT proposed_at FROM property_deals WHERE id = $1', [row.id])).rows[0].proposed_at.toISOString(), answeredAt: null } }));
+        proposedAt: (await owner!.query('SELECT proposed_at FROM property_deals WHERE id = $1', [row.id])).rows[0].proposed_at.toISOString(), answeredAt: null,
+        review: null, canRate: false } }));
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
       assert.deepEqual([row.owner_id, row.taker_id, row.state], [o.id, t.id, 'proposed']);
       // The person named is asked, once, by a notice that opens the chat list and names the sender.
@@ -357,7 +358,8 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
       assert.equal(res.statusCode, 200, res.body);
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
-        id, propertyId: ad, propertyTitle: TITLE, state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt } }));
+        id, propertyId: ad, propertyTitle: TITLE, state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt,
+        review: null, canRate: true } }));   // the person named may rate it now (S-B, 0402)
       assert.ok(typeof d.answeredAt === 'string' && !Number.isNaN(Date.parse(d.answeredAt)));
       assert.equal(await dealStatus(ad), 'closed');
       assert.deepEqual(await notices(o), [{
@@ -475,7 +477,7 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
       assert.equal(res.statusCode, 200, res.body);
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
-        id, propertyId: ad, propertyTitle: TITLE, state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt } }));
+        id, propertyId: ad, propertyTitle: TITLE, state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false } }));
       assert.deepEqual(await notices(t), [{
         type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${TITLE}».`,
         target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
@@ -529,6 +531,36 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       const after = (await strip(app, o, made[0].thread)).json();
       assert.deepEqual(after.candidates.map((x: { propertyId: string }) => x.propertyId), made.slice(0, 5).reverse().map((m) => m.ad), 'the proposed ad left the offer and the sixth came in');
       assert.equal(after.deal.propertyId, made[5].ad); assert.equal(after.deal.state, 'proposed');
+    } finally { await app.close(); }
+  });
+
+  test('an ad THIS person declined in the last day is not offered again — the door would refuse it (declined_recently) — and after the day it is', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread, id } = await proposed(app);
+      const second = await contacted(app, 'الثانية');
+      assert.deepEqual((await answer(app, t, id, false)).json().deal.state, 'declined');
+      // the strip offers the OTHER ad only; and the door agrees about the declined one
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ propertyId: second.ad, title: 'الثانية' }]);
+      assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'declined_recently' });
+      // a day later the door allows it again, and so does the strip (newest contact first: the second ad was contacted after)
+      await inEtl("UPDATE property_deals SET answered_at = now() - interval '25 hours' WHERE id = $1", [id]);
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [second.ad, ad]);
+      assert.equal((await propose(app, o, ad, thread)).statusCode, 200);
+    } finally { await app.close(); }
+  });
+
+  // (a mutation round: a strip that hid an ad because ANYONE declined it in the last day passed every test above, which had one taker)
+  test('the cooldown is per PERSON: an ad that s declined is hidden from s\'s strip for a day, and still offered on t\'s, where the door agrees', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);                                          // t contacted it
+      const sThread = (await open(app, s, { propertyId: ad })).json().id as string;          // and so did s
+      const p = await propose(app, o, ad, sThread); assert.equal(p.statusCode, 200, p.body);
+      assert.equal((await answer(app, s, p.json().deal.id, false)).json().deal.state, 'declined');
+      assert.deepEqual((await strip(app, o, sThread)).json().candidates, [], 'what s declined is not offered again for s');
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ propertyId: ad, title: TITLE }], 'what s declined is still offered for t');
+      assert.equal((await propose(app, o, ad, thread)).statusCode, 200, 'and the door lets o propose it to t');
     } finally { await app.close(); }
   });
 

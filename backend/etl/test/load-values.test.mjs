@@ -838,6 +838,65 @@ test('H: a rating or a criteria average no review backs is refused, naming the p
   });
 });
 
+// ## H recounts the rating COUNTERS too (S-B, 0402)
+//
+// `account_ratings` is kept by trigger for every subject, a customer included. The load writes reviews as a pipeline would (the
+// loader's own mode), and the counters must come out right by the trigger alone; one that stood aside for the loader would leave
+// every counter at nothing while everything else loaded fine.
+test('H: the rating counters a load keeps agree with a recount; one that misses a review that loaded, or counts one nobody wrote, is refused naming the account (0402)', async (t) => {
+  if (needDb(t)) return;
+  await asPipeline(async () => {
+    const subject = await owner(++tag), rater = await owner(++tag);
+    const [s, r] = [subject, rater].map(async (p) => (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id);
+    const [sid, rid] = [await s, await r];
+    const mine = async () => ((await ratingsRecount.run({ sql: db })).detail ?? []).filter((l) => l.includes(sid));
+    assert.deepEqual(await mine(), [], 'CONTROL: no reviews, no counter row');
+    await db.query('INSERT INTO reviews (subject_id, rater_id, legacy, rate) VALUES ($1, $2, true, 4), ($1, $2, true, 5)', [sid, rid]);
+    assert.deepEqual(await mine(), [], 'CONTROL: the load\'s own reviews moved the counter by the trigger, so it agrees');
+    const held = (await db.query('SELECT project_count, project_sum::float8 AS s FROM account_ratings WHERE account_id = $1', [sid])).rows[0];
+    assert.deepEqual(held, { project_count: 2, s: 9 }, 'the trigger ran in the loader\'s mode');
+    // a counter a trigger that stood aside would leave, and one nobody wrote
+    await db.query('UPDATE account_ratings SET project_count = 1, project_sum = 4 WHERE account_id = $1', [sid]);
+    const off = await mine();
+    assert.equal(off.length, 1, JSON.stringify(off));
+    assert.match(off[0], /counters 1\/4\.0 projects and 0\/0\.0 properties but a recount gives 2\/9\.0 and 0\/0\.0/);
+    await db.query('UPDATE account_ratings SET project_count = 2, project_sum = 9, property_count = 1, property_sum = 3 WHERE account_id = $1', [sid]);
+    const phantom = await mine();
+    assert.match(phantom[0], /and 1\/3\.0 properties but a recount gives 2\/9\.0 and 0\/0\.0/);
+
+    // THE CASES THE HALF ABOVE CANNOT SEE. A mutation round found three recounts that passed every assertion above: one that dropped
+    // the PROPERTY half, one that counted TAKEN-DOWN project reviews, and one that printed no count of the accounts off. So: a property
+    // rating is loaded as the loader writes it (an ad, its confirmed deal, the rating), a taken-down project review is loaded beside it,
+    // and the summary is read, not only the lines.
+    const idOf = async (p) => (await db.query('SELECT id FROM accounts WHERE phone = $1', [p])).rows[0].id;
+    const sid2 = await idOf(await owner(++tag)), rid2 = await idOf(await owner(++tag));
+    const mine2 = async () => ((await ratingsRecount.run({ sql: db })).detail ?? []).filter((l) => l.includes(sid2));
+    const city = (await db.query('SELECT id FROM cities ORDER BY id LIMIT 1')).rows[0].id;
+    const ad = (await db.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, 'شقة للبيع في حي الملقا', 'apartment', 'sale', 'sale', $3, 900000, '{}'::jsonb, '7200012345', ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400))
+       RETURNING id`, [sid2, `h0402-${process.pid}-${tag}`, city])).rows[0].id;
+    const dealId = (await db.query(
+      `INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, answered_at)
+       VALUES ($1, $2, $3, 'شقة', 'confirmed', now()) RETURNING id`, [ad, sid2, rid2])).rows[0].id;
+    await db.query('INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate) VALUES ($1, $2, $3, $4, 3.5)', [dealId, ad, sid2, rid2]);
+    assert.deepEqual(
+      (await db.query('SELECT property_count, property_sum::float8 AS s FROM account_ratings WHERE account_id = $1', [sid2])).rows[0],
+      { property_count: 1, s: 3.5 }, 'the trigger counted a property rating in the loader\'s mode');
+    assert.deepEqual(await mine2(), [], 'a loaded PROPERTY rating moved its counter, and the recount counts it (a recount without the property half calls this account off)');
+    await db.query('INSERT INTO reviews (subject_id, rater_id, legacy, rate, deleted_at) VALUES ($1, $2, true, 2, now())', [sid2, rid2]);
+    assert.deepEqual(await mine2(), [], 'a TAKEN-DOWN project review is in no counter and not in the recount (a recount that counted it calls this account off)');
+    // the summary: nothing off (the first account's phantom put right), then one account off, and the count says so
+    await db.query('UPDATE account_ratings SET project_count = 2, project_sum = 9, property_count = 0, property_sum = 0 WHERE account_id = $1', [sid]);
+    const clean = await ratingsRecount.run({ sql: db });
+    assert.equal(clean.counts.countersOff, 0, JSON.stringify(clean.detail));
+    await db.query('UPDATE account_ratings SET property_count = 0, property_sum = 0 WHERE account_id = $1', [sid2]);
+    const off2 = await ratingsRecount.run({ sql: db });
+    assert.equal(off2.ok, false);
+    assert.equal(off2.counts.countersOff, 1, 'the run counts the accounts whose counters are off');
+  });
+});
+
 // ## A quote's numbers, rounds and milestones move over (LB-3)
 //
 // The loader wrote neither the cost breakdown, the VAT rate, the negotiation rounds nor the proposed

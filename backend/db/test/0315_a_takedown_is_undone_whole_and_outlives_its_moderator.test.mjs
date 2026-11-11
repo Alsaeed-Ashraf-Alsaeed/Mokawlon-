@@ -210,6 +210,8 @@ describe('0315 the whole set: every foreign key that writes NULL into a column a
       'passes by reviewed_at, which properties_reviewer_needs_a_review_time requires whenever reviewed_by is set (0315)'],
     'properties.reviewed_by properties_reviewer_needs_a_review_time': ['CHECK (((reviewed_by IS NULL) OR (reviewed_at IS NOT NULL)))',
       'reviewed_by IS NULL is the first arm (0315)'],
+    'property_reviews.deleted_by property_reviews_takedown_actor_needs_a_takedown': ['CHECK (((deleted_by IS NULL) OR (deleted_at IS NOT NULL)))',
+      'deleted_by IS NULL is the first arm (0402, the shape 0315 gave reviews)'],
     'reports.reported_id reports_check': ['CHECK (((reporter_id IS NULL) OR (reporter_id <> reported_id)))',
       'reporter_id IS NULL OR reporter_id <> reported_id: a NULL makes the comparison NULL, which a CHECK lets through'],
     'reports.reporter_id reports_check': ['CHECK (((reporter_id IS NULL) OR (reporter_id <> reported_id)))',
