@@ -117,11 +117,30 @@ step "building the image (context: api/package*.json, api/src, core — nothing 
 COMMIT="$(git -C "$BACKEND" rev-parse --short=8 HEAD)"
 # The migrations and after-migrate.sql also come from THIS tree and are applied to a long-lived shared database
 # (node-pg-migrate matches by name: the same name with other content later is silent divergence, and a file under
-# a lower number is refused with --wipe-db as the only remedy). So uncommitted changes under db/ stop the deploy.
-if [ -n "$(git -C "$BACKEND" status --porcelain -- db 2>/dev/null)" ] && [ "${MKSTAGE_ALLOW_DIRTY_DB:-0}" != 1 ]; then
-  echo "refusing: backend/db has uncommitted changes — an unpushed migration would be applied to the SHARED database under a clean-looking version." >&2
+# a lower number is refused with --wipe-db as the only remedy). So what ships to the database is held to two rules:
+# it is committed, and it is on origin (README "Rules of the shared database"). Only db/migrations, db/sql and
+# staging/after-migrate.sql reach the database; a dirty db TEST does not stop a deploy. (general, round 2: F1, F1b, nit.)
+DBSHIP="db/migrations db/sql staging/after-migrate.sql"
+# shellcheck disable=SC2086
+if [ -n "$(git -C "$BACKEND" status --porcelain -- $DBSHIP 2>/dev/null)" ] && [ "${MKSTAGE_ALLOW_DIRTY_DB:-0}" != 1 ]; then
+  echo "refusing: what ships to the database has uncommitted changes — an unpushed migration would be applied to the SHARED database under a clean-looking version." >&2
   echo "Commit it, or run with MKSTAGE_ALLOW_DIRTY_DB=1 if you mean it." >&2
   exit 4
+fi
+if [ "${MKSTAGE_ALLOW_UNPUSHED_DB:-0}" != 1 ]; then
+  if ! git -C "$BACKEND" fetch -q origin backend-migration 2>/dev/null; then
+    echo "refusing: could not fetch origin/backend-migration to check which migrations are not pushed yet (MKSTAGE_ALLOW_UNPUSHED_DB=1 skips the check)." >&2
+    exit 4
+  fi
+  # shellcheck disable=SC2086
+  UNPUSHED=$(git -C "$BACKEND" diff --name-only --diff-filter=AM origin/backend-migration...HEAD -- $DBSHIP 2>/dev/null)
+  if [ -n "$UNPUSHED" ]; then
+    echo "refusing: these files reach the SHARED database and are not on origin/backend-migration yet:" >&2
+    printf '  %s\n' $UNPUSHED >&2
+    echo "Migrations apply in number order and a number below an applied one is refused (--wipe-db deletes everybody's accounts)." >&2
+    echo "Push first. If you are the author who holds that number and told the others, MKSTAGE_ALLOW_UNPUSHED_DB=1 deploys it anyway." >&2
+    exit 4
+  fi
 fi
 if [ -n "$(git -C "$BACKEND" status --porcelain -- api core db staging 2>/dev/null)" ]; then
   TAG="${COMMIT}-dirty-$(date +%Y%m%d%H%M%S)"
