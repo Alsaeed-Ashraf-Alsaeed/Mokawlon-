@@ -1,12 +1,16 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
 import '../../logic/moderation/moderator_elevator.dart';
+import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 
 /// The moderator step-up: six digits from an authenticator app.
@@ -27,6 +31,15 @@ import '../../styles/app_theme.dart';
 /// The gate follows [ModeratorSession.changes], so an elevation taken here, or
 /// cleared by a queue the server refused as no longer stepped up, redraws it.
 ///
+/// ## A hold that lapsed asks the profile once, because the server may no longer ask for the code
+///
+/// The elevation is held for twelve hours from the LAST profile load ([ModeratorSession.standing]),
+/// and nothing reads the profile again just because a moderator opened the panel. Where the server no
+/// longer requires the code (`app_is_moderator()` is true at sign-in, 0403) a moderator who comes back
+/// after the twelve hours would meet this form with nothing to type. So a LISTED account whose hold has
+/// lapsed gets ONE profile read before the form is left standing, once per lapse, and where the code is
+/// still required that read answers no again and the form stays, as before.
+///
 /// ## Drawn INSIDE the hub, not in front of the tab
 ///
 /// The الإدارة tab is still drawn for anyone on the list, because a tab that
@@ -34,7 +47,7 @@ import '../../styles/app_theme.dart';
 /// up from. The gate is here instead, which is also what `/admin` does on the
 /// site.
 class ModeratorGate extends StatefulWidget {
-  const ModeratorGate({super.key, required this.child, this.elevator, this.showBack = false});
+  const ModeratorGate({super.key, required this.child, this.elevator, this.showBack = false, this.reread});
 
   /// The hub, shown once the code is accepted.
   final Widget child;
@@ -46,6 +59,10 @@ class ModeratorGate extends StatefulWidget {
   /// notification is a pushed page and does.
   final bool showBack;
 
+  /// The profile read a lapsed hold asks for once; the app's own when none is given — the
+  /// [UsersCubit] above the gate, whose load is where B1 says again whether this account is stepped up.
+  final Future<void> Function()? reread;
+
   @override
   State<ModeratorGate> createState() => _ModeratorGateState();
 }
@@ -56,10 +73,48 @@ class _ModeratorGateState extends State<ModeratorGate> {
   bool _busy = false;
   String? _error;
 
+  /// Whether this gate has asked for the profile since the hold was last live: one ask per lapse. A
+  /// read that moves the hold without making it live must not start the next one.
+  bool _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ModeratorSession.instance.changes.addListener(_askAgain);
+    // After the first frame, never from a build: the read is a request and its answer redraws this gate.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askAgain());
+  }
+
   @override
   void dispose() {
+    ModeratorSession.instance.changes.removeListener(_askAgain);
     _code.dispose();
     super.dispose();
+  }
+
+  void _askAgain() {
+    final ModeratorSession session = ModeratorSession.instance;
+    if (session.isElevated) {
+      _asked = false;
+      return;
+    }
+    if (_asked || !session.isListed || !mounted) return;
+    _asked = true;
+    unawaited(_read());
+  }
+
+  Future<void> _read() async {
+    try {
+      final Future<void> Function()? own = widget.reread;
+      if (own != null) {
+        await own();
+        return;
+      }
+      final UsersCubit users = context.read<UsersCubit>();
+      await users.getCurrentUserData(users.phone);
+    } catch (_) {
+      // A read that fails leaves the form as it was: the code is still the way in.
+    }
   }
 
   Future<void> _submit() async {

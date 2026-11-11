@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -170,6 +171,120 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('التحقق بخطوتين'), findsOneWidget);
       expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    });
+  });
+
+  group('a lapsed hold asks the profile again, once (0403: the server may no longer ask for the code)', () {
+    int reads = 0;
+    setUp(() => reads = 0);
+
+    Future<void> pumpGate(WidgetTester tester, Future<void> Function()? reread, {UsersCubit? users}) async {
+      tester.view.physicalSize = const Size(1200, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final Widget gate = ModeratorGate(
+        elevator: _Elevator((_) => null),
+        reread: reread,
+        child: const Scaffold(body: Text('الصفحة خلف البوابة')),
+      );
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) =>
+            MaterialApp(home: users == null ? gate : BlocProvider<UsersCubit>.value(value: users, child: gate)),
+      ));
+      await tester.pumpAndSettle();
+    }
+
+    List<Object> seen(WidgetTester tester) => <Object>[
+          reads,
+          find.text('الصفحة خلف البوابة').evaluate().length,
+          find.text('التحقق بخطوتين').evaluate().length,
+        ];
+
+    testWidgets('A LISTED ACCOUNT whose hold lapsed is read once; when the server now says yes the hub is drawn, no code typed',
+        (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await pumpGate(tester, () async {
+        reads++;
+        ModeratorSession.instance.standing(listed: true, elevated: true);
+      });
+      expect(seen(tester), <Object>[1, 1, 0]);
+    });
+
+    testWidgets('WHERE THE CODE IS STILL REQUIRED the read says no again: the form stays, and there was exactly one read',
+        (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await pumpGate(tester, () async {
+        reads++;
+        ModeratorSession.instance.standing(listed: true, elevated: false);
+      });
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen(tester), <Object>[1, 0, 1]);
+    });
+
+    testWidgets('A READ THAT MOVES THE HOLD WITHOUT MAKING IT LIVE does not start another read — no loop', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      int stamp = 1000;
+      await pumpGate(tester, () async {
+        reads++;
+        // a hold that changes on every read and is always in the past; the cap only keeps a broken gate from hanging the run
+        if (reads < 6) ModeratorSession.instance.elevatedUntilForTest = DateTime.fromMillisecondsSinceEpoch(stamp++ * 1000);
+      });
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      expect(seen(tester), <Object>[1, 0, 1]);
+    });
+
+    testWidgets('AN ACCOUNT NOT ON THE LIST is never read: there is nothing to step up to', (WidgetTester tester) async {
+      await pumpGate(tester, () async => reads++);
+      expect(seen(tester), <Object>[0, 0, 1]);
+    });
+
+    testWidgets('A QUEUE THAT CLEARS THE HOLD while the hub is shown asks again, once; a hold that was live again re-arms it',
+        (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      await pumpGate(tester, () async => reads++);
+      expect(seen(tester), <Object>[0, 1, 0]);
+      ModeratorSession.instance.clear();
+      await tester.pumpAndSettle();
+      expect(seen(tester), <Object>[1, 0, 1]);
+      ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+      await tester.pumpAndSettle();
+      expect(seen(tester), <Object>[1, 1, 0]);
+      ModeratorSession.instance.clear();
+      await tester.pumpAndSettle();
+      expect(seen(tester), <Object>[2, 0, 1], reason: 'a second lapse is a second read');
+    });
+
+    testWidgets('A READ THAT FAILS leaves the form as it was', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await pumpGate(tester, () async {
+        reads++;
+        throw StateError('offline');
+      });
+      expect(seen(tester), <Object>[1, 0, 1]);
+    });
+
+    testWidgets('THE APP\'S OWN READ is the profile load: GET /me once through the UsersCubit above the gate, and its isModerator opens the hub',
+        (WidgetTester tester) async {
+      final _Api api = _Api((_) => http.Response(
+          jsonEncode(<String, dynamic>{
+            'id': 'a', 'phone': '+966552160050', 'name': 'مشرف', 'role': 'customer', 'isModerator': true, 'isListedModerator': true,
+          }), 200,
+          headers: _json));
+      isGuestUser = false;
+      final UsersCubit cubit = UsersCubit()..meApi = MeApi(api.client);
+      addTearDown(cubit.close);
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await pumpGate(tester, null, users: cubit);
+      expect(api.heard.map((http.Request r) => '${r.method} ${r.url.path}').toList(), <String>['GET /api/v1/me']);
+      expect(<Object>[find.text('الصفحة خلف البوابة').evaluate().length, find.text('التحقق بخطوتين').evaluate().length], <Object>[1, 0]);
+    });
+
+    testWidgets('NO CUBIT ABOVE THE GATE and no read given: nothing is thrown and the form stays', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await pumpGate(tester, null);
+      expect(seen(tester), <Object>[0, 0, 1]);
     });
   });
 
