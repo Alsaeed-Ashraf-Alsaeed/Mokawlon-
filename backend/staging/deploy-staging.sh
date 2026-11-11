@@ -250,10 +250,13 @@ if [ "$LOCAL" = 0 ]; then
   # The text lives in a FILE that Caddy serves, so the Caddy snippet below does not change between deploys and
   # production's Caddy is reloaded only on the first install or when a host changes.
   printf '%s\n' "$VERSION" > "$TMP/version.txt"
-  put "$TMP/version.txt" "$DIR/version.txt"
-  r "chmod 644 $DIR/version.txt"
+  # In its OWN directory: the handle below serves one fixed file from `pub`, so no later edit to it can put the
+  # stack directory (which holds .env) within reach of a request. (gen4, round 2.)
+  r "mkdir -p $DIR/pub && chmod 755 $DIR/pub && rm -f $DIR/version.txt"
+  put "$TMP/version.txt" "$DIR/pub/version.txt"
+  r "chmod 644 $DIR/pub/version.txt"
   {
-    printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\troot * %s\n\t\trewrite * /version.txt\n\t\theader Cache-Control "no-store"\n\t\tfile_server\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$DIR" "${API_PORT:-3001}"
+    printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\troot * %s\n\t\trewrite * /version.txt\n\t\theader Cache-Control "no-store"\n\t\tfile_server\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$DIR/pub" "${API_PORT:-3001}"
     sh "$BACKEND/infra/scripts/caddyfile-for.sh" "$FILES_HOST" 127.0.0.1 < "$BACKEND/infra/caddy/Caddyfile.store" \
       | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g" \
       | awk '{print} /reverse_proxy https:\/\/127\.0\.0\.1:[0-9]+ \{/ {print "\t\t\theader_up Host {host}"}'
