@@ -1,0 +1,130 @@
+# منصة مقاولون — the staging stack: Postgres, the object store, the API and the worker.
+#
+# Every published port is bound to 127.0.0.1. The box has no host firewall and Docker writes its own
+# iptables rules, so a port published as "5433:5432" would be on the internet. Caddy, on the host, is the
+# only thing that listens publicly.
+#
+# Memory is capped per service because the Riyadh box is 1 vCPU / 2 GB and also serves mokawlon.com:
+# the sum below (~1 GB) is what this stack may take from it, and a container that goes over is killed
+# alone instead of the OOM killer choosing among everything on the machine. `memswap_limit` is left at
+# its default, so a spike may use swap rather than die.
+name: mkstage
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "3" }
+
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: mkstage-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PG_SUPER_PASSWORD:?}
+      POSTGRES_DB: mokawlon
+    # Sized for 1 vCPU / ~400 MB. backend/infra/postgres/mokawlon.conf is for the 4 GB boxes.
+    command: >
+      postgres -c shared_buffers=96MB -c effective_cache_size=384MB -c work_mem=4MB
+      -c maintenance_work_mem=48MB -c max_connections=40 -c jit=off
+    volumes: ["db:/var/lib/postgresql"]
+    ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
+    mem_limit: 420m
+    healthcheck:
+      # Over TCP: the entrypoint's temporary server answers on the socket seconds before the real one exists.
+      test: ["CMD-SHELL", "psql -h 127.0.0.1 -U postgres -d mokawlon -tAc 'select 1' >/dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    logging: *logging
+    networks: [net]
+
+  store:
+    # Built from source by deploy-staging.sh (Dockerfile.store) — quay.io stopped serving the image the dev
+    # scripts pin, so there is nothing to pull. The tag names the MinIO release it was built from.
+    image: mkstage-store:minio-2025-09-07
+    pull_policy: never
+    container_name: mkstage-store
+    restart: unless-stopped
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: ${STORE_ROOT_USER:?}
+      MINIO_ROOT_PASSWORD: ${STORE_ROOT_PASSWORD:?}
+    volumes: ["store:/data", "./certs:/root/.minio/certs:ro"]
+    ports: ["127.0.0.1:${STORE_PORT:-9000}:9000"]
+    mem_limit: 220m
+    logging: *logging
+    networks: [net]
+
+  api:
+    image: ${MKSTAGE_API_IMAGE:?}
+    container_name: mkstage-api
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+      store: { condition: service_started }
+    environment:
+      # NO NODE_ENV. 'production' refuses OTP_SENDER=log, and the owner has ruled real SMS/WhatsApp out
+      # until the end: sign-in codes go to this container's log (`docker logs mkstage-api`).
+      HOST: 0.0.0.0
+      PORT: "3001"
+      DATABASE_URL: postgres://mokawlon_app:${PG_APP_PASSWORD:?}@db:5432/mokawlon
+      OTP_SENDER: log
+      OTP_PEPPER: ${OTP_PEPPER:?}
+      JWT_KID: ${JWT_KID:?}
+      JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:?}
+      JWT_PUBLIC_KEY_PEM: ${JWT_PUBLIC_KEY_PEM:?}
+      TOTP_KEK: ${TOTP_KEK:?}
+      NID_ENC_KEY: ${NID_ENC_KEY:?}
+      NAFATH_HMAC_KEY: ${NAFATH_HMAC_KEY:?}
+      # The mock mints its own handshakes: a staging-only condition, named in the log and in /health.
+      NAFATH_PROVIDER: mock
+      NAFATH_ALLOW_MOCK: "1"
+      NAFATH_RETURN_URL: ${SITE_ORIGIN:?}/me/nafath
+      SITE_ORIGIN: ${SITE_ORIGIN:?}
+      # Caddy reaches the published port from the bridge's gateway; only its X-Forwarded-For is believed.
+      TRUST_PROXY: 172.29.0.1
+      PUSH_SENDER: log
+      STORE_ENDPOINT: https://store:9000
+      STORE_ACCESS_KEY_ID: mokawlon-api
+      STORE_SECRET_ACCESS_KEY: ${STORE_API_SECRET:?}
+      STORE_PUBLIC_BASE: https://${FILES_HOST:?}
+      STORE_PRIVATE_BUCKET: private
+      NODE_EXTRA_CA_CERTS: /certs/public.crt
+      NODE_OPTIONS: --max-old-space-size=120
+    volumes: ["./certs/public.crt:/certs/public.crt:ro"]
+    ports: ["127.0.0.1:${API_PORT:-3001}:3001"]
+    mem_limit: 230m
+    logging: *logging
+    networks: [net]
+
+  worker:
+    image: ${MKSTAGE_API_IMAGE:?}
+    container_name: mkstage-worker
+    restart: unless-stopped
+    command: ["node", "src/worker.ts"]
+    depends_on:
+      db: { condition: service_healthy }
+      store: { condition: service_started }
+    environment:
+      DATABASE_URL: postgres://mokawlon_worker:${PG_WORKER_PASSWORD:?}@db:5432/mokawlon
+      PUSH_SENDER: log
+      STORE_ENDPOINT: https://store:9000
+      STORE_ACCESS_KEY_ID: mokawlon-api
+      STORE_SECRET_ACCESS_KEY: ${STORE_API_SECRET:?}
+      STORE_PUBLIC_BASE: https://${FILES_HOST:?}
+      STORE_PRIVATE_BUCKET: private
+      NODE_EXTRA_CA_CERTS: /certs/public.crt
+      NODE_OPTIONS: --max-old-space-size=100
+    volumes: ["./certs/public.crt:/certs/public.crt:ro"]
+    mem_limit: 150m
+    logging: *logging
+    networks: [net]
+
+networks:
+  net:
+    ipam:
+      config: [{ subnet: 172.29.0.0/24, gateway: 172.29.0.1 }]
+
+volumes:
+  db:
+  store:

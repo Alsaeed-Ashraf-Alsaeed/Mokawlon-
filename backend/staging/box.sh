@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# منصة مقاولون — the half of the staging deploy that runs ON THE BOX, from the stack directory
+# (/opt/mkstage). deploy-staging.sh ships it and calls one subcommand per step; the same file runs
+# against a local directory for a dry run, so what the box does is what was tried first.
+#
+#   cd /opt/mkstage && bash box.sh <subcommand> [args]
+#
+# Nothing here touches anything outside this stack: containers are all `mkstage-*`, the compose project
+# is `mkstage`, and the only file outside the directory is /etc/caddy/Caddyfile, between its markers.
+set -euo pipefail
+DIR=$(pwd)
+DC() { docker compose -p mkstage -f "$DIR/compose.yml" --env-file "$DIR/.env" --env-file "$DIR/image.env" "$@"; }
+get() { grep -m1 "^$1=" "$DIR/.env" | cut -d= -f2-; }
+psql_super() { docker exec -i mkstage-db psql -U postgres -d mokawlon -q -v ON_ERROR_STOP=1 "$@"; }
+
+case "${1:?subcommand}" in
+  env)  # env <api host> <files host> <site origin> — only the first time; a second run keeps every secret
+    if [ -f .env ]; then echo "env: kept (secrets are created once)"; exit 0; fi
+    umask 077
+    sh gen-env.sh "$2" "$3" "$4" > .env.tmp
+    for v in DB_PORT STORE_PORT API_PORT; do
+      if [ -n "${!v:-}" ]; then echo "$v=${!v}" >> .env.tmp; fi
+    done
+    mv .env.tmp .env
+    echo "env: created" ;;
+
+  certs)  # the store speaks TLS inside the stack and behind Caddy, as on the store box
+    if [ -f certs/public.crt ]; then echo "certs: kept"; exit 0; fi
+    mkdir -p certs
+    openssl req -x509 -newkey rsa:2048 -sha256 -days 825 -nodes \
+      -keyout certs/private.key -out certs/public.crt -subj "/CN=store" \
+      -addext "subjectAltName=DNS:store,DNS:localhost,IP:127.0.0.1" 2>/dev/null
+    chmod 644 certs/private.key   # read by the container's own user; a throwaway key on a root-only directory
+    echo "certs: created" ;;
+
+  up-data)  # the database and the store, and wait until the database answers over TCP
+    DC up -d --wait db store ;;
+
+  roles-exist)
+    docker exec mkstage-db psql -U postgres -d mokawlon -tAc "select count(*) from pg_roles where rolname = 'mokawlon_owner'" ;;
+
+  bootstrap)  # bootstrap.sql on stdin, as the superuser
+    psql_super ;;
+
+  passwords)  # bootstrap creates the four roles without passwords; safe to repeat
+    {
+      printf "ALTER ROLE mokawlon_owner  PASSWORD '%s';\n" "$(get PG_OWNER_PASSWORD)"
+      printf "ALTER ROLE mokawlon_app    PASSWORD '%s';\n" "$(get PG_APP_PASSWORD)"
+      printf "ALTER ROLE mokawlon_worker PASSWORD '%s';\n" "$(get PG_WORKER_PASSWORD)"
+      printf "ALTER ROLE mokawlon_ro     PASSWORD '%s';\n" "$(get PG_RO_PASSWORD)"
+    } | psql_super ;;
+
+  store-buckets)  # backend/infra/scripts/store-buckets.sh on stdin — the same lines the store box runs
+    for _ in $(seq 1 60); do
+      curl -fsk "https://127.0.0.1:${STORE_PORT:-9000}/minio/health/live" >/dev/null 2>&1 && break
+      sleep 1
+    done
+    docker exec mkstage-store mc alias set local https://127.0.0.1:9000 "$(get STORE_ROOT_USER)" "$(get STORE_ROOT_PASSWORD)" --insecure >/dev/null
+    docker exec -i -e STORE_API_SECRET="$(get STORE_API_SECRET)" mkstage-store sh -s -- local --insecure
+    echo "buckets: $(docker exec mkstage-store mc ls --insecure local | awk '{print $NF}' | tr '\n' ' ')" ;;
+
+  secret)  get "$2" ;;
+
+  countries)
+    docker exec mkstage-db psql -U mokawlon_owner -d mokawlon -tAc "select count(*) from countries" ;;
+
+  seed)  # the reference seed on stdin, as the owner role
+    docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
+
+  up-app)  # (re)creates the API and the worker only if their image changed
+    DC up -d api worker ;;
+
+  rollback)  # back to the image the previous deploy ran
+    [ -f image.env.prev ] || { echo "no previous image recorded" >&2; exit 1; }
+    cp image.env.prev image.env
+    DC up -d api worker ;;
+
+  wait-api)
+    for _ in $(seq 1 60); do
+      if curl -fsS "http://127.0.0.1:${API_PORT:-3001}/health"; then echo; exit 0; fi
+      sleep 1
+    done
+    echo "api: no healthy answer in 60s" >&2
+    docker logs --tail 30 mkstage-api >&2 || true
+    exit 1 ;;
+
+  caddy-install)  # caddy-snippet beside this file → /etc/caddy/Caddyfile, between markers, validated first
+    F=/etc/caddy/Caddyfile
+    [ -f "$F.pre-mkstage" ] || cp -p "$F" "$F.pre-mkstage"
+    awk '/^# BEGIN mkstage/{skip=1} !skip{a[++n]=$0} /^# END mkstage/{skip=0}
+         END{while(n>0 && a[n]=="") n--; for(i=1;i<=n;i++) print a[i]}' "$F" > "$DIR/Caddyfile.rest"
+    { cat "$DIR/Caddyfile.rest"; echo; echo "# BEGIN mkstage (backend/staging/deploy-staging.sh owns everything down to the END marker)"
+      cat "$DIR/caddy-snippet"; echo "# END mkstage"; } > "$DIR/Caddyfile.next"
+    if cmp -s "$DIR/Caddyfile.next" "$F"; then echo "caddy: unchanged"; exit 0; fi
+    if ! caddy validate --config "$DIR/Caddyfile.next" --adapter caddyfile >/dev/null 2>"$DIR/caddy-validate.err"; then
+      echo "caddy: the new config does not validate; NOTHING was changed" >&2
+      cat "$DIR/caddy-validate.err" >&2
+      exit 1
+    fi
+    install -m 644 "$DIR/Caddyfile.next" "$F"
+    systemctl reload caddy
+    echo "caddy: reloaded" ;;
+
+  status)  DC ps ;;
+
+  *) echo "unknown subcommand: $1" >&2; exit 2 ;;
+esac

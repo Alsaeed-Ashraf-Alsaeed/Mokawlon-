@@ -41,4 +41,6 @@ try {
 const app = buildServer(built.deps);
 
 const port = Number(process.env.PORT ?? 3001);
-await app.listen({ port, host: '127.0.0.1' });
+// Loopback unless told otherwise. A container needs HOST=0.0.0.0 (its own loopback is unreachable from the
+// published port); the staging compose sets it and publishes the port on the host's 127.0.0.1 only.
+await app.listen({ port, host: process.env.HOST || '127.0.0.1' });

@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+# منصة مقاولون — the object store (MinIO + its client), built from source.
+#
+# WHY THIS EXISTS. `backend/api/scripts/store-dev-up.sh` pins quay.io/minio/minio@sha256:14cea493…, and on
+# 11 Nov 2026 quay.io answered 401 UNAUTHORIZED to an anonymous pull of it, by digest and by tag, from the
+# Riyadh box AND from a developer's laptop. MinIO stopped publishing images for its free edition and the
+# repository is archived. The one remaining copy was an arm64 image in a developer's Docker cache — useless
+# on an amd64 server — so the server's store is built here from the SAME two releases the old image carried:
+#
+#   minio  RELEASE.2025-09-07T16-13-09Z   commit 01ce918d8279a20e4706b96a64396146894adee4
+#   mc     RELEASE.2025-08-13T08-35-41Z   commit 7394ce0dd2a80935aded936b09fa12cbb3cb8096
+#          (what `mc --version` printed inside the pinned image)
+#
+# Pinned by COMMIT, not tag: a tag can be moved. Cross-compiled on the build machine (no emulation), static
+# (CGO off), so the result runs on a bare alpine. MinIO is AGPL-3.0; this is an internal test store, and its
+# source is the public repository above.
+FROM --platform=$BUILDPLATFORM golang:1.24 AS build
+ARG TARGETOS=linux
+ARG TARGETARCH
+ARG MINIO_COMMIT=01ce918d8279a20e4706b96a64396146894adee4
+ARG MC_COMMIT=7394ce0dd2a80935aded936b09fa12cbb3cb8096
+ENV CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH GOFLAGS=-trimpath
+WORKDIR /src
+RUN git init -q minio && cd minio && git remote add origin https://github.com/minio/minio.git \
+ && git fetch -q --depth 1 origin "$MINIO_COMMIT" && git checkout -q FETCH_HEAD \
+ && go build -o /out/minio .
+RUN git init -q mc && cd mc && git remote add origin https://github.com/minio/mc.git \
+ && git fetch -q --depth 1 origin "$MC_COMMIT" && git checkout -q FETCH_HEAD \
+ && go build -o /out/mc .
+
+FROM alpine:3.21
+COPY --from=build /out/minio /usr/bin/minio
+COPY --from=build /out/mc /usr/bin/mc
+EXPOSE 9000
+ENTRYPOINT ["/usr/bin/minio"]
+CMD ["server", "/data"]
