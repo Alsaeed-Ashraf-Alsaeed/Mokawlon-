@@ -27,9 +27,12 @@ PP=${PROXY_PORT:-55496}
 # (mokawlon-c8, 59e). The label is shared on purpose: the reset guard keys on it, not the name.
 RID=$$
 S=mk-store-proxy-s-$RID C=mk-store-proxy-c-$RID NET=mk-store-proxy-net-$RID LABEL=mokawlon-store-proxy
-# Pinned by digest, a multi-arch index (amd64 for CI, arm64 here). The box installs Caddy from the
-# stable apt channel — 2.10.x today; bump this when that moves.
-CADDY=${CADDY_IMAGE:-caddy@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb}
+# Pinned by digest, a multi-arch index (amd64 for CI, arm64 here): v2.11.4, the version the Riyadh
+# staging box runs and the one that REPLACES the Host header with the upstream's own address when the
+# Caddyfile does not say otherwise. The previous pin, v2.10.2 (caddy@sha256:c3d7ee5d2b11f9dc54f947f68a734c84e9c9666c92c88a7f30b9cba5da182adb),
+# passes Host through by default. Caddyfile.store's explicit `header_up Host` makes the two behave
+# alike; CADDY_IMAGE=<the other one> runs this file on it. Bump this when the box's Caddy moves.
+CADDY=${CADDY_IMAGE:-caddy@sha256:0c994536bddb66445885237f1a5dcc1916bccea922661c76b4e9fc24061f9b52}
 API_SECRET=mkdevapisecret-proxy
 pass=0; fail=0
 TMP=$(mktemp -d -t mk-store-proxy.XXXXXX)
@@ -79,6 +82,18 @@ doors=$(docker run --rm -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" cad
       const walk=(x)=>{if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==="object"){if(x.handler==="reverse_proxy")n++;for(const k in x)walk(x[k]);}};
       walk(c.apps?.http?.servers??{});console.log(n);})')
 is "the adapted config forwards through exactly two doors" "$doors" 2
+# THE HOST EACH DOOR SENDS THE STORE, read from the adapted config, per door: the VALUE, not the
+# spelling `header_up Host {...}` in the file. Only the signed door's value is observable by the
+# suite below (an anonymous public GET does not check a signature, so a wrong Host there changes no
+# response), so the public door is held here or nowhere. `{host}` drops the port and
+# `{upstream_hostport}` is the store's own address: both sign-fail on a client that sent a port, and
+# neither equals this string (gen4, 11 Nov; Caddy v2.11.4 rewrites Host when the line is absent).
+hosts=$(docker run --rm -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" "$CADDY" caddy adapt --config /etc/caddy/Caddyfile 2>/dev/null \
+  | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s);const v=[];
+      const walk=(x)=>{if(Array.isArray(x))x.forEach(walk);else if(x&&typeof x==="object"){
+        if(x.handler==="reverse_proxy")v.push(JSON.stringify(x.headers?.request?.set?.Host??null));for(const k in x)walk(x[k]);}};
+      walk(c.apps?.http?.servers??{});console.log(v.join(" "));})')
+is "every door sends the store the host the client sent, port included" "$hosts" '["{http.request.hostport}"] ["{http.request.hostport}"]'
 docker run -d --name "$C" --label "$LABEL=1" --network "$NET" -v "$TMP/Caddyfile:/etc/caddy/Caddyfile:ro" \
   -p "127.0.0.1:$PP:8080" "$CADDY" >/dev/null
 for _ in $(seq 1 30); do [ "$(code "http://localhost:$PP/health.txt")" = 200 ] && break; sleep 1; done
@@ -96,6 +111,8 @@ is "a delete in the public bucket" "$(code -X DELETE "http://localhost:$PP/publi
 is "a listing of the public bucket" "$(code "http://localhost:$PP/public/")" 403
 
 echo "== the API's whole store suite, through the proxy, as the API"
+# The public side is http://localhost:$PP, a port that is NOT the default: the signature covers
+# `localhost:$PP`, so a proxy that sends the store `localhost` or its own address gets a 403 here.
 ( cd backend/api && NODE_EXTRA_CA_CERTS="$TMP/certs/public.crt" \
     STORE_ENDPOINT="https://127.0.0.1:$SP" STORE_PUBLIC_BASE="http://localhost:$PP" STORE_ALLOW_HTTP=1 \
     STORE_ACCESS_KEY_ID=mokawlon-api STORE_SECRET_ACCESS_KEY=$API_SECRET \

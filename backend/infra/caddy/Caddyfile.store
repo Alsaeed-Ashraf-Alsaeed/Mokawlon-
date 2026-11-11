@@ -11,10 +11,21 @@
 # of the buckets, a write to the public bucket. Two `handle` blocks are the whole allowlist — a
 # third is a new door, however harmless it looks.
 #
-# TWO THINGS THE SIGNATURE DEPENDS ON (mokawlon-c8, 59c):
-#   * HOST IS PASSED THROUGH UNCHANGED. SigV4 signs the host the URL was made for, so a proxy that
-#     rewrote it toward the upstream would fail every presigned request. Caddy passes it by
-#     default: no `header_up Host`, ever.
+# TWO THINGS THE SIGNATURE DEPENDS ON (mokawlon-c8, 59c; gen4, 11 Nov):
+#   * THE STORE IS SENT THE HOST THE CLIENT SENT, by an explicit `header_up Host
+#     {http.request.hostport}` in BOTH reverse_proxy blocks. SigV4 signs the host the URL was made
+#     for, so a proxy that rewrote it toward the upstream would fail every presigned request. What
+#     Caddy does with no such line DEPENDS ON ITS VERSION: measured 11 Nov, the same reverse_proxy
+#     in front of an HTTPS upstream that echoes the Host it receives, v2.10.2 passes the client's
+#     Host through and v2.11.4 REPLACES it with the upstream's own address (store-proxy.test.sh on
+#     v2.11.4 without the line: 8 of the suite's 10 signed requests are a 403; the Riyadh staging
+#     box, which runs v2.11.4, showed the store receiving its own address in a trace). So the line
+#     is not optional, and a Caddy upgrade cannot change what the store sees. NOT `{host}`: that
+#     is the host WITHOUT its port, so a client that signed `files.example:8443` would be sent
+#     `files.example`, on both versions. `{http.request.hostport}` is exactly what the client sent,
+#     with or without a port. store-proxy.test.sh reads the value from the adapted config for each
+#     door, and runs the API's store suite through the proxy on a public port that is not the
+#     default.
 #   * NO ACCESS LOG WITHOUT REDACTING THE QUERY. A presigned URL carries its signature in the
 #     query string, and a logged one is a bearer for its lifetime. There is no `log` directive, and
 #     store-proxy.test.sh fails on an adapted config that logs.
@@ -38,6 +49,7 @@ files.mokawlon.com {
 			max_size 9MiB
 		}
 		reverse_proxy https://10.8.0.3:9000 {
+			header_up Host {http.request.hostport}
 			transport http {
 				tls_insecure_skip_verify
 			}
@@ -53,6 +65,7 @@ files.mokawlon.com {
 		# second value beside it.
 		header >X-Content-Type-Options nosniff
 		reverse_proxy https://10.8.0.3:9000 {
+			header_up Host {http.request.hostport}
 			transport http {
 				tls_insecure_skip_verify
 			}
