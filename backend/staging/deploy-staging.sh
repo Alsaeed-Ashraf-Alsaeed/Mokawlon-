@@ -158,9 +158,12 @@ CTX="$TMP/ctx"
 mkdir -p "$CTX/api" "$CTX/core"
 # TRACKED files only: a stray .env or .pem left in api/src must not reach an image, and an untracked new source file
 # would be silently missing from it, so that stops the deploy instead.
-if git -C "$BACKEND" status --porcelain -- api core 2>/dev/null | /usr/bin/grep -q '^??'; then
+# Read the whole list into a variable first: `... | grep -q` quits at the first match, git then dies of SIGPIPE, and under
+# pipefail the test reads false, so a few hundred untracked files slipped through. (mokawlon-25, round 2: N1, measured.)
+UNTRACKED=$(git -C "$BACKEND" status --porcelain -- api core 2>/dev/null | /usr/bin/grep '^??' || true)
+if [ -n "$UNTRACKED" ]; then
   echo "refusing: untracked files under backend/api or backend/core (git add them, or remove them):" >&2
-  git -C "$BACKEND" status --porcelain -- api core | /usr/bin/grep '^??' >&2
+  echo "$UNTRACKED" >&2
   exit 4
 fi
 ( cd "$BACKEND" && git ls-files -z -- api/package.json api/package-lock.json api/src core/src core/package.json | tar -cf - --null -T - ) | tar -xf - -C "$CTX"
@@ -312,7 +315,9 @@ if [ "$LOCAL" = 0 ]; then
 fi
 
 printf '\nDONE. image mkstage-api:%s · app API_URL https://%s/api/v1 · files https://%s\n' "$TAG" "$API_HOST" "$FILES_HOST"
-OTPS=$(box secret OTP_SENDER 2>/dev/null | tr -d '[:space:]' || true)
+# What the RUNNING container was given, not what the .env file says: compose strips quotes (OTP_SENDER="log" is log), the file
+# reader keeps them. (mokawlon-25, round 2: N4.)
+OTPS=$(r "docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' mkstage-api" 2>/dev/null | sed -n 's/^OTP_SENDER=//p' | tr -d '[:space:]' || true)
 if [ "${OTPS:-log}" = log ]; then
   printf 'Sign-in codes (OTP_SENDER=log): ssh %s docker logs --tail 5 mkstage-api\n' "$TARGET"
 else
