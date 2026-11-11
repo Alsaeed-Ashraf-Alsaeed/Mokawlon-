@@ -36,6 +36,11 @@ case "${1:?subcommand}" in
   up-data)  # the database and the store, and wait until the database answers over TCP
     DC up -d --wait db store ;;
 
+  wipe-data)  # TEST DATA ONLY: the database and the store's volumes. Secrets, certificate and images stay.
+    DC rm -sf api worker db store >/dev/null
+    docker volume rm mkstage_db mkstage_store >/dev/null
+    echo "wiped: the database and store volumes are gone; the next step rebuilds them" ;;
+
   roles-exist)
     docker exec mkstage-db psql -U postgres -d mokawlon -tAc "select count(*) from pg_roles where rolname = 'mokawlon_owner'" ;;
 

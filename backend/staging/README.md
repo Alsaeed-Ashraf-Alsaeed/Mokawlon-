@@ -1,0 +1,28 @@
+# The shared test server
+
+One backend all agents test the app against — Postgres, the object store, the API and the worker on the
+Riyadh LightNode box — instead of a database and API per agent on a laptop. Owner, 11 Nov 2026.
+
+| | |
+|---|---|
+| API | `https://api.130-94-59-228.sslip.io` (`--dart-define=API_URL=…`) |
+| Files | `https://files.130-94-59-228.sslip.io` |
+| Sign-in codes | `ssh root@130.94.59.228 docker logs --tail 5 mkstage-api` (no real SMS/WhatsApp; Nafath is the mock) |
+| Put a change there | `MKSTAGE_WHO=<your session> backend/staging/deploy-staging.sh root@130.94.59.228` |
+| Rebuild from empty | the same, with `--wipe-db` — **deletes every agent's test data**; needed after EDITING an applied migration |
+| Back one version | `ssh root@130.94.59.228 "cd /opt/mkstage && bash box.sh rollback"` |
+
+A deploy builds the image on **your** Mac (so Docker Desktop must be running), ships it, applies the migrations
+through an ssh tunnel, swaps the API and worker, and checks that the `mokawlon` production container is the same
+container afterwards. One deploy at a time: a lock on the box names the holder.
+
+## What stays local
+
+* `npm run test:db`, the schema audit, mutation rounds and the pre-push hook build **their own throwaway
+  database** — they TRUNCATE and mutate, and must never be pointed at this server.
+* Only `mkstage-*` and `/opt/mkstage` on that box are ours. The box also serves mokawlon.com: never touch the
+  `mokawlon` container or `/opt/mokawlon`, never `docker system prune` / `docker volume prune`.
+* Fake phone numbers only; nothing derived from the production export goes on the box.
+
+Why it is built the way it is — ports on 127.0.0.1 only, no `NODE_ENV`, the store built from source because the
+pinned image is gone — is in the header comments of `deploy-staging.sh`, `compose.yml` and `Dockerfile.store`.

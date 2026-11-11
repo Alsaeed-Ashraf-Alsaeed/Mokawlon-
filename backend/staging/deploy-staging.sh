@@ -23,7 +23,20 @@
 # It never touches the `mokawlon` container, its image, or /opt/mokawlon.
 set -euo pipefail
 
-TARGET=${1:?usage: deploy-staging.sh <user@host | local>   (no default: it never guesses a server)}
+TARGET=${1:?usage: deploy-staging.sh <user@host | local> [--wipe-db]   (no default: it never guesses a server)}
+shift
+# --wipe-db: delete the database and the store's objects first, then rebuild from empty (every migration runs
+# again). For when a migration that was already applied has been EDITED — node-pg-migrate matches by name and
+# never re-runs it. It deletes EVERY agent's test data on the shared server, so say so before you run it.
+WIPE=0
+for opt in "$@"; do
+  case "$opt" in
+    --wipe-db) WIPE=1 ;;
+    *) echo "unknown option: $opt" >&2; exit 2 ;;
+  esac
+done
+# Who holds the lock, for the next person who meets it. MKSTAGE_WHO=<your session's name> makes it readable.
+WHO=${MKSTAGE_WHO:-$(whoami)@$(hostname -s)}
 HERE="$(cd "$(dirname "$0")" && pwd)"
 BACKEND="$(cd "$HERE/.." && pwd)"
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15)
@@ -56,13 +69,32 @@ docker info >/dev/null 2>&1 || { echo "the local docker daemon is not running" >
 
 TMP=$(mktemp -d)
 TUNNEL_CTL=""
+LOCK="$DIR/deploy.lock"
+LOCKED=0
 cleanup() {
   [ -n "$TUNNEL_CTL" ] && ssh -S "$TUNNEL_CTL" -O exit "$TARGET" >/dev/null 2>&1 || true
+  # Only a lock THIS run took: a run that was refused must leave the holder's lock alone.
+  [ "$LOCKED" = 1 ] && r "rm -rf $LOCK" >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
+trap 'exit 130' INT TERM HUP
 
 step() { printf '\n==> %s\n' "$*"; }
+
+# ONE DEPLOY AT A TIME. Several agents share this server and this script; two deploys at once would load images
+# over each other, race the migrations on one database and restart the API under each other. `mkdir` is the
+# atomic part: it succeeds for exactly one caller. A killed run (kill -9, a dropped connection) can leave the
+# lock behind; the message says how to remove it, and says to be sure its holder is gone first.
+r "mkdir -p $DIR"
+if r "mkdir $LOCK 2>/dev/null"; then
+  LOCKED=1
+  r "echo '$WHO since $(date -u +%Y-%m-%dT%H:%M:%SZ)' > $LOCK/holder"
+else
+  echo "another deploy holds the lock: $(r "cat $LOCK/holder 2>/dev/null" || echo unknown)" >&2
+  echo "wait for it. If you KNOW its holder is gone (a killed run), remove it:  ssh $TARGET rm -rf $LOCK" >&2
+  exit 3
+fi
 
 # ---------------------------------------------------------------- the production site, before
 PROD_BEFORE=""
@@ -130,6 +162,10 @@ box env "$API_HOST" "$FILES_HOST" "$SITE_ORIGIN"
 box certs
 if r "test -f $DIR/image.env"; then r "cp $DIR/image.env $DIR/image.env.prev"; fi
 r "echo MKSTAGE_API_IMAGE=mkstage-api:$TAG > $DIR/image.env"
+if [ "$WIPE" = 1 ]; then
+  step "WIPING the database and the store (every test account, advert and upload on the server); secrets and certificate are kept"
+  box wipe-data
+fi
 box up-data
 
 if [ "$(box roles-exist | tr -d '[:space:]')" = "0" ]; then
