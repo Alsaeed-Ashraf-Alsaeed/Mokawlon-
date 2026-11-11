@@ -107,9 +107,14 @@ fi
 
 # ---------------------------------------------------------------- 1. build
 step "building the image (context: api/package*.json, api/src, core — nothing else)"
-DIRTY=""
-if [ -n "$(git -C "$BACKEND" status --porcelain -- api core 2>/dev/null)" ]; then DIRTY="-dirty"; fi
-TAG="$(git -C "$BACKEND" rev-parse --short=8 HEAD)${DIRTY}-$(date +%Y%m%d%H%M%S)"
+# A clean tree is named by its commit alone: the same code is the same tag, and a box that already has it is not
+# sent it again. A dirty tree is not the commit, so it gets a timestamp.
+COMMIT="$(git -C "$BACKEND" rev-parse --short=8 HEAD)"
+if [ -n "$(git -C "$BACKEND" status --porcelain -- api core 2>/dev/null)" ]; then
+  TAG="${COMMIT}-dirty-$(date +%Y%m%d%H%M%S)"
+else
+  TAG="$COMMIT"
+fi
 CTX="$TMP/ctx"
 mkdir -p "$CTX/api" "$CTX/core"
 cp "$BACKEND/api/package.json" "$BACKEND/api/package-lock.json" "$CTX/api/"
@@ -121,7 +126,9 @@ echo "    mkstage-api:$TAG"
 
 # ---------------------------------------------------------------- 2. ship
 r "mkdir -p $DIR"
-if [ "$LOCAL" = 0 ]; then
+if [ "$LOCAL" = 0 ] && r "docker image inspect mkstage-api:$TAG >/dev/null 2>&1"; then
+  step "the target already has mkstage-api:$TAG; not sending it again"
+elif [ "$LOCAL" = 0 ]; then
   step "shipping the image"
   docker save "mkstage-api:$TAG" | gzip > "$TMP/api.tar.gz"
   want=$(shasum -a 256 "$TMP/api.tar.gz" | cut -d' ' -f1)
@@ -193,6 +200,13 @@ if [ "$(box countries | tr -d '[:space:]')" = "0" ]; then
   r "cd $DIR && bash box.sh seed" < "$BACKEND/db/seeds/0010_reference.sql"
 fi
 
+# A statement the shared server needs after its database exists (and again after every --wipe-db) lives in
+# after-migrate.sql beside this script. It runs on EVERY deploy, as the owner role, so it must be idempotent.
+if [ -f "$HERE/after-migrate.sql" ]; then
+  step "after-migrate.sql (runs on every deploy; must be idempotent)"
+  r "cd $DIR && bash box.sh seed" < "$HERE/after-migrate.sql"
+fi
+
 # ---------------------------------------------------------------- 5. swap
 step "starting the API and the worker on mkstage-api:$TAG"
 box up-app
@@ -201,8 +215,14 @@ box wait-api
 # ---------------------------------------------------------------- 6. caddy
 if [ "$LOCAL" = 0 ]; then
   step "Caddy: $API_HOST and $FILES_HOST (existing sites untouched)"
+  # /_version: what runs here, readable without ssh. Served by Caddy itself, so it needs no app code and answers
+  # even when the API is down. Public by design on a test server; it holds no secret (a tag, a sha, a migration).
+  safe() { printf '%s' "$1" | tr -cd 'A-Za-z0-9@._:+ /-'; }
+  LAST=$(box last-migration | tr -d '\r' | head -1)
+  VERSION="image=mkstage-api:$TAG commit=$(git -C "$BACKEND" rev-parse HEAD) migrations=$(safe "$LAST") deployed=$(date -u +%Y-%m-%dT%H:%M:%SZ) by=$(safe "$WHO")"
+  if [ -n "${MKSTAGE_NOTE:-}" ]; then VERSION="$VERSION note=$(safe "$MKSTAGE_NOTE")"; fi
   {
-    printf '%s {\n\tencode zstd gzip\n\treverse_proxy 127.0.0.1:%s\n}\n\n' "$API_HOST" "${API_PORT:-3001}"
+    printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\theader Content-Type "text/plain; charset=utf-8"\n\t\trespond "%s" 200\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$VERSION" "${API_PORT:-3001}"
     sh "$BACKEND/infra/scripts/caddyfile-for.sh" "$FILES_HOST" 127.0.0.1 < "$BACKEND/infra/caddy/Caddyfile.store" \
       | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g"
   } > "$TMP/caddy-snippet"

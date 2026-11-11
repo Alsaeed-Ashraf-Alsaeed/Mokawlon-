@@ -69,7 +69,10 @@ case "${1:?subcommand}" in
   countries)
     docker exec mkstage-db psql -U mokawlon_owner -d mokawlon -tAc "select count(*) from countries" ;;
 
-  seed)  # the reference seed on stdin, as the owner role
+  last-migration)  # "<count> <last name>", from the box's own pgmigrations table
+    docker exec mkstage-db psql -U mokawlon_owner -d mokawlon -tAc "select count(*) || ' ' || max(name) from pgmigrations" ;;
+
+  seed)  # SQL on stdin, as the owner role (the reference seed; after-migrate.sql)
     docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
 
   up-app)  # (re)creates the API and the worker only if their image changed
