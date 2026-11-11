@@ -68,7 +68,13 @@ services:
       HOST: 0.0.0.0
       PORT: "3001"
       DATABASE_URL: postgres://mokawlon_app:${PG_APP_PASSWORD:?}@db:5432/mokawlon
-      OTP_SENDER: log
+      # `log` unless the server's .env says otherwise (codes land in this container's log); `appsenders` sends the real
+      # WhatsApp message with the keys the owner provided (owner, 8 Nov: "the appsender keys you will find them in grabl
+      # project use them"). The keys live in /opt/mkstage/.env on the box and nowhere in git.
+      OTP_SENDER: ${OTP_SENDER:-log}
+      APPSENDER_APP_KEY: ${APPSENDER_APP_KEY:-}
+      APPSENDER_AUTH_KEY: ${APPSENDER_AUTH_KEY:-}
+      APPSENDER_URL: ${APPSENDER_URL:-}
       OTP_PEPPER: ${OTP_PEPPER:?}
       JWT_KID: ${JWT_KID:?}
       JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:?}
