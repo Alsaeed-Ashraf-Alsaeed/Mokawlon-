@@ -140,7 +140,9 @@ describe('0377 a takedown and its undoing tell the owner', () => {
     await asModerator("SELECT review_delete($1, 'سبب المشرف الخاص')", [rid]);
     assert.deepEqual(await told(ids.customer), [{ type: 'system', title: 'تم حذف تقييمك بعد المراجعة', body: 'حذفت الإدارة تقييمك بعد مراجعته.',
       target_type: 'worker', target_id: ids.contractor, opens: null, actor_id: null, by_system: true }]);
-    assert.deepEqual(await told(ids.contractor), [], 'the reviewed contractor was told of the delete');
+    // `told` reads the WRITER's three titles only. Since 0400 the reviewed contractor has a notice of their own, under another
+    // title (0400's test holds its words); what this holds is that they were not sent the writer's.
+    assert.deepEqual(await told(ids.contractor), [], 'the reviewed contractor was sent the writer\'s notice');
   });
 
   test('an owner whose account is deleted is told nothing', async () => {

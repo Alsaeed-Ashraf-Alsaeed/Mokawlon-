@@ -220,6 +220,33 @@ describe('a moderator tied to a party is told up front that another moderator de
   });
 });
 
+describe('a moderator tied to a party is refused on both doors (0387, 0400)', () => {
+  test('resolve and restore answer the same 409 «routed» for a moderator who reported the reported party; untied, the restore goes through', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      // A photograph of the reported contractor, reported by the reporter, taken down — by the database's own statement, as the
+      // moderator who was not tied did it (O3 above), so there is something for the tied one to put back.
+      const { rows: [photo] } = await owner!.query("INSERT INTO contractor_portfolio (account_id, image_url, ordinal, title) VALUES ($1, 'https://files.mokawlon.com/public/images/y.webp', 2, 'عمل آخر') RETURNING id", [reported.id]);
+      const about = (await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'ideaPhoto', reason: 'offensive', contentId: photo.id, contentSummary: 'صورة مسيئة' })).json().id as string;
+      const done = await resolve(app, moderator, about, { status: 'resolved', note: 'أزيلت الصورة', takedown: true });
+      assert.equal(done.statusCode, 200, done.body);
+      // The moderator's own act ties them to the reported party: a report they filed about it. Removed again below, whatever happens.
+      const tie = (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'مشي') RETURNING id", [moderator.id, reported.id])).rows[0].id as string;
+      try {
+        const before = (await owner!.query('SELECT status::text AS status, resolved_by, took_down FROM reports WHERE id = $1', [about])).rows[0];
+        assert.deepEqual(refusal(await restore(app, moderator, about)), { status: 409, code: 'conflict', reason: 'routed' });
+        assert.deepEqual(refusal(await resolve(app, moderator, about, { status: 'dismissed' })), { status: 409, code: 'conflict', reason: 'routed' }, 'the other door says the same');
+        assert.deepEqual((await owner!.query('SELECT status::text AS status, resolved_by, took_down FROM reports WHERE id = $1', [about])).rows[0], before, 'a refused door changed the report');
+        assert.equal((await owner!.query('SELECT is_hidden FROM contractor_portfolio WHERE id = $1', [photo.id])).rows[0].is_hidden, true, 'a refused restore put the photograph back');
+      } finally { await owner!.query('DELETE FROM reports WHERE id = $1', [tie]); }
+      // CONTROL: with the tie gone, the same restore by the same moderator goes through.
+      const back = await restore(app, moderator, about);
+      assert.equal(back.statusCode, 200, back.body); assert.equal(back.json().report.status, 'dismissed');
+      assert.equal((await owner!.query('SELECT is_hidden FROM contractor_portfolio WHERE id = $1', [photo.id])).rows[0].is_hidden, false);
+    } finally { await app.close(); }
+  });
+});
+
 describe('the pictures a report holds (REPORT-HOLD, 0370/0371)', () => {
   test('a project edited under an open report: O2\'s row and its one row carry the dropped picture; another report none; closed, none', async (t) => {
     if (needDb(t)) return; await freshMeter(); const app = serve();

@@ -3035,6 +3035,8 @@ describe('nothing is declared and then forgotten', () => {
       'trg_complaint_step_tells',                         // NOTIFY-ALL D: every public complaint step tells its parties (0373)
       'report_tells_owner',                               // NOTIFY-ALL C2/C3: a takedown and its undoing tell the owner (0377)
       'report_tells_reporter',                            // item 4 N4: a report leaving the queue tells its reporter (0387)
+      'review_tells_subject',                             // NOTIFY-ALL D3: a review taken down or put back tells the account it is about (0400)
+      'report_restore_tells_reporter',                    // NOTIFY-ALL D2: a restore tells its reporter the report was looked at again (0400)
       'trg_saved_advert_tells_owner',                     // NOTIFY-ALL E: an advert's first save by an account tells its owner (0378)
       'trg_saved_person_or_project_tells_owner',          // NOTIFY-ALL A: a contractor's or a project's first save tells its owner (0393)
       'trg_idea_saved_tells_contractor',                  // NOTIFY-ALL A: a gallery photo's first idea-book save tells its contractor (0393)
@@ -3897,6 +3899,11 @@ describe('a grant cannot be talked into anything', () => {
         // Item 4 N4: a closed report's notice to its reporter, written in the moderator's transaction; it returns
         // nothing (0387).
         'report_tells_reporter',
+        // NOTIFY-ALL D3: a review's takedown or return, told to the account it is about, written in the moderator's
+        // transaction; it returns nothing (0400).
+        'review_tells_subject',
+        // NOTIFY-ALL D2: a restore's notice to its reporter, the same; it returns nothing (0400).
+        'report_restore_tells_reporter',
         // W-8i: A3's welcome writes the new account's first inbox row in A3's transaction and answers 0 or 1 —
         // a count nothing keeps (0343).
         'account_welcome',
