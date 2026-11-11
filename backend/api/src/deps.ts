@@ -59,6 +59,39 @@ export interface Built {
 }
 
 /**
+ * 0403 (A5). Whether the owner's decision that a listed moderator needs no authenticator code is in force, as a line for
+ * the operator's log. A STANDING condition, said at every start the way a mock is (the نفاذ notice below): it is a security
+ * posture, and someone should be able to see it without opening the database. NOT in `/health`: that body is public, and
+ * «whoever takes over a moderator's phone number holds the panel» is not a sentence for it.
+ *
+ * It reads the row the way `app_is_moderator()` does — an explicit JSON false opens the gate and nothing else does — so a
+ * line that says the code is off is never said of a database that asks for it. Answers `null` when the code is required.
+ * A read that fails is a line too and is never thrown: this is a report for a log, a database that cannot answer will say
+ * so on its own probe, and a start must not be refused over a sentence.
+ */
+export async function moderatorCodeNotice(
+  db: { query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> },
+): Promise<string | null> {
+  try {
+    const { rows } = await db.query(
+      "SELECT coalesce((SELECT value -> 'required' = 'false'::jsonb FROM app_config WHERE key = 'moderator_second_factor'), false) AS open");
+    const open = rows[0]?.open;
+    if (open === false) return null;
+    if (open === true) {
+      return 'moderators open the admin pages WITHOUT an authenticator code: app_config moderator_second_factor says required=false '
+        + "(the owner's decision, 11 Nov 2026); whoever takes over a listed moderator's phone number holds the moderation panel";
+    }
+    return 'the moderators\' second-factor setting (app_config moderator_second_factor) gave no answer: the code is treated as required';
+  } catch (err) {
+    // The error's CODE (a SQLSTATE such as 42501, or ECONNREFUSED) and never its message: a message is text a driver wrote, and
+    // this line is written for a log by a function that was never handed the connection string to scrub it with.
+    const code = (err as { code?: unknown } | null)?.code;
+    const said = typeof code === 'string' && /^[A-Za-z0-9_]{1,24}$/.test(code) ? code : 'no error code';
+    return `the moderators' second-factor setting (app_config moderator_second_factor) could not be read (${said}): the code is treated as required`;
+  }
+}
+
+/**
  * Everything `buildServer` needs, from an environment.
  *
  * Takes `env` rather than reading `process.env`, so `main.ts` stays the only file
@@ -121,6 +154,10 @@ export async function depsFromEnv(
     step = 'the object store is misconfigured';
     const stored = storeFromEnv(env);
     if (!stored.store) reportFailure(health, 'store', stored.reason ?? 'no object store is configured');
+    // The owner's decision about the moderators' authenticator code (0403): said at every start while it is in force, and when it
+    // could not be read; silent when the code is required. Total, so it cannot refuse a start.
+    const moderatorNotice = await moderatorCodeNotice(db);
+    if (moderatorNotice !== null) reportFailure(health, 'moderators', moderatorNotice);
     step = 'the health probe could not be built';
     return {
       deps: {

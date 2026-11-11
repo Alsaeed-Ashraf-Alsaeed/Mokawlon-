@@ -230,3 +230,44 @@ describe('an idle connection killed under the pool does not take the process wit
     }
   });
 });
+
+// 0403 (A5). The owner's decision that a listed moderator needs no authenticator code is said at every start while it is in force — in the
+// operator's log, through the sink main.ts wires — and in no response anyone can read. Built from `depsFromEnv`, as the entrypoint builds.
+describe("the moderators' code is off: said at every start, and only while it is off (0403)", () => {
+  const KEY = 'moderator_second_factor';
+  test("the start reports probe 'moderators' once while the row says false, and never when it is absent or says true — and /health says nothing of it", async (t) => {
+    if (needDb(t)) return;
+    const owner = new pg.Client({ connectionString: ownerUrl });
+    await owner.connect();
+    const kept = (await owner.query('SELECT value, note, is_public FROM app_config WHERE key = $1', [KEY])).rows[0] ?? null;
+    const set = async (state: 'absent' | 'false' | 'true') => {
+      await owner.query('DELETE FROM app_config WHERE key = $1', [KEY]);
+      if (state !== 'absent') await owner.query('INSERT INTO app_config (key, value, note, is_public) VALUES ($1, $2::jsonb, $3, false)', [KEY, JSON.stringify({ required: state === 'true' }), 'test']);
+    };
+    const start = async (state: 'absent' | 'false' | 'true') => {
+      await set(state);
+      const said: string[] = [];
+      const built = await depsFromEnv({ DATABASE_URL: appUrl }, { onFailure: (probe, detail) => { if (probe === 'moderators') said.push(detail); } });
+      const app = buildServer(built.deps);
+      try {
+        const health = await app.inject({ method: 'GET', url: '/health' });
+        assert.ok(!/moderator/i.test(health.body), `/health is public and said something of the moderators: ${health.body}`);
+      } finally { await app.close(); await built.close(); }
+      return said;
+    };
+    try {
+      assert.deepEqual(await start('absent'), [], 'no row: the code is required, nothing to say');
+      assert.deepEqual(await start('true'), [], 'a row that says true: the code is required, nothing to say');
+      const open = await start('false');
+      assert.equal(open.length, 1, `said ${open.length} times while the code was off`);
+      assert.match(open[0], /WITHOUT an authenticator code/);
+      assert.match(open[0], /moderator_second_factor/);
+      assert.equal((await start('false')).length, 1, 'said again at the next start');
+    } finally {
+      try {
+        await owner.query('DELETE FROM app_config WHERE key = $1', [KEY]);
+        if (kept) await owner.query('INSERT INTO app_config (key, value, note, is_public) VALUES ($1, $2::jsonb, $3, $4)', [KEY, JSON.stringify(kept.value), kept.note, kept.is_public]);
+      } finally { await owner.end(); }
+    }
+  });
+});

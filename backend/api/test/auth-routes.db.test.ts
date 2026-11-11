@@ -559,3 +559,99 @@ describe('enrolling a moderator, out of band (13)', () => {
     }
   });
 });
+
+// 0403 (A5). The owner's decision, 11 Nov 2026 (first-hand: «no password even when the app ships»), is an accepted decision; this holds
+// the IMPLEMENTATION over HTTP, as the app role and on real sign-ins: a listed moderator is let in by the switch on the very token they
+// already hold, and by nothing else. The database's own truth table is backend/db/test/0403_*.test.mjs.
+describe('the moderator second factor, switched off by the owner (0403, A5)', () => {
+  const KEY = 'moderator_second_factor';
+  // Built at run time from a prefix of this block's own: no number is written here (known-numbers.txt needs no entry).
+  const PREFIX = '+9665594';
+  let n = 0;
+  const made: string[] = [];
+  let kept: { value: unknown; note: string; is_public: boolean } | null = null;
+  const sw = async (state: 'absent' | 'false' | 'true') => {
+    await owner!.query('DELETE FROM app_config WHERE key = $1', [KEY]);
+    if (state === 'absent') return;
+    await owner!.query('INSERT INTO app_config (key, value, note, is_public) VALUES ($1, $2::jsonb, $3, false)', [KEY, JSON.stringify({ required: state === 'true' }), 'test']);
+  };
+  before(async () => {
+    if (!owner || !pool) return;
+    kept = (await owner.query('SELECT value, note, is_public FROM app_config WHERE key = $1', [KEY])).rows[0] ?? null;
+    await sw('absent');
+  });
+  after(async () => {
+    if (!owner || !pool) return;
+    try {
+      await owner.query('DELETE FROM app_config WHERE key = $1', [KEY]);
+      if (kept) await owner.query('INSERT INTO app_config (key, value, note, is_public) VALUES ($1, $2::jsonb, $3, $4)', [KEY, JSON.stringify(kept.value), kept.note, kept.is_public]);
+    } finally {
+      await owner.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [made]);
+      await owner.query('DELETE FROM moderators WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [made]);
+      await removeAccounts(owner, made);
+    }
+  });
+  const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+  /** An account that exists, listed or not, signed in as the app: its id and the Bearer header. */
+  const person = async (app: ReturnType<typeof serve>, name: string, listed: boolean) => {
+    const phone = `${PREFIX}${String(++n).padStart(5, '0')}`; made.push(phone);
+    const id = (await owner!.query('INSERT INTO accounts (phone, name) VALUES ($1, $2) RETURNING id', [phone, name])).rows[0].id as string;
+    if (listed) await owner!.query('INSERT INTO moderators (account_id) VALUES ($1)', [id]);
+    await owner!.query("DELETE FROM rate_limits WHERE key = '127.0.0.1'");
+    await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+    const d = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+    assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+    return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+  };
+  const NOT_ELEVATED = [403, { error: { code: 'forbidden', reason: 'not_elevated' } }];
+
+  test('a listed moderator who has not stepped up: refused with no row, in on the SAME token once the row says false, refused again the request after it is removed — never for someone not listed', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const mod = await person(app, 'مشرف', true), plain = await person(app, 'عادي', false);
+      const queue = (who: { headers: Record<string, string> }) => app.inject({ method: 'GET', url: '/api/v1/admin/reports', headers: who.headers });
+      const refused = (r: { statusCode: number; json(): unknown }) => [r.statusCode, r.json()];
+      const stands = async (who: { headers: Record<string, string> }) => {
+        const v = (await app.inject({ method: 'GET', url: '/api/v1/me', headers: who.headers })).json();
+        return [v.isListedModerator, v.isModerator];
+      };
+
+      await sw('absent');
+      assert.deepEqual(refused(await queue(mod)), NOT_ELEVATED, 'closed: no row, the default of every database built from the migrations');
+      assert.deepEqual(await stands(mod), [true, false]);
+
+      await sw('false');
+      assert.equal((await queue(mod)).statusCode, 200, 'open: the same token, no new sign-in');
+      assert.deepEqual(await stands(mod), [true, true], '/me says elevated from sign-in, and still says listed');
+      assert.deepEqual(refused(await queue(plain)), NOT_ELEVATED, 'open, and still nothing for someone who is not listed');
+      assert.deepEqual(await stands(plain), [false, false]);
+
+      await sw('true');
+      assert.deepEqual(refused(await queue(mod)), NOT_ELEVATED, 'a row that says true asks for the code');
+      await sw('false');
+      assert.equal((await queue(mod)).statusCode, 200, 'control: open again');
+      // The remedy printed in docs/SECURITY.md, as printed: the very next request is refused, on the same token.
+      await owner!.query("DELETE FROM app_config WHERE key = 'moderator_second_factor';");
+      assert.deepEqual(refused(await queue(mod)), NOT_ELEVATED, 'the request after the remedy');
+    } finally { await app.close(); }
+  });
+
+  test('POST /auth/elevate: closed it wants an authenticator that is not enrolled (412); open it has nothing left to do (409 already_elevated) and charges no attempt', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const mod = await person(app, 'مشرف بلا مصادق', true);   // listed, NOT enrolled
+      const challenges = async () => Number((await owner!.query('SELECT count(*) FROM moderator_totp_challenges WHERE account_id = $1', [mod.id])).rows[0].count);
+      const elevate = () => app.inject({ method: 'POST', url: '/api/v1/auth/elevate', payload: { code: '123456' }, headers: mod.headers });
+      const before = await challenges();
+      await sw('absent');
+      const closed = await elevate();
+      assert.deepEqual([closed.statusCode, closed.json()], [412, { error: { code: 'not_enrolled' } }]);
+      await sw('false');
+      const open = await elevate();
+      assert.deepEqual([open.statusCode, open.json()], [409, { error: { code: 'conflict', reason: 'already_elevated' } }]);
+      assert.equal(await challenges(), before, 'no attempt was charged, either way');
+    } finally { await app.close(); }
+  });
+});

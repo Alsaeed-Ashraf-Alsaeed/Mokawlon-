@@ -315,8 +315,8 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   });
 
   // I10/I11 — the moderator's queue and the decision. `guards().elevated`: signed in, in
-  // `moderators`, AND holding a live elevation on THIS session, asked of the database every
-  // request rather than read from a claim.
+  // `moderators`, AND holding a live elevation on THIS session (while the owner's switch is open, 0403: a
+  // listed moderator's live session is enough), asked of the database every request rather than read from a claim.
   const QUEUED_AD = {
     type: 'object',
     properties: {

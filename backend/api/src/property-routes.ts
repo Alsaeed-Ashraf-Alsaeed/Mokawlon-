@@ -366,7 +366,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   // G13/G14 — the moderator's queue, and the decision.
   //
   // `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a
-  // live elevation on THIS session (A7), asked of the database on every request rather than
+  // live elevation on THIS session (A7; while the owner's switch is open, 0403, a listed moderator's live
+  // session is enough), asked of the database on every request rather than
   // read from a claim. A signed-in caller who is not elevated gets 403 `not_elevated`, not
   // 404 — a 404 from an authorisation guard would have to be produced before the row is
   // looked up or it becomes an oracle, and the door already uses 404 for "no such row".

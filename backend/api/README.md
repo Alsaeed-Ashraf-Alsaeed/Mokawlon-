@@ -287,7 +287,10 @@ Since 0327 the four advert and project queues take `status=pending` alone: an or
 through oldest first, fifty rows at most, is no history, so each history view comes with its own
 shape and index when a screen reads it.
 `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a live
-elevation on THIS session (A7). It is asked of the database on every request, never read from
+elevation on THIS session (A7) — except while the owner has switched the code off (11 Nov 2026,
+`app_config` `moderator_second_factor` = `{"required": false}`, migration 0403, docs/SECURITY.md),
+when a listed moderator's live session is enough and no elevation is asked for. It is asked of the
+database on every request (`app_is_moderator()`), never read from
 a token claim, so stepping a moderator down or revoking an elevation takes effect on the next
 request. A signed-in caller who is not elevated gets 403 `not_elevated`, not 404: the product
 having an /admin is not a secret, and telling the two apart would make the queue a way to

@@ -73,7 +73,8 @@ export interface MeView {
   nafathVerified: boolean;
   emailVerified: boolean;
   /** `app_is_moderator()`: stepped up on THIS sign-in — not whether the account is on the moderators list, which a
-   *  listed moderator who has not stepped up is (moderatorStanding, 0346). */
+   *  listed moderator who has not stepped up is (moderatorStanding, 0346). While the owner's switch is open (0403,
+   *  app_config `moderator_second_factor`) there is no step-up to take and a listed moderator on a live sign-in is true here. */
   isModerator: boolean;
   createdAt: string;
   /** Present when the account has a contractor profile, and null otherwise. */
@@ -359,6 +360,7 @@ export async function amModerator(tx: Tx): Promise<boolean> {
  * Where the CALLER stands as a moderator, for a page that must tell «not for you» from «prove it is you» (the website's
  * /admin gate): `elevated`, amModerator's step-up; `listed`, on the moderators list and not revoked but not stepped up on
  * this sign-in (`app_is_listed_moderator()`, 0346); `none`, neither. One statement, both answers about the caller alone.
+ * With the owner's switch open (0403) a listed moderator on a live sign-in is `elevated` from the start, and `listed` is not reached.
  *
  * The list was readable to the gate only as B1's `isModerator`, which is app_is_moderator() too, so the two questions
  * were one and a moderator who had not stepped up read as `none` (the site lane's reviewer, W-12 F0). Not a guard: what a

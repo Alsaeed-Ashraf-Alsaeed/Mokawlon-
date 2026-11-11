@@ -257,7 +257,10 @@ export function guards(deps: AuthRouteDeps) {
    *
    * Signed in is not enough and being IN `moderators` is not enough: the elevation is per
    * SESSION and lasts twelve hours (A7, batch 13), so a moderator whose phone was taken and
-   * whose sign-in was re-made has a session that is not elevated. `app_is_moderator()` is
+   * whose sign-in was re-made has a session that is not elevated. (0403: unless the owner has
+   * switched the code off, app_config `moderator_second_factor`, when a live sign-in of a
+   * listed moderator needs no elevation; nothing else about this guard changes.)
+   * `app_is_moderator()` is
    * the one authority — it reads the live session, the live elevation and the live
    * moderators row in one place (0020) — and it is asked INSIDE the actor's own transaction,
    * because it answers about `app_session_id()` and there is no way to ask it about anybody

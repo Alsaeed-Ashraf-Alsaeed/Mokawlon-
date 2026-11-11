@@ -1,7 +1,8 @@
 // منصة مقاولون — the complaints register over HTTP, the moderator's side: Q7 the queue, Q8 one
 // case and its files, Q9 the decision. Batch 45, migration 0279.
 //
-// Every route runs behind `elevated` — signed in, AND a live elevation on THIS session (A7) —
+// Every route runs behind `elevated` — signed in, AND a live elevation on THIS session (A7; while the owner's
+// switch is open, 0403, a listed moderator's live session is enough) —
 // and the reads run under the triage policies, so the guard is a 403 in front of a read that
 // would answer nothing anyway. A file is served as E5 serves a milestone's: a 302 to a GET
 // signed for five minutes, `Cache-Control: private, no-store`, never the key.

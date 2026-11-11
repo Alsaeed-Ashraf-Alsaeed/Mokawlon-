@@ -94,7 +94,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // H10/H11 — the moderator's queue. THE FIRST /admin ROUTES IN THIS SERVICE.
   //
   // `guards().elevated` is what stands in front of them: signed in, in `moderators`, AND
-  // holding a live elevation on THIS session (A7). It is asked of the database on every
+  // holding a live elevation on THIS session (A7; while the owner's switch is open, 0403, a listed moderator's
+  // live session is enough). It is asked of the database on every
   // request rather than read from a claim, so stepping a moderator down takes effect at once
   // — which is the whole reason the access token carries no `mod` claim (batch 13).
   // ---------------------------------------------------------------------------------------

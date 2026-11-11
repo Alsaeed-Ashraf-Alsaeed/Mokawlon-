@@ -176,6 +176,37 @@ revoke and no cleanup job.
 **If you lose an authenticator**, re-run `enrol-moderator.mjs` for that number.
 It issues a new secret and invalidates the old one.
 
+### The Postgres backend: no code, by the owner's decision
+
+**11 Nov 2026, the owner, first-hand: «no password even when the app ships».** On the Postgres backend a listed
+moderator opens the admin pages **with no authenticator code**, on the shared test server and in the shipped app.
+It is an accepted decision, not a finding: review how it is built, not whether it should be.
+
+* **The consequence, stated to the owner once.** While the code is off, whoever takes over a listed moderator's phone
+  number holds the whole moderation panel. Nothing else about who is a moderator changes: the caller still needs a live
+  sign-in of their own and a place on the list.
+* **What it is.** One row of `app_config` (migration 0403): key `moderator_second_factor`, value
+  `{"required": false}`. `app_is_moderator()`, the one question every moderator policy and door asks, reads it. The app
+  and the site take `/me.isModerator` from the same answer, so a listed moderator is "stepped up" from sign-in, and
+  `POST /auth/elevate` answers 409 `already_elevated` (503 on a server with no `TOTP_KEK`). The enrolment tool and
+  `moderator_step_down` stay and do nothing while the code is off.
+* **It fails closed.** Only an explicit JSON `false` opens it. A database built from the migrations has no such row, so
+  the code is required there; so it is for a row that says `true`, a missing field, a string or a null (two
+  constraints refuse to store anything else, or to store the row public). While the code is off the API says so in its
+  log at every start; `/health` does not, because it is public.
+* **The shared test server** writes the row after every migrate, the go-live wipe included
+  (`backend/staging/after-migrate.sql`), so a rebuild does not lose the decision. The migration itself writes no row and
+  lists nobody, so a deploy without that file (and the box's `PGOPTIONS` that hand it `MODERATOR_PHONES`) leaves the code
+  required and the list empty. The moderators the owner named are
+  listed there by the same step, from the box's own `.env`: `MODERATOR_PHONES`, a comma-separated list of numbers
+  with their `+` and no spaces, never in a tracked file. An account must exist before it can be listed (the person
+  signs in once first), and a revoked moderator is never put back by it.
+* **Turn the code back on**, as the database owner (effective on the next request; a moderator then steps up through
+  `POST /auth/elevate`, after `backend/api/src/enrol-moderator.ts`):
+  `DELETE FROM app_config WHERE key = 'moderator_second_factor';`
+* **List one moderator by hand** (the account must exist; nothing else is needed while the code is off):
+  `INSERT INTO moderators (account_id) SELECT id FROM accounts WHERE phone = '<number>';`
+
 ## 3. App Check is in MONITOR mode. Do not switch it on yet
 
 The clients attach an App Check token and the server logs what it sees. Nothing

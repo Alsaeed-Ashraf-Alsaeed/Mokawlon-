@@ -5,7 +5,7 @@
 // `entrypoint.db.test.ts`. These are the decisions that do not.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { depsFromEnv } from '../src/deps.ts';
+import { depsFromEnv, moderatorCodeNotice } from '../src/deps.ts';
 import { assertAppRole, assertSessionBounds, refuseNonstandardStrings, StartupRefused, APP_ROLE } from '../../core/src/connection.ts';
 
 const as = (who: unknown) => ({ query: async () => ({ rows: who === undefined ? [] : [{ who }] }) });
@@ -189,5 +189,52 @@ describe('the session must carry its limits', () => {
           : m.includes(`find what runs SET ${name} on the connection`), m);
       }
     }
+  });
+});
+
+describe('the owner\'s decision about the moderators\' code is said at every start, in the log and not in /health (0403)', () => {
+  const answering = (open: unknown) => ({ query: async () => ({ rows: open === undefined ? [] : [{ open }] }) });
+
+  test('open: the line names the setting, the decision and what it costs', async () => {
+    const line = await moderatorCodeNotice(answering(true));
+    assert.ok(line !== null);
+    for (const word of ['WITHOUT an authenticator code', 'moderator_second_factor', 'required=false', '11 Nov 2026', 'holds the moderation panel']) {
+      assert.ok(line.includes(word), `the line does not say ${word}: ${line}`);
+    }
+  });
+
+  test('required: nothing is said — a line that says the code is off is never said of a database that asks for it', async () => {
+    assert.equal(await moderatorCodeNotice(answering(false)), null);
+  });
+
+  test('an answer that is neither is a line of its own, and says the code is treated as required', async () => {
+    for (const odd of [undefined, null, 'false', 0, 'true']) {
+      const line = await moderatorCodeNotice(answering(odd));
+      assert.ok(line !== null && /gave no answer/.test(line) && /treated as required/.test(line), `${String(odd)}: ${String(line)}`);
+      assert.ok(!line.includes('WITHOUT'), `${String(odd)} was reported as the code being off`);
+    }
+  });
+
+  test('a read that fails is a line, never a throw — it carries the error\'s code and never its message', async () => {
+    const denied = Object.assign(new Error('permission denied for table app_config'), { code: '42501' });
+    const line = await moderatorCodeNotice({ query: async () => { throw denied; } });
+    assert.ok(line !== null && /could not be read \(42501\)/.test(line) && /treated as required/.test(line), String(line));
+    assert.ok(!line.includes('permission denied') && !line.includes('WITHOUT'), 'the driver\'s words, or the code being off, came out');
+    // A driver message that happens to hold a connection string stays out, and so does a code that is not a code.
+    const leaky = Object.assign(new Error('connect ECONNREFUSED postgres://u:Sup3rSecret@10.0.0.1:5432/db'), { code: 'postgres://u:Sup3rSecret@10.0.0.1' });
+    const said = String(await moderatorCodeNotice({ query: async () => { throw leaky; } }));
+    assert.ok(!said.includes('Sup3rSecret') && /no error code/.test(said), said);
+    for (const thrown of [null, undefined, 'plain string', 42]) {
+      const l = await moderatorCodeNotice({ query: async () => { throw thrown; } });
+      assert.ok(l !== null && /no error code/.test(l), String(thrown));
+    }
+  });
+
+  test('it asks the way the predicate does: one key, an explicit false, and a false when there is no row', async () => {
+    let asked = '';
+    await moderatorCodeNotice({ query: async (sql: string) => { asked = sql; return { rows: [{ open: false }] }; } });
+    assert.match(asked, /moderator_second_factor/);
+    assert.match(asked, /value -> 'required' = 'false'::jsonb/);
+    assert.match(asked, /coalesce\(\(SELECT[\s\S]*\), false\)/);
   });
 });
