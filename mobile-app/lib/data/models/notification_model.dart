@@ -97,7 +97,7 @@ enum NotificationType {
   /// The person named said no: the ad stands. Opens the ad.
   dealDeclined,
 
-  /// The person named rated the publisher (S-B, a later push: the value ships now so the set moves as one). Opens the account.
+  /// The person named rated the publisher (S-B: `property_review_write` writes it when the rating is made). Opens the account.
   propertyRated,
 
   // THE ADMINISTRATION (owner, 11 Nov 2026: a moderator's notices "always show"). Appended LAST: the database enum and this one are
