@@ -1,15 +1,20 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+//
+// Shown again (owner, 12 Nov 2026: «update any page you navigate to it», and every push refreshes the page it is heard
+// on): a push heard while the list is on screen reads it again from the top, as far as it was walked, quietly.
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/contractor_reviews.dart' show ContractorReviews;
 import 'package:real_state/data/api/contractors_reads.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 /// How many reviews the profile draws before «عرض كل تقييمات المشاريع».
@@ -28,6 +33,9 @@ const String kAllReviewsLink = 'عرض كل تقييمات المشاريع';
 const String kLoadMore = 'عرض المزيد';
 const String kLoadMoreFailed = 'تعذر تحميل المزيد، حاول مرة أخرى';
 
+/// Past this many reviews in hand, the list is not read again: a walk back down would be seven requests and more.
+const int kReviewsAgainMaxRows = 90;
+
 /// Every review of one contractor, newest first (C3, fifteen a page): «عرض كل تقييمات المشاريع» on the
 /// profile, which draws six. Before it, a profile with 39 reviews showed six of them and had no way
 /// to the rest (the full walk's bulk pass, 9 Nov).
@@ -42,6 +50,7 @@ class ContractorReviewsPage extends StatefulWidget {
     required this.first,
     required this.cursor,
     required this.loadMore,
+    this.readFirst,
     this.onReply,
   });
 
@@ -57,6 +66,9 @@ class ContractorReviewsPage extends StatefulWidget {
   /// The next page after a cursor (`UsersCubit.loadReviewsPage`).
   final Future<ReviewsPage> Function(PageCursor cursor) loadMore;
 
+  /// C3's first page, asked again when the list is shown again; null and the list keeps what it was handed.
+  final Future<ReviewsPage> Function()? readFirst;
+
   /// The contractor's one answer to a review, on his own profile only; null for everybody else.
   final Future<void> Function(RateModel review)? onReply;
 
@@ -64,15 +76,55 @@ class ContractorReviewsPage extends StatefulWidget {
   State<ContractorReviewsPage> createState() => _ContractorReviewsPageState();
 }
 
-class _ContractorReviewsPageState extends State<ContractorReviewsPage> {
+class _ContractorReviewsPageState extends State<ContractorReviewsPage> with ReadsAgainWhenShown<ContractorReviewsPage> {
   // A copy of the list, the same tiles: the profile's own page is not grown by this one.
   late final List<RateModel> _reviews = List<RateModel>.of(widget.first);
   late PageCursor? _cursor = widget.cursor;
   bool _loading = false;
 
+  /// True while [readAgain] walks the list from the top; «عرض المزيد» waits for it.
+  bool _again = false;
+
+  /// Numbers each walk; a reply written while one is out makes it stale (its tiles would not carry the reply).
+  int _walks = 0;
+
+  /// The list again from the top, as far as it was walked (fifteen a page), and «عرض المزيد» goes on from the new last
+  /// review. The tiles stay while it runs; a failure keeps them and says nothing. Not while «عرض المزيد» is out.
+  @override
+  Future<void> readAgain() async {
+    final Future<ReviewsPage> Function()? first = widget.readFirst;
+    if (first == null || _loading || _again || _reviews.length > kReviewsAgainMaxRows) return;
+    final int walk = ++_walks;
+    final int want = _reviews.length;
+    final List<RateModel> fresh = <RateModel>[];
+    PageCursor? next;
+    bool exhausted = false;
+    _again = true;
+    try {
+      final int rounds = want ~/ ContractorReviews.pageSize + 2;
+      for (int round = 0; round < rounds; round++) {
+        final ReviewsPage page = round == 0 ? await first() : await widget.loadMore(next!);
+        // One walk is one keyset read from the top: its pages cannot overlap.
+        fresh.addAll(page.reviews);
+        exhausted = page.exhausted;
+        next = page.cursor;
+        if (exhausted || next == null || fresh.length >= want) break;
+      }
+    } finally {
+      _again = false;
+    }
+    if (!mounted || walk != _walks) return;
+    setState(() {
+      _reviews
+        ..clear()
+        ..addAll(fresh);
+      _cursor = exhausted ? null : next;
+    });
+  }
+
   Future<void> _more() async {
     final PageCursor? at = _cursor;
-    if (at == null || _loading) return;
+    if (at == null || _loading || _again) return;
     setState(() => _loading = true);
     try {
       final ReviewsPage page = await widget.loadMore(at);
@@ -93,6 +145,7 @@ class _ContractorReviewsPageState extends State<ContractorReviewsPage> {
 
   Future<void> _reply(RateModel review) async {
     await widget.onReply!(review);
+    _walks++;
     if (mounted) setState(() {});
   }
 

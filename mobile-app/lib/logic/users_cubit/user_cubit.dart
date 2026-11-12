@@ -276,6 +276,10 @@ class UsersCubit extends Cubit<UserStates> {
     }
   }
 
+  /// The same question asked again by a page already showing an answer: a failure THROWS here, so the page keeps the
+  /// standing it drew rather than reading a network failure as «never hired» and taking a due review's button away.
+  Future<HireStanding?> readHireStanding(UserModel contractor) => _contractorReviews.standingWith(contractor);
+
   /// Writes the customer's review of [contractor] for [standing]'s project and returns it as the
   /// store serves it back. Throws `AlreadyReviewedException` for `already_reviewed`; the API's
   /// other refusals arrive as the `ApiException` itself, for the page to word (as [reviewQuote]).

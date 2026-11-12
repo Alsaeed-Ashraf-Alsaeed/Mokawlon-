@@ -1,6 +1,15 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+//
+// A CONTRACTOR'S PAGE, SHOWN AGAIN (owner, 12 Nov 2026: «update any page you navigate to it», and every push refreshes the
+// page it is heard on). A page above it closing, or a push heard while it is on screen, reads its three things again,
+// quietly: the profile (C2), the first page of project reviews (C3) and where this customer stands with the contractor (B7).
+// What is drawn stays while they run, a failure keeps it and says nothing, and an answer is drawn only while it is the
+// latest of its kind: a later read of the same thing, or a write of this page's own (a review, a reply), makes it stale.
+// The rating card and the contractor's lists below read themselves again (public_profile_page.dart).
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -35,6 +44,7 @@ import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 import '../../data/models/idea_model.dart';
 import '../../data/models/project.dart';
@@ -73,8 +83,17 @@ class EachWorkerPage extends StatefulWidget {
   State<EachWorkerPage> createState() => _EachWorkerPageState();
 }
 
-class _EachWorkerPageState extends State<EachWorkerPage> {
+class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShown<EachWorkerPage> {
   UserModel? eachWorker;
+
+  // The page's three reads, each numbered: an answer is drawn only while its number is still the latest of its kind
+  // (see [_overtakeReads]), and a read that is out is not asked a second time.
+  int _profileReads = 0;
+  int _reviewReads = 0;
+  int _hireReads = 0;
+  bool _profileOut = false;
+  bool _reviewsOut = false;
+  bool _hireOut = false;
 
   late UsersCubit usersCubit;
   late NotificationsCubit notificationsCubit;
@@ -199,15 +218,19 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// Fetches the profile behind the card and swaps it in. A card that no
   /// longer resolves keeps drawing the card: the page never goes blank.
   Future<void> _fetchProfile() async {
+    final int read = ++_profileReads;
+    _profileOut = true;
     final String asked = _address;
     final bool couldAskHire = usersCubit.canAskHire(eachWorker!);
     UserModel? fetched;
     try {
-      fetched = await usersCubit.loadProfile(_address);
+      fetched = await usersCubit.loadProfile(asked);
     } catch (e) {
       debugPrint('each_worker_page: profile unreadable, keeping the card: $e');
+    } finally {
+      if (read == _profileReads) _profileOut = false;
     }
-    if (!mounted || fetched == null) return;
+    if (!mounted || fetched == null || read != _profileReads) return;
     setState(() {
       eachWorker = fetched;
       setReviews();
@@ -228,13 +251,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// account is a customer is decided by `currentUserModel`, which arrives
   /// asynchronously and is routinely still null here. Asking it for a
   /// contractor costs one miss and keeps the gate from depending on a race.
-  Future<void> loadHire() async {
+  ///
+  /// [quiet] when the page asks again: a failure then keeps the standing drawn (the first ask reads one as «never hired»).
+  Future<void> loadHire({bool quiet = false}) async {
     if (isGuestUser) {
       if (mounted) setState(() => hireChecked = true);
       return;
     }
-    final HireStanding? found = await usersCubit.loadHireStanding(eachWorker!);
-    if (!mounted) return;
+    final int read = ++_hireReads;
+    _hireOut = true;
+    final HireStanding? found;
+    try {
+      found = quiet ? await usersCubit.readHireStanding(eachWorker!) : await usersCubit.loadHireStanding(eachWorker!);
+    } catch (e) {
+      debugPrint('each_worker_page: standing unreadable, keeping what is drawn: $e');
+      return;
+    } finally {
+      if (read == _hireReads) _hireOut = false;
+    }
+    if (!mounted || read != _hireReads) return;
     setState(() {
       standing = found;
       hireChecked = true;
@@ -301,17 +336,25 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   /// migration's backfill has run, the subcollection is empty for everyone, and
   /// a profile that showed no reviews because of a data move nobody told the
   /// user about would read as reviews having been deleted.
-  Future<void> loadReviews() async {
+  ///
+  /// [quiet] when the page asks again: a failure then keeps the reviews drawn.
+  Future<void> loadReviews({bool quiet = false}) async {
+    final int read = ++_reviewReads;
+    _reviewsOut = true;
     List<RateModel> served = <RateModel>[];
     PageCursor? cursor;
+    bool failed = false;
     try {
       final ReviewsPage page = await usersCubit.loadReviewsPage(_address);
       served = page.reviews;
       cursor = page.exhausted ? null : page.cursor;
     } catch (e) {
+      failed = true;
       debugPrint('each_worker_page: reviews unreadable, using the array: $e');
+    } finally {
+      if (read == _reviewReads) _reviewsOut = false;
     }
-    if (!mounted) return;
+    if (!mounted || read != _reviewReads || (quiet && failed)) return;
     setState(() {
       _served = served;
       _reviewsCursor = cursor;
@@ -352,6 +395,34 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     currentUser = isGuestUser ? null : usersCubit.currentUserModel;
 
     super.initState();
+  }
+
+  /// Shown again (a page above closed, or a push was heard while it is on screen): the three reads again, each only if it
+  /// was asked before and is not out now — so nothing is read twice at once, and nothing before the first answer.
+  @override
+  Future<void> readAgain() async {
+    final UserModel worker = eachWorker!;
+    await Future.wait(<Future<void>>[
+      if (!_profileOut) _fetchProfile(),
+      if (!_reviewsOut && (worker.apiId.isNotEmpty || worker.phone.trim().isNotEmpty)) loadReviews(quiet: true),
+      if (!_hireOut && hireChecked && !isGuestUser && usersCubit.canAskHire(worker)) loadHire(quiet: true),
+    ]);
+  }
+
+  /// A write of this page's own has landed (a review, a reply, or the store saying the review is written already). A read
+  /// asked before it would draw the page as it was before it — the review gone again, «اكتب تقييمًا» offered again, the
+  /// reply gone — so every read out now is made stale and asked again, after the write.
+  void _overtakeReads() {
+    final bool profile = _profileOut;
+    final bool reviews = _reviewsOut;
+    final bool hire = _hireOut;
+    _profileReads++;
+    _reviewReads++;
+    _hireReads++;
+    _profileOut = _reviewsOut = _hireOut = false;
+    if (profile) unawaited(_fetchProfile());
+    if (reviews) unawaited(loadReviews(quiet: true));
+    if (hire) unawaited(loadHire(quiet: true));
   }
 
   @override
@@ -804,6 +875,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           // The cursor continues the served page only: the array, when it is what is drawn, is whole.
           cursor: _drawingServed ? _reviewsCursor : null,
           loadMore: (PageCursor at) => usersCubit.loadReviewsPage(address, startAfter: at),
+          readFirst: () => usersCubit.loadReviewsPage(address),
           onReply: isViewingSelf ? _replyToReview : null,
         ),
       ),
@@ -957,6 +1029,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       // which is a different sentence from "you may not review this person",
       // and the only one of the two that is the customer's to fix.
       setState(() => standing = hired.reviewedNow);
+      _overtakeReads();
       showAlertToast('سبق أن قيّمت هذا المقاول على هذا المشروع', context);
       return;
     } on ApiException catch (e) {
@@ -982,6 +1055,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
       standing = hired.reviewedNow;
       eachWorker!.ratingCount = (eachWorker!.ratingCount ?? 0) + 1;
     });
+    _overtakeReads();
     showDoneToast('شكرًا على تقييمك', context);
 
     // No notification from here. The contractor is told by the server: the
@@ -1022,6 +1096,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     // The reviewer is told by F3 itself, inside the reply.
 
     if (!mounted) return;
+    _overtakeReads();
     setState(() {});
     showDoneToast('تم نشر ردك', context);
   }
