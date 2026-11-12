@@ -918,45 +918,66 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   // ------------------------------------------------------------------ step 1
 
+  /// The family tiles, two to a row. Four do not fit one row of a 400 dp phone (the longest label would wrap to
+  /// three lines), so they go in pairs, each tile half the row less the gap, and the two of a row are as tall as
+  /// the taller. A fifth family would start a row of its own, with an empty place beside it.
+  Widget _familyTiles() {
+    const int perRow = 2;
+    const List<ProjectFamily> all = ProjectFamily.values;
+    return Column(
+      children: <Widget>[
+        for (int i = 0; i < all.length; i += perRow) ...<Widget>[
+          if (i > 0) SizedBox(height: 8.h),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                for (int j = i; j < i + perRow; j++) ...<Widget>[
+                  if (j > i) SizedBox(width: 8.w),
+                  Expanded(
+                    child: j < all.length ? _familyTile(all[j]) : const SizedBox.shrink(),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _familyTile(ProjectFamily family) {
+    final bool on = _family == family;
+    return GestureDetector(
+      key: ValueKey<String>('family-${family.name}'),
+      onTap: _busy ? null : () => setState(() => _family = family),
+      child: Container(
+        alignment: Alignment.center,
+        padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 6.w),
+        decoration: BoxDecoration(
+          color: on ? AppTheme.accent : AppTheme.card,
+          borderRadius: BorderRadius.circular(12.r),
+          border: Border.all(color: on ? AppTheme.accent : AppTheme.border),
+        ),
+        child: Text(
+          family.label,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 12.r,
+            fontWeight: FontWeight.w600,
+            color: on ? Colors.white : Colors.black87,
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _stepType() {
     final ProjectTypeSpec? spec = _typeSpec;
     return _stepBody(<Widget>[
       _label('ما نوع المشروع؟', 'اختر الأقرب — الأسئلة بعدها تتبع اختيارك'),
       SizedBox(height: 10.h),
-      Row(
-        children: <Widget>[
-          for (final ProjectFamily family in ProjectFamily.values) ...<Widget>[
-            Expanded(
-              child: GestureDetector(
-                onTap: _busy ? null : () => setState(() => _family = family),
-                child: Container(
-                  padding: EdgeInsets.symmetric(vertical: 12.h, horizontal: 6.w),
-                  decoration: BoxDecoration(
-                    color: _family == family ? AppTheme.accent : AppTheme.card,
-                    borderRadius: BorderRadius.circular(12.r),
-                    border: Border.all(
-                      color: _family == family
-                          ? AppTheme.accent
-                          : AppTheme.border,
-                    ),
-                  ),
-                  child: Text(
-                    family.label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 12.r,
-                      fontWeight: FontWeight.w600,
-                      color:
-                          _family == family ? Colors.white : Colors.black87,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            if (family != ProjectFamily.values.last) SizedBox(width: 8.w),
-          ],
-        ],
-      ),
+      _familyTiles(),
       SizedBox(height: 18.h),
       _label('التخصص'),
       SizedBox(height: 8.h),

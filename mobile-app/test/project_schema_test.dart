@@ -190,6 +190,7 @@ void main() {
       ProjectFamily.build: 'otherBuild',
       ProjectFamily.improve: 'otherImprove',
       ProjectFamily.service: 'otherService',
+      ProjectFamily.civil: 'otherCivil',
     };
     expect(catchAll.keys.toSet(), ProjectFamily.values.toSet(),
         reason: 'a family with no catch-all named here');
@@ -207,7 +208,7 @@ void main() {
   });
 
   test('A CATCH-ALL PROJECT IS NOT POSTED WITHOUT SAYING WHAT IT IS', () {
-    for (final String key in <String>['otherBuild', 'otherImprove', 'otherService']) {
+    for (final String key in <String>['otherBuild', 'otherImprove', 'otherService', 'otherCivil']) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
       for (final ProjectScope scope in spec.scopes) {
         // Its own question is the first of the first step; the shared required ones come after it.
@@ -259,6 +260,7 @@ void main() {
     const List<String> added = <String>[
       'externalWorks', 'sportsFacilities', 'agriWorks', 'waterproofing', 'openings',
       'materialsSupply', 'equipmentRental', 'cleaningPest',
+      'roads', 'utilities', 'waterWorks', 'marine', 'industrialWorks',
     ];
     for (final String key in added) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
@@ -285,6 +287,19 @@ void main() {
     expect(kProjectTypes['cleaningPest']!.scopes, <ProjectScope>[
       ProjectScope.supplyAndInstall, ProjectScope.labourOnly, ProjectScope.maintenanceContract,
     ]);
+  });
+
+  test('THE FOURTH FAMILY IS CIVIL WORKS, NAMED AS THE OWNER NAMED IT, AND ITS TYPES ARE EXECUTION CONTRACTS', () {
+    // The owner, 11 Nov: the 4th family «بنية تحتية وأعمال مدنية» is in, as a label only (a request stores its type,
+    // never its family). Named here and not derived: the label is the owner's wording, the five types and their
+    // order are the proposal's, and nobody supplies a road or designs a quay as a request of this form.
+    expect(ProjectFamily.values.last, ProjectFamily.civil, reason: 'civil is the fourth tile, after the three it joins');
+    expect(ProjectFamily.civil.label, 'بنية تحتية وأعمال مدنية');
+    expect(typesInFamily(ProjectFamily.civil).map((ProjectTypeSpec t) => t.key),
+        <String>['roads', 'utilities', 'waterWorks', 'marine', 'industrialWorks', 'otherCivil']);
+    for (final String key in <String>['roads', 'utilities', 'waterWorks', 'marine', 'industrialWorks']) {
+      expect(kProjectTypes[key]!.scopes, <ProjectScope>[ProjectScope.supplyAndInstall, ProjectScope.labourOnly], reason: key);
+    }
   });
 
   test('the contract block follows the scope, not the type', () {

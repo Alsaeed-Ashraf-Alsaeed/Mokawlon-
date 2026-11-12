@@ -66,9 +66,9 @@ void main() {
   });
   tearDown(() => userPhone = wasPhone);
 
-  /// A home with one button that opens the form, as on a phone, 400 wide.
-  Future<void> pumpHome(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(400, 1600);
+  /// A home with one button that opens the form, as on a phone, [width] wide (400 unless a test says otherwise).
+  Future<void> pumpHome(WidgetTester tester, {double width = 400}) async {
+    tester.view.physicalSize = Size(width, 1600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     final UsersCubit users = UsersCubit();
@@ -107,6 +107,7 @@ void main() {
       'بناء وإنشاء': 'أعمال بناء أخرى',
       'تشطيب وتطوير': 'تشطيب أو تطوير آخر',
       'خدمات وصيانة': 'خدمة أو صيانة أخرى',
+      'بنية تحتية وأعمال مدنية': 'أعمال مدنية أخرى',
     };
     for (final MapEntry<String, String> family in lastChip.entries) {
       await tester.tap(find.text(family.key));
@@ -117,10 +118,64 @@ void main() {
     }
 
     // The last family's catch-all, picked: every contract is offered (it cannot know which one the work is under).
-    await tester.tap(find.text('خدمة أو صيانة أخرى'));
+    await tester.tap(find.text('أعمال مدنية أخرى'));
     await tester.pumpAndSettle();
     for (final ProjectScope scope in ProjectScope.values) {
       expect(find.text(scope.label), findsOneWidget, reason: '${scope.name} is not offered');
+    }
+  });
+
+  // Four tiles do not fit one row of a phone (the longest label would wrap to three lines at 400 dp), so they sit two
+  // to a row. Held on the width the form is designed for and on a narrow one; the tests draw with the test font, whose
+  // glyphs are as wide as they are tall, so a label wraps here earlier than on a phone: the geometry is what is held.
+  for (final double width in <double>[320, 400]) {
+    testWidgets('THE FOUR FAMILY TILES SIT TWO TO A ROW, ALIKE, WHOLE ON THE SCREEN (${width.toInt()} dp wide)',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      await pumpHome(tester, width: width);
+      expect(find.text('ما نوع المشروع؟'), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'the step overflowed or threw while it was drawn');
+
+      Rect tile(ProjectFamily family) {
+        final Finder it = find.byKey(ValueKey<String>('family-${family.name}'));
+        expect(it, findsOneWidget, reason: '${family.name} has no tile');
+        return tester.getRect(it);
+      }
+
+      final Rect build = tile(ProjectFamily.build);
+      final Rect improve = tile(ProjectFamily.improve);
+      final Rect service = tile(ProjectFamily.service);
+      final Rect civil = tile(ProjectFamily.civil);
+      expect(ProjectFamily.values.length, 4, reason: 'this test names four tiles: a fifth needs its place named here');
+
+      expect(improve.top, build.top, reason: 'the first two tiles share a row');
+      expect(civil.top, service.top, reason: 'the last two tiles share a row');
+      expect(service.top, greaterThan(build.bottom), reason: 'the second row sits below the first');
+      expect(build.overlaps(improve), isFalse);
+      expect(service.overlaps(civil), isFalse);
+      for (final Rect rect in <Rect>[build, improve, service, civil]) {
+        expect(rect.width, closeTo(build.width, 0.01), reason: 'the tiles are not alike');
+        expect(rect.left, greaterThanOrEqualTo(0), reason: 'a tile starts off the screen');
+        expect(rect.right, lessThanOrEqualTo(width), reason: 'a tile ends off the screen');
+        expect(rect.width, greaterThan(width / 3), reason: 'a tile is a third of the screen or less: four fit one row again');
+      }
+      expect(improve.height, closeTo(build.height, 0.01), reason: 'the tiles of a row are not as tall as each other');
+      expect(civil.height, closeTo(service.height, 0.01), reason: 'the tiles of a row are not as tall as each other');
+    });
+  }
+
+  testWidgets('THE FOURTH TILE OPENS THE CIVIL WORKS, AND EACH TILE SHOWS ITS OWN TYPES', (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await pumpHome(tester);
+    for (final ProjectFamily family in ProjectFamily.values) {
+      await tester.tap(find.byKey(ValueKey<String>('family-${family.name}')));
+      await tester.pumpAndSettle();
+      final List<String> shown = tester
+          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .map((ChoiceChip c) => (c.label as Text).data!)
+          .toList();
+      expect(shown, typesInFamily(family).map((ProjectTypeSpec t) => t.label).toList(),
+          reason: '${family.name}: the chips are not its types, in order');
     }
   });
 

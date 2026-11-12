@@ -101,7 +101,7 @@ const int kMaxProjectSpecEntries = 50;
 /// `ListingFamily` does, and unlike that one it drives no question block:
 /// composition here is `type × scope`, which keeps the generator and the drift
 /// test structurally identical to the marketplace pair.
-enum ProjectFamily { build, improve, service }
+enum ProjectFamily { build, improve, service, civil }
 
 extension ProjectFamilyLabel on ProjectFamily {
   String get label {
@@ -112,6 +112,8 @@ extension ProjectFamilyLabel on ProjectFamily {
         return 'تشطيب وتطوير';
       case ProjectFamily.service:
         return 'خدمات وصيانة';
+      case ProjectFamily.civil:
+        return 'بنية تحتية وأعمال مدنية';
     }
   }
 }
@@ -994,13 +996,91 @@ const List<SpecField> _cleaningPestFields = <SpecField>[
       ]),
 ];
 
+const List<SpecField> _roadsFields = <SpecField>[
+  SpecField(
+      key: 'roadsSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'طرق داخلية وأسفلت',
+        'أرصفة وجزر وبردورات',
+        'ساحات مواقف سيارات',
+        'طرق ترابية وزراعية',
+        'علامات وإشارات وحواجز',
+        'عبّارات وجسور صغيرة',
+        'أنفاق',
+        'سكك حديد ومدارج',
+      ]),
+];
+
+const List<SpecField> _utilitiesFields = <SpecField>[
+  SpecField(
+      key: 'utilitiesSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'شبكة مياه وخطوط رئيسية',
+        'شبكة صرف صحي ومناهل',
+        'تصريف أمطار وسيول',
+        'شبكة كهرباء جهد منخفض ومتوسط',
+        'غرفة أو محطة محولات',
+        'إنارة طرق وساحات',
+        'شبكة اتصالات وألياف ضوئية',
+        'شبكة غاز',
+      ]),
+];
+
+const List<SpecField> _waterWorksFields = <SpecField>[
+  SpecField(
+      key: 'waterWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'حفر بئر مياه',
+        'تعميق أو تنظيف بئر',
+        'ردم بئر',
+        'مضخات ورفع مياه',
+        'خزان مياه أرضي أو علوي',
+        'بيارة صرف (خزان صرف)',
+        'محطة تحلية أو معالجة مياه',
+        'سد أو حاجز مياه صغير',
+      ]),
+];
+
+const List<SpecField> _marineFields = <SpecField>[
+  SpecField(
+      key: 'marineSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'رصيف بحري ومرسى',
+        'مرسى قوارب (مارينا)',
+        'كاسر أمواج وجدار بحري',
+        'تكريك وردم بحري',
+        'مأخذ ومخرج مياه البحر',
+        'أعمال تحت الماء (غوص)',
+      ]),
+];
+
+const List<SpecField> _industrialWorksFields = <SpecField>[
+  SpecField(
+      key: 'industrialWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'تركيب خطوط إنتاج وماكينات',
+        'خزانات تخزين (حديد أو خرسانة)',
+        'خطوط أنابيب صناعية',
+        'سيور ومناولة ورافعات',
+        'أفران ومداخن صناعية',
+        'معالجة انبعاثات ونفايات',
+        'منشآت نفط وغاز وبتروكيماويات',
+        'محطة توليد كهرباء',
+      ]),
+];
+
 /// What the last type of every family asks, and the only thing it asks of its own: a line saying what the
 /// work is.
 ///
 /// The owner, 10 Nov 2026: "add other with every select". Every choice question ends with «أخرى» (see
 /// [kOtherOption]), but the type step is not a question: its chips are [ProjectTypeSpec]s, so «أخرى» reaches
-/// it as a type of its own, the last of its family: `otherBuild`, `otherImprove` and `otherService`. A family
-/// added later ends with one too, and `project_schema_test.dart` fails until it does. What the customer writes
+/// it as a type of its own, the last of its family: `otherBuild`, `otherImprove`, `otherService` and `otherCivil`.
+/// A family added later ends with one too, and `project_schema_test.dart` fails until it does. What the customer writes
 /// is stored as typed, with no «أخرى: » in front: the type key already says that this is the catch-all.
 /// Required, because a project that names neither a type nor a line cannot be priced by anyone.
 const List<SpecField> _otherTypeFields = <SpecField>[
@@ -1337,6 +1417,53 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     key: 'otherService',
     label: 'خدمة أو صيانة أخرى',
     family: ProjectFamily.service,
+    fields: _otherTypeFields,
+    trades: <String>['مقاول عام', 'أخرى'],
+  ),
+  'roads': ProjectTypeSpec(
+    key: 'roads',
+    label: 'طرق وأسفلت وجسور',
+    family: ProjectFamily.civil,
+    fields: _roadsFields,
+    trades: <String>['مقاول بنية تحتية', 'أسفلت و رصف', 'حفر و أساسات'],
+    scopes: _executionOnly,
+  ),
+  'utilities': ProjectTypeSpec(
+    key: 'utilities',
+    label: 'شبكات مياه وصرف وكهرباء',
+    family: ProjectFamily.civil,
+    fields: _utilitiesFields,
+    trades: <String>['مقاول بنية تحتية', 'سباك', 'كهربائي', 'حفر و أساسات', 'تمديد غاز'],
+    scopes: _executionOnly,
+  ),
+  'waterWorks': ProjectTypeSpec(
+    key: 'waterWorks',
+    label: 'آبار وخزانات وبيارات',
+    family: ProjectFamily.civil,
+    fields: _waterWorksFields,
+    trades: <String>['حفر آبار', 'حفر و أساسات', 'سباك', 'عزل خزانات', 'مقاول بنية تحتية'],
+    scopes: _executionOnly,
+  ),
+  'marine': ProjectTypeSpec(
+    key: 'marine',
+    label: 'أعمال بحرية وساحلية',
+    family: ProjectFamily.civil,
+    fields: _marineFields,
+    trades: <String>['أعمال بحرية', 'مقاول بنية تحتية', 'مقاول عام', 'لحام'],
+    scopes: _executionOnly,
+  ),
+  'industrialWorks': ProjectTypeSpec(
+    key: 'industrialWorks',
+    label: 'منشآت ومعدات صناعية',
+    family: ProjectFamily.civil,
+    fields: _industrialWorksFields,
+    trades: <String>['تصنيع و توريد', 'لحام', 'ميكانيكي', 'حدادة', 'مقاول عام'],
+    scopes: _executionOnly,
+  ),
+  'otherCivil': ProjectTypeSpec(
+    key: 'otherCivil',
+    label: 'أعمال مدنية أخرى',
+    family: ProjectFamily.civil,
     fields: _otherTypeFields,
     trades: <String>['مقاول عام', 'أخرى'],
   ),

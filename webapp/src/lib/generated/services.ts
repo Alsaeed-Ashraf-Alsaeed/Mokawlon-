@@ -341,6 +341,14 @@ export const TRADES: Trade[] = [
     "icon": "sports_soccer_outlined"
   },
   {
+    "label": "حفر آبار",
+    "icon": "opacity_outlined"
+  },
+  {
+    "label": "أعمال بحرية",
+    "icon": "sailing_outlined"
+  },
+  {
     "label": "أخرى",
     "icon": "more_horiz"
   }

@@ -17,7 +17,7 @@ import type { SpecField } from "@/lib/generated/propertySchema";
 
 export type { SpecField };
 
-export type ProjectFamily = "build" | "improve" | "service";
+export type ProjectFamily = "build" | "improve" | "service" | "civil";
 export type ProjectScope = "supplyAndInstall" | "labourOnly" | "maintenanceContract" | "supplyOnly" | "designOnly" | "supervision";
 export type ProjectScopeGroup = "execution" | "supply" | "professional";
 
@@ -42,13 +42,15 @@ export const MAX_PROJECT_SPEC_ENTRIES = 50;
 export const PROJECT_FAMILIES: ProjectFamily[] = [
   "build",
   "improve",
-  "service"
+  "service",
+  "civil"
 ];
 
 export const PROJECT_FAMILY_LABEL: Record<ProjectFamily, string> = {
   "build": "بناء وإنشاء",
   "improve": "تشطيب وتطوير",
-  "service": "خدمات وصيانة"
+  "service": "خدمات وصيانة",
+  "civil": "بنية تحتية وأعمال مدنية"
 };
 
 export const PROJECT_SCOPES: ProjectScope[] = [
@@ -1617,6 +1619,196 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "key": "otherService",
     "label": "خدمة أو صيانة أخرى",
     "family": "service",
+    "fields": [
+      {
+        "key": "projectTypeOther",
+        "label": "نوع المشروع",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول عام",
+      "أخرى"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "maintenanceContract",
+      "supplyOnly",
+      "designOnly",
+      "supervision"
+    ]
+  },
+  "roads": {
+    "key": "roads",
+    "label": "طرق وأسفلت وجسور",
+    "family": "civil",
+    "fields": [
+      {
+        "key": "roadsSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "طرق داخلية وأسفلت",
+          "أرصفة وجزر وبردورات",
+          "ساحات مواقف سيارات",
+          "طرق ترابية وزراعية",
+          "علامات وإشارات وحواجز",
+          "عبّارات وجسور صغيرة",
+          "أنفاق",
+          "سكك حديد ومدارج"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول بنية تحتية",
+      "أسفلت و رصف",
+      "حفر و أساسات"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "utilities": {
+    "key": "utilities",
+    "label": "شبكات مياه وصرف وكهرباء",
+    "family": "civil",
+    "fields": [
+      {
+        "key": "utilitiesSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "شبكة مياه وخطوط رئيسية",
+          "شبكة صرف صحي ومناهل",
+          "تصريف أمطار وسيول",
+          "شبكة كهرباء جهد منخفض ومتوسط",
+          "غرفة أو محطة محولات",
+          "إنارة طرق وساحات",
+          "شبكة اتصالات وألياف ضوئية",
+          "شبكة غاز"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول بنية تحتية",
+      "سباك",
+      "كهربائي",
+      "حفر و أساسات",
+      "تمديد غاز"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "waterWorks": {
+    "key": "waterWorks",
+    "label": "آبار وخزانات وبيارات",
+    "family": "civil",
+    "fields": [
+      {
+        "key": "waterWorksSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "حفر بئر مياه",
+          "تعميق أو تنظيف بئر",
+          "ردم بئر",
+          "مضخات ورفع مياه",
+          "خزان مياه أرضي أو علوي",
+          "بيارة صرف (خزان صرف)",
+          "محطة تحلية أو معالجة مياه",
+          "سد أو حاجز مياه صغير"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "حفر آبار",
+      "حفر و أساسات",
+      "سباك",
+      "عزل خزانات",
+      "مقاول بنية تحتية"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "marine": {
+    "key": "marine",
+    "label": "أعمال بحرية وساحلية",
+    "family": "civil",
+    "fields": [
+      {
+        "key": "marineSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "رصيف بحري ومرسى",
+          "مرسى قوارب (مارينا)",
+          "كاسر أمواج وجدار بحري",
+          "تكريك وردم بحري",
+          "مأخذ ومخرج مياه البحر",
+          "أعمال تحت الماء (غوص)"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "أعمال بحرية",
+      "مقاول بنية تحتية",
+      "مقاول عام",
+      "لحام"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "industrialWorks": {
+    "key": "industrialWorks",
+    "label": "منشآت ومعدات صناعية",
+    "family": "civil",
+    "fields": [
+      {
+        "key": "industrialWorksSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "تركيب خطوط إنتاج وماكينات",
+          "خزانات تخزين (حديد أو خرسانة)",
+          "خطوط أنابيب صناعية",
+          "سيور ومناولة ورافعات",
+          "أفران ومداخن صناعية",
+          "معالجة انبعاثات ونفايات",
+          "منشآت نفط وغاز وبتروكيماويات",
+          "محطة توليد كهرباء"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "تصنيع و توريد",
+      "لحام",
+      "ميكانيكي",
+      "حدادة",
+      "مقاول عام"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "otherCivil": {
+    "key": "otherCivil",
+    "label": "أعمال مدنية أخرى",
+    "family": "civil",
     "fields": [
       {
         "key": "projectTypeOther",

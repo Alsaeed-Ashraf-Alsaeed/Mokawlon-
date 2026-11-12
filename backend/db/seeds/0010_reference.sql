@@ -921,7 +921,7 @@ SELECT ar_fold(a.alias), min(c.id), bool_or(a.listed)
  GROUP BY ar_fold(a.alias)
 ON CONFLICT (alias_folded) DO UPDATE SET city_id = EXCLUDED.city_id, listed = EXCLUDED.listed;
 
--- trades: 81 rows
+-- trades: 83 rows
 INSERT INTO trades (label, icon, is_top, ordinal) VALUES
   ('مقاول عام', 'engineering_outlined', true, 1),
   ('مقاول بنية تحتية', 'foundation_outlined', false, 2),
@@ -1003,7 +1003,9 @@ INSERT INTO trades (label, icon, is_top, ordinal) VALUES
   ('سقالات و شدات معدنية', 'line_weight', false, 78),
   ('نقل مخلفات بناء', 'delete_sweep_outlined', false, 79),
   ('ملاعب رياضية', 'sports_soccer_outlined', false, 80),
-  ('أخرى', 'more_horiz', false, 81)
+  ('حفر آبار', 'opacity_outlined', false, 81),
+  ('أعمال بحرية', 'sailing_outlined', false, 82),
+  ('أخرى', 'more_horiz', false, 83)
 ON CONFLICT (label) DO UPDATE SET icon = EXCLUDED.icon, is_top = EXCLUDED.is_top, ordinal = EXCLUDED.ordinal;
 
 -- offer_groups: 4 rows
@@ -3492,11 +3494,12 @@ INSERT INTO listing_type_offers (type_key, offer_key, ordinal) VALUES
   ('otherMiscGeneral', 'wantedRent', 9)
 ON CONFLICT (type_key, offer_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- project_families: 3 rows
+-- project_families: 4 rows
 INSERT INTO project_families (key, label, ordinal) VALUES
   ('build', 'بناء وإنشاء', 1),
   ('improve', 'تشطيب وتطوير', 2),
-  ('service', 'خدمات وصيانة', 3)
+  ('service', 'خدمات وصيانة', 3),
+  ('civil', 'بنية تحتية وأعمال مدنية', 4)
 ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, ordinal = EXCLUDED.ordinal;
 
 -- project_scopes: 6 rows
@@ -3509,7 +3512,7 @@ INSERT INTO project_scopes (key, label, hint, group_key, ordinal) VALUES
   ('supervision', 'إشراف ومتابعة', 'متابعة التنفيذ والاعتماد الفني', 'professional', 6)
 ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, hint = EXCLUDED.hint, group_key = EXCLUDED.group_key, ordinal = EXCLUDED.ordinal;
 
--- project_types: 26 rows
+-- project_types: 32 rows
 INSERT INTO project_types (key, family_key, label, ordinal) VALUES
   ('structure', 'build', 'بناء عظم', 1),
   ('turnkey', 'build', 'مبنى تسليم مفتاح', 2),
@@ -3536,10 +3539,16 @@ INSERT INTO project_types (key, family_key, label, ordinal) VALUES
   ('materialsSupply', 'service', 'توريد مواد بناء', 23),
   ('equipmentRental', 'service', 'تأجير معدات مع سائق', 24),
   ('cleaningPest', 'service', 'نظافة ومكافحة حشرات', 25),
-  ('otherService', 'service', 'خدمة أو صيانة أخرى', 26)
+  ('otherService', 'service', 'خدمة أو صيانة أخرى', 26),
+  ('roads', 'civil', 'طرق وأسفلت وجسور', 27),
+  ('utilities', 'civil', 'شبكات مياه وصرف وكهرباء', 28),
+  ('waterWorks', 'civil', 'آبار وخزانات وبيارات', 29),
+  ('marine', 'civil', 'أعمال بحرية وساحلية', 30),
+  ('industrialWorks', 'civil', 'منشآت ومعدات صناعية', 31),
+  ('otherCivil', 'civil', 'أعمال مدنية أخرى', 32)
 ON CONFLICT (key) DO UPDATE SET family_key = EXCLUDED.family_key, label = EXCLUDED.label, ordinal = EXCLUDED.ordinal;
 
--- project_type_trades: 93 rows
+-- project_type_trades: 117 rows
 INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('structure', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
   ('structure', (SELECT id FROM trades WHERE label = 'عظم بالمواد'), 2),
@@ -3633,10 +3642,34 @@ INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('cleaningPest', (SELECT id FROM trades WHERE label = 'تسليك مجاري'), 3),
   ('cleaningPest', (SELECT id FROM trades WHERE label = 'فني تكييف'), 4),
   ('otherService', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
-  ('otherService', (SELECT id FROM trades WHERE label = 'أخرى'), 2)
+  ('otherService', (SELECT id FROM trades WHERE label = 'أخرى'), 2),
+  ('roads', (SELECT id FROM trades WHERE label = 'مقاول بنية تحتية'), 1),
+  ('roads', (SELECT id FROM trades WHERE label = 'أسفلت و رصف'), 2),
+  ('roads', (SELECT id FROM trades WHERE label = 'حفر و أساسات'), 3),
+  ('utilities', (SELECT id FROM trades WHERE label = 'مقاول بنية تحتية'), 1),
+  ('utilities', (SELECT id FROM trades WHERE label = 'سباك'), 2),
+  ('utilities', (SELECT id FROM trades WHERE label = 'كهربائي'), 3),
+  ('utilities', (SELECT id FROM trades WHERE label = 'حفر و أساسات'), 4),
+  ('utilities', (SELECT id FROM trades WHERE label = 'تمديد غاز'), 5),
+  ('waterWorks', (SELECT id FROM trades WHERE label = 'حفر آبار'), 1),
+  ('waterWorks', (SELECT id FROM trades WHERE label = 'حفر و أساسات'), 2),
+  ('waterWorks', (SELECT id FROM trades WHERE label = 'سباك'), 3),
+  ('waterWorks', (SELECT id FROM trades WHERE label = 'عزل خزانات'), 4),
+  ('waterWorks', (SELECT id FROM trades WHERE label = 'مقاول بنية تحتية'), 5),
+  ('marine', (SELECT id FROM trades WHERE label = 'أعمال بحرية'), 1),
+  ('marine', (SELECT id FROM trades WHERE label = 'مقاول بنية تحتية'), 2),
+  ('marine', (SELECT id FROM trades WHERE label = 'مقاول عام'), 3),
+  ('marine', (SELECT id FROM trades WHERE label = 'لحام'), 4),
+  ('industrialWorks', (SELECT id FROM trades WHERE label = 'تصنيع و توريد'), 1),
+  ('industrialWorks', (SELECT id FROM trades WHERE label = 'لحام'), 2),
+  ('industrialWorks', (SELECT id FROM trades WHERE label = 'ميكانيكي'), 3),
+  ('industrialWorks', (SELECT id FROM trades WHERE label = 'حدادة'), 4),
+  ('industrialWorks', (SELECT id FROM trades WHERE label = 'مقاول عام'), 5),
+  ('otherCivil', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
+  ('otherCivil', (SELECT id FROM trades WHERE label = 'أخرى'), 2)
 ON CONFLICT (type_key, trade_id) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- project_type_scopes: 67 rows
+-- project_type_scopes: 83 rows
 INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('structure', 'supplyAndInstall', 1),
   ('structure', 'labourOnly', 2),
@@ -3704,10 +3737,26 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('otherService', 'maintenanceContract', 3),
   ('otherService', 'supplyOnly', 4),
   ('otherService', 'designOnly', 5),
-  ('otherService', 'supervision', 6)
+  ('otherService', 'supervision', 6),
+  ('roads', 'supplyAndInstall', 1),
+  ('roads', 'labourOnly', 2),
+  ('utilities', 'supplyAndInstall', 1),
+  ('utilities', 'labourOnly', 2),
+  ('waterWorks', 'supplyAndInstall', 1),
+  ('waterWorks', 'labourOnly', 2),
+  ('marine', 'supplyAndInstall', 1),
+  ('marine', 'labourOnly', 2),
+  ('industrialWorks', 'supplyAndInstall', 1),
+  ('industrialWorks', 'labourOnly', 2),
+  ('otherCivil', 'supplyAndInstall', 1),
+  ('otherCivil', 'labourOnly', 2),
+  ('otherCivil', 'maintenanceContract', 3),
+  ('otherCivil', 'supplyOnly', 4),
+  ('otherCivil', 'designOnly', 5),
+  ('otherCivil', 'supervision', 6)
 ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- spec_fields: 1252 rows
+-- spec_fields: 1258 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
   ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 1),
   ('property', 'COMMON', 'utilities', 'الخدمات المتوفرة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 2),
@@ -4960,7 +5009,13 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'materialsSupply', 'materialsSupplySubType', 'نوع المواد', 'choice', ARRAY['خرسانة جاهزة وإسمنت', 'حديد تسليح وصلب', 'بلك وطوب', 'رمل وسن وردم', 'بلاط وسيراميك ورخام وحجر', 'عزل ودهانات ومواد كيميائية', 'مواسير وأدوات صحية وكهرباء', 'أخشاب وجبس وألواح']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'equipmentRental', 'equipmentRentalSubType', 'نوع المعدة', 'choice', ARRAY['حفار أو شيول أو بوبكات', 'رافعة أو ونش', 'قلاب (رمل ومخلفات)', 'وايت مياه (صهريج)', 'سطحة أو شاحنة نقل', 'مدحلة أو ممهد (جريدر)', 'سقالات ومنصات رفع', 'كرفانات وحاويات للإيجار']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'cleaningPest', 'cleaningPestSubType', 'نوع الخدمة', 'choice', ARRAY['تنظيف وتعقيم خزانات المياه', 'مكافحة حشرات وقوارض', 'شفط بيارات وتسليك مجاري', 'تنظيف بعد البناء', 'تنظيف واجهات وزجاج', 'تنظيف مسابح ومعالجة مياهها', 'تنظيف مكيفات ومجاري الهواء', 'صيانة وتقليم الحدائق']::text[], NULL, NULL, NULL, true, 1),
-  ('project', 'otherService', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1)
+  ('project', 'otherService', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1),
+  ('project', 'roads', 'roadsSubType', 'نوع العمل', 'choice', ARRAY['طرق داخلية وأسفلت', 'أرصفة وجزر وبردورات', 'ساحات مواقف سيارات', 'طرق ترابية وزراعية', 'علامات وإشارات وحواجز', 'عبّارات وجسور صغيرة', 'أنفاق', 'سكك حديد ومدارج']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'utilities', 'utilitiesSubType', 'نوع العمل', 'choice', ARRAY['شبكة مياه وخطوط رئيسية', 'شبكة صرف صحي ومناهل', 'تصريف أمطار وسيول', 'شبكة كهرباء جهد منخفض ومتوسط', 'غرفة أو محطة محولات', 'إنارة طرق وساحات', 'شبكة اتصالات وألياف ضوئية', 'شبكة غاز']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'waterWorks', 'waterWorksSubType', 'نوع العمل', 'choice', ARRAY['حفر بئر مياه', 'تعميق أو تنظيف بئر', 'ردم بئر', 'مضخات ورفع مياه', 'خزان مياه أرضي أو علوي', 'بيارة صرف (خزان صرف)', 'محطة تحلية أو معالجة مياه', 'سد أو حاجز مياه صغير']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'marine', 'marineSubType', 'نوع العمل', 'choice', ARRAY['رصيف بحري ومرسى', 'مرسى قوارب (مارينا)', 'كاسر أمواج وجدار بحري', 'تكريك وردم بحري', 'مأخذ ومخرج مياه البحر', 'أعمال تحت الماء (غوص)']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'industrialWorks', 'industrialWorksSubType', 'نوع العمل', 'choice', ARRAY['تركيب خطوط إنتاج وماكينات', 'خزانات تخزين (حديد أو خرسانة)', 'خطوط أنابيب صناعية', 'سيور ومناولة ورافعات', 'أفران ومداخن صناعية', 'معالجة انبعاثات ونفايات', 'منشآت نفط وغاز وبتروكيماويات', 'محطة توليد كهرباء']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'otherCivil', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1)
 ON CONFLICT (catalogue, owner_key, key) DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, options = EXCLUDED.options, unit = EXCLUDED.unit, min_value = EXCLUDED.min_value, max_value = EXCLUDED.max_value, required = EXCLUDED.required, ordinal = EXCLUDED.ordinal;
 
 -- reject_reasons: 16 rows
