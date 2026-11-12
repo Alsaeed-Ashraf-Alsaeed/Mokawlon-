@@ -2,7 +2,8 @@
 //
 // A deletion (the person's own act, through `account_delete_confirm`, the app's only door to it since 0224) tells every
 // contractor with a PENDING quote on one of its OPEN projects, once each, and the other side of every LIVE hire; a
-// suspension (a moderator's act) tells the other side of every live hire, in the same words to the byte, and nobody else.
+// suspension (a moderator's act) tells the other side of every live hire, in the same words to the byte (and, since 0414, the applicants of its
+// open projects, in words of their own: that file holds those).
 // The reason, the name and the moderator travel nowhere; a retry and an amendment tell nobody twice; a lapse that the
 // sweep has not yet written down is a new suspension. The two definers are their previous bodies with the blocks that
 // name 0398 inserted and nothing else (0301's method), and `account_delete` is STILL not the app's.
@@ -323,13 +324,14 @@ describe('0398 a suspension tells the other side of a live hire, and only that',
     assert.equal((await db.query('SELECT count(*)::int AS n FROM notifications WHERE account_id = ANY($1) AND actor_id IS NOT NULL', [[kDel, kSus]])).rows[0].n, 0);
   });
 
-  test('the applicants of a suspended customer\'s open projects are NOT told: nothing is closed', async () => {
+  test('the applicants of a suspended customer\'s open projects are told since 0414 (S2), in words of their own; nothing is closed', async () => {
     const mod = await elevate();
     const C = await mk('عميل موقوف'), K = await mk('مقاول مقدِّم', { contractor: true });
     const P = await project(C); await quote(P, K);
     await forget();
     await suspend(mod, C);
-    assert.deepEqual(await notices(K), []);
+    // 0398 decided they were NOT told; the owner's «3 yes» of 11 Nov reversed it, and 0414's file holds the words. What stays 0398's: nothing is closed.
+    assert.equal((await notices(K)).length, 1);
     assert.equal(await statusOf(P), 'open');
   });
 
@@ -429,7 +431,8 @@ describe('0398 who may call what, and what the bodies are', () => {
     const pieces = [
       piece(now, '        was_suspended boolean;', '(NOTIFY-ALL C)\n'),
       piece(now, '\n  -- 0398 (NOTIFY-ALL C): was the account suspended already?', '  was_suspended := account_is_suspended(subject.suspended_at, subject.suspended_until);\n'),
-      piece(now, '\n  -- 0398 (NOTIFY-ALL C): the other side of each live hire', '    PERFORM account_away_tells_hires(p_account);\n  END IF;\n'),
+      // 0414 (S2) added a line and rewrote the comment's second half inside this piece; the piece ends at the new last line of the block.
+      piece(now, '\n  -- 0398 (NOTIFY-ALL C): the other side of each live hire', '    PERFORM account_suspended_tells_applicants(p_account);\n  END IF;\n'),
     ];
     assert.ok(pieces.every((p) => p.length < 800), 'a piece was not isolated');
     let stripped = now;
