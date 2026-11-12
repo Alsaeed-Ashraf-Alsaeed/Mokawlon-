@@ -58,15 +58,15 @@ enum NotificationType {
   /// down. Folding it into `system` would leave both the routing and the reason
   /// indistinguishable from a welcome message.
   ///
-  /// The administration's DECISION on an announcement moves to [moderation] when its writer is switched (a later batch); until
-  /// then, and in every row already stored, it carries this type.
+  /// The administration's DECISION on an announcement is written as [moderation] now; this type keeps the owner's own moments,
+  /// and every row written before the switch.
   sponsoredAdUpdate,
 
   /// Everything about one of your own property listings — submitted, approved,
   /// rejected — and the notice an admin gets that one is waiting for review.
   ///
-  /// The administration's DECISION on it (approved, rejected) moves to [moderation] when its writer is switched (a later batch);
-  /// until then, and in every row already stored, it carries this type.
+  /// The administration's DECISION on it (approved, rejected) is written as [moderation] now; this type keeps the owner's own
+  /// moments, and every row written before the switch.
   propertyUpdate,
 
   /// The same three moments for a سوق المواد والمعدات listing.
@@ -77,8 +77,8 @@ enum NotificationType {
   /// `backend/functions/index.js` writes this literal string — the two have to move
   /// together.
   ///
-  /// The administration's DECISION on a listing moves to [moderation] when its writer is switched (a later batch); until then, and
-  /// in every row already stored, it carries this type.
+  /// The administration's DECISION on a listing is written as [moderation] now; this type keeps the owner's own moments, and
+  /// every row written before the switch.
   listingUpdate,
 
   system,
@@ -109,7 +109,7 @@ enum NotificationType {
   /// approved or turned down, a verification, a complaint's decision and steps, a suspension that ended. Its own type because the
   /// mute is per TYPE: a person who switched «تحديثات أعمالك وعروضك» off must still learn that a moderator took something of theirs
   /// down. Fixed ON like the messages ([NotificationChannel.moderation], canMute false), so K2's `muted=` never names it and the
-  /// badge always counts it. The writers move to it one batch at a time, and a row written before keeps the type it was written
+  /// badge always counts it. The writers now write it, and a row written before keeps the type it was written
   /// with. The moderators' own doorbells are NOT this type: they stay [system].
   moderation,
 }
