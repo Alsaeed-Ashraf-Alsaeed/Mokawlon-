@@ -207,7 +207,7 @@ describe("the page, run with its server reads stood in", () => {
     expect(server.statements).toHaveLength(1);
     expect(server.statements[0].text).toContain("WHERE p.owner_id = app_account_id()\n        AND (p.deleted_at IS NULL OR my_content_taken_down('property', p.id, p.deleted_at))");
     // Fifty, and the one that says there is another page; no cursor on the first (MINE-CURSOR).
-    expect(server.statements[0].values).toEqual([51, null, null]);
+    expect(server.statements[0].values).toEqual([51, null, null, null]);
     expect(all(page, MyPropertyActions).map((e) => e.props.property)).toStrictEqual([
       { id: "p-1", status: "approved", isActive: true, dealStatus: "available", views: 12, runOver: false },
       // Its licence lapsed: no «إعادة التشغيل» or «إيقاف مؤقت», which cure nothing (rev11, PILL-SIBLINGS).
@@ -248,12 +248,12 @@ describe("the page, run with its server reads stood in", () => {
     const older = (page: unknown) => all(page, AppLink).filter((e) => e.props.children === "عقارات أقدم").map((e) => String(e.props.href));
     // Fifty-one rows as the database answers: fifty drawn, and the one that says there is another page.
     const first = await run("api", Array.from({ length: 51 }, (_, i) => ({ ...ROW, id: `p-${i}`, slug: `s-${i}`, title: `عقار ${i}`, sort_key: at })));
-    expect(server.statements[0].values).toEqual([51, null, null]);
+    expect(server.statements[0].values).toEqual([51, null, null, null]);
     expect(all(first, PropertyCard)).toHaveLength(50);
     expect(older(first)).toEqual([`/me/properties?cursor=${encodeURIComponent(encodeCursor("G12", at, "p-49"))}`]);
     // The next page: the cursor reaches core as its id and key, and the last page has no link.
     const last = await run("api", ROWS, encodeCursor("G12", at, id));
-    expect(server.statements[0].values).toEqual([51, id, at]);
+    expect(server.statements[0].values).toEqual([51, id, at, null]);
     expect(older(last)).toEqual([]);
     // Not G12's: a board's cursor names its sort, a sibling list's names that list (H9), and /chats' and the moderators'
     // queues' name none, the shape every owner list minted before rev11's MC-a. And past rows since removed. Each the first

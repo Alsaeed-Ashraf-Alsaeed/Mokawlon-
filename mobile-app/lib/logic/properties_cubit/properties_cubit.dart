@@ -448,6 +448,18 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
 
   // ------------------------------------------------------------- my listings
 
+  /// «عقاراتي»'s chip: [kMineDealClosed], [kMineDealOpen], or null for every one (owner, 12 Nov 2026). The server filters, so a
+  /// page of fifty is fifty of the chip's, not fifty read and some hidden.
+  String? get mineDeal => _mineDeal;
+  String? _mineDeal;
+
+  /// Switches the chip and reads the list again from its first page. The same chip again reads nothing.
+  Future<void> filterMine(String? deal) async {
+    if (deal == _mineDeal && _mineFetched) return;
+    _mineDeal = deal;
+    await loadMine(reset: true);
+  }
+
   /// The signed-in user's listings, newest first, in every status. Guests get
   /// an empty list rather than a billed no-op query. Only an explicit [more]
   /// advances the cursor — see `SponsoredCubit.loadMine` for the read-cost
@@ -493,6 +505,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       final PropertiesPage page = await _owner.fetchByOwner(
         phone,
         startAfter: _mineCursor,
+        deal: _mineDeal,
       );
       final Set<String> known = mine.map((Property p) => p.id).toSet();
       mine.addAll(page.properties.where((Property p) => known.add(p.id)));

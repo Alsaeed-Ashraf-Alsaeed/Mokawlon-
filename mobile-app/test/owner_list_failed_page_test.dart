@@ -142,7 +142,7 @@ class _PropertyOwner implements PropertiesOwnerReads {
   _PropertyOwner(this.server);
   final _Server server;
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit}) async {
+  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit, String? deal}) async {
     final _Page page = server.read(startAfter);
     return PropertiesPage(properties: page.rows.map(_property).toList(), cursor: page.cursor, exhausted: page.end);
   }

@@ -608,8 +608,13 @@ function ratingOf(v: unknown): MyPropertyRating | null {
  * TAKEDOWN-RO (0384): one a report's takedown hid stays here, `takenDown`, in its place in the order; one the owner
  * withdrew does not. It is read-only: myProperty and every write door take only a row with no `deleted_at`.
  */
+/** «عقاراتي»'s filter chips (owner, 12 Nov 2026, first-hand: «add filters my properties page with closed and opened»): 'closed' is
+ *  a deal done (deal_status 'closed', «تم البيع / التأجير»); 'open' is every other (available or reserved). */
+export const MY_PROPERTIES_DEAL = ['closed', 'open'] as const;
+export type MyPropertiesDeal = typeof MY_PROPERTIES_DEAL[number];
+
 export async function myProperties(
-  tx: Queryer, opts: { cursor?: string | null; limit?: number } = {},
+  tx: Queryer, opts: { cursor?: string | null; limit?: number; deal?: MyPropertiesDeal | null } = {},
 ): Promise<Page<MyProperty>> {
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
   const after = afterNewest(opts.cursor, 'G12');
@@ -650,8 +655,10 @@ export async function myProperties(
       WHERE p.owner_id = app_account_id()
         AND (p.deleted_at IS NULL OR my_content_taken_down('property', p.id, p.deleted_at))
         AND ($2::uuid IS NULL OR (p.posted_at, p.id) < ($3::timestamptz, $2::uuid))
+        -- The chip, as a filter on the same owner-index read (the owner's own rows are few; no index of its own).
+        AND ($4::text IS NULL OR (p.deal_status = 'closed') = ($4::text = 'closed'))
       ORDER BY p.posted_at DESC, p.id DESC
-      LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null]);
+      LIMIT $1`, [limit + 1, after?.id ?? null, after?.key ?? null, opts.deal ?? null]);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   const items = page.map((r) => ({

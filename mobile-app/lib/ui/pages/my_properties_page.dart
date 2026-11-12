@@ -9,6 +9,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/api/api_messages.dart';
+import '../../data/api/properties_owner.dart' show kMineDealClosed, kMineDealOpen;
 import '../../data/models/company_model.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/property_schema.dart';
@@ -20,7 +21,6 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/deal_hint.dart';
-import '../widgets/properties/deal_outcome.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/taken_down.dart';
@@ -46,11 +46,19 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
   /// Whether the first-deal tip was dismissed before (A-1); null until the device's store has answered.
   bool? _dealTipSeen;
 
+  /// A chip was tapped and its first page has not come yet: the list shows the spinner, not the last chip's rows.
+  bool _switching = false;
+
   @override
   void initState() {
     super.initState();
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
-    cubit.loadMine();
+    // Every visit opens on «الكل»: a chip left from the last visit would hide ads with nothing on screen saying why.
+    if (cubit.mineDeal == null) {
+      cubit.loadMine();
+    } else {
+      unawaited(cubit.filterMine(null));
+    }
     unawaited(_readDealTip());
     _scroll.addListener(() {
       // A failed page waits for «إعادة المحاولة» or a refresh (PropertiesCubit.mineFailed).
@@ -117,7 +125,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
               state is PropertiesMineState ? state : null;
           final Widget list = RefreshIndicator(
             onRefresh: () => cubit.loadMine(reset: true),
-            child: mine == null
+            child: mine == null || _switching
                 ? ListView(children: <Widget>[
                     Padding(
                       padding: EdgeInsets.symmetric(vertical: 80.h),
@@ -131,8 +139,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
                           PropertiesEmptyState(
                             message: mine.hasError
                                 ? 'تعذر تحميل عقاراتك، تحقق من الاتصال'
-                                : 'لم تنشر أي إعلان عقاري بعد.\n'
-                                    'أضف عقارك وسيظهر بعد مراجعته واعتماده',
+                                : _emptyMessage(cubit.mineDeal),
                           ),
                         ],
                       )
@@ -175,13 +182,68 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
           // The first-deal tip (A-1): once, above the list, when there is an ad it is about. The list sits in the same place
           // with or without the tip, so the tip coming and going does not rebuild it (and throw the person back to the top).
           final bool tip = _dealTipSeen == false && mine != null && mine.properties.any(showsDealHint);
+          // The chips, once the list has answered, and not over an owner with no ad at all (nothing to filter).
+          final bool chips = mine != null && (cubit.mineDeal != null || !mine.isEmpty || mine.hasError || _switching);
           return Column(children: <Widget>[
+            if (chips) _dealChips(cubit),
             if (tip) DealFirstTip(onDismiss: _dismissDealTip) else const SizedBox.shrink(),
             Expanded(child: list),
           ]);
         },
       ),
     );
+  }
+
+  /// «الكل» · «المفتوحة» · «المغلقة» (owner, 12 Nov 2026, first-hand: «add filters my properties page with closed and opened»).
+  static const List<(String?, String)> _kDealChips = <(String?, String)>[
+    (null, 'الكل'),
+    (kMineDealOpen, 'المفتوحة'),
+    (kMineDealClosed, 'المغلقة'),
+  ];
+
+  Widget _dealChips(PropertiesCubit cubit) {
+    // A wrap, not a scrolling row: every chip stays in view on a narrow phone (as the moderators' queue tabs).
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 0),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Wrap(
+          spacing: 8.w,
+          runSpacing: 6.h,
+          children: <Widget>[
+            for (final (String? deal, String label) in _kDealChips)
+              ChoiceChip(
+                key: ValueKey<String>('mine-deal-${deal ?? 'all'}'),
+                label: Text(label, style: TextStyle(fontSize: 12.5.r)),
+                selected: cubit.mineDeal == deal,
+                selectedColor: AppTheme.accent.withValues(alpha: 0.12),
+                onSelected: (_) => _selectDeal(cubit, deal),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _selectDeal(PropertiesCubit cubit, String? deal) async {
+    if (deal == cubit.mineDeal || _switching) return;
+    setState(() => _switching = true);
+    try {
+      await cubit.filterMine(deal);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  static String _emptyMessage(String? deal) {
+    switch (deal) {
+      case kMineDealClosed:
+        return 'لا توجد عقارات مغلقة.\nيُغلق العقار حين يتم بيعه أو تأجيره';
+      case kMineDealOpen:
+        return 'لا توجد عقارات مفتوحة';
+      default:
+        return 'لم تنشر أي إعلان عقاري بعد.\nأضف عقارك وسيظهر بعد مراجعته واعتماده';
+    }
   }
 
   Widget _tileFooter(Property property) {
@@ -241,8 +303,6 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
           ),
         // Where a deal is closed (A-1): in the chat of the person who took it, which is what earns a rating.
         if (showsDealHint(property)) const DealHint(),
-        // Who took it, the chat it was agreed in, and the rating it earned (0424; owner, 12 Nov 2026).
-        if (showsDealOutcome(property)) DealOutcome(property: property),
         Row(
           children: <Widget>[
             // Flexible: «تم البيع / التأجير» is the longest pill, and at a large text size on a small phone it pushed the row past

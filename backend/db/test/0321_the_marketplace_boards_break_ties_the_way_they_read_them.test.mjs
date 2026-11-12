@@ -245,6 +245,16 @@ describe('0321 the marketplace boards break ties the way they read them', () => 
     }
   });
 
+  test('«عقاراتي»\'s chips (G12 deal closed / open, owner 12 Nov 2026) filter the same owner-index read: never a sort, never another index', async () => {
+    for (const deal of ['closed', 'open']) {
+      for (const [page, opts] of [['first page', { limit: 50, deal }], ['a page in the run', { limit: 50, deal, cursor: ownCursor('G12', cursor.properties.own.k, cursor.properties.own.id) }]]) {
+        const p = await planOf((q) => myProperties(q, opts), seller);
+        assert.deepEqual(p.sorts, [], `G12 myProperties deal=${deal}, ${page}: the page is sorted`);
+        assert.equal(p.index, 'properties_owner', `G12 myProperties deal=${deal}, ${page}: read through another index`);
+      }
+    }
+  });
+
   test('THE CONTROL: each table holds the stand-in run, the oldest rows it has, and the unpriced run, each larger than a page on either side of its cursor, beside another group and another city', async () => {
     for (const t of ['listings', 'properties']) {
       const group = t === 'listings' ? 'sale' : 'wanted';

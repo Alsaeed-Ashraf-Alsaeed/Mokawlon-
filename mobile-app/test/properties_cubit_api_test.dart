@@ -56,7 +56,7 @@ class _Owner implements PropertiesOwnerReads {
   /// Each cursor the cubit sent, in order.
   final List<PageCursor?> cursors = <PageCursor?>[];
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async {
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async {
     cursors.add(startAfter);
     return PropertiesPage(properties: mine, cursor: next == null ? null : PageCursor(next!), exhausted: next == null);
   }

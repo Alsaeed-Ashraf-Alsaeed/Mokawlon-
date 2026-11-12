@@ -11,13 +11,18 @@ import 'properties_api.dart' show propertyJsonFromApi;
 import 'secure_token_store.dart';
 import 'sponsored_ads_owner.dart' show adEndFromWire;
 
+/// «عقاراتي»'s chips (owner, 12 Nov 2026, first-hand: «add filters my properties page with closed and opened»), as
+/// GET /me/properties?deal= takes them: «المغلقة» a deal done (sold or rented), «المفتوحة» every other one.
+const String kMineDealClosed = 'closed';
+const String kMineDealOpen = 'open';
+
 /// The advertiser's OWN properties (H4e-3): the list «عقاراتي» and one of them
 /// whole, for the edit form — the shape `ListingsOwnerReads` set. Every state,
 /// and on the API each photograph's upload.
 abstract class PropertiesOwnerReads {
   /// «عقاراتي», newest first. [phone] is not sent: the API knows the owner
-  /// from the bearer.
-  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit});
+  /// from the bearer. [deal] is the page's chip: [kMineDealClosed], [kMineDealOpen], or null for every one.
+  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit, String? deal});
 
   /// One of mine, whole — every field the draft takes, and on the API each
   /// photograph's upload (`Property.uploadIds`). Null when it is not mine.
@@ -42,10 +47,10 @@ class PropertiesOwnerApi implements PropertiesOwnerReads {
   static const int pageLimit = 50;
 
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit}) async {
+  Future<PropertiesPage> fetchByOwner(String phone, {PageCursor? startAfter, int? limit, String? deal}) async {
     final PlaceNames names = await _places.catalogue();
-    final Map<String, dynamic> json =
-        await readOwnerPage(_client, '/me/properties', limit ?? pageLimit, startAfter);
+    final Map<String, dynamic> json = await readOwnerPage(_client, '/me/properties', limit ?? pageLimit, startAfter,
+        filter: deal == null ? const <String, String>{} : <String, String>{'deal': deal});
     final List<dynamic> raw = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final List<Property> items = raw
         .whereType<Map>()

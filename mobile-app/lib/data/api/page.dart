@@ -110,12 +110,13 @@ class QueryPage {
 /// purpose (rev22's F-2 on MINE-CURSOR-APP): a cursor is refused only when its shape changes under
 /// an open list, a deploy, and a row arriving in that moment is rarer still; replacing the list
 /// instead would cost the reader the place they scrolled to. Nothing is lost or drawn twice.
-Future<Map<String, dynamic>> readOwnerPage(ApiClient client, String path, int limit, PageCursor? after) async {
+Future<Map<String, dynamic>> readOwnerPage(ApiClient client, String path, int limit, PageCursor? after,
+    {Map<String, String> filter = const <String, String>{}}) async {
   try {
-    return await client.getJson(path, query: ownerPageQuery(limit, after), auth: true);
+    return await client.getJson(path, query: <String, String>{...ownerPageQuery(limit, after), ...filter}, auth: true);
   } on ApiException catch (e) {
     if (after == null || e.code != 'bad_cursor') rethrow;
-    return client.getJson(path, query: ownerPageQuery(limit, null), auth: true);
+    return client.getJson(path, query: <String, String>{...ownerPageQuery(limit, null), ...filter}, auth: true);
   }
 }
 

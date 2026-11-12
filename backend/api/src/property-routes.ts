@@ -19,9 +19,9 @@ import { QUEUE_TABS, type HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, createProperty, decideProperty, editProperty, myProperties, myProperty, propertyQueuePage, propertyHistory,
+  BadCursorError, createProperty, decideProperty, editProperty, MY_PROPERTIES_DEAL, myProperties, myProperty, propertyQueuePage, propertyHistory,
   PROPERTY_QUEUE_SORTS, setPropertyFlags, withdrawProperty, type PropertyDraft, type PropertyQueueFilter,
-  type PropertyQueueSort,
+  type MyPropertiesDeal, type PropertyQueueSort,
 } from '../../core/src/property-write.ts';
 import { searchKey } from '../../core/src/search-key.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -312,7 +312,11 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     schema: {
       querystring: {
         type: 'object', additionalProperties: false,
-        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } },
+        properties: {
+          cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+          // «عقاراتي»'s chips: «المغلقة» ('closed', a deal done) or «المفتوحة» ('open', the rest); absent = «الكل».
+          deal: { type: 'string', enum: [...MY_PROPERTIES_DEAL] },
+        },
       },
       response: {
         200: { type: 'object', properties: { items: { type: 'array', items: MY_PROPERTY }, nextCursor: { type: ['string', 'null'] } }, required: ['items', 'nextCursor'] },
@@ -321,9 +325,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { cursor, limit } = req.query as { cursor?: string; limit?: number };
+    const { cursor, limit, deal } = req.query as { cursor?: string; limit?: number; deal?: MyPropertiesDeal };
     try {
-      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myProperties(tx, { cursor, limit })));
+      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myProperties(tx, { cursor, limit, deal })));
     } catch (err) {
       // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');

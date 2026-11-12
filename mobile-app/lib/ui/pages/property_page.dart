@@ -154,11 +154,13 @@ class _PropertyPageState extends State<PropertyPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 _headline(),
-                SizedBox(height: 10.h),
-                // To its owner, opened from «عقاراتي»: who took it, the chat, the rating it earned (0424). Read from the row handed in,
-                // never from the advert read whole: only the owner's list serves the two fields.
+                // To its owner, opened from «عقاراتي»: who took it, the chat, the rating it earned (0424), on a line that starts at the
+                // title, so nothing stands between them. Read from the row handed in, never from the advert read whole: only the
+                // owner's list serves the two fields.
                 if ((_isMine || _mineOnServer) && showsDealOutcome(widget.property))
-                  DealOutcome(property: widget.property, margin: EdgeInsets.only(bottom: 10.h)),
+                  DealOutcome(property: widget.property, margin: EdgeInsets.only(bottom: 12.h))
+                else
+                  SizedBox(height: 10.h),
                 _priceRow(),
                 SizedBox(height: 10.h),
                 _locationRow(),
@@ -523,17 +525,21 @@ class _PropertyPageState extends State<PropertyPage> {
   }
 
   Widget _disclosureRow(IconData icon, String label, String value) {
-    return Row(
+    // The label may take at most half the line, so at a large text size it wraps instead of pushing the row past the edge.
+    return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) => Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Icon(icon, size: 15.r, color: AppTheme.accent),
         SizedBox(width: 6.w),
-        Text(
-          '$label: ',
-          style: TextStyle(
-            fontSize: 11.5.r,
-            fontWeight: FontWeight.bold,
-            color: AppTheme.textSecondary,
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+          child: Text(
+            '$label: ',
+            style: TextStyle(
+              fontSize: 11.5.r,
+              fontWeight: FontWeight.bold,
+              color: AppTheme.textSecondary,
+            ),
           ),
         ),
         Expanded(
@@ -544,7 +550,7 @@ class _PropertyPageState extends State<PropertyPage> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget _disputesNote() {
@@ -678,16 +684,21 @@ class _PropertyPageState extends State<PropertyPage> {
       children: <Widget>[
         Icon(Icons.schedule, size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),
-        Text(
-          advertAgeLine(
-            approved: property.status == PropertyStatus.approved,
-            pending: property.isAwaitingReview,
-            ago: published == null ? null : arabicRelativeTime(published),
-            fallback: 'إعلان عقاري',
+        // Takes the free space the Spacer took, so at a large text size it ends in «…» instead of past the screen's edge.
+        Expanded(
+          child: Text(
+            advertAgeLine(
+              approved: property.status == PropertyStatus.approved,
+              pending: property.isAwaitingReview,
+              ago: published == null ? null : arabicRelativeTime(published),
+              fallback: 'إعلان عقاري',
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
           ),
-          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
         ),
-        const Spacer(),
+        SizedBox(width: 8.w),
         Icon(Icons.visibility_outlined,
             size: 13.r, color: AppTheme.textFaint),
         SizedBox(width: 4.w),

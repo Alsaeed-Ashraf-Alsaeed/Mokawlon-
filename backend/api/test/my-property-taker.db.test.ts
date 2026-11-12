@@ -282,3 +282,62 @@ describe('«عقاراتي»: who took it, the chat, and the rating', () => {
     } finally { await app.close(); }
   });
 });
+
+describe('«عقاراتي»\'s chips: «المغلقة» and «المفتوحة» (owner, 12 Nov 2026: «add filters my properties page with closed and opened»)', () => {
+  const ids = async (app: Server, query: string): Promise<{ status: number; ids: string[]; next: string | null }> => {
+    const r = await app.inject({ method: 'GET', url: `/api/v1/me/properties${query}`, headers: o.headers });
+    if (r.statusCode !== 200) return { status: r.statusCode, ids: [], next: null };
+    const j = r.json();
+    return { status: 200, ids: (j.items as { id: string }[]).map((i) => i.id), next: j.nextCursor as string | null };
+  };
+
+  test('closed = a deal done; open = every other (available AND reserved); none = all; anything else is refused', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const sold = await advert(o, 'شقة مباعة');
+      await sell(app, t, sold);
+      const byHand = await advert(o, 'شقة أغلقت يدويًا');
+      assert.equal((await flags(app, byHand, 'closed')).statusCode, 200);
+      const open = await advert(o, 'شقة متاحة');
+      const reserved = await advert(o, 'شقة محجوزة');
+      assert.equal((await flags(app, reserved, 'reserved')).statusCode, 200);
+
+      assert.deepEqual(new Set((await ids(app, '?deal=closed')).ids), new Set([sold, byHand]));
+      assert.deepEqual(new Set((await ids(app, '?deal=open')).ids), new Set([open, reserved]));
+      assert.deepEqual(new Set((await ids(app, '')).ids), new Set([sold, byHand, open, reserved]));
+      assert.equal((await ids(app, '?deal=sold')).status, 400, 'a word the chips never send');
+      assert.equal((await ids(app, '?deal=')).status, 400);
+    } finally { await app.close(); }
+  });
+
+  test('a filtered list pages by the same cursor: the second page holds the rest of THAT chip, nothing twice', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const closed: string[] = [];
+      for (let i = 0; i < 3; i++) {
+        const ad = await advert(o, `مغلقة ${i}`);
+        assert.equal((await flags(app, ad, 'closed')).statusCode, 200);
+        closed.push(ad);
+        await advert(o, `مفتوحة ${i}`);
+      }
+      const first = await ids(app, '?deal=closed&limit=2');
+      assert.equal(first.ids.length, 2);
+      assert.ok(first.next, 'a third closed one remains');
+      const second = await ids(app, `?deal=closed&limit=2&cursor=${encodeURIComponent(first.next!)}`);
+      assert.deepEqual(new Set([...first.ids, ...second.ids]), new Set(closed));
+      assert.equal(second.next, null);
+    } finally { await app.close(); }
+  });
+
+  test('the chip is the owner\'s own list still: another person\'s closed ad is never in it', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const theirs = await advert(t, 'إعلان شخص آخر');
+      await inEtl("UPDATE properties SET deal_status = 'closed' WHERE id = $1", [theirs]);
+      assert.ok(!(await ids(app, '?deal=closed')).ids.includes(theirs));
+    } finally { await app.close(); }
+  });
+});

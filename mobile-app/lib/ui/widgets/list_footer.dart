@@ -109,11 +109,15 @@ class ListEndFooter extends StatelessWidget {
               color: MyStyles.c2.withValues(alpha: 0.3),
             ),
             SizedBox(width: 10.w),
-            Text(
-              endLabel,
-              style: TextStyle(
-                fontSize: 12.r,
-                color: MyStyles.c2.withValues(alpha: 0.75),
+            // Flexible: at a large text size on a narrow phone the words wrap between the two rules instead of past the edge.
+            Flexible(
+              child: Text(
+                endLabel,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 12.r,
+                  color: MyStyles.c2.withValues(alpha: 0.75),
+                ),
               ),
             ),
             SizedBox(width: 10.w),

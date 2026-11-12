@@ -25,6 +25,7 @@ import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_outcome.dart';
+import 'package:real_state/ui/widgets/properties/property_card.dart' show propertyPriceLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -75,19 +76,30 @@ class _Chat implements ChatStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Filters as GET /me/properties?deal= does, and keeps every chip it was asked for (null = «الكل»).
 class _Owner implements PropertiesOwnerReads {
   _Owner(this.mine);
   final List<Property> mine;
+  final List<String?> asked = <String?>[];
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async =>
-      PropertiesPage(properties: <Property>[...mine], cursor: null, exhausted: true);
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async {
+    asked.add(deal);
+    final bool Function(Property) keep = switch (deal) {
+      kMineDealClosed => (Property p) => p.dealStatus == PropertyDealStatus.closed,
+      kMineDealOpen => (Property p) => p.dealStatus != PropertyDealStatus.closed,
+      _ => (Property p) => true,
+    };
+    return PropertiesPage(properties: mine.where(keep).toList(), cursor: null, exhausted: true);
+  }
   @override
   Future<Property?> fetchMineDetail(String id, {required String phone}) async => null;
 }
 
 /// The cubit the pages read: the owner's list, and no similar ads and no advert read whole (a closed ad is not on the board).
 class _Properties extends PropertiesCubit {
-  _Properties(List<Property> mine) : super(propertiesWrites: _Writes(), propertiesOwner: _Owner(mine));
+  _Properties(List<Property> mine) : this._(_Owner(mine));
+  _Properties._(this.owner) : super(propertiesWrites: _Writes(), propertiesOwner: owner);
+  final _Owner owner;
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
@@ -149,6 +161,7 @@ Future<void> _box(WidgetTester tester, Property p, {void Function(BuildContext, 
 final Finder _outcome = find.byKey(const ValueKey<String>('dealOutcome'));
 final Finder _chat = find.byKey(const ValueKey<String>('dealOutcomeChat'));
 final Finder _rating = find.byKey(const ValueKey<String>('dealOutcomeRating'));
+final Finder _line = find.byKey(const ValueKey<String>('dealOutcomeLine'));
 
 String _takerLine(WidgetTester tester) =>
     tester.widget<Text>(find.byKey(const ValueKey<String>('dealOutcomeTaker'))).textSpan!.toPlainText();
@@ -185,7 +198,7 @@ void main() {
     });
   });
 
-  group('the box', () {
+  group('the trail', () {
     testWidgets('a sale: «تم البيع إلى» the taker, the link, then the rating with its stars, number and words', (WidgetTester tester) async {
       await _box(tester, _mine());
       expect(_takerLine(tester), 'تم البيع إلى السيد');
@@ -194,6 +207,9 @@ void main() {
       expect(find.text('4.5'), findsOneWidget);
       expect(find.text('«تعامل راقٍ وصادق»'), findsOneWidget);
       expect(tester.getTopLeft(_chat).dy, lessThan(tester.getTopLeft(_rating).dy), reason: 'the rating comes at the end');
+      expect(_line, findsNWidgets(2), reason: 'one branch of the line to each: the taker, then the rating');
+      expect(tester.getTopRight(_line.first).dx, greaterThan(tester.getTopRight(_chat).dx),
+          reason: 'the line runs at the start side (the right, in Arabic), the words beside it');
     });
 
     testWidgets('a rental reads «تم التأجير إلى»; a whole rate has no decimal; no words, no quotes', (WidgetTester tester) async {
@@ -216,6 +232,7 @@ void main() {
       expect(_outcome, findsOneWidget);
       expect(_chat, findsNothing);
       expect(_rating, findsOneWidget);
+      expect(_line, findsOneWidget, reason: 'one branch, the last, from the title to the rating');
     });
 
     testWidgets('a taker not yet rating: the line and the link, no rating', (WidgetTester tester) async {
@@ -231,15 +248,17 @@ void main() {
   });
 
   group('drawn where the owner looks', () {
-    testWidgets('«عقاراتي»: under the closed ad that has them, and under no other', (WidgetTester tester) async {
+    testWidgets('«عقاراتي»: the card carries the status pill only, never the details (owner: «not in the outer card»)',
+        (WidgetTester tester) async {
       await _pump(tester, MyPropertiesPage(user: _user()), <Property>[
         _mine(id: 'sold'),
         _mine(id: 'byhand', taker: null, rating: null),
         _mine(id: 'open', deal: 'available', taker: null, rating: null),
       ]);
-      expect(_outcome, findsOneWidget);
-      expect(find.text('تم البيع / التأجير'), findsNWidgets(2), reason: 'the status pill stays beside it');
-      expect(find.text(kDealChatLink), findsOneWidget);
+      expect(find.text('تم البيع / التأجير'), findsNWidgets(2), reason: 'the two closed ads keep their pill');
+      expect(_outcome, findsNothing);
+      expect(find.text(kDealChatLink), findsNothing);
+      expect(find.textContaining('قيّمك'), findsNothing);
     });
 
     testWidgets('«عقاراتي» at a phone\'s width and a large text size: nothing overflows', (WidgetTester tester) async {
@@ -251,14 +270,30 @@ void main() {
           ],
           width: 320, textScale: 1.6);
       expect(tester.takeException(), isNull);
-      expect(_outcome, findsWidgets);
+      expect(_outcome, findsNothing);
     });
 
-    testWidgets('the ad\'s page opened from «عقاراتي»: the same box, to its owner', (WidgetTester tester) async {
-      await _pump(tester, PropertyPage(property: _mine()), const <Property>[]);
+    testWidgets('the ad\'s page opened from «عقاراتي»: under the title, on a line that starts at it, before the price',
+        (WidgetTester tester) async {
+      final Property p = _mine();
+      await _pump(tester, PropertyPage(property: p), const <Property>[]);
       expect(_outcome, findsOneWidget);
       expect(find.text(kDealChatLink), findsOneWidget);
       expect(find.text('قيّمك السيد على هذا العقار'), findsOneWidget);
+      final Rect title = tester.getRect(find.text(p.title));
+      final Rect trail = tester.getRect(_outcome);
+      final Rect line = tester.getRect(_line.first);
+      expect(line.top, title.bottom, reason: 'nothing between the title and the line: the line itself starts at the title');
+      expect(line.right, moreOrLessEquals(title.right, epsilon: 0.5), reason: 'the line hangs from the title\'s first letter');
+      expect(trail.bottom, lessThanOrEqualTo(tester.getRect(find.text(propertyPriceLabel(p))).top), reason: 'then the price');
+    });
+
+    testWidgets('the ad\'s page at a phone\'s width and a large text size: the trail does not overflow', (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(
+          property: _mine(taker: <String, Object>{'name': 'عبدالرحمن بن عبدالعزيز بن عبدالله آل سعود القحطاني', 'threadId': _thread})),
+          const <Property>[], width: 320, textScale: 1.6);
+      expect(tester.takeException(), isNull);
+      expect(_line, findsNWidgets(2));
     });
 
     testWidgets('the same row seen by anyone else draws no box', (WidgetTester tester) async {
@@ -270,6 +305,74 @@ void main() {
       );
       await _pump(tester, PropertyPage(property: theirs), const <Property>[]);
       expect(_outcome, findsNothing);
+    });
+  });
+
+  group('«عقاراتي»\'s chips: «الكل» · «المفتوحة» · «المغلقة» (owner: «add filters my properties page with closed and opened»)', () {
+    final List<Property> three = <Property>[
+      _mine(id: 'sold'),
+      _mine(id: 'open', deal: 'available', taker: null, rating: null),
+      _mine(id: 'held', deal: 'reserved', taker: null, rating: null),
+    ];
+    Finder chip(String key) => find.byKey(ValueKey<String>('mine-deal-$key'));
+    Future<void> tap(WidgetTester tester, String key) async {
+      await tester.tap(chip(key));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('opens on «الكل»; each chip asks the SERVER for its own list, and the list shows only that', (WidgetTester tester) async {
+      await _pump(tester, MyPropertiesPage(user: _user()), three);
+      final _Properties cubit = tester.element(find.byType(MyPropertiesPage)).read<PropertiesCubit>() as _Properties;
+      expect(<String>[for (final String k in <String>['all', 'open', 'closed']) tester.widget<ChoiceChip>(chip(k)).label is Text
+          ? (tester.widget<ChoiceChip>(chip(k)).label as Text).data! : ''], <String>['الكل', 'المفتوحة', 'المغلقة']);
+      expect(tester.widget<ChoiceChip>(chip('all')).selected, isTrue);
+      expect(find.text('فيلا sold'), findsOneWidget);
+      expect(find.text('فيلا open'), findsOneWidget);
+
+      await tap(tester, 'closed');
+      expect(cubit.owner.asked.last, kMineDealClosed);
+      expect(tester.widget<ChoiceChip>(chip('closed')).selected, isTrue);
+      expect(find.text('فيلا sold'), findsOneWidget);
+      expect(find.text('فيلا open'), findsNothing);
+      expect(find.text('فيلا held'), findsNothing);
+
+      await tap(tester, 'open');
+      expect(cubit.owner.asked.last, kMineDealOpen);
+      expect(find.text('فيلا sold'), findsNothing);
+      expect(find.text('فيلا open'), findsOneWidget);
+      expect(find.text('فيلا held'), findsOneWidget, reason: 'a reserved ad is still open');
+
+      await tap(tester, 'all');
+      expect(cubit.owner.asked.last, isNull);
+      expect(find.text('فيلا sold'), findsOneWidget);
+      expect(find.text('فيلا open'), findsOneWidget);
+    });
+
+    testWidgets('a chip with nothing in it says so, and the chips stay to go back', (WidgetTester tester) async {
+      await _pump(tester, MyPropertiesPage(user: _user()), <Property>[_mine(id: 'open', deal: 'available', taker: null, rating: null)]);
+      await tap(tester, 'closed');
+      expect(find.textContaining('لا توجد عقارات مغلقة'), findsOneWidget);
+      expect(find.textContaining('لم تنشر أي إعلان'), findsNothing, reason: 'the owner HAS ads; this chip has none');
+      expect(chip('all'), findsOneWidget);
+      await tap(tester, 'all');
+      expect(find.text('فيلا open'), findsOneWidget);
+    });
+
+    testWidgets('an owner with no ad at all: no chips, the first-ad message', (WidgetTester tester) async {
+      await _pump(tester, MyPropertiesPage(user: _user()), const <Property>[]);
+      expect(chip('all'), findsNothing);
+      expect(find.textContaining('لم تنشر أي إعلان'), findsOneWidget);
+    });
+
+    testWidgets('the same chip twice reads nothing more', (WidgetTester tester) async {
+      await _pump(tester, MyPropertiesPage(user: _user()), three);
+      final _Properties cubit = tester.element(find.byType(MyPropertiesPage)).read<PropertiesCubit>() as _Properties;
+      await tap(tester, 'closed');
+      final int n = cubit.owner.asked.length;
+      await tap(tester, 'closed');
+      expect(cubit.owner.asked.length, n);
     });
   });
 }

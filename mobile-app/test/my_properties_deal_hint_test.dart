@@ -61,7 +61,7 @@ class _Owner implements PropertiesOwnerReads {
   final List<Property> mine;
 
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async =>
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async =>
       PropertiesPage(properties: <Property>[...mine], cursor: null, exhausted: true);
 
   @override

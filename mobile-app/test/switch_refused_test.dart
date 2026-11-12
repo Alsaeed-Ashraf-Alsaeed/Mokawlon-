@@ -124,7 +124,7 @@ class _PropertyOwner implements PropertiesOwnerReads {
   /// A next page exists: the read names a cursor, and the footer offers «عرض المزيد» where its end would be.
   bool more = false;
   @override
-  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit}) async {
+  Future<PropertiesPage> fetchByOwner(String phone, {startAfter, int? limit, String? deal}) async {
     reads++;
     return PropertiesPage(properties: <Property>[...mine], cursor: more ? const PageCursor('k1') : null, exhausted: !more);
   }

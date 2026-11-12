@@ -178,4 +178,18 @@ void main() {
         reason: 'a list\'s cursor goes back to it verbatim: another list\'s, or one rebuilt, is 400 bad_cursor');
     expect(reads.map((http.Request r) => r.url.queryParameters['limit']).toSet(), <String>{'50'});
   });
+
+  test('«عقاراتي»\'s chips: deal=closed / deal=open on every page of the chip, cursor beside it; «الكل» sends no deal at all', () async {
+    final _Server s = _Server()
+      ..cards = <Map<String, dynamic>>[_card(id: 'n1')]
+      ..next = 'k1';
+    final PropertiesPage first = await s.api().fetchByOwner('+966552170078', deal: kMineDealClosed);
+    s.next = null;
+    await s.api().fetchByOwner('+966552170078', startAfter: first.cursor, deal: kMineDealClosed);
+    await s.api().fetchByOwner('+966552170078', deal: kMineDealOpen);
+    await s.api().fetchByOwner('+966552170078');
+    final List<http.Request> reads = s.requests.where((http.Request r) => r.url.path.endsWith('/me/properties')).toList();
+    expect(reads.map((http.Request r) => r.url.queryParameters['deal']).toList(), <String?>['closed', 'closed', 'open', null]);
+    expect(reads.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'k1', null, null]);
+  });
 }
