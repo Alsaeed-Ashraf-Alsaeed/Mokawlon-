@@ -140,6 +140,21 @@ void main() {
     final Finder chip = find.byKey(const ValueKey<String>('spec-other-chip'));
     final Finder box = find.byKey(const ValueKey<String>('spec-other-text'));
 
+    testWidgets('faultKind (B6 D3) keeps its old literal «أخرى» as an option, and it is NOT drawn: the fifteen others, then ONE «أخرى», '
+        'the form\'s own chip', (WidgetTester tester) async {
+      final SpecField fault = kProjectTypes['maintenance']!.fields.firstWhere((SpecField f) => f.key == 'faultKind');
+      expect(fault.options, contains(kOtherOption), reason: 'the case this test exists for');
+      await pump(tester, fault, null);
+      expect(find.text(kOtherOption), findsOneWidget);
+      expect(chip, findsOneWidget);
+      for (final String o in fault.options.where((String o) => o != kOtherOption)) {
+        expect(find.text(o), findsOneWidget, reason: o);
+      }
+      // the new rows show BEFORE the form's «أخرى», although they follow the literal in the list
+      final double otherY = tester.getTopLeft(chip).dy;
+      expect(tester.getTopLeft(find.text('شبكة ري وحديقة')).dy, lessThanOrEqualTo(otherY));
+    });
+
     testWidgets('THE CHIP IS THE LAST ONE, only where it is asked for', (WidgetTester tester) async {
       await pump(tester, _one, null);
       expect(chip, findsOneWidget);

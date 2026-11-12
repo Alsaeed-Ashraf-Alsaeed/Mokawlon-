@@ -400,6 +400,53 @@ void main() {
     }
   });
 
+  test('THE SERVICE TYPES (B6 D3): moving and design gain their sub-type (first, OPTIONAL, one answer, design the SAME building list); '
+      'systems and maintenance grow their own question by appending; no trade seed moves', () {
+    final ProjectTypeSpec moving = kProjectTypes['moving']!, design = kProjectTypes['designSupervision']!;
+    final SpecField structureAsk = kProjectTypes['structure']!.fields.first;
+    for (final (ProjectTypeSpec spec, String key, int count) in <(ProjectTypeSpec, String, int)>[
+      (moving, 'movingSubType', 8),
+      (design, 'buildingSubType', 12),
+    ]) {
+      expect(spec.family, ProjectFamily.service, reason: spec.key);
+      final SpecField ask = spec.fields.first;
+      expect(ask.key, key, reason: '${spec.key} asks its sub-type first');
+      expect(ask.options.length, count, reason: spec.key);
+      expect(ask.required, isFalse, reason: '${spec.key}: an existing type must still post without its sub-type');
+      expect(ask.kind, SpecKind.choice, reason: '${spec.key}: one answer (rule 1)');
+      for (final ProjectScope scope in spec.scopes) {
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '${spec.key}/${scope.name}');
+      }
+    }
+    expect(identical(design.fields.first, structureAsk), isTrue, reason: 'design asks the ONE building list D1 declared');
+    // design's old free text stays, for the projects that answered it
+    final SpecField old = design.fields.firstWhere((SpecField f) => f.key == 'buildingType');
+    expect(<Object>[old.label, old.kind, old.required], <Object>['نوع المبنى المطلوب تصميمه', SpecKind.text, false]);
+
+    // systems: the eight it had, in their order, then the eleven; still required (it was).
+    final SpecField system = kProjectTypes['systems']!.fields.firstWhere((SpecField f) => f.key == 'systemKind');
+    expect(system.options, <String>[
+      'طاقة شمسية', 'كاميرات مراقبة', 'إنذار وإطفاء حريق', 'مصعد', 'أبواب أوتوماتيكية', 'شبكة بيانات', 'أنظمة صوت', 'تكييف مركزي',
+      'تمديدات كهرباء وإنارة', 'تركيب مكيفات سبليت', 'تمديدات سباكة (مياه وصرف)', 'لوحات توزيع وتأريض', 'مولد كهرباء احتياطي',
+      'منزل ذكي وتحكم آلي', 'بصمة ودخول وانتركم', 'تمديد غاز', 'غرف تبريد وتجميد', 'تهوية وشفط (مطابخ ومواقف)', 'شاحن سيارات كهربائية',
+    ]);
+    expect(system.required, isTrue);
+    // maintenance: the eight it had, the old literal «أخرى» kept where it was, then the eight new ones.
+    final SpecField fault = kProjectTypes['maintenance']!.fields.firstWhere((SpecField f) => f.key == 'faultKind');
+    expect(fault.options, <String>[
+      'سباكة', 'كهرباء', 'تكييف', 'تسربات مياه', 'مجاري', 'أبواب ونوافذ', 'دهانات', 'أخرى',
+      'صيانة عامة متنوعة', 'بلاط وأرضيات', 'جبس وأسقف معلقة', 'نجارة وأقفال', 'ترميمات بسيطة (جدران وتشققات)', 'مضخات وخزانات مياه',
+      'مسبح ومضخاته', 'شبكة ري وحديقة',
+    ]);
+    expect(fault.required, isTrue);
+    for (final SpecField f in <SpecField>[system, fault]) {
+      expect(f.options.toSet().length, f.options.length, reason: '${f.key} repeats an option');
+    }
+    // The trade seeds stay: systems and maintenance already seed five (the form's cap), so 4.16's extra rows would never be offered.
+    expect(kProjectTypes['systems']!.trades, <String>['كهربائي', 'طاقة شمسية', 'كاميرات مراقبة و أنظمة أمنية', 'أنظمة إنذار و إطفاء حريق', 'مصاعد']);
+    expect(kProjectTypes['maintenance']!.trades, <String>['صيانة و تشغيل', 'سباك', 'كهربائي', 'فني تكييف', 'كشف تسربات المياه']);
+  });
+
   test('every project is asked how to reach the site and when to start', () {
     // The two blocks the whole catalogue exists for. A type that skipped them
     // would be a request a contractor still has to phone about.

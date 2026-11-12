@@ -924,6 +924,18 @@ const List<SpecField> _systemsFields = <SpecField>[
         'شبكة بيانات',
         'أنظمة صوت',
         'تكييف مركزي',
+        // B6 D3 (owner, 11 Nov): the proposal's 4.12, APPENDED: an answer is stored verbatim, so nothing old moves.
+        'تمديدات كهرباء وإنارة',
+        'تركيب مكيفات سبليت',
+        'تمديدات سباكة (مياه وصرف)',
+        'لوحات توزيع وتأريض',
+        'مولد كهرباء احتياطي',
+        'منزل ذكي وتحكم آلي',
+        'بصمة ودخول وانتركم',
+        'تمديد غاز',
+        'غرف تبريد وتجميد',
+        'تهوية وشفط (مطابخ ومواقف)',
+        'شاحن سيارات كهربائية',
       ]),
   SpecField(
       key: 'pointsCount', label: 'عدد النقاط أو الوحدات',
@@ -952,6 +964,17 @@ const List<SpecField> _maintenanceFields = <SpecField>[
         'أبواب ونوافذ',
         'دهانات',
         'أخرى',
+        // B6 D3 (owner, 11 Nov): the proposal's 4.13, APPENDED after the old literal «أخرى». That literal is never drawn (the
+        // form skips an option equal to kOtherOption and adds its own «أخرى» chip, spec_field_input.dart), so the new rows show
+        // before the form's «أخرى» all the same, and an old answer «أخرى» still matches an option.
+        'صيانة عامة متنوعة',
+        'بلاط وأرضيات',
+        'جبس وأسقف معلقة',
+        'نجارة وأقفال',
+        'ترميمات بسيطة (جدران وتشققات)',
+        'مضخات وخزانات مياه',
+        'مسبح ومضخاته',
+        'شبكة ري وحديقة',
       ]),
   SpecField(
       key: 'faultUrgency', label: 'مدى الاستعجال', kind: SpecKind.choice,
@@ -969,6 +992,19 @@ const List<SpecField> _maintenanceFields = <SpecField>[
 ];
 
 const List<SpecField> _movingFields = <SpecField>[
+  // B6 D3 (owner, 11 Nov): the proposal's 4.14, asked first; optional, as on every existing type (rule 8).
+  SpecField(
+      key: 'movingSubType', label: 'نوع النقل', kind: SpecKind.choice,
+      options: <String>[
+        'نقل منزل داخل المدينة',
+        'نقل منزل بين المدن',
+        'نقل شقة صغيرة أو غرفة',
+        'نقل قطع أثاث فقط',
+        'نقل مكتب أو شركة',
+        'نقل محل أو معرض',
+        'نقل أجهزة ومعدات ثقيلة',
+        'نقل إلى خارج المملكة',
+      ]),
   SpecField(key: 'fromCity', label: 'النقل من', kind: SpecKind.text),
   SpecField(key: 'toCity', label: 'النقل إلى', kind: SpecKind.text),
   SpecField(
@@ -998,6 +1034,9 @@ const List<SpecField> _movingFields = <SpecField>[
 ];
 
 const List<SpecField> _designSupervisionFields = <SpecField>[
+  // B6 D3 (owner, 11 Nov): the proposal's 4.15, the building list D1 gave بناء عظم and تسليم مفتاح, asked first and optional.
+  // The free text `buildingType` below stays: old projects answered it, and removing a question is its own decision.
+  _buildingSubType,
   _landArea,
   SpecField(
       key: 'designStage', label: 'المرحلة الحالية', kind: SpecKind.choice,
