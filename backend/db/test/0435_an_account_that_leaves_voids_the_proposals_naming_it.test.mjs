@@ -9,7 +9,8 @@
 //   V3  a door in the same moment, each overlap PROVEN (the second party is seen queued on a row lock): the deletion first, the
 //       publisher's withdrawal waits at the deal and finds it voided, and the publisher is told once; the withdrawal first, the deletion
 //       waits at the deal, leaves it withdrawn and tells nobody; a change of the ad first, the deletion leaves the void it made.
-//       And the window the header names: a proposal made while the deletion is open stays proposed, and its publisher can withdraw it.
+//       The window the header names (a proposal made while the deletion is open stayed proposed) is closed by 0440: the propose doors
+//       wait for the deletion now, in either order, and its test holds both boards.
 //   V4  what was already there: the migration's own statements void the open proposals that name an account deleted before them, at
 //       the moment it left (or at the proposal, if that came later), and tell nobody; a live person named is not touched.
 //   M   account_delete is 0428's body with ONE counted insertion (0301's method, file against file); the installed text is the last
@@ -354,28 +355,6 @@ describe('V3 a door on the same proposal in the same moment as the deletion', ()
     } finally { await publisher.query('ROLLBACK').catch(() => {}); await leaver.query('ROLLBACK').catch(() => {}); await publisher.end(); await leaver.end(); }
     assert.equal((await dealOf('property', p.deal)).state, 'voided');
     assert.deepEqual(await notices(ids.owner), [], 'the publisher was told of the void their own change made');
-  });
-
-  test('THE WINDOW the header names: a proposal made while the deletion is open stays proposed, and its publisher can withdraw it', async () => {
-    const L = await mk('يغادر والطلب يُرسل');
-    const ad = await property(ids.owner, 'إعلان النافذة');
-    assert.equal((await asApp(L, 'SELECT advert_contact_note($1, $2) AS v', ['property', ad])).rows[0].v, true);
-    const th = await thread(ids.owner, L);
-    await inEtl(`DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')`);
-    const leaver = await connect();
-    let deal;
-    try {
-      await asPerson(leaver, L);
-      await leaver.query('SELECT account_delete($1)', [L]);          // done, not committed
-      // The door reads the person named as live (the deletion is not committed) and waits for nothing: KEY SHARE beside NO KEY UPDATE.
-      const r = (await asApp(ids.owner, 'SELECT outcome, deal_id FROM property_deal_propose($1, $2)', [ad, th])).rows[0];
-      assert.equal(r.outcome, 'proposed');
-      deal = r.deal_id;
-      await leaver.query('COMMIT');
-    } finally { await leaver.query('ROLLBACK').catch(() => {}); await leaver.end(); }
-    assert.ok((await db.query('SELECT deleted_at FROM accounts WHERE id = $1', [L])).rows[0].deleted_at, 'CONTROL: the account left');
-    assert.equal((await dealOf('property', deal)).state, 'proposed', 'the window is closed now: update the header and this test');
-    assert.deepEqual(await withdraw('property', ids.owner, deal), { outcome: 'withdrawn', deal_state: 'withdrawn' });
   });
 });
 
