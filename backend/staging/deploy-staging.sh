@@ -110,6 +110,16 @@ if [ "$LOCAL" = 0 ]; then
   if [ "${AVAIL:-0}" -lt "${MKSTAGE_MIN_AVAIL_MB:-400}" ]; then echo "refusing: less memory available than the floor; the live site is on this machine" >&2; exit 5; fi
 fi
 
+# ---------------------------------------------------------------- the push key, before
+# The worker sends real notifications with a service account read from a FILE in the stack directory (compose.yml,
+# worker: secrets/fcm-service-account.json, mounted with no fallback). A target without it would lose its worker
+# half-way through the swap, so refuse here, before anything is built or changed. Only the file's presence and
+# size are read, never its contents. (Owner, 12 Nov 2026: «notifications are not working».)
+if /usr/bin/grep -q 'secrets/fcm-service-account.json' "$HERE/compose.yml" && ! r "test -s $DIR/secrets/fcm-service-account.json"; then
+  echo "refusing: $DIR/secrets/fcm-service-account.json is missing or empty on the target; the worker reads its push key from it (README «Push notifications»)." >&2
+  exit 6
+fi
+
 # ---------------------------------------------------------------- 1. build
 step "building the image (context: api/package*.json, api/src, core — nothing else)"
 # A clean tree is named by its commit alone: the same code is the same tag, and a box that already has it is not

@@ -125,7 +125,13 @@ services:
       store: { condition: service_started }
     environment:
       DATABASE_URL: postgres://mokawlon_worker:${PG_WORKER_PASSWORD:?}@db:5432/mokawlon
-      PUSH_SENDER: log
+      # Real notifications (owner, 12 Nov 2026: «notifications are not working», on screen too): FCM v1
+      # (src/fcm-sender.ts) for the Firebase project the app is built with. The service account's JSON is a FILE
+      # on the box, never the repository and never an environment value: secrets/fcm-service-account.json in
+      # this directory, readable by uid 1000 (the image's `node`). The mount below has no fallback, so a box
+      # without the file does not start a worker that delivers nothing; deploy-staging.sh refuses first.
+      PUSH_SENDER: fcm
+      FCM_SERVICE_ACCOUNT_FILE: /run/secrets/fcm-service-account.json
       STORE_ENDPOINT: https://store:9000
       STORE_ACCESS_KEY_ID: mokawlon-api
       STORE_SECRET_ACCESS_KEY: ${STORE_API_SECRET:?}
@@ -133,7 +139,13 @@ services:
       STORE_PRIVATE_BUCKET: private
       NODE_EXTRA_CA_CERTS: /certs/public.crt
       NODE_OPTIONS: --max-old-space-size=100
-    volumes: ["./certs/public.crt:/certs/public.crt:ro"]
+    volumes:
+      - "./certs/public.crt:/certs/public.crt:ro"
+      - type: bind
+        source: ./secrets/fcm-service-account.json
+        target: /run/secrets/fcm-service-account.json
+        read_only: true
+        bind: { create_host_path: false }
     mem_limit: 150m
     oom_score_adj: 500   # if the machine runs out of memory, these die before the live site's container
     cpus: "0.5"          # half of the one vCPU at most: the live site shares it
