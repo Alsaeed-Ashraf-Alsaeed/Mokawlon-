@@ -228,7 +228,8 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const src = await one("SELECT prosrc AS v FROM pg_proc WHERE proname = 'account_delete'");
     assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
     const updates = [...code(src).matchAll(/UPDATE\s+([a-z_]+)/g)].map((m) => m[1]).sort();
-    assert.deepEqual(updates, ['accounts', 'moderators', 'push_tokens', 'requests', 'sessions'],
+    // `applications` since 0428 (NOTIFY-ALL E): the leaver's pending quotes are WITHDRAWN, a mark on the row like the others here.
+    assert.deepEqual(updates, ['accounts', 'applications', 'moderators', 'push_tokens', 'requests', 'sessions'],
       'CONTROL: the door\'s statements, written out');
     assert.deepEqual([...code(src).matchAll(/DELETE\s+FROM\s+([a-z_]+)/gi)].map((m) => m[1]), [],
       'the door deletes rows: the owner answered that deletion erases nothing');

@@ -420,7 +420,13 @@ describe('0398 who may call what, and what the bodies are', () => {
     const now = await installed('account_delete(uuid)');
     const block = piece(now, '\n  -- 0398 (NOTIFY-ALL C)', '    PERFORM account_away_tells_hires(p_account);\n  END IF;\n');
     assert.ok(block.length < 3200 && block.includes('FOR UPDATE') && block.includes('INSERT INTO notifications') && block.includes('IF NOT app_is_etl() THEN'), 'the inserted block was not isolated');
-    assert.equal(now.replace(block, ''), original, 'removing the 0398 block does not give back 0210 — the restatement changed something else');
+    // NOTIFY-ALL E (0428, found by its mark, not its number) put one statement of its own just before this block: the leaver's own
+    // pending quotes withdrawn, their customers told. Its own test holds what it says; it is taken out here too, and nothing else is.
+    const markE = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL E\)/);
+    assert.ok(markE, 'NOTIFY-ALL E\'s statement is not in account_delete');
+    const e = piece(now, markE[0], '   ORDER BY r.id;\n');
+    assert.ok(e.length < 2400 && e.includes("UPDATE applications SET status = 'withdrawn'") && !e.includes('0398 (NOTIFY-ALL C)'), 'NOTIFY-ALL E\'s statement was not isolated');
+    assert.equal(now.replace(block, '').replace(e, ''), original, 'removing the 0398 block (and E\'s statement) does not give back 0210 — the restatement changed something else');
     // It sits between the early return and the closing of the projects: after one, before the other.
     assert.ok(now.indexOf('RETURN;') < now.indexOf(block) && now.indexOf(block) < now.indexOf("UPDATE requests SET status = 'closed'"));
   });
