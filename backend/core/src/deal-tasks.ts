@@ -15,12 +15,14 @@
 //             blockedTakerDeal). It is left out while the publisher is not live (deleted, or suspended until they return): there is no
 //             profile to rate. `at` is when it was confirmed.
 // Both lists are ALWAYS present (empty is []), newest deal first, at most ten each: one probe apiece of the state's own partial index
-// (`property_deals_taker_proposed`, `_confirmed`, 0410), which holds only the deals that ask something. The thread is the pair's one conversation (conversations are unique per
+// (`property_deals_taker_proposed`, `_confirmed`, 0410; for a good, `listing_deals_taker_proposed`, `_confirmed`, 0426), which
+// holds only the deals that ask something. S-G2: a good's deal (listing_deals, 0413) asks the same two questions, with its own door
+// and question (listing_review_can_write); each list is the newest ten across both kinds. The thread is the pair's one conversation (conversations are unique per
 // pair), for the app to open; the rating needs only `dealId` (POST /api/v1/deals/:id/review). Nothing about the publisher is sent
 // beyond the ad's title the caller already saw: no account id, no name, no phone.
 import type { Queryer } from './properties.ts';
 
-/** What a task is about. `good` arrives with S-G; until then every task is a property's. */
+/** What a task is about: a property's deal or a good's (S-G2). */
 export const DEAL_TASK_KINDS = ['property', 'good'] as const;
 export type DealTaskKind = typeof DEAL_TASK_KINDS[number];
 
@@ -41,34 +43,52 @@ export interface DealTasks {
 }
 
 export const DEAL_TASKS_EACH = 10;
-/** What a task is titled when its deal's title is blank. */
+/** What a task is titled when its deal's title is blank: a property's, and a good's (S-G2). */
 export const NO_TITLE = 'عقار';
+export const NO_GOOD_TITLE = 'سلعة';
 
-const task = (r: Record<string, unknown>): DealTask => ({
-  dealId: String(r.id),
-  kind: 'property',
-  title: typeof r.title === 'string' && r.title !== '' ? r.title : NO_TITLE,
-  threadId: String(r.thread_id),
-  at: new Date(r.at as string).toISOString(),
-});
+const task = (r: Record<string, unknown>): DealTask => {
+  const kind: DealTaskKind = r.kind === 'good' ? 'good' : 'property';
+  return {
+    dealId: String(r.id),
+    kind,
+    title: typeof r.title === 'string' && r.title !== '' ? r.title : kind === 'good' ? NO_GOOD_TITLE : NO_TITLE,
+    threadId: String(r.thread_id),
+    at: new Date(r.at as string).toISOString(),
+  };
+};
 
-/** The caller's two lists. Signed-in callers only (the route's guard); a caller named in no deal gets two empty lists. */
+/** One kind's branch: its deal table, the advert it names, the live view that advert must be in, and its rating question. */
+const KINDS = [
+  { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)' },
+  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)' },
+] as const;
+
+/**
+ * The caller's two lists, each the newest ten across both kinds (S-G2: a good's deal asks the same two questions). Each kind is
+ * its own branch, bounded and ordered by its own partial index (0410 for a property, 0426 for a good), and the union is cut to
+ * ten again. Signed-in callers only (the route's guard); a caller named in no deal gets two empty lists.
+ */
 export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
-  const { rows: answer } = await tx.query(
-    `SELECT d.id, nullif(app_trim(d.property_title), '') AS title, t.id AS thread_id, d.proposed_at AS at
-       FROM property_deals d
-       JOIN chat_threads_open t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
-      WHERE d.taker_id = app_account_id() AND d.state = 'proposed'
-        AND EXISTS (SELECT 1 FROM properties_live l WHERE l.id = d.property_id)
-      ORDER BY d.proposed_at DESC, d.id DESC
-      LIMIT $1`, [DEAL_TASKS_EACH]);
-  const { rows: rate } = await tx.query(
-    `SELECT d.id, nullif(app_trim(d.property_title), '') AS title, t.id AS thread_id, d.answered_at AS at
-       FROM property_deals d
-       JOIN chat_threads t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
-      WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
-        AND account_is_live(d.owner_id) AND property_review_can_write(d.id)
-      ORDER BY d.proposed_at DESC, d.id DESC
-      LIMIT $1`, [DEAL_TASKS_EACH]);
-  return { toAnswer: answer.map(task), toRate: rate.map(task) };
+  const answer = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
+           d.proposed_at AS at, d.proposed_at AS sort_at
+      FROM ${k.deals} d
+      JOIN chat_threads_open t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+     WHERE d.taker_id = app_account_id() AND d.state = 'proposed'
+       AND EXISTS (SELECT 1 FROM ${k.live} l WHERE l.id = d.${k.advert})
+     ORDER BY d.proposed_at DESC, d.id DESC
+     LIMIT $1)`);
+  const rate = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
+           d.answered_at AS at, d.proposed_at AS sort_at
+      FROM ${k.deals} d
+      JOIN chat_threads t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+     WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
+       AND account_is_live(d.owner_id) AND ${k.canRate}
+     ORDER BY d.proposed_at DESC, d.id DESC
+     LIMIT $1)`);
+  const { rows: a } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at FROM (${answer.join(' UNION ALL ')}) x
+    ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
+  const { rows: r } = await tx.query(`SELECT x.id, x.kind, x.title, x.thread_id, x.at FROM (${rate.join(' UNION ALL ')}) x
+    ORDER BY x.sort_at DESC, x.id DESC LIMIT $1`, [DEAL_TASKS_EACH]);
+  return { toAnswer: a.map(task), toRate: r.map(task) };
 }

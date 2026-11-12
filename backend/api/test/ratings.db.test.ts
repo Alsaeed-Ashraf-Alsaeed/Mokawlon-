@@ -53,6 +53,7 @@ async function wipe(): Promise<void> {
   await inEtl(`DELETE FROM requests WHERE customer_id IN (${MINE})`, p);
   await inEtl(`DELETE FROM property_deals WHERE owner_id IN (${MINE}) OR taker_id IN (${MINE})`, p);
   await inEtl(`DELETE FROM properties WHERE owner_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM listings WHERE owner_id IN (${MINE})`, p);
   await inEtl(`DELETE FROM conversations WHERE party_low IN (${MINE}) OR party_high IN (${MINE})`, p);
   await inEtl(`DELETE FROM notifications WHERE account_id IN (${MINE})`, p);
   await inEtl(`UPDATE accounts SET deleted_at = NULL WHERE id IN (${MINE})`, p);
@@ -84,6 +85,27 @@ async function projectRating(o: { subject: string; rater: string; rate: number; 
   return { id, request };
 }
 /** A property rating: an ad of the subject's, the deal the rater took, the rating, and the pair's thread. */
+/** A goods rating (S-G2): a listing of the subject's, a confirmed deal with the rater, and the rater's rating of it. */
+async function goodRating(o: { subject: string; rater: string; rate: number; at: string; title?: string; dealTitle?: string }): Promise<{ id: string; listing: string }> {
+  let listing = '';
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    listing = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active)
+       VALUES ($1, $2, $3, 'cement', 'sale', 'sale', 22, 'approved', now(), true) RETURNING id`,
+      [o.subject, `${TAG}${process.pid}-${++n}`, o.title ?? 'أسمنت مقاوم'])).rows[0].id as string;
+    await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [listing]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  const deal = (await inEtl(`INSERT INTO listing_deals (listing_id, owner_id, taker_id, listing_title, state, proposed_at, answered_at)
+    VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz - interval '2 days', $5::timestamptz - interval '1 day') RETURNING id`,
+    [listing, o.subject, o.rater, o.dealTitle ?? o.title ?? 'أسمنت مقاوم', o.at])).rows[0].id;
+  const id = (await inEtl(`INSERT INTO listing_reviews (deal_id, listing_id, subject_id, rater_id, rate, body, written_at)
+    VALUES ($1, $2, $3, $4, $5, 'سلعة ممتازة', $6::timestamptz) RETURNING id`, [deal, listing, o.subject, o.rater, o.rate, o.at])).rows[0].id;
+  return { id, listing };
+}
+
 async function propertyRating(o: { subject: string; rater: string; rate: number; at: string; title?: string; dealTitle?: string; takenDown?: boolean }):
     Promise<{ id: string; property: string }> {
   let property = '';
@@ -157,6 +179,9 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
       const rv2 = await projectRating({ subject: s.id, rater: b, rate: 3, at: T(2), type: null, subjectIsCustomer: true });
       // Migrated from the old app with no hire behind it, at a value no half allows: listed as it is, about no thing.
       const rv3 = await projectRating({ subject: s.id, rater: a, rate: 4.3, at: T(3), hire: false });
+      // Two goods ratings (S-G2): one titled, one whose deal's title was blank. a and d share a thread with s (their property deals').
+      const gr1 = await goodRating({ subject: s.id, rater: a, rate: 2, at: T(1.5), title: 'بلك أسمنتي' });
+      const gr2 = await goodRating({ subject: s.id, rater: d, rate: 3.5, at: T(2.5), dealTitle: '   ' });
       // Left out: taken down (both kinds), written BY s, about somebody else.
       await projectRating({ subject: s.id, rater: b, rate: 1, at: T(0.1), hire: false, takenDown: true });
       await propertyRating({ subject: s.id, rater: b, rate: 1, at: T(0.2), takenDown: true });
@@ -168,8 +193,9 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
 
       const res = await page(app, s);
       assert.equal(res.statusCode, 200, res.body);
-      // project: 4.5 + 3 + 4.3 = 11.8 over 3 = 3.93 -> 3.9; property: 4 + 5 = 9 over 2 = 4.5; overall: 20.8 over 5 = 4.16 -> 4.2.
-      const summary = { overall: { count: 5, avg: 4.2 }, project: { count: 3, avg: 3.9 }, property: { count: 2, avg: 4.5 }, good: ZERO };
+      // project: 4.5 + 3 + 4.3 = 11.8 over 3 = 3.93 -> 3.9; property: 4 + 5 = 9 over 2 = 4.5; good: 2 + 3.5 = 5.5 over 2 = 2.75 -> 2.8;
+      // overall, by count across the three: 26.3 over 7 = 3.757 -> 3.8 (without the goods it would be 20.8 over 5 = 4.2).
+      const summary = { overall: { count: 7, avg: 3.8 }, project: { count: 3, avg: 3.9 }, property: { count: 2, avg: 4.5 }, good: { count: 2, avg: 2.8 } };
       assert.deepEqual(JSON.parse(res.body), {
         summary,
         items: [
@@ -180,8 +206,12 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
             reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null },
           { kind: 'project', id: rv1.id, thingId: rv1.request, title: await label('structure'), rate: 4.5, body: 'عمل متقن', writtenAt: T(1),
             reply: 'شكرًا لك', repliedAt: new Date(Date.parse(T(1)) + 3_600_000).toISOString(), raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+          { kind: 'good', id: gr1.id, thingId: gr1.listing, title: 'بلك أسمنتي', rate: 2, body: 'سلعة ممتازة', writtenAt: T(1.5),
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
           { kind: 'project', id: rv2.id, thingId: rv2.request, title: NO_PROJECT_TITLE, rate: 3, body: 'عمل متقن', writtenAt: T(2),
             reply: null, repliedAt: null, raterName: NO_NAME, raterImageUrl: null },
+          { kind: 'good', id: gr2.id, thingId: gr2.listing, title: 'سلعة', rate: 3.5, body: 'سلعة ممتازة', writtenAt: T(2.5),
+            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null },
           { kind: 'project', id: rv3.id, thingId: null, title: NO_PROJECT_TITLE, rate: 4.3, body: 'عمل متقن', writtenAt: T(3),
             reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
         ],
@@ -198,7 +228,7 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
       const only = async (kind: string) => (await page(app, s, `?kind=${kind}`)).json();
       assert.deepEqual((await only('project')).items.map((i: { id: string }) => i.id), [rv1.id, rv2.id, rv3.id]);
       assert.deepEqual((await only('property')).items.map((i: { id: string }) => i.id), [pr1.id, pr2.id]);
-      assert.deepEqual(await only('good'), { summary, items: [], nextCursor: null });
+      assert.deepEqual((await only('good')).items.map((i: { id: string }) => i.id), [gr1.id, gr2.id]);
       for (const kind of ['project', 'property', 'good']) assert.deepEqual((await only(kind)).summary, summary, kind);
     } finally { await app.close(); }
   });
@@ -282,21 +312,22 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
     if (needDb(t)) return;
     await projectRating({ subject: s.id, rater: a, rate: 4, at: '2026-11-10T10:00:00Z', hire: false });
     await propertyRating({ subject: s.id, rater: d, rate: 4, at: '2026-11-10T11:00:00Z' });
+    await goodRating({ subject: s.id, rater: d, rate: 5, at: '2026-11-10T12:00:00Z' });
     const client = await pool!.connect();
     try {
-      const plan = async (kind?: 'project' | 'property'): Promise<Record<string, string>> => {
+      const plan = async (kind?: 'project' | 'property' | 'good'): Promise<Record<string, string>> => {
         await client.query('BEGIN');
         try {
           await client.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [s.id]);
           for (const off of ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']) await client.query(`SET LOCAL ${off} = off`);
           const used: Record<string, string> = {};
           await myRatings({ query: async (sql: string, params?: unknown[]) => {
-            if (/FROM reviews r|FROM property_reviews p/.test(sql)) {
+            if (/FROM reviews r|FROM property_reviews p|FROM listing_reviews g/.test(sql)) {
               const json = (await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0].Plan;
               type Node = Record<string, unknown> & { Plans?: Node[] };
               const walk = (n: Node): void => {
-                if (['reviews', 'property_reviews'].includes(String(n['Relation Name'])) && /Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Index Name']);
-                if (['reviews', 'property_reviews'].includes(String(n['Relation Name'])) && !/Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Node Type']);
+                if (['reviews', 'property_reviews', 'listing_reviews'].includes(String(n['Relation Name'])) && /Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Index Name']);
+                if (['reviews', 'property_reviews', 'listing_reviews'].includes(String(n['Relation Name'])) && !/Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Node Type']);
                 // A row security policy's own reads (SubPlan, InitPlan) are not the page's scan.
                 (n.Plans ?? []).filter((x) => !['SubPlan', 'InitPlan'].includes(String(x['Parent Relationship']))).forEach(walk);
               };
@@ -307,9 +338,10 @@ describe('S-R: the caller\'s ratings page and the profile\'s rating card', () =>
           return used;
         } finally { await client.query('ROLLBACK'); }
       };
-      assert.deepEqual(await plan(), { reviews: 'reviews_subject', property_reviews: 'property_reviews_subject' });
+      assert.deepEqual(await plan(), { reviews: 'reviews_subject', property_reviews: 'property_reviews_subject', listing_reviews: 'listing_reviews_subject' });
       assert.deepEqual(await plan('project'), { reviews: 'reviews_subject' });
       assert.deepEqual(await plan('property'), { property_reviews: 'property_reviews_subject' });
+      assert.deepEqual(await plan('good'), { listing_reviews: 'listing_reviews_subject' });
     } finally { client.release(); }
   });
 });

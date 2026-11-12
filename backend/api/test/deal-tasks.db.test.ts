@@ -48,6 +48,7 @@ const fresh = async () => {
   await inEtl('DELETE FROM advert_contacts WHERE owner_id = ANY($1) OR other_id = ANY($1)', [ids]);
   await inEtl('DELETE FROM blocks WHERE blocker_id = ANY($1) OR blocked_id = ANY($1)', [ids]);
   await inEtl('DELETE FROM properties WHERE owner_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM listings WHERE owner_id = ANY($1)', [ids]);
   await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = ANY($1)', [ids]);
   await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair', 'chat_by_advert')");
   await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [ids]);
@@ -258,7 +259,71 @@ describe('S-H: what a deal still asks of the caller', () => {
     } finally { await app.close(); }
   });
 
-  test('each statement walks its own state\'s index, against a table where the other indexes are dearer', async (c) => {
+  test('a good asks the same (S-G2): to answer, then to rate until rated once, mixed newest first with a property\'s; a good gone from the board asks nothing', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const GOOD = 'أسمنت مقاوم للكبريتات';
+      const good = async (title = GOOD): Promise<string> => {
+        let id = '';
+        await owner!.query('BEGIN');
+        try {
+          await owner!.query("SELECT set_config('app.role', 'etl', true)");
+          id = (await owner!.query(
+            `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, expires_at)
+             VALUES ($1, $2, $3, 'cement', 'sale', 'sale', 22, 'approved', now(), true, now() + interval '30 days') RETURNING id`,
+            [o.id, `tasks-good-${process.pid}-${++n}`, title])).rows[0].id as string;
+          await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+          await owner!.query('COMMIT');
+        } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+        return id;
+      };
+      const contactGood = async (g: string) => {
+        const r = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: t.headers, payload: { listingId: g } });
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json().id as string;
+      };
+      const proposeGood = async (g: string, thread: string) => {
+        await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+        const r = await app.inject({ method: 'POST', url: `/api/v1/goods/${g}/deal`, headers: o.headers, payload: { threadId: thread } });
+        assert.equal(r.statusCode, 200, r.body);
+        return r.json().deal as { id: string; proposedAt: string };
+      };
+      // A property's proposal first, then a good's: newest first across the two kinds.
+      const ad = await advert(o);
+      const thread = await contact(app, t, ad);
+      const g1 = await good();
+      assert.equal(await contactGood(g1), thread, 'CONTROL: the pair has one thread');
+      const pd = await propose(app, ad, thread);
+      const gd = await proposeGood(g1, thread);
+      assert.deepEqual(await body(app, t), { toAnswer: [
+        { dealId: gd.id, kind: 'good', title: GOOD, threadId: thread, at: gd.proposedAt },
+        { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },
+      ], toRate: [] });
+      assert.deepEqual(await body(app, o), NONE, 'the publisher of a good is asked nothing either');
+      // Yes to the good: it is to rate; rated, it is gone, and the door refuses a second rating of that good.
+      const yes = await answer(app, t, gd.id, true);
+      assert.deepEqual(await body(app, t), { toAnswer: [{ dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt }],
+        toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: thread, at: yes.answeredAt }] });
+      assert.equal((await rate(app, t, gd.id)).statusCode, 200);
+      assert.deepEqual((await body(app, t)).toRate, [], 'rated once: the good asks nothing more');
+      assert.deepEqual([(await rate(app, t, gd.id)).json().error.reason], ['already_rated'], 'CONTROL: the door agrees');
+      // A good whose run ends by time: the row is not touched (0413's trigger fires on the live columns, not the clock), so only the
+      // banner's own check of the live set keeps it from asking.
+      const g2 = await good('حديد تسليح ١٢ ملم');
+      await contactGood(g2);
+      const gd2 = await proposeGood(g2, thread);
+      assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [gd2.id, pd.id]);
+      await inEtl("UPDATE listings SET expires_at = now() - interval '1 second' WHERE id = $1", [g2]);
+      assert.equal((await owner!.query('SELECT state::text AS s FROM listing_deals WHERE id = $1', [gd2.id])).rows[0].s, 'proposed', 'CONTROL: the row still says proposed');
+      assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [pd.id]);
+      // And the strip agrees with the banner: the lapsed good's proposal is newer, but the property's can still be answered, so it is shown.
+      const shown = (await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: t.headers })).json().deal;
+      assert.deepEqual([shown.id, shown.kind, shown.state], [pd.id, 'property', 'proposed']);
+    } finally { await app.close(); }
+  });
+
+  test('each statement walks its own state\'s index, a property\'s and a good\'s, against tables where the other indexes are dearer', async (c) => {
     if (needDb(c)) return;
     // NOT ON AN EMPTY TABLE: there every index costs one page, and the planner took `property_deals_one_open` (every open proposal on the
     // site) for the caller's proposals as readily as this one (measured). And not for a caller with few deals: there the plain
@@ -276,9 +341,18 @@ describe('S-H: what a deal still asks of the caller', () => {
         SELECT p, $2, CASE WHEN n <= 400 THEN $3 ELSE $4 END::uuid, 'إعلان', (CASE WHEN n <= 400 THEN 'declined' ELSE 'proposed' END)::property_deal_state,
                CASE WHEN n <= 400 THEN now() END
           FROM unnest($1::uuid[]) WITH ORDINALITY AS u(p, n)`, [ads, o.id, t.id, s.id]);
+      // The same for goods (S-G2): 800 listings of o's, 400 declined by t and 400 open to s, so 0426's two indexes are measured as 0410's are.
+      const goods = (await owner!.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active)
+        SELECT $1, 'tasks-plan-good-' || $2 || '-' || g, 'سلعة للبيع', 'cement', 'sale', 'sale', 22, 'approved', now(), true
+          FROM generate_series(1, 800) g RETURNING id`, [o.id, String(process.pid)])).rows.map((r) => r.id as string);
+      await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) SELECT l, 1, 'https://x/g.webp' FROM unnest($1::uuid[]) l`, [goods]);
+      await owner!.query(`INSERT INTO listing_deals (listing_id, owner_id, taker_id, listing_title, state, answered_at)
+        SELECT l, $2, CASE WHEN n <= 400 THEN $3 ELSE $4 END::uuid, 'سلعة', (CASE WHEN n <= 400 THEN 'declined' ELSE 'proposed' END)::property_deal_state,
+               CASE WHEN n <= 400 THEN now() END
+          FROM unnest($1::uuid[]) WITH ORDINALITY AS u(l, n)`, [goods, o.id, t.id, s.id]);
       await owner!.query('COMMIT');
     } catch (e) { await owner!.query('ROLLBACK'); throw e; }
-    await owner!.query('ANALYZE property_deals');
+    await owner!.query('ANALYZE property_deals'); await owner!.query('ANALYZE listing_deals');
     const client = await pool!.connect();
     try {
       await client.query('BEGIN');
@@ -289,14 +363,15 @@ describe('S-H: what a deal still asks of the caller', () => {
         const plan = (await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0].Plan;
         type Node = Record<string, unknown> & { Plans?: Node[] };
         const walk = (x: Node): void => {
-          if (x['Relation Name'] === 'property_deals') used.push(String(x['Index Name'] ?? x['Node Type']));
+          if (x['Relation Name'] === 'property_deals' || x['Relation Name'] === 'listing_deals') used.push(String(x['Index Name'] ?? x['Node Type']));
           // A policy's own reads (SubPlan, InitPlan) are not the list's scan; the fenced CTE is (an InitPlan named `CTE mine`).
           (x.Plans ?? []).filter((y) => !['SubPlan', 'InitPlan'].includes(String(y['Parent Relationship'])) || String(y['Subplan Name']).startsWith('CTE ')).forEach(walk);
         };
         walk(plan as Node);
         return client.query(sql, params);
       } } as never);
-      assert.deepEqual(used, ['property_deals_taker_proposed', 'property_deals_taker_confirmed']);
+      // Each statement is the two kinds' branches, each on its own state's partial index (0410 for a property, 0426 for a good).
+      assert.deepEqual(used, ['property_deals_taker_proposed', 'listing_deals_taker_proposed', 'property_deals_taker_confirmed', 'listing_deals_taker_confirmed']);
     } finally { await client.query('ROLLBACK'); client.release(); }
   });
 });

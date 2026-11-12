@@ -10,7 +10,7 @@
 // are the bound. The reply's refusals are F3's (reviews/:id/reply): 404, 403 forbidden `not_the_subject`, 409 `already_replied`, 400.
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { rateDeal, replyToPropertyReview, type PropertyReviewDraft } from '../../core/src/property-reviews.ts';
+import { rateDeal, replyToGoodReview, replyToPropertyReview, type PropertyReviewDraft } from '../../core/src/property-reviews.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { DEAL_SCHEMA } from './deal-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -68,6 +68,27 @@ export function registerPropertyReviewRoutes(app: FastifyInstance, deps: AuthRou
     const { id } = req.params as { id: string };
     const { reply: text } = req.body as { reply: string };
     const out = await withActor(r.tx, r.actor, (tx) => replyToPropertyReview(tx, id, text));
+    switch (out.outcome) {
+      case 'replied': return reply.code(200).send({ repliedAt: out.repliedAt });
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'not_the_subject': return fail(reply, 403, 'forbidden', { reason: 'not_the_subject' });
+      case 'already_replied': return fail(reply, 409, 'conflict', { reason: 'already_replied' });
+      case 'blank': return fail(reply, 400, 'validation_failed', { issues: ['reply: nothing is left once trimmed'] });
+    }
+  });
+
+  // The rated publisher replies once to a GOODS rating (S-G2, 0413's listing_review_reply): the same body and answers as above.
+  app.post('/api/v1/good-reviews/:id/reply', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['reply'], properties: { reply: { type: 'string', minLength: 1, maxLength: 400 } } },
+      response: { 200: { type: 'object', additionalProperties: false, properties: { repliedAt: { type: 'string' } }, required: ['repliedAt'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { reply: text } = req.body as { reply: string };
+    const out = await withActor(r.tx, r.actor, (tx) => replyToGoodReview(tx, id, text));
     switch (out.outcome) {
       case 'replied': return reply.code(200).send({ repliedAt: out.repliedAt });
       case 'unknown': return fail(reply, 404, 'not_found');

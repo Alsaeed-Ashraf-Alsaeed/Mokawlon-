@@ -10,11 +10,12 @@
 //     never counted: ONE primary-key read. `overall` is COUNT-WEIGHTED (every star of every kind over every rating of every kind), not
 //     the mean of the three averages: an account with forty project ratings at 4 and one property rating at 1 is a 3.9, not a 2.5.
 //     `avg` is rounded to one decimal half away from zero (Postgres's `round(numeric, 1)`: 4.25 is 4.3) and is null when the count is
-//     0, so a client never divides and never shows «0.0» for «no ratings yet». `good` is {0, null} until goods are rated (S-G).
+//     0, so a client never divides and never shows «0.0» for «no ratings yet». `good` counts goods ratings (S-G2, 0413).
 //     GET /me carries the same object (readMe), and S-C's public profile will too.
 //   * the LIST — the ratings themselves, newest first, 20 a page, keyset on (written_at, id): the project half from `reviews`
-//     (`reviews_subject`, 0325) and the property half from `property_reviews` (`property_reviews_subject`, 0410), each branch bounded
-//     to a page and one more before they are merged, so a page reads at most 2 × 21 index rows whatever the account's history.
+//     (`reviews_subject`, 0325), the property half from `property_reviews` (`property_reviews_subject`, 0410) and the goods half from
+//     `listing_reviews` (`listing_reviews_subject`, 0426), each branch bounded to a page and one more before they are merged, so a page
+//     reads at most 3 × 21 index rows whatever the account's history.
 //
 // WHAT IS COUNTED AND WHAT IS LISTED ARE THE SAME SET: the live ratings (`deleted_at IS NULL`) the account RECEIVED, every kind, both
 // sides of a project (a customer is rated by the contractors it hired too, 0272). A rating a moderator took down is in neither. A
@@ -30,7 +31,7 @@
 import type { Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 
-/** The three things a rating is about, in the order the page draws them. `good` has no rows until S-G. */
+/** The three things a rating is about, in the order the page draws them. */
 export const RATING_KINDS = ['project', 'property', 'good'] as const;
 export type RatingKind = typeof RATING_KINDS[number];
 
@@ -79,6 +80,8 @@ export const NO_NAME = 'أحد المستخدمين';
 export const NO_PROJECT_TITLE = 'مشروع';
 /** What a property rating is titled when its deal's title cannot be read. */
 export const NO_PROPERTY_TITLE = 'عقار';
+/** A good's rating whose listing title is blank. */
+export const NO_GOOD_TITLE = 'سلعة';
 
 /**
  * The summary's columns over `account_ratings` as `alias`, for a LEFT JOIN: a missing row (an account never rated) reads as zeros.
@@ -87,9 +90,12 @@ export const NO_PROPERTY_TITLE = 'عقار';
 export function ratingSummaryColumns(alias: string): string {
   const pc = `coalesce(${alias}.project_count, 0)`, ps = `coalesce(${alias}.project_sum, 0)`;
   const yc = `coalesce(${alias}.property_count, 0)`, ys = `coalesce(${alias}.property_sum, 0)`;
+  const gc = `coalesce(${alias}.good_count, 0)`, gs = `coalesce(${alias}.good_sum, 0)`;
   return `${pc} AS ratings_project_count, round(${ps} / NULLIF(${pc}, 0), 1)::text AS ratings_project_avg,
           ${yc} AS ratings_property_count, round(${ys} / NULLIF(${yc}, 0), 1)::text AS ratings_property_avg,
-          ${pc} + ${yc} AS ratings_overall_count, round((${ps} + ${ys}) / NULLIF(${pc} + ${yc}, 0), 1)::text AS ratings_overall_avg`;
+          ${gc} AS ratings_good_count, round(${gs} / NULLIF(${gc}, 0), 1)::text AS ratings_good_avg,
+          ${pc} + ${yc} + ${gc} AS ratings_overall_count,
+          round((${ps} + ${ys} + ${gs}) / NULLIF(${pc} + ${yc} + ${gc}, 0), 1)::text AS ratings_overall_avg`;
 }
 
 const tally = (count: unknown, avg: unknown): RatingTally => ({
@@ -103,8 +109,7 @@ export function ratingSummaryFrom(r: Record<string, unknown>): RatingSummary {
     overall: tally(r.ratings_overall_count, r.ratings_overall_avg),
     project: tally(r.ratings_project_count, r.ratings_project_avg),
     property: tally(r.ratings_property_count, r.ratings_property_avg),
-    // S-G adds the goods counter; until then nothing can be rated about a good.
-    good: { count: 0, avg: null },
+    good: tally(r.ratings_good_count, r.ratings_good_avg),
   };
 }
 
@@ -139,8 +144,6 @@ export async function myRatings(
     after = { key: c.key, id: c.id };
   }
   const summary = await myRatingSummary(tx);
-  if (q.kind === 'good') return { summary, items: [], nextCursor: null };
-
   const params: unknown[] = [];
   const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
   const over = push(RATINGS_PAGE_SIZE + 1);
@@ -167,8 +170,18 @@ export async function myRatings(
       WHERE p.subject_id = app_account_id() AND p.deleted_at IS NULL ${resume('p')}
       ORDER BY p.written_at DESC, p.id DESC
       LIMIT ${over})`;
+  // A good's rating (S-G2, 0413): its listing's title as it was proposed, served by listing_reviews_subject (0426).
+  const good = () => `(SELECT 'good' AS kind, g.id, g.listing_id AS thing_id, nullif(app_trim(d.listing_title), '') AS title,
+            g.rate, g.body, g.written_at, g.reply, g.replied_at, ${rater('g')}
+       FROM listing_reviews g
+       LEFT JOIN listing_deals d ON d.id = g.deal_id
+       LEFT JOIN accounts a ON a.id = g.rater_id
+      WHERE g.subject_id = app_account_id() AND g.deleted_at IS NULL ${resume('g')}
+      ORDER BY g.written_at DESC, g.id DESC
+      LIMIT ${over})`;
   // Built only for the kinds asked: each branch adds its own resume parameters, and one never sent is a parameter with no type.
-  const branches = q.kind === 'project' ? [project()] : q.kind === 'property' ? [property()] : [project(), property()];
+  const branches = q.kind === 'project' ? [project()] : q.kind === 'property' ? [property()] : q.kind === 'good' ? [good()]
+    : [project(), property(), good()];
   const { rows } = await tx.query(
     `SELECT * FROM (${branches.join(' UNION ALL ')}) x ORDER BY x.written_at DESC, x.id DESC LIMIT ${over}`, params);
 
@@ -183,7 +196,7 @@ export async function myRatings(
         kind,
         id: String(r.id),
         thingId: r.thing_id === null || r.thing_id === undefined ? null : String(r.thing_id),
-        title: textOr(r.title, kind === 'property' ? NO_PROPERTY_TITLE : NO_PROJECT_TITLE),
+        title: textOr(r.title, kind === 'property' ? NO_PROPERTY_TITLE : kind === 'good' ? NO_GOOD_TITLE : NO_PROJECT_TITLE),
         rate: Number(r.rate),
         body: String(r.body ?? ''),
         writtenAt: iso(r.written_at),

@@ -9,7 +9,7 @@
 // indexes, one rating per deal and one per property, are the bound); no door for a moderator's takedown (a later batch, if the owner wants a
 // property rating reportable).
 import type { Queryer } from './properties.ts';
-import { dealById, type Deal } from './deals.ts';
+import { dealById, eitherDoor, type Deal } from './deals.ts';
 
 /** The draft of a rating: stars in halves from one to five, and words (up to 400 characters; absent, null and blank all store nothing). */
 export interface PropertyReviewDraft { rate: number; body?: string | null }
@@ -24,8 +24,9 @@ export type RateOutcome = { outcome: 'written'; deal: Deal } | { outcome: RateRe
  * one that is not there. On success the deal is read back as the caller reads it: its `review` is filled and `canRate` is false.
  */
 export async function rateDeal(tx: Queryer, dealId: string, draft: PropertyReviewDraft): Promise<RateOutcome> {
-  const { rows: [r] } = await tx.query('SELECT outcome FROM property_review_write($1, $2, $3)', [dealId, draft.rate, draft.body ?? '']);
-  const o = String(r.outcome);
+  // S-G2: a good's deal is rated through the same route; the property's door answers `unknown` (and writes nothing) for it.
+  const o = await eitherDoor(tx, 'SELECT outcome FROM property_review_write($1, $2, $3)', 'SELECT outcome FROM listing_review_write($1, $2, $3)',
+    [dealId, draft.rate, draft.body ?? '']);
   if (o === 'written') {
     const d = await dealById(tx, dealId);
     if (d) return { outcome: 'written', deal: d };
@@ -42,6 +43,14 @@ export type ReplyOutcome = { outcome: 'replied'; repliedAt: string } | { outcome
 /** The rated owner answers a live rating, once. The person who rated is told by the door. */
 export async function replyToPropertyReview(tx: Queryer, reviewId: string, reply: string): Promise<ReplyOutcome> {
   const { rows: [r] } = await tx.query('SELECT outcome, replied FROM property_review_reply($1, $2)', [reviewId, reply]);
+  const o = String(r.outcome);
+  if (o === 'replied') return { outcome: 'replied', repliedAt: new Date(r.replied as string).toISOString() };
+  return { outcome: o as ReplyRefusal };
+}
+
+/** The rated publisher answers a live GOODS rating, once (S-G2, 0413's listing_review_reply). The person who rated is told by the door. */
+export async function replyToGoodReview(tx: Queryer, reviewId: string, reply: string): Promise<ReplyOutcome> {
+  const { rows: [r] } = await tx.query('SELECT outcome, replied FROM listing_review_reply($1, $2)', [reviewId, reply]);
   const o = String(r.outcome);
   if (o === 'replied') return { outcome: 'replied', repliedAt: new Date(r.replied as string).toISOString() };
   return { outcome: o as ReplyRefusal };

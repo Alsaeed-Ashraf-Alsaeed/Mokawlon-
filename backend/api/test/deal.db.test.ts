@@ -223,9 +223,9 @@ describe('POST /api/v1/properties/:id/deal — the owner proposes', () => {
       assert.equal(res.statusCode, 200, res.body);
       const row = (await dealRows(ad))[0];
       assert.equal(res.body, JSON.stringify({ deal: {
-        id: row.id, propertyId: ad, propertyTitle: TITLE, state: 'proposed', mine: 'owner',
+        id: row.id, kind: 'property', state: 'proposed', mine: 'owner',
         proposedAt: (await owner!.query('SELECT proposed_at FROM property_deals WHERE id = $1', [row.id])).rows[0].proposed_at.toISOString(), answeredAt: null,
-        review: null, canRate: false } }));
+        review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
       for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
       assert.deepEqual([row.owner_id, row.taker_id, row.state], [o.id, t.id, 'proposed']);
       // The person named is asked, once, by a notice that opens the chat list and names the sender.
@@ -361,8 +361,8 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
       assert.equal(res.statusCode, 200, res.body);
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
-        id, propertyId: ad, propertyTitle: TITLE, state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt,
-        review: null, canRate: true } }));   // the person named may rate it now (S-B, 0402)
+        id, kind: 'property', state: 'confirmed', mine: 'taker', proposedAt: d.proposedAt, answeredAt: d.answeredAt,
+        review: null, canRate: true, propertyId: ad, propertyTitle: TITLE } }));   // the person named may rate it now (S-B, 0402)
       assert.ok(typeof d.answeredAt === 'string' && !Number.isNaN(Date.parse(d.answeredAt)));
       assert.equal(await dealStatus(ad), 'closed');
       assert.deepEqual(await notices(o), [{
@@ -480,7 +480,7 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
       assert.equal(res.statusCode, 200, res.body);
       const d = res.json().deal;
       assert.equal(res.body, JSON.stringify({ deal: {
-        id, propertyId: ad, propertyTitle: TITLE, state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false } }));
+        id, kind: 'property', state: 'withdrawn', mine: 'owner', proposedAt: d.proposedAt, answeredAt: d.answeredAt, review: null, canRate: false, propertyId: ad, propertyTitle: TITLE } }));
       assert.deepEqual(await notices(t), [{
         type: 'system', title: 'سحب صاحب الإعلان طلب التأكيد', body: `لم يعد مطلوبًا منك تأكيد أخذ «${TITLE}».`,
         target_type: null, target_id: null, opens: 'myChats', actor_id: o.id, by_system: false }]);
@@ -515,7 +515,7 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       await inEtl('UPDATE properties SET is_active = false WHERE id = $1', [paused]);
       const res = await strip(app, o, a.thread);
       assert.equal(res.statusCode, 200, res.body);
-      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ propertyId: b.ad, title: 'الثانية' }, { propertyId: a.ad, title: 'الأولى' }] }));
+      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الثانية', propertyId: b.ad }, { kind: 'property', title: 'الأولى', propertyId: a.ad }] }));
       assert.equal((await strip(app, t, a.thread)).body, JSON.stringify({ deal: null, candidates: [] }));
       // The stranger has a thread with o but contacted none of o's ads: nothing to propose to them.
       const sThread = (await open(app, s, { otherUserId: o.id })).json().id as string;
@@ -544,7 +544,7 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       const second = await contacted(app, 'الثانية');
       assert.deepEqual((await answer(app, t, id, false)).json().deal.state, 'declined');
       // the strip offers the OTHER ad only; and the door agrees about the declined one
-      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ propertyId: second.ad, title: 'الثانية' }]);
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: second.ad, title: 'الثانية' }]);
       assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'declined_recently' });
       // a day later the door allows it again, and so does the strip (newest contact first: the second ad was contacted after)
       await inEtl("UPDATE property_deals SET answered_at = now() - interval '25 hours' WHERE id = $1", [id]);
@@ -562,7 +562,7 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       const p = await propose(app, o, ad, sThread); assert.equal(p.statusCode, 200, p.body);
       assert.equal((await answer(app, s, p.json().deal.id, false)).json().deal.state, 'declined');
       assert.deepEqual((await strip(app, o, sThread)).json().candidates, [], 'what s declined is not offered again for s');
-      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ propertyId: ad, title: TITLE }], 'what s declined is still offered for t');
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: ad, title: TITLE }], 'what s declined is still offered for t');
       assert.equal((await propose(app, o, ad, thread)).statusCode, 200, 'and the door lets o propose it to t');
     } finally { await app.close(); }
   });
@@ -654,6 +654,167 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
         await inEtl("DELETE FROM app_config WHERE key = 'moderator_second_factor'");
         await inEtl('DELETE FROM moderators WHERE account_id = $1', [o.id]);
       }
+    } finally { await app.close(); }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// S-G2: a GOOD's deal and rating through the same routes (owner, 12 Nov 2026: «goods too … like property … both accept, then the one who
+// buys can rate the one who published»). The deal carries `kind` and the good's pair instead of the property's; /deals/:id/* serve both.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const GOOD = 'أسمنت مقاوم للكبريتات';
+/** One goods listing of `by`, live as the board reads it (its photo, approved); `wanted` makes it a wanted listing. */
+async function listing(by: Who, title = GOOD, wanted = false): Promise<string> {
+  let id: string;
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    id = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, expires_at)
+       VALUES ($1, $2, $3, 'cement', $4, $5, $6, 'approved', now(), true, now() + interval '30 days') RETURNING id`,
+      [by.id, `deal-good-${process.pid}-${++n}`, title, wanted ? 'wantedBuy' : 'sale', wanted ? 'wanted' : 'sale', wanted ? null : 22])).rows[0].id as string;
+    if (!wanted) await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  return id;
+}
+const proposeGood = (app: Server, who: Who, good: string, threadId: string) =>
+  app.inject({ method: 'POST', url: `/api/v1/goods/${good}/deal`, headers: who.headers, payload: { threadId } });
+const rateDealHttp = (app: Server, who: Who, deal: string, payload: object) =>
+  app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/review`, headers: who.headers, payload });
+const get = (app: Server, who: Who, url: string) => app.inject({ method: 'GET', url, headers: who.headers });
+/** A live listing of o's that t contacted through the app (the chat route records the contact, 0413), and the pair's thread. */
+async function goodContacted(app: Server, title = GOOD): Promise<{ good: string; thread: string }> {
+  const good = await listing(o, title);
+  const r = await open(app, t, { listingId: good });
+  assert.equal(r.statusCode, 200, r.body);
+  return { good, thread: r.json().id as string };
+}
+
+describe('S-G2: a good\'s deal and rating, through the routes a property\'s use', () => {
+  test('end to end: offered, proposed, answered, rated, replied to, on the banner and the ratings page; every body by value', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      assert.equal((await strip(app, o, thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'good', title: GOOD, goodId: good }] }));
+      const p = await proposeGood(app, o, good, thread);
+      assert.equal(p.statusCode, 200, p.body);
+      const id = p.json().deal.id as string;
+      const proposedAt = (await owner!.query('SELECT proposed_at FROM listing_deals WHERE id = $1', [id])).rows[0].proposed_at.toISOString();
+      assert.equal(p.body, JSON.stringify({ deal: { id, kind: 'good', state: 'proposed', mine: 'owner', proposedAt, answeredAt: null,
+        review: null, canRate: false, goodId: good, goodTitle: GOOD } }));
+      assert.deepEqual((await notices(t)).map((x: { type: string }) => x.type), ['dealProposed']);
+      // the person named: the strip asks, and so does the banner
+      assert.deepEqual((await strip(app, t, thread)).json().deal, { ...p.json().deal, mine: 'taker' });
+      const tasks = (await get(app, t, '/api/v1/me/deal-tasks')).json();
+      assert.deepEqual(tasks.toAnswer.map((x: { dealId: string; kind: string; title: string; threadId: string }) => [x.dealId, x.kind, x.title, x.threadId]),
+        [[id, 'good', GOOD, thread]]);
+      // yes sells the listing
+      const a = await answer(app, t, id, true);
+      assert.equal(a.statusCode, 200, a.body);
+      assert.equal(a.json().deal.state, 'confirmed'); assert.equal(a.json().deal.canRate, true);
+      assert.equal((await owner!.query('SELECT deal_status::text AS d FROM listings WHERE id = $1', [good])).rows[0].d, 'sold');
+      assert.deepEqual((await get(app, t, '/api/v1/me/deal-tasks')).json().toRate.map((x: { dealId: string; kind: string }) => [x.dealId, x.kind]), [[id, 'good']]);
+      // the rating, through the property's route; once per good
+      const before = (await get(app, o, '/api/v1/me/ratings')).json().summary;
+      const w = await rateDealHttp(app, t, id, { rate: 4, body: 'سلعة ممتازة' });
+      assert.equal(w.statusCode, 200, w.body);
+      const review = w.json().deal.review;
+      assert.deepEqual([review.rate, review.body, w.json().deal.canRate, w.json().deal.kind], [4, 'سلعة ممتازة', false, 'good']);
+      assert.deepEqual(refusal(await rateDealHttp(app, t, id, { rate: 5 })), { status: 409, code: 'conflict', reason: 'already_rated' });
+      // the ratings page: the good's rating, its title, and the summary's third kind in the overall
+      const page = (await get(app, o, '/api/v1/me/ratings')).json();
+      assert.deepEqual(page.items.filter((x: { kind: string }) => x.kind === 'good').map((x: { id: string; thingId: string; title: string; rate: number }) => [x.id, x.thingId, x.title, x.rate]),
+        [[review.id, good, GOOD, 4]]);
+      assert.deepEqual(page.summary.good, { count: before.good.count + 1, avg: before.good.count === 0 ? 4 : page.summary.good.avg });
+      assert.equal(page.summary.overall.count, before.overall.count + 1);
+      assert.deepEqual((await get(app, o, '/api/v1/me/ratings?kind=good')).json().items.map((x: { kind: string }) => x.kind), ['good']);
+      // the reply: the goods route only, the publisher only, once
+      const r1 = await app.inject({ method: 'POST', url: `/api/v1/property-reviews/${review.id}/reply`, headers: o.headers, payload: { reply: 'شكرًا' } });
+      assert.equal(r1.statusCode, 404, 'a goods rating is not a property rating');
+      const r2 = await app.inject({ method: 'POST', url: `/api/v1/good-reviews/${review.id}/reply`, headers: t.headers, payload: { reply: 'شكرًا' } });
+      assert.deepEqual(refusal(r2), { status: 403, code: 'forbidden', reason: 'not_the_subject' });
+      const r3 = await app.inject({ method: 'POST', url: `/api/v1/good-reviews/${review.id}/reply`, headers: o.headers, payload: { reply: 'شكرًا لتعاملك' } });
+      assert.equal(r3.statusCode, 200, r3.body);
+      assert.deepEqual(refusal(await app.inject({ method: 'POST', url: `/api/v1/good-reviews/${review.id}/reply`, headers: o.headers, payload: { reply: 'مرة' } })),
+        { status: 409, code: 'conflict', reason: 'already_replied' });
+    } finally { await app.close(); }
+  });
+
+  test('a BLOCKED pair: the person who TOOK the good still reads the confirmed deal and rates it through the block; the publisher reads nothing', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      const id = (await proposeGood(app, o, good, thread)).json().deal.id as string;
+      assert.equal((await answer(app, t, id, true)).statusCode, 200);
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [o.id, t.id]);
+      try {
+        const mine = await strip(app, t, thread);
+        assert.equal(mine.statusCode, 200, 'the buyer reads the confirmed deal although the publisher blocked them');
+        const body = mine.json();
+        assert.deepEqual([body.deal.id, body.deal.kind, body.deal.goodId, body.deal.state, body.deal.canRate, body.candidates], [id, 'good', good, 'confirmed', true, []]);
+        assert.deepEqual(refusal(await strip(app, o, thread)), { status: 404, code: 'not_found' });
+        assert.equal((await rateDealHttp(app, t, id, { rate: 3 })).statusCode, 200, 'and the rating goes through the block');
+        assert.deepEqual(((await strip(app, t, thread)).json().deal as { canRate: boolean; review: { rate: number } }).review.rate, 3);
+      } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [o.id, t.id]); }
+    } finally { await app.close(); }
+  });
+
+  test('a good\'s refusals answer as a property\'s: 404 not contacted, 409 wanted / already_proposed, 403 blocked, 429 the shared meter', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      const other = await listing(o, 'حديد تسليح');
+      assert.deepEqual(refusal(await proposeGood(app, o, other, thread)), { status: 404, code: 'not_found' });
+      assert.deepEqual(refusal(await proposeGood(app, t, good, thread)), { status: 404, code: 'not_found' }, 'not the publisher');
+      const wanted = await listing(o, 'مطلوب أسمنت', true);
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [wanted, o.id, t.id]);
+      assert.deepEqual(refusal(await proposeGood(app, o, wanted, thread)), { status: 409, code: 'conflict', reason: 'wanted' });
+      assert.equal((await proposeGood(app, o, good, thread)).statusCode, 200);
+      assert.deepEqual(refusal(await proposeGood(app, o, good, thread)), { status: 409, code: 'conflict', reason: 'already_proposed' });
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t.id, o.id]);
+      const third = await listing(o, 'بلك أسمنتي');
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [third, o.id, t.id]);
+      assert.deepEqual(refusal(await proposeGood(app, o, third, thread)), { status: 403, code: 'blocked' });
+      await inEtl('DELETE FROM blocks WHERE blocker_id = $1', [t.id]);
+      // the pair's meter is the property's: three a day, whatever the advert (one taken above, two more here)
+      await inEtl(`UPDATE rate_limits SET day_count = 3 WHERE scope = 'deal_propose_pair' AND key = $1`, [`${o.id}:${t.id}`]);
+      const limited = await proposeGood(app, o, third, thread);
+      assert.deepEqual(refusal(limited), { status: 429, code: 'rate_limited' });
+      assert.equal(limited.headers['retry-after'], '3600');
+    } finally { await app.close(); }
+  });
+
+  test('/deals/:id/withdraw and /answer find a good\'s deal; an id in neither table is one 404', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { good, thread } = await goodContacted(app);
+      const id = (await proposeGood(app, o, good, thread)).json().deal.id as string;
+      assert.deepEqual(refusal(await withdraw(app, t, id)), { status: 404, code: 'not_found' }, 'only the publisher withdraws');
+      const w = await withdraw(app, o, id);
+      assert.equal(w.statusCode, 200, w.body); assert.equal(w.json().deal.state, 'withdrawn'); assert.equal(w.json().deal.kind, 'good');
+      assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
+      for (const res of [await answer(app, t, NOWHERE, true), await withdraw(app, o, NOWHERE), await rateDealHttp(app, t, NOWHERE, { rate: 5 })]) {
+        assert.deepEqual(refusal(res), { status: 404, code: 'not_found' });
+      }
+    } finally { await app.close(); }
+  });
+
+  test('the strip: the open proposal comes first whatever its kind, and the offer mixes both kinds, newest contact first', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const prop = await contacted(app, 'شقة أولى');                         // t contacts o's property first
+      const { good, thread } = await goodContacted(app, 'سلعة ثانية');       // then o's good: the same pair, the same thread
+      assert.equal(thread, prop.thread);
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { kind: string; title: string }) => [x.kind, x.title]),
+        [['good', 'سلعة ثانية'], ['property', 'شقة أولى']]);
+      const gp = (await proposeGood(app, o, good, thread)).json().deal.id as string;
+      // a property deal proposed AFTER the good's, then withdrawn: the open good's proposal still comes first
+      const pp = (await propose(app, o, prop.ad, thread)).json().deal.id as string;
+      await withdraw(app, o, pp);
+      const s1 = (await strip(app, t, thread)).json();
+      assert.deepEqual([s1.deal.id, s1.deal.kind, s1.deal.state], [gp, 'good', 'proposed']);
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { kind: string }) => x.kind), ['property'], 'the good with an open proposal is not offered');
     } finally { await app.close(); }
   });
 });

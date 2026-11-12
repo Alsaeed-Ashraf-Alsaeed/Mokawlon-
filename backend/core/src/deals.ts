@@ -1,4 +1,5 @@
-// منصة مقاولون — the property deal (S-A, migrations 0395/0396; owner, 10 Nov 2026). The owner of a LIVE, non-wanted property
+// منصة مقاولون — the property deal (S-A, migrations 0395/0396; owner, 10 Nov 2026), and the goods deal beside it (S-G, 0413; owner, 12 Nov
+// 2026: «goods too … like property»): one Deal shape with a `kind`, one strip read, one set of /deals/:id doors for both. The owner of a LIVE, non-wanted property
 // proposes «تم الاتفاق مع فلان» to a person who contacted THAT ad through the app; only the person named, by «نعم، أخذت العقار»,
 // closes the ad and opens one rating of the owner (S-B). contract-deal-rating-profile.md v2.2 is the design.
 //
@@ -25,48 +26,69 @@ export interface DealReview {
   repliedAt: string | null;
 }
 
+/** What a deal is about: a property ad's (S-A) or a goods listing's (S-G, 0413). */
+export const DEAL_KINDS = ['property', 'good'] as const;
+export type DealKind = typeof DEAL_KINDS[number];
+
 export interface Deal {
   id: string;
-  propertyId: string;
-  /** The ad's title when it was proposed: a closed ad is no longer in the live view. */
-  propertyTitle: string;
+  kind: DealKind;
+  /** A property's deal: the ad, and its title when it was proposed (a closed ad is no longer in the live view). Absent for a good. */
+  propertyId?: string;
+  propertyTitle?: string;
+  /** A good's deal: the listing, and its title when it was proposed (a sold listing is no longer in the live view). Absent for a property. */
+  goodId?: string;
+  goodTitle?: string;
   state: DealState;
-  /** Which side the CALLER is: the ad's owner who proposed, or the person named. */
+  /** Which side the CALLER is: the advert's owner who proposed, or the person named. */
   mine: 'owner' | 'taker';
   proposedAt: string;
   answeredAt: string | null;
   /** The live rating of this deal, as either party reads it; null when none (a taken-down one reads as none). */
   review: DealReview | null;
-  /** Whether the CALLER may rate this deal now: only the person named, on a confirmed deal, nothing rated for the deal or the PAIR. */
+  /** Whether the CALLER may rate this deal now: only the person named, on a confirmed deal, nothing rated for the property or the good. */
   canRate: boolean;
 }
 
-/** An ad of the caller's that this thread's other party contacted and that can be proposed now. */
-export interface DealCandidate { propertyId: string; title: string }
+/** An advert of the caller's that this thread's other party contacted and that can be proposed now. */
+export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | { kind: 'good'; goodId: string; title: string };
 
 export interface ThreadDeal {
-  /** The pair's open proposal if there is one, else its newest deal; null when they have none. */
+  /** The pair's open proposal if there is one (either kind), else its newest deal; null when they have none. */
   deal: Deal | null;
   /**
-   * The caller's ads the other party contacted, live, not wanted, with no open proposal and none THIS person declined in the last day
-   * (the door's declined_recently: the strip does not offer what the door will refuse): at most five, newest contact first.
+   * The caller's adverts (properties and goods) the other party contacted, live, not wanted, with no open proposal and none THIS person
+   * declined in the last day (the door's declined_recently: the strip does not offer what the door will refuse): at most five across
+   * both kinds, newest contact first.
    */
   candidates: DealCandidate[];
 }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
 
-// `review` is read through row security AND an explicit `deleted_at IS NULL` (a taken-down rating is not shown to anybody on a deal: row
-// security alone lets a LISTED moderator who owns the deal read it once the code gate is open, 0403); `can_rate` through the button's
-// question (property_review_can_write, 0402/0406), which also sees a taken-down rating: it is the door's own rule.
-const DEAL_COLUMNS = `d.id, d.property_id, d.property_title, d.proposed_at, d.answered_at,
+/** Each kind's tables and doors: the deal table, the advert it names and that advert's live view, its rating table and question. */
+const SIDES = {
+  property: { deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', reviews: 'property_reviews', canRate: 'property_review_can_write(d.id)', contact: 'property' },
+  good: { deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', reviews: 'listing_reviews', canRate: 'listing_review_can_write(d.id)', contact: 'listing' },
+} as const;
+const KINDS = ['property', 'good'] as const;
+
+// What both parties read about a deal, from one kind's table aliased `d`. `state` as the reader sees it: a proposal whose advert left
+// the live set BY TIME reads 'voided' (the door writes the same when it is tried). `review` the deal's one live rating (a taken-down
+// one reads as none: row security alone lets a LISTED moderator who owns the deal read it once the code gate is open, 0403); `can_rate`
+// through the button's question (property_review_can_write 0402/0406, listing_review_can_write 0413), which also sees a taken-down
+// rating: it is the door's own rule.
+const dealColumns = (k: DealKind): string => {
+  const t = SIDES[k];
+  return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
-        CASE WHEN d.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM properties_live l WHERE l.id = d.property_id)
+        CASE WHEN d.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM ${t.live} l WHERE l.id = d.${t.advert})
              THEN 'voided' ELSE d.state::text END AS state,
         (SELECT jsonb_build_object('id', r.id, 'rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
                                    'reply', r.reply, 'repliedAt', r.replied_at)
-           FROM property_reviews r WHERE r.deal_id = d.id AND r.deleted_at IS NULL) AS review,
-        property_review_can_write(d.id) AS can_rate`;
+           FROM ${t.reviews} r WHERE r.deal_id = d.id AND r.deleted_at IS NULL) AS review,
+        ${t.canRate} AS can_rate`;
+};
 
 const dealReview = (v: unknown): DealReview | null => {
   if (v === null || v === undefined) return null;
@@ -78,29 +100,35 @@ const dealReview = (v: unknown): DealReview | null => {
   };
 };
 
-const deal = (r: Record<string, unknown>): Deal => ({
-  id: String(r.id),
-  propertyId: String(r.property_id),
-  propertyTitle: String(r.property_title),
-  state: String(r.state) as DealState,
-  mine: r.is_owner === true ? 'owner' : 'taker',
-  proposedAt: iso(r.proposed_at),
-  answeredAt: r.answered_at === null || r.answered_at === undefined ? null : iso(r.answered_at),
-  review: dealReview(r.review),
-  canRate: r.can_rate === true,
-});
+const deal = (r: Record<string, unknown>): Deal => {
+  const kind: DealKind = r.kind === 'good' ? 'good' : 'property';
+  return {
+    id: String(r.id),
+    kind,
+    ...(kind === 'good'
+      ? { goodId: String(r.advert_id), goodTitle: String(r.advert_title) }
+      : { propertyId: String(r.advert_id), propertyTitle: String(r.advert_title) }),
+    state: String(r.state) as DealState,
+    mine: r.is_owner === true ? 'owner' : 'taker',
+    proposedAt: iso(r.proposed_at),
+    answeredAt: r.answered_at === null || r.answered_at === undefined ? null : iso(r.answered_at),
+    review: dealReview(r.review),
+    canRate: r.can_rate === true,
+  };
+};
 
-/** One deal as its parties read it (row security: anybody else gets null, one answer for not-yours and not-there). */
+/** One deal, of either kind, as its parties read it (row security: anybody else gets null, one answer for not-yours and not-there). */
 export async function dealById(tx: Queryer, id: string): Promise<Deal | null> {
-  const { rows: [r] } = await tx.query(`SELECT ${DEAL_COLUMNS} FROM property_deals d WHERE d.id = $1`, [id]);
+  const { rows: [r] } = await tx.query(
+    KINDS.map((k) => `SELECT ${dealColumns(k)} FROM ${SIDES[k].deals} d WHERE d.id = $1`).join(' UNION ALL '), [id]);
   return r ? deal(r) : null;
 }
 
 /**
  * What the chat strip needs about this thread, or null when the caller is not a party to an OPEN thread (a blocked pair's thread is
- * closed on every surface, as chat.ts has it). Two bounded index reads: the pair's newest deals either way round
- * (`property_deals_pair`, two probes of at most two rows) and, for the caller as owner, the contacts of their own ads by this person
- * (`advert_contacts_pair`, five rows).
+ * closed on every surface, as chat.ts has it). Bounded index reads: per kind, the pair's newest deals either way round
+ * (`property_deals_pair` / `listing_deals_pair`, two probes of at most two rows each) and, for the caller as owner, the contacts of their
+ * own adverts by this person (`advert_contacts_pair`, five rows a kind). A pair's open proposal comes first whatever its kind.
  */
 export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
@@ -108,38 +136,43 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   if (!t) return blockedTakerDeal(tx, threadId);
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
-  const { rows: [d] } = await tx.query(
-    `SELECT ${DEAL_COLUMNS}
+  // Open NOW is a proposal whose advert is still live: one whose advert left the live set by time reads 'voided' and must not hide
+  // an older proposal that can still be answered (the banner, deal-tasks.ts, asks only for the live ones; the strip agrees with it).
+  const pair = (k: DealKind) => `(SELECT ${dealColumns(k)},
+            (d.state = 'proposed' AND EXISTS (SELECT 1 FROM ${SIDES[k].live} l WHERE l.id = d.${SIDES[k].advert})) AS open_now
        FROM (
-         (SELECT * FROM property_deals WHERE owner_id = $1 AND taker_id = $2 ORDER BY proposed_at DESC, id DESC LIMIT 2)
+         (SELECT * FROM ${SIDES[k].deals} WHERE owner_id = $1 AND taker_id = $2 ORDER BY proposed_at DESC, id DESC LIMIT 2)
          UNION ALL
-         (SELECT * FROM property_deals WHERE owner_id = $2 AND taker_id = $1 ORDER BY proposed_at DESC, id DESC LIMIT 2)
-       ) d
-      ORDER BY (d.state = 'proposed') DESC, d.proposed_at DESC, d.id DESC
-      LIMIT 1`, [me, other]);
-  const { rows: cands } = await tx.query(
-    `SELECT l.id AS property_id, l.title
-       FROM advert_contacts c JOIN properties_live l ON l.id = c.advert_id
-      WHERE c.kind = 'property' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
-        AND NOT EXISTS (SELECT 1 FROM property_deals o WHERE o.property_id = l.id AND o.state = 'proposed')
-        AND NOT EXISTS (SELECT 1 FROM property_deals x
-                         WHERE x.property_id = l.id AND x.taker_id = $2 AND x.state = 'declined'
+         (SELECT * FROM ${SIDES[k].deals} WHERE owner_id = $2 AND taker_id = $1 ORDER BY proposed_at DESC, id DESC LIMIT 2)
+       ) d)`;
+  const { rows: [d] } = await tx.query(
+    `SELECT * FROM (${KINDS.map(pair).join(' UNION ALL ')}) x ORDER BY x.open_now DESC, x.proposed_at DESC, x.id DESC LIMIT 1`, [me, other]);
+  const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at
+       FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id
+      WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
+        AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} o WHERE o.${SIDES[k].advert} = l.id AND o.state = 'proposed')
+        AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} x
+                         WHERE x.${SIDES[k].advert} = l.id AND x.taker_id = $2 AND x.state = 'declined'
                            AND x.answered_at > now() - interval '24 hours')
       ORDER BY c.first_at DESC, c.advert_id DESC
-      LIMIT 5`, [me, other]);
+      LIMIT 5)`;
+  const { rows: cands } = await tx.query(
+    `SELECT * FROM (${KINDS.map(offer).join(' UNION ALL ')}) y ORDER BY y.first_at DESC, y.advert_id DESC LIMIT 5`, [me, other]);
   return {
     deal: d ? deal(d) : null,
-    candidates: cands.map((r) => ({ propertyId: String(r.property_id), title: String(r.title) })),
+    candidates: cands.map((r): DealCandidate => (r.kind === 'good'
+      ? { kind: 'good', goodId: String(r.advert_id), title: String(r.title) }
+      : { kind: 'property', propertyId: String(r.advert_id), title: String(r.title) })),
   };
 }
 
 /**
  * A BLOCKED pair's thread is taken out of `chat_threads_open`, so the strip's usual read finds nothing. The person who TOOK the property
- * must still be able to rate its publisher (the owner, 12 Nov 2026: a block buys silence, not a better rating; the door
- * property_review_write rates through a block on purpose). So when the open view has no such thread, and the caller is a party of the
- * thread itself (`chat_threads` is read under the caller's row security), the answer is the caller's own CONFIRMED deal as the taker and
- * nothing else: no proposed, declined or withdrawn deal, no candidates, and nothing at all for the publisher, whose side of a block
- * stays shut. The caller already knows everything in it: it is their own deal.
+ * or the good must still be able to rate its publisher (the owner, 12 Nov 2026: a block buys silence, not a better rating; the doors
+ * property_review_write and listing_review_write rate through a block on purpose). So when the open view has no such thread, and the
+ * caller is a party of the thread itself (`chat_threads` is read under the caller's row security), the answer is the caller's own
+ * newest CONFIRMED deal as the taker, of either kind, and nothing else: no proposed, declined or withdrawn deal, no candidates, and
+ * nothing at all for the publisher, whose side of a block stays shut. The caller already knows everything in it: it is their own deal.
  */
 async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
@@ -147,12 +180,13 @@ async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDe
   if (!t) return null;
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
-  const { rows: [d] } = await tx.query(
-    `SELECT ${DEAL_COLUMNS}
-       FROM property_deals d
+  const mineTaken = (k: DealKind) => `(SELECT ${dealColumns(k)}
+       FROM ${SIDES[k].deals} d
       WHERE d.owner_id = $2 AND d.taker_id = $1 AND d.state = 'confirmed'
       ORDER BY d.proposed_at DESC, d.id DESC
-      LIMIT 1`, [me, other]);
+      LIMIT 1)`;
+  const { rows: [d] } = await tx.query(
+    `SELECT * FROM (${KINDS.map(mineTaken).join(' UNION ALL ')}) x ORDER BY x.proposed_at DESC, x.id DESC LIMIT 1`, [me, other]);
   return d ? { deal: deal(d), candidates: [] } : null;
 }
 
@@ -167,7 +201,16 @@ export type ProposeOutcome = { outcome: 'proposed'; deal: Deal } | { outcome: Pr
  * are the door's and are taken last, after every refusal that writes nothing.
  */
 export async function proposeDeal(tx: Queryer, propertyId: string, threadId: string): Promise<ProposeOutcome> {
-  const { rows: [r] } = await tx.query('SELECT outcome, deal_id FROM property_deal_propose($1, $2)', [propertyId, threadId]);
+  return proposed(tx, 'SELECT outcome, deal_id FROM property_deal_propose($1, $2)', propertyId, threadId);
+}
+
+/** The publisher of a goods listing proposes (S-G, 0413): the same refusals, the same meters (shared with a property's). */
+export async function proposeGoodDeal(tx: Queryer, listingId: string, threadId: string): Promise<ProposeOutcome> {
+  return proposed(tx, 'SELECT outcome, deal_id FROM listing_deal_propose($1, $2)', listingId, threadId);
+}
+
+async function proposed(tx: Queryer, door: string, advertId: string, threadId: string): Promise<ProposeOutcome> {
+  const { rows: [r] } = await tx.query(door, [advertId, threadId]);
   if (r.outcome === 'proposed') {
     const d = await dealById(tx, String(r.deal_id));
     if (d) return { outcome: 'proposed', deal: d };
@@ -186,8 +229,7 @@ export type AnswerOutcome =
 
 /** The person named answers yes or no. Only they: the owner and a stranger get `unknown`, as for a deal that is not there. */
 export async function answerDeal(tx: Queryer, dealId: string, accept: boolean): Promise<AnswerOutcome> {
-  const { rows: [r] } = await tx.query('SELECT outcome FROM property_deal_answer($1, $2)', [dealId, accept]);
-  const o = String(r.outcome);
+  const o = await eitherDoor(tx, 'SELECT outcome FROM property_deal_answer($1, $2)', 'SELECT outcome FROM listing_deal_answer($1, $2)', [dealId, accept]);
   if (o === 'confirmed' || o === 'declined') {
     const d = await dealById(tx, dealId);
     if (d) return { outcome: o, deal: d };
@@ -200,12 +242,23 @@ export type WithdrawOutcome = { outcome: 'withdrawn'; deal: Deal } | { outcome: 
 
 /** The owner takes back an open proposal; the person named is told with a system notice. */
 export async function withdrawDeal(tx: Queryer, dealId: string): Promise<WithdrawOutcome> {
-  const { rows: [r] } = await tx.query('SELECT outcome FROM property_deal_withdraw($1)', [dealId]);
-  const o = String(r.outcome);
+  const o = await eitherDoor(tx, 'SELECT outcome FROM property_deal_withdraw($1)', 'SELECT outcome FROM listing_deal_withdraw($1)', [dealId]);
   if (o === 'withdrawn') {
     const d = await dealById(tx, dealId);
     if (d) return { outcome: 'withdrawn', deal: d };
     throw new Error('a withdrawal the door made is not readable by its owner');
   }
   return { outcome: o as 'not_open' | 'unknown' };
+}
+
+/**
+ * A deal id names a property's deal or a good's (S-G2: /deals/:id/* serve both). The property's door is asked first; its `unknown` is
+ * ONE answer for "not yours" and "not there" AND writes nothing, so the good's door is then asked the same question, and its answer,
+ * `unknown` included, is the answer. A refusal of either door writes nothing, so asking twice changes nothing.
+ */
+export async function eitherDoor(tx: Queryer, propertyDoor: string, goodDoor: string, params: unknown[]): Promise<string> {
+  const { rows: [p] } = await tx.query(propertyDoor, params);
+  if (String(p.outcome) !== 'unknown') return String(p.outcome);
+  const { rows: [g] } = await tx.query(goodDoor, params);
+  return String(g.outcome);
 }

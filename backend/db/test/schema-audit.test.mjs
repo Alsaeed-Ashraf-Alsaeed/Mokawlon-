@@ -4052,6 +4052,10 @@ describe('a grant cannot be talked into anything', () => {
       // the delta of the row that changed: no row holds a result of another function that a new body could recompute differently.
       ['the property rating: written, answered once, asked about (0402), first called from core; and the counter writer the trigger calls',
        ['property_review_write', 'property_review_reply', 'property_review_can_write', 'account_rating_add']],
+      // S-G1 (0413) made them, S-G2 calls them from core (deals.ts, property-reviews.ts, deal-tasks.ts): the goods deal and rating, the
+      // same moments for a listing — a proposal, an answer, a withdrawal, a rating, a reply, the button's question.
+      ['the goods deal and rating: proposed, answered, withdrawn, written, answered once, asked about (0413), first called from core (S-G2)',
+       ['listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw', 'listing_review_write', 'listing_review_reply', 'listing_review_can_write']],
       ['a JS helper in the exporter shares the name; the SQL digest is reached, and pinned, through '
        + 'complaint_digest', ['digest']],
       // `pg_trgm`'s own function, read by D3's duplicate check (0028 batch). It computes and

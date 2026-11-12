@@ -6,9 +6,9 @@
 // Every route is signed-in only and party-only. "Not yours" and "not there" are ONE answer, 404, on all four: a deal id or a
 // property id cannot be walked to learn whose it is, and a person who never contacted the ad is a stranger the owner cannot name.
 // The refusals about the caller's OWN ad and OWN thread are 403 `blocked` and 409 `conflict` with a `reason` (below).
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { answerDeal, proposeDeal, threadDeal, withdrawDeal, DEAL_STATES } from '../../core/src/deals.ts';
+import { answerDeal, proposeDeal, proposeGoodDeal, threadDeal, withdrawDeal, DEAL_KINDS, DEAL_STATES, type ProposeOutcome } from '../../core/src/deals.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 
@@ -35,9 +35,12 @@ const SETTLED = 'deal_settled';
 // (and no comment here may spell the list out, for the pin reads comments too).
 export const DEAL_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'],
+  required: ['id', 'kind', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'],
   properties: {
-    id: { type: 'string' }, propertyId: { type: 'string' }, propertyTitle: { type: 'string' },
+    id: { type: 'string' }, kind: { type: 'string', enum: [...DEAL_KINDS] },
+    // Exactly one pair is sent, by kind: a property's advert and title, or a good's (S-G2). Neither is in the required list, so each is
+    // written when the deal carries it and left out otherwise.
+    propertyId: { type: 'string' }, propertyTitle: { type: 'string' }, goodId: { type: 'string' }, goodTitle: { type: 'string' },
     state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'string', enum: ['owner', 'taker'] },
     proposedAt: { type: 'string' }, answeredAt: { type: ['string', 'null'] },
     review: {
@@ -79,15 +82,21 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const { threadId } = req.body as { threadId: string };
-    const out = await withActor(r.tx, r.actor, (tx) => proposeDeal(tx, id, threadId));
-    switch (out.outcome) {
-      case 'proposed': return reply.code(200).send({ deal: out.deal });
-      case 'unknown': return fail(reply, 404, 'not_found');
-      case 'blocked': return fail(reply, 403, 'blocked');
-      case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
-      case 'wanted': case 'not_live': case 'taker_gone': case 'already_proposed': case 'declined_recently':
-        return fail(reply, 409, 'conflict', { reason: out.outcome });
-    }
+    return sendProposal(reply, await withActor(r.tx, r.actor, (tx) => proposeDeal(tx, id, threadId)));
+  });
+
+  // A goods listing's publisher proposes (S-G2, 0413): the same body, answers and meters as a property's, through listing_deal_propose.
+  app.post('/api/v1/goods/:id/deal', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['threadId'], properties: { threadId: UUID } },
+      response: { 200: ONE_DEAL, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const { threadId } = req.body as { threadId: string };
+    return sendProposal(reply, await withActor(r.tx, r.actor, (tx) => proposeGoodDeal(tx, id, threadId)));
   });
 
   // The person named answers. 200 {deal} (state confirmed | declined). 404 for a deal that is not theirs; 403 `blocked`; 409
@@ -141,7 +150,11 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
             deal: { anyOf: [DEAL, { type: 'null' }] },
             candidates: {
               type: 'array',
-              items: { type: 'object', additionalProperties: false, properties: { propertyId: { type: 'string' }, title: { type: 'string' } }, required: ['propertyId', 'title'] },
+              items: {
+                type: 'object', additionalProperties: false,
+                properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' } },
+                required: ['kind', 'title'],
+              },
             },
           },
           required: ['deal', 'candidates'],
@@ -156,4 +169,16 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
     if (!out) return fail(reply, 404, 'not_found');
     return reply.code(200).send(out);
   });
+}
+
+/** A proposal's answer, one mapping for both kinds: a property's and a good's refusals are the same set and answer the same. */
+function sendProposal(reply: FastifyReply, out: ProposeOutcome) {
+  switch (out.outcome) {
+    case 'proposed': return reply.code(200).send({ deal: out.deal });
+    case 'unknown': return fail(reply, 404, 'not_found');
+    case 'blocked': return fail(reply, 403, 'blocked');
+    case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
+    case 'wanted': case 'not_live': case 'taker_gone': case 'already_proposed': case 'declined_recently':
+      return fail(reply, 409, 'conflict', { reason: out.outcome });
+  }
 }
