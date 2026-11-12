@@ -3509,7 +3509,7 @@ INSERT INTO project_scopes (key, label, hint, group_key, ordinal) VALUES
   ('supervision', 'إشراف ومتابعة', 'متابعة التنفيذ والاعتماد الفني', 'professional', 6)
 ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, hint = EXCLUDED.hint, group_key = EXCLUDED.group_key, ordinal = EXCLUDED.ordinal;
 
--- project_types: 23 rows
+-- project_types: 26 rows
 INSERT INTO project_types (key, family_key, label, ordinal) VALUES
   ('structure', 'build', 'بناء عظم', 1),
   ('turnkey', 'build', 'مبنى تسليم مفتاح', 2),
@@ -3533,10 +3533,13 @@ INSERT INTO project_types (key, family_key, label, ordinal) VALUES
   ('maintenance', 'service', 'صيانة وإصلاح', 20),
   ('moving', 'service', 'نقل عفش', 21),
   ('designSupervision', 'service', 'تصميم وإشراف هندسي', 22),
-  ('otherService', 'service', 'خدمة أو صيانة أخرى', 23)
+  ('materialsSupply', 'service', 'توريد مواد بناء', 23),
+  ('equipmentRental', 'service', 'تأجير معدات مع سائق', 24),
+  ('cleaningPest', 'service', 'نظافة ومكافحة حشرات', 25),
+  ('otherService', 'service', 'خدمة أو صيانة أخرى', 26)
 ON CONFLICT (key) DO UPDATE SET family_key = EXCLUDED.family_key, label = EXCLUDED.label, ordinal = EXCLUDED.ordinal;
 
--- project_type_trades: 82 rows
+-- project_type_trades: 93 rows
 INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('structure', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
   ('structure', (SELECT id FROM trades WHERE label = 'عظم بالمواد'), 2),
@@ -3618,11 +3621,22 @@ INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('designSupervision', (SELECT id FROM trades WHERE label = 'إشراف هندسي'), 2),
   ('designSupervision', (SELECT id FROM trades WHERE label = 'تصميم'), 3),
   ('designSupervision', (SELECT id FROM trades WHERE label = 'أعمال مساحة'), 4),
+  ('materialsSupply', (SELECT id FROM trades WHERE label = 'مورد مواد بناء'), 1),
+  ('materialsSupply', (SELECT id FROM trades WHERE label = 'توريد خرسانة جاهزة'), 2),
+  ('materialsSupply', (SELECT id FROM trades WHERE label = 'تصنيع و توريد'), 3),
+  ('equipmentRental', (SELECT id FROM trades WHERE label = 'تأجير معدّات ثقيلة'), 1),
+  ('equipmentRental', (SELECT id FROM trades WHERE label = 'سائق معدة'), 2),
+  ('equipmentRental', (SELECT id FROM trades WHERE label = 'سقالات و شدات معدنية'), 3),
+  ('equipmentRental', (SELECT id FROM trades WHERE label = 'نقل مخلفات بناء'), 4),
+  ('cleaningPest', (SELECT id FROM trades WHERE label = 'مكافحة حشرات'), 1),
+  ('cleaningPest', (SELECT id FROM trades WHERE label = 'صيانة و نظافة'), 2),
+  ('cleaningPest', (SELECT id FROM trades WHERE label = 'تسليك مجاري'), 3),
+  ('cleaningPest', (SELECT id FROM trades WHERE label = 'فني تكييف'), 4),
   ('otherService', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
   ('otherService', (SELECT id FROM trades WHERE label = 'أخرى'), 2)
 ON CONFLICT (type_key, trade_id) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- project_type_scopes: 62 rows
+-- project_type_scopes: 67 rows
 INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('structure', 'supplyAndInstall', 1),
   ('structure', 'labourOnly', 2),
@@ -3680,6 +3694,11 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('moving', 'labourOnly', 1),
   ('designSupervision', 'designOnly', 1),
   ('designSupervision', 'supervision', 2),
+  ('materialsSupply', 'supplyOnly', 1),
+  ('equipmentRental', 'labourOnly', 1),
+  ('cleaningPest', 'supplyAndInstall', 1),
+  ('cleaningPest', 'labourOnly', 2),
+  ('cleaningPest', 'maintenanceContract', 3),
   ('otherService', 'supplyAndInstall', 1),
   ('otherService', 'labourOnly', 2),
   ('otherService', 'maintenanceContract', 3),
@@ -3688,7 +3707,7 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('otherService', 'supervision', 6)
 ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- spec_fields: 1249 rows
+-- spec_fields: 1252 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
   ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 1),
   ('property', 'COMMON', 'utilities', 'الخدمات المتوفرة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 2),
@@ -4938,6 +4957,9 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'designSupervision', 'landArea', 'مساحة الأرض', 'decimal', NULL, 'م²', 0, 1000000, false, 1),
   ('project', 'designSupervision', 'designStage', 'المرحلة الحالية', 'choice', ARRAY['فكرة مبدئية', 'مخطط أرض جاهز', 'مخططات تحتاج تعديل', 'تنفيذ جارٍ']::text[], NULL, NULL, NULL, true, 2),
   ('project', 'designSupervision', 'buildingType', 'نوع المبنى المطلوب تصميمه', 'text', NULL, NULL, NULL, NULL, false, 3),
+  ('project', 'materialsSupply', 'materialsSupplySubType', 'نوع المواد', 'choice', ARRAY['خرسانة جاهزة وإسمنت', 'حديد تسليح وصلب', 'بلك وطوب', 'رمل وسن وردم', 'بلاط وسيراميك ورخام وحجر', 'عزل ودهانات ومواد كيميائية', 'مواسير وأدوات صحية وكهرباء', 'أخشاب وجبس وألواح']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'equipmentRental', 'equipmentRentalSubType', 'نوع المعدة', 'choice', ARRAY['حفار أو شيول أو بوبكات', 'رافعة أو ونش', 'قلاب (رمل ومخلفات)', 'وايت مياه (صهريج)', 'سطحة أو شاحنة نقل', 'مدحلة أو ممهد (جريدر)', 'سقالات ومنصات رفع', 'كرفانات وحاويات للإيجار']::text[], NULL, NULL, NULL, true, 1),
+  ('project', 'cleaningPest', 'cleaningPestSubType', 'نوع الخدمة', 'choice', ARRAY['تنظيف وتعقيم خزانات المياه', 'مكافحة حشرات وقوارض', 'شفط بيارات وتسليك مجاري', 'تنظيف بعد البناء', 'تنظيف واجهات وزجاج', 'تنظيف مسابح ومعالجة مياهها', 'تنظيف مكيفات ومجاري الهواء', 'صيانة وتقليم الحدائق']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'otherService', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1)
 ON CONFLICT (catalogue, owner_key, key) DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, options = EXCLUDED.options, unit = EXCLUDED.unit, min_value = EXCLUDED.min_value, max_value = EXCLUDED.max_value, required = EXCLUDED.required, ordinal = EXCLUDED.ordinal;
 

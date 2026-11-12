@@ -29,29 +29,34 @@ const String _written = 'تركيب مصعد خارجي لمبنى قائم';
 const String _restored = 'استعدنا مسودة طلبك غير المنشور';
 
 /// A project of [typeKey] with every step answered except what [specs] leaves out: [specs] is the type's own
-/// answers (the shared ones are filled in).
-String _draft(String typeKey, Map<String, dynamic> specs) => jsonEncode(<String, dynamic>{
-      'savedAt': DateTime.now().toString(),
-      'typeKey': typeKey,
-      'scope': ProjectScope.supplyAndInstall.name,
-      'specs': <String, dynamic>{
-        ...specs,
-        'propertyKind': 'أرض فضاء',
-        'propertyStatus': 'جديد غير مسكون',
-        'accessRoad': 'شارع فرعي',
-        'startWindow': 'خلال أسبوع',
-        'materialsBy': 'على المقاول بالكامل',
-      },
-      'city': 'الرياض',
-      'locationUrl': '',
-      'budgetMin': '20000',
-      'budgetMax': '40000',
-      'services': kProjectTypes[typeKey]!.trades,
-      'isUrgent': false,
-      'details': 'مصعد خارجي لمبنى سكني من ثلاثة أدوار قائم',
-      'images': <dynamic>[],
-      'inspiration': <dynamic>[],
-    });
+/// answers (the shared ones are filled in), and [scope] is the contract it is under (its own answers too).
+String _draft(String typeKey, Map<String, dynamic> specs, {ProjectScope scope = ProjectScope.supplyAndInstall}) {
+  final Map<String, dynamic> contract = scope.group == ProjectScopeGroup.supply
+      ? <String, dynamic>{'deliveryToSite': true, 'quantitiesKnown': 'تقديرية'}
+      : <String, dynamic>{'materialsBy': 'على المقاول بالكامل'};
+  return jsonEncode(<String, dynamic>{
+    'savedAt': DateTime.now().toString(),
+    'typeKey': typeKey,
+    'scope': scope.name,
+    'specs': <String, dynamic>{
+      ...specs,
+      'propertyKind': 'أرض فضاء',
+      'propertyStatus': 'جديد غير مسكون',
+      'accessRoad': 'شارع فرعي',
+      'startWindow': 'خلال أسبوع',
+      ...contract,
+    },
+    'city': 'الرياض',
+    'locationUrl': '',
+    'budgetMin': '20000',
+    'budgetMax': '40000',
+    'services': kProjectTypes[typeKey]!.trades,
+    'isUrgent': false,
+    'details': 'مصعد خارجي لمبنى سكني من ثلاثة أدوار قائم',
+    'images': <dynamic>[],
+    'inspiration': <dynamic>[],
+  });
+}
 
 void main() {
   late String? wasPhone;
@@ -176,5 +181,36 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget,
         reason: 'the question is answered and every other answer is in the draft, so the step must open');
+  });
+
+  testWidgets('A SUPPLY-ONLY TYPE OFFERS THAT ONE CONTRACT, AND ITS DETAILS STEP OPENS ON ITS OWN QUESTION',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      _draftKey: _draft('materialsSupply', <String, dynamic>{}, scope: ProjectScope.supplyOnly),
+    });
+    await pumpHome(tester);
+    expect(find.text(_restored), findsOneWidget, reason: 'the draft was not offered back, or this proves nothing');
+    expect(find.text('توريد مواد بناء'), findsWidgets);
+    // The contract rows of the first step: nobody installs a supply-only order, so it is the only one.
+    expect(find.text(ProjectScope.supplyOnly.label), findsOneWidget);
+    for (final ProjectScope other in ProjectScope.values.where((ProjectScope s) => s != ProjectScope.supplyOnly)) {
+      expect(find.text(other.label), findsNothing, reason: '${other.name} is offered on a supply-only type');
+    }
+
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget);
+    final SpecField ask = kProjectTypes['materialsSupply']!.fields.single;
+    final Finder question = find.byKey(const ValueKey<String>('materialsSupply|supplyOnly|materialsSupplySubType'));
+    expect(question, findsOneWidget);
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.text('أدخل ${ask.label}'), findsOneWidget, reason: 'the form moved on with the question unanswered');
+
+    await tester.tap(find.descendant(of: question, matching: find.text(ask.options.first)));
+    await tester.pump();
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget);
   });
 }

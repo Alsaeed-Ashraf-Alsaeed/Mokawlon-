@@ -946,6 +946,54 @@ const List<SpecField> _openingsFields = <SpecField>[
       ]),
 ];
 
+const List<SpecField> _materialsSupplyFields = <SpecField>[
+  SpecField(
+      key: 'materialsSupplySubType', label: 'نوع المواد', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'خرسانة جاهزة وإسمنت',
+        'حديد تسليح وصلب',
+        'بلك وطوب',
+        'رمل وسن وردم',
+        'بلاط وسيراميك ورخام وحجر',
+        'عزل ودهانات ومواد كيميائية',
+        'مواسير وأدوات صحية وكهرباء',
+        'أخشاب وجبس وألواح',
+      ]),
+];
+
+const List<SpecField> _equipmentRentalFields = <SpecField>[
+  SpecField(
+      key: 'equipmentRentalSubType', label: 'نوع المعدة', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'حفار أو شيول أو بوبكات',
+        'رافعة أو ونش',
+        'قلاب (رمل ومخلفات)',
+        'وايت مياه (صهريج)',
+        'سطحة أو شاحنة نقل',
+        'مدحلة أو ممهد (جريدر)',
+        'سقالات ومنصات رفع',
+        'كرفانات وحاويات للإيجار',
+      ]),
+];
+
+const List<SpecField> _cleaningPestFields = <SpecField>[
+  SpecField(
+      key: 'cleaningPestSubType', label: 'نوع الخدمة', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'تنظيف وتعقيم خزانات المياه',
+        'مكافحة حشرات وقوارض',
+        'شفط بيارات وتسليك مجاري',
+        'تنظيف بعد البناء',
+        'تنظيف واجهات وزجاج',
+        'تنظيف مسابح ومعالجة مياهها',
+        'تنظيف مكيفات ومجاري الهواء',
+        'صيانة وتقليم الحدائق',
+      ]),
+];
+
 /// What the last type of every family asks, and the only thing it asks of its own: a line saying what the
 /// work is.
 ///
@@ -1029,6 +1077,10 @@ const List<ProjectScope> _serviceScopes = <ProjectScope>[
 
 const List<ProjectScope> _labourOnlyScope = <ProjectScope>[
   ProjectScope.labourOnly,
+];
+
+const List<ProjectScope> _supplyOnlyScope = <ProjectScope>[
+  ProjectScope.supplyOnly,
 ];
 
 /// Every kind of project this platform knows, keyed by its stored value.
@@ -1256,6 +1308,30 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
       'أعمال مساحة',
     ],
     scopes: _professionalOnly,
+  ),
+  'materialsSupply': ProjectTypeSpec(
+    key: 'materialsSupply',
+    label: 'توريد مواد بناء',
+    family: ProjectFamily.service,
+    fields: _materialsSupplyFields,
+    trades: <String>['مورد مواد بناء', 'توريد خرسانة جاهزة', 'تصنيع و توريد'],
+    scopes: _supplyOnlyScope,
+  ),
+  'equipmentRental': ProjectTypeSpec(
+    key: 'equipmentRental',
+    label: 'تأجير معدات مع سائق',
+    family: ProjectFamily.service,
+    fields: _equipmentRentalFields,
+    trades: <String>['تأجير معدّات ثقيلة', 'سائق معدة', 'سقالات و شدات معدنية', 'نقل مخلفات بناء'],
+    scopes: _labourOnlyScope,
+  ),
+  'cleaningPest': ProjectTypeSpec(
+    key: 'cleaningPest',
+    label: 'نظافة ومكافحة حشرات',
+    family: ProjectFamily.service,
+    fields: _cleaningPestFields,
+    trades: <String>['مكافحة حشرات', 'صيانة و نظافة', 'تسليك مجاري', 'فني تكييف'],
+    scopes: _serviceScopes,
   ),
   'otherService': ProjectTypeSpec(
     key: 'otherService',

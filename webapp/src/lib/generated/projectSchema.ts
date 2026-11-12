@@ -1516,6 +1516,103 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supervision"
     ]
   },
+  "materialsSupply": {
+    "key": "materialsSupply",
+    "label": "توريد مواد بناء",
+    "family": "service",
+    "fields": [
+      {
+        "key": "materialsSupplySubType",
+        "label": "نوع المواد",
+        "kind": "choice",
+        "options": [
+          "خرسانة جاهزة وإسمنت",
+          "حديد تسليح وصلب",
+          "بلك وطوب",
+          "رمل وسن وردم",
+          "بلاط وسيراميك ورخام وحجر",
+          "عزل ودهانات ومواد كيميائية",
+          "مواسير وأدوات صحية وكهرباء",
+          "أخشاب وجبس وألواح"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "مورد مواد بناء",
+      "توريد خرسانة جاهزة",
+      "تصنيع و توريد"
+    ],
+    "scopes": [
+      "supplyOnly"
+    ]
+  },
+  "equipmentRental": {
+    "key": "equipmentRental",
+    "label": "تأجير معدات مع سائق",
+    "family": "service",
+    "fields": [
+      {
+        "key": "equipmentRentalSubType",
+        "label": "نوع المعدة",
+        "kind": "choice",
+        "options": [
+          "حفار أو شيول أو بوبكات",
+          "رافعة أو ونش",
+          "قلاب (رمل ومخلفات)",
+          "وايت مياه (صهريج)",
+          "سطحة أو شاحنة نقل",
+          "مدحلة أو ممهد (جريدر)",
+          "سقالات ومنصات رفع",
+          "كرفانات وحاويات للإيجار"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "تأجير معدّات ثقيلة",
+      "سائق معدة",
+      "سقالات و شدات معدنية",
+      "نقل مخلفات بناء"
+    ],
+    "scopes": [
+      "labourOnly"
+    ]
+  },
+  "cleaningPest": {
+    "key": "cleaningPest",
+    "label": "نظافة ومكافحة حشرات",
+    "family": "service",
+    "fields": [
+      {
+        "key": "cleaningPestSubType",
+        "label": "نوع الخدمة",
+        "kind": "choice",
+        "options": [
+          "تنظيف وتعقيم خزانات المياه",
+          "مكافحة حشرات وقوارض",
+          "شفط بيارات وتسليك مجاري",
+          "تنظيف بعد البناء",
+          "تنظيف واجهات وزجاج",
+          "تنظيف مسابح ومعالجة مياهها",
+          "تنظيف مكيفات ومجاري الهواء",
+          "صيانة وتقليم الحدائق"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "مكافحة حشرات",
+      "صيانة و نظافة",
+      "تسليك مجاري",
+      "فني تكييف"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "maintenanceContract"
+    ]
+  },
   "otherService": {
     "key": "otherService",
     "label": "خدمة أو صيانة أخرى",

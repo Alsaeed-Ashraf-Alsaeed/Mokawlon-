@@ -258,6 +258,7 @@ void main() {
     // or its "required" fails, and a new type is added to this list in the batch that adds it.
     const List<String> added = <String>[
       'externalWorks', 'sportsFacilities', 'agriWorks', 'waterproofing', 'openings',
+      'materialsSupply', 'equipmentRental', 'cleaningPest',
     ];
     for (final String key in added) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
@@ -274,6 +275,16 @@ void main() {
       }
       expect(typesInFamily(spec.family).map((ProjectTypeSpec t) => t.key), contains(key));
     }
+  });
+
+  test('THE SERVICE TYPES OFFER ONLY THE CONTRACTS THAT MAKE SENSE FOR THEM', () {
+    // Named here and not derived: nobody installs a supply-only order, and hiring a machine with its driver is
+    // labour on the owner's materials. A type that quietly gains a contract it cannot have fails this.
+    expect(kProjectTypes['materialsSupply']!.scopes, <ProjectScope>[ProjectScope.supplyOnly]);
+    expect(kProjectTypes['equipmentRental']!.scopes, <ProjectScope>[ProjectScope.labourOnly]);
+    expect(kProjectTypes['cleaningPest']!.scopes, <ProjectScope>[
+      ProjectScope.supplyAndInstall, ProjectScope.labourOnly, ProjectScope.maintenanceContract,
+    ]);
   });
 
   test('the contract block follows the scope, not the type', () {
