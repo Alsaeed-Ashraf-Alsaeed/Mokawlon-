@@ -531,9 +531,29 @@ const SpecField _finishLevel = SpecField(
     key: 'finishLevel', label: 'مستوى التشطيب', kind: SpecKind.choice,
     options: <String>['اقتصادي', 'عادي', 'فاخر', 'فندقي']);
 
+/// The building's form and use (B6 D1: `structure` and `turnkey`; `designSupervision` in D3). Optional on these
+/// types: each already asks `propertyKind`, which this refines but does not replace.
+const SpecField _buildingSubType = SpecField(
+    key: 'buildingSubType', label: 'نوع المبنى', kind: SpecKind.choice,
+    options: <String>[
+      'فيلا أو قصر مستقل',
+      'دوبلكس أو تاون هاوس',
+      'عمارة شقق سكنية',
+      'عمارة سكنية تجارية',
+      'استراحة أو شاليه أو مزرعة',
+      'مبنى تجاري أو مكاتب',
+      'مصنع أو مستودع أو ورشة',
+      'مجمع سكني (كمباوند)',
+      'مدرسة أو حضانة أو معهد',
+      'مستوصف أو مستشفى',
+      'فندق أو شقق مخدومة',
+      'قاعة أو مطعم أو منشأة ترفيهية',
+    ]);
+
 // --- build family ---------------------------------------------------
 
 const List<SpecField> _structureFields = <SpecField>[
+  _buildingSubType,
   _landArea,
   _structureSystem,
   _basement,
@@ -547,6 +567,7 @@ const List<SpecField> _structureFields = <SpecField>[
 ];
 
 const List<SpecField> _turnkeyFields = <SpecField>[
+  _buildingSubType,
   _landArea,
   _structureSystem,
   _basement,
@@ -568,6 +589,20 @@ const List<SpecField> _turnkeyFields = <SpecField>[
 ];
 
 const List<SpecField> _extensionFields = <SpecField>[
+  SpecField(
+      key: 'extensionSubType', label: 'الغرض من الإضافة', kind: SpecKind.choice,
+      options: <String>[
+        'مجلس رجال',
+        'غرفة نوم أو جناح',
+        'مطبخ إضافي أو خارجي',
+        'صالة أو غرفة معيشة',
+        'شقق للتأجير (دور استثماري)',
+        'غرفة سائق أو خادمة',
+        'محل أو مكتب',
+        'مخزن أو غرفة خدمات',
+        'مصلى',
+        'مصعد أو درج',
+      ]),
   _structureSystem,
   SpecField(
       key: 'extensionKind', label: 'نوع التوسعة', kind: SpecKind.choice,
@@ -599,6 +634,15 @@ const List<SpecField> _siteworkFields = <SpecField>[
         'هدم مبنى قائم',
         'إزالة مخلفات',
         'رصف',
+        // B6 D1: appended, never inserted (an option is stored verbatim)
+        'دك وتحسين التربة',
+        'تنظيف وتجريف الأرض',
+        'فحص تربة وحفر اختباري',
+        'تدعيم جوانب الحفر (شورنج)',
+        'حفر خنادق للخدمات',
+        'كسر ونسف الصخور',
+        'نزح المياه الجوفية',
+        'خوازيق وأساسات عميقة',
       ]),
   SpecField(
       key: 'excavationDepthM', label: 'عمق الحفر التقريبي',
@@ -609,6 +653,22 @@ const List<SpecField> _siteworkFields = <SpecField>[
 ];
 
 const List<SpecField> _steelStructureFields = <SpecField>[
+  SpecField(
+      key: 'steelStructureSubType', label: 'نوع المنشأة', kind: SpecKind.choice,
+      options: <String>[
+        'مظلة سيارات',
+        'هنجر أو مستودع',
+        'مظلة جلسات أو حوش',
+        'ساتر معدني (سطح أو مكيفات)',
+        'مظلة ساحة أو ممشى',
+        'غرف جاهزة (ساندوتش بانل)',
+        'كرفان أو كابينة جاهزة',
+        'خيمة أو بيت شعر',
+        'ميزانين حديد',
+        'مظلة محطة وقود',
+        'برج أو سارية (اتصالات)',
+        'سلالم وممرات حديد',
+      ]),
   SpecField(
       key: 'spanM', label: 'البحر (المسافة بين الأعمدة)',
       kind: SpecKind.decimal, unit: 'م', min: 0, max: 200),
@@ -1209,6 +1269,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
       'هدم و إزالة',
       'أسفلت و رصف',
       'نقل مخلفات بناء',
+      'فحص تربة و مختبرات',
     ],
     scopes: _executionOnly,
   ),
@@ -1222,6 +1283,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
       'مظلات و سواتر',
       'ساندوتش بانل',
       'حدادة',
+      'بيوت شعر و خيام',
     ],
     scopes: _executionOrSupply,
   ),

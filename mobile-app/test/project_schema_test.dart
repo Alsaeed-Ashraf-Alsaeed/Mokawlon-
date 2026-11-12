@@ -325,6 +325,50 @@ void main() {
     expect(supply, isNot(contains('materialsBy')));
   });
 
+  test('THE FIVE BUILD TYPES GAIN THEIR SUB-TYPE (B6 D1): asked first, OPTIONAL, one shared building list, sitework\'s rows appended', () {
+    // Named here and not derived: each existing build type and the question it gained, which never blocks a post
+    // (proposal section 3, rule 8: these types already ask a required question or propertyKind).
+    const Map<String, String> asks = <String, String>{
+      'structure': 'buildingSubType',
+      'turnkey': 'buildingSubType',
+      'extension': 'extensionSubType',
+      'steelStructure': 'steelStructureSubType',
+    };
+    asks.forEach((String type, String key) {
+      final ProjectTypeSpec spec = kProjectTypes[type]!;
+      final SpecField ask = spec.fields.first;
+      expect(ask.key, key, reason: '$type asks its sub-type first');
+      expect(ask.required, isFalse, reason: '$type: an existing type must still post without its sub-type');
+      expect(ask.kind, SpecKind.choice, reason: '$type: one answer (rule 1)');
+      for (final ProjectScope scope in spec.scopes) {
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '$type/${scope.name}');
+      }
+    });
+    // structure and turnkey ask the SAME question: one declaration, so the two cannot drift into two lists.
+    expect(identical(kProjectTypes['structure']!.fields.first, kProjectTypes['turnkey']!.fields.first), isTrue);
+    expect(kProjectTypes['structure']!.fields.first.options.length, 12);
+
+    // sitework's kind IS its sub-type axis: the seven old options keep their place and the eight new ones follow,
+    // because an option is stored verbatim (a reorder or a rename orphans what was posted).
+    final SpecField sitework = kProjectTypes['sitework']!.fields.firstWhere((SpecField f) => f.key == 'siteworkKind');
+    expect(sitework.options, <String>[
+      'حفر', 'ردم', 'تسوية', 'أساسات', 'هدم مبنى قائم', 'إزالة مخلفات', 'رصف',
+      'دك وتحسين التربة', 'تنظيف وتجريف الأرض', 'فحص تربة وحفر اختباري', 'تدعيم جوانب الحفر (شورنج)',
+      'حفر خنادق للخدمات', 'كسر ونسف الصخور', 'نزح المياه الجوفية', 'خوازيق وأساسات عميقة',
+    ]);
+    expect(sitework.required, isTrue);
+
+    // the trades the sub-types widen (proposal 4.16), each one that exists in jobs, within the form's five
+    expect(kProjectTypes['sitework']!.trades, contains('فحص تربة و مختبرات'));
+    expect(kProjectTypes['steelStructure']!.trades, contains('بيوت شعر و خيام'));
+    for (final String type in <String>['sitework', 'steelStructure']) {
+      expect(kProjectTypes[type]!.trades.length, lessThanOrEqualTo(5), reason: type);
+      for (final String t in kProjectTypes[type]!.trades) {
+        expect(jobs, contains(t), reason: '$type seeds «$t», which is not a trade');
+      }
+    }
+  });
+
   test('every project is asked how to reach the site and when to start', () {
     // The two blocks the whole catalogue exists for. A type that skipped them
     // would be a request a contractor still has to phone about.

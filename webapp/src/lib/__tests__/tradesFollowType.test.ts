@@ -14,7 +14,7 @@ const read = (p: string) => readFileSync(join(SRC, p), "utf8");
 const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
 
 const MAINTENANCE = ["صيانة و تشغيل", "سباك", "كهربائي", "فني تكييف", "كشف تسربات المياه"];
-const STEEL = ["هناجر و مستودعات", "مظلات و سواتر", "ساندوتش بانل", "حدادة"];
+const STEEL = ["هناجر و مستودعات", "مظلات و سواتر", "ساندوتش بانل", "حدادة", "بيوت شعر و خيام"];
 const t = (key: string) => PROJECT_TYPES[key];
 
 describe("tradesOnTypeChange: the app's rule when the type changes", () => {

@@ -11,7 +11,7 @@ import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/data/projects/trades_follow_type.dart';
 
 const List<String> _maintenance = <String>['صيانة و تشغيل', 'سباك', 'كهربائي', 'فني تكييف', 'كشف تسربات المياه'];
-const List<String> _steel = <String>['هناجر و مستودعات', 'مظلات و سواتر', 'ساندوتش بانل', 'حدادة'];
+const List<String> _steel = <String>['هناجر و مستودعات', 'مظلات و سواتر', 'ساندوتش بانل', 'حدادة', 'بيوت شعر و خيام'];
 
 ProjectTypeSpec _t(String key) => kProjectTypes[key]!;
 
