@@ -32,7 +32,7 @@ import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_outcome.dart';
-import 'package:real_state/ui/widgets/properties/property_card.dart' show propertyPriceLabel;
+import 'package:real_state/ui/widgets/properties/property_card.dart' show kVerifiedAd, propertyPriceLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -104,22 +104,27 @@ class _Owner implements PropertiesOwnerReads {
 
 /// The cubit the pages read: the owner's list, and no similar ads and no advert read whole (a closed ad is not on the board).
 class _Properties extends PropertiesCubit {
-  _Properties(List<Property> mine) : this._(_Owner(mine));
-  _Properties._(this.owner) : super(propertiesWrites: _Writes(), propertiesOwner: owner);
+  _Properties(List<Property> mine, {bool mineOnServer = false}) : this._(_Owner(mine), mineOnServer);
+  _Properties._(this.owner, this.mineOnServer) : super(propertiesWrites: _Writes(), propertiesOwner: owner);
   final _Owner owner;
+
+  /// The server's word that an advert the row cannot place is the viewer's (GET /me/properties/:id answering 200).
+  final bool mineOnServer;
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
   Future<Property?> loadById(String id) async => null;
   @override
-  Future<bool> ownsOnServer(String id) async => false;
+  Future<bool> ownsOnServer(String id) async => mineOnServer;
 }
 
-Future<void> _pump(WidgetTester tester, Widget page, List<Property> mine, {double width = 400, double textScale = 1}) async {
+/// [me] is the signed-in account the app's UsersCubit holds (none by default); [mineOnServer], see [_Properties].
+Future<void> _pump(WidgetTester tester, Widget page, List<Property> mine,
+    {double width = 400, double textScale = 1, UserModel? me, bool mineOnServer = false}) async {
   userPhone = _seller;
   isGuestUser = false;
-  final PropertiesCubit properties = _Properties(mine);
-  final UsersCubit users = UsersCubit();
+  final PropertiesCubit properties = _Properties(mine, mineOnServer: mineOnServer);
+  final UsersCubit users = UsersCubit()..currentUserModel = me;
   final ChatCubit chat = ChatCubit(store: _Chat());
   properties.bind(_seller);
   addTearDown(chat.close);
@@ -411,9 +416,10 @@ void main() {
   // «the admin page should have the same avatar» (the moderator's review opens this same page), and «in the property details
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
-    Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale}) =>
+    Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
+            String owner = '', String name = 'سلطان'}) =>
         Property(
-          id: 'ad-1', title: 'شقة للبيع', ownerPhone: '', ownerName: 'سلطان', date: _future, propertyType: 'apartment',
+          id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry,
         );
@@ -468,6 +474,57 @@ void main() {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.wantedBuy), profiles: _Profiles(null)),
           const <Property>[]);
       expect(find.text(kVerifiedAd), findsNothing);
+    });
+
+    // Phone's crop, 12 Nov 2026: on the viewer's own closed ad the row read «أحد المستخدمين», with no picture.
+    group('the viewer\'s own ad names the viewer', () {
+      final Finder row = find.byKey(const ValueKey<String>('propertyPublisherProfile'));
+      final Finder avatar = find.byKey(const ValueKey<String>('propertyPublisherAvatar'));
+      UserModel me() => _user()..imageUrl = 'https://img.test/me.jpg';
+      Finder inRow(String text) => find.descendant(of: row, matching: find.textContaining(text));
+
+      testWidgets('a door that cannot answer (closed, or waiting): their name and picture from their account, and no tap',
+          (WidgetTester tester) async {
+        // The ad carries no name for its owner, as the owner's own reads do not; the door answers 404 (null).
+        await _pump(tester, PropertyPage(property: ad(owner: _seller, name: ''), profiles: _Profiles(null)), const <Property>[],
+            me: me());
+        await tester.pump();
+        expect(inRow('مورد'), findsOneWidget);
+        expect(inRow('أحد المستخدمين'), findsNothing);
+        expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/me.jpg');
+        expect(tester.widget<InkWell>(row).onTap, isNull, reason: 'the door could not open it: no profile is offered');
+      });
+
+      testWidgets('the same when only the server knows it is theirs (a row with no phone)', (WidgetTester tester) async {
+        await _pump(tester, PropertyPage(property: ad(name: ''), profiles: _Profiles(null)), const <Property>[],
+            me: me(), mineOnServer: true);
+        await tester.pump();
+        expect(inRow('مورد'), findsOneWidget);
+        expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/me.jpg');
+        expect(tester.widget<InkWell>(row).onTap, isNull);
+      });
+
+      testWidgets('a live ad of theirs: the door answers, so its picture shows and the tap opens it', (WidgetTester tester) async {
+        await _pump(tester, PropertyPage(property: ad(owner: _seller, name: ''), profiles: _Profiles(PublicProfile.tryParse(_who()))),
+            const <Property>[], me: me());
+        await tester.pump();
+        expect(inRow('مورد'), findsOneWidget);
+        expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/s.jpg', reason: 'the profile\'s picture, once read');
+        tester.widget<InkWell>(row).onTap!();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(find.byType(PublicProfilePage), findsOneWidget);
+      });
+
+      testWidgets('THE CONTROL: someone else\'s ad with no name still reads «أحد المستخدمين», never the viewer, and keeps its tap',
+          (WidgetTester tester) async {
+        await _pump(tester, PropertyPage(property: ad(name: ''), profiles: _Profiles(null)), const <Property>[], me: me());
+        await tester.pump();
+        expect(inRow('أحد المستخدمين'), findsOneWidget);
+        expect(inRow('مورد'), findsNothing);
+        expect(avatar, findsNothing);
+        expect(tester.widget<InkWell>(row).onTap, isNotNull);
+      });
     });
   });
 }

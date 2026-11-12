@@ -11,6 +11,11 @@ import '../card_text_growth.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 
+/// What an advert's licence line says in place of its number, on the card and on the advert's page (owner, 12 Nov 2026:
+/// «don't display the ad verification number, hide it and write verified ad»). The number stays one tap away, on the
+/// advert's page.
+const String kVerifiedAd = 'إعلان موثّق';
+
 /// What a [PropertyCard] measures, in `.w` design units.
 ///
 /// Fixed for the same two reasons `GoodCard`'s is: a horizontal carousel
@@ -24,7 +29,8 @@ import '../home/remote_image.dart';
 /// cards under the filters — so the answer to "what is for sale here" was
 /// three answers and a scroll. The cover lost 22dp and the body's padding and
 /// gaps lost the rest; nothing was removed, including the REGA licence line,
-/// which is required on every advertisement.
+/// which is required on every advertisement. (Since 12 Nov 2026 that line reads
+/// [kVerifiedAd], drawn at the same size, and the number is on the advert's page.)
 ///
 /// 186 was two pixels too few — the licence row overflowed on both the board
 /// and the home carousel. The height is a fixed box around content whose own
@@ -316,7 +322,8 @@ class PropertyCard extends StatelessWidget {
     // A lapsed licence is not drawn with the verified mark: every surface that
     // shows a lapsed advert says the lapse itself (the moderators' row, the
     // owner's pill), as the site shows the lapse in the number's place (rev22,
-    // Q-N5). A public board never shows one.
+    // Q-N5). A public board never shows one. A live licence reads [kVerifiedAd], never its number (the owner's rule for the
+    // advert's page, 12 Nov 2026, on its card too: phone's crop showed the board still printing it).
     final String licence = property.isLicenceExpired ? '' : property.adLicenseNumber.trim();
     return Padding(
       padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
@@ -405,16 +412,15 @@ class PropertyCard extends StatelessWidget {
             SizedBox(height: 3.w),
             Row(
               children: <Widget>[
-                Icon(Icons.verified_outlined,
-                    size: 11.r, color: AppTheme.textFaint),
+                Icon(Icons.verified, size: 11.r, color: AppTheme.accent),
                 SizedBox(width: 3.w),
                 Flexible(
                   child: Text(
-                    'ترخيص الإعلان: $licence',
+                    kVerifiedAd,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textDirection: TextDirection.rtl,
-                    style: TextStyle(fontSize: 9.5.r, color: AppTheme.textFaint),
+                    style: TextStyle(fontSize: 9.5.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
                   ),
                 ),
               ],

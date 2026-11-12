@@ -289,6 +289,7 @@ void main() {
     expect(store.calls, <String>['load by-review r1', 'properties by-review r1 -'], reason: 'the profile, then the first tab\'s first page');
     expect(find.text('سلطان'), findsOneWidget);
     expect(find.text(kPublicCustomer), findsOneWidget);
+    expect(kPublicCustomer, 'صاحب مشروع أو عقار', reason: 'the word the signup and the account\'s own profile use (phone, 12 Nov 2026)');
     expect(find.text(kPublicContractor), findsNothing);
     expect(find.text('الرياض'), findsOneWidget);
     expect(find.text('عضو منذ 2026-10-01'), findsOneWidget);

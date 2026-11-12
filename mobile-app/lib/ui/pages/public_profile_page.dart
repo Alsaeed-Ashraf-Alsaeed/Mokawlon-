@@ -40,7 +40,10 @@ const String kPublicProfileGone = 'هذا الملف غير متاح';
 const String kPublicProfileFailed = 'تعذر تحميل الملف';
 const String kPublicProfileRetry = 'إعادة المحاولة';
 const String kPublicContractor = 'مقاول';
-const String kPublicCustomer = 'عميل';
+
+/// The account kind as the signup and the account's own profile name it (signup_wall_page.dart, profile_shell.dart); this
+/// page alone said «عميل» (phone's crop, 12 Nov 2026).
+const String kPublicCustomer = 'صاحب مشروع أو عقار';
 const String kPublicVerified = 'حساب موثق';
 const String kPublicNafath = 'موثق عبر النفاذ الوطني';
 const String kPublicRatingsOpen = 'عرض كل التقييمات';

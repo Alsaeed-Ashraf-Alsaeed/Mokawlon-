@@ -102,7 +102,7 @@ void main() {
   });
 
   group('PropertyCard', () {
-    testWidgets('renders the REGA licence line and the price', (tester) async {
+    testWidgets('renders the licence line as «إعلان موثّق», never its number, and the price', (tester) async {
       await _pump(
         tester,
         Center(
@@ -112,7 +112,11 @@ void main() {
           ),
         ),
       );
-      expect(find.textContaining('ترخيص الإعلان'), findsOneWidget);
+      // The owner's rule for the advert's page, on its card too (12 Nov 2026); the literal pins the TEXT, not the name.
+      expect(kVerifiedAd, 'إعلان موثّق');
+      expect(find.text(kVerifiedAd), findsOneWidget);
+      expect(find.textContaining('7200012345'), findsNothing, reason: 'the number is on the advert\'s page, one tap away');
+      expect(find.textContaining('ترخيص الإعلان'), findsNothing);
       expect(find.textContaining('850,000'), findsOneWidget);
       expect(find.textContaining('النرجس'), findsWidgets);
       expect(tester.takeException(), isNull);
@@ -129,7 +133,7 @@ void main() {
             ),
           ),
         );
-        expect(<int>[find.textContaining('ترخيص الإعلان: 7200012345').evaluate().length, find.byIcon(Icons.verified_outlined).evaluate().length],
+        expect(<int>[find.text(kVerifiedAd).evaluate().length, find.byIcon(Icons.verified).evaluate().length],
             <int>[lines, lines], reason: expiry);
       }
     });
@@ -152,7 +156,7 @@ void main() {
         ),
       );
       // No licence line, and the unstated price reads as على السوم.
-      expect(find.textContaining('ترخيص الإعلان'), findsNothing);
+      expect(find.text(kVerifiedAd), findsNothing);
       expect(find.text('على السوم'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });

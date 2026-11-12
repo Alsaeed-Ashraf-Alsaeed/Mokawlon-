@@ -43,9 +43,7 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 /// regulation requires the advertiser's name, the licence number shown
 /// prominently, its expiry, and the FAL number for brokers — so they are a
 /// bordered block above the fold of the details, not a line buried in text.
-/// What the ad's licence row says in place of the number (owner, 12 Nov 2026).
-const String kVerifiedAd = 'إعلان موثّق';
-
+/// The licence row says [kVerifiedAd] in place of the number (owner, 12 Nov 2026), its number one tap away.
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -131,6 +129,16 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   bool get _isMine {
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     return cubit.phone.isNotEmpty && cubit.phone == property.ownerPhone;
+  }
+
+  /// The signed-in account, which names the viewer on their own advert's «المعلن» row; null with nobody signed in, and in
+  /// a tree that holds no [UsersCubit].
+  UserModel? get _me {
+    try {
+      return context.read<UsersCubit>().currentUserModel;
+    } on ProviderNotFoundException {
+      return null;
+    }
   }
 
   @override
@@ -501,6 +509,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final String expiryLabel = expiry == null
         ? ''
         : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
+    // The viewer, on their own advert only: the «المعلن» row below names them from their account.
+    final bool mine = _isMine || _mineOnServer;
+    final UserModel? me = mine ? _me : null;
+    final String myName = me?.name.trim() ?? '';
+    final String publisher = myName.isNotEmpty
+        ? myName
+        : property.ownerName.trim().isEmpty
+            ? 'أحد المستخدمين'
+            : property.ownerName;
     return Container(
       padding: EdgeInsets.all(12.r),
       decoration: BoxDecoration(
@@ -516,21 +533,26 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // the user who published it, tappable»). A moderator's review opens this same page, but the door resolves LIVE ads only
           // (profile_subject, 0427): an ad still waiting for review answers 404, so there the row keeps its icon and the tap says
           // the profile is not available, until the moderators' own door (gen4's S-C3b) lands.
+          //
+          // THE VIEWER'S OWN ADVERT names the viewer, with their picture, from their account ([_me]): the owner's own reads
+          // carry no name for its owner, and the door answers only while the advert is live, so a closed or waiting ad of
+          // theirs read «أحد المستخدمين» with no picture (phone's crop, 12 Nov 2026). Its tap waits for the door: a profile
+          // the door could not open is not offered.
           InkWell(
             key: const ValueKey<String>('propertyPublisherProfile'),
-            onTap: property.id.isEmpty
+            onTap: property.id.isEmpty || (mine && _publisherProfile == null)
                 ? null
                 : () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile, store: _profiles))),
             child: _disclosureRow(
               Icons.person_outline,
               'المعلن',
-              '${property.ownerName.trim().isEmpty ? 'أحد المستخدمين' : property.ownerName} — ${property.advertiserRole.label}',
-              lead: _publisherProfile == null
+              '$publisher — ${property.advertiserRole.label}',
+              lead: _publisherProfile == null && me == null
                   ? null
                   : RemoteAvatar(
                       key: const ValueKey<String>('propertyPublisherAvatar'),
-                      url: _publisherProfile!.imageUrl ?? '',
+                      url: _publisherProfile?.imageUrl ?? me?.imageUrl ?? '',
                       radius: 14.r,
                       backgroundColor: AppTheme.tint,
                     ),
