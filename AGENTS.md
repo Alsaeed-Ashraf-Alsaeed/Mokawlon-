@@ -201,8 +201,12 @@ loop, so check what your write wakes up before you add one.
 
 `backend/db` holds the Postgres schema that replaces Firestore — see
 [backend/db/README.md](backend/db/README.md) before touching it, and the
-migration plan for why. Nothing there is live yet; both front ends still read
-Firebase, and the two cost rules above still govern everything that does.
+migration plan for why. It is running now on the shared server in Riyadh,
+which the owner calls the prod server (`backend/staging`): every phone and
+every agent tests there, and its data is erased when the app ships. The app
+and the site no longer read data from Firebase or sign in through it. The two
+cost rules above apply only to code that still reads Firestore
+(`backend/functions`, `firestore.rules`).
 
 What changes with Postgres is what "cheap" means. Firestore billed per document
 and the only lever was reading fewer of them. Postgres charges nothing per row
