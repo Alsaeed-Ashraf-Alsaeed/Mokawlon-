@@ -14,6 +14,7 @@ import '../../data/api/api_messages.dart';
 import '../../data/api/photo_uploads.dart';
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
+import '../../data/projects/project_prefill.dart';
 import '../../data/projects/project_schema.dart';
 import '../../data/projects/trades_follow_type.dart';
 import '../widgets/notifications/arabic_relative_time.dart' show arabicCounted;
@@ -142,6 +143,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   // Steps 2-5 — the generated answers.
   final Map<String, dynamic> _specs = <String, dynamic>{};
+
+  /// Whether «نوع العقار» holds what «نوع المبنى» filled (project_prefill.dart) rather than the customer's own pick: only a
+  /// filled answer follows the sub-type, and the customer's own tap on «نوع العقار» makes it theirs.
+  bool _kindFilled = false;
 
   // Step 3 — where.
   String _city = '';
@@ -385,6 +390,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
       _typeKey = null;
       _scope = null;
       _specs.clear();
+      _kindFilled = false;
       _city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';
       _locationUrl.text = '';
       _location
@@ -1078,6 +1084,18 @@ class _RequestFormPageState extends State<RequestFormPage> {
     return _stepBody(_sectionFields(section));
   }
 
+  /// «نوع المبنى» became [subType]: «نوع العقار» follows it unless the customer picked it themselves.
+  void _prefillKind(Object? subType) {
+    final ({String? kind, bool filled}) next =
+        prefillPropertyKind(subType: subType, kind: _specs['propertyKind'], filled: _kindFilled);
+    if (next.kind == null) {
+      _specs.remove('propertyKind');
+    } else {
+      _specs['propertyKind'] = next.kind;
+    }
+    _kindFilled = next.filled;
+  }
+
   List<Widget> _sectionFields(SpecSection section) {
     return <Widget>[
       for (final SpecField field in section.fields) ...<Widget>[
@@ -1096,6 +1114,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
             } else {
               _specs[field.key] = v;
             }
+            if (field.key == 'propertyKind') _kindFilled = false;
+            if (field.key == 'buildingSubType') _prefillKind(v);
           }),
         ),
         SizedBox(height: 14.h),
