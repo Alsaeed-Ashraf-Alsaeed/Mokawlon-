@@ -6,20 +6,27 @@
 //  - a property, a listing, a sponsored ad and a contractor, all LIVE and all carrying numbers — the typed contact number of each advert,
 //    the contractor's PROVED contact and WhatsApp numbers, and the login numbers of the contractor and of the publisher —
 //    are read by a stranger, signed in and not, on EVERY GET route the server registers, with every id and slug of the
-//    fixture put in every path parameter. No body, on any of them, contains any of those numbers. By value, not by key:
+//    fixture put in every path parameter, and every value a parameter's schema declares put in that parameter (the profile's
+//    `:door`, a photo's `:ordinal`). No body, on any of them, contains any of those numbers. By value, not by key:
 //    a field renamed `tel` would pass a test that looked for `phone`, and a number inside a string would pass one that
 //    looked at keys at all.
 //  - the sweep is not vacuous: the same walk, signed in as the OWNERS, finds the owner's own numbers (the edit forms and
 //    `GET /me` keep them: an owner reads what they typed), so a pass means "the numbers are not there", not "the fixture
-//    never put them anywhere" — and the three detail routes answered 200 with their rows to the stranger.
+//    never put them anywhere" — and the detail routes, and the public profile of both people who carry numbers, answered
+//    200 with their rows to the stranger.
 //  - the routes are enumerated from the DEFINER (`buildServer`'s `onRoute`), not from a list this file keeps, so a GET
-//    route added next month is swept by this test the day it is registered.
+//    route added next month is swept by this test the day it is registered. And it is READ, not named: a route whose
+//    schema refuses every address the walk can build fails the stranger's walk, unless BY_NAME_ONLY names it with why.
+//    Until 12 Nov 2026 eleven routes were named and never read, the five of the public profile among them: an id in
+//    `:door` is a 400 before any handler runs (mokawlon-25).
 //
 //  - the sponsored ad joined at S3b, once the app stopped dialling it: a LIVE sponsored ad carrying a typed number is read
 //    by the same walk (its detail page, by id and by slug, is among the routes).
 //
 // NOT HELD HERE: the moderator's queue still shows the advertiser's number (a moderator reviews it and is staff, not a user
-// contacting a user — a decision, written in the commit that made it).
+// contacting a user — a decision, written in the commit that made it). And the profile's doors through a project, a rating
+// and a chat (by-request, by-review, by-thread) answer 404 here, because the fixture has none of the three: those are held
+// by value in ratings.db.test.ts (S-C1, S-C2: no account id, no login number, on every door).
 //
 // The numbers are declared in `backend/etl/fixtures/known-numbers.txt`, never assembled at run time.
 import { test, describe, before, after } from 'node:test';
@@ -109,7 +116,12 @@ before(async () => {
     await owner.query('UPDATE contractor_profiles SET contact_phone = $2, whatsapp_phone = $3 WHERE account_id = $1',
       [who.C.id, NUM.contractorContact, NUM.contractorWhatsapp]);
     await owner.query('UPDATE contractor_profiles SET contact_phone_proved_at = now(), whatsapp_phone_proved_at = now() WHERE account_id = $1', [who.C.id]);
+    // C's address, as the directory publishes it: an account has no slug until one is given, and the profile's `by-contractor`
+    // door is opened by it. Read back, and refused if empty: until 12 Nov 2026 this read a NULL, and the walk put the word
+    // "null" in every parameter where it meant this slug.
+    await owner.query('UPDATE accounts SET slug = $2 WHERE id = $1', [who.C.id, `nc-contractor-${process.pid}`]);
     ID.contractorSlug = (await owner.query('SELECT slug FROM accounts WHERE id = $1', [who.C.id])).rows[0].slug as string;
+    assert.ok(typeof ID.contractorSlug === 'string' && ID.contractorSlug !== '', 'the contractor has no address');
     // A property, live: the photo floor, a licence, approved — the way chat-by-advert.db.test.ts writes one.
     ID.property = (await owner.query(
       `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs,
@@ -144,23 +156,51 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 
 const routes: RouteOptions[] = [];
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, onRoute: (r) => { routes.push(r); } });
-/** Every GET route the definer registered. HEAD is Fastify's twin of each GET and answers with no body to read. */
-const gets = (): string[] => [...new Set(routes.filter((r) => [r.method].flat().includes('GET')).map((r) => r.url))];
-/** The route's address with every parameter given `value`. */
-const at = (url: string, value: string): string => url.replace(/:[A-Za-z0-9_]+/g, encodeURIComponent(value));
+/** Every GET route the definer registered, one per address. HEAD is Fastify's twin of each GET and answers with no body to read. */
+const gets = (): RouteOptions[] => [...new Map(routes.filter((r) => [r.method].flat().includes('GET')).map((r) => [r.url, r])).values()];
+/** The values a path parameter's schema declares, when it declares a set: the profile's `:door` is `by-property` … `by-contractor`,
+ *  and an integer (a photo's `:ordinal`) is its least value. An id put there is refused by the schema with a 400 before any handler
+ *  runs, so a walk that gave such a parameter only the fixture's ids read the route by its name and nothing else: eleven routes,
+ *  the five profile routes among them, until 12 Nov 2026 (mokawlon-25). */
+const declared = (r: RouteOptions, name: string): string[] | null => {
+  type Param = { enum?: unknown[]; type?: unknown; minimum?: unknown };
+  const s = (r.schema as { params?: { properties?: Record<string, Param> } } | undefined)?.params?.properties?.[name];
+  if (Array.isArray(s?.enum)) return s.enum.map(String);
+  if (s?.type === 'integer') return [String(typeof s.minimum === 'number' ? s.minimum : 1)];
+  return null;
+};
+/** The GET routes the walk still reads by name only (every address it builds is refused by the route's schema), each with why no
+ *  stranger reads a person through it. A route that joins this set fails the stranger's walk below until it is named here. */
+const BY_NAME_ONLY: Readonly<Record<string, string>> = {
+  '/api/v1/admin/complaints/:caseNumber': 'a case number has its own shape; behind `elevated`, a moderator with a live elevation',
+  '/api/v1/admin/complaints/:caseNumber/evidence/:ordinal': 'the same case number; behind `elevated`',
+  '/api/v1/contractors/:id/reviews/mine': 'asks ?projectId=; the signed-in caller\'s OWN review of their project',
+};
+/** The route's addresses: each id and slug of the fixture in every parameter, and each parameter that declares a set takes every
+ *  value of it in turn (every combination), so each address can reach the handler. Read from the definer, like the routes. */
+const addresses = (r: RouteOptions, values: string[]): string[] => {
+  const names = [...r.url.matchAll(/:([A-Za-z0-9_]+)/g)].map((m) => m[1]);
+  if (names.length === 0) return [r.url];
+  let fixed: Record<string, string>[] = [{}];
+  for (const n of names) {
+    const set = declared(r, n);
+    if (set) fixed = fixed.flatMap((f) => set.map((v) => ({ ...f, [n]: v })));
+  }
+  return fixed.flatMap((f) => values.map((v) => r.url.replace(/:([A-Za-z0-9_]+)/g, (_, n: string) => encodeURIComponent(f[n] ?? v))));
+};
+type Read = { route: string; url: string; status: number; body: string };
 
 /** Walk every GET route as `headers`, every id and slug of the fixture in every parameter; the bodies come back. */
-async function sweep(headers: Record<string, string>): Promise<{ asked: number; bodies: { url: string; status: number; body: string }[] }> {
+async function sweep(headers: Record<string, string>): Promise<{ asked: number; bodies: Read[] }> {
   const app = serve();
   try {
     await app.ready();
     const values = [ID.property, ID.propertySlug, ID.listing, ID.listingSlug, ID.ad, ID.adSlug, who.C.id, ID.contractorSlug, who.P.id, who.V.id];
-    const bodies: { url: string; status: number; body: string }[] = [];
-    for (const url of gets()) {
-      const urls = url.includes(':') ? values.map((v) => at(url, v)) : [url];
-      for (const u of urls) {
+    const bodies: Read[] = [];
+    for (const r of gets()) {
+      for (const u of addresses(r, values)) {
         const res = await app.inject({ method: 'GET', url: u, headers });
-        bodies.push({ url: u, status: res.statusCode, body: res.body });
+        bodies.push({ route: r.url, url: u, status: res.statusCode, body: res.body });
       }
     }
     return { asked: bodies.length, bodies };
@@ -185,6 +225,16 @@ describe('no GET route publishes a contact number to a stranger (S3a, S3b)', () 
       assert.equal(p.json().title, 'شقة للبيع بلا رقم');
       assert.equal(l.json().title, 'أسمنت بلا رقم');
       assert.equal(c.json().name, 'مؤسسة بلا رقم');
+      // The public profile (S-C1, S-C2) opens the two people who carry numbers, through the doors the walk now fills: the
+      // publisher through their ad and their listing, the contractor through their address; and its lists hold their items.
+      const prof = async (path: string) => { const r = await get(`/api/v1/profiles/${path}`); assert.equal(r.statusCode, 200, `${path}: ${r.body.slice(0, 160)}`); return r.json(); };
+      assert.equal((await prof(`by-property/${ID.property}`)).name, 'ناشر الإعلانات');
+      assert.equal((await prof(`by-listing/${ID.listing}`)).name, 'ناشر الإعلانات');
+      const cp = await prof(`by-contractor/${ID.contractorSlug}`);
+      assert.deepEqual([cp.name, cp.kind, cp.contractorSlug], ['مؤسسة بلا رقم', 'contractor', ID.contractorSlug]);
+      const ids = (page: { items: { id: string }[] }) => page.items.map((i) => i.id);
+      assert.deepEqual(ids(await prof(`by-property/${ID.property}/properties`)), [ID.property], 'the publisher\'s live ad is on their profile');
+      assert.deepEqual(ids(await prof(`by-property/${ID.property}/listings`)), [ID.listing], 'and their live listing');
     } finally { await app.close(); }
   });
 
@@ -193,6 +243,14 @@ describe('no GET route publishes a contact number to a stranger (S3a, S3b)', () 
     const { asked, bodies } = await sweep(who.V.headers);
     assert.ok(gets().length > 60 && asked > 250, `only ${asked} requests over ${gets().length} routes: the walk did not read the routes`);
     assert.ok(bodies.filter((b) => b.status === 200).length > 40, 'hardly any route answered 200');
+    // Every route reached its handler at least once: one its schema refused at every address was read by name only.
+    const read = [...new Set(bodies.map((b) => b.route))];
+    const byName = read.filter((r) => bodies.every((b) => b.route !== r || b.status === 400)).sort();
+    assert.deepEqual(byName, Object.keys(BY_NAME_ONLY).sort(), 'a GET route the walk reads by name only: fill its parameters, or name it in BY_NAME_ONLY with why');
+    // The public profile's five routes each opened a person (a door that misses is a 404 with no fields, which proves nothing).
+    const profiles = read.filter((r) => r.startsWith('/api/v1/profiles/'));
+    assert.equal(profiles.length, 5, `the profile's routes: ${profiles}`);
+    for (const r of profiles) assert.ok(bodies.some((b) => b.route === r && b.status === 200), `${r}: no address answered 200`);
     const leaks = ALL.flatMap((k) => bodies.filter((b) => b.body.includes(core(NUM[k]))).map((b) => `${k} in GET ${b.url}`));
     assert.deepEqual(leaks, []);
   });
