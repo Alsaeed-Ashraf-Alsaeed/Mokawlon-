@@ -2833,3 +2833,9 @@ taker wrote a draft migration (0433, untracked) into `wt/taker` while `git push`
 The hook does not check out the pushed sha in isolation: it builds its database, and runs every suite, from the working directory of the push. Anything written there while it runs, untracked or modified, joins what it tests. A green obtained that way is evidence about another tree.
 
 While a push runs from a worktree, touch nothing in it: do the next batch in a separate worktree (`git worktree add --detach .git/mokawlon-2a/wt/<name> origin/backend-migration`). Before every push, `git status --short` is empty and the migrations directory matches git. If a file did leak in, kill the push's process group and push again; never keep that run's result.
+
+## 2026-11-12 — A «tells nobody» test written in ETL mode stays green when the notice is added: read the new notice through a write that is not (general, G1)
+
+The deal tests wrote each cause of a void in ETL mode, to step past the guards, and asserted «a void writes no notice». 0434 made the void tell the person named, and, like every notice writer, only outside ETL mode (`NOT app_is_etl()`). The six void tests written as the owner role outside ETL mode went red, as they should. The four written in ETL mode stayed green: 0396's two account marks, 0413's five causes in one loop, and the API's hidden-publisher case. They were now true for another reason, the ETL skip, while their titles still said the void tells nobody. Nothing in the run showed the difference: the same assertion, the same green.
+
+When you add a notice to a path, grep its tests for «nobody» and «no notice», then look at HOW each one writes. A write in ETL mode is where notices are skipped by design, so it cannot show the notice is there or that it is missing. Retitle those to say ETL mode, and read the new notice in an inbox after a write that is not in ETL mode, as the role that makes it in production.

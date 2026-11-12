@@ -298,11 +298,11 @@ const BODIES = {
   trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
-  trg_listings_void_deals: '4a76f736002e78d9a01d17145c57fb9c',
+  trg_listings_void_deals: 'bb221417a2e6e871504ba63df3d68cea', // 0434: + the notice to the person named (excuse re-read)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424
-  trg_properties_void_deals: '9db59b4c4eeef3da5ce1af9f0bedd8fe',
+  trg_properties_void_deals: '9e95c011fec325ae70237de995869092', // 0434: + the notice to the person named (excuse re-read)
   trg_rating_delta: '2d4d4bb51d8572af757695f072c77b7d',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',
   trg_submission_tells_moderators: 'ca92ad1748562f3ee09d6f1bcab9953b',

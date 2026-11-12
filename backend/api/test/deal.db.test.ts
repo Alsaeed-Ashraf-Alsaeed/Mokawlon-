@@ -427,14 +427,18 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
     } finally { await app.close(); }
   });
 
-  test('an ad taken off the live view by a write voids the proposal at once, tells nobody, and the answer finds it voided', async (c) => {
+  // 0434: a void tells the person named, once, by the system; the owner hears nothing. The write is the owner role's, NOT in ETL
+  // mode (in ETL mode a void tells nobody), as the publisher's account being hidden is in production.
+  test('an ad taken off the live view by a write voids the proposal at once, tells the person named (0434), and the answer finds it voided', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const { ad, id } = await proposed(app);
       await clearInbox();
-      await inEtl('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
+      await owner!.query('UPDATE properties SET owner_visible = false WHERE id = $1', [ad]);
       assert.equal((await dealRows(ad))[0].state, 'voided');
-      assert.deepEqual([(await notices(o)).length, (await notices(t)).length], [0, 0], 'a void tells nobody');
+      assert.deepEqual(await notices(o), [], 'the owner was told of a void');
+      assert.deepEqual((await notices(t)).map((x) => [x.type, x.title, x.opens, x.actor_id, x.by_system]),
+        [['system', 'أُلغي طلب التأكيد', 'myChats', null, true]]);
       assert.deepEqual(refusal(await answer(app, t, id, true)), { status: 409, code: 'conflict', reason: 'deal_settled' });
     } finally { await app.close(); }
   });

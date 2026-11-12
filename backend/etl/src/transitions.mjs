@@ -101,9 +101,9 @@ const TELLS_AGAIN = 'it tells the moderators when a reviewed submission comes ba
 // an owner's proposal in the app; Firebase has no such document and no loader writes `property_deals`, so a property the load
 // inserts at its final state has no open proposal for the leaving to void. The function writes only `property_deals`, and only
 // rows in state 'proposed'.
-const VOIDS_DEAL = 'it voids the open deal proposal of an ad that leaves the live set (0396). A deal is made only by an '
-  + 'owner\'s proposal in the app after cutover and no loader writes `property_deals`, so a property inserted at its final '
-  + 'state has no open proposal for it to void.';
+const VOIDS_DEAL = 'it voids the open deal proposal of an ad that leaves the live set (0396), and tells its person named (0434). A '
+  + 'deal is made only by an owner\'s proposal in the app after cutover and no loader writes `property_deals`, so a property '
+  + 'inserted at its final state has no open proposal for it to void, and so nobody to tell; and in ETL mode it tells nobody.';
 // 0402 (S-B, the rating counters): a review that is re-rated, taken down, put back or moved to another subject moves the counter of
 // the account it is about (`account_ratings`). The loader inserts each review ONCE, at its final state, taken down or not, and the
 // AFTER INSERT trigger of the same function counts what is inserted (`reviews_rating_delta_row`, `property_reviews_rating_delta_row`:
@@ -118,9 +118,9 @@ const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a r
 const REOPENS_DEAL = 'it marks the confirmed deal that closed a property as reopened when the ad leaves deal_status closed (0424), '
   + 'so «عقاراتي» stops naming its taker. A deal is made only in the app after cutover and no loader writes `property_deals`, so a '
   + 'property inserted at its final state, closed or not, has no confirmed deal for it to mark.';
-const VOIDS_LISTING_DEAL = 'it voids the open deal proposal of a goods listing that leaves the live set (0413). A deal is made only by '
-  + 'a publisher\'s proposal in the app after cutover and no loader writes `listing_deals`, so a listing inserted at its final state '
-  + 'has no open proposal for it to void.';
+const VOIDS_LISTING_DEAL = 'it voids the open deal proposal of a goods listing that leaves the live set (0413), and tells its person '
+  + 'named (0434). A deal is made only by a publisher\'s proposal in the app after cutover and no loader writes `listing_deals`, so a '
+  + 'listing inserted at its final state has no open proposal for it to void, and so nobody to tell; and in ETL mode it tells nobody.';
 const COUNTS_GOODS_BY_DELTA = 'it moves an account\'s goods rating counter by the change a goods rating\'s rate, takedown or subject '
   + 'makes (0413). A goods rating is written only in the app after cutover and no loader writes `listing_reviews`, so the load has '
   + 'no such row to insert or to change.';

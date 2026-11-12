@@ -460,13 +460,15 @@ describe('0396 a party who leaves or is suspended (the account marks, not a hand
   // account_delete / account_suspend that stopped hiding the ads would turn them red.
   const LEAVES = [['deleted', 'deleted_at = now()', 'deleted_at = NULL'], ['suspended', 'suspended_at = now(), suspended_until = NULL', 'suspended_at = NULL, suspended_until = NULL']];
   for (const [label, set, undo] of LEAVES) {
-    test(`the OWNER ${label} after the proposal: it is voided at once, tells nobody, and the person named is told it is no longer open`, async () => {
+    // The mark is written in ETL mode (the account guards stand aside), and in ETL mode a void tells nobody (0434: `NOT
+    // app_is_etl()`). The same void outside ETL mode tells the person named: 0434's test, through account_delete itself.
+    test(`the OWNER ${label} after the proposal: it is voided at once; written in ETL mode, nobody is told; the person named's answer finds it not open`, async () => {
       const { id } = await proposed();
       const told = [(await notices(ids.owner)).length, (await notices(ids.taker)).length];
       await inEtl(`UPDATE accounts SET ${set} WHERE id = $1`, [ids.owner]);
       try {
         assert.equal((await deal(id)).state, 'voided');
-        assert.deepEqual([(await notices(ids.owner)).length, (await notices(ids.taker)).length], told, 'a void writes no notice');
+        assert.deepEqual([(await notices(ids.owner)).length, (await notices(ids.taker)).length], told, 'a void in ETL mode wrote a notice');
         assert.deepEqual(await answer(ids.taker, id, true), { outcome: 'not_open', deal_state: 'voided' });
       } finally { await inEtl(`UPDATE accounts SET ${undo} WHERE id = $1`, [ids.owner]); }
     });
@@ -482,7 +484,9 @@ describe('0396 a party who leaves or is suspended (the account marks, not a hand
   }
 });
 
-describe('0396 the void: an ad that leaves the live set by a row change voids its open proposal, and tells nobody', () => {
+// 0434 changed what a void tells: 0396 told nobody; now the person named is told, once, by the system (that file's own test reads
+// every arm of it). Here each cause is read for both inboxes: the owner hears nothing, the person named exactly one notice.
+describe('0396 the void: an ad that leaves the live set by a row change voids its open proposal, and tells the person named (0434)', () => {
   const CAUSES = [
     ['closed by the owner (G9)', "deal_status = 'closed'"],
     ['paused', 'is_active = false'],
@@ -497,7 +501,13 @@ describe('0396 the void: an ad that leaves the live set by a row change voids it
       const told = [(await notices(ids.owner)).length, (await notices(ids.taker)).length];
       await db.query(`UPDATE properties SET ${set} WHERE id = $1`, [ad]);
       assert.deepEqual(await deal(id), { state: 'voided', answered: true, property_title: (await deal(id)).property_title });
-      assert.deepEqual([(await notices(ids.owner)).length, (await notices(ids.taker)).length], told, 'a void writes no notice');
+      assert.deepEqual([(await notices(ids.owner)).length, (await notices(ids.taker)).length], [told[0], told[1] + 1],
+        'a void tells the person named once and the owner nothing (0434)');
+      assert.deepEqual((await notices(ids.taker)).at(-1), {
+        type: 'system', title: 'أُلغي طلب التأكيد',
+        body: 'لم يعد مطلوبًا منك تأكيد أخذ «شقة للبيع في حي الملقا»، لأن الإعلان لم يعد معروضًا.',
+        target_type: null, target_id: null, opens: 'myChats', actor_id: null, by_system: true,
+      });
       assert.equal((await answer(ids.taker, id, true)).deal_state, 'voided');
     });
   }

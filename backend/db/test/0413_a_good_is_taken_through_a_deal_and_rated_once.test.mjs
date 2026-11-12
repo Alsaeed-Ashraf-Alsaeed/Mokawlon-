@@ -211,7 +211,9 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
     await refusalOf(() => asApp(ids.taker, 'SELECT * FROM listing_deal_answer($1, NULL)', [p.deal_id])).then((r) => assert.equal(r.constraint, 'answer_required'));
   });
 
-  test('a listing that left BY TIME is voided at the answer; one that left by a row change is voided at once and tells nobody', async () => {
+  // The causes below are written in ETL mode, where a void tells nobody (0434: `NOT app_is_etl()`). Outside ETL mode the same void
+  // tells the person named once, by the system: 0434's test reads every cause of it on both boards.
+  test('a listing that left BY TIME is voided at the answer; one that left by a row change is voided at once, and in ETL mode tells nobody', async () => {
     const a = await contacted();
     const p = await propose(ids.owner, a.ad, a.thread);
     await inEtl("UPDATE listings SET expires_at = now() - interval '1 minute' WHERE id = $1", [a.ad]);
@@ -229,7 +231,7 @@ describe('0413 the person named answers, the publisher withdraws, the listing vo
       await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [[ids.owner, ids.taker]]);
       await inEtl(sql, [b.ad]);
       assert.equal((await dealOf(q.deal_id)).state, 'voided', why);
-      assert.deepEqual([...await notices(ids.owner), ...await notices(ids.taker)], [], `${why}: somebody was told`);
+      assert.deepEqual([...await notices(ids.owner), ...await notices(ids.taker)], [], `${why}: somebody was told in ETL mode`);
     }
     // 'reserved' is still live: no void
     const c = await contacted();
