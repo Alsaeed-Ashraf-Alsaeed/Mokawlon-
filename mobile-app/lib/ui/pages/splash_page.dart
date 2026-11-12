@@ -58,11 +58,13 @@ import 'welcome_screen.dart';
 /// expected. If Flutter is ready before it finishes, the OS cuts it where it
 /// stands and the lockup resettles under the OS's own fade, as it always did.
 ///
-/// There is deliberately no `setOnExitAnimationListener` to close that gap. It
-/// makes removing the splash wait on the Android main thread, and measured on a
-/// busy debug build the callback arrived 1.6 s after this route's first build —
-/// 87% of the timeline below, which had run under it (an earlier recording had
-/// the login screen already up).
+/// On 7 Nov a `setOnExitAnimationListener` that faded the lockup was built and
+/// left out: on a busy debug build its callback arrived 1.6 s after this
+/// route's first build, by which time most of the Dart animation had run
+/// under it. Android no longer plays that animation (below). Since 12 Nov,
+/// `MainActivity` does register the listener, but only to remove the launch
+/// screen in one frame once its icon animation has landed (see the next
+/// paragraph). A late callback now only keeps the same still up longer.
 ///
 /// The exit used to have a one-to-three-frame dip, which this comment once put
 /// down to the OS and called not this file's to fix. It was this file's: the
@@ -76,6 +78,16 @@ import 'welcome_screen.dart';
 /// holding it longer from `MainActivity` would change nothing. The artwork has
 /// to be in the image cache before that frame: [SplashPage.precacheLockup],
 /// which `main` finishes before `runApp`.
+///
+/// That made the dip shallower but did not remove it. Re-recorded, the lockup
+/// still went to about 30% for nine frames at 30 a second and to nothing for
+/// one: the system's default exit fades the icon out FIRST and reveals the app
+/// after it. So `MainActivity.removeLaunchScreenWithoutItsFade` takes the
+/// launch screen away in one frame, over this route's identical first frame.
+/// Measured on Small_Phone (API 36, debug build, network off), the same cold
+/// start before and after: nine frames under 80% of the settled lockup before,
+/// none after. The splash lasted 3.8 s against 3.5 s, because the removal
+/// waits for the icon animation to land.
 ///
 /// That reproduction is why the artwork is split into [_markAsset] and
 /// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with

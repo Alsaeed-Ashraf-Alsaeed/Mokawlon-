@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -15,8 +16,58 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        removeLaunchScreenWithoutItsFade()
         createDefaultNotificationChannel()
         disableMapboxTelemetry()
+    }
+
+    /**
+     * Takes the Android 12+ launch screen away in one frame, instead of the
+     * system's default exit.
+     *
+     * The default exit fades the icon out first and reveals the app after it.
+     * In between, neither layer shows the lockup, and the owner saw that as a
+     * second splash (12 Nov 2026: «there are two splash screens one after the
+     * other»). Recorded on an Android 14 phone at 10 frames a second, the
+     * lockup went to about 15%, then (once `SplashPage.precacheLockup` put the
+     * artwork in Flutter's first frame) to about 35%, over three frames, on a
+     * green ground that never changed.
+     *
+     * Flutter holds this window until its first frame is drawn
+     * (`delayFirstAndroidViewDraw`), and that frame is the lockup to the pixel,
+     * in the same place. So the screen removed here is the same picture as the
+     * one under it, and removing it at once shows nothing.
+     *
+     * `remove()` puts back the system bar colours from before Dart ran.
+     * `updateSystemUiOverlays()` re-applies `SplashPage`'s, as the embedding's
+     * own note on this API says to do.
+     *
+     * The cost, measured on 7 Nov when this listener played a fade: the
+     * callback runs on the main thread, and on a busy debug build it arrived
+     * 1.6 s after `SplashPage` first built. Then, `SplashPage` was a 1.85 s
+     * animation and the delay hid most of it. Now `SplashPage` is the same
+     * still, so a late callback only keeps the same picture up longer. If it
+     * comes after the route has gone on, the screen cuts to the destination
+     * instead of fading. Neither is a second splash.
+     */
+    private fun removeLaunchScreenWithoutItsFade() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        splashScreen.setOnExitAnimationListener { view ->
+            // Only once the icon's own animation has landed. Its last frame is
+            // the lockup at SplashPage's size, so a removal before that would
+            // snap a larger lockup to the smaller one. The platform reports
+            // the start on the uptime clock. The wait is clamped to the
+            // animation's own length, so a reading on another clock costs at
+            // most that, and never holds the screen beyond it.
+            val start = view.iconAnimationStart?.toEpochMilli()
+            val length = view.iconAnimationDuration?.toMillis() ?: 0L
+            val left = if (start == null) 0L
+                else (start + length - SystemClock.uptimeMillis()).coerceIn(0L, length)
+            view.postDelayed({
+                view.remove()
+                updateSystemUiOverlays()
+            }, left)
+        }
     }
 
     /**

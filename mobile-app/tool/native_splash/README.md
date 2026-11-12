@@ -45,11 +45,16 @@ It does three things you do not want:
   its final frame is the splash route's first frame — measured on a 1080×2400 device, 197×192 px against 196.9×191.6
   expected, in the same place to 0.3 px. If Flutter is ready before the animation ends the OS cuts it where it stands
   (as it always cut the old still).
-* **There is no `setOnExitAnimationListener`.** It would let the lockup fade into `SplashPage` smoothly, and it was
-  built and measured: the callback runs on the Android main thread, and on a busy debug build it arrived 1.6 s after
-  `SplashPage` first built — 87% of the splash's own 1.85 s timeline, which had run underneath it (an earlier recording
-  had the login screen already up). A hook that makes *removing* the splash wait on the main thread is the wrong trade
-  on a mid-range phone. The OS's own exit also dips for one to three frames, with or without the animation; not new.
+* **The exit listener removes, it does not animate.** On 7 Nov a `setOnExitAnimationListener` that faded the lockup
+  into `SplashPage` was measured and left out: the callback runs on the Android main thread, and on a busy debug build
+  it arrived 1.6 s after `SplashPage` first built, under most of the Dart animation of that time. On 12 Nov the owner
+  saw the system's DEFAULT exit as a second splash («there are two splash screens one after the other»). That exit
+  fades the icon out first and reveals the app after it, so the lockup dipped to ~30% for about 300 ms and to nothing
+  for one frame (Small_Phone, 30 fps). `MainActivity.removeLaunchScreenWithoutItsFade` now removes the launch screen
+  in one frame, once the icon animation has landed (the wait is clamped to the animation's length). It then re-applies
+  Flutter's system bars. Underneath is `SplashPage`'s first frame, the same lockup to the pixel: since 12 Nov its two
+  images are decoded before `runApp` (`SplashPage.precacheLockup`). Measured: no frame under 80% of the lockup; the
+  splash lasts ~0.3 s longer on a debug build.
 * **Every element starts hidden, through its animator's own start value.** An `<objectAnimator>`'s `valueFrom` is on
   screen from the first frame whatever its `startOffset` — the ring was a visible faint circle for as long as the
   process took to start, because its alpha began at 0.45 and only animated after 380 ms. The ring now uses a keyframe

@@ -74,6 +74,25 @@ void main() {
         reason: 'started before the slow steps, so it runs beside them');
   });
 
+  test('ANDROID 12+: the launch screen is removed in one frame, after its icon animation, never by the system fade', () {
+    // Kotlin is not run by this suite; the measured proof is in the commit (Small_Phone, before and after). This
+    // holds the shape that proof was taken on.
+    final String kt = File('android/app/src/main/kotlin/com/example/real_state/MainActivity.kt').readAsStringSync();
+    final int create = kt.indexOf('super.onCreate(savedInstanceState)');
+    expect(create, greaterThan(-1));
+    // onCreate's own body, up to its closing brace: the call has to be a statement there, not merely a name further down
+    final String onCreate = kt.substring(create, kt.indexOf('\n    }\n', create));
+    expect(onCreate, contains('\n        removeLaunchScreenWithoutItsFade()\n'), reason: 'registered in onCreate');
+    final int body = kt.indexOf('private fun removeLaunchScreenWithoutItsFade()');
+    final String fn = kt.substring(body, kt.indexOf('\n    }\n', body));
+    expect(fn, contains('Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return'));
+    expect(fn, contains('splashScreen.setOnExitAnimationListener'));
+    expect(fn, contains('.coerceIn(0L, length)'), reason: 'the wait never exceeds the icon animation');
+    expect(RegExp(r'view\.postDelayed\(\{\s*view\.remove\(\)\s*updateSystemUiOverlays\(\)\s*\}, left\)').hasMatch(fn), isTrue,
+        reason: 'removed at once (no animator), and Flutter\'s system bars re-applied after');
+    expect(fn, isNot(contains('animate(')), reason: 'no exit animation of our own either');
+  });
+
   testWidgets('CONTROL, the defect: without it, the first frame has the ground and no artwork', (WidgetTester tester) async {
     final List<bool> painted = await _firstFrame(tester, precache: false);
     expect(painted.length, greaterThanOrEqualTo(2));
