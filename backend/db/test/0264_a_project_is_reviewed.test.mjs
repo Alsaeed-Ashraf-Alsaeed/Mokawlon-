@@ -303,12 +303,15 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     await decide(id, 'open');
     assert.equal((await toldTheRest(id)).length, rest.length, 'a second approval told the rest again');
   });
-  test('a moderator deciding on their own project is not told', async () => {
+  test('a moderator deciding on their own project is told too, with no actor (0420; it was 0243\'s exception)', async () => {
+    // The owner, 12 Nov 2026, first-hand: «send notifation». A notice never names its receiver as its actor
+    // (notifications_check), so the moderator's own notice has none. The announcement is unchanged.
     const own = await project({ customer: ids.moderator, trades: [tradeA] });
     const ownAnnounced = Number((await decide(own, 'open')).rows[0].announced);
     assert.equal((await told(own)).length, 12);
     assert.equal(ownAnnounced, 12 + (await toldTheRest(own)).length);
-    assert.equal((await told(own, 'moderation')).length, 0);
+    const moderation = await told(own, 'moderation');
+    assert.deepEqual(moderation.map((r) => [r.account_id, r.title, r.actor_id, r.by_system]), [[ids.moderator, 'تم نشر مشروعك', null, true]]);
   });
 });
 

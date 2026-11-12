@@ -242,12 +242,22 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     assert.equal(await onTheBoard(live), 1);
   });
 
-  test('a moderator deciding on their OWN announcement is not told', async () => {
+  test('a moderator deciding on their OWN announcement is told too, in a publisher\'s words and with no actor (0420)', async () => {
+    // The owner, 12 Nov 2026, first-hand: «send notifation». A notice never names its receiver as its actor
+    // (notifications_check), so the moderator's own notice has none; anybody else's still names the moderator.
     const before = (await noticesFor(mod)).length;
     const id = await ad(mod);
     assert.equal(await decide(id, 'approved'), 'decided');
     assert.equal((await rowOf(id)).status, 'approved', 'the decision itself must still happen');
-    assert.equal((await noticesFor(mod)).length, before);
+    const mine = await noticesFor(mod);
+    assert.equal(mine.length, before + 1, 'a moderator was not told about their own decision');
+    const theirs = await ad(me);
+    assert.equal(await decide(theirs, 'approved'), 'decided');
+    const own = mine.at(-1), publishers = (await noticesFor(me)).at(-1);
+    const words = ({ type, title, body, target_type, by_system }) => ({ type, title, body, target_type, by_system });
+    assert.deepEqual(words(own), words(publishers), 'the moderator\'s own notice is not in a publisher\'s words');
+    const actorOf = async (target, who) => (await db.query('SELECT actor_id FROM notifications WHERE target_id = $1 AND account_id = $2', [target, who])).rows.map((r) => r.actor_id);
+    assert.deepEqual([own.target_id, await actorOf(id, mod), await actorOf(theirs, me)], [id, [null], [mod]]);
   });
 
   test('a WITHDRAWN announcement is unknown — the door agrees with the queue', async () => {

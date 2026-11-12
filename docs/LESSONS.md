@@ -2761,3 +2761,9 @@ The in-app banner for a push heard while the app is open was handed `PushService
 The banner now draws into the navigator's own overlay (`navigatorKey.currentState?.overlay`, passed as `PushBanner.show(overlay:)`), and `test/push_banner_foreground_test.dart` builds `MaterialApp(navigatorKey: PushService.instance.navigatorKey)` as `main.dart` does and sends the push through the door `onMessage` uses: red before the fix (no banner found), green after.
 
 A guard that returns quietly when its precondition is missing is a place where a feature can be dead for its whole life without a sound. Test such a feature on the wiring the app really has, not on a context the test happens to hand it; and when a lookup starts from a GlobalKey's context, remember that it searches above that widget, never inside it.
+
+## 2026-11-12 — A path that never wrote the row never met the table's checks: removing an early return before an INSERT can make the whole action fail (general, M-SELF)
+
+The owner asked that a moderator deciding on their own listing be told too. The four decision doors returned before the notice for one's own item, and the obvious change was to delete that return. It would have broken the decision itself: `notifications_check` refuses a notice whose actor is its receiver (actor_id IS NULL OR actor_id <> account_id), every door named the moderator as the actor, and the own-item path had never reached the INSERT, so the check had never been met there. The approval would have failed with a check violation, inside the same transaction as the decision. The change carries `nullif(me, <the receiver>)` as the actor, and a mutant that restores `me` fails every own-item case.
+
+Before opening a path to a write it never reached, read the constraints and triggers on the table it now writes (`pg_constraint`, `pg_trigger`) with the values that path carries: an early return also hid the rows it never wrote from the rules they would have had to pass.

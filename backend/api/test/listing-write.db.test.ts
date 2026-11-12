@@ -616,11 +616,12 @@ describe('publishing a listing (H4, H9)', () => {
       assert.deepEqual([decided.statusCode, decided.json()], [200, { status: 'rejected' }]);
       const row = (await owner!.query('SELECT status, review_note FROM listings WHERE id = $1', [id])).rows[0];
       assert.deepEqual([row.status, row.review_note], ['rejected', 'الصور غير واضحة']);
-      // A moderator deciding on their OWN listing is not notified — which is this case, since
-      // the seller and the moderator are the same account here.
-      assert.equal(
-        Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'moderation'", [me.id])).rows[0].count),
-        0, 'a moderator was told about their own decision');
+      // A moderator deciding on their OWN listing is told too, like any seller (0420; the owner, 12 Nov 2026: «send
+      // notifation») — which is this case, since the seller and the moderator are the same account here. A notice never
+      // names its receiver as its actor, so it has none.
+      assert.deepEqual(
+        (await owner!.query("SELECT title, actor_id FROM notifications WHERE account_id = $1 AND type = 'moderation'", [me.id])).rows,
+        [{ title: 'لم يتم نشر عرضك', actor_id: null }], 'a moderator was not told about their own decision, or was named its actor');
 
       // 0244 — A WITHDRAWN LISTING IS 404 AT THE DOOR, not a decision on a row nobody can
       // see. Before it, the moderator got 200 and the seller was told their withdrawn advert

@@ -183,13 +183,21 @@ describe('0249 the decision, and the notice', () => {
       `إعلانك "${'ا'.repeat(40)}" ظاهر الآن في قسم العقارات`);
   });
 
-  test('a moderator deciding on their OWN advertisement is not told', async () => {
+  test('a moderator deciding on their OWN advertisement is told too, in an owner\'s words and with no actor (0420)', async () => {
+    // The owner, 12 Nov 2026, first-hand: «send notifation». A notice never names its receiver as its actor
+    // (notifications_check), so the moderator's own notice has none; anybody else's still names the moderator.
     const before = (await noticesFor(mod)).length;
     const id = await property(mod);
     assert.equal(await decide(id, 'approved'), 'decided');
     assert.equal((await rowOf(id)).status, 'approved', 'the decision itself must still happen');
-    assert.equal((await noticesFor(mod)).length, before,
-      'a moderator was sent a notice about their own decision');
+    const mine = await noticesFor(mod);
+    assert.equal(mine.length, before + 1, 'a moderator was not told about their own decision');
+    const theirs = await property(me);
+    assert.equal(await decide(theirs, 'approved'), 'decided');
+    const own = mine.at(-1), owners = (await noticesFor(me)).at(-1);
+    const words = ({ type, title, body, target_type, by_system }) => ({ type, title, body, target_type, by_system });
+    assert.deepEqual(words(own), words(owners), 'the moderator\'s own notice is not in an owner\'s words');
+    assert.deepEqual([own.target_id, own.actor_id, owners.actor_id], [id, null, mod]);
   });
 
   test('a WITHDRAWN advertisement is unknown — the door agrees with the queue', async () => {

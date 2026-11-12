@@ -144,13 +144,22 @@ describe('0243 the decision, and the notice', () => {
       'عرضك "' + 'ا'.repeat(30) + '…": ' + 'ب'.repeat(80) + '…');
   });
 
-  test('a moderator deciding on their OWN listing is not told, and `pending` is not a decision', async () => {
+  test('a moderator deciding on their OWN listing is told too, in a seller\'s words and with no actor (0420), and `pending` is not a decision', async () => {
+    // The owner, 12 Nov 2026, first-hand: «send notifation». A notice never names its receiver as its actor
+    // (notifications_check), so the moderator's own notice has none; anybody else's still names the moderator.
     const mine = await listing(mod);
     const before = Number((await db.query('SELECT count(*) FROM notifications WHERE account_id = $1', [mod])).rows[0].count);
     assert.equal(await decide(mod, modSession, mine, 'approved'), 'decided');
     assert.equal(
       Number((await db.query('SELECT count(*) FROM notifications WHERE account_id = $1', [mod])).rows[0].count),
-      before, 'a moderator was told about their own decision');
+      before + 1, 'a moderator was not told about their own decision');
+    const own = await noticeFor(mod);
+    const theirs = await listing(seller);
+    assert.equal(await decide(mod, modSession, theirs, 'approved'), 'decided');
+    const sellers = await noticeFor(seller);
+    const words = ({ type, title, body, target_type, by_system }) => ({ type, title, body, target_type, by_system });
+    assert.deepEqual(words(own), words(sellers), 'the moderator\'s own notice is not in a seller\'s words');
+    assert.deepEqual([own.target_id, own.actor_id, sellers.actor_id], [mine, null, mod]);
     // `pending` is where an edit puts a listing; sending a notice for it would tell a seller
     // their advert was "decided" every time they saved it.
     const other = await listing(seller);
