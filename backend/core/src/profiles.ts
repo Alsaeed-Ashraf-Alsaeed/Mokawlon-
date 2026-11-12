@@ -10,13 +10,21 @@
 // The card is the one GET /me carries (ratings.ts: count-weighted overall, one decimal half away from zero, null at nothing) and the
 // list is /me/ratings' item, shaped by the same function (ratingItemFrom). 20 a page, newest first, keyset; a cursor names its door,
 // its key and its kind, so a page of one profile or kind cannot resume another's.
+//
+// S-C2 (0429): the rest of a FULL profile, what the person publishes: their live property ads, live goods listings and published
+// projects, each item the very card its board serves. public_items gives the ids of the person's items (newest first, keyset, empty
+// when the caller blocked the person), and each card is then read AS THE CALLER from the board's own view (saved-cards.ts), so an item
+// the caller's board would not show is not here either. 15 a page, the boards' own; a cursor names its door, key and list.
 import { createHash } from 'node:crypto';
-import type { Queryer } from './properties.ts';
+import type { PropertyCard, Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 import {
   ratingItemFrom, ratingSummaryColumns, ratingSummaryFrom, RATINGS_PAGE_SIZE, NO_NAME,
   type RatingKind, type RatingsPage, type RatingSummary,
 } from './ratings.ts';
+import { listingCardsByIds, propertyCardsByIds, requestCardsByIds } from './saved-cards.ts';
+import type { ListingCard } from './listings.ts';
+import type { RequestCard } from './requests.ts';
 
 /** The things a profile is opened through, as the database names them (0427's profile_subject). */
 export const PROFILE_DOORS = ['property', 'listing', 'request', 'review', 'thread', 'contractor'] as const;
@@ -60,8 +68,9 @@ export async function publicProfile(tx: Queryer, door: ProfileDoor, key: string)
 }
 
 /** A short, stable name for (door, key, kind): a slug may be 200 characters, a cursor is at most 400. */
+const keyHash = (key: string): string => createHash('sha256').update(key).digest('base64url').slice(0, 16);
 const listName = (door: ProfileDoor, key: string, kind: RatingKind | undefined): string =>
-  `profile:${door}:${createHash('sha256').update(key).digest('base64url').slice(0, 16)}:${kind ?? 'all'}`;
+  `profile:${door}:${keyHash(key)}:${kind ?? 'all'}`;
 
 /**
  * The ratings the person behind `key` received, newest first, with their card; null when there is no such profile (the route's 404).
@@ -89,4 +98,47 @@ export async function publicRatings(
     items: kept.map(ratingItemFrom),
     nextCursor: rows.length > RATINGS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null,
   };
+}
+
+/** What a person publishes, as the wire names each list, and public_items' name for it (0429). */
+export const PROFILE_LISTS = { properties: 'property', listings: 'listing', projects: 'request' } as const;
+export type ProfileList = keyof typeof PROFILE_LISTS;
+/** A page of a profile's own items: the boards' own page (DEFAULT_LIMIT, 15). */
+export const PROFILE_ITEMS_PAGE_SIZE = 15;
+
+export interface ProfileItemsPage {
+  items: PropertyCard[] | ListingCard[] | RequestCard[];
+  nextCursor: string | null;
+}
+
+/** A list of a profile's own items, by door, key and list; a ratings list's name ends in a kind, this one in `list:`. */
+const itemsName = (door: ProfileDoor, key: string, list: ProfileList): string =>
+  `profile:${door}:${keyHash(key)}:list:${list}`;
+
+/**
+ * The person's own live items of one list, newest first, as their boards' cards; null when there is no such profile (the route's
+ * 404). A caller who blocked the person gets an empty page. A cursor this list (of this door, key and list) did not mint throws
+ * BadCursorError.
+ */
+export async function publicItems(
+  tx: Queryer, door: ProfileDoor, key: string, list: ProfileList, q: { cursor?: string } = {},
+): Promise<ProfileItemsPage | null> {
+  const name = itemsName(door, key, list);
+  let after: { key: string; id: string } | null = null;
+  if (q.cursor !== undefined) {
+    const c = decodeCursor(q.cursor, name, 'instant');
+    if (c === null || c.key === null) throw new BadCursorError();
+    after = { key: c.key, id: c.id };
+  }
+  if (await publicProfile(tx, door, key) === null) return null;
+  const { rows } = await tx.query(
+    'SELECT id, sort_key FROM public_items($1, $2, $3, $4::timestamptz, $5::uuid, $6)',
+    [door, key, PROFILE_LISTS[list], after?.key ?? null, after?.id ?? null, PROFILE_ITEMS_PAGE_SIZE + 1]);
+  const kept = rows.slice(0, PROFILE_ITEMS_PAGE_SIZE);
+  const ids = kept.map((r) => String(r.id));
+  const items = list === 'properties' ? await propertyCardsByIds(tx, ids)
+    : list === 'listings' ? await listingCardsByIds(tx, ids)
+    : await requestCardsByIds(tx, ids);
+  const last = kept.length > 0 ? kept[kept.length - 1] : null;
+  return { items, nextCursor: rows.length > PROFILE_ITEMS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null };
 }

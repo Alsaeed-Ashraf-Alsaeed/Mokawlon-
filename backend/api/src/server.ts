@@ -91,6 +91,7 @@ import { registerDealRoutes } from './deal-routes.ts';
 import { registerPropertyReviewRoutes } from './property-review-routes.ts';
 import { registerRatingRoutes } from './rating-routes.ts';
 import { registerProfileRoutes } from './profile-routes.ts';
+import { registerProfileListRoutes } from './profile-list-routes.ts';
 import { registerDealTaskRoutes } from './deal-task-routes.ts';
 import { registerNotificationRoutes } from './notification-routes.ts';
 import { registerStreamRoutes } from './stream-routes.ts';
@@ -468,6 +469,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   registerPropertyReviewRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerRatingRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerProfileRoutes(app, { auth: deps.auth, tx: deps.tx, db: deps.db ?? null });
+  registerProfileListRoutes(app, { auth: deps.auth, tx: deps.tx, db: deps.db ?? null });
   registerDealTaskRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerNotificationRoutes(app, { auth: deps.auth, tx: deps.tx });
   registerStreamRoutes(app, { auth: deps.auth, tx: deps.tx, realtime: deps.realtime, pingMs: deps.streamPingMs });

@@ -18,7 +18,7 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { encodeCursor } from '../../core/src/cursor.ts';
 import { myRatings, NO_NAME, NO_PROJECT_TITLE } from '../../core/src/ratings.ts';
-import { PROFILE_DOORS } from '../../core/src/profiles.ts';
+import { PROFILE_DOORS, PROFILE_ITEMS_PAGE_SIZE, PROFILE_LISTS } from '../../core/src/profiles.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -464,6 +464,192 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
       finally { await inEtl('UPDATE accounts SET suspended_at = NULL, suspended_until = NULL WHERE id = $1', [a]); }
       await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [d]);
       await miss(c, `by-review/${gr.id}`, 'a deleted rater');
+    } finally { await app.close(); }
+  });
+});
+
+// S-C2 (0429): the rest of a FULL profile (owner, 10 Nov item 14) — what the person publishes: their live property ads, live goods
+// listings and published projects, through the same doors, each item held BY VALUE to the card its own board serves.
+describe('S-C2: a public profile lists the person\'s own live ads, goods listings and projects, as their boards\' cards', () => {
+  const get = (app: Server, who: Who | null, path: string) =>
+    app.inject({ method: 'GET', url: `/api/v1/${path}`, headers: who === null ? APP : who.headers });
+  const ids = (r: { json(): { items: { id: string }[] } }) => r.json().items.map((i) => i.id);
+  const liveAd = (id: string) => inEtl("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', "
+    + "deal_status = 'available', is_active = true WHERE id = $1", [id]);
+  /** A live goods listing of `ownerId`'s, posted at `at`. */
+  const listing = async (ownerId: string, at: string): Promise<string> => {
+    await owner!.query('BEGIN');
+    try {
+      await owner!.query("SELECT set_config('app.role', 'etl', true)");
+      const id = (await owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, posted_at)
+         VALUES ($1, $2, 'أسمنت مقاوم', 'cement', 'sale', 'sale', 22, 'approved', now(), true, $3::timestamptz) RETURNING id`,
+        [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+      await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+      await owner!.query('COMMIT');
+      return id;
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  };
+
+  test('the three lists, by the wire\'s names and the database\'s', () => {
+    assert.deepEqual(PROFILE_LISTS, { properties: 'property', listings: 'listing', projects: 'request' });
+    assert.equal(PROFILE_ITEMS_PAGE_SIZE, 15);
+  });
+
+  test('each list is the person\'s live items, each its board\'s own card; what is off the board or someone else\'s is not there; a guest reads the same', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
+      // s publishes two ads (one live, one waiting for review) and two listings (one live, one off the board); c publishes a live ad.
+      const ad1 = await propertyRating({ subject: s.id, rater: a, rate: 4, at: T(1), title: 'فيلا للبيع في حي النرجس' });
+      const ad2 = await propertyRating({ subject: s.id, rater: d, rate: 5, at: T(2), title: 'أرض للبيع' });
+      const adC = await propertyRating({ subject: c.id, rater: a, rate: 3, at: T(3), title: 'شقة للإيجار' });
+      await liveAd(ad1.property); await liveAd(adC.property);
+      const g1 = await goodRating({ subject: s.id, rater: d, rate: 3, at: T(4), title: 'بلك أسمنتي' });
+      const g2 = await goodRating({ subject: s.id, rater: a, rate: 4, at: T(5), title: 'حديد تسليح' });
+      await inEtl('UPDATE listings SET is_active = false WHERE id = $1', [g2.listing]);
+      // a's projects: one open, one waiting for review (each through a rating a gave as its customer).
+      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 5, at: T(6) });
+      const rv2 = await projectRating({ subject: s.id, rater: a, rate: 4, at: T(7) });
+      await inEtl("UPDATE requests SET status = 'pending' WHERE id = $1", [rv2.request]);
+
+      const board = async (path: string, id: string) =>
+        (await get(app, c, path)).json().items.find((i: { id: string }) => i.id === id);
+      for (const who of [c, null]) {
+        const ads = await get(app, who, `profiles/by-listing/${g1.listing}/properties`);
+        assert.equal(ads.statusCode, 200, ads.body);
+        assert.deepEqual(ads.json(), { items: [await board('properties', ad1.property)], nextCursor: null },
+          'the live ad, as GET /properties serves its card; not the one waiting, not c\'s');
+        const goods = await get(app, who, `profiles/by-listing/${g1.listing}/listings`);
+        assert.deepEqual(goods.json(), { items: [await board('listings', g1.listing)], nextCursor: null }, 'the live listing only');
+        assert.deepEqual((await get(app, who, `profiles/by-listing/${g1.listing}/projects`)).json(), { items: [], nextCursor: null },
+          's has no projects');
+        const projects = await get(app, who, `profiles/by-request/${rv1.request}/projects`);
+        assert.deepEqual(projects.json(), { items: [await board('requests', rv1.request!)], nextCursor: null },
+          'the customer\'s open project, as GET /requests serves its card; not the one waiting');
+        assert.deepEqual(ids(await get(app, who, `profiles/by-request/${rv1.request}/properties`)), [], 'a has no ads');
+        for (const path of ['properties', 'listings', 'projects']) {
+          const r = await get(app, who, `profiles/by-listing/${g1.listing}/${path}`);
+          assert.equal(r.headers['cache-control'], 'private, no-cache');
+          for (const id of [s.id, c.id, a, d]) assert.ok(!r.body.includes(id), `${path}: an account id is in the body`);
+        }
+      }
+      // The same person through another door is the same list.
+      assert.deepEqual(ids(await get(app, c, `profiles/by-property/${ad1.property}/properties`)), [ad1.property]);
+      assert.deepEqual(ids(await get(app, c, `profiles/by-review/${rv1.id}/projects`)), [rv1.request]);
+    } finally { await app.close(); }
+  });
+
+  test('fifteen a page, newest first, a cursor resumes only its own door, key and list; a blocked person\'s items are not shown to who blocked them', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const at = (m: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - m * 60_000).toISOString();
+      const made: string[] = [];
+      for (let m = 0; m < 16; m++) made.push(await listing(s.id, at(m)));
+      const door = `profiles/by-listing/${made[0]}`;
+      const one = await get(app, c, `${door}/listings`);
+      assert.equal(one.statusCode, 200, one.body);
+      assert.deepEqual(ids(one), made.slice(0, 15), 'the newest fifteen, newest first');
+      const next = one.json().nextCursor as string;
+      assert.equal(typeof next, 'string');
+      const two = await get(app, c, `${door}/listings?cursor=${encodeURIComponent(next)}`);
+      assert.deepEqual([ids(two), two.json().nextCursor], [made.slice(15), null], 'the sixteenth, and the end');
+      for (const [path, why] of [
+        [`${door}/properties`, 'another list'],
+        [`profiles/by-listing/${made[1]}/listings`, 'another key, the same person'],
+        [`${door}/ratings`, 'the ratings list'],
+      ] as const) {
+        const r = await get(app, c, `${path}?cursor=${encodeURIComponent(next)}`);
+        assert.deepEqual([r.statusCode, r.json()], [400, { error: { code: 'bad_cursor' } }], why);
+      }
+      const own = encodeCursor('instant', at(3), made[3]);
+      assert.equal((await get(app, c, `${door}/listings?cursor=${encodeURIComponent(own)}`)).statusCode, 400, 'a cursor of no list');
+      // c blocks s: the profile still opens (S-C1), the list is empty, as c's boards hide s's listings.
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [c.id, s.id]);
+      try {
+        assert.equal((await get(app, c, door)).statusCode, 200, 'the profile itself still opens');
+        assert.deepEqual((await get(app, c, `${door}/listings`)).json(), { items: [], nextCursor: null }, 'nothing for who blocked');
+        assert.equal(ids(await get(app, null, `${door}/listings`)).length, 15, 'a guest blocks nobody');
+      } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [c.id, s.id]); }
+      assert.equal(ids(await get(app, c, `${door}/listings`)).length, 15, 'CONTROL: unblocked, the list is back');
+    } finally { await app.close(); }
+  });
+
+  /** A live property ad of `ownerId`'s, posted at `at` (three photos, then approved, as the board takes it). */
+  const ad = async (ownerId: string, at: string, live = true): Promise<string> => {
+    await owner!.query('BEGIN');
+    try {
+      await owner!.query("SELECT set_config('app.role', 'etl', true)");
+      const id = (await owner!.query(
+        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number,
+                                 ad_license_expiry, posted_at)
+         VALUES ($1, $2, 'شقة للبيع في حي الياسمين', 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345',
+                 ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400), $3::timestamptz) RETURNING id`,
+        [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+      await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+      if (live) await owner!.query("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', "
+        + "deal_status = 'available', is_active = true WHERE id = $1", [id]);
+      await owner!.query('COMMIT');
+      return id;
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  };
+  /** A published, open project of `customerId`'s, published at `at`. */
+  const project = async (customerId: string, at: string): Promise<string> =>
+    (await inEtl(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+      VALUES ($1, $2, 'مشروع ترميم', 'open', $3::timestamptz, now()) RETURNING id`, [customerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+
+  test('a page is fifteen of what the board shows: an item the board hides, or one of another list, never takes a place on it', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const at = (m: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - m * 60_000).toISOString();
+      // Fifteen live of each, older; then, NEWER than all of them, what each board hides and what belongs to another list.
+      const ads: string[] = [], goods: string[] = [], projects: string[] = [];
+      for (let m = 10; m < 25; m++) { ads.push(await ad(s.id, at(m))); goods.push(await listing(s.id, at(m))); projects.push(await project(a, at(m))); }
+      await ad(s.id, at(1), false);                                         // an ad waiting for review
+      const off = await listing(s.id, at(2));
+      await inEtl('UPDATE listings SET is_active = false WHERE id = $1', [off]);    // a listing off the board
+      const gone = await project(a, at(3));
+      await inEtl('UPDATE requests SET deleted_at = now() WHERE id = $1', [gone]);  // a deleted project, published once
+      await ad(s.id, at(4));                                                // a live ad, newer than every listing
+      const newest = ads.length;
+      for (const [door, list, want] of [
+        [`by-listing/${goods[0]}`, 'listings', goods],
+        [`by-listing/${goods[0]}`, 'properties', null],
+        [`by-request/${projects[0]}`, 'projects', projects],
+      ] as const) {
+        const r = await get(app, c, `profiles/${door}/${list}`);
+        assert.equal(r.statusCode, 200, r.body);
+        if (want === null) {
+          // Sixteen live ads: the newest fifteen, then the sixteenth; the one waiting for review never takes a place.
+          assert.equal(ids(r).length, 15, 'fifteen ads on the first page');
+          const two = await get(app, c, `profiles/${door}/${list}?cursor=${encodeURIComponent(r.json().nextCursor)}`);
+          assert.deepEqual([ids(two), two.json().nextCursor], [[ads[newest - 1]], null], 'the oldest live ad, and the end');
+        } else {
+          assert.deepEqual([ids(r), r.json().nextCursor], [[...want], null], `${list}: exactly the fifteen, and no next page`);
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('every miss is the profile\'s one 404 on every list; a guest has no threads', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const pr = await propertyRating({ subject: s.id, rater: a, rate: 4, at: '2026-11-10T10:00:00Z' });
+      const thread = (await owner!.query('SELECT id FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [s.id, a])).rows[0].id as string;
+      const NOBODY = '01890a5d-ac96-774b-bcce-b30209a00999';
+      for (const list of ['properties', 'listings', 'projects']) {
+        for (const path of [`by-property/${NOBODY}`, `by-property/${pr.property}`, 'by-contractor/no-such-address', `by-thread/${thread}`]) {
+          const r = await get(app, c, `profiles/${path}/${list}`);
+          assert.deepEqual([r.statusCode, r.json()], [404, { error: { code: 'not_found' } }], `${path}/${list}`);
+        }
+        const g = await get(app, null, `profiles/by-thread/${thread}/${list}`);
+        assert.equal(g.statusCode, 401, `a guest on by-thread/${list}`);
+        assert.equal((await get(app, s, `profiles/by-thread/${thread}/${list}`)).statusCode, 200, `CONTROL: s's own thread opens a's ${list}`);
+      }
     } finally { await app.close(); }
   });
 });

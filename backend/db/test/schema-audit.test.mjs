@@ -335,6 +335,10 @@ const APP_DEFINERS = [
   { sig: 'public_ratings(text,text,text,timestampwithtimezone,uuid,integer)',
     call: "public_ratings('property', '01890a5d-ac96-774b-bcce-b30209a00999', NULL, NULL, NULL, 1)",
     open: 'the ratings a person received, the rater as a name and a picture, through the same doors; never a rater\'s or a deal\'s id' },
+  // S-C2: what the person publishes, through the same doors (0429): only the ids of their live items; core reads each card as the caller.
+  { sig: 'public_items(text,text,text,timestampwithtimezone,uuid,integer)',
+    call: "public_items('property', '01890a5d-ac96-774b-bcce-b30209a00999', 'property', NULL, NULL, 1)",
+    open: 'the ids of a person\'s live ads, goods listings or published projects, through the same doors; never an account id' },
   // TAKEDOWN-RO: whether the caller's OWN row was hidden by a report's takedown that still stands (0384) — false for
   // anybody else's row and for nobody signed in, and never the report itself.
   { sig: 'my_content_taken_down(report_kind,uuid,timestampwithtimezone)',
@@ -3121,6 +3125,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_poster_rating',                             // G2: a project's customer's stars, to everyone (0382)
       'request_poster_reviews',                            // G2: and the reviews behind them, each with its comment (0391)
       'profile_subject', 'public_profile', 'public_ratings',    // S-C1: the public profile through a thing (0427)
+      'public_items',                                      // S-C2: what the person publishes, through the same doors (0429)
       'my_content_taken_down',                             // TAKEDOWN-RO: the owner's lists keep a takedown (0384)
       'complaint_evidence_completing', 'complaint_evidence_complete',  // 44: a file's two moments (0277)
       'complaint_evidence_stale', 'complaint_evidence_forget', 'complaint_evidence_change_guard',
@@ -4012,6 +4017,8 @@ describe('a grant cannot be talked into anything', () => {
         'request_poster_reviews',
         // S-C1 (0427): a person's public header and counters, and the ratings they received — read on every call, kept nowhere.
         'public_profile', 'public_ratings',
+        // S-C2 (0429): the ids of a person's live items, a page at a time — read from the boards' views on every call, kept nowhere.
+        'public_items',
         // TAKEDOWN-RO (0384): the four owner lists ask it per hidden row and hand the boolean to the response; the
         // files that call it also write rows, but nothing writes its answer — the report is the record.
         'my_content_taken_down',
@@ -4864,6 +4871,8 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // 0312: the same sweep, taught the two tables 0214 and 0309 gave the flag.
     ['contractor_profiles_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
     ['requests_hidden_owner', "owner_visibility_sweep's candidate query writes `NOT owner_visible` verbatim"],
+    ['requests_customer_published',
+      "S-C2's public_items (0429) reads request_shown, whose WHERE carries `deleted_at IS NULL`, and writes `b.published_at IS NOT NULL` verbatim"],
     // 0213: suspension_end_sweep writes `suspended_until IS NOT NULL` and orders by
     // (suspended_until, id), so LIMIT reaches LockRows without sorting every due row.
     ['accounts_suspension_due', "suspension_end_sweep writes `suspended_until IS NOT NULL` verbatim"],

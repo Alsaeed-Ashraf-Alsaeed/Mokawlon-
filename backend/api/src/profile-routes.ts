@@ -37,15 +37,15 @@ const RATINGS_PAGE = {
 } as const;
 
 // Every refusal is the API's plain error body; 404 is the one answer for every miss.
-const REFUSALS = { ...errorResponses, 404: errorResponses[400] };
+export const REFUSALS = { ...errorResponses, 404: errorResponses[400] };
 
 /** Each door as the wire names it, and the database's name for it. The key is the thing's id, or C2's slug for by-contractor; a key
  * of the wrong shape names nothing (0427's profile_subject), so it is the same 404 as any miss. */
-const DOORS: Readonly<Record<string, ProfileDoor>> = {
+export const DOORS: Readonly<Record<string, ProfileDoor>> = {
   'by-property': 'property', 'by-listing': 'listing', 'by-request': 'request',
   'by-review': 'review', 'by-thread': 'thread', 'by-contractor': 'contractor',
 };
-const PARAMS = {
+export const PARAMS = {
   type: 'object', additionalProperties: false, required: ['door', 'key'],
   properties: { door: { type: 'string', enum: Object.keys(DOORS) }, key: { type: 'string', minLength: 1, maxLength: 200 } },
 } as const;
@@ -55,7 +55,8 @@ export interface ProfileRouteDeps extends AuthRouteDeps {
   db: Queryer | null;
 }
 
-export function registerProfileRoutes(app: FastifyInstance, deps: ProfileRouteDeps): void {
+/** What every profile route shares: the caller (or a guest), the per-caller cache headers, and running the work as either. */
+export function profileReader(deps: ProfileRouteDeps) {
   const { viewer } = guards({ auth: deps.auth, tx: deps.tx });
   const perCaller = (reply: FastifyReply) => {
     reply.header('cache-control', 'private, no-cache');
@@ -74,6 +75,11 @@ export function registerProfileRoutes(app: FastifyInstance, deps: ProfileRouteDe
   };
   const refused = (reply: FastifyReply, r: 'guest_thread' | 'no_db') =>
     r === 'guest_thread' ? fail(reply, 401, 'unauthenticated') : fail(reply, 503, 'not_configured');
+  return { viewer, perCaller, asWho, refused };
+}
+
+export function registerProfileRoutes(app: FastifyInstance, deps: ProfileRouteDeps): void {
+  const { viewer, perCaller, asWho, refused } = profileReader(deps);
 
   app.get('/api/v1/profiles/:door/:key', {
     schema: { params: PARAMS, response: { 200: PUBLIC_PROFILE_SCHEMA, ...REFUSALS } },
