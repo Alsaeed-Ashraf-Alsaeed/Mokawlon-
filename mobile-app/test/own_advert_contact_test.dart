@@ -48,6 +48,7 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/own_content_banner.dart';
@@ -174,9 +175,10 @@ Property _property({String owner = '', String title = 'شقة للبيع', Strin
       'isActive': true,
     }, id: _id);
 
-Listing _listing({String owner = '', int views = 0, String title = 'حديد تسليح للبيع', String description = 'وصف'}) => Listing.fromJson(<String, dynamic>{
+Listing _listing({String owner = '', int views = 0, String title = 'حديد تسليح للبيع', String description = 'وصف', String seller = 'مورد',
+        String picture = ''}) => Listing.fromJson(<String, dynamic>{
       'views': views,
-      'ownerPhone': owner, 'ownerName': 'مورد', 'contactPhone': _publisher, 'title': title, 'description': description,
+      'ownerPhone': owner, 'ownerName': seller, 'ownerImageUrl': picture, 'contactPhone': _publisher, 'title': title, 'description': description,
       'category': 'cement', 'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 100,
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: _id);
@@ -495,6 +497,27 @@ void main() {
         expect(<int>[find.text('$views مشاهدة').evaluate().length, find.byIcon(Icons.visibility_outlined).evaluate().length],
             views > 0 ? <int>[1, 1] : <int>[0, 0], reason: '$views');
       }
+    });
+
+    // S-C3 (gen4 a8ee3e11): the detail carries the seller's name and picture, so the line that opens their profile shows.
+    testWidgets('A LISTING\'S SELLER LINE: their picture when the detail carries one, else the shop icon; no name, no line',
+        (WidgetTester tester) async {
+      final Finder line = find.byKey(const ValueKey<String>('listingPublisherProfile'));
+      final Finder avatar = find.byKey(const ValueKey<String>('listingPublisherAvatar'));
+      await _pump(tester, ListingPage(listing: _listing(picture: 'https://img.test/seller.jpg')));
+      await _settle(tester);
+      expect(find.descendant(of: line, matching: find.text('المعلن: مورد')), findsOneWidget);
+      expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/seller.jpg');
+      expect(find.descendant(of: line, matching: find.byIcon(Icons.storefront_outlined)), findsNothing);
+
+      await _pump(tester, ListingPage(key: UniqueKey(), listing: _listing()));
+      await _settle(tester);
+      expect(avatar, findsNothing);
+      expect(find.descendant(of: line, matching: find.byIcon(Icons.storefront_outlined)), findsOneWidget);
+
+      await _pump(tester, ListingPage(key: UniqueKey(), listing: _listing(seller: '', picture: 'https://img.test/seller.jpg')));
+      await _settle(tester);
+      expect(line, findsNothing, reason: 'a seller the profile no longer shows (deleted or suspended: no name) has no line');
     });
 
     testWidgets("A CONTRACTOR'S PROFILE seen by a guest: «مراسلة» alone", (WidgetTester tester) async {

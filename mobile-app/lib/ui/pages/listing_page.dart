@@ -528,13 +528,24 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
 
   Widget _sellerLine() {
     if (listing.ownerName.trim().isEmpty) return const SizedBox.shrink();
-    // The seller opens the seller's public profile, reached through this listing (S-C1, the door `by-listing`).
+    // The seller opens the seller's public profile, reached through this listing (S-C1, the door `by-listing`). Their name
+    // and picture are the detail's (S-C3, gen4 a8ee3e11: sellerName, sellerImageUrl), the ones that profile shows; before
+    // S-C3 the detail carried no name, so on the API build this line never showed. A board's card carries neither.
+    final String picture = listing.ownerImageUrl.trim();
     return InkWell(
       key: const ValueKey<String>('listingPublisherProfile'),
       onTap: listing.id.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id))),
       child: Row(
         children: <Widget>[
-          Icon(Icons.storefront_outlined, size: 14.r, color: AppTheme.textFaint),
+          if (picture.isEmpty)
+            Icon(Icons.storefront_outlined, size: 14.r, color: AppTheme.textFaint)
+          else
+            RemoteAvatar(
+              key: const ValueKey<String>('listingPublisherAvatar'),
+              url: picture,
+              radius: 11.r,
+              backgroundColor: AppTheme.tint,
+            ),
           SizedBox(width: 5.w),
           Flexible(
             child: Text(

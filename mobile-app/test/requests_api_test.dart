@@ -185,6 +185,7 @@ void main() {
         'sitePhotos': <String>['https://files.mokawlon.com/public/images/s.webp'],
         'inspirationPhotos': <String>['https://files.mokawlon.com/public/images/i.webp'],
         'specs': <String, dynamic>{'floors': 2}, 'projectTypeKey': 'bathroom', 'contractScope': 'supplyAndInstall',
+        'posterImageUrl': 'https://files.mokawlon.com/public/images/poster.webp',
       };
     final AskedService? one = await s.api().fetchOne(_p1);
     expect(one, isNotNull);
@@ -194,6 +195,7 @@ void main() {
     expect(one.services, <String>['كهرباء', 'سباكة'], reason: 'the customer\'s order');
     expect(<int>[one.images.length, one.inspirationImages.length, one.photoTotal], <int>[1, 1, 1]);
     expect(one.specs, <String, dynamic>{'floors': 2});
+    expect(one.customerImageUrl, 'https://files.mokawlon.com/public/images/poster.webp', reason: 'S-C3: the poster\'s avatar draws it');
     expect(await s.api().fetchOne(_p2), isNull);
     expect(await s.api().fetchOne(''), isNull);
   });
@@ -265,6 +267,16 @@ void main() {
     expect(File('lib/data/api/requests_api.dart').readAsStringSync(),
         contains("'customerBlockedByCaller': a['customerBlockedByCaller'] == true,"),
         reason: 'the app reads another key than D2 declares');
+  });
+
+  test("THE PICTURE'S NAME is the detail's (S-C3, gen4 a8ee3e11): backend/core declares posterImageUrl on REQUEST_DETAIL_SCHEMA, and the app reads that key — a rename on either side is red", () {
+    final String core = File('../backend/core/src/request-detail.ts').readAsStringSync();
+    final int at = core.indexOf('export const REQUEST_DETAIL_SCHEMA = {');
+    expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+    final String schema = core.substring(at, core.indexOf('} as const;', at));
+    expect(schema, contains("\n    posterImageUrl: { type: ['string', 'null'] },"), reason: 'D2 no longer declares the poster\'s picture');
+    final String app = File('lib/data/api/requests_api.dart').readAsStringSync();
+    expect(app, contains("'customerImageUrl': a['posterImageUrl'] is String ? a['posterImageUrl'] : '',"), reason: 'the app reads another key');
   });
 
   test("THE CANCELLATION'S NAME is D2's: backend/core declares it a string or null on REQUEST_DETAIL_SCHEMA, and the app reads that key as text — a rename on either side is red", () {

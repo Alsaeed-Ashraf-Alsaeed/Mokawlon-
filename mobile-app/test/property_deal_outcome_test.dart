@@ -417,9 +417,9 @@ void main() {
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
-            String owner = '', String name = 'سلطان'}) =>
+            String owner = '', String name = 'سلطان', String picture = ''}) =>
         Property(
-          id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, date: _future, propertyType: 'apartment',
+          id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry,
         );
@@ -440,6 +440,21 @@ void main() {
       expect((page.door, page.thing), (ProfileDoor.property, 'ad-1'));
       expect(page.initial?.name, 'سلطان');
       expect(store.loads, hasLength(1), reason: 'the page opens with the profile already read');
+    });
+
+    testWidgets('S-C3: the advert\'s own copy of the picture is drawn at once, and the profile\'s replaces it once read',
+        (WidgetTester tester) async {
+      final Finder avatar = find.byKey(const ValueKey<String>('propertyPublisherAvatar'));
+      // The door does not answer (or not yet): the advert's copy.
+      await _pump(tester, PropertyPage(property: ad(picture: 'https://img.test/body.jpg'), profiles: _Profiles(null)), const <Property>[]);
+      expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/body.jpg', reason: 'on the first frame, before any read');
+      await tester.pump();
+      expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/body.jpg');
+      // The door answers: the profile's.
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(picture: 'https://img.test/body.jpg'),
+          profiles: _Profiles(PublicProfile.tryParse(_who()))), const <Property>[]);
+      await tester.pump();
+      expect(tester.widget<RemoteAvatar>(avatar).url, 'https://img.test/s.jpg');
     });
 
     testWidgets('a profile that cannot be read: the plain icon, and the tap still opens the profile', (WidgetTester tester) async {

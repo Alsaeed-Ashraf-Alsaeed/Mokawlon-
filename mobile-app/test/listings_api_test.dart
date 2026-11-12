@@ -3,6 +3,7 @@
 // API says no. No network, no Firebase. Phone-shaped fixtures are declared in
 // backend/etl/fixtures/known-numbers.txt.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -149,6 +150,7 @@ void main() {
       expect(l.date, '2026-09-23T07:00:00.000Z');
       expect(l.isLive, isTrue, reason: 'a served row is approved, active, unexpired');
       expect(l.offerType, ListingOfferType.sale);
+      expect(<String>[l.ownerName, l.ownerImageUrl], <String>['', ''], reason: 'a card carries no seller; the page reads them');
     });
 
     test('exhausted is the absence of a cursor, even on a full page', () async {
@@ -185,6 +187,8 @@ void main() {
         d['specs'] = <String, dynamic>{'grade': '42.5'};
         d['contactPhone'] = '+966552180138';
         d['locationUrl'] = 'https://maps.example/x';
+        d['sellerName'] = 'مؤسسة البناء';
+        d['sellerImageUrl'] = 'https://files.mokawlon.com/public/images/seller.webp';
         return _ok(d);
       });
       final ListingsApi api = s.api();
@@ -195,8 +199,22 @@ void main() {
       expect(d.specs['grade'], '42.5');
       expect(d.contactPhone, '+966552180138');
       expect(d.locationUrl, 'https://maps.example/x');
+      expect(<String>[d.ownerName, d.ownerImageUrl], <String>['مؤسسة البناء', 'https://files.mokawlon.com/public/images/seller.webp'],
+          reason: 'the seller line shows them (before S-C3 the name never came, so the line never showed)');
       expect(await api.fetchOne('gone'), isNull);
       expect(await api.fetchOne(''), isNull);
+    });
+
+    test("THE PICTURE'S NAME is the detail's (S-C3, gen4 a8ee3e11): backend/core declares sellerName and sellerImageUrl on LISTING_DETAIL_SCHEMA, and the app reads those keys — a rename on either side is red", () {
+      final String core = File('../backend/core/src/listing-detail.ts').readAsStringSync();
+      final int at = core.indexOf('export const LISTING_DETAIL_SCHEMA = {');
+      expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+      final String schema = core.substring(at, core.indexOf('} as const;', at));
+      expect(schema, contains("\n    sellerName: { type: 'string' },"), reason: 'the detail no longer declares the seller\'s name');
+      expect(schema, contains("\n    sellerImageUrl: { type: ['string', 'null'] },"), reason: 'the detail no longer declares the seller\'s picture');
+      final String app = File('lib/data/api/listings_api.dart').readAsStringSync();
+      expect(app, contains("'ownerName': a['sellerName'] is String ? a['sellerName'] : '',"), reason: 'the app reads another key');
+      expect(app, contains("'ownerImageUrl': a['sellerImageUrl'] is String ? a['sellerImageUrl'] : '',"), reason: 'the app reads another key');
     });
   });
 

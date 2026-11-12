@@ -191,7 +191,8 @@ Map<String, dynamic> propertyJsonFromPin(Map<String, dynamic> feature, PlaceName
 /// One table, API name → the model's key:
 ///   postedAt → date (ISO, kept as is) · cityId/regionId/districtId → names
 ///   from the catalogue (districtRaw when uncatalogued) · advertiserName →
-///   ownerName · coverImage → images[0] (detail: images) · rooms/bedrooms/
+///   ownerName · advertiserImageUrl (the detail, S-C3) → ownerImageUrl, '' when
+///   none · coverImage → images[0] (detail: images) · rooms/bedrooms/
 ///   bathrooms/floors → specs (detail: the API's own specs, merged over them;
 ///   a hotel's count is `roomsCount` there and stays so) · price/area null →
 ///   0 (the model's "on request" / "not stated") · adLicenseExpiry: the card
@@ -236,7 +237,9 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     'contactPhone': a['contactPhone'] ?? '',
     'ownerName': a['advertiserName'] ?? '',
     'ownerPhone': '',
-    'ownerImageUrl': '',
+    // S-C3 (gen4, a8ee3e11): the advertiser's picture, the one the profile the «المعلن» row opens shows; only the detail
+    // carries it, so a board's card reads ''.
+    'ownerImageUrl': a['advertiserImageUrl'] is String ? a['advertiserImageUrl'] : '',
     'images': images,
     'specs': specs,
     'date': a['postedAt'] ?? '',

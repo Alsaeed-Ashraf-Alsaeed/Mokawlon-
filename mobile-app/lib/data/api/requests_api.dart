@@ -127,7 +127,8 @@ class RequestsApi implements RequestsReads {
 ///   server sends none · cancelledAt (0390: D2 carries it to the project's parties alone, so a card, a
 ///   guest, a stranger and a contractor who was not hired read null and an older server sends none) as
 ///   is when it is a string, '' otherwise · customer*: '' — the first name travels as posterFirstName,
-///   never as the customer's name, and the API sends no photo or phone.
+///   never as the customer's name, and the API sends no phone; the detail's posterImageUrl (S-C3) →
+///   customerImageUrl, the picture the profile the poster's avatar opens shows ('' on a card, and when none).
 Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
   final List<String> services = <String>[];
   for (final Object? id in (a['trades'] is List ? a['trades'] as List : const <dynamic>[])) {
@@ -139,7 +140,7 @@ Map<String, dynamic> requestJsonFromBoard(Map<String, dynamic> a, PlaceNames nam
   return <String, dynamic>{
     'apiId': a['id'] ?? '',
     'customerName': '',
-    'customerImageUrl': '',
+    'customerImageUrl': a['posterImageUrl'] is String ? a['posterImageUrl'] : '',
     'customerPhone': '',
     'serviceDetails': details is String ? details : '',
     'date': a['publishedAt'] ?? '',

@@ -167,7 +167,9 @@ const Map<String, String> _conditionWord = <String, String>{
 ///   model's "unstated") · condition isNew → new · status/isActive: a public
 ///   row is approved and active, or it would not be served · expiresAt '':
 ///   the server's `listings_live` already dropped the expired ·
-///   owner*: withheld by the API, '' here (the detail page reads contactPhone).
+///   owner*: withheld by the API, '' here (the detail page reads contactPhone), except the detail's
+///   sellerName and sellerImageUrl (S-C3) → ownerName and ownerImageUrl: the seller as the profile the
+///   page's seller line opens shows them; a board's card carries neither.
 Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names) {
   final String? cover = a['coverImage'] is String ? a['coverImage'] as String : null;
   final List<String> images = a['images'] is List
@@ -206,8 +208,8 @@ Map<String, dynamic> listingJsonFromApi(Map<String, dynamic> a, PlaceNames names
     'dealStatus': a['dealStatus'] ?? 'available',
     'contactPhone': a['contactPhone'] ?? '',
     'ownerPhone': '',
-    'ownerName': '',
-    'ownerImageUrl': '',
+    'ownerName': a['sellerName'] is String ? a['sellerName'] : '',
+    'ownerImageUrl': a['sellerImageUrl'] is String ? a['sellerImageUrl'] : '',
     // H2 (VIEW-COUNTS, 6 Nov 2026) and the owner's H4a serve the count; a board card (H1) does not.
     'views': a['views'] is num ? a['views'] : 0,
   };

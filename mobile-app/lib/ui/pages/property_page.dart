@@ -74,8 +74,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   late final PublicProfileStore _profiles = widget.profiles ?? PublicProfileApi.fromEnvironment();
 
   /// The publisher as their public profile shows them, read once through this ad, after the page is up (never on the way
-  /// to its first frame). Their picture goes on the «المعلن» row, and the profile page opens with it already read. Null
-  /// while it is read and when it cannot be: the row then keeps its plain icon and the tap reads the profile itself.
+  /// to its first frame). Their picture goes on the «المعلن» row (until then the advert's own copy, when the advert whole
+  /// carries one: [Property.ownerImageUrl]), and the profile page opens with it already read. Null while it is read and
+  /// when it cannot be: the row then keeps the advert's copy, else its plain icon, and the tap reads the profile itself.
   PublicProfile? _publisherProfile;
 
   /// The advert as drawn: the one handed in, until the advert read whole
@@ -512,6 +513,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
     final bool mine = _isMine || _mineOnServer;
     final UserModel? me = mine ? _me : null;
+    // The advert's own copy of its publisher's picture (S-C3, the detail's advertiserImageUrl): drawn as soon as the advert
+    // whole is in hand, before the profile's read below lands; a board's card carries none.
+    final String bodyPicture = property.ownerImageUrl.trim();
     final String myName = me?.name.trim() ?? '';
     final String publisher = myName.isNotEmpty
         ? myName
@@ -548,11 +552,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
               Icons.person_outline,
               'المعلن',
               '$publisher — ${property.advertiserRole.label}',
-              lead: _publisherProfile == null && me == null
+              lead: _publisherProfile == null && me == null && bodyPicture.isEmpty
                   ? null
                   : RemoteAvatar(
                       key: const ValueKey<String>('propertyPublisherAvatar'),
-                      url: _publisherProfile?.imageUrl ?? me?.imageUrl ?? '',
+                      url: _publisherProfile?.imageUrl ?? (bodyPicture.isNotEmpty ? bodyPicture : null) ?? me?.imageUrl ?? '',
                       radius: 14.r,
                       backgroundColor: AppTheme.tint,
                     ),

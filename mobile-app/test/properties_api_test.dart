@@ -3,6 +3,7 @@
 // LIVE on the phone (the licence clock), and the four counts reach `specs`.
 // Phone-shaped fixtures are declared in backend/etl/fixtures/known-numbers.txt.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -149,6 +150,7 @@ void main() {
         d['images'] = <String>['https://files.mokawlon.com/public/images/h1.webp', 'https://files.mokawlon.com/public/images/h2.webp'];
         d['specs'] = <String, dynamic>{'roomsCount': 40, 'stars': 4};
         d['advertiserName'] = 'مكتب النهضة';
+        d['advertiserImageUrl'] = 'https://files.mokawlon.com/public/images/who.webp';
         d['contactPhone'] = '+966552180141';
         d['views'] = 12;
         d['locationUrl'] = 'https://maps.app.goo.gl/x';
@@ -162,12 +164,23 @@ void main() {
       expect(d.specs['roomsCount'], 40);
       expect(d.specs['bedrooms'], 4, reason: 'the flat counts still reach specs on a detail');
       expect(d.ownerName, 'مكتب النهضة');
+      expect(d.ownerImageUrl, 'https://files.mokawlon.com/public/images/who.webp', reason: 'the «المعلن» row draws it at once');
       expect(d.contactPhone, '+966552180141');
       expect(d.views, 12);
       expect(d.isLive, isTrue);
       expect(await api.fetchById('gone'), isNull);
       expect(await api.fetchById(''), isNull);
       expect(await api.fetchSimilar(d), isEmpty, reason: 'a subject the server does not consider live is an empty rail, not an error');
+    });
+
+    test("THE PICTURE'S NAME is the detail's (S-C3, gen4 a8ee3e11): backend/core declares advertiserImageUrl on PROPERTY_DETAIL_SCHEMA, and the app reads that key — a rename on either side is red", () {
+      final String core = File('../backend/core/src/property-detail.ts').readAsStringSync();
+      final int at = core.indexOf('export const PROPERTY_DETAIL_SCHEMA = {');
+      expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+      final String schema = core.substring(at, core.indexOf('} as const;', at));
+      expect(schema, contains("\n    advertiserImageUrl: { type: ['string', 'null'] },"), reason: 'the detail no longer declares the picture the row draws');
+      final String app = File('lib/data/api/properties_api.dart').readAsStringSync();
+      expect(app, contains("'ownerImageUrl': a['advertiserImageUrl'] is String ? a['advertiserImageUrl'] : '',"), reason: 'the app reads another key');
     });
   });
 
