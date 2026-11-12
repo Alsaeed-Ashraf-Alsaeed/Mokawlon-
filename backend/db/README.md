@@ -166,7 +166,11 @@ remove it once by hand and rebuild.
 
 `mokawlon_app` owns nothing, and that is the point: a table's owner bypasses
 its own row-level policies, so an app role that could create a table could
-create one nothing constrains.
+create one nothing constrains. A temporary table is a table, and until 0411 the three logins could create one: `TEMPORARY` on the
+database is PUBLIC's by default, and a definer that names no `pg_temp` in its search path looks in the session's temporary schema
+*before* `public`, so an application session with raw SQL could create a `moderators` of its own and be believed by
+`app_is_moderator()`. They hold nothing now: the owner alone creates temporary tables, and the one function that does,
+`plan_save_structure`, is a definer it owns. Pinning `pg_temp` last in every definer is the second layer, not taken.
 
 **Row-level security landed in `0190_rls`**: 74 tables, 83 policies. It
 constrains `mokawlon_app`, `mokawlon_worker` and `mokawlon_ro` — every login the

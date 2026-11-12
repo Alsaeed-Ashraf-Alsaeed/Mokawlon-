@@ -207,6 +207,15 @@ It is an accepted decision, not a finding: review how it is built, not whether i
   moderator's (migration 0405; before it, a replay of a moderator's token was forgiven again, because the question
   asked only about an elevation). The price is paid by the moderator: their own retry inside the thirty seconds
   signs them out, and they sign in again with a WhatsApp code. Everyone who is not listed is forgiven as before.
+* **A session of the application cannot forge who a moderator is.** `app_is_moderator()` reads `sessions`, `moderators`,
+  `moderator_elevations` and `app_config` by plain name inside a definer whose search path does not name `pg_temp`, and
+  Postgres looks in a session's temporary schema first. Until migration 0411 every login role held `TEMPORARY` on the
+  database (PUBLIC's default), so an application session with raw SQL could create tables of those names, fill them with
+  itself and be answered `true` (RAN on 12 Nov 2026). It needs raw SQL as the application role, so it is a hardening and
+  not a route: a SQL injection or a stolen application credential. 0411 revokes `TEMPORARY` from PUBLIC and from the
+  three logins; the owner alone creates temporary tables. **A new `SECURITY DEFINER` function should name `pg_temp`
+  last in its search path** (`SET search_path = public, pg_temp`): that is the second layer, not yet written into the
+  hundred and more older definers, and the one that would let `TEMPORARY` be handed back.
 * **Turn the code back on**, as the database owner (effective on the next request; a moderator then steps up through
   `POST /auth/elevate`, after `backend/api/src/enrol-moderator.ts`):
   `DELETE FROM app_config WHERE key = 'moderator_second_factor';`
