@@ -189,23 +189,29 @@ export async function myRatings(
   const last = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
     summary,
-    items: kept.map((r) => {
-      const kind = String(r.kind) as RatingKind;
-      const live = r.rater_live === true;
-      return {
-        kind,
-        id: String(r.id),
-        thingId: r.thing_id === null || r.thing_id === undefined ? null : String(r.thing_id),
-        title: textOr(r.title, kind === 'property' ? NO_PROPERTY_TITLE : kind === 'good' ? NO_GOOD_TITLE : NO_PROJECT_TITLE),
-        rate: Number(r.rate),
-        body: String(r.body ?? ''),
-        writtenAt: iso(r.written_at),
-        reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
-        repliedAt: isoOrNull(r.replied_at),
-        raterName: live ? textOr(r.rater_name, NO_NAME) : NO_NAME,
-        raterImageUrl: live && typeof r.rater_image === 'string' ? r.rater_image : null,
-      };
-    }),
+    items: kept.map(ratingItemFrom),
     nextCursor: rows.length > RATINGS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null,
+  };
+}
+
+/**
+ * One rating on the wire out of a row with the list's columns (kind, id, thing_id, title, rate, body, written_at, reply, replied_at,
+ * rater_live, rater_name, rater_image): the caller's own page and a public profile's page (profiles.ts, S-C1) shape it here, once.
+ */
+export function ratingItemFrom(r: Record<string, unknown>): RatingItem {
+  const kind = String(r.kind) as RatingKind;
+  const live = r.rater_live === true;
+  return {
+    kind,
+    id: String(r.id),
+    thingId: r.thing_id === null || r.thing_id === undefined ? null : String(r.thing_id),
+    title: textOr(r.title, kind === 'property' ? NO_PROPERTY_TITLE : kind === 'good' ? NO_GOOD_TITLE : NO_PROJECT_TITLE),
+    rate: Number(r.rate),
+    body: String(r.body ?? ''),
+    writtenAt: iso(r.written_at),
+    reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
+    repliedAt: isoOrNull(r.replied_at),
+    raterName: live ? textOr(r.rater_name, NO_NAME) : NO_NAME,
+    raterImageUrl: live && typeof r.rater_image === 'string' ? r.rater_image : null,
   };
 }

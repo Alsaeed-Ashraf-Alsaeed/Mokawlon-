@@ -35,6 +35,9 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['D1', 'GET', '/api/v1/requests', undefined],
   ['D2', 'GET', `/api/v1/requests/${ID}`, undefined],
   ['D2b', 'GET', `/api/v1/requests/${ID}/poster-reviews`, undefined],
+  // S-C1 (0427): a person's public profile and its ratings, through a thing; a guest reads every door but by-thread.
+  ['P1', 'GET', `/api/v1/profiles/by-property/${ID}`, undefined],
+  ['P1b', 'GET', `/api/v1/profiles/by-property/${ID}/ratings`, undefined],
   ['G1', 'GET', '/api/v1/properties', undefined],
   ['G2', 'GET', '/api/v1/properties/strip', undefined],
   ['C1', 'GET', '/api/v1/contractors', undefined],
@@ -44,7 +47,7 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['H2', 'GET', '/api/v1/listings/strip', undefined],
 ];
 // The reads among them: from another site a read answers a guest, where the others refuse.
-const READS = new Set(['D1', 'D2', 'D2b', 'G1', 'G2', 'C1', 'C7', 'I1', 'H1', 'H2']);
+const READS = new Set(['D1', 'D2', 'D2b', 'P1', 'P1b', 'G1', 'G2', 'C1', 'C7', 'I1', 'H1', 'H2']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});
