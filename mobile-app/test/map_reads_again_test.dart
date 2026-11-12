@@ -1,0 +1,177 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE PROPERTIES MAP, SHOWN AGAIN (owner, 12 Nov 2026: «update any page you navigate to it», and every push refreshes the page
+// it is heard on). An advertisement opened from the map closing, or a push heard while the map is on screen, reads the pins
+// again from the server, quietly: the sheet keeps what it lists while the read runs, a failure keeps it and says nothing, and an
+// answer overtaken by a later read is dropped. The map itself is a platform view that a test never creates, so what is checked
+// is what the page holds and draws around it: the sheet's rows, the spinner, the failure line, and the reads asked.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/ui/pages/properties_map_page.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+Property _pin(String id, String title) => Property.fromJson(<String, dynamic>{
+      'ownerPhone': '', 'ownerName': 'معلن', 'title': title, 'description': 'وصف',
+      'advertiserRole': 'owner', 'propertyType': 'villa', 'offerType': 'sale', 'city': 'الرياض', 'district': 'النرجس',
+      'area': 400, 'price': 1800000, 'images': <String>[], 'adLicenseExpiry': '2099-12-31',
+      'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+      'lat': 24.7, 'lng': 46.7,
+    }, id: id);
+
+/// The server's pins: each read answers what was there WHEN IT WAS ASKED, and waits on the next of [holds] if one is queued.
+class _Pins implements PropertiesReads {
+  List<Property> pins = <Property>[];
+  final List<String> asked = <String>[];
+  final List<Completer<void>> holds = <Completer<void>>[];
+  bool fail = false;
+
+  @override
+  Future<PinsResult> fetchPins({PropertyOfferGroup? offerGroup, int limit = 500}) async {
+    asked.add('pins');
+    final List<Property> answer = List<Property>.of(pins);
+    final bool failing = fail;
+    if (holds.isNotEmpty) await holds.removeAt(0).future;
+    if (failing) throw StateError('the network went away');
+    return PinsResult(pins: answer, truncated: false);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+Future<GlobalKey<NavigatorState>> _pump(WidgetTester tester, _Pins server) async {
+  final PropertiesCubit cubit = PropertiesCubit(propertiesReads: server)..bind('');
+  addTearDown(cubit.close);
+  final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => BlocProvider<PropertiesCubit>.value(
+      value: cubit,
+      child: MaterialApp(
+        navigatorKey: nav,
+        home: const Directionality(textDirection: TextDirection.rtl, child: PropertiesMapPage()),
+      ),
+    ),
+  ));
+  await _frames(tester);
+  return nav;
+}
+
+/// Frames enough for a route to come and go and the reads after it to land (no pumpAndSettle: the spinner never settles).
+Future<void> _frames(WidgetTester tester) async {
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Finder _row(String title) => find.text(title, skipOffstage: false);
+
+void main() {
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  testWidgets('an advertisement opened from the map closed: the pins are read again from the server, and the sheet lists them',
+      (WidgetTester tester) async {
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ')];
+    final GlobalKey<NavigatorState> nav = await _pump(tester, server);
+    expect(server.asked, <String>['pins']);
+    expect(_row('فيلا أ'), findsOneWidget);
+
+    // One pin for another: the test's screen fits one row of the sheet, and the test font overflows any wider screen.
+    server.pins = <Property>[_pin('b', 'فيلا ب')];
+    unawaited(nav.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('إعلان')))));
+    await _frames(tester);
+    expect(server.asked, <String>['pins'], reason: 'a covered map reads nothing');
+    nav.currentState!.pop();
+    await _frames(tester);
+    expect(server.asked, <String>['pins', 'pins'], reason: 'read past the minute the pins are kept: a return wants the server');
+    expect(_row('فيلا ب'), findsOneWidget);
+    expect(_row('فيلا أ'), findsNothing);
+  });
+
+  testWidgets('a push heard while the map is shown reads the pins again', (WidgetTester tester) async {
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ')];
+    await _pump(tester, server);
+    server.pins = <Property>[_pin('b', 'فيلا ب')];
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(server.asked, <String>['pins', 'pins']);
+    expect(_row('فيلا ب'), findsOneWidget);
+    expect(_row('فيلا أ'), findsNothing, reason: 'an ad gone since is gone from the sheet');
+  });
+
+  testWidgets('while the read is out the sheet keeps its rows with no spinner; a failure keeps them and says nothing',
+      (WidgetTester tester) async {
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ')];
+    await _pump(tester, server);
+    final Completer<void> slow = Completer<void>();
+    server
+      ..holds.add(slow)
+      ..fail = true;
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(server.asked, <String>['pins', 'pins']);
+    expect(_row('فيلا أ'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    slow.complete();
+    await _frames(tester);
+    expect(_row('فيلا أ'), findsOneWidget);
+    expect(find.text('تعذر تحميل الإعلانات'), findsNothing);
+  });
+
+  testWidgets('a quiet read that lands after the map\'s own failure clears it', (WidgetTester tester) async {
+    final _Pins server = _Pins()
+      ..pins = <Property>[_pin('a', 'فيلا أ')]
+      ..fail = true;
+    await _pump(tester, server);
+    expect(find.text('تعذر تحميل الإعلانات'), findsOneWidget);
+    server.fail = false;
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(find.text('تعذر تحميل الإعلانات'), findsNothing);
+    expect(_row('فيلا أ'), findsOneWidget);
+  });
+
+  testWidgets('nothing is read again while the first read is out', (WidgetTester tester) async {
+    final Completer<void> first = Completer<void>();
+    final _Pins server = _Pins()
+      ..pins = <Property>[_pin('a', 'فيلا أ')]
+      ..holds.add(first);
+    await _pump(tester, server);
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(server.asked, <String>['pins']);
+    first.complete();
+    await _frames(tester);
+    expect(_row('فيلا أ'), findsOneWidget);
+  });
+
+  testWidgets('a quiet read overtaken by a refresh is dropped when it lands last: the refresh\'s pins stay', (WidgetTester tester) async {
+    final _Pins server = _Pins()..pins = <Property>[_pin('a', 'فيلا أ')];
+    await _pump(tester, server);
+    final Completer<void> slow = Completer<void>();
+    server.holds.add(slow);
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(server.asked, <String>['pins', 'pins'], reason: 'the quiet read is out, holding the old pins');
+    server.pins = <Property>[_pin('b', 'فيلا ب')];
+    await tester.tap(find.byTooltip('تحديث'));
+    await _frames(tester);
+    expect(server.asked, <String>['pins', 'pins', 'pins']);
+    expect(_row('فيلا ب'), findsOneWidget);
+    slow.complete();
+    await _frames(tester);
+    expect(_row('فيلا ب'), findsOneWidget, reason: 'the older answer does not undo the newer one');
+    expect(_row('فيلا أ'), findsNothing);
+  });
+}

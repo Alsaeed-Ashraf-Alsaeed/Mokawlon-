@@ -22,6 +22,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// Every live listing on one map, clustered, and tilted.
 ///
@@ -78,7 +79,7 @@ class _Placed {
   final double dy;
 }
 
-class _PropertiesMapPageState extends State<PropertiesMapPage> {
+class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWhenShown<PropertiesMapPage> {
   static const String _sourceId = 'properties';
   static const String _clusterLayer = 'property-clusters';
   static const String _clusterCountLayer = 'property-cluster-count';
@@ -101,6 +102,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
   bool _loading = true;
   bool _failed = false;
   bool _styleReady = false;
+
+  /// Reads of the pins started: an answer overtaken by a later read is dropped.
+  int _reads = 0;
   PropertyOfferGroup? _offer;
 
   /// The camera's bounds, so the sheet can say what is on screen rather than
@@ -171,23 +175,37 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> {
     openPropertyPage(context, full);
   }
 
-  Future<void> _load({bool reset = false}) async {
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+  /// Shown again (an advertisement opened from the map closed, or a push heard while the map is on screen; owner, 12 Nov 2026:
+  /// «update any page you navigate to it»): the pins read again from the server, quietly.
+  @override
+  Future<void> readAgain() => _load(reset: true, quiet: true);
+
+  /// [quiet]: shown again. The pins, the cards and the sheet stay drawn while the read runs (no spinner), and a failure keeps
+  /// them and says nothing; one that lands after the map's own failure clears it. The opening read, or a refresh, still under
+  /// way is let finish.
+  Future<void> _load({bool reset = false, bool quiet = false}) async {
+    if (quiet && _loading) return;
+    final int read = ++_reads;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _failed = false;
+      });
+    }
     try {
       final PinsResult result =
           await context.read<PropertiesCubit>().loadPins(reset: reset);
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       setState(() {
         _pins = result.pins;
         _truncated = result.truncated;
         _loading = false;
+        _failed = false;
       });
       await _pushSource();
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
+      if (quiet) return;
       setState(() {
         _loading = false;
         _failed = true;
