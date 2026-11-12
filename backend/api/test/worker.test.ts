@@ -64,6 +64,7 @@ describe('the worker loop', () => {
     const answers: Record<string, number[]> = {
       property_licence_sweep: [200, 3, 0], retire_expired_ads: [0], retire_expired_listings: [5, 0],
       ended_runs_tell_owners: [4, 0], suspension_end_sweep: [0], session_expire_due: [0], uploads_let_go: [2, 0],
+      complaints_undecided_alert: [1, 0], owner_alerts_sweep: [3, 0],
     };
     const calls: string[] = [];
     const db = {
@@ -79,12 +80,17 @@ describe('the worker loop', () => {
     assert.deepEqual(round, {
       property_licence_sweep: 203, retire_expired_ads: { error: '57014' }, retire_expired_listings: 5,
       ended_runs_tell_owners: 4, suspension_end_sweep: 0, session_expire_due: 0, uploads_let_go: 2,
+      complaints_undecided_alert: 1, owner_alerts_sweep: 3,
     });
     assert.equal(calls.filter((c) => c === 'property_licence_sweep').length, 3);
     // The failure is reported by its code and sweep, never by the message's values.
     assert.equal(heard.length, 1);
     assert.match(heard[0], /retire_expired_ads failed \(57014\)/);
     assert.ok(!heard[0].includes('966500000000'));
+  });
+
+  test('the owner\'s alerts run last, right after the sweep that raises one of them, so a stuck case is told in the same round (0431)', () => {
+    assert.deepEqual(SWEEPS.slice(-2).map((s) => s.name), ['complaints_undecided_alert', 'owner_alerts_sweep']);
   });
 
   test('a failure is named by its kind, never its values: a code, a dropped connection, or a class', () => {

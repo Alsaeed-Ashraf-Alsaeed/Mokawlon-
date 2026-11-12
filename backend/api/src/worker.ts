@@ -17,6 +17,14 @@
 //                                person is told (owner, 17 September; 0211).
 //   * session_expire_due       — a sign-in past its ninety days is marked expired, so "live"
 //                                keeps meaning live (0020).
+//   * complaints_undecided_alert — an open complaint no unlinked moderator may decide is raised,
+//                                once a day per case (0165); and
+//     owner_alerts_sweep       — that, a complaint decided by a linked moderator because nobody
+//                                else could, and a suspension or its end by a moderator with a
+//                                live link to the person, become notices to the owner's accounts
+//                                (`is_platform`), never to the moderator who acted (the owner,
+//                                12 Nov: «Notify me in the app»; 0431). Until then the three
+//                                events were written and nothing read them.
 //   * the uploads sweep (19a)  — a signature nobody finished, AND (19c) a picture somebody
 //                                replaced: the OBJECTS first — both addresses of a public
 //                                image, since 0233 — and then the row (0231, 0235). Not in
@@ -28,8 +36,7 @@
 // list inside the database — the worker holds no privilege on an inbox or a device.
 //
 // NOT run, on purpose: `owner_visibility_sweep` — YOUR-STEPS AW says it is not scheduled and
-// does not know about contractor profiles; `complaints_undecided_alert` needs somewhere to
-// send an alert to (an operator's channel), which the plan puts with the Telegram alerting.
+// does not know about contractor profiles.
 //
 // Every sweep answers to the worker role only (`app_is_system()`), so this refuses to start
 // on any other login: the app role would be refused sweep by sweep, and the owner role would
@@ -63,6 +70,10 @@ export const SWEEPS: readonly Sweep[] = [
   // An upload nothing has held for a day is LET GO here (0296) — only marked; `sweepUploads`
   // removes its object in a later round, behind the guard `uploads_detached` keeps.
   { name: 'uploads_let_go', sql: 'SELECT uploads_let_go(200) AS n' },
+  // Last, because it reads every open complaint and must not hold up the sweeps above; and the owner's
+  // alerts right after it, so a case it raises reaches the owner in the same round (0431).
+  { name: 'complaints_undecided_alert', sql: 'SELECT complaints_undecided_alert() AS n' },
+  { name: 'owner_alerts_sweep', sql: 'SELECT owner_alerts_sweep(200) AS n' },
 ];
 
 interface Db { query(sql: string): Promise<{ rows: Record<string, unknown>[] }> }

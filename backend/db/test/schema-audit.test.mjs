@@ -2432,6 +2432,8 @@ describe('every table can be addressed and secured', () => {
       'suspension_end_sweep(integer)', 'property_licence_sweep(integer)',
       'session_expire_due(integer)',
       'ended_runs_tell_owners(integer)',                 // NOTIFY-ALL B1: an ended run tells its owner (0394)
+      // F (0431): the worker runs the stuck-complaint alert at last, and turns the three owner alerts into notices.
+      'complaints_undecided_alert()', 'owner_alerts_sweep(integer)',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
       'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
       'uploads_let_go(integer)',                         // 59d-1: letting go what nothing holds (0296)
@@ -3064,6 +3066,7 @@ describe('nothing is declared and then forgotten', () => {
       'property_licence_complete',                        // 0322: one definition of a complete licence
       'property_licence_sweep',                           // 18a: the worker's, and the notice (0226)
       'ended_runs_tell_owners',                           // NOTIFY-ALL B1: the worker's, an ended run's notice (0394)
+      'owner_alerts_sweep',                               // F: the worker's, the three owner alerts as notices (0431)
       'outbox_claim_kinds', 'push_job',                   // 18b: the queue by kind, and one push (0228)
       'push_legacy_until', 'push_token_deliverable',      // 56b: a push goes only where a sign-in lives (0294)
       'upload_sign', 'upload_complete', 'upload_completing',  // 19a/19b: U1 and U2 (0230, 0234)
@@ -3824,6 +3827,9 @@ describe('a grant cannot be talked into anything', () => {
         'suspension_end_sweep', 'session_expire_due',
         // NOTIFY-ALL B1 (0394): writes run_end_notices and the notices; answers a count the worker logs and never stores.
         'ended_runs_tell_owners',
+        // F (0431): the stuck-complaint alert writes its outbox rows, and the owner-alert sweep writes the notices and marks each
+        // event done; each answers a count the worker logs and never stores.
+        'complaints_undecided_alert', 'owner_alerts_sweep',
         // 18b: delivering a push. The queue's own doors write the row's state; the worker
         // takes the ceiling itself (0229) and retires a dead device. `push_job` is not here:
         // since 0229 it writes nothing — it answers the words and the live devices, and the

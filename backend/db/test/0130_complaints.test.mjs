@@ -858,7 +858,7 @@ describe('a moderator does not decide a complaint they are part of', () => {
         [case_number]), (e) => e.code === '42883', 'a stage was written without saying whether it is public');
       assert.equal((await db.query(
         `SELECT count(*)::int AS v FROM outbox WHERE event_type = 'complaint.decided_in_conflict'`
-      )).rows[0].v > 0, true, 'the owner was not told');
+      )).rows[0].v > 0, true, 'the decision wrote no event for the owner (0431\'s sweep is what tells them, and its test reads their inbox)');
     } finally { await restoreSeeded(); }
   });
 
