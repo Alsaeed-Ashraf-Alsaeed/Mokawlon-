@@ -15,7 +15,7 @@
 // switched on for publishers. Each of those earns its own refusal CODE and names the FIELD it
 // belongs to, because "conflict" on a form with four licence boxes tells the person nothing.
 
-import type { HistoryTab } from '../../core/src/queue-history.ts';
+import { QUEUE_TABS, type HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
@@ -401,6 +401,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       rooms: { type: ['integer', 'null'] }, bedrooms: { type: ['integer', 'null'] },
       bathrooms: { type: ['integer', 'null'] }, floors: { type: ['integer', 'null'] },
       status: { type: 'string' }, reviewNote: { type: 'string' },
+      // 'closed': sold or rented, under «المكتملة» (0425); the card says so instead of «منشور».
+      dealStatus: { type: 'string' },
       cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
       contactPhone: { type: ['string', 'null'] },
       hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
@@ -422,7 +424,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
         properties: {
           // G5: «قيد المراجعة» (pending, the default) keeps the queue's order, oldest first and unpaged (0327); the
           // history tabs «المنشورة», «المرفوضة» and «الكل» are newest changed first, keyset-paged (queue-history.ts, 0379).
-          status: { type: 'string', enum: ['pending', 'published', 'rejected', 'all'] },
+          // «المكتملة» (0425): an approved advert whose deal is done, which «المنشورة» no longer lists.
+          status: { type: 'string', enum: [...QUEUE_TABS] },
           cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
           // The approval queue's filters and sort (owner, 10 Nov 2026), PENDING ONLY: on a history tab any of them is

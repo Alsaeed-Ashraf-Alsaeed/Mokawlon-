@@ -29,23 +29,24 @@ const Map<String, String> kQueueHistoryCopy = <String, String>{
   'retry': 'إعادة المحاولة',
 };
 
-/// The tab row, in the order both front ends draw it.
+/// The tab row, in the order both front ends draw it. [tabs] is the queue's own set: «المكتملة» only where adverts have a deal.
 class QueueTabBar extends StatelessWidget {
-  const QueueTabBar({super.key, required this.selected, required this.onSelected});
+  const QueueTabBar({super.key, required this.selected, required this.onSelected, this.tabs = QueueTab.withoutDeal});
 
   final QueueTab selected;
   final ValueChanged<QueueTab> onSelected;
+  final List<QueueTab> tabs;
 
   @override
   Widget build(BuildContext context) {
-    // A wrap, not a scrolling row: all four tabs stay in view on a narrow phone.
+    // A wrap, not a scrolling row: every tab stays in view on a narrow phone.
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 4.h),
       child: Wrap(
         spacing: 8.w,
         runSpacing: 6.h,
         children: <Widget>[
-          for (final QueueTab tab in QueueTab.values)
+          for (final QueueTab tab in tabs)
             Padding(
               padding: EdgeInsets.zero,
               child: ChoiceChip(

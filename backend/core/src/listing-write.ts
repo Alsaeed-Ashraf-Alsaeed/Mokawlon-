@@ -577,6 +577,8 @@ export interface QueuedListing {
   unitRaw: string | null;
   condition: string | null;
   status: string;
+  /** The seller's deal: 'sold' is filed under «المكتملة» (0425) and no longer on the board. */
+  dealStatus: string;
   reviewNote: string;
   cityId: number | null;
   photos: string[];
@@ -589,7 +591,7 @@ export interface QueuedListing {
 /** The row every view of the queue reads (listingQueue, listingHistory): its columns and joins, before the WHERE. */
 const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
-            l.condition::text AS condition, l.status::text AS status, l.review_note, l.city_id,
+            l.condition::text AS condition, l.status::text AS status, l.deal_status::text AS deal_status, l.review_note, l.city_id,
             l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
@@ -611,6 +613,7 @@ const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
     unitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
     condition: r.condition === null || r.condition === undefined ? null : String(r.condition),
     status: String(r.status),
+    dealStatus: String(r.deal_status),
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     photos: (r.photos as string[] | null) ?? [],

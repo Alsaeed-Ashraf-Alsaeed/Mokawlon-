@@ -12,7 +12,7 @@
 // A new listing is `pending` and shows nowhere until a moderator approves it. That is the
 // database's doing, not this file's: `trg_listings_publish` forces it on every insert.
 
-import type { HistoryTab } from '../../core/src/queue-history.ts';
+import { QUEUE_TABS, type HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
@@ -108,6 +108,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       quantity: { type: ['number', 'null'] }, unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
       condition: { type: ['string', 'null'] },
       status: { type: 'string' }, reviewNote: { type: 'string' },
+      // 'sold': under «المكتملة» (0425); the card says so instead of «منشور».
+      dealStatus: { type: 'string' },
       cityId: { type: ['integer', 'null'] },
       photos: { type: 'array', items: { type: 'string' } },
       sellerId: { type: 'string' }, sellerName: { type: 'string' },
@@ -123,7 +125,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         properties: {
           // G5: «قيد المراجعة» (pending, the default) keeps the queue's order, oldest first and unpaged (0327); the
           // history tabs «المنشورة», «المرفوضة» and «الكل» are newest changed first, keyset-paged (queue-history.ts, 0379).
-          status: { type: 'string', enum: ['pending', 'published', 'rejected', 'all'] },
+          // «المكتملة» (0425): an approved good that was sold, which «المنشورة» no longer lists.
+          status: { type: 'string', enum: [...QUEUE_TABS] },
           cursor: { type: 'string', maxLength: 200 },
           limit: { type: 'integer', minimum: 1, maximum: 50 },
         },

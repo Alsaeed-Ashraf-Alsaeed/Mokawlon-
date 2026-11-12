@@ -703,6 +703,8 @@ export interface QueuedProperty {
   bathrooms: number | null;
   floors: number | null;
   status: string;
+  /** The owner's deal: 'closed' is sold or rented, filed under «المكتملة» (0425) and no longer on the board. */
+  dealStatus: string;
   reviewNote: string;
   cityId: number | null;
   districtId: number | null;
@@ -725,7 +727,7 @@ export interface QueuedProperty {
 
 /** The row every view of the queue reads (propertyQueue, propertyHistory): its columns and joins, before the WHERE. */
 const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.offer_group, p.price,
-            p.area, p.status::text AS status, p.review_note, p.city_id, p.district_id, p.contact_phone,
+            p.area, p.status::text AS status, p.deal_status::text AS deal_status, p.review_note, p.city_id, p.district_id, p.contact_phone,
             p.has_disputes, p.rights_notes, p.ad_license_number,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
@@ -752,6 +754,7 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
     bathrooms: r.bathrooms === null || r.bathrooms === undefined ? null : Number(r.bathrooms),
     floors: r.floors === null || r.floors === undefined ? null : Number(r.floors),
     status: String(r.status),
+    dealStatus: String(r.deal_status),
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),

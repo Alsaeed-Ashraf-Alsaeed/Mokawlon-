@@ -8,21 +8,42 @@
 // and a parameter cannot (0327; api/test/admin-lists.db.test.ts plans every tab as the app). So «المنشورة» and
 // «المرفوضة» write their status into the SQL as a literal, from this file's own table, never a caller's text, and
 // «الكل» reads the whole-table history index, which names no status.
+//
+// «المكتملة» (0425; owner, 12 Nov 2026: «the admin gets the closed or sold properties as published … add completed section»): on the
+// two queues whose adverts have a deal, an approved advert whose deal is done (a property 'closed', a good 'sold') is filed there and
+// no longer under «المنشورة». Its own partial index proves it, as above, from the literals TABLES holds. The sponsored adverts and the
+// projects have no such tab; asked of them it is a programming error, thrown, and their routes' schemas never offer it.
 import type { Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 
-export const QUEUE_TABS = ['pending', 'published', 'rejected', 'all'] as const;
+export const QUEUE_TABS = ['pending', 'published', 'completed', 'rejected', 'all'] as const;
 export type QueueTab = typeof QUEUE_TABS[number];
 export type HistoryTab = Exclude<QueueTab, 'pending'>;
+/** The tabs of a queue whose adverts have no deal (sponsored adverts, projects). */
+export const QUEUE_TABS_WITHOUT_DEAL = ['pending', 'published', 'rejected', 'all'] as const;
 
-/** Each queue's table, the enum its status is, and the status «المنشورة» means there. */
+/** Each queue's table, the enum its status is, the status «المنشورة» means there, and where its adverts have a deal, the deal's
+ *  enum and the value that means it is done (0425). */
 const TABLES = {
-  listings: { type: 'moderation_status', published: 'approved' },
-  properties: { type: 'moderation_status', published: 'approved' },
-  sponsored_ads: { type: 'moderation_status', published: 'approved' },
-  requests: { type: 'request_status', published: 'open' },
+  listings: { type: 'moderation_status', published: 'approved', deal: { type: 'listing_deal_status', done: 'sold' } },
+  properties: { type: 'moderation_status', published: 'approved', deal: { type: 'property_deal_status', done: 'closed' } },
+  sponsored_ads: { type: 'moderation_status', published: 'approved', deal: null },
+  requests: { type: 'request_status', published: 'open', deal: null },
 } as const;
 export type QueueTable = keyof typeof TABLES;
+
+/** The tab's condition, from TABLES' literals only: what `<table>_history_<tab>`'s predicate says (0379, 0425). */
+function tabCondition(table: QueueTable, tab: HistoryTab): string {
+  const t = TABLES[table];
+  if (tab === 'all') return '';
+  if (tab === 'rejected') return `AND x.status = 'rejected'::${t.type}`;
+  const published = `AND x.status = '${t.published}'::${t.type}`;
+  if (tab === 'completed') {
+    if (t.deal === null) throw new Error(`the ${table} queue has no «المكتملة» tab`);
+    return `${published} AND x.deal_status = '${t.deal.done}'::${t.deal.type}`;
+  }
+  return t.deal === null ? published : `${published} AND x.deal_status <> '${t.deal.done}'::${t.deal.type}`;
+}
 
 export interface HistoryPage { ids: string[]; nextCursor: string | null }
 
@@ -36,7 +57,6 @@ export const historyLimit = (limit?: number): number => Math.min(Math.max(limit 
 export async function historyPage(
   tx: Queryer, table: QueueTable, tab: HistoryTab, opts: { cursor?: string | null; limit?: number } = {},
 ): Promise<HistoryPage> {
-  const t = TABLES[table];
   const limit = historyLimit(opts.limit);
   let afterAt: string | null = null, afterId: string | null = null;
   if (opts.cursor) {
@@ -44,8 +64,8 @@ export async function historyPage(
     if (!c) throw new BadCursorError();
     afterAt = c.key; afterId = c.id;
   }
-  // A literal from TABLES, never a caller's: the planner proves `<table>_history_<tab>`'s predicate from it.
-  const only = tab === 'all' ? '' : `AND x.status = '${tab === 'published' ? t.published : 'rejected'}'::${t.type}`;
+  // Literals from TABLES, never a caller's: the planner proves `<table>_history_<tab>`'s predicate from them.
+  const only = tabCondition(table, tab);
   const { rows } = await tx.query(
     `SELECT x.id, x.updated_at::text AS sort_key FROM ${table} x
       WHERE x.deleted_at IS NULL ${only}

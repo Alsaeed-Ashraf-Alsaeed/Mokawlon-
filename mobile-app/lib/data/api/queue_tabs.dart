@@ -9,10 +9,15 @@
 
 /// The tabs, in the order both front ends draw them. The labels are the old app's ads and
 /// properties filters' (SponsoredAdFilter, PropertyFilter), agreed for all four kinds.
+///
+/// «المكتملة» (0425; owner, 12 Nov 2026: «the admin gets the closed or sold properties as published … add completed
+/// section») is the properties' and the goods' only: an approved advert whose deal is done (sold or rented), which
+/// «المنشورة» no longer lists. The sponsored adverts and the projects have no deal and no such tab ([withoutDeal]).
 enum QueueTab {
   all('all', 'الكل'),
   pending('pending', 'قيد المراجعة'),
   published('published', 'المنشورة'),
+  completed('completed', 'المكتملة'),
   rejected('rejected', 'المرفوضة');
 
   const QueueTab(this.wire, this.label);
@@ -23,6 +28,12 @@ enum QueueTab {
 
   /// The tab a queue opens on.
   static const QueueTab first = QueueTab.pending;
+
+  /// The tabs of a queue whose adverts have a deal (properties, goods): every one.
+  static const List<QueueTab> withDeal = QueueTab.values;
+
+  /// The tabs of a queue whose adverts have none (sponsored adverts, projects): the server's schema refuses «المكتملة» there.
+  static const List<QueueTab> withoutDeal = <QueueTab>[all, pending, published, rejected];
 }
 
 /// One page of a tab: its rows, and the cursor for the next, null at the end.

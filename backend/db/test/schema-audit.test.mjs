@@ -4815,6 +4815,9 @@ describe('a partial index a route cannot prove it stays inside is not an index',
   const A_HISTORY = "the moderators' queue's «المرفوضة» tab (G5, 0379): core queue-history.ts writes `status = 'rejected'` "
     + "as a literal beside `deleted_at IS NULL`, and api/test/admin-lists.db.test.ts EXPLAINs every tab through core as an "
     + 'elevated moderator on the app login';
+  const A_DEAL_TAB = "the moderators' property and goods queues' «المنشورة» and «المكتملة» tabs (0425): core queue-history.ts writes "
+    + "`status = 'approved'` and `deal_status <> / = '<done>'` as literals beside `deleted_at IS NULL`; "
+    + 'api/test/admin-completed-tab.db.test.ts EXPLAINs each through core as an elevated moderator and names the index';
   const A_SWEEP = "the worker's cron, which filters this column verbatim (unbuilt)";
   const A_RUN_END = "the worker's ended_runs_tell_owners (0394) writes status = 'approved' AND deleted_at IS NULL AND the run's end verbatim; "
     + '0394\'s test counts this index\'s scans through the real function with sequential scans priced out';
@@ -4869,9 +4872,12 @@ describe('a partial index a route cannot prove it stays inside is not an index',
     // and measured as well — 0326's test reads each through core as the app role.
     ['listings_queue', A_BUILT_QUEUE], ['properties_queue', A_BUILT_QUEUE],
     ['requests_queue', A_BUILT_QUEUE], ['sponsored_ads_queue', A_BUILT_QUEUE],
-    // G5 (0379): the history's «المرفوضة» tab. «المنشورة» and «الكل» are implied by views, so they need no entry.
+    // G5 (0379): the history's «المرفوضة» tab. «الكل» is implied by views, so it needs no entry (and «المنشورة» was, until 0425).
     ['listings_history_rejected', A_HISTORY], ['properties_history_rejected', A_HISTORY],
     ['requests_history_rejected', A_HISTORY], ['sponsored_ads_history_rejected', A_HISTORY],
+    // 0425: on the two queues with a deal, «المنشورة» leaves the done ones out and «المكتملة» holds them; no view implies either.
+    ['listings_history_published', A_DEAL_TAB], ['properties_history_published', A_DEAL_TAB],
+    ['listings_history_completed', A_DEAL_TAB], ['properties_history_completed', A_DEAL_TAB],
     // Admin and cron surfaces not built yet. Each will have to carry its predicate when it is,
     // which is what these entries are here to say.
     ['listings_reviewer', A_QUEUE], ['properties_reviewer', A_QUEUE],

@@ -192,7 +192,8 @@ void main() {
       expect(find.textContaining('⚠ أفصح عن نزاع: نزاع على الحد الشمالي'), findsOneWidget);
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
       // G5 (owner, 6 Nov): the old app's filters are back, as four tabs over the same queue; still no delete.
-      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 4]);
+      // Five tabs: «المكتملة» is this queue's too (0425).
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 5]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
     });
 
@@ -316,7 +317,8 @@ void main() {
       await pump(tester, s);
       expect(find.text('يعرض هذا الجدول 50 إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.'), findsOneWidget);
       s.rows = _items(fifty.sublist(1));
-      await tester.fling(find.text('فيلا 1'), const Offset(0, 400), 1200);
+      // The first row: with five tabs (0425) the chip row takes two lines on this screen and the second row is below the fold.
+      await tester.fling(find.text('فيلا 0'), const Offset(0, 400), 1200);
       await tester.pump();
       await tester.pump(const Duration(seconds: 1));
       await _settle(tester);

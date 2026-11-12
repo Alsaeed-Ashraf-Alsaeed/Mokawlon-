@@ -52,6 +52,10 @@ type List = {
 };
 // G5 (0379): the four queues' `status` is a tab. «المنشورة» is a status of its own on each table, «الكل» every row.
 const tabsOf = (published: string): Record<string, string[] | null> => ({ pending: ['pending'], published: [published], rejected: ['rejected'], all: null });
+/** The two queues whose adverts have a deal also have «المكتملة» (0425): approved, the deal done. The statuses its index names are
+ *  the moderation status's alone (namedBy reads those), so it reads `approved` like «المنشورة»; which of the two indexes each tab
+ *  takes, by name, is admin-completed-tab.db.test.ts's. */
+const dealTabsOf = (published: string): Record<string, string[] | null> => ({ ...tabsOf(published), completed: [published] });
 /** Pending through the queue's own read (0327's order), any other tab through its history (queue-history.ts). */
 const queueOrHistory = <T>(queue: (q: Queryer) => Promise<T>, history: (q: Queryer, tab: HistoryTab) => Promise<unknown>) =>
   (q: Queryer, v: Value) => (v === undefined || v === 'pending' ? queue(q) : history(q, v as HistoryTab));
@@ -66,9 +70,9 @@ const LISTS: Record<string, List> = {
   '/api/v1/admin/complaints': { table: 'complaints', target: /FROM complaints c\b/, neither: 'every',
     call: (q, v) => complaintQueue(q, { open: v as boolean | undefined }) },
   // The history's page reads its table as `x` (queue-history.ts); the queue's as its own alias.
-  '/api/v1/admin/properties': { table: 'properties', target: /FROM properties [px]\b/, neither: 'pending', tabs: tabsOf('approved'),
+  '/api/v1/admin/properties': { table: 'properties', target: /FROM properties [px]\b/, neither: 'pending', tabs: dealTabsOf('approved'),
     call: queueOrHistory((q) => propertyQueue(q, {}), (q, tab) => propertyHistory(q, tab)) },
-  '/api/v1/admin/listings': { table: 'listings', target: /FROM listings [lx]\b/, neither: 'pending', tabs: tabsOf('approved'),
+  '/api/v1/admin/listings': { table: 'listings', target: /FROM listings [lx]\b/, neither: 'pending', tabs: dealTabsOf('approved'),
     call: queueOrHistory((q) => listingQueue(q, {}), (q, tab) => listingHistory(q, tab)) },
   '/api/v1/admin/ads': { table: 'sponsored_ads', target: /FROM sponsored_ads [ax]\b/, neither: 'pending', tabs: tabsOf('approved'),
     call: queueOrHistory((q) => adQueue(q, {}), (q, tab) => adHistory(q, tab)) },

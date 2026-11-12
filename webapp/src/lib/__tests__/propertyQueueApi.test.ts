@@ -22,7 +22,7 @@ vi.mock("@/lib/auth/account", () => ({
 const QUEUED = vi.hoisted((): QueuedProperty => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0011", slug: "villa-narjis", title: "فيلا واسعة في حي النرجس",
   description: "أربع غرف ومجلس", propertyType: "villa", offerType: "sale", offerGroup: "sale", price: 1800000, area: 400,
-  rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7,
+  rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", dealStatus: "available", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7,
   contactPhone: "+966552170093", hasDisputes: true, rightsNotes: "نزاع على حد الأرض مع الجار",
   adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false, advertiserRole: "broker",
   falLicenseNumber: "1100012345", photos: ["https://files.example/p1.webp", "https://files.example/p2.webp"],

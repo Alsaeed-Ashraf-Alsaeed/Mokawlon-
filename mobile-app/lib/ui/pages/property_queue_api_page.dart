@@ -386,7 +386,10 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
         tile: (BuildContext ctx, Property p, Widget footer) =>
             PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), trailing: footer),
-        badgeOf: (Property p) => p.status.label,
+        // A sold or rented advert says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays (an
+        // approved advert can still be hidden, closed or not: moderator_takedown.dart's rule, unchanged).
+        badgeOf: (Property p) =>
+            p.status == PropertyStatus.approved && p.dealStatus == PropertyDealStatus.closed ? p.dealStatus.label : p.status.label,
         isPublished: propertyIsLive,
         isRejected: (Property p) => p.status == PropertyStatus.rejected,
         noteOf: (Property p) => p.reviewNote,
@@ -402,7 +405,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
       appBar: AppTheme.appBar(context, 'مراجعة العقارات'),
       body: Column(
         children: <Widget>[
-          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          QueueTabBar(selected: _tab, onSelected: _selectTab, tabs: QueueTab.withDeal),
           Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
         ],
       ),

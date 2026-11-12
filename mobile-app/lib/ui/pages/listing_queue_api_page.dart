@@ -274,7 +274,8 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
         tile: (BuildContext ctx, Listing l, Widget footer) =>
             ListingListTile(listing: l, onTap: () => openListingPage(context, l), trailing: footer),
-        badgeOf: (Listing l) => l.status.label,
+        // A sold good says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays, as for a property.
+        badgeOf: (Listing l) => l.status == ListingStatus.approved && l.dealStatus == ListingDealStatus.sold ? l.dealStatus.label : l.status.label,
         isPublished: listingIsLive,
         isRejected: (Listing l) => l.status == ListingStatus.rejected,
         noteOf: (Listing l) => l.reviewNote,
@@ -290,7 +291,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
       appBar: AppTheme.appBar(context, 'مراجعة عروض السوق'),
       body: Column(
         children: <Widget>[
-          QueueTabBar(selected: _tab, onSelected: _selectTab),
+          QueueTabBar(selected: _tab, onSelected: _selectTab, tabs: QueueTab.withDeal),
           Expanded(child: _tab == QueueTab.pending ? _pendingBody() : _history()),
         ],
       ),

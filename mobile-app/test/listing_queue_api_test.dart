@@ -165,7 +165,8 @@ void main() {
       expect(find.textContaining('+966'), findsNothing, reason: 'no seller\'s phone is drawn, as H10 sends none');
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
       // G5 (owner, 6 Nov): the old app's filters are back, as four tabs over the same queue; still no delete.
-      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 4]);
+      // Five tabs: «المكتملة» is this queue's too (0425).
+      expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 5]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
     });
 

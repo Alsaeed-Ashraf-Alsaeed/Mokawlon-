@@ -8,6 +8,7 @@
 // shows its reason; a published one can be opened or hidden; a waiting one under «الكل» shows its
 // badge only. The words are the site's.
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -21,6 +22,7 @@ import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/property_queue_api.dart';
 import 'package:real_state/data/api/queue_tabs.dart';
+import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
@@ -74,7 +76,8 @@ class _Server {
   );
 }
 
-Map<String, dynamic> _property(String id, String title, {String status = 'approved', String reviewNote = ''}) => <String, dynamic>{
+Map<String, dynamic> _property(String id, String title, {String status = 'approved', String reviewNote = '', String deal = 'available'}) => <String, dynamic>{
+      'dealStatus': deal,
       'id': id, 'slug': 'villa-$id', 'title': title, 'description': 'فيلا دورين', 'propertyType': 'villa',
       'offerType': 'sale', 'offerGroup': 'sale', 'price': 1500000, 'area': 400, 'rooms': 6, 'bedrooms': 5,
       'bathrooms': 4, 'floors': 2, 'status': status, 'reviewNote': reviewNote, 'cityId': 7, 'districtId': null,
@@ -107,14 +110,65 @@ void main() {
   tearDown(() => ModeratorSession.instance.forget());
 
   test('the tabs, their order and words, and the query each is read with', () {
-    expect(<String>[for (final QueueTab t in QueueTab.values) t.label], <String>['الكل', 'قيد المراجعة', 'المنشورة', 'المرفوضة']);
-    expect(<String>[for (final QueueTab t in QueueTab.values) t.wire], <String>['all', 'pending', 'published', 'rejected']);
+    expect(<String>[for (final QueueTab t in QueueTab.values) t.label], <String>['الكل', 'قيد المراجعة', 'المنشورة', 'المكتملة', 'المرفوضة']);
+    expect(<String>[for (final QueueTab t in QueueTab.values) t.wire], <String>['all', 'pending', 'published', 'completed', 'rejected']);
+    expect(QueueTab.withDeal, QueueTab.values);
+    expect(QueueTab.withoutDeal, <QueueTab>[QueueTab.all, QueueTab.pending, QueueTab.published, QueueTab.rejected]);
     expect(QueueTab.first, QueueTab.pending);
     expect(queueQuery(QueueTab.pending, 50, cursor: 'c1'), <String, Object?>{'status': 'pending', 'limit': '50'});
     expect(queueQuery(QueueTab.rejected, 50), <String, Object?>{'status': 'rejected', 'limit': '50'});
     expect(queueQuery(QueueTab.all, 50, cursor: ''), <String, Object?>{'status': 'all', 'limit': '50'});
     expect(queueQuery(QueueTab.published, 50, cursor: 'c1'), <String, Object?>{'status': 'published', 'limit': '50', 'cursor': 'c1'});
     expect(kQueueHistoryCopy, _siteCopy);
+  });
+
+  test('«المكتملة» (0425): the server\'s two tab sets, read from its source, are the app\'s two', () {
+    final String core = File('../backend/core/src/queue-history.ts').readAsStringSync();
+    List<String> listOf(String name) {
+      final RegExpMatch? m = RegExp('export const $name = \\[([^\\]]*)\\] as const;').firstMatch(core);
+      expect(m, isNotNull, reason: '$name is no longer a literal list in queue-history.ts');
+      return <String>[for (final RegExpMatch w in RegExp("'([a-z]+)'").allMatches(m!.group(1)!)) w.group(1)!]..sort();
+    }
+    List<String> wires(List<QueueTab> tabs) => <String>[for (final QueueTab t in tabs) t.wire]..sort();
+    expect(listOf('QUEUE_TABS'), wires(QueueTab.withDeal));
+    expect(listOf('QUEUE_TABS_WITHOUT_DEAL'), wires(QueueTab.withoutDeal));
+    // The two routes that offer it are the two whose pages draw it.
+    for (final String route in <String>['property-routes.ts', 'listing-routes.ts']) {
+      expect(File('../backend/api/src/$route').readAsStringSync(), contains("status: { type: 'string', enum: [...QUEUE_TABS] }"), reason: route);
+    }
+    for (final String route in <String>['ad-routes.ts', 'request-routes.ts']) {
+      expect(File('../backend/api/src/$route').readAsStringSync(), contains("enum: ['pending', 'published', 'rejected', 'all']"), reason: route);
+    }
+  });
+
+  testWidgets('the tab row: «المكتملة» where the queue is given it, and not by default', (WidgetTester tester) async {
+    await _host(tester, QueueTabBar(selected: QueueTab.pending, onSelected: (_) {}));
+    expect(find.text('المكتملة'), findsNothing);
+    expect(find.byType(ChoiceChip), findsNWidgets(4));
+    final List<QueueTab> picked = <QueueTab>[];
+    await _host(tester, QueueTabBar(selected: QueueTab.pending, onSelected: picked.add, tabs: QueueTab.withDeal));
+    expect(find.byType(ChoiceChip), findsNWidgets(5));
+    await tester.tap(find.text('المكتملة'));
+    await tester.pump();
+    expect(picked, <QueueTab>[QueueTab.completed]);
+  });
+
+  test('«المكتملة» is read as status=completed; a row\'s deal comes through', () async {
+    final _Server s = _Server((Uri u) => _ok(<String, dynamic>{
+          'items': <Object>[
+            <String, dynamic>{'id': 'p1', 'slug': 's', 'title': 'فيلا', 'status': 'approved', 'dealStatus': 'closed', 'photos': <String>[],
+              'ownerId': 'o', 'licenceLapsed': false, 'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z'},
+          ],
+          'nextCursor': null,
+        }));
+    final PropertyQueueApi properties = PropertyQueueApi(s.client, PlacesApi(s.client));
+    final QueuePage<Property> page = await properties.byTab(QueueTab.completed);
+    expect(page.items.single.dealStatus, PropertyDealStatus.closed);
+    await ListingQueueApi(s.client, PlacesApi(s.client)).byTab(QueueTab.completed, cursor: 'c3');
+    expect(s.said.where((String l) => l.startsWith('GET /admin/')).toList(), <String>[
+      'GET /admin/properties?status=completed&limit=50',
+      'GET /admin/listings?status=completed&limit=50&cursor=c3',
+    ]);
   });
 
   test('a page: its rows, and a next cursor only where one is a non-empty string', () {
@@ -310,6 +364,8 @@ void main() {
           return _ok(<String, dynamic>{'items': <Object>[_property(_p1, 'فيلا مرفوضة', status: 'rejected', reviewNote: 'صور غير واضحة')], 'nextCursor': null});
         case 'published':
           return _ok(<String, dynamic>{'items': <Object>[_property(_p2, 'فيلا منشورة')], 'nextCursor': null});
+        case 'completed':
+          return _ok(<String, dynamic>{'items': <Object>[_property(_p1, 'فيلا مباعة', deal: 'closed')], 'nextCursor': null});
         default:
           return _ok(<String, dynamic>{'items': <Object>[], 'nextCursor': null});
       }
@@ -318,6 +374,13 @@ void main() {
     await _settle(tester);
     expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('queue-tab-pending'))).selected, isTrue);
     expect(find.text('لا توجد إعلانات عقارية بانتظار المراجعة'), findsOneWidget);
+
+    // «المكتملة» (0425): the sold one, badged by its deal, not «منشور».
+    await tester.tap(find.byKey(const ValueKey<String>('queue-tab-completed')));
+    await _settle(tester);
+    expect(find.text('فيلا مباعة'), findsOneWidget);
+    expect(find.text('تم البيع / التأجير'), findsWidgets);
+    expect(find.text('منشور'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey<String>('queue-tab-rejected')));
     await _settle(tester);
@@ -345,6 +408,7 @@ void main() {
     await _settle(tester);
     expect(s.said, <String>[
       'GET /admin/properties?status=pending&limit=50',
+      'GET /admin/properties?status=completed&limit=50',
       'GET /admin/properties?status=rejected&limit=50',
       'GET /admin/properties?status=published&limit=50',
       'POST /admin/properties/$_p2/decision',
