@@ -56,15 +56,16 @@ export interface ThreadDeal {
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
 
-// `review` is read through row security (a taken-down rating is not shown to anybody on a deal), `can_rate` through the button's
-// question (property_review_can_write, 0402), which also sees a taken-down rating: it is the door's own rule.
+// `review` is read through row security AND an explicit `deleted_at IS NULL` (a taken-down rating is not shown to anybody on a deal: row
+// security alone lets a LISTED moderator who owns the deal read it once the code gate is open, 0403); `can_rate` through the button's
+// question (property_review_can_write, 0402/0406), which also sees a taken-down rating: it is the door's own rule.
 const DEAL_COLUMNS = `d.id, d.property_id, d.property_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
         CASE WHEN d.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM properties_live l WHERE l.id = d.property_id)
              THEN 'voided' ELSE d.state::text END AS state,
         (SELECT jsonb_build_object('id', r.id, 'rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
                                    'reply', r.reply, 'repliedAt', r.replied_at)
-           FROM property_reviews r WHERE r.deal_id = d.id) AS review,
+           FROM property_reviews r WHERE r.deal_id = d.id AND r.deleted_at IS NULL) AS review,
         property_review_can_write(d.id) AS can_rate`;
 
 const dealReview = (v: unknown): DealReview | null => {
@@ -104,7 +105,7 @@ export async function dealById(tx: Queryer, id: string): Promise<Deal | null> {
 export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
     'SELECT t.party_low, t.party_high, app_account_id() AS me FROM chat_threads_open t WHERE t.id = $1', [threadId]);
-  if (!t) return null;
+  if (!t) return blockedTakerDeal(tx, threadId);
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
   const { rows: [d] } = await tx.query(
@@ -130,6 +131,29 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
     deal: d ? deal(d) : null,
     candidates: cands.map((r) => ({ propertyId: String(r.property_id), title: String(r.title) })),
   };
+}
+
+/**
+ * A BLOCKED pair's thread is taken out of `chat_threads_open`, so the strip's usual read finds nothing. The person who TOOK the property
+ * must still be able to rate its publisher (the owner, 12 Nov 2026: a block buys silence, not a better rating; the door
+ * property_review_write rates through a block on purpose). So when the open view has no such thread, and the caller is a party of the
+ * thread itself (`chat_threads` is read under the caller's row security), the answer is the caller's own CONFIRMED deal as the taker and
+ * nothing else: no proposed, declined or withdrawn deal, no candidates, and nothing at all for the publisher, whose side of a block
+ * stays shut. The caller already knows everything in it: it is their own deal.
+ */
+async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
+  const { rows: [t] } = await tx.query(
+    'SELECT t.party_low, t.party_high, app_account_id() AS me FROM chat_threads t WHERE t.id = $1', [threadId]);
+  if (!t) return null;
+  const me = String(t.me);
+  const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
+  const { rows: [d] } = await tx.query(
+    `SELECT ${DEAL_COLUMNS}
+       FROM property_deals d
+      WHERE d.owner_id = $2 AND d.taker_id = $1 AND d.state = 'confirmed'
+      ORDER BY d.proposed_at DESC, d.id DESC
+      LIMIT 1`, [me, other]);
+  return d ? { deal: deal(d), candidates: [] } : null;
 }
 
 /** Why a proposal is refused; each is an outcome of the door and wrote nothing. */

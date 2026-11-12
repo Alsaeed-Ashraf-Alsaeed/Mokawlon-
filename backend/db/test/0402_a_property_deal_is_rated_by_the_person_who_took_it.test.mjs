@@ -153,7 +153,7 @@ const takeDown = (table, id) => inEtl(`UPDATE ${table} SET deleted_at = now(), d
 const putBack = (table, id) => inEtl(`UPDATE ${table} SET deleted_at = NULL, deleted_by = NULL, delete_reason = NULL WHERE id = $1`, [id]);
 
 describe('0402 the vocabulary and the table say what the doors say', () => {
-  test('the tables, their keys and checks: a rating names a deal whose owner it rates and whose taker rates it, once per deal and once per pair, in halves from one to five', async () => {
+  test('the tables, their keys and checks: a rating names a deal whose owner it rates and whose taker rates it, once per deal and once per property, in halves from one to five', async () => {
     const { ad, id } = await confirmed();
     const ins = (over = {}) => {
       const v = { deal: id, property: ad, subject: ids.owner, rater: ids.taker, rate: 4, body: '', ...over };
@@ -191,14 +191,20 @@ describe('0402 the vocabulary and the table say what the doors say', () => {
     assert.equal(del.constraint, 'property_reviews_takedown_actor_needs_a_takedown', 'an actor without a takedown');
   });
 
-  test('one rating per PAIR, ever: a second deal of the same two people cannot carry a second rating', async () => {
+  test('one rating per PROPERTY, ever (owner, 12 Nov 2026): a second deal of the same ad cannot carry a second rating, and another ad of the same two people can', async () => {
     const one = await confirmed();
-    const ad2 = await contacted();
-    const two = (await propose(ids.owner, ad2, threads.taker)).deal_id;
-    assert.equal((await answer(ids.taker, two, true)).outcome, 'confirmed');
+    await inEtl("UPDATE properties SET deal_status = 'available' WHERE id = $1", [one.ad]);
+    await contact(ids.other, one.ad);
+    const again = (await propose(ids.owner, one.ad, threads.other)).deal_id;
+    assert.equal((await answer(ids.other, again, true)).outcome, 'confirmed');
     await inEtl('INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate) VALUES ($1,$2,$3,$4,5)', [one.id, one.ad, ids.owner, ids.taker]);
-    const dup = await refusalOf(() => inEtl('INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate) VALUES ($1,$2,$3,$4,5)', [two, ad2, ids.owner, ids.taker]));
-    assert.equal(dup.constraint, 'property_reviews_one_per_pair');
+    const dup = await refusalOf(() => inEtl('INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate) VALUES ($1,$2,$3,$4,5)', [again, one.ad, ids.owner, ids.other]));
+    assert.equal(dup.constraint, 'property_reviews_one_per_property');
+    // the owner's example: the SAME person rates the same owner for another thing
+    const two = await confirmed();
+    await inEtl('INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate) VALUES ($1,$2,$3,$4,5)', [two.id, two.ad, ids.owner, ids.taker]);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM property_reviews WHERE subject_id = $1 AND rater_id = $2', [ids.owner, ids.taker])).rows[0].n, 2);
+    assert.equal((await db.query("SELECT 1 FROM pg_indexes WHERE indexname = 'property_reviews_one_per_pair'")).rowCount, 0, 'the per-person index is gone');
   });
 
   test('the app reads both tables and writes neither; analytics and the worker read neither; row security is on', async () => {
@@ -386,20 +392,23 @@ describe('0402 the person named rates the owner', () => {
     await agrees(ids.owner);
   });
 
-  test('already_rated, in every shape: the deal rated twice, the PAIR\'s second deal, and a rating a moderator took down — and none of them writes or tells', async () => {
+  test('already_rated, in every shape: the deal rated twice, the PROPERTY\'s second deal, and a rating a moderator took down — and none of them writes or tells', async () => {
     const one = await confirmed();
     const w = await rate(ids.taker, one.id, 4);
     assert.equal(w.outcome, 'written');
     await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [Object.values(ids)]);
     assert.equal((await rate(ids.taker, one.id, 1)).outcome, 'already_rated');
-    // the pair's second deal (another ad of the same owner, same person)
-    const two = await confirmed();
-    assert.equal((await rate(ids.taker, two.id, 5)).outcome, 'already_rated');
-    // taken down, it is STILL the pair's one rating
+    // the property's second deal: the ad is reopened (G9) and confirmed again with another person (0401)
+    await inEtl("UPDATE properties SET deal_status = 'available' WHERE id = $1", [one.ad]);
+    await contact(ids.other, one.ad);
+    const again = (await propose(ids.owner, one.ad, threads.other)).deal_id;
+    assert.equal((await answer(ids.other, again, true)).outcome, 'confirmed');
+    assert.equal((await rate(ids.other, again, 5)).outcome, 'already_rated');
+    // taken down, it is STILL the property's one rating
     await takeDown('property_reviews', w.review_id);
     assert.equal((await rate(ids.taker, one.id, 5)).outcome, 'already_rated');
-    assert.equal((await rate(ids.taker, two.id, 5)).outcome, 'already_rated');
-    assert.equal(await reviewsOfDeal(two.id), 0);
+    assert.equal((await rate(ids.other, again, 5)).outcome, 'already_rated');
+    assert.equal(await reviewsOfDeal(again), 0);
     assert.equal((await notices(ids.owner)).filter((n) => n.type === 'propertyRated').length, 0, 'a refused rating told nobody');
     assert.equal(Number((await reviewRow(w.review_id)).rate), 4, 'the first rating was not touched');
     assert.deepEqual(await ratingRow(ids.owner), { project_count: 0, project_sum: 0, property_count: 0, property_sum: 0 }, 'the takedown took it out of the counter');
@@ -491,7 +500,7 @@ describe('0402 two replies at once end in one reply and one notice', () => {
 });
 
 describe('0402 the button\'s question is the door\'s rule', () => {
-  test('may the caller rate this deal now: the person named, confirmed, nothing rated for the deal or the pair — and never anybody else', async () => {
+  test('may the caller rate this deal now: the person named, confirmed, nothing rated for the property — and never anybody else', async () => {
     const fresh = await confirmed();
     assert.equal(await can(ids.taker, fresh.id), true);
     for (const who of [ids.owner, ids.stranger, ids.other]) assert.equal(await can(who, fresh.id), false, 'not the person named');
@@ -507,24 +516,31 @@ describe('0402 the button\'s question is the door\'s rule', () => {
     }
   });
 
-  test('it agrees with the door in every state — fresh, rated, the pair\'s other deal, taken down: yes exactly when the door would write', async () => {
-    const one = await confirmed(); const two = await confirmed();
+  test('it agrees with the door in every state — fresh, rated, the property\'s other deal, another property, taken down: yes exactly when the door would write', async () => {
+    const one = await confirmed();
     assert.equal(await can(ids.taker, one.id), true, 'fresh');
     const w = (await rate(ids.taker, one.id, 4)).review_id;     // the door wrote, as the question said it would
-    const cases = [['the deal is rated', one.id], ['the pair is rated (the other deal)', two.id]];
-    for (const [label, d] of cases) {
-      assert.equal(await can(ids.taker, d), false, label);
-      assert.equal((await rate(ids.taker, d, 3)).outcome, 'already_rated', label);
+    await inEtl("UPDATE properties SET deal_status = 'available' WHERE id = $1", [one.ad]);
+    await contact(ids.other, one.ad);
+    const again = (await propose(ids.owner, one.ad, threads.other)).deal_id;
+    assert.equal((await answer(ids.other, again, true)).outcome, 'confirmed');
+    const elsewhere = await confirmed();     // ANOTHER ad of the same owner, by the same person: another thing
+    const cases = [['the deal is rated', ids.taker, one.id], ['the property is rated (its other deal)', ids.other, again]];
+    for (const [label, who, d] of cases) {
+      assert.equal(await can(who, d), false, label);
+      assert.equal((await rate(who, d, 3)).outcome, 'already_rated', label);
     }
+    assert.equal(await can(ids.taker, elsewhere.id), true, 'another property of the same owner is another thing');
     await takeDown('property_reviews', w);
-    for (const [label, d] of cases) {
-      assert.equal(await can(ids.taker, d), false, `${label}, taken down: the door and the question both still count it`);
-      assert.equal((await rate(ids.taker, d, 3)).outcome, 'already_rated', `${label}, taken down`);
+    for (const [label, who, d] of cases) {
+      assert.equal(await can(who, d), false, `${label}, taken down: the door and the question both still count it`);
+      assert.equal((await rate(who, d, 3)).outcome, 'already_rated', `${label}, taken down`);
     }
     // and with the rating gone altogether (the loader or a hard delete), both say yes again
     await inEtl('DELETE FROM property_reviews WHERE id = $1', [w]);
-    assert.equal(await can(ids.taker, two.id), true);
-    assert.equal((await rate(ids.taker, two.id, 3)).outcome, 'written');
+    assert.equal(await can(ids.other, again), true);
+    assert.equal((await rate(ids.other, again, 3)).outcome, 'written');
+    assert.equal((await rate(ids.taker, elsewhere.id, 5)).outcome, 'written', 'and the same two people rate each other for the other property');
   });
 });
 
@@ -561,18 +577,22 @@ describe('0402 two sends at once end in one rating and no exception, and the loc
     assert.deepEqual(await ratingRow(ids.owner), { project_count: 0, project_sum: 0, property_count: 1, property_sum: 5 });
   });
 
-  test('two DEALS of one pair at once (different ads, so no ad lock in common): the second waits at the unique index, then already_rated, no exception', async () => {
-    const one = await confirmed(); const two = await confirmed();
-    const a = await session(ids.taker), b = await session(ids.taker);
+  test('two DEALS of one property at once (a reopened ad, two takers): the second waits for the ad, then already_rated, no exception', async () => {
+    const one = await confirmed();
+    await inEtl("UPDATE properties SET deal_status = 'available' WHERE id = $1", [one.ad]);
+    await contact(ids.other, one.ad);
+    const again = (await propose(ids.owner, one.ad, threads.other)).deal_id;
+    assert.equal((await answer(ids.other, again, true)).outcome, 'confirmed');
+    const a = await session(ids.taker), b = await session(ids.other);
     try {
       assert.equal((await a.query('SELECT outcome FROM property_review_write($1, 5, $2)', [one.id, 'a'])).rows[0].outcome, 'written');
-      const pending = b.query('SELECT outcome FROM property_review_write($1, 2, $2)', [two.id, 'b']); pending.catch(() => {});
-      assert.ok(await waitBlocked(b.processID), 'the second deal of the pair did not wait');
+      const pending = b.query('SELECT outcome FROM property_review_write($1, 2, $2)', [again, 'b']); pending.catch(() => {});
+      assert.ok(await waitBlocked(b.processID), 'the second deal of the property did not wait');
       await a.query('COMMIT');
       assert.equal((await pending).rows[0].outcome, 'already_rated');
       await b.query('COMMIT');
     } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
-    assert.equal(await reviewsOfDeal(one.id) + await reviewsOfDeal(two.id), 1);
+    assert.equal(await reviewsOfDeal(one.id) + await reviewsOfDeal(again), 1);
     await agrees(ids.owner);
   });
 
@@ -604,6 +624,41 @@ describe('0402 two sends at once end in one rating and no exception, and the loc
     const { ad, id } = await confirmed();
     const r = await probe('SELECT id FROM property_deals WHERE id = $1 FOR UPDATE', [id], id, ad, 'ad');
     assert.deepEqual(r, { code: '55P03', out: 'written' });
+  });
+
+  // N1 of the S-B audit (12 Nov 2026). The OWNER's account row is what account_delete (0398) takes FIRST, then it touches the owner's ads;
+  // a door that held the ad's row while it waited for the account's row was killed by it (40P01). Accounts first, then the ad, then the deal.
+  async function accountsFirst(door, doorArgs, getIds) {
+    const { ad, id, who } = await getIds();
+    const holder = new pg.Client({ connectionString: OWNER_URL }); const waiter = await session(who);
+    await holder.connect();
+    try {
+      await holder.query('BEGIN'); await holder.query('SELECT id FROM accounts WHERE id = $1 FOR UPDATE', [ids.owner]);
+      const pending = waiter.query(door, doorArgs(id)); pending.catch(() => {});
+      assert.ok(await waitBlocked(waiter.processID), 'the door did not wait for the owner\'s account row');
+      const codes = [];
+      for (const [q, target] of [['SELECT id FROM properties WHERE id = $1 FOR UPDATE NOWAIT', ad], ['SELECT id FROM property_deals WHERE id = $1 FOR UPDATE NOWAIT', id]]) {
+        await db.query('BEGIN'); try { await db.query(q, [target]); codes.push(null); } catch (e) { codes.push(e.code); } finally { await db.query('ROLLBACK'); }
+      }
+      // while it waits it holds NEITHER the ad's row NOR the deal's
+      assert.deepEqual(codes, [null, null], 'it took the ad or the deal before the owner\'s account');
+      // and the real interleaving: account_delete\'s second step touches the owner's ad while the door waits: the two must queue, not deadlock
+      await holder.query('UPDATE properties SET owner_visible = owner_visible WHERE id = $1', [ad]);
+      await holder.query('COMMIT');
+      const out = (await pending).rows[0].outcome; await waiter.query('COMMIT');
+      return out;
+    } catch (e) { if (e.code === '40P01') assert.fail(`deadlock detected: ${e.message}`); throw e; }
+    finally { await holder.query('ROLLBACK').catch(() => {}); await waiter.query('ROLLBACK').catch(() => {}); await holder.end(); await waiter.end(); }
+  }
+  test('N1, the rating door: the owner\'s account row is held and then the owner\'s ad is touched (account_delete\'s two steps): the door queues behind them, holds nothing meanwhile, and writes', async () => {
+    const out = await accountsFirst('SELECT outcome FROM property_review_write($1, 4, $2)', (id) => [id, 'x'],
+      async () => { const c = await confirmed(); return { ad: c.ad, id: c.id, who: ids.taker }; });
+    assert.equal(out, 'written');
+  });
+  test('N1, S-A\'s answer door (0396): the same order, the same queueing, and the answer lands', async () => {
+    const out = await accountsFirst('SELECT outcome FROM property_deal_answer($1, true)', (id) => [id],
+      async () => { const p = await proposed(); return { ad: p.ad, id: p.id, who: ids.taker }; });
+    assert.equal(out, 'confirmed');
   });
 });
 

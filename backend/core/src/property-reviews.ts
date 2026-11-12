@@ -6,7 +6,7 @@
 // object (`Deal`, with its `review` and `canRate`) wherever it meets a deal. contract-deal-rating-profile.md v2.2 is the design.
 //
 // WHAT IS NOT HERE ON PURPOSE: no refusal for a block (a block does not rewrite history, 0261) and no meter (the table's two unique
-// indexes, one rating per deal and one per pair, are the bound); no door for a moderator's takedown (a later batch, if the owner wants a
+// indexes, one rating per deal and one per property, are the bound); no door for a moderator's takedown (a later batch, if the owner wants a
 // property rating reportable).
 import type { Queryer } from './properties.ts';
 import { dealById, type Deal } from './deals.ts';

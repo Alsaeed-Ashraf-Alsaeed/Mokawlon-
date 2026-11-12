@@ -374,7 +374,7 @@ describe('POST /api/v1/deals/:id/answer — the person named answers', () => {
     } finally { await app.close(); }
   });
 
-  test('a REOPENED ad (0401): the owner reopens a closed ad through G10, proposes to someone else, and that person\'s yes is 200 confirmed — it was a 500', async (c) => {
+  test('a REOPENED ad (0401): the owner reopens a closed ad through G9, proposes to someone else, and that person\'s yes is 200 confirmed — it was a 500', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const { ad, id } = await proposed(app);
@@ -600,6 +600,57 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [t.id, o.id]); }
       assert.equal((await strip(app, o, 'nope')).statusCode, 400);
       assert.equal((await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: APP })).statusCode, 401);
+    } finally { await app.close(); }
+  });
+
+  test('a BLOCKED pair (owner, 12 Nov 2026): the person who TOOK the property still reads the confirmed deal with canRate and rates through the block; the publisher and a stranger read nothing', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread, id } = await proposed(app);
+      assert.equal((await answer(app, t, id, true)).statusCode, 200);
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [o.id, t.id]);
+      try {
+        const mine = await strip(app, t, thread);
+        assert.equal(mine.statusCode, 200, 'the taker reads the confirmed deal although the publisher blocked them');
+        const body = mine.json();
+        assert.deepEqual([body.deal.state, body.deal.canRate, body.deal.review, body.candidates], ['confirmed', true, null, []]);
+        assert.ok(!JSON.stringify(body).includes(o.id), 'and no account id of the publisher comes with it');
+        assert.deepEqual(refusal(await strip(app, o, thread)), { status: 404, code: 'not_found' });      // the publisher's side of a block stays shut
+        assert.deepEqual(refusal(await strip(app, s, thread)), { status: 404, code: 'not_found' });      // a stranger never reads it
+        const r = await app.inject({ method: 'POST', url: `/api/v1/deals/${id}/review`, headers: t.headers, payload: { rate: 4 } });
+        assert.equal(r.statusCode, 200, 'and the rating goes through the block');
+        const after = (await strip(app, t, thread)).json().deal;
+        assert.deepEqual([after.canRate, after.review.rate], [false, 4]);
+      } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [o.id, t.id]); }
+    } finally { await app.close(); }
+  });
+
+  test('a BLOCKED pair with only a PROPOSED deal: nothing is read — the block still buys silence for everything but the rating', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread } = await proposed(app);
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [o.id, t.id]);
+      try { assert.deepEqual(refusal(await strip(app, t, thread)), { status: 404, code: 'not_found' }); }
+      finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [o.id, t.id]); }
+    } finally { await app.close(); }
+  });
+
+  test('N3 of the S-B audit: a taken-down rating is shown on a deal to nobody, not even to a LISTED moderator who owns it once the code gate is open (0403)', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread, id } = await proposed(app);
+      assert.equal((await answer(app, t, id, true)).statusCode, 200);
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/deals/${id}/review`, headers: t.headers, payload: { rate: 3 } })).statusCode, 200);
+      assert.equal((await strip(app, o, thread)).json().deal.review.rate, 3, 'before the takedown the owner reads it');
+      await inEtl("UPDATE property_reviews SET deleted_at = now(), deleted_by = $2, delete_reason = 'x' WHERE deal_id = $1", [id, s.id]);
+      await inEtl('INSERT INTO moderators (account_id) VALUES ($1)', [o.id]);
+      await inEtl("INSERT INTO app_config (key, value, note, is_public) VALUES ('moderator_second_factor', '{\"required\": false}'::jsonb, 'test', false)");
+      try {
+        assert.equal((await strip(app, o, thread)).json().deal.review, null, 'taken down: nobody reads it on the deal, the gate open or not');
+      } finally {
+        await inEtl("DELETE FROM app_config WHERE key = 'moderator_second_factor'");
+        await inEtl('DELETE FROM moderators WHERE account_id = $1', [o.id]);
+      }
     } finally { await app.close(); }
   });
 });

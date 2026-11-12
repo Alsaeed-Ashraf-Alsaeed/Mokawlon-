@@ -5,8 +5,8 @@
 // false), so the app redraws the strip from the answer; the strip's own read (GET /chats/:id/deal) carries the same two fields.
 // "Not yours" and "not there" are ONE answer, 404, on the first: a deal id cannot be walked to learn whose it is.
 // Refusals: 400 validation_failed (stars not in halves from one to five, words over 400), 404 not_found, 409 conflict with a reason —
-// `not_confirmed` (proposed, declined, withdrawn or voided) or `already_rated` (this deal OR this pair has its rating, taken down or
-// not: one rating per pair, ever). NO 403 `blocked` and NO 429: a block does not rewrite history (0261), and the two unique indexes
+// `not_confirmed` (proposed, declined, withdrawn or voided) or `already_rated` (this deal OR this PROPERTY has its rating, taken down or
+// not: one rating per property, ever; the same person may rate the same owner for another property, owner 12 Nov 2026). NO 403 `blocked` and NO 429: a block does not rewrite history (0261), and the two unique indexes
 // are the bound. The reply's refusals are F3's (reviews/:id/reply): 404, 403 forbidden `not_the_subject`, 409 `already_replied`, 400.
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';

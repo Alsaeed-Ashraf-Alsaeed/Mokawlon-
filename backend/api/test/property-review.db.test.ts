@@ -251,7 +251,7 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
     } finally { await app.close(); }
   });
 
-  test('409 already_rated, three ways — the deal twice, the PAIR\'s second deal, a rating taken down — and none of them writes or tells', async (c) => {
+  test('409 already_rated, two ways — the deal twice and a rating taken down — and neither writes or tells; ANOTHER ad of the same two people is its own thing and is rated (owner, 12 Nov 2026)', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const one = await confirmed(app);
@@ -260,16 +260,18 @@ describe('POST /api/v1/deals/:id/review — the person named rates the owner', (
       await clearInbox();
       const again = await review(app, t, one.id, { rate: 1 });
       assert.deepEqual(refusal(again), { status: 409, code: 'conflict', reason: 'already_rated' });
-      const two = await confirmed(app);      // the pair's second deal
-      assert.deepEqual(refusal(await review(app, t, two.id, { rate: 5 })), { status: 409, code: 'conflict', reason: 'already_rated' });
-      assert.equal((await strip(app, t, two.thread)).json().deal.canRate, false, 'the strip does not offer what the door refuses');
-      // taken down: still the pair\'s one rating; the strip reads it as none and does not offer another
+      // taken down: still the property's one rating; the strip reads it as none and does not offer another
       await inEtl("UPDATE property_reviews SET deleted_at = now(), deleted_by = $2, delete_reason = 'x' WHERE deal_id = $1", [one.id, s.id]);
       assert.deepEqual(refusal(await review(app, t, one.id, { rate: 5 })), { status: 409, code: 'conflict', reason: 'already_rated' });
       const st = (await strip(app, t, one.thread)).json().deal;
       assert.deepEqual([st.review, st.canRate], [null, false]);
-      assert.deepEqual((await notices(o)).filter((n) => n.type === 'propertyRated'), []);
-      assert.equal((await reviewRows(two.id)).length, 0);
+      assert.deepEqual((await notices(o)).filter((n) => n.type === 'propertyRated'), [], 'a refused rating told nobody');
+      // ANOTHER ad of the same two people is another thing: the strip offers it, it is rated, and the owner is told once
+      const two = await confirmed(app);
+      assert.equal((await strip(app, t, two.thread)).json().deal.canRate, true, 'the strip offers it');
+      assert.equal((await review(app, t, two.id, { rate: 5 })).statusCode, 200);
+      assert.equal((await notices(o)).filter((n) => n.type === 'propertyRated').length, 1);
+      assert.equal((await reviewRows(two.id)).length, 1);
     } finally { await app.close(); }
   });
 
