@@ -1,0 +1,302 @@
+// منصة مقاولون — S-H: what a deal still asks of the caller, for the banner the app keeps on top until it is done, over HTTP, against the
+// database (owner, 12 Nov 2026: «a banner on the top that should be always there for the other party to tell them to accept or refuse and
+// to rate»).
+//
+// The deals are made through the routes where the step is what is being proved (a proposal, an answer, a rating), and written as the
+// loader writes rows where a fixture needs more of them than the meters allow (ten an hour per owner). Proved here: both lists always
+// present; a proposal is to answer, a confirmed deal to rate, and each leaves when it is done; what asks nothing (a decline, a
+// withdrawal, a proposal whose ad left the live set, the publisher's side, a stranger); a block hides the answer the door would refuse
+// and keeps the rating the door would take; a property rated once asks its next taker nothing; a gone publisher asks nothing; ten
+// each, newest first; a blank title reads as a word; nothing about the publisher rides on it; and both statements walk their index.
+import { test, describe, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { myDealTasks, NO_TITLE } from '../../core/src/deal-tasks.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const O = '+966552180190', T = '+966552180191', S = '+966552180192';
+const PHONES = [O, T, S];
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+/** o: publishes the ads. t: contacts them and is named. s: a stranger, and the second taker of a reopened ad. */
+let o: Who, t: Who, s: Who;
+const TITLE = 'شقة للبيع في حي الياسمين';
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+type Server = ReturnType<typeof buildServer>;
+
+async function inEtl(sql: string, params: unknown[] = []): Promise<pg.QueryResult> {
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); const r = await owner!.query(sql, params); await owner!.query('COMMIT'); return r; }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const fresh = async () => {
+  const ids = [o.id, t.id, s.id];
+  await inEtl('DELETE FROM property_deals WHERE owner_id = ANY($1) OR taker_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM advert_contacts WHERE owner_id = ANY($1) OR other_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM blocks WHERE blocker_id = ANY($1) OR blocked_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM properties WHERE owner_id = ANY($1)', [ids]);
+  await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = ANY($1)', [ids]);
+  await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair', 'chat_by_advert')");
+  await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [ids]);
+};
+async function clean(): Promise<void> {
+  const mine = 'SELECT id FROM accounts WHERE phone = ANY($1)';
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  for (const table of ['property_deals WHERE owner_id IN (M) OR taker_id IN (M)', 'account_ratings WHERE account_id IN (M)',
+    'advert_contacts WHERE owner_id IN (M) OR other_id IN (M)', 'notifications WHERE account_id IN (M)', 'blocks WHERE blocker_id IN (M) OR blocked_id IN (M)',
+    'properties WHERE owner_id IN (M)', 'conversations WHERE party_low IN (M) OR party_high IN (M)']) {
+    await inEtl(`DELETE FROM ${table.replaceAll('(M)', `(${mine})`)}`, [PHONES]);
+  }
+  await inEtl("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
+  await inEtl('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+}
+
+let n = 0;
+/** One property of `by`, live as the board reads it (the photo floor, a licence, approved). */
+async function advert(by: Who, title = TITLE): Promise<string> {
+  let id: string;
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    id = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, $3, 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345', ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400)) RETURNING id`,
+      [by.id, `tasks-${process.pid}-${++n}`, title])).rows[0].id as string;
+    await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  await inEtl(`UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days' WHERE id = $1`, [id]);
+  return id;
+}
+
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, c) => { sent.set(p, c); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = serve();
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    };
+    try { o = await signIn(O, 'ناشر'); t = await signIn(T, 'آخذ'); s = await signIn(S, 'غريب'); } finally { await first.close(); }
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+beforeEach(async () => { if (pool) await fresh(); });
+function needDb(c: { skip(r: string): void }): boolean { if (pool) return false; c.skip(`no database: ${why}`); return true; }
+
+const tasks = (app: Server, who: Who) => app.inject({ method: 'GET', url: '/api/v1/me/deal-tasks', headers: who.headers });
+const body = async (app: Server, who: Who) => { const r = await tasks(app, who); assert.equal(r.statusCode, 200, r.body); return JSON.parse(r.body); };
+const NONE = { toAnswer: [], toRate: [] };
+/** `who` contacts `ad` through the app; the pair's one thread comes back. */
+async function contact(app: Server, who: Who, ad: string): Promise<string> {
+  const r = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: who.headers, payload: { propertyId: ad } });
+  assert.equal(r.statusCode, 200, r.body);
+  return r.json().id as string;
+}
+/** o proposes `ad` to the other party of `thread`. */
+async function propose(app: Server, ad: string, thread: string): Promise<{ id: string; proposedAt: string }> {
+  await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair')");
+  const r = await app.inject({ method: 'POST', url: `/api/v1/properties/${ad}/deal`, headers: o.headers, payload: { threadId: thread } });
+  assert.equal(r.statusCode, 200, r.body);
+  return r.json().deal;
+}
+const answer = async (app: Server, who: Who, deal: string, accept: boolean) => {
+  const r = await app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/answer`, headers: who.headers, payload: { accept } });
+  assert.equal(r.statusCode, 200, r.body);
+  return r.json().deal as { id: string; answeredAt: string };
+};
+const rate = (app: Server, who: Who, deal: string) =>
+  app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/review`, headers: who.headers, payload: { rate: 4.5, body: 'ممتاز' } });
+
+describe('S-H: what a deal still asks of the caller', () => {
+  test('a proposal is to answer, then a confirmed deal is to rate, then nothing; the publisher and a stranger are asked nothing at any step', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      for (const who of [o, t, s]) assert.deepEqual(await body(app, who), NONE, 'both lists are always there, empty');
+      const ad = await advert(o);
+      const thread = await contact(app, t, ad);
+      const d = await propose(app, ad, thread);
+      const asked = await tasks(app, t);
+      assert.deepEqual(JSON.parse(asked.body), { toAnswer: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: d.proposedAt }], toRate: [] });
+      // Nothing of the publisher's rides on it: no account id, no phone.
+      assert.ok(!asked.body.includes(o.id));
+      for (const p of PHONES) assert.ok(!asked.body.includes(p.slice(4)));
+      assert.deepEqual(await body(app, o), NONE, 'the publisher proposed and waits: it is asked nothing');
+      assert.deepEqual(await body(app, s), NONE);
+      const yes = await answer(app, t, d.id, true);
+      assert.deepEqual(await body(app, t), { toAnswer: [], toRate: [{ dealId: d.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt }] });
+      assert.deepEqual(await body(app, o), NONE, 'the publisher is never asked to rate');
+      assert.equal((await rate(app, t, d.id)).statusCode, 200);
+      assert.deepEqual(await body(app, t), NONE, 'rated: the banner has nothing left');
+      // A stale banner's tap is refused by the door as it already is: answering a settled deal, rating a rated property.
+      const again = await app.inject({ method: 'POST', url: `/api/v1/deals/${d.id}/answer`, headers: t.headers, payload: { accept: true } });
+      assert.deepEqual([again.statusCode, again.json().error.reason], [409, 'deal_settled']);
+      const twice = await rate(app, t, d.id);
+      assert.deepEqual([twice.statusCode, twice.json().error.reason], [409, 'already_rated']);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me/deal-tasks', headers: APP })).statusCode, 401, 'not signed in');
+    } finally { await app.close(); }
+  });
+
+  test('a decline, a withdrawal and a proposal whose ad left the live set by time ask nothing', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const ad1 = await advert(o), ad2 = await advert(o, 'دور للإيجار'), ad3 = await advert(o, 'أرض تجارية');
+      const thread = await contact(app, t, ad1);
+      await contact(app, t, ad2); await contact(app, t, ad3);
+      const d1 = await propose(app, ad1, thread);
+      await answer(app, t, d1.id, false);
+      const d2 = await propose(app, ad2, thread);
+      assert.equal((await app.inject({ method: 'POST', url: `/api/v1/deals/${d2.id}/withdraw`, headers: o.headers })).statusCode, 200);
+      const d3 = await propose(app, ad3, thread);
+      assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [d3.id]);
+      // The ad's run ends: no row changes, and the strip reads the proposal as voided; the banner does not ask for it.
+      await inEtl("UPDATE properties SET expires_at = now() - interval '1 second' WHERE id = $1", [ad3]);
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: t.headers })).json().deal.state, 'voided');
+      assert.deepEqual(await body(app, t), NONE);
+    } finally { await app.close(); }
+  });
+
+  test('a block hides the proposal (the answer door refuses it) and keeps the rating (the rating door takes it), either way round', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const ad1 = await advert(o), ad2 = await advert(o, 'فيلا للبيع');
+      const thread = await contact(app, t, ad1);
+      await contact(app, t, ad2);
+      const took = await propose(app, ad1, thread);
+      const yes = await answer(app, t, took.id, true);
+      const open = await propose(app, ad2, thread);
+      assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [open.id]);
+      for (const [blocker, blocked] of [[o, t], [t, o]]) {
+        await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker.id, blocked.id]);
+        assert.deepEqual(await body(app, t),
+          { toAnswer: [], toRate: [{ dealId: took.id, kind: 'property', title: TITLE, threadId: thread, at: yes.answeredAt }] }, `${blocker === o ? 'o' : 't'} blocked`);
+        const refused = await app.inject({ method: 'POST', url: `/api/v1/deals/${open.id}/answer`, headers: t.headers, payload: { accept: true } });
+        assert.deepEqual([refused.statusCode, refused.json().error.code], [403, 'blocked'], 'CONTROL: the door refuses what the banner hides');
+        await inEtl('DELETE FROM blocks WHERE blocker_id = $1', [blocker.id]);
+      }
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [o.id, t.id]);
+      assert.equal((await rate(app, t, took.id)).statusCode, 200, 'CONTROL: the door takes what the banner keeps');
+      assert.deepEqual(await body(app, t), NONE);
+    } finally { await app.close(); }
+  });
+
+  test('a property is rated once: its next taker is asked nothing to rate; a publisher who left asks nothing', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      const ad = await advert(o);
+      const first = await propose(app, ad, await contact(app, t, ad));
+      await answer(app, t, first.id, true);
+      assert.equal((await rate(app, t, first.id)).statusCode, 200);
+      // Reopened (0401), taken by s: confirmed, but the property has its one rating.
+      await inEtl("UPDATE properties SET deal_status = 'available' WHERE id = $1", [ad]);
+      const second = await propose(app, ad, await contact(app, s, ad));
+      await answer(app, s, second.id, true);
+      assert.deepEqual(await body(app, s), NONE);
+      // A confirmed, unrated deal of a publisher whose account is then deleted: no profile left to rate.
+      const ad2 = await advert(o, 'شقة أخرى');
+      const third = await propose(app, ad2, await contact(app, t, ad2));
+      await answer(app, t, third.id, true);
+      assert.equal((await body(app, t)).toRate.length, 1);
+      await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [o.id]);
+      assert.deepEqual(await body(app, t), NONE);
+    } finally { await app.close(); }
+  });
+
+  test('ten of each, newest deal first, and a blank title reads as a word', async (c) => {
+    if (needDb(c)) return;
+    const app = serve();
+    try {
+      // More deals than the meters let one owner propose in an hour: written as the loader writes them.
+      const thread = await contact(app, t, await advert(o));
+      const made: { answer: string[]; rate: string[] } = { answer: [], rate: [] };
+      // Ten is the wire's promise, written here and not read from the code (a constant read from the code moves with it: measured).
+      const TEN = 10;
+      for (let k = 0; k < TEN + 2; k++) {
+        for (const state of ['proposed', 'confirmed'] as const) {
+          const ad = await advert(o, k === TEN + 1 ? 'عقار جديد' : TITLE);
+          const id = (await inEtl(`INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, proposed_at, answered_at)
+            VALUES ($1, $2, $3, $4, $5::text::property_deal_state, now() - interval '1 hour' + $6::int * interval '1 minute',
+                    CASE WHEN $5::text = 'confirmed' THEN now() END) RETURNING id`,
+            [ad, o.id, t.id, k === TEN + 1 ? '   ' : TITLE, state, k])).rows[0].id as string;
+          (state === 'proposed' ? made.answer : made.rate).unshift(id);
+        }
+      }
+      const got = await body(app, t);
+      assert.deepEqual(got.toAnswer.map((x: { dealId: string }) => x.dealId), made.answer.slice(0, TEN));
+      assert.deepEqual(got.toRate.map((x: { dealId: string }) => x.dealId), made.rate.slice(0, TEN));
+      assert.deepEqual([made.answer.length, got.toAnswer.length, got.toRate.length], [12, 10, 10]);
+      assert.deepEqual([got.toAnswer[0].title, got.toRate[0].title, got.toAnswer[1].title], [NO_TITLE, NO_TITLE, TITLE]);
+      for (const x of [...got.toAnswer, ...got.toRate]) assert.equal(x.threadId, thread);
+    } finally { await app.close(); }
+  });
+
+  test('each statement walks its own state\'s index, against a table where the other indexes are dearer', async (c) => {
+    if (needDb(c)) return;
+    // NOT ON AN EMPTY TABLE: there every index costs one page, and the planner took `property_deals_one_open` (every open proposal on the
+    // site) for the caller's proposals as readily as this one (measured). And not for a caller with few deals: there the plain
+    // `property_deals_taker` reads them all in a page, and the planner rightly takes it (measured too). The index is for the person it
+    // was made for — one who has collected many deals that ask nothing (400 declined here) — beside a site with other open proposals
+    // (400 to somebody else), the statistics read, as a board's plan is read against data of a size.
+    await owner!.query('BEGIN');
+    try {
+      await owner!.query("SELECT set_config('app.role', 'etl', true)");
+      const ads = (await owner!.query(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number, ad_license_expiry)
+        SELECT $1, 'tasks-plan-' || $2 || '-' || g, 'إعلان', 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345', ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400)
+          FROM generate_series(1, 800) g RETURNING id`, [o.id, String(process.pid)])).rows.map((r) => r.id as string);
+      await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) SELECT p, k, 'https://x/' || k || '.webp' FROM unnest($1::uuid[]) p, generate_series(1, 3) k`, [ads]);
+      await owner!.query(`INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, answered_at)
+        SELECT p, $2, CASE WHEN n <= 400 THEN $3 ELSE $4 END::uuid, 'إعلان', (CASE WHEN n <= 400 THEN 'declined' ELSE 'proposed' END)::property_deal_state,
+               CASE WHEN n <= 400 THEN now() END
+          FROM unnest($1::uuid[]) WITH ORDINALITY AS u(p, n)`, [ads, o.id, t.id, s.id]);
+      await owner!.query('COMMIT');
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+    await owner!.query('ANALYZE property_deals');
+    const client = await pool!.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [t.id]);
+      for (const off of ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']) await client.query(`SET LOCAL ${off} = off`);
+      const used: string[] = [];
+      await myDealTasks({ query: async (sql: string, params?: unknown[]) => {
+        const plan = (await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0].Plan;
+        type Node = Record<string, unknown> & { Plans?: Node[] };
+        const walk = (x: Node): void => {
+          if (x['Relation Name'] === 'property_deals') used.push(String(x['Index Name'] ?? x['Node Type']));
+          // A policy's own reads (SubPlan, InitPlan) are not the list's scan; the fenced CTE is (an InitPlan named `CTE mine`).
+          (x.Plans ?? []).filter((y) => !['SubPlan', 'InitPlan'].includes(String(y['Parent Relationship'])) || String(y['Subplan Name']).startsWith('CTE ')).forEach(walk);
+        };
+        walk(plan as Node);
+        return client.query(sql, params);
+      } } as never);
+      assert.deepEqual(used, ['property_deals_taker_proposed', 'property_deals_taker_confirmed']);
+    } finally { await client.query('ROLLBACK'); client.release(); }
+  });
+});

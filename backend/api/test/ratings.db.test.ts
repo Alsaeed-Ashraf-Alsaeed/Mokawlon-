@@ -1,0 +1,315 @@
+// منصة مقاولون — S-R: the caller's own ratings page and the profile's rating card, over HTTP, against the database (owner, 12 Nov 2026:
+// one page with every rating type; the card is «a combination or the average of the three types»; «be precise and guess all the cases»).
+//
+// The ratings are written as the loader writes rows (app.role etl), so a fixture can name its times and its kinds exactly; the doors that
+// write them are proved where they live (0271, 0402). What is proved HERE is what the reads make of them: the summary by value (count-
+// weighted, rounded half away from zero, null at nothing), the list by value and in order across the two tables (a tie on the time broken
+// by the id), what is left out (taken down, written by the caller, about somebody else), how a deleted writer shows, that the pages
+// partition the set under every kind, that a cursor of another list or kind is 400 `bad_cursor`, that GET /me carries the same summary,
+// and that each half of the list walks its index.
+import { test, describe, before, beforeEach, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import pg from 'pg';
+import { buildServer } from '../src/server.ts';
+import { makeSigner, makeVerifier } from '../src/tokens.ts';
+import { jwkSet } from '../src/jwks.ts';
+import type { AuthDeps } from '../src/auth-config.ts';
+import { describeRejection } from '../../core/src/errors.ts';
+import { encodeCursor } from '../../core/src/cursor.ts';
+import { myRatings, NO_NAME, NO_PROJECT_TITLE } from '../../core/src/ratings.ts';
+
+const CONN = process.env.DATABASE_URL ?? '';
+const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
+let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
+// Declared in backend/etl/fixtures/known-numbers.txt. The writers of the ratings never sign in: they carry a tag, not a phone.
+const S = '+966552180180', C = '+966552180181';
+const PHONES = [S, C];
+const TAG = 'sr-ratings-';
+const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
+  publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
+const sent = new Map<string, string>();
+let auth: AuthDeps;
+type Who = { id: string; headers: Record<string, string> };
+/** s: the rated account the page is about. c: a second one, rated by the same people (isolation, rounding). */
+let s: Who, c: Who;
+/** The writers: a (a name and a picture), b (deleted in one test), d (rates only a property, and shares a thread with s). */
+let a = '', b = '', d = '';
+const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
+const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
+type Server = ReturnType<typeof buildServer>;
+
+async function inEtl(sql: string, params: unknown[] = []): Promise<pg.QueryResult> {
+  await owner!.query('BEGIN');
+  try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); const r = await owner!.query(sql, params); await owner!.query('COMMIT'); return r; }
+  catch (e) { await owner!.query('ROLLBACK'); throw e; }
+}
+const MINE = "SELECT id FROM accounts WHERE phone = ANY($1) OR legacy_phone LIKE $2";
+/** Every rating, hire, project, deal, ad and thread of the cast, in the order their keys allow. */
+async function wipe(): Promise<void> {
+  const p = [PHONES, `${TAG}%`];
+  await inEtl(`DELETE FROM reviews WHERE subject_id IN (${MINE}) OR rater_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM engagements WHERE customer_id IN (${MINE}) OR contractor_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM requests WHERE customer_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM property_deals WHERE owner_id IN (${MINE}) OR taker_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM properties WHERE owner_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM conversations WHERE party_low IN (${MINE}) OR party_high IN (${MINE})`, p);
+  await inEtl(`DELETE FROM notifications WHERE account_id IN (${MINE})`, p);
+  await inEtl(`UPDATE accounts SET deleted_at = NULL WHERE id IN (${MINE})`, p);
+}
+async function clean(): Promise<void> {
+  await owner!.query("DELETE FROM rate_limits WHERE key IN (SELECT id::text FROM accounts WHERE phone = ANY($1)) OR key = ANY($1) OR key = '127.0.0.1'", [PHONES]);
+  await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [PHONES]);
+  await wipe();
+  await inEtl(`DELETE FROM account_ratings WHERE account_id IN (${MINE})`, [PHONES, `${TAG}%`]);
+  await inEtl('DELETE FROM accounts WHERE phone = ANY($1) OR legacy_phone LIKE $2', [PHONES, `${TAG}%`]);
+}
+
+let n = 0;
+/** A project rating. `hire`: a real hire behind it, the subject the contractor (or, `subjectIsCustomer`, the customer); else legacy. */
+async function projectRating(o: { subject: string; rater: string; rate: number; at: string; type?: string | null; hire?: boolean;
+  subjectIsCustomer?: boolean; reply?: string; takenDown?: boolean; body?: string }): Promise<{ id: string; request: string | null }> {
+  let request: string | null = null, engagement: string | null = null;
+  if (o.hire !== false) {
+    const customer = o.subjectIsCustomer ? o.subject : o.rater, contractor = o.subjectIsCustomer ? o.rater : o.subject;
+    request = (await inEtl(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, project_type_key)
+      VALUES ($1, $2, 'مشروع للتقييم', 'open', now(), now(), $3) RETURNING id`, [customer, `${TAG}${process.pid}-${++n}`, o.type ?? null])).rows[0].id;
+    engagement = (await inEtl(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, completed_at)
+      VALUES ($1, $2, $3, now() - interval '9 days', now() - interval '8 days') RETURNING id`, [request, customer, contractor])).rows[0].id;
+  }
+  const id = (await inEtl(`INSERT INTO reviews (subject_id, rater_id, engagement_id, legacy, rate, body, written_at, reply, replied_at, deleted_at)
+    VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz, $8, CASE WHEN $8::text IS NULL THEN NULL ELSE $7::timestamptz + interval '1 hour' END,
+            CASE WHEN $9 THEN now() END) RETURNING id`,
+    [o.subject, o.rater, engagement, engagement === null, o.rate, o.body ?? 'عمل متقن', o.at, o.reply ?? null, o.takenDown === true])).rows[0].id;
+  return { id, request };
+}
+/** A property rating: an ad of the subject's, the deal the rater took, the rating, and the pair's thread. */
+async function propertyRating(o: { subject: string; rater: string; rate: number; at: string; title?: string; dealTitle?: string; takenDown?: boolean }):
+    Promise<{ id: string; property: string }> {
+  let property = '';
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    property = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number, ad_license_expiry)
+       VALUES ($1, $2, $3, 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345', ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400)) RETURNING id`,
+      [o.subject, `${TAG}${process.pid}-${++n}`, o.title ?? 'شقة للبيع'])).rows[0].id as string;
+    await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [property]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  const deal = (await inEtl(`INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, proposed_at, answered_at)
+    VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz - interval '2 days', $5::timestamptz - interval '1 day') RETURNING id`,
+    [property, o.subject, o.rater, o.dealTitle ?? o.title ?? 'شقة للبيع', o.at])).rows[0].id;
+  await inEtl(`INSERT INTO conversations (party_low, party_high) VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid))
+    ON CONFLICT (party_low, party_high) DO NOTHING`, [o.subject, o.rater]);
+  const id = (await inEtl(`INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate, body, written_at, deleted_at)
+    VALUES ($1, $2, $3, $4, $5, 'تعامل راقٍ', $6::timestamptz, CASE WHEN $7 THEN now() END) RETURNING id`,
+    [deal, property, o.subject, o.rater, o.rate, o.at, o.takenDown === true])).rows[0].id;
+  return { id, property };
+}
+
+before(async () => {
+  auth = { cfg: { pepper: Buffer.alloc(32, 7), codeTtlSeconds: 300, cooldownSeconds: 60, demoCodes: new Map() },
+    signer: await makeSigner('k1', keys.privateKey, keys.publicKey),
+    verifier: makeVerifier(await jwkSet([{ kid: 'k1', publicKeyPem: keys.publicKey }])), totpKey: null,
+    sender: { name: 'capture', send: async (p, code) => { sent.set(p, code); } }, siteOrigin: 'https://mokawlon.com', secureCookies: true };
+  if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
+  try {
+    owner = new pg.Client({ connectionString: CONN }); await owner.connect();
+    pool = new pg.Pool({ connectionString: CONN.replace('mokawlon_owner', 'mokawlon_app') }); await pool.query('SELECT 1');
+    await clean();
+    const first = serve();
+    const signIn = async (phone: string, name: string): Promise<Who> => {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await first.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const r = (await first.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(r.accessToken, `${name} never signed in: ${JSON.stringify(r)}`);
+      return { id, headers: { ...APP, authorization: `Bearer ${r.accessToken}` } };
+    };
+    try { s = await signIn(S, 'مقيَّم'); c = await signIn(C, 'مقيَّم ثان'); } finally { await first.close(); }
+    const writer = async (k: string, name: string, image: string) =>
+      (await inEtl('INSERT INTO accounts (legacy_phone, name, image_url) VALUES ($1, $2, $3) RETURNING id', [TAG + k, name, image])).rows[0].id as string;
+    a = await writer('a', 'أحمد', 'https://files.example/public/a.webp');
+    b = await writer('b', 'بدر', 'https://files.example/public/b.webp');
+    d = await writer('d', 'دانة', '');
+  } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
+});
+after(async () => { try { if (owner && pool) await clean(); } finally { await pool?.end(); await owner?.end(); } });
+beforeEach(async () => { if (pool) await wipe(); });
+function needDb(t: { skip(r: string): void }): boolean { if (pool) return false; t.skip(`no database: ${why}`); return true; }
+
+const page = (app: Server, who: Who, qs = '') => app.inject({ method: 'GET', url: `/api/v1/me/ratings${qs}`, headers: who.headers });
+const label = async (key: string) => (await owner!.query('SELECT label FROM project_types WHERE key = $1', [key])).rows[0].label as string;
+const ZERO = { count: 0, avg: null };
+
+describe('S-R: the caller\'s ratings page and the profile\'s rating card', () => {
+  test('every kind on one page, newest first across both tables, by value; the card is count-weighted; what is not received is not there', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
+      const pr1 = await propertyRating({ subject: s.id, rater: a, rate: 4, at: T(0.5), title: 'فيلا للبيع في حي النرجس' });
+      // A project rating and a property rating written at ONE instant: the id decides (both uuidv7, the later one larger).
+      const rv1 = await projectRating({ subject: s.id, rater: a, rate: 4.5, at: T(1), type: 'structure', reply: 'شكرًا لك' });
+      const pr2 = await propertyRating({ subject: s.id, rater: d, rate: 5, at: T(1), title: 'أرض للبيع', dealTitle: '   ' });
+      assert.ok(pr2.id > rv1.id, 'CONTROL: the later row has the larger id');
+      // s as the CUSTOMER, rated by the contractor it hired, on a project with no type: a project rating all the same (0272).
+      const rv2 = await projectRating({ subject: s.id, rater: b, rate: 3, at: T(2), type: null, subjectIsCustomer: true });
+      // Migrated from the old app with no hire behind it, at a value no half allows: listed as it is, about no thing.
+      const rv3 = await projectRating({ subject: s.id, rater: a, rate: 4.3, at: T(3), hire: false });
+      // Left out: taken down (both kinds), written BY s, about somebody else.
+      await projectRating({ subject: s.id, rater: b, rate: 1, at: T(0.1), hire: false, takenDown: true });
+      await propertyRating({ subject: s.id, rater: b, rate: 1, at: T(0.2), takenDown: true });
+      await projectRating({ subject: a, rater: s.id, rate: 2, at: T(0.3), hire: false });
+      await projectRating({ subject: c.id, rater: a, rate: 5, at: T(0.4), hire: false });
+      await propertyRating({ subject: c.id, rater: d, rate: 2, at: T(0.4) });
+      // b leaves: its rating stays, under the generic name and with no picture.
+      await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [b]);
+
+      const res = await page(app, s);
+      assert.equal(res.statusCode, 200, res.body);
+      // project: 4.5 + 3 + 4.3 = 11.8 over 3 = 3.93 -> 3.9; property: 4 + 5 = 9 over 2 = 4.5; overall: 20.8 over 5 = 4.16 -> 4.2.
+      const summary = { overall: { count: 5, avg: 4.2 }, project: { count: 3, avg: 3.9 }, property: { count: 2, avg: 4.5 }, good: ZERO };
+      assert.deepEqual(JSON.parse(res.body), {
+        summary,
+        items: [
+          { kind: 'property', id: pr1.id, thingId: pr1.property, title: 'فيلا للبيع في حي النرجس', rate: 4, body: 'تعامل راقٍ', writtenAt: T(0.5),
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+          // d shares a thread with s (the deal's), so its name is readable; it has no picture; the deal's title was blank.
+          { kind: 'property', id: pr2.id, thingId: pr2.property, title: 'عقار', rate: 5, body: 'تعامل راقٍ', writtenAt: T(1),
+            reply: null, repliedAt: null, raterName: 'دانة', raterImageUrl: null },
+          { kind: 'project', id: rv1.id, thingId: rv1.request, title: await label('structure'), rate: 4.5, body: 'عمل متقن', writtenAt: T(1),
+            reply: 'شكرًا لك', repliedAt: new Date(Date.parse(T(1)) + 3_600_000).toISOString(), raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+          { kind: 'project', id: rv2.id, thingId: rv2.request, title: NO_PROJECT_TITLE, rate: 3, body: 'عمل متقن', writtenAt: T(2),
+            reply: null, repliedAt: null, raterName: NO_NAME, raterImageUrl: null },
+          { kind: 'project', id: rv3.id, thingId: null, title: NO_PROJECT_TITLE, rate: 4.3, body: 'عمل متقن', writtenAt: T(3),
+            reply: null, repliedAt: null, raterName: 'أحمد', raterImageUrl: 'https://files.example/public/a.webp' },
+        ],
+        nextCursor: null,
+      });
+      // Nobody's account id rides on it, and no phone.
+      for (const id of [a, b, d, c.id]) assert.ok(!res.body.includes(id), `an account id is in the body: ${id}`);
+      for (const p of PHONES) assert.ok(!res.body.includes(p.slice(4)), 'a number is in the body');
+      // The card: GET /me carries the same summary; the other account's is its own.
+      assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/me', headers: s.headers })).json().ratings, summary);
+      assert.deepEqual((await page(app, c)).json().summary,
+        { overall: { count: 2, avg: 3.5 }, project: { count: 1, avg: 5 }, property: { count: 1, avg: 2 }, good: ZERO });
+      // The kinds narrow the list and never the card.
+      const only = async (kind: string) => (await page(app, s, `?kind=${kind}`)).json();
+      assert.deepEqual((await only('project')).items.map((i: { id: string }) => i.id), [rv1.id, rv2.id, rv3.id]);
+      assert.deepEqual((await only('property')).items.map((i: { id: string }) => i.id), [pr1.id, pr2.id]);
+      assert.deepEqual(await only('good'), { summary, items: [], nextCursor: null });
+      for (const kind of ['project', 'property', 'good']) assert.deepEqual((await only(kind)).summary, summary, kind);
+    } finally { await app.close(); }
+  });
+
+  test('the card rounds half away from zero and is null at nothing; an account never rated has zeros, everywhere', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const fresh = { summary: { overall: ZERO, project: ZERO, property: ZERO, good: ZERO }, items: [], nextCursor: null };
+      assert.deepEqual((await page(app, c)).json(), fresh);
+      assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/me', headers: c.headers })).json().ratings, fresh.summary);
+      // 4.5 and 4 are 4.25: half away from zero is 4.3 (a banker's rounding would say 4.2).
+      await propertyRating({ subject: c.id, rater: a, rate: 4.5, at: '2026-11-10T10:00:00Z' });
+      await propertyRating({ subject: c.id, rater: d, rate: 4, at: '2026-11-10T11:00:00Z' });
+      assert.deepEqual((await page(app, c)).json().summary,
+        { overall: { count: 2, avg: 4.3 }, project: ZERO, property: { count: 2, avg: 4.3 }, good: ZERO });
+      // 1, 1 and 2 are 1.333...: 1.3. And a project kind beside it weighs by count: (1+1+2+5)/4 = 2.25 -> 2.3, not (1.3+5)/2.
+      await propertyRating({ subject: c.id, rater: b, rate: 1, at: '2026-11-10T12:00:00Z' });
+      await inEtl('DELETE FROM property_reviews WHERE subject_id = $1 AND rate = 4.5', [c.id]);
+      await inEtl('UPDATE property_reviews SET rate = 1 WHERE subject_id = $1 AND rate = 4', [c.id]);
+      await propertyRating({ subject: c.id, rater: a, rate: 2, at: '2026-11-10T13:00:00Z' });
+      assert.deepEqual((await page(app, c)).json().summary.property, { count: 3, avg: 1.3 });
+      await projectRating({ subject: c.id, rater: a, rate: 5, at: '2026-11-10T14:00:00Z', hire: false });
+      assert.deepEqual((await page(app, c)).json().summary.overall, { count: 4, avg: 2.3 });
+    } finally { await app.close(); }
+  });
+
+  test('the pages partition the set under every kind, ties across the two tables included; a cursor of another list or kind is 400 bad_cursor', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const ids = new Set<string>();
+      const at = (k: number) => new Date(Date.parse('2026-11-01T00:00:00Z') + Math.floor(k / 3) * 60_000).toISOString();
+      // 23 project ratings and 6 property ratings, three to a minute, so every page boundary can fall inside a tie.
+      for (let k = 0; k < 23; k++) ids.add((await projectRating({ subject: s.id, rater: k % 2 ? a : d, rate: 3 + (k % 3), at: at(k), hire: false })).id);
+      for (let k = 0; k < 6; k++) ids.add((await propertyRating({ subject: s.id, rater: k % 2 ? a : d, rate: 4, at: at(k * 4) })).id);
+      const walk = async (kind: string) => {
+        const seen: { id: string; writtenAt: string }[] = [];
+        const sizes: number[] = [];
+        let cursor: string | null = null, pages = 0;
+        do {
+          const qs = [kind ? `kind=${kind}` : '', cursor ? `cursor=${encodeURIComponent(cursor)}` : ''].filter(Boolean).join('&');
+          const res = await page(app, s, qs ? `?${qs}` : '');
+          assert.equal(res.statusCode, 200, res.body);
+          const body = res.json();
+          sizes.push(body.items.length);
+          seen.push(...body.items);
+          cursor = body.nextCursor; pages++;
+        } while (cursor !== null && pages < 10);
+        // newest first, the id breaking a tie, and no row twice
+        for (let i = 1; i < seen.length; i++) {
+          const [p, q] = [seen[i - 1], seen[i]];
+          assert.ok(p.writtenAt > q.writtenAt || (p.writtenAt === q.writtenAt && p.id > q.id), `out of order at ${i}`);
+        }
+        return { ids: seen.map((x) => x.id), pages, sizes };
+      };
+      const all = await walk('');
+      // Twenty a page is the wire's promise, written here, not read from the code.
+      assert.deepEqual([all.ids.length, new Set(all.ids).size, all.sizes], [29, 29, [20, 9]]);
+      assert.deepEqual(new Set(all.ids), ids);
+      const projects = await walk('project'), properties = await walk('property');
+      assert.deepEqual([projects.sizes, properties.sizes], [[20, 3], [6]]);
+      assert.deepEqual(new Set([...projects.ids, ...properties.ids]), ids);
+
+      // Cursors this list did not mint, or minted under another kind.
+      const first = (await page(app, s, '?kind=project')).json().nextCursor as string;
+      assert.ok(first);
+      const refused = async (qs: string) => { const r = await page(app, s, qs); return [r.statusCode, r.json().error?.code]; };
+      assert.equal((await page(app, s, `?kind=project&cursor=${encodeURIComponent(first)}`)).statusCode, 200);
+      assert.deepEqual(await refused(`?kind=property&cursor=${encodeURIComponent(first)}`), [400, 'bad_cursor']);
+      assert.deepEqual(await refused(`?cursor=${encodeURIComponent(first)}`), [400, 'bad_cursor']);
+      assert.deepEqual(await refused('?cursor=garbage'), [400, 'bad_cursor']);
+      assert.deepEqual(await refused(`?cursor=${encodeURIComponent(encodeCursor('G12', '2026-11-01 00:00:00+00', ids.values().next().value as string))}`), [400, 'bad_cursor']);
+      assert.deepEqual(await refused(`?cursor=${encodeURIComponent(encodeCursor('ratings:all', 'not a time', ids.values().next().value as string))}`), [400, 'bad_cursor']);
+      assert.deepEqual(await refused('?kind=goods'), [400, 'validation_failed']);
+      assert.equal((await app.inject({ method: 'GET', url: '/api/v1/me/ratings', headers: APP })).statusCode, 401, 'not signed in');
+    } finally { await app.close(); }
+  });
+
+  test('each half of the list walks its own index, under the kinds that ask for it', async (t) => {
+    if (needDb(t)) return;
+    await projectRating({ subject: s.id, rater: a, rate: 4, at: '2026-11-10T10:00:00Z', hire: false });
+    await propertyRating({ subject: s.id, rater: d, rate: 4, at: '2026-11-10T11:00:00Z' });
+    const client = await pool!.connect();
+    try {
+      const plan = async (kind?: 'project' | 'property'): Promise<Record<string, string>> => {
+        await client.query('BEGIN');
+        try {
+          await client.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [s.id]);
+          for (const off of ['enable_seqscan', 'enable_bitmapscan', 'enable_sort', 'enable_incremental_sort']) await client.query(`SET LOCAL ${off} = off`);
+          const used: Record<string, string> = {};
+          await myRatings({ query: async (sql: string, params?: unknown[]) => {
+            if (/FROM reviews r|FROM property_reviews p/.test(sql)) {
+              const json = (await client.query(`EXPLAIN (FORMAT JSON) ${sql}`, params)).rows[0]['QUERY PLAN'][0].Plan;
+              type Node = Record<string, unknown> & { Plans?: Node[] };
+              const walk = (n: Node): void => {
+                if (['reviews', 'property_reviews'].includes(String(n['Relation Name'])) && /Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Index Name']);
+                if (['reviews', 'property_reviews'].includes(String(n['Relation Name'])) && !/Index/.test(String(n['Node Type']))) used[String(n['Relation Name'])] = String(n['Node Type']);
+                // A row security policy's own reads (SubPlan, InitPlan) are not the page's scan.
+                (n.Plans ?? []).filter((x) => !['SubPlan', 'InitPlan'].includes(String(x['Parent Relationship']))).forEach(walk);
+              };
+              walk(json as Node);
+            }
+            return client.query(sql, params);
+          } } as never, { kind });
+          return used;
+        } finally { await client.query('ROLLBACK'); }
+      };
+      assert.deepEqual(await plan(), { reviews: 'reviews_subject', property_reviews: 'property_reviews_subject' });
+      assert.deepEqual(await plan('project'), { reviews: 'reviews_subject' });
+      assert.deepEqual(await plan('property'), { property_reviews: 'property_reviews_subject' });
+    } finally { client.release(); }
+  });
+});

@@ -168,7 +168,9 @@ export function apiNotificationHref(
   // `complaint` is one case, by its id: its page answers a party to it and nobody else (TAP GAP part 2).
   if (n.targetType !== null && Object.hasOwn(PLACE_QUEUES, n.targetType)) return at.moderator ? PLACE_QUEUES[n.targetType] : null;
   if (n.targetType !== null && Object.hasOwn(PLACE_MINE, n.targetType)) return PLACE_MINE[n.targetType];
-  if (n.targetType === "account") return "/me/profile";
+  // `ratings` (0409/0410) is the app's ratings page, which the site does not have while it is paused (owner, 10 Nov): the
+  // profile, where the account's ratings are, stands in for it until the site gains the page.
+  if (n.targetType === "account" || n.targetType === "ratings") return "/me/profile";
   if (n.targetType === "complaint") return n.targetId ? `/me/complaints/${encodeURIComponent(n.targetId)}` : null;
   if (!n.targetId) return null;
   const id = encodeURIComponent(n.targetId);

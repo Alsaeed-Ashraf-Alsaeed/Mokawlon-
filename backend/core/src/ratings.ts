@@ -1,0 +1,198 @@
+// منصة مقاولون — S-R: the ratings an account received, every kind on one page (owner, 12 Nov 2026).
+//
+// «when one party accepts and rates, the other party gets a notification; when the party that got rated presses it, it redirects them
+// to a ratings page that has everything, all the rating types: projects, properties and goods; this should also open when the user
+// presses the rating card in their profile page», and «the rating card in any profile should be a combination of the three rating
+// types … the combination or the average of the three, and when pressed it shows the details of each type with everything».
+//
+// TWO READS, both the CALLER's own (no account id is taken from the request: `app_account_id()`, as /me):
+//   * the SUMMARY — {overall, project, property, good}, each {count, avg}. From `account_ratings` (0402), the counters kept by delta,
+//     never counted: ONE primary-key read. `overall` is COUNT-WEIGHTED (every star of every kind over every rating of every kind), not
+//     the mean of the three averages: an account with forty project ratings at 4 and one property rating at 1 is a 3.9, not a 2.5.
+//     `avg` is rounded to one decimal half away from zero (Postgres's `round(numeric, 1)`: 4.25 is 4.3) and is null when the count is
+//     0, so a client never divides and never shows «0.0» for «no ratings yet». `good` is {0, null} until goods are rated (S-G).
+//     GET /me carries the same object (readMe), and S-C's public profile will too.
+//   * the LIST — the ratings themselves, newest first, 20 a page, keyset on (written_at, id): the project half from `reviews`
+//     (`reviews_subject`, 0325) and the property half from `property_reviews` (`property_reviews_subject`, 0410), each branch bounded
+//     to a page and one more before they are merged, so a page reads at most 2 × 21 index rows whatever the account's history.
+//
+// WHAT IS COUNTED AND WHAT IS LISTED ARE THE SAME SET: the live ratings (`deleted_at IS NULL`) the account RECEIVED, every kind, both
+// sides of a project (a customer is rated by the contractors it hired too, 0272). A rating a moderator took down is in neither. A
+// rating whose writer has since deleted their account stays in both, listed under the server's generic name «أحد المستخدمين» with no
+// picture. The same person rating two things is two ratings (owner: «a person who publishes two projects, two properties and two goods
+// can get 6 ratings»).
+//
+// WHAT AN ITEM CARRIES, and what it does not. `thingId` is what the rating is ABOUT — the property's id, the project's (request's) id —
+// and null for a project rating migrated from the old app with no hire behind it (`legacy`); the caller's own things, so nothing new is
+// disclosed. `title` is never empty: the ad's title as it was at the deal (`property_deals.property_title`, the ad may since be
+// closed), the project type's Arabic label for a project, and a fallback word where neither is readable. The WRITER's id is withheld on
+// purpose (contractor-reviews.ts says why: a uuid is a perfect grouping key); the name and the picture are what a reader needs.
+import type { Queryer } from './properties.ts';
+import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+
+/** The three things a rating is about, in the order the page draws them. `good` has no rows until S-G. */
+export const RATING_KINDS = ['project', 'property', 'good'] as const;
+export type RatingKind = typeof RATING_KINDS[number];
+
+export interface RatingTally {
+  count: number;
+  /** One decimal, half away from zero; null when `count` is 0. */
+  avg: number | null;
+}
+
+export interface RatingSummary {
+  /** Every kind together, weighted by count: all the stars over all the ratings. */
+  overall: RatingTally;
+  project: RatingTally;
+  property: RatingTally;
+  good: RatingTally;
+}
+
+export interface RatingItem {
+  kind: RatingKind;
+  id: string;
+  /** The property's or the project's id; null for a migrated project rating with no hire behind it. */
+  thingId: string | null;
+  title: string;
+  /** 1 to 5. Property ratings are in halves; a migrated project rating may be any value in the range. */
+  rate: number;
+  body: string;
+  writtenAt: string;
+  reply: string | null;
+  repliedAt: string | null;
+  /** The writer's name, or «أحد المستخدمين» when it is blank, unreadable or the account is deleted. Never their id. */
+  raterName: string;
+  raterImageUrl: string | null;
+}
+
+export interface RatingsPage {
+  summary: RatingSummary;
+  items: RatingItem[];
+  nextCursor: string | null;
+}
+
+export const RATINGS_PAGE_SIZE = 20;
+
+/** The server's generic name for a person with none to show (the notices' own fallback since 0259). */
+export const NO_NAME = 'أحد المستخدمين';
+/** What a project rating is titled when its project type cannot be read. */
+export const NO_PROJECT_TITLE = 'مشروع';
+/** What a property rating is titled when its deal's title cannot be read. */
+export const NO_PROPERTY_TITLE = 'عقار';
+
+/**
+ * The summary's columns over `account_ratings` as `alias`, for a LEFT JOIN: a missing row (an account never rated) reads as zeros.
+ * Each average is computed and rounded in SQL, on `numeric`, so no float is ever divided.
+ */
+export function ratingSummaryColumns(alias: string): string {
+  const pc = `coalesce(${alias}.project_count, 0)`, ps = `coalesce(${alias}.project_sum, 0)`;
+  const yc = `coalesce(${alias}.property_count, 0)`, ys = `coalesce(${alias}.property_sum, 0)`;
+  return `${pc} AS ratings_project_count, round(${ps} / NULLIF(${pc}, 0), 1)::text AS ratings_project_avg,
+          ${yc} AS ratings_property_count, round(${ys} / NULLIF(${yc}, 0), 1)::text AS ratings_property_avg,
+          ${pc} + ${yc} AS ratings_overall_count, round((${ps} + ${ys}) / NULLIF(${pc} + ${yc}, 0), 1)::text AS ratings_overall_avg`;
+}
+
+const tally = (count: unknown, avg: unknown): RatingTally => ({
+  count: Number(count ?? 0),
+  avg: avg === null || avg === undefined ? null : Number(avg),
+});
+
+/** The summary out of a row that selected `ratingSummaryColumns`. */
+export function ratingSummaryFrom(r: Record<string, unknown>): RatingSummary {
+  return {
+    overall: tally(r.ratings_overall_count, r.ratings_overall_avg),
+    project: tally(r.ratings_project_count, r.ratings_project_avg),
+    property: tally(r.ratings_property_count, r.ratings_property_avg),
+    // S-G adds the goods counter; until then nothing can be rated about a good.
+    good: { count: 0, avg: null },
+  };
+}
+
+/** The caller's own summary: one primary-key read of `account_ratings`, zeros for an account never rated. */
+export async function myRatingSummary(tx: Queryer): Promise<RatingSummary> {
+  const { rows: [r] } = await tx.query(
+    `SELECT ${ratingSummaryColumns('r')}
+       FROM (SELECT app_account_id() AS me) x
+       LEFT JOIN account_ratings r ON r.account_id = x.me`);
+  return ratingSummaryFrom(r);
+}
+
+/** The name a cursor of this list carries: one per kind, so a page of one kind cannot resume another's (MC-a). */
+const listName = (kind: RatingKind | undefined): string => `ratings:${kind ?? 'all'}`;
+
+const iso = (v: unknown): string => new Date(v as string).toISOString();
+const isoOrNull = (v: unknown): string | null => (v === null || v === undefined ? null : iso(v));
+const textOr = (v: unknown, fallback: string): string => (typeof v === 'string' && v !== '' ? v : fallback);
+
+/**
+ * The caller's received ratings, newest first, and the summary. `kind` narrows the list to one kind (absent: every kind); the
+ * summary is always every kind's. A `cursor` this list (of this kind) did not mint throws BadCursorError, which the route answers 400.
+ */
+export async function myRatings(
+  tx: Queryer, q: { kind?: RatingKind; cursor?: string } = {},
+): Promise<RatingsPage> {
+  const name = listName(q.kind);
+  let after: { key: string; id: string } | null = null;
+  if (q.cursor !== undefined) {
+    const c = decodeCursor(q.cursor, name, 'instant');
+    if (c === null || c.key === null) throw new BadCursorError();
+    after = { key: c.key, id: c.id };
+  }
+  const summary = await myRatingSummary(tx);
+  if (q.kind === 'good') return { summary, items: [], nextCursor: null };
+
+  const params: unknown[] = [];
+  const push = (v: unknown) => { params.push(v); return `$${params.length}`; };
+  const over = push(RATINGS_PAGE_SIZE + 1);
+  const resume = (t: string) => (after === null ? '' : `AND (${t}.written_at, ${t}.id) < (${push(after.key)}::timestamptz, ${push(after.id)}::uuid)`);
+  // The writer, as either half names them: the name when the account is readable and not deleted, the picture likewise.
+  const rater = (t: string) => `a.id IS NOT NULL AND a.deleted_at IS NULL AS rater_live,
+            nullif(app_trim(a.name), '') AS rater_name, nullif(app_trim(a.image_url), '') AS rater_image,
+            ${t}.written_at::text AS sort_key`;
+  const project = () => `(SELECT 'project' AS kind, r.id, e.request_id AS thing_id, nullif(app_trim(pt.label), '') AS title,
+            r.rate, r.body, r.written_at, r.reply, r.replied_at, ${rater('r')}
+       FROM reviews r
+       LEFT JOIN engagements e ON e.id = r.engagement_id
+       LEFT JOIN requests q ON q.id = e.request_id
+       LEFT JOIN project_types pt ON pt.key = q.project_type_key
+       LEFT JOIN accounts a ON a.id = r.rater_id
+      WHERE r.subject_id = app_account_id() AND r.deleted_at IS NULL ${resume('r')}
+      ORDER BY r.written_at DESC, r.id DESC
+      LIMIT ${over})`;
+  const property = () => `(SELECT 'property' AS kind, p.id, p.property_id AS thing_id, nullif(app_trim(d.property_title), '') AS title,
+            p.rate, p.body, p.written_at, p.reply, p.replied_at, ${rater('p')}
+       FROM property_reviews p
+       LEFT JOIN property_deals d ON d.id = p.deal_id
+       LEFT JOIN accounts a ON a.id = p.rater_id
+      WHERE p.subject_id = app_account_id() AND p.deleted_at IS NULL ${resume('p')}
+      ORDER BY p.written_at DESC, p.id DESC
+      LIMIT ${over})`;
+  // Built only for the kinds asked: each branch adds its own resume parameters, and one never sent is a parameter with no type.
+  const branches = q.kind === 'project' ? [project()] : q.kind === 'property' ? [property()] : [project(), property()];
+  const { rows } = await tx.query(
+    `SELECT * FROM (${branches.join(' UNION ALL ')}) x ORDER BY x.written_at DESC, x.id DESC LIMIT ${over}`, params);
+
+  const kept = rows.slice(0, RATINGS_PAGE_SIZE);
+  const last = kept.length > 0 ? kept[kept.length - 1] : null;
+  return {
+    summary,
+    items: kept.map((r) => {
+      const kind = String(r.kind) as RatingKind;
+      const live = r.rater_live === true;
+      return {
+        kind,
+        id: String(r.id),
+        thingId: r.thing_id === null || r.thing_id === undefined ? null : String(r.thing_id),
+        title: textOr(r.title, kind === 'property' ? NO_PROPERTY_TITLE : NO_PROJECT_TITLE),
+        rate: Number(r.rate),
+        body: String(r.body ?? ''),
+        writtenAt: iso(r.written_at),
+        reply: r.reply === null || r.reply === undefined ? null : String(r.reply),
+        repliedAt: isoOrNull(r.replied_at),
+        raterName: live ? textOr(r.rater_name, NO_NAME) : NO_NAME,
+        raterImageUrl: live && typeof r.rater_image === 'string' ? r.rater_image : null,
+      };
+    }),
+    nextCursor: rows.length > RATINGS_PAGE_SIZE && last !== null ? cursorFor(last, name) : null,
+  };
+}

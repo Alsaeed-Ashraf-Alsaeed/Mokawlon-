@@ -33,6 +33,7 @@ import { createHmac } from 'node:crypto';
 import type { Tx } from './actor.ts';
 import { projectPhotos } from './portfolio-photos.ts';
 import { putJson, type DraftPhoto } from './photo-list.ts';
+import { ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 
 export interface MeTrade { id: number; label: string; primary: boolean }
 
@@ -79,6 +80,12 @@ export interface MeView {
   createdAt: string;
   /** Present when the account has a contractor profile, and null otherwise. */
   contractor: MeContractor | null;
+  /**
+   * S-R (owner, 12 Nov 2026): the profile's rating card — every kind the account received, combined (count-weighted) and each on
+   * its own, from the counters (`account_ratings`, 0402) in this same read. Every account has it, a customer's as a contractor's;
+   * an account never rated has zeros and null averages. The card opens GET /api/v1/me/ratings, which answers the same summary.
+   */
+  ratings: RatingSummary;
 }
 
 const iso = (v: unknown): string | null => (v instanceof Date ? v.toISOString() : v == null ? null : String(v));
@@ -94,10 +101,12 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
             p.account_id IS NOT NULL AS has_profile, p.is_available, p.hourly_rate_minor, p.hourly_rate_text,
             p.contact_phone, p.contact_phone_proved_at IS NOT NULL AS contact_proved,
             p.whatsapp_phone, p.whatsapp_phone_proved_at IS NOT NULL AS whatsapp_proved, p.website, p.team_size, p.founded_year, p.travel_radius_km,
-            p.min_project_value, p.max_project_value, p.services_freetext, p.rating_count, p.rating_avg
+            p.min_project_value, p.max_project_value, p.services_freetext, p.rating_count, p.rating_avg,
+            ${ratingSummaryColumns('r')}
        FROM accounts a
        LEFT JOIN cities c ON c.id = a.city_id
        LEFT JOIN contractor_profiles p ON p.account_id = a.id
+       LEFT JOIN account_ratings r ON r.account_id = a.id
       WHERE a.id = app_account_id()`);
   if (!a) return null;
   let contractor: MeContractor | null = null;
@@ -143,6 +152,7 @@ export async function readMe(tx: Tx): Promise<MeView | null> {
     isModerator: a.moderator === true,
     createdAt: iso(a.created_at)!,
     contractor,
+    ratings: ratingSummaryFrom(a),
   };
 }
 

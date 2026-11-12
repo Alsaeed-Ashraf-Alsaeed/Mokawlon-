@@ -448,6 +448,8 @@ describe("the profile page, run on the new backend", () => {
       servicesFreetext: ["MARKER-freetext"], ratingCount: 4, ratingAvg: 4.5,
       trades: [{ id: 3, label: "سباكة", primary: true }, { id: 4, label: "كهرباء", primary: false }],
     },
+    // S-R's rating card (core/src/ratings.ts): numbers only, so no marker can ride on them; the editor is not handed them.
+    ratings: { overall: { count: 3, avg: 4.3 }, project: { count: 2, avg: 4.5 }, property: { count: 1, avg: 4 }, good: { count: 0, avg: null } },
   };
   async function run(me: MeView | null, gate = { requiredForPublishers: true }) {
     server.mode = "api";

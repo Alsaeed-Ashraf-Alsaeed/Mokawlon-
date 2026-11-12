@@ -116,7 +116,7 @@ const CRAFTED: Record<string, string> = {
 // already shows, so a page one there repeated the directory from the top.
 
 describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT-2)', () => {
-  test('THE SET: the walk saw exactly the twenty-three paged routes, the five that answered `validation_failed` among them', () => {
+  test('THE SET: the walk saw exactly the twenty-four paged routes, the five that answered `validation_failed` among them', () => {
     // Written out by route and method, never derived (rev11's N-a): a floor let a route leave the set unseen — its
     // `cursor` renamed, it stopped being walked and nothing failed. A route that leaves or joins changes this list,
     // and whoever changes it reads the new one.
@@ -127,7 +127,10 @@ describe('a cursor no route minted is 400 `bad_cursor` on every paged route (NIT
       'GET /api/v1/admin/reports', 'GET /api/v1/admin/requests', 'GET /api/v1/admin/verification', 'GET /api/v1/chats',
       'GET /api/v1/contractors', 'GET /api/v1/contractors/:slugOrId/photos', 'GET /api/v1/contractors/:slugOrId/reviews',
       'GET /api/v1/ideas', 'GET /api/v1/listings', 'GET /api/v1/me/ads', 'GET /api/v1/me/listings', 'GET /api/v1/me/offers',
-      'GET /api/v1/me/properties', 'GET /api/v1/me/requests', 'GET /api/v1/notifications', 'GET /api/v1/properties',
+      'GET /api/v1/me/properties',
+      // S-R (0410): the caller's own ratings page, one cursor name per kind.
+      'GET /api/v1/me/ratings',
+      'GET /api/v1/me/requests', 'GET /api/v1/notifications', 'GET /api/v1/properties',
       'GET /api/v1/requests', 'GET /api/v1/requests/:id/applications',
       // G2's list (0391): a project customer's ratings, further down.
       'GET /api/v1/requests/:slugOrId/poster-reviews',

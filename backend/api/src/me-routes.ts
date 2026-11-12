@@ -36,6 +36,7 @@ import { newCode } from '../../core/src/auth.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { photosSchema } from './photo-schema.ts';
+import { RATING_SUMMARY_SCHEMA } from './rating-routes.ts';
 import type { DraftPhoto } from '../../core/src/photo-list.ts';
 
 const str = (max: number) => ({ type: 'string', maxLength: max }) as const;
@@ -98,8 +99,10 @@ const ME_VIEW = {
         },
       },
     },
+    // S-R: the profile's rating card, every kind combined and each on its own (core/src/ratings.ts), on every answer of the view.
+    ratings: RATING_SUMMARY_SCHEMA,
   },
-  required: ['id', 'name', 'role', 'contractor'],
+  required: ['id', 'name', 'role', 'contractor', 'ratings'],
 } as const;
 
 const responses = { 200: ME_VIEW, ...errorResponses, 400: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD, 429: ERROR_WITH_FIELD };

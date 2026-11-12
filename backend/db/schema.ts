@@ -121,6 +121,7 @@ export enum NotificationPlace {
   MY_REQUESTS = "myRequests",
   PROJECT_QUEUE = "projectQueue",
   PROPERTY_QUEUE = "propertyQueue",
+  RATINGS = "ratings",
   REPORT_QUEUE = "reportQueue",
   VERIFICATION_QUEUE = "verificationQueue",
 }

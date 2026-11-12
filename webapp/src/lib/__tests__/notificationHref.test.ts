@@ -218,8 +218,9 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     const { PLACE_QUEUES, PLACE_MINE } = await import("@/lib/models/notification");
     const { existsSync } = await import("node:fs");
     const { join } = await import("node:path");
-    // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); the rest open a queue or the reader's profile.
-    expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
+    // `complaint` is a case (TAP GAP part 2, /me/complaints/[id]); the rest open a queue or the reader's profile, which
+    // `ratings` (0409) opens too while the site has no ratings page.
+    expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint", "ratings"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
     for (const path of [...Object.values(PLACE_QUEUES), ...Object.values(PLACE_MINE)]) {
       expect(existsSync(join(__dirname, "..", "..", "app", ...path.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
     }
@@ -246,6 +247,8 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
 
   it("the welcome opens the reader's own profile; a case opens its page (a party's, by id); a prototype key is no place", () => {
     expect(apiNotificationHref({ targetType: "account", targetId: null })).toBe("/me/profile");
+    // A rating's notice (0410): the app opens its ratings page; the site, paused without one, the profile.
+    expect(apiNotificationHref({ targetType: "ratings", targetId: null })).toBe("/me/profile");
     expect(apiNotificationHref({ targetType: "complaint", targetId: "01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b" }))
       .toBe("/me/complaints/01a16901-2c3d-7e4f-8a9b-0c1d2e3f4a5b");
     expect(apiNotificationHref({ targetType: "complaint", targetId: null })).toBeNull();
