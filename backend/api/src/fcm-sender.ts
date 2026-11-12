@@ -3,11 +3,14 @@
 //
 // push-sender.ts is the seam and had only the development sender behind it, so the worker claimed no
 // event in production: the inbox row was written and nothing left the server. This is the real sender,
-// and it is the old `pushToUser` (backend/functions/index.js) call for call where the payload is
+// and it is the old `pushToUser` (backend/functions/index.js) call for call where the payload's shape is
 // concerned — a `notification` block (so Android and iOS draw the tray entry themselves with the app
 // dead, the app's `firebaseMessagingBackgroundHandler` does nothing on purpose), the channel
 // `mokawlon_default` the app creates in MainActivity.kt, high priority, a default sound, and NO badge
-// (the app clears it on foreground; a hard-coded 1 once stuck on every icon for good).
+// (the app clears it on foreground; a hard-coded 1 once stuck on every icon for good). Its data is what
+// the app reads: targetType, targetId and the notice's type (the type was missing until 0416, so every
+// push read as `system` in the app). Not the old notificationId, which nothing reads, and not a chat
+// sender's phone and name, which the app reads from the conversation instead (push_service.dart).
 //
 // What is new, and why:
 //   * The legacy path used firebase-admin. This one speaks HTTPS directly — an OAuth2 JWT-bearer token
@@ -223,6 +226,8 @@ export function fcmMessage(token: string, platform: string, m: PushMessage, nowM
   const data: Record<string, string> = {};
   if (m.targetType) data.targetType = m.targetType;
   if (m.targetId) data.targetId = m.targetId;
+  // The notice's type (0416): the app's mute and its deal-strip refresh read it on a push that arrives while it is open.
+  if (m.type) data.type = m.type;
   const message: Record<string, unknown> = {
     token,
     notification: { title: m.title, body: m.body },

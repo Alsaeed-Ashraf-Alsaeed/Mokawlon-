@@ -441,8 +441,9 @@ Inside: black `Scaffold`, `InteractiveViewer(minScale: 1, maxScale: 4)`,
    * **If `otherPhone` is empty** — on the Firebase build a push with no sender —
      the conversation is read by its id through the chat's store
      (`ChatCubit.thread`, then `_routeToChat`, P-40). The new backend's push
-     never carries a sender: what crosses its push seam is a title, a body and
-     the conversation's id (`push-sender.ts`, 0273's `push_message_job`). So on
+     never carries a sender: what crosses its push seam is a title, a body,
+     the conversation's id and the type `newMessage` (`push-sender.ts`, 0273's
+     `push_message_job`; the type since 0416). So on
      the API build J3 is read and the room opens on the account and name it
      gives; a conversation the server will not open (closed by a block, or not
      the caller's: 404), a thread that names nobody, or a read that fails opens

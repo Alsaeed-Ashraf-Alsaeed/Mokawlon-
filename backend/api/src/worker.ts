@@ -211,6 +211,10 @@ export async function deliverPushes(
       targetType: job[0].opens !== null && job[0].opens !== undefined ? String(job[0].opens)
         : job[0].target_type === null || job[0].target_type === undefined ? null : String(job[0].target_type),
       targetId: job[0].target_id === null || job[0].target_id === undefined ? null : String(job[0].target_id),
+      // The notice's type (0416), which the app reads on a push that arrives while it is open: the mute it honours and
+      // what a deal push makes it read again. A chat message has no notice; `newMessage` is the type the clients give it.
+      type: String(e.event_type) === 'message.created' ? 'newMessage'
+        : job[0].type === null || job[0].type === undefined ? null : String(job[0].type),
     };
     let results;
     try {

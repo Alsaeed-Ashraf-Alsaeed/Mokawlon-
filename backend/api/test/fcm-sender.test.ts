@@ -57,7 +57,7 @@ function make(extra: Partial<Parameters<typeof fcmSender>[0]> = {}) {
   lines.length = 0;
   return fcmSender({ account: readServiceAccount(file), url: URL_, tokenUrl: `${URL_}/token`, report: (l) => lines.push(l), ...extra });
 }
-const MSG = { title: 'عرض جديد على طلبك', body: 'قدّم لك مقاول عرضًا', targetType: 'request', targetId: '0197c2a0-0000-7000-8000-000000000001' };
+const MSG = { title: 'عرض جديد على طلبك', body: 'قدّم لك مقاول عرضًا', targetType: 'request', targetId: '0197c2a0-0000-7000-8000-000000000001', type: 'applicationUpdate' };
 const ANDROID = { token: 'android-token-AAAA', platform: 'android' };
 const IOS = { token: 'ios-token-BBBB', platform: 'ios' };
 const err = (status: string, message: string, errorCode?: string) => JSON.stringify({ error: { code: 0, status, message, ...(errorCode ? { details: [{ '@type': 'type.googleapis.com/google.firebase.fcm.v1.FcmError', errorCode }] } : {}) } });
@@ -83,12 +83,13 @@ describe('the two requests it makes', () => {
     assert.equal(sendCalls[0]!.auth, 'Bearer access-1');
   });
 
-  test('an Android message names the app\'s channel, high priority and a day to live, and carries no badge; the target travels as strings', async () => {
+  test('an Android message names the app\'s channel, high priority and a day to live, and carries no badge; the target and the type travel as strings', async () => {
     await make().send([ANDROID], MSG);
     const m = JSON.parse(sendCalls[0]!.body).message;
     assert.equal(m.token, ANDROID.token);
     assert.deepEqual(m.notification, { title: MSG.title, body: MSG.body });
-    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId });
+    // The type is the word the app's NotificationType reads (push_service.dart _handleForeground: the mute, the deal strip).
+    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate' });
     assert.equal(m.android.priority, 'HIGH');
     assert.equal(m.android.ttl, `${PUSH_TTL_SECONDS}s`);
     assert.deepEqual(m.android.notification, { channel_id: ANDROID_CHANNEL_ID, sound: 'default' });
@@ -102,15 +103,18 @@ describe('the two requests it makes', () => {
     const m = JSON.parse(sendCalls[0]!.body).message;
     assert.deepEqual(m.apns.headers, { 'apns-priority': '10', 'apns-push-type': 'alert', 'apns-expiration': String(1_800_000_000 + PUSH_TTL_SECONDS) });
     assert.deepEqual(m.apns.payload, { aps: { sound: 'default' } });
+    assert.deepEqual(m.data, { targetType: 'request', targetId: MSG.targetId, type: 'applicationUpdate' });
     assert.equal(m.android, undefined);
     assert.ok(!JSON.stringify(m).includes('badge'));
   });
 
-  test('a notice about no target sends no target at all — never the strings "null" or ""', () => {
-    const m = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: null, targetId: null }, 0) as { data: Record<string, string> };
+  test('a notice about no target sends no target at all, and one with no type no type — never the strings "null" or ""', () => {
+    const m = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: null, targetId: null, type: null }, 0) as { data: Record<string, string> };
     assert.deepEqual(m.data, {});
-    const place = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'reportQueue', targetId: null }, 0) as { data: Record<string, string> };
-    assert.deepEqual(place.data, { targetType: 'reportQueue' });
+    const place = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'reportQueue', targetId: null, type: 'system' }, 0) as { data: Record<string, string> };
+    assert.deepEqual(place.data, { targetType: 'reportQueue', type: 'system' });
+    const chat = fcmMessage('t', 'android', { title: 'a', body: 'b', targetType: 'chat', targetId: 'c1', type: 'newMessage' }, 0) as { data: Record<string, string> };
+    assert.deepEqual(chat.data, { targetType: 'chat', targetId: 'c1', type: 'newMessage' });
   });
 
   test('twenty devices of one push mint ONE access token, and the next push reuses it until it nears its end', async () => {

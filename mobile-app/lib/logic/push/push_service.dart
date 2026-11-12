@@ -508,7 +508,8 @@ class PushService {
   /// Opens the conversation a chat push names. A push from the Firebase
   /// backend carries the sender's phone and name, and the room opens on them.
   /// The new backend's carries neither — what crosses its push seam is a
-  /// title, a body and the conversation's id (push-sender.ts) — so the
+  /// title, a body, the conversation's id and the type `newMessage`
+  /// (push-sender.ts; the type since 0416) — so the
   /// conversation is read first, through the chat's store (J3), for the other
   /// party's account and name. One it will not open (closed by a block, not the
   /// caller's), or a read that fails, opens the inbox, as a push with no sender

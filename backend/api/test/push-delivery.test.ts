@@ -121,7 +121,7 @@ describe('one delivery round', () => {
   test('the development sender reports every token delivered, and says what it would have sent', async () => {
     const heard: string[] = [];
     const sender = logPushSender((l) => heard.push(l));
-    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null });
+    const out = await sender.send([{ token: 'abcdef12345', platform: 'ios' }], { title: 'ع', body: 'ن', targetType: null, targetId: null, type: null });
     assert.deepEqual(out, [{ token: 'abcdef12345', ok: true }]);
     assert.match(heard[0], /push to ios abcdef12…: ع/);
   });

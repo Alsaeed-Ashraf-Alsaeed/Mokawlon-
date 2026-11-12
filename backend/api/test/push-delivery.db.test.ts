@@ -37,6 +37,14 @@ async function clean(): Promise<void> {
   for (const r of rows) {
     await asAccount(String(r.id), () => owner!.query('DELETE FROM blocks WHERE blocker_id = $1', [r.id]));
   }
+  // A thread a failed case left behind (the chat case removes its own only after its first assertions): a message is a
+  // record (trg_messages_immutable), so the loader removes it, or the accounts below cannot go and no later run starts.
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    await owner!.query('DELETE FROM conversations WHERE party_low = ANY($1) OR party_high = ANY($1)', [rows.map((r) => r.id)]);
+    await owner!.query('COMMIT');
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
   await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[READER, ACTOR]]);
 }
 before(async () => {
@@ -69,11 +77,11 @@ function needDb(t: { skip(r: string): void }): boolean {
 }
 
 /** A notification, which the trigger enqueues as a push event. */
-async function notify(over: { account?: string; actorId?: string | null; bySystem?: boolean; title?: string } = {}): Promise<string> {
+async function notify(over: { account?: string; actorId?: string | null; bySystem?: boolean; title?: string; type?: string } = {}): Promise<string> {
   const { rows: [n] } = await owner!.query(
     `INSERT INTO notifications (account_id, type, title, body, actor_id, by_system, target_type, target_id)
-     VALUES ($1, 'system', $2, 'نص الإشعار', $3, $4, 'property', uuidv7()) RETURNING id`,
-    [over.account ?? reader, over.title ?? 'عنوان الإشعار', over.actorId === undefined ? actor : over.actorId, over.bySystem ?? false]);
+     VALUES ($1, $5::notification_type, $2, 'نص الإشعار', $3, $4, 'property', uuidv7()) RETURNING id`,
+    [over.account ?? reader, over.title ?? 'عنوان الإشعار', over.actorId === undefined ? actor : over.actorId, over.bySystem ?? false, over.type ?? 'system']);
   return n.id as string;
 }
 const outboxLeft = async () => Number((await owner!.query(
@@ -106,7 +114,23 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
     assert.equal(s.sent[0].message.title, 'رسالة جديدة');
     assert.equal(s.sent[0].message.targetType, 'property');
+    assert.equal(s.sent[0].message.type, 'system');
     assert.equal(await outboxLeft(), 0, 'the event was not finished');
+  });
+
+  test('the push carries its notice\'s own type, the word the app reads for its mute and its deal strip (0416)', async (t) => {
+    if (needDb(t)) return;
+    await emptyQueue();
+    // A deal proposal, the type the app's deal strip listens for (mobile-app/lib/data/api/deal_tasks.dart, pushChangesDealTasks),
+    // and a work update, which the app's switch can mute: each push says which it is, and only its own. The system's, so the
+    // actor's sixty-a-day stays what the later cases count (they read the actor's spent ceiling).
+    await notify({ title: 'عرض صفقة', type: 'dealProposed', bySystem: true, actorId: null });
+    await notify({ title: 'تحديث طلب', type: 'requestUpdate', bySystem: true, actorId: null });
+    const s = sender();
+    const out = await deliverPushes(worker!, s, () => {});
+    assert.equal(out.sent, 2);
+    assert.deepEqual(s.sent.map((x) => [x.message.title, x.message.type]).sort(),
+      [['تحديث طلب', 'requestUpdate'], ['عرض صفقة', 'dealProposed']]);
   });
 
   test('a notice about no one row pushes its place as the target, with no id (TAP GAP, 0374)', async (t) => {
@@ -117,7 +141,7 @@ describe('the worker delivering pushes, as the worker role', () => {
     const s = sender();
     const out = await deliverPushes(worker!, s, () => {});
     assert.equal(out.sent, 1);
-    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId], ['reportQueue', null]);
+    assert.deepEqual([s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type], ['reportQueue', null, 'system']);
   });
 
   test('the database decides: a block, a read notification, a deleted recipient and no device each send nothing', async (t) => {
@@ -273,7 +297,8 @@ describe('the worker delivering pushes, as the worker role', () => {
     assert.deepEqual([out.sent, out.nothing, out.retried], [1, 0, 0]);
     assert.equal(s.sent.length, 1);
     assert.deepEqual(s.sent[0].targets, [{ token: 'reader-phone-000000000001', platform: 'android' }]);
-    assert.deepEqual([s.sent[0].message.title, s.sent[0].message.body, s.sent[0].message.targetType, s.sent[0].message.targetId], ['فاعل', 'وين وصلنا؟', 'chat', conv]);
+    assert.deepEqual([s.sent[0].message.title, s.sent[0].message.body, s.sent[0].message.targetType, s.sent[0].message.targetId, s.sent[0].message.type],
+      ['فاعل', 'وين وصلنا؟', 'chat', conv, 'newMessage']);
     const done = (await owner!.query("SELECT status::text AS s FROM outbox WHERE aggregate = 'message' AND aggregate_id = $1", [msg])).rows[0];
     assert.equal(done.s, 'done', 'the message event was not finished');
     // The reader blocks the actor after a second message was queued: the job answers nothing.
