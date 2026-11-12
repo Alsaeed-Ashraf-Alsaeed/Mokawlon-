@@ -233,11 +233,18 @@ class ProfileHeaderCard extends StatelessWidget {
     required this.user,
     required this.isGuest,
     required this.uploadingAvatar,
+    this.onChangePhoto,
   });
 
   final UserModel? user;
   final bool isGuest;
   final bool uploadingAvatar;
+
+  /// The shortcut on the avatar (owner, 12 Nov 2026: "user can change their image in the app by the settings and add a icon on the
+  /// avatar as a short cut"): a camera on the avatar that opens the same photo change as the «الصورة الشخصية» row of «ملفي الشخصي».
+  /// Null draws no camera, and a guest has none either: there is nothing of theirs to change. It is the card's ONE door (the name
+  /// is still changed on «ملفي الشخصي»), and it is off while a photo is uploading.
+  final VoidCallback? onChangePhoto;
 
   bool get _isContractor => !isGuest && user != null && !user!.wasCustomer;
 
@@ -453,7 +460,8 @@ class ProfileHeaderCard extends StatelessWidget {
       );
     }
 
-    return SizedBox(
+    final bool offered = onChangePhoto != null && !isGuest && u != null;
+    final Widget avatar = SizedBox(
       width: diameter,
       height: diameter,
       child: Stack(
@@ -489,7 +497,34 @@ class ProfileHeaderCard extends StatelessWidget {
                 ),
               ),
             ),
+          if (offered)
+            PositionedDirectional(
+              bottom: 0,
+              end: 0,
+              child: Container(
+                key: const ValueKey<String>('profileAvatarCamera'),
+                width: 32.r,
+                height: 32.r,
+                decoration: BoxDecoration(
+                  color: AppTheme.accent,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.white, width: 2.5),
+                ),
+                child: Icon(Icons.photo_camera_outlined, size: 16.r, color: Colors.white),
+              ),
+            ),
         ],
+      ),
+    );
+    if (!offered) return avatar;
+    return Semantics(
+      button: true,
+      label: 'تغيير الصورة الشخصية',
+      child: GestureDetector(
+        key: const ValueKey<String>('profileAvatarChange'),
+        behavior: HitTestBehavior.opaque,
+        onTap: uploadingAvatar ? null : onChangePhoto,
+        child: avatar,
       ),
     );
   }

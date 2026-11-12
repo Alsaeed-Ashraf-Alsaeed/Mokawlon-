@@ -88,7 +88,7 @@ void main() {
     expect(code, contains("const String kSettingsTitle = 'الإعدادات';"));
   });
 
-  test('THE HEADER ON «حسابي» EDITS NOTHING: no tap on the photo or the name, no camera badge, no pencil', () {
+  test('THE HEADER ON «حسابي» HAS ONE DOOR, the camera on the avatar (owner, 12 Nov): no tap on the name, no pencil, no button', () {
     final String shell = File('lib/ui/widgets/profile/profile_shell.dart')
         .readAsLinesSync()
         .where((String l) => !l.trimLeft().startsWith('//'))
@@ -98,16 +98,16 @@ void main() {
     expect(from, isNonNegative);
     expect(to, greaterThan(from));
     final String header = shell.substring(from, to);
-    for (final String door in <String>[
-      'onTap', 'InkWell', 'GestureDetector', 'onPressed', 'onChangeAvatar', 'onEditName',
-      'Icons.photo_camera_outlined', 'Icons.edit_outlined',
-    ]) {
+    for (final String door in <String>['InkWell', 'onPressed', 'onChangeAvatar', 'onEditName', 'Icons.edit_outlined']) {
       expect(header, isNot(contains(door)), reason: door);
     }
+    expect('GestureDetector'.allMatches(header).length, 1, reason: 'the avatar is the card\'s only tap target');
+    expect(header, contains('onChangePhoto'));
+    expect(header, contains('Icons.photo_camera_outlined'));
     final String build = member('Widget build(BuildContext context)');
     final String card = build.substring(build.indexOf('ProfileHeaderCard('), build.indexOf('),', build.indexOf('ProfileHeaderCard(')));
     expect(card, isNot(contains('_openEditName')));
-    expect(card, isNot(contains('_updateProfileImage')));
+    expect(card, contains('onChangePhoto: _updateProfileImage'), reason: 'the camera is the same photo change as the «الصورة الشخصية» row');
   });
 
   test('«ملفي الشخصي» HOLDS THE PROFILE\'S EDITS, «الإعدادات» THE REST, and both redraw with this state', () {

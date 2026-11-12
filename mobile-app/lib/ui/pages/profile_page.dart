@@ -177,12 +177,14 @@ class _ProfilePageState extends State<ProfilePage> {
                       child: NotificationsBell(iconSize: 22.r),
                     ),
                   ),
-                // Shows who you are and edits nothing: the photo and the name are changed on
-                // «ملفي الشخصي» (owner, 10 Nov).
+                // Shows who you are. Its one door is the camera on the avatar, the same photo change as the
+                // «الصورة الشخصية» row of «ملفي الشخصي» (owner, 12 Nov: "add a icon on the avatar as a short cut");
+                // the name is still changed on «ملفي الشخصي» (owner, 10 Nov).
                 ProfileHeaderCard(
                   user: user,
                   isGuest: isGuestUser,
                   uploadingAvatar: uploadingAvatar,
+                  onChangePhoto: _updateProfileImage,
                 ),
                 SizedBox(height: 18.h),
                 ...<Widget>[
