@@ -9,6 +9,7 @@ import {
   CHANNELS,
   CHANNEL_DESCRIPTION,
   CHANNEL_LABEL,
+  CHANNEL_WHY_FIXED,
   canMute,
   clearBidDefaults,
   MAX_BID_MESSAGE,
@@ -102,10 +103,8 @@ export function SettingsPanel() {
                 <div className="min-w-0">
                   <p className="font-medium">{CHANNEL_LABEL[c]}</p>
                   <p className="text-sm text-ink-faint">{CHANNEL_DESCRIPTION[c]}</p>
-                  {locked && (
-                    <p className="mt-0.5 text-xs text-ink-faint">
-                      لا يمكن إيقاف الرسائل — شخص ينتظر ردك.
-                    </p>
+                  {locked && CHANNEL_WHY_FIXED[c] && (
+                    <p className="mt-0.5 text-xs text-ink-faint">{CHANNEL_WHY_FIXED[c]}</p>
                   )}
                 </div>
                 <button

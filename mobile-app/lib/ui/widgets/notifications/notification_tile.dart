@@ -47,6 +47,10 @@ IconData notificationTypeIcon(NotificationType type) {
       return Icons.highlight_off_outlined;
     case NotificationType.propertyRated:
       return Icons.star_outline_rounded;
+    // The administration: its own shield, not the generic notice's circle, so that a decision about your content is not
+    // mistaken for a welcome message.
+    case NotificationType.moderation:
+      return Icons.admin_panel_settings_outlined;
   }
 }
 
@@ -96,6 +100,10 @@ Color notificationTypeColor(NotificationType type) {
       return const Color(0xFFB3402B);
     case NotificationType.propertyRated:
       return const Color(0xFFE0A612);
+    // The administration's plum: no other row wears it, and it is neither the refusal's red nor the approval's green because the
+    // type carries both kinds of decision.
+    case NotificationType.moderation:
+      return const Color(0xFF8E3B5A);
   }
 }
 

@@ -57,10 +57,16 @@ enum NotificationType {
   /// the one place a user is ever told *why* something of theirs was taken
   /// down. Folding it into `system` would leave both the routing and the reason
   /// indistinguishable from a welcome message.
+  ///
+  /// The administration's DECISION on an announcement moves to [moderation] when its writer is switched (a later batch); until
+  /// then, and in every row already stored, it carries this type.
   sponsoredAdUpdate,
 
   /// Everything about one of your own property listings — submitted, approved,
   /// rejected — and the notice an admin gets that one is waiting for review.
+  ///
+  /// The administration's DECISION on it (approved, rejected) moves to [moderation] when its writer is switched (a later batch);
+  /// until then, and in every row already stored, it carries this type.
   propertyUpdate,
 
   /// The same three moments for a سوق المواد والمعدات listing.
@@ -70,6 +76,9 @@ enum NotificationType {
   /// something of yours is not a buyer knocking. `onListingDecided` in
   /// `backend/functions/index.js` writes this literal string — the two have to move
   /// together.
+  ///
+  /// The administration's DECISION on a listing moves to [moderation] when its writer is switched (a later batch); until then, and
+  /// in every row already stored, it carries this type.
   listingUpdate,
 
   system,
@@ -90,6 +99,19 @@ enum NotificationType {
 
   /// The person named rated the publisher (S-B, a later push: the value ships now so the set moves as one). Opens the account.
   propertyRated,
+
+  // THE ADMINISTRATION (owner, 11 Nov 2026: a moderator's notices "always show"). Appended LAST: the database enum and this one are
+  // held equal, values and order, by backend/db/test/0015_enums.test.mjs, which reads this file and stops at the first closing
+  // brace, so no brace may appear in a comment inside this enum.
+
+  /// An administration decision about the person it is told to: a report taken down or put back (to the owner and to the
+  /// reporter), a review removed or restored (to its writer and to the account it is about), a project or an announcement
+  /// approved or turned down, a verification, a complaint's decision and steps, a suspension that ended. Its own type because the
+  /// mute is per TYPE: a person who switched «تحديثات أعمالك وعروضك» off must still learn that a moderator took something of theirs
+  /// down. Fixed ON like the messages ([NotificationChannel.moderation], canMute false), so K2's `muted=` never names it and the
+  /// badge always counts it. The writers move to it one batch at a time, and a row written before keeps the type it was written
+  /// with. The moderators' own doorbells are NOT this type: they stay [system].
+  moderation,
 }
 
 /// Wire encoding for [NotificationType].
@@ -130,6 +152,8 @@ extension NotificationTypeWire on NotificationType {
         return 'dealDeclined';
       case NotificationType.propertyRated:
         return 'propertyRated';
+      case NotificationType.moderation:
+        return 'moderation';
     }
   }
 }

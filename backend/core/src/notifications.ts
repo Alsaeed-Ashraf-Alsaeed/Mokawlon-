@@ -56,6 +56,8 @@ export const NOTIFICATION_TYPES = [
   'requestUpdate', 'contactRequest', 'newMessage', 'sponsoredAdUpdate', 'propertyUpdate', 'listingUpdate', 'system',
   // 0395, the property deal (S-A): the four move as one set with the enum and the apps. propertyRated is written by property_review_write (S-B, 0402).
   'dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated',
+  // 0404, what a moderator's decision tells (M1): a type of its own so the app can give it a channel that cannot be muted. LAST, like every addition.
+  'moderation',
 ] as const;
 export type NotificationType = typeof NOTIFICATION_TYPES[number];
 

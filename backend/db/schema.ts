@@ -143,6 +143,7 @@ export enum NotificationType {
   GOOD_INTEREST = "goodInterest",
   LISTING_UPDATE = "listingUpdate",
   MATCHING_PROJECT = "matchingProject",
+  MODERATION = "moderation",
   NEW_COMMENT = "newComment",
   NEW_MESSAGE = "newMessage",
   NEW_RATING = "newRating",

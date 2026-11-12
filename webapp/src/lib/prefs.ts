@@ -99,7 +99,8 @@ export type NotificationChannel =
   | "matchingProjects"
   | "myWork"
   | "reputationAndLeads"
-  | "messages";
+  | "messages"
+  | "moderation";
 
 export const CHANNELS: readonly NotificationChannel[] = [
   // First because it is the loudest: publishing one project now tells every
@@ -110,6 +111,8 @@ export const CHANNELS: readonly NotificationChannel[] = [
   "myWork",
   "reputationAndLeads",
   "messages",
+  // Last, as in the app: the two nobody may switch off (0404, M1 — the owner, 11 Nov 2026: a moderator's notices "always show").
+  "moderation",
 ];
 
 export const CHANNEL_LABEL: Record<NotificationChannel, string> = {
@@ -117,6 +120,7 @@ export const CHANNEL_LABEL: Record<NotificationChannel, string> = {
   myWork: "تحديثات أعمالك وعروضك",
   reputationAndLeads: "التقييمات والتعليقات والاهتمام",
   messages: "الرسائل",
+  moderation: "قرارات الإدارة",
 };
 
 export const CHANNEL_DESCRIPTION: Record<NotificationChannel, string> = {
@@ -124,17 +128,33 @@ export const CHANNEL_DESCRIPTION: Record<NotificationChannel, string> = {
   myWork: "قبول عروضك، ومراحل التنفيذ والدفعات",
   reputationAndLeads: "عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك",
   messages: "رسائل المحادثات المباشرة",
+  moderation: "قرارات الإدارة في بلاغاتك وإعلاناتك ومشاريعك وتقييماتك وحسابك، وما يجري في الشكاوى التي تخصك",
 };
 
 /**
- * `messages` cannot be muted.
+ * `messages` and `moderation` cannot be muted.
  *
  * A direct message is a person waiting for an answer, and silently swallowing
- * it is how a marketplace loses a deal and gets blamed for it. It is still
- * *listed*, with the switch fixed on, so "why am I still getting these?" has a
- * visible, honest answer instead of looking like a bug.
+ * it is how a marketplace loses a deal and gets blamed for it. A moderator's
+ * decision about your report, your advert, your project, your review or your
+ * account is news about what is yours: a person who switched work updates off
+ * must still learn that something of theirs was taken down, put back or
+ * decided. Each is still *listed*, with the switch fixed on and its own
+ * reason, so "why am I still getting these?" has a visible, honest answer
+ * instead of looking like a bug.
  */
-export const canMute = (c: NotificationChannel): boolean => c !== "messages";
+export const canMute = (c: NotificationChannel): boolean => c !== "messages" && c !== "moderation";
+
+/**
+ * Why a fixed channel's switch will not move: one reason per channel, because
+ * the messages' one (a person waiting for an answer) is untrue of a decision.
+ * The `moderation` line is the app's `whyFixed`, word for word (pinned in
+ * `notificationPrefsCopy.test.ts`); the `messages` line is this page's own.
+ */
+export const CHANNEL_WHY_FIXED: Partial<Record<NotificationChannel, string>> = {
+  messages: "لا يمكن إيقاف الرسائل — شخص ينتظر ردك.",
+  moderation: "لا يمكن إيقافها، فهي تخص حسابك ومحتواك",
+};
 
 /**
  * Which channel a wire type belongs to, from `channelFor` in
@@ -179,6 +199,11 @@ export const CHANNEL_OF: Record<string, NotificationChannel> = {
   // The fan-out the switch exists for: a project matching your trades. Nothing
   // else routes here, so muting it can never cost somebody a stage approval.
   matchingProject: "matchingProjects",
+
+  // What a moderator's decision tells (0404): a channel of its own that cannot
+  // be muted. The site's inbox reads Firebase today and nothing there writes
+  // this type; the line exists so the day it arrives it is not `myWork`'s.
+  moderation: "moderation",
 };
 
 /** An unknown type is treated as `myWork` — visible rather than swallowed. */

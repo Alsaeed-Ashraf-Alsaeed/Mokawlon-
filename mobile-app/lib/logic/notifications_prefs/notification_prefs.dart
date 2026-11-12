@@ -8,12 +8,13 @@ import '../../data/models/notification_model.dart';
 
 /// One switchable class of notification, as a person would think of it.
 ///
-/// Deliberately coarser than [NotificationType]. The wire enum has ten values
+/// Deliberately coarser than [NotificationType]. The wire enum has many values
 /// and several of them are implementation detail — `serviceRequested` alone
 /// carries new projects, plan proposals, stage submissions and stage payments.
 /// A settings screen listing ten checkboxes with overlapping meanings is a
-/// screen nobody finishes reading, so this groups them into the four questions
-/// somebody actually has an opinion about.
+/// screen nobody finishes reading, so this groups them into the questions
+/// somebody actually has an opinion about — and, last, the two that nobody may
+/// switch off ([messages] and [moderation]), listed anyway with the reason.
 enum NotificationChannel {
   /// New projects. Publishing one tells EVERY contractor (the owner, 10 Nov
   /// 2026): the best fits that it suits their trade, everyone else that it is
@@ -32,7 +33,12 @@ enum NotificationChannel {
   reputationAndLeads,
 
   /// Direct messages.
-  messages;
+  messages,
+
+  /// The administration's decisions about you and what is yours — a report, a
+  /// review, a project or an announcement, a verification, a complaint, a
+  /// suspension (the owner, 11 Nov 2026: a moderator's notices "always show").
+  moderation;
 
   String get label {
     switch (this) {
@@ -44,6 +50,8 @@ enum NotificationChannel {
         return 'التقييمات والتعليقات والاهتمام';
       case NotificationChannel.messages:
         return 'الرسائل';
+      case NotificationChannel.moderation:
+        return 'قرارات الإدارة';
     }
   }
 
@@ -57,17 +65,39 @@ enum NotificationChannel {
         return 'عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك';
       case NotificationChannel.messages:
         return 'رسائل المحادثات المباشرة';
+      case NotificationChannel.moderation:
+        return 'قرارات الإدارة في بلاغاتك وإعلاناتك ومشاريعك وتقييماتك وحسابك، وما يجري في الشكاوى التي تخصك';
     }
   }
 
-  /// Whether this channel can be turned off at all.
+  /// Why this channel's switch will not move, or null when it can.
   ///
   /// [messages] cannot. A direct message is a person waiting for an answer, and
   /// silently swallowing it is how a marketplace loses a deal and gets blamed
-  /// for it. It is listed anyway — with the switch fixed on — so that "why am I
-  /// still getting these?" has a visible, honest answer instead of looking like
-  /// a bug.
-  bool get canMute => this != NotificationChannel.messages;
+  /// for it. [moderation] cannot either: a person who switched work updates off
+  /// must still learn that a moderator took something of theirs down, or put it
+  /// back, or decided their complaint. Each is listed anyway — with the switch
+  /// fixed on and its own reason on the screen — so that "why am I still
+  /// getting these?" has a visible, honest answer instead of looking like a
+  /// bug. One reason per channel: the messages' one speaks of a person waiting
+  /// for an answer, which is untrue of a decision.
+  String? get whyFixed {
+    switch (this) {
+      case NotificationChannel.messages:
+        return 'لا يمكن إيقافها، فقد ينتظر الطرف الآخر ردك';
+      case NotificationChannel.moderation:
+        return 'لا يمكن إيقافها، فهي تخص حسابك ومحتواك';
+      case NotificationChannel.matchingProjects:
+      case NotificationChannel.myWork:
+      case NotificationChannel.reputationAndLeads:
+        return null;
+    }
+  }
+
+  /// Whether this channel can be turned off at all: exactly when it has no
+  /// [whyFixed]. A fixed channel without a reason would be a dead control that
+  /// looks like a bug, so the two cannot disagree.
+  bool get canMute => whyFixed == null;
 }
 
 /// Which [NotificationChannel] a wire type belongs to.
@@ -86,6 +116,13 @@ NotificationChannel channelFor(NotificationType type) {
     // the ratings switch (beside newRating). A table test (prefs_and_profile_test.dart) holds all four exactly.
     case NotificationType.dealProposed:
       return NotificationChannel.messages;
+
+    // THE ADMINISTRATION. What a moderator decides about you (a report taken down or put back, a review, a project or an
+    // announcement approved or turned down, a verification, a complaint, a suspension that ended) is a fact about your account and
+    // your content, not a message from a counterparty: the switch that silences "work updates" must never hide it. Its own fixed
+    // channel, like the messages. A table test (prefs_and_profile_test.dart) holds the set of types that no switch can silence.
+    case NotificationType.moderation:
+      return NotificationChannel.moderation;
 
     case NotificationType.newRating:
     case NotificationType.propertyRated:
@@ -114,28 +151,26 @@ NotificationChannel channelFor(NotificationType type) {
     case NotificationType.serviceRequested:
       return NotificationChannel.myWork;
 
-    // An admin's decision on your own announcement, and the notice an admin
-    // gets that one is waiting. Both are "something of mine moved", which is
-    // what [myWork] means — and grouping it here means an admin who mutes work
-    // updates stops being told about the review queue, which is the honest
-    // reading of that switch.
+    // What happens to your own announcement besides the administration's decision: its run ended, and every row written before
+    // that decision became [NotificationType.moderation]. All of it is "something of mine moved", which is what [myWork] means.
     case NotificationType.sponsoredAdUpdate:
       return NotificationChannel.myWork;
 
-    // Same grouping and same reasoning as the sponsored ads: a decision on
-    // your own listing is "something of mine moved".
+    // Same grouping and same reasoning as the sponsored ads: what happens to your own listing besides the administration's
+    // decision is "something of mine moved", and so are the two answers to a deal.
     case NotificationType.propertyUpdate:
     case NotificationType.dealConfirmed:
     case NotificationType.dealDeclined:
       return NotificationChannel.myWork;
 
-    // And the marketplace's decisions with them. Note what this means for an
-    // admin: muting work updates mutes the review doorbell as well, for both
-    // queues at once. That is the honest reading of the switch, and it is why
-    // neither queue relies on the notification to be worked.
+    // And the marketplace's listings, on the same terms.
     case NotificationType.listingUpdate:
       return NotificationChannel.myWork;
 
+    // Welcome notes, identity results and the like, and the MODERATORS' own doorbells (a report, a submission, a complaint waiting
+    // for review): all "something of mine moved". Note what this means for an admin: muting work updates mutes the review doorbells
+    // as well, for every queue at once. That is the honest reading of the switch, and it is why no queue relies on the
+    // notification to be worked. What a moderator DECIDES about a person is not this type: it is [NotificationType.moderation].
     case NotificationType.system:
       return NotificationChannel.myWork;
   }

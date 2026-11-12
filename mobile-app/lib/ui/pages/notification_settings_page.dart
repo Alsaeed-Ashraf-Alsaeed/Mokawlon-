@@ -16,9 +16,11 @@ import '../../styles/app_theme.dart';
 /// notifications disabled wholesale at the OS level, taking the ones that
 /// matter with them.
 ///
-/// Four switches, not ten. The wire enum has ten values and several are
-/// implementation detail; these are the four questions somebody actually has an
-/// opinion about. See [NotificationChannel].
+/// Three switches and two fixed rows, not one switch per type. The wire enum has
+/// many values and several are implementation detail; these are the questions
+/// somebody actually has an opinion about, plus the two things nobody may switch
+/// off (the messages, and the administration's decisions), each with its own
+/// reason on the screen. See [NotificationChannel].
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({Key? key}) : super(key: key);
 
@@ -57,6 +59,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
   Widget _row(NotificationChannel channel) {
     final bool enabled = NotificationPrefs.instance.isEnabled(channel);
+    // Why the switch will not move, said in the channel's own words: the messages' reason (a person waits for your answer) is
+    // untrue of a moderator's decision, so there is one reason per channel and not one sentence for every fixed row.
+    final String? whyFixed = channel.whyFixed;
 
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
@@ -74,12 +79,11 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                     style: AppTheme.title.copyWith(fontSize: 14.r)),
                 SizedBox(height: 3.h),
                 Text(
-                  channel.canMute
+                  whyFixed == null
                       ? channel.description
                       // Says why the switch will not move, instead of letting a
                       // dead control look like a bug.
-                      : '${channel.description} — لا يمكن إيقافها، فقد ينتظر '
-                          'الطرف الآخر ردك',
+                      : '${channel.description} — $whyFixed',
                   textAlign: TextAlign.right,
                   style: AppTheme.caption.copyWith(height: 1.5),
                 ),

@@ -107,7 +107,9 @@ const proposed = async (opts = {}) => {
 describe('0396 the vocabulary', () => {
   test('notification_type gained the four after the thirteen, in the order the apps declare them; the deal state is five words', async () => {
     const types = (await db.query('SELECT unnest(enum_range(NULL::notification_type))::text AS v')).rows.map((r) => r.v);
-    assert.deepEqual(types.slice(13), ['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated']);
+    // slice(13, 17), not slice(13): the four are what THIS migration added; a later value (0404 `moderation`) follows them and is
+    // pinned where it is added (0015_enums.test.mjs holds the whole set and its order equal to the apps').
+    assert.deepEqual(types.slice(13, 17), ['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated']);
     assert.equal(types[12], 'system');
     const states = (await db.query('SELECT unnest(enum_range(NULL::property_deal_state))::text AS v')).rows.map((r) => r.v);
     assert.deepEqual(states, ['proposed', 'confirmed', 'declined', 'withdrawn', 'voided']);

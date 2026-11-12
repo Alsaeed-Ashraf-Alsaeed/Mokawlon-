@@ -106,6 +106,48 @@ void main() {
       }
     });
 
+    test('the administration (a moderator\'s decision): its own channel, fixed ON — and the set of types NO switch can silence is exactly three', () async {
+      // A table, not a spot check. `moderation` rides a channel of its own: a person who switched «تحديثات أعمالك وعروضك» off must
+      // still learn that a moderator took something of theirs down, so the channel is fixed ON like the messages, with its own reason.
+      expect(channelFor(NotificationType.moderation), NotificationChannel.moderation);
+      expect(NotificationChannel.moderation.canMute, isFalse);
+      expect(NotificationChannel.moderation.whyFixed, isNotNull);
+      expect(NotificationChannel.moderation.whyFixed, isNot(NotificationChannel.messages.whyFixed),
+          reason: 'the messages\' reason (a person is waiting for your answer) is untrue of a decision');
+      // The moderators' own doorbells are `system`, on the switch that says "something of mine moved": the neighbours did not move.
+      expect(channelFor(NotificationType.system), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.sponsoredAdUpdate), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.propertyUpdate), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.listingUpdate), NotificationChannel.myWork);
+      expect(channelFor(NotificationType.requestUpdate), NotificationChannel.myWork);
+      // The whole set of types no switch can silence, by name: a new one has to be added here on purpose.
+      final Set<NotificationType> fixed = <NotificationType>{
+        for (final NotificationType t in NotificationType.values)
+          if (!channelFor(t).canMute) t,
+      };
+      expect(fixed, <NotificationType>{NotificationType.newMessage, NotificationType.dealProposed, NotificationType.moderation});
+      // Every switch off at once: the three still arrive, and nothing else moved.
+      for (final NotificationChannel c in NotificationChannel.values) {
+        await NotificationPrefs.instance.setMuted(c, true);
+      }
+      for (final NotificationType t in fixed) {
+        expect(NotificationPrefs.instance.allows(t), isTrue, reason: '$t arrives with every switch off');
+      }
+      expect(NotificationPrefs.instance.isEnabled(NotificationChannel.moderation), isTrue);
+      expect(NotificationPrefs.instance.mutedCount, 3, reason: 'the three switches that CAN move, and nothing else');
+    });
+
+    test('a stored mute of a fixed channel is ignored on load, even one an old or damaged install wrote', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'mutedNotificationChannels': <String>['moderation', 'messages', 'myWork'],
+      });
+      await NotificationPrefs.instance.load();
+      expect(NotificationPrefs.instance.allows(NotificationType.moderation), isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isTrue, reason: 'the one that CAN be muted still is');
+      expect(NotificationPrefs.instance.mutedCount, 1, reason: 'only myWork was kept');
+    });
+
     test('everything is on by default', () {
       for (final NotificationChannel channel in NotificationChannel.values) {
         expect(NotificationPrefs.instance.isEnabled(channel), isTrue);

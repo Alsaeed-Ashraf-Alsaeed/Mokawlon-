@@ -445,6 +445,39 @@ void main() {
       expect(inbox.mutedAtAsk.last, <NotificationType>{NotificationType.matchingProject});
     });
 
+    test('EVERY SWITCH OFF: K2 is told every type a switch can silence and never the three nothing can (the messages, the deal question, the administration) — the badge counts what the list shows', () async {
+      for (final NotificationChannel c in NotificationChannel.values) {
+        await NotificationPrefs.instance.setMuted(c, true);
+      }
+      addTearDown(() async {
+        for (final NotificationChannel c in NotificationChannel.values) {
+          await NotificationPrefs.instance.setMuted(c, false);
+        }
+      });
+      final _Inbox inbox = _Inbox();
+      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+      addTearDown(cubit.close);
+      await pumpEventQueue();
+      expect(inbox.mutedAtAsk.last, <NotificationType>{
+        for (final NotificationType t in NotificationType.values)
+          if (t != NotificationType.newMessage && t != NotificationType.dealProposed && t != NotificationType.moderation) t,
+      });
+      expect(inbox.mutedAtAsk.last, isNot(contains(NotificationType.moderation)), reason: 'a decision is always counted, and always on the list');
+    });
+
+    test('THE ADMINISTRATION IS READ AS ITSELF: a row typed moderation arrives as NotificationType.moderation, never as the generic fallback — which is the type a switch can silence', () async {
+      final NotificationsApi api = NotificationsApi(ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
+        client: MockClient((http.Request req) async => http.Response(
+            jsonEncode(<String, dynamic>{'items': <Map<String, dynamic>>[_row(_n1, type: 'moderation')], 'nextCursor': null}), 200, headers: _json)),
+      ));
+      final NotificationsPageResult page = await api.fetchPage(phone: _me);
+      expect(page.notifications.single.type, NotificationType.moderation);
+      expect(NotificationType.moderation.wire, 'moderation');
+      // The fallback is the failure this guards: a name the app does not know draws as `system`, which «تحديثات أعمالك وعروضك» silences.
+      expect(notificationTypeFromWire('moderations'), NotificationType.system);
+    });
+
     test('A PUSH HEARD OF (P-32): a list held is read again and the badge asked with it; none held, the badge alone; where the badge follows every change, nothing (API)', () async {
       final _Inbox inbox = _Inbox()..page = <NotificationModel>[_model(_n1)];
       final NotificationsCubit cubit = _cubit(inbox)..start(_me);
