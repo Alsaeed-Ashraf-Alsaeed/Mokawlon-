@@ -236,12 +236,12 @@ export async function openThreadByAdvert(
   if (!ad) return { outcome: 'unknown' };
   const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
   const out = await openThread(tx, String(ad.owner_id), summary, null);
-  // S-A (0396): a property's contact is written down once the thread is open, so the owner can later name this person — and only
-  // a person who contacted THAT ad — in a deal. Only a thread the caller can read (`otherId` set: not closed by a block), and
-  // only a property: a listing's or a sponsored ad's contact is not a deal's. The door re-reads the live set itself and records
-  // nothing for a wanted ad, the owner's own ad, or an ad that is not live.
-  if (out.outcome === 'opened' && out.otherId !== null && advert.kind === 'property') {
-    await tx.query(`SELECT advert_contact_note('property', $1)`, [advert.id]);
+  // S-A (0396), S-G1 (0413): a property's or a listing's contact is written down once the thread is open, so the owner can later
+  // name this person — and only a person who contacted THAT advert — in a deal. Only a thread the caller can read (`otherId` set:
+  // not closed by a block), and only those two kinds: a sponsored ad's contact is not a deal's. The door re-reads the live set
+  // itself and records nothing for a wanted advert, the owner's own, or one that is not live.
+  if (out.outcome === 'opened' && out.otherId !== null && (advert.kind === 'property' || advert.kind === 'listing')) {
+    await tx.query('SELECT advert_contact_note($1, $2)', [advert.kind, advert.id]);
   }
   return out;
 }

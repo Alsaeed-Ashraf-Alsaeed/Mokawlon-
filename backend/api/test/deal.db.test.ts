@@ -173,7 +173,7 @@ describe('the contact the chat route records (S-A)', () => {
     } finally { await app.close(); }
   });
 
-  test('opening by ACCOUNT, an ad of one\'s own, a wanted ad, a listing and a sponsored ad record no contact', async (c) => {
+  test('opening by ACCOUNT, an ad of one\'s own, a wanted ad and a sponsored ad record no contact; a LISTING records its own (0413)', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       // By account: s opens a chat with o by o's id. A thread, and no contact (no ad was named).
@@ -189,7 +189,7 @@ describe('the contact the chat route records (S-A)', () => {
       const w = await open(app, t, { propertyId: wanted });
       assert.equal(w.statusCode, 200, w.body);
       assert.equal(await count(), 0);
-      // A listing and a sponsored ad: the contact is a PROPERTY's only.
+      // A listing records ITS contact (S-G1, 0413: a good is taken through a deal too), under its own kind; a sponsored ad none.
       await owner!.query('BEGIN');
       let listing: string;
       try {
@@ -201,6 +201,9 @@ describe('the contact the chat route records (S-A)', () => {
       } catch (e) { await owner!.query('ROLLBACK'); throw e; }
       await inEtl(`UPDATE listings SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '90 days' WHERE id = $1`, [listing]);
       assert.equal((await open(app, t, { listingId: listing })).statusCode, 200);
+      assert.deepEqual((await owner!.query('SELECT kind, owner_id, other_id FROM advert_contacts WHERE advert_id = $1', [listing])).rows,
+        [{ kind: 'listing', owner_id: o.id, other_id: t.id }]);
+      await inEtl('DELETE FROM advert_contacts WHERE advert_id = $1', [listing]);
       const sponsored = (await inEtl(
         `INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind, city_id, price_text, priority, status, reviewed_at, is_active, owner_visible, expires_at)
          VALUES ($1, $2, 'إعلان ممول', 'تفاصيل', 'offering', 3, '1000 ريال', 100, 'approved', now(), true, true, now() + interval '30 days') RETURNING id`,

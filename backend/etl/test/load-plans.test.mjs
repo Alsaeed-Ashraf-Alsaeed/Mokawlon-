@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 44, planned: 6, excused: 38 },
-    'the forty-four, six planned and thirty-eight excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 46, planned: 6, excused: 40 },
+    'the forty-six, six planned and forty excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 44, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 46, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -298,6 +298,7 @@ const BODIES = {
   trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
+  trg_listings_void_deals: '4a76f736002e78d9a01d17145c57fb9c',
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
   trg_properties_void_deals: '9db59b4c4eeef3da5ce1af9f0bedd8fe',
@@ -308,7 +309,7 @@ const BODIES = {
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
   // photograph's own insert, which the move excuse says reads the account's city (0335); and the rating counters' two INSERT
   // triggers with the one writer they call, which the rating excuse says count a review at its final state (0402).
-  account_rating_add: '370e5d4fc93df7a4dc56f698956bccb9',
+  account_rating_add: 'e46dae99de17b64b778a657a0404c602', // 0413 re-read: it learned the goods counter; the 0402 excuse is unchanged
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
   trg_portfolio_effective_city: '40e3bf53f7ff92b85c173454bab97ba0',
   trg_set_poster_first_name: '4de1e48fa758bc0e30a1196780aa4faa',

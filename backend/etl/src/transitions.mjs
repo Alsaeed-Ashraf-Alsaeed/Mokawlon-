@@ -113,6 +113,14 @@ const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a r
   + 'load inserts each review once, at its final state, and the INSERT trigger of the same function counts a review as inserted '
   + '(nothing, for one that arrives taken down), so a row inserted at its final state skips nothing it does; verifier H recounts '
   + 'every account\'s counters against the reviews that loaded.';
+// 0413 (S-G1, the goods deal and rating): the twins of the two above, for a goods listing. A goods deal and its rating are made
+// only in the app after cutover, and no loader writes `listing_deals` or `listing_reviews`.
+const VOIDS_LISTING_DEAL = 'it voids the open deal proposal of a goods listing that leaves the live set (0413). A deal is made only by '
+  + 'a publisher\'s proposal in the app after cutover and no loader writes `listing_deals`, so a listing inserted at its final state '
+  + 'has no open proposal for it to void.';
+const COUNTS_GOODS_BY_DELTA = 'it moves an account\'s goods rating counter by the change a goods rating\'s rate, takedown or subject '
+  + 'makes (0413). A goods rating is written only in the app after cutover and no loader writes `listing_reviews`, so the load has '
+  + 'no such row to insert or to change.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -151,9 +159,11 @@ export const NO_TRANSITION = {
   contractor_profiles: { contractor_profiles_touch: by('touch_updated_at', STAMPS) },
   engagements: { engagement_parties_frozen: by('trg_engagement_parties_frozen', REFUSES) },
   ideabooks: { ideabooks_touch: by('touch_updated_at', STAMPS) },
+  listing_reviews: { listing_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_GOODS_BY_DELTA) },
   listings: {
     listings_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     listings_touch: by('touch_updated_at', STAMPS),
+    listings_void_deals: by('trg_listings_void_deals', VOIDS_LISTING_DEAL),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
   negotiation_rounds: { negotiation_rounds_append_only: by('deny_change', REFUSES) },

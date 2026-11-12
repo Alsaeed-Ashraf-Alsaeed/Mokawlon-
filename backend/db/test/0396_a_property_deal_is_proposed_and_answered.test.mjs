@@ -140,12 +140,13 @@ describe('0396 who contacted an ad', () => {
     assert.equal((await contact(ids.taker, '01890a5d-ac96-774b-bcce-b30209a00396')).rows[0].v, false);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM advert_contacts WHERE advert_id = ANY($1)', [[own, wanted, paused]])).rows[0].n, 0);
   });
-  test('only the kind property exists, and the table cannot be written to by the app', async () => {
+  test('a property names only a property, a kind with no deal is refused, and the table cannot be written to by the app', async () => {
     const ad = await advert();
     assert.equal((await asApp(ids.taker, "SELECT advert_contact_note('listing', $1) AS v", [ad])).rows[0].v, false);
     const w = await refusalOf(() => asApp(ids.taker, "INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [ad, ids.owner, ids.taker]));
     assert.equal(w.code, '42501');
-    const c = await refusalOf(() => db.query("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [ad, ids.owner, ids.taker]));
+    // 0413 widened the kinds to a listing's; a sponsored ad has no deal, so its kind is still refused.
+    const c = await refusalOf(() => db.query("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('sponsoredAd', $1, $2, $3)", [ad, ids.owner, ids.taker]));
     assert.equal(c.code, '23514');
   });
 });

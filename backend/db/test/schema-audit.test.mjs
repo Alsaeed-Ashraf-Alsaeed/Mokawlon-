@@ -237,6 +237,15 @@ const APP_DEFINERS = [
   { sig: 'property_review_reply(uuid,text)', call: "property_review_reply($1, 'x')", open: null },
   { sig: 'property_review_can_write(uuid)', call: 'property_review_can_write($1)',
     open: 'answers only about the caller\'s own deal as the person named; a caller with no session is nobody, and gets false' },
+  // S-G1 (0413): the goods deal and the goods rating, the property's twins. Each derives the caller and refuses one with no
+  // session; the question answers false for it.
+  { sig: 'listing_deal_propose(uuid,uuid)', call: 'listing_deal_propose($1, $2)', open: null },
+  { sig: 'listing_deal_answer(uuid,boolean)', call: 'listing_deal_answer($1, true)', open: null },
+  { sig: 'listing_deal_withdraw(uuid)', call: 'listing_deal_withdraw($1)', open: null },
+  { sig: 'listing_review_write(uuid,numeric,text)', call: "listing_review_write($1, 4, 'x')", open: null },
+  { sig: 'listing_review_reply(uuid,text)', call: "listing_review_reply($1, 'x')", open: null },
+  { sig: 'listing_review_can_write(uuid)', call: 'listing_review_can_write($1)',
+    open: 'answers only about the caller\'s own goods deal as the person named; a caller with no session is nobody, and gets false' },
   { sig: 'property_firestore_id(uuid)', call: 'property_firestore_id($1)',
     open: 'a live advert\'s Firestore auto-id, already in its public URL; NULL for anything not live' },
   { sig: 'contractor_is_visible(uuid)', call: 'contractor_is_visible($1)',
@@ -1191,8 +1200,10 @@ describe('every table can be addressed and secured', () => {
     // reporting role and the worker read neither.
     // `mokawlon_app` 106 -> 108: `property_reviews` and `account_ratings` (0402), the property rating and the two counters. The app
     // reads them under their policies (a live account's are public); the reporting role and the worker read neither.
+    // `mokawlon_app` 108 -> 110: `listing_deals` and `listing_reviews` (0413), the goods deal and the goods rating, read under
+    // their policies (the two parties read their deal; a live account's ratings are public); the other two roles read neither.
     const EXPECTED_READABLE = {
-      mokawlon_app: 108, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 110, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -3015,6 +3026,9 @@ describe('nothing is declared and then forgotten', () => {
       'advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw',  // S-A: the property deal (0396)
       'property_review_write', 'property_review_reply', 'property_review_can_write',  // S-B: the property rating (0402)
       'account_rating_add', 'trg_rating_delta',            // S-B: the rating counters, by delta (0402)
+      'trg_listings_void_deals',                           // S-G1: a listing that left the live set voids its open proposal (0413)
+      'listing_deal_propose', 'listing_deal_answer', 'listing_deal_withdraw',  // S-G1: the goods deal (0413)
+      'listing_review_write', 'listing_review_reply', 'listing_review_can_write',  // S-G1: the goods rating (0413)
       'trg_property_offer_fits_type',                      // 24: the offer fits the type (0245)
       'property_photos_set',                               // and the pictures are checked uploads (0246)
       'ad_photos_set',                                     // 26: and the announcement's, too (0251)

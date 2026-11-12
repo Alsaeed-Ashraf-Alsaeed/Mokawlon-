@@ -204,6 +204,8 @@ describe('0315 the whole set: every foreign key that writes NULL into a column a
       'resolved_by IS NULL is the first arm'],
     'engagements.cancelled_by engagements_canceller_needs_a_cancellation': ['CHECK (((cancelled_by IS NULL) OR (cancelled_at IS NOT NULL)))',
       'cancelled_by IS NULL is the first arm (0315)'],
+    'listing_reviews.deleted_by listing_reviews_takedown_actor_needs_a_takedown': ['CHECK (((deleted_by IS NULL) OR (deleted_at IS NOT NULL)))',
+      'deleted_by IS NULL is the first arm (0413, property_reviews\' shape)'],
     'notifications.actor_id notifications_check': ['CHECK (((actor_id IS NULL) OR (actor_id <> account_id)))',
       'actor_id IS NULL is the first arm'],
     'properties.reviewed_by properties_check3': ["CHECK (((status = 'pending'::moderation_status) OR (reviewed_by IS NOT NULL) OR (reviewed_at IS NOT NULL)))",

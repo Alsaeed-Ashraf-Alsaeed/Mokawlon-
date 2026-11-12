@@ -245,23 +245,24 @@ describe('0402 the vocabulary and the table say what the doors say', () => {
     }
   });
 
-  test('the four triggers: after insert or delete, and after an update that changes the rate, the takedown or the subject — a WHEN, and NO `UPDATE OF` list', async () => {
+  test('the six triggers (0413 added the goods pair): after insert or delete, and after an update that changes the rate, the takedown or the subject — a WHEN, and NO `UPDATE OF` list', async () => {
     const defs = (await db.query(
       `SELECT c.relname || '.' || t.tgname AS k, pg_get_triggerdef(t.oid) AS def, t.tgenabled::text AS en
          FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
         WHERE NOT t.tgisinternal AND t.tgname LIKE '%rating_delta%' ORDER BY 1`)).rows;
-    assert.deepEqual(defs.map((d) => d.k), ['property_reviews.property_reviews_rating_delta_edit', 'property_reviews.property_reviews_rating_delta_row',
+    assert.deepEqual(defs.map((d) => d.k), ['listing_reviews.listing_reviews_rating_delta_edit', 'listing_reviews.listing_reviews_rating_delta_row',
+      'property_reviews.property_reviews_rating_delta_edit', 'property_reviews.property_reviews_rating_delta_row',
       'reviews.reviews_rating_delta_edit', 'reviews.reviews_rating_delta_row']);
     for (const d of defs) {
       assert.equal(d.en, 'O', d.k);
-      assert.match(d.def, /FOR EACH ROW/); assert.match(d.def, /EXECUTE FUNCTION trg_rating_delta\('(project|property)'\)/);
+      assert.match(d.def, /FOR EACH ROW/); assert.match(d.def, /EXECUTE FUNCTION trg_rating_delta\('(project|property|good)'\)/);
       if (d.k.endsWith('_edit')) {
         assert.match(d.def, /AFTER UPDATE ON/); assert.match(d.def, /WHEN \(/); assert.doesNotMatch(d.def, /UPDATE OF/);
         for (const col of ['rate', 'deleted_at', 'subject_id']) assert.match(d.def, new RegExp(`old\\.${col} IS DISTINCT FROM new\\.${col}`, 'i'), `${d.k} ${col}`);
       } else {
         assert.match(d.def, /AFTER INSERT OR DELETE ON/); assert.doesNotMatch(d.def, /WHEN/);
       }
-      assert.equal(d.def.includes(d.k.startsWith('reviews.') ? "('project')" : "('property')"), true, `${d.k} names its counter`);
+      assert.equal(d.def.includes(d.k.startsWith('reviews.') ? "('project')" : d.k.startsWith('listing_reviews.') ? "('good')" : "('property')"), true, `${d.k} names its counter`);
     }
   });
 });

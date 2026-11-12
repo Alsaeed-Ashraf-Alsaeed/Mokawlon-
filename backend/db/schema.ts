@@ -380,6 +380,8 @@ export interface AccountModeration {
 
 export interface AccountRatings {
   accountId: string;
+  goodCount: Generated<number>;
+  goodSum: Generated<Numeric>;
   projectCount: Generated<number>;
   projectSum: Generated<Numeric>;
   propertyCount: Generated<number>;
@@ -1060,6 +1062,17 @@ export interface LegacySlugs {
   oldSlug: string;
 }
 
+export interface ListingDeals {
+  answeredAt: Timestamp | null;
+  id: Generated<string>;
+  listingId: string;
+  listingTitle: string;
+  ownerId: string;
+  proposedAt: Generated<Timestamp>;
+  state: Generated<PropertyDealState>;
+  takerId: string;
+}
+
 export interface ListingFamilies {
   key: string;
   label: string;
@@ -1086,6 +1099,22 @@ export interface ListingOfferTypes {
   label: string;
   ordinal: number;
   priceUnitLabel: Generated<string>;
+}
+
+export interface ListingReviews {
+  body: Generated<string>;
+  dealId: string;
+  deletedAt: Timestamp | null;
+  deletedBy: string | null;
+  deleteReason: string | null;
+  id: Generated<string>;
+  listingId: string;
+  rate: Numeric;
+  raterId: string;
+  repliedAt: Timestamp | null;
+  reply: string | null;
+  subjectId: string;
+  writtenAt: Generated<Timestamp>;
 }
 
 export interface Listings {
@@ -2286,10 +2315,12 @@ export interface DB {
   ideabooks: Ideabooks;
   ideaSaveNotices: IdeaSaveNotices;
   legacySlugs: LegacySlugs;
+  listingDeals: ListingDeals;
   listingFamilies: ListingFamilies;
   listingGroups: ListingGroups;
   listingImages: ListingImages;
   listingOfferTypes: ListingOfferTypes;
+  listingReviews: ListingReviews;
   listings: Listings;
   listingsAwaitingCategory: ListingsAwaitingCategory;
   listingsLive: ListingsLive;
