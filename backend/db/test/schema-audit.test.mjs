@@ -3141,6 +3141,7 @@ describe('nothing is declared and then forgotten', () => {
       'complaints_guard', 'complaint_counter_guard',      // the register's lock
       'complaint_evidence_guard',
       'conversation_has', 'conversation_open', 'conversation_mark_read',
+      'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
@@ -3756,7 +3757,11 @@ describe('a grant cannot be talked into anything', () => {
         'verification_number_problem', 'parse_loose_price',
         // 0328: decides that a closing complaint registered at the loader's stand-in stores no time and no
         // verdict; what it said on the day of the close is the record.
-        'undated_stand_in']],
+        'undated_stand_in',
+        // 0439: the label a thread about an advert is given when its writer left it blank, the advert's title on the day
+        // the thread was named. A label is how the conversation began, written once and never updated (0140), so a new rule
+        // must not rename the threads already named.
+        'conversation_advert_label']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
