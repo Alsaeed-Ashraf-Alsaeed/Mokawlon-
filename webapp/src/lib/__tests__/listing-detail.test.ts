@@ -44,7 +44,8 @@ const coreDetail = (over: Partial<ListingDetail> = {}): ListingDetail => ({
   priceNegotiable: false, vatIncluded: false, cityId: 1, regionId: 1, districtId: 7, districtRaw: "RAW-SENTINEL",
   deliveryScope: "city", deliveryAvailable: true, dealStatus: "available",
   locationUrl: "https://maps.example/LOCATION-URL-SENTINEL", specs: { grade: "مقاوم" },
-  images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", views: 0, ...over,
+  images: ["https://x/a.webp", "https://x/b.webp"], postedAt: "2026-03-04T09:00:00.000Z", views: 0,
+  sellerName: "", sellerImageUrl: null, ...over,
 });
 
 describe("the page's shape, from either database", () => {

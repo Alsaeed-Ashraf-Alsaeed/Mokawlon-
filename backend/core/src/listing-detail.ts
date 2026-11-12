@@ -257,6 +257,13 @@ export interface ListingDetail {
   /** VIEW-COUNTS: the public counter (`content_view_counts`, H8), 0 when nobody has counted one; as G5 serves a property's. */
   views: number;
   postedAt: string;
+  /**
+   * S-C3 (owner, 12 Nov: «show the avatar of the one who published it, pressed -> their page»): the seller's name and picture,
+   * the very ones their public profile shows through this listing (public_profile, 0427): `''` and null when they have none.
+   * The app opens that profile by the listing (`/api/v1/profiles/by-listing/:id`), so no id travels here.
+   */
+  sellerName: string;
+  sellerImageUrl: string | null;
 }
 
 function iso(v: unknown): string {
@@ -273,6 +280,10 @@ function iso(v: unknown): string {
  * the only place a listing's coordinate is published and nobody has asked for
  * one. `location_url` is carried for G5's reason: it is what the seller chose to
  * publish and it is what the current page shows.
+ *
+ * The seller's name and picture (S-C3) come from `public_profile` through this
+ * listing's own door: the same values, under the same rule (none for a deleted or
+ * suspended account), as the profile page the seller line opens. Never an id.
  */
 export async function listingById(
   db: Queryer, id: string,
@@ -288,8 +299,11 @@ export async function listingById(
                         FROM listing_images i WHERE i.listing_id = l.id),
                      '{}') AS images,
             COALESCE((SELECT v.views FROM content_view_counts v
-                       WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views
+                       WHERE v.target = 'listing' AND v.content_id = l.id), 0) AS views,
+            pub.name AS seller_name, pub.image_url AS seller_image
        FROM listings_live l
+       -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
+       LEFT JOIN LATERAL public_profile('listing', l.id::text) pub ON true
       WHERE l.id = $1::uuid`, [id]);
   if (rows.length === 0) return null;
   const r = rows[0];
@@ -340,6 +354,8 @@ export async function listingById(
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     views: Number(r.views ?? 0),
     postedAt: iso(r.posted_at),
+    sellerName: String(r.seller_name ?? ''),
+    sellerImageUrl: str(r.seller_image),
   };
 }
 
@@ -381,6 +397,8 @@ export const LISTING_DETAIL_SCHEMA = {
     images: { type: 'array', items: { type: 'string' } },
     views: { type: 'integer' },
     postedAt: { type: 'string' },
+    sellerName: { type: 'string' },
+    sellerImageUrl: { type: ['string', 'null'] },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images', 'views'],
 } as const;

@@ -38,7 +38,7 @@ const core = (over: Partial<PropertyDetail> = {}): PropertyDetail => ({
   priceNegotiable: true, dealStatus: "reserved", adLicenseNumber: "7200012345", adLicenseExpiry: "2027-01-01",
   falLicenseNumber: "1100", extraLicenseNumber: "", hasDisputes: false, rightsNotes: "", specs: { bathrooms: 4 },
   images: ["https://firebasestorage.googleapis.com/v0/b/x/o/a.webp"], postedAt: "2026-03-04T09:00:00.000Z",
-  advertiserName: "مؤسسة العقار", views: 7,
+  advertiserName: "مؤسسة العقار", advertiserImageUrl: null, views: 7,
   ...over,
 });
 const PLACE = { city: "الرياض", district: "العليا" };

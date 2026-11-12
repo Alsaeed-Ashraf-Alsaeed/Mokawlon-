@@ -52,7 +52,7 @@ const core = (posterReviews: CoreDetail["posterReviews"]): CoreDetail => ({
   id: ID, slug: "sabaka-riyadh-7h3k9q", details: "ترميم دورة مياه", cityId: 1, regionId: 1, districtId: null,
   projectTypeKey: null, contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status: "open",
   applicationsCount: 0, views: 0, publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [], sitePhotos: [],
-  inspirationPhotos: [], posterFirstName: "", customerBlockedByCaller: false, posterRating: { average: 3.8, count: 5 },
+  inspirationPhotos: [], posterFirstName: "", posterImageUrl: null, customerBlockedByCaller: false, posterRating: { average: 3.8, count: 5 },
   posterReviews, cancelledAt: null,
 });
 const TWO: PosterReviewView[] = [

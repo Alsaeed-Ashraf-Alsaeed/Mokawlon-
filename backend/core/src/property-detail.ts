@@ -321,6 +321,12 @@ export interface PropertyDetail {
   postedAt: string;
   /** The name REGA requires beside the advert (0215); `''` when the account has none. */
   advertiserName: string;
+  /**
+   * S-C3 (owner, 12 Nov: «show the avatar of the one who published it, pressed -> their page»): the advertiser's picture, the
+   * very one their public profile shows through this advert (public_profile, 0427), or null when they have none. The app
+   * opens that profile by the advert (`/api/v1/profiles/by-property/:id`), so no id travels here either.
+   */
+  advertiserImageUrl: string | null;
   /** The public view counter (`content_view_counts`); 0 when nobody has counted one. */
   views: number;
 }
@@ -363,6 +369,12 @@ function withPublishedCounts(
  * `owner_id` stays out for D1's reason: a stable per-advertiser handle lets
  * anyone group every advert by the same person, and `advertiser_role` is what a
  * buyer actually needs.
+ *
+ * The advertiser's picture (S-C3) is carried, from `public_profile` through this
+ * advert's own door: the same value, under the same rule (none for a deleted or
+ * suspended account), as the profile page it opens. The grouping D1 kept the id out
+ * for is now the owner's own feature (10 Nov, item 14): the profile lists the
+ * person's live adverts (S-C2, 0429). The id still travels nowhere.
  */
 export async function propertyById(
   db: Queryer, id: string,
@@ -384,6 +396,7 @@ export async function propertyById(
             p.extra_license_number, p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
             property_advertiser_name(p.id) AS advertiser_name,
+            pub.image_url AS advertiser_image,
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
@@ -392,6 +405,8 @@ export async function propertyById(
                         FROM property_images i WHERE i.property_id = p.id),
                      '{}') AS images
        FROM properties_live p
+       -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
+       LEFT JOIN LATERAL public_profile('property', p.id::text) pub ON true
       WHERE p.id = $1::uuid`, [id]);
   if (rows.length === 0) return null;
   const r = rows[0];
@@ -434,6 +449,7 @@ export async function propertyById(
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
     advertiserName: String(r.advertiser_name ?? ''),
+    advertiserImageUrl: str(r.advertiser_image),
     views: Number(r.views ?? 0),
   };
 }
@@ -491,6 +507,7 @@ export const PROPERTY_DETAIL_SCHEMA = {
     images: { type: 'array', items: { type: 'string' } },
     postedAt: { type: 'string' },
     advertiserName: { type: 'string' },
+    advertiserImageUrl: { type: ['string', 'null'] },
     views: { type: 'integer' },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images'],

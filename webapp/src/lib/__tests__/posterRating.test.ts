@@ -9,7 +9,7 @@ const core = (posterRating: CoreDetail["posterRating"]): CoreDetail => ({
   id: "01890a5d-ac96-774b-bcce-b302099c0001", slug: "s", details: "", cityId: null, regionId: null, districtId: null,
   projectTypeKey: null, contractScope: null, budgetMin: null, budgetMax: null, isUrgent: false, status: "open",
   applicationsCount: 0, views: 0, publishedAt: "2026-03-04T09:00:00.000Z", specs: {}, trades: [], sitePhotos: [],
-  inspirationPhotos: [], posterFirstName: "", customerBlockedByCaller: false, posterRating,
+  inspirationPhotos: [], posterFirstName: "", posterImageUrl: null, customerBlockedByCaller: false, posterRating,
   posterReviews: { items: [], nextCursor: null }, cancelledAt: null,
 });
 

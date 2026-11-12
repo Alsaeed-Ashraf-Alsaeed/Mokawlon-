@@ -276,6 +276,13 @@ export interface RequestDetail {
    */
   posterFirstName: string;
   /**
+   * S-C3 (owner, 12 Nov: «show the avatar of the one who published it, pressed -> their page»): the customer's picture, the
+   * very one their public profile shows through this project (public_profile, 0427), or null when they have none. The page
+   * names them as before, by the first name above; the profile the picture opens (`/api/v1/profiles/by-request/:id`) is
+   * where the rest of them is. No id travels here.
+   */
+  posterImageUrl: string | null;
+  /**
    * Whether the caller has blocked the project's customer (W-8g): one direction, the caller's own
    * block only, false for a guest. The customer is still not named.
    */
@@ -448,9 +455,12 @@ export async function requestById(
             pr.average AS rating_average, pr.ratings AS rating_count,
             -- G2's list (0391): the newest three and one more to say whether there are others, in the same statement.
             (SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY x.written_at DESC, x.id DESC), '[]'::jsonb)
-               FROM request_poster_reviews(r.id, NULL, NULL, ${POSTER_REVIEWS_ON_PAGE + 1}) x) AS poster_reviews
+               FROM request_poster_reviews(r.id, NULL, NULL, ${POSTER_REVIEWS_ON_PAGE + 1}) x) AS poster_reviews,
+            pub.image_url AS poster_image
        FROM request_shown r
       CROSS JOIN LATERAL request_poster_rating(r.id) pr
+       -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
+       LEFT JOIN LATERAL public_profile('request', r.id::text) pub ON true
       WHERE r.id = $1::uuid`, [id]);
   return rows.length === 0 ? null : detailFrom(db, rows[0]);
 }
@@ -484,6 +494,7 @@ async function detailFrom(db: Queryer, r: Record<string, unknown>): Promise<Requ
     views: Number(r.views ?? 0),
     publishedAt: iso(r.published_at),
     posterFirstName: String(r.poster_first_name ?? ''),
+    posterImageUrl: str(r.poster_image),
     customerBlockedByCaller: r.customer_blocked_by_caller === true,
     posterRating: { average: num(r.rating_average), count: Number(r.rating_count ?? 0) },
     posterReviews: posterReviewPage(
@@ -554,6 +565,8 @@ export const REQUEST_DETAIL_SCHEMA = {
     publishedAt: { type: 'string' },
     // The poster's first name or '' (0318), on the board's page and off it.
     posterFirstName: { type: 'string' },
+    // S-C3: the customer's picture, as their public profile shows it through this project (0427); null when none.
+    posterImageUrl: { type: ['string', 'null'] },
     // Whether the caller blocked the customer (W-8g); false for a guest.
     customerBlockedByCaller: { type: 'boolean' },
     // G2 (0382): the customer's stars as a customer, for everyone; never who they are.

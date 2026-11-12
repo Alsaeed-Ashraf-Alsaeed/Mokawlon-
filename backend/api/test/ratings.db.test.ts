@@ -470,26 +470,49 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
 
 // S-C2 (0429): the rest of a FULL profile (owner, 10 Nov item 14) — what the person publishes: their live property ads, live goods
 // listings and published projects, through the same doors, each item held BY VALUE to the card its own board serves.
+/** A live goods listing of `ownerId`'s, posted at `at`. (S-C2 and S-C3.) */
+const listing = async (ownerId: string, at: string): Promise<string> => {
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    const id = (await owner!.query(
+      `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, posted_at)
+       VALUES ($1, $2, 'أسمنت مقاوم', 'cement', 'sale', 'sale', 22, 'approved', now(), true, $3::timestamptz) RETURNING id`,
+      [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+    await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
+    await owner!.query('COMMIT');
+    return id;
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+};
+/** A live property ad of `ownerId`'s, posted at `at` (three photos, then approved, as the board takes it). (S-C2 and S-C3.) */
+const ad = async (ownerId: string, at: string, live = true): Promise<string> => {
+  await owner!.query('BEGIN');
+  try {
+    await owner!.query("SELECT set_config('app.role', 'etl', true)");
+    const id = (await owner!.query(
+      `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number,
+                               ad_license_expiry, posted_at)
+       VALUES ($1, $2, 'شقة للبيع في حي الياسمين', 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345',
+               ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400), $3::timestamptz) RETURNING id`,
+      [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+    await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
+    if (live) await owner!.query("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', "
+      + "deal_status = 'available', is_active = true WHERE id = $1", [id]);
+    await owner!.query('COMMIT');
+    return id;
+  } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+};
+/** A published, open project of `customerId`'s, published at `at`. (S-C2 and S-C3.) */
+const project = async (customerId: string, at: string): Promise<string> =>
+  (await inEtl(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+    VALUES ($1, $2, 'مشروع ترميم', 'open', $3::timestamptz, now()) RETURNING id`, [customerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
+
 describe('S-C2: a public profile lists the person\'s own live ads, goods listings and projects, as their boards\' cards', () => {
   const get = (app: Server, who: Who | null, path: string) =>
     app.inject({ method: 'GET', url: `/api/v1/${path}`, headers: who === null ? APP : who.headers });
   const ids = (r: { json(): { items: { id: string }[] } }) => r.json().items.map((i) => i.id);
   const liveAd = (id: string) => inEtl("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', "
     + "deal_status = 'available', is_active = true WHERE id = $1", [id]);
-  /** A live goods listing of `ownerId`'s, posted at `at`. */
-  const listing = async (ownerId: string, at: string): Promise<string> => {
-    await owner!.query('BEGIN');
-    try {
-      await owner!.query("SELECT set_config('app.role', 'etl', true)");
-      const id = (await owner!.query(
-        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, posted_at)
-         VALUES ($1, $2, 'أسمنت مقاوم', 'cement', 'sale', 'sale', 22, 'approved', now(), true, $3::timestamptz) RETURNING id`,
-        [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
-      await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://x/g.webp')`, [id]);
-      await owner!.query('COMMIT');
-      return id;
-    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
-  };
 
   test('the three lists, by the wire\'s names and the database\'s', () => {
     assert.deepEqual(PROFILE_LISTS, { properties: 'property', listings: 'listing', projects: 'request' });
@@ -577,29 +600,6 @@ describe('S-C2: a public profile lists the person\'s own live ads, goods listing
     } finally { await app.close(); }
   });
 
-  /** A live property ad of `ownerId`'s, posted at `at` (three photos, then approved, as the board takes it). */
-  const ad = async (ownerId: string, at: string, live = true): Promise<string> => {
-    await owner!.query('BEGIN');
-    try {
-      await owner!.query("SELECT set_config('app.role', 'etl', true)");
-      const id = (await owner!.query(
-        `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, price, specs, ad_license_number,
-                                 ad_license_expiry, posted_at)
-         VALUES ($1, $2, 'شقة للبيع في حي الياسمين', 'apartment', 'sale', 'sale', 3, 900000, '{}'::jsonb, '7200012345',
-                 ((now() AT TIME ZONE 'Asia/Riyadh')::date + 400), $3::timestamptz) RETURNING id`,
-        [ownerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
-      await owner!.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [id]);
-      if (live) await owner!.query("UPDATE properties SET status = 'approved', reviewed_at = now(), expires_at = now() + interval '30 days', "
-        + "deal_status = 'available', is_active = true WHERE id = $1", [id]);
-      await owner!.query('COMMIT');
-      return id;
-    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
-  };
-  /** A published, open project of `customerId`'s, published at `at`. */
-  const project = async (customerId: string, at: string): Promise<string> =>
-    (await inEtl(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-      VALUES ($1, $2, 'مشروع ترميم', 'open', $3::timestamptz, now()) RETURNING id`, [customerId, `${TAG}${process.pid}-${++n}`, at])).rows[0].id as string;
-
   test('a page is fifteen of what the board shows: an item the board hides, or one of another list, never takes a place on it', async (t) => {
     if (needDb(t)) return;
     const app = serve();
@@ -650,6 +650,93 @@ describe('S-C2: a public profile lists the person\'s own live ads, goods listing
         assert.equal(g.statusCode, 401, `a guest on by-thread/${list}`);
         assert.equal((await get(app, s, `profiles/by-thread/${thread}/${list}`)).statusCode, 200, `CONTROL: s's own thread opens a's ${list}`);
       }
+    } finally { await app.close(); }
+  });
+});
+
+// S-C3 (owner, 12 Nov, first-hand to taker: «show the avatar of the one who published it, pressed -> their page»): each detail page
+// carries its publisher's picture — and a listing, which named nobody, its seller's name — read from public_profile through the page's
+// own door (0427), so the page and the profile it opens can never disagree. Proved by value against the profile route AND against the
+// literal stored, for a stranger and a guest; a project still names its customer by the first name only (0318), the rest of them is
+// the profile's; no account id in any body.
+describe('S-C3: each detail page carries its publisher\'s picture, the very one the profile it opens shows', () => {
+  const get = (app: Server, who: Who | null, path: string) =>
+    app.inject({ method: 'GET', url: `/api/v1/${path}`, headers: who === null ? APP : who.headers });
+  const A_IMAGE = 'https://files.example/public/a.webp';
+
+  test('an ad, a listing and a project: the picture (and a listing\'s seller name) by value, as the profile shows it; null for none', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
+      // a has a picture; d has none (her image_url is '').
+      const things = {
+        a: { property: await ad(a, T(1)), listing: await listing(a, T(2)), request: await project(a, T(3)) },
+        d: { property: await ad(d, T(4)), listing: await listing(d, T(5)), request: await project(d, T(6)) },
+      };
+      for (const who of [c, null]) {
+        for (const [person, image, name] of [['a', A_IMAGE, 'أحمد'], ['d', null, 'دانة']] as const) {
+          const { property, listing: good, request } = things[person];
+          const header = async (door: string, id: string) => {
+            const r = await get(app, who, `profiles/${door}/${id}`);
+            assert.equal(r.statusCode, 200, r.body);
+            return r.json() as { name: string; imageUrl: string | null };
+          };
+          const p = await get(app, who, `properties/${property}`);
+          assert.equal(p.statusCode, 200, p.body);
+          assert.deepEqual([p.json().advertiserName, p.json().advertiserImageUrl], [name, image], `${person}: the ad's advertiser`);
+          assert.equal(p.json().advertiserImageUrl, (await header('by-property', property)).imageUrl, `${person}: the ad and its profile`);
+
+          const l = await get(app, who, `listings/${good}`);
+          assert.equal(l.statusCode, 200, l.body);
+          assert.deepEqual([l.json().sellerName, l.json().sellerImageUrl], [name, image], `${person}: the listing's seller`);
+          const lh = await header('by-listing', good);
+          assert.deepEqual([l.json().sellerName, l.json().sellerImageUrl], [lh.name, lh.imageUrl], `${person}: the listing and its profile`);
+
+          const q = await get(app, who, `requests/${request}`);
+          assert.equal(q.statusCode, 200, q.body);
+          assert.deepEqual([q.json().posterFirstName, q.json().posterImageUrl], [name, image], `${person}: the project's customer`);
+          assert.equal(q.json().posterImageUrl, (await header('by-request', request)).imageUrl, `${person}: the project and its profile`);
+
+          for (const r of [p, l, q]) for (const id of [s.id, c.id, a, b, d]) assert.ok(!r.body.includes(id), 'an account id is in a detail body');
+        }
+      }
+    } finally { await app.close(); }
+  });
+
+  test('a project still names its customer by the first name only; the picture is theirs, the rest of the name is the profile\'s', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const request = await project(a, '2026-11-10T09:00:00Z');
+      await inEtl("UPDATE accounts SET name = 'أحمد بن سالم' WHERE id = $1", [a]);
+      try {
+        for (const who of [c, null]) {
+          const q = await get(app, who, `requests/${request}`);
+          assert.deepEqual([q.json().posterFirstName, q.json().posterImageUrl], ['أحمد', A_IMAGE]);
+          assert.ok(!q.body.includes('سالم'), 'the page names more of the customer than the first name');
+          assert.equal((await get(app, who, `profiles/by-request/${request}`)).json().name, 'أحمد بن سالم',
+            'CONTROL: the profile the picture opens names them in full');
+        }
+      } finally { await inEtl("UPDATE accounts SET name = 'أحمد' WHERE id = $1", [a]); }
+    } finally { await app.close(); }
+  });
+
+  test('the picture follows the account: changed, it is the new one on every page; removed, it is null', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    try {
+      const at = '2026-11-10T08:00:00Z';
+      const pages = [`properties/${await ad(b, at)}`, `listings/${await listing(b, at)}`, `requests/${await project(b, at)}`];
+      const field = ['advertiserImageUrl', 'sellerImageUrl', 'posterImageUrl'];
+      const seen = async () => Promise.all(pages.map(async (path, i) => (await get(app, c, path)).json()[field[i]]));
+      assert.deepEqual(await seen(), Array(3).fill('https://files.example/public/b.webp'), 'b\'s picture');
+      await inEtl("UPDATE accounts SET image_url = 'https://files.example/public/b2.webp' WHERE id = $1", [b]);
+      try {
+        assert.deepEqual(await seen(), Array(3).fill('https://files.example/public/b2.webp'), 'the new picture');
+        await inEtl("UPDATE accounts SET image_url = '  ' WHERE id = $1", [b]);
+        assert.deepEqual(await seen(), [null, null, null], 'a blank picture is none, as the profile says');
+      } finally { await inEtl("UPDATE accounts SET image_url = 'https://files.example/public/b.webp' WHERE id = $1", [b]); }
     } finally { await app.close(); }
   });
 });

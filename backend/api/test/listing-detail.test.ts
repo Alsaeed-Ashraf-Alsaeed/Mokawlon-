@@ -272,9 +272,11 @@ describe('the H3 route answers', () => {
     assert.equal(call, 3, 'the second look at the view was skipped');
   });
 
-  test('the schema names no phone and nothing that identifies the seller', () => {
+  // The seller's name and picture ARE named since S-C3 (owner, 12 Nov: the publisher's avatar opens their profile): the values
+  // the profile shows through this listing (0427). A handle on the seller — an id, a number — is still named nowhere.
+  test('the schema names no phone and no handle on the seller', () => {
     const declared = Object.keys(LISTING_DETAIL_SCHEMA.properties as Record<string, unknown>);
-    assert.ok(declared.includes('locationUrl') && declared.includes('title'),
+    assert.ok(declared.includes('locationUrl') && declared.includes('title') && declared.includes('sellerImageUrl'),
       `the schema was not read: ${declared}`);
     for (const gone of ['contactPhone', 'phone', 'whatsapp', 'ownerId', 'location', 'legacySlug', 'brandFolded', 'status',
                         'isActive', 'expiresAt', 'reviewNote']) {
