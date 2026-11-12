@@ -823,7 +823,9 @@ silence:
     the first request set. Without that, parallel responses landing out of
     order can leave a browser holding a sibling that was already retired, and
     presenting it is reuse, which signs the whole family out (`mokawlon-2f`).
-    A sign-in holding a live elevation gets no grace at all, and two /admin
+    A sign-in holding a live elevation gets no grace at all — nor, while the
+    owner's switch is open, does a listed moderator's, who holds none (0403,
+    0405) — and two /admin
     tabs share one cookie, so for a moderator the flight is all that stands
     between a second tab and being signed out (`mokawlon-e6`). The refresh
     route's test owns it: two concurrent refreshes presenting DIFFERENT tokens
