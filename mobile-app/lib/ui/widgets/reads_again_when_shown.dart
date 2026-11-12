@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show DefaultTabController, TabController;
 import 'package:flutter/scheduler.dart';
@@ -18,6 +20,9 @@ import 'package:flutter/widgets.dart';
 ///    which does not do it by itself). So choosing a tab again reads it again, and a hidden tab
 ///    stays quiet when a page above the shell pops.
 ///
+/// A push heard while the app is open reads the page on screen again too ([ShownPageNudge]): a page
+/// covered, or a hidden tab, ignores it, and reads when it is shown again.
+///
 /// The first read stays the page's own, in `initState`: only a return reads again. The read runs
 /// after the frame that showed the page (the signal fires while a frame is being built), only if
 /// the page is still shown then, and never twice at once.
@@ -26,6 +31,7 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   bool _wasShown = true;
   bool _readScheduled = false;
   bool _reading = false;
+  StreamSubscription<void>? _nudged;
 
   /// The page's own read, done again: the first page of its list, or the thing it shows read whole.
   /// A failure is the page's to show or to swallow; one thrown here is dropped, and the page keeps
@@ -36,6 +42,7 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _listenToShown();
+    _nudged ??= ShownPageNudge.stream.listen((_) => _pushHeard());
   }
 
   @override
@@ -49,6 +56,8 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   void dispose() {
     _shown?.removeListener(_shownChanged);
     _shown = null;
+    unawaited(_nudged?.cancel());
+    _nudged = null;
     super.dispose();
   }
 
@@ -64,7 +73,17 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
     final bool now = _shown?.value.enabled ?? false;
     final bool cameBack = now && !_wasShown;
     _wasShown = now;
-    if (!cameBack || _readScheduled) return;
+    if (cameBack) _scheduleRead();
+  }
+
+  /// A push heard while the app is open: the page reads again if it is on screen after the next frame (the one check,
+  /// in [_scheduleRead]). One covered, or a hidden tab, reads when it is shown again, as it would have anyway.
+  void _pushHeard() {
+    if (mounted) _scheduleRead();
+  }
+
+  void _scheduleRead() {
+    if (_readScheduled) return;
     _readScheduled = true;
     SchedulerBinding.instance.addPostFrameCallback((_) {
       _readScheduled = false;
@@ -140,4 +159,25 @@ mixin ReadsAgainAsATab<T extends StatefulWidget> on ReadsAgainWhenShown<T> {
     _stale = false;
     readTabAgain().catchError((Object _) {});
   }
+}
+
+/// A push heard while the app is open (the owner, 12 Nov 2026, first-hand: «every push FCM notification should refresh its
+/// relevant page»): the page on screen reads again ([ReadsAgainWhenShown]). A push names what moved, but the page on
+/// screen is the one that can be stale while watched: any other page reads when it is shown again. So the push is not
+/// matched to the page; the page shown reads once, quietly, which costs one read per push heard with the app open. A chat
+/// push is not told here: its conversation is read again through `ChatNudge`, and chat pushes come in runs.
+class ShownPageNudge {
+  ShownPageNudge._();
+
+  static final StreamController<void> _pushes = StreamController<void>.broadcast();
+
+  /// The pushes, as they come; each page with [ReadsAgainWhenShown] listens while it lives.
+  static Stream<void> get stream => _pushes.stream;
+
+  /// Whether a page listens now: the only way a test can see that a page closed stopped listening.
+  @visibleForTesting
+  static bool get hasListener => _pushes.hasListener;
+
+  /// Tells the page on screen that a push was heard.
+  static void pushHeard() => _pushes.add(null);
 }

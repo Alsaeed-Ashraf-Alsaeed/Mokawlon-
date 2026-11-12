@@ -22,6 +22,7 @@ import 'package:real_state/data/api/app_version_gate.dart';
 import '../../ui/pages/chat_room_page.dart';
 import '../../ui/widgets/notifications/notifications_bell.dart';
 import '../../ui/widgets/notifications/push_banner.dart';
+import '../../ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 import '../chat_cubit/chat_cubit.dart';
 import '../notifications_cubit/notifications_cubit.dart';
 import '../notifications_prefs/notification_prefs.dart';
@@ -397,6 +398,10 @@ class PushService {
       // ...and whatever draws that conversation reads it again: the open room and the list (owner, 12 Nov 2026: «use FCM
       // to update everything»; ChatNudge).
       ChatNudge.conversation((message.data['targetId'] ?? '').toString());
+    } else {
+      // Any other push: the page on screen reads again, quietly (owner, 12 Nov 2026: «every push FCM notification should
+      // refresh its relevant page»; ShownPageNudge). A page covered reads when it is shown again.
+      ShownPageNudge.pushHeard();
     }
     // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on
     // the caller moved, so the banner at the top of the shell reads it again, whatever the banner of the push itself does.
