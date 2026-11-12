@@ -1,0 +1,253 @@
+// منصة مقاولون — the demo seed (seeds/demo/seed.mjs; owner, 12 Nov 2026: «seed about 50 of everything» on the shared test server).
+//
+// The seed writes as the loader writes (owner + app.role etl), which lets through what the app's own doors would refuse. So this file
+// holds what the declaration skips, against the rows the seed actually made: every (type, offer) pair is the catalogue's own, every
+// licence a published ad needs is there, every spec survives the product's own filter unchanged, no text holds a phone-shaped digit
+// run, no phone can sign in, nothing told anybody, the product's own views list what was made, a dry run writes nothing, and `down`
+// leaves every table exactly as it found it.
+import { test, before, after, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import pg from 'pg';
+import { databaseUrl } from './database-url.mjs';
+import { up, down, plan, takeTwoPublishers, countsOf, TAG, readSeedCatalogue, MAX_GUESTS, GOODS } from '../seeds/demo/seed.mjs';
+import { filterSpecs } from '../../core/src/property-detail.ts';
+import { filterRequestSpecs } from '../../core/src/request-detail.ts';
+import { filterListingSpecs } from '../../core/src/listing-detail.ts';
+import { myDealTasks } from '../../core/src/deal-tasks.ts';
+import { threadDeal } from '../../core/src/deals.ts';
+
+const OWNER_URL = databaseUrl();
+// The guest reads through the app role, on a connection of its own (the owner is not a member of it).
+const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
+let db, app;
+/** A stand-in for the curated photo set: the pools and subjects the plan asks for, a few of each. */
+const IMAGES = [];
+const add = (pool, subject, trade, n) => { for (let i = 0; i < n; i++) IMAGES.push({ id: `demo-test-${subject}-${i}`, pool, subject, trade }); };
+for (const t of ['concrete', 'gypsum', 'paint', 'tile', 'marble', 'plumbing', 'electric', 'hvac', 'carpentry', 'aluminium', 'shade', 'steel', 'waterproof', 'landscape', 'pool']) add('work', t, t, 5);
+add('exterior', 'villa-exterior', null, 12); add('exterior', 'apartment-building', null, 8);
+for (const s of ['living', 'majlis', 'kitchen', 'bedroom', 'bathroom', 'dining-room', 'stairs-hall']) add('interior', s, null, 8);
+for (const s of ['vacant-land', 'shop', 'office', 'warehouse']) add('land', s, null, 4);
+add('site', 'under-construction', 'concrete', 12);
+// goods: every category the plan lists for sale or rent (prepare.mjs maps the curated set to exactly these keys)
+for (const type of new Set(GOODS.filter(([, offer]) => !offer.startsWith('wanted')).map(([type]) => type))) add('goods', type, null, 3);
+const BASE = 'https://files.seed-test.invalid';
+
+/** Every table's row count, by name: the baseline `down` must return to. */
+async function census() {
+  const { rows } = await db.query(`SELECT relname FROM pg_stat_user_tables WHERE schemaname = 'public' ORDER BY relname`);
+  const out = {};
+  for (const { relname } of rows) out[relname] = Number((await db.query(`SELECT count(*) AS n FROM "${relname}"`)).rows[0].n);
+  return out;
+}
+
+/** As `who`, through the app role: what the product's own reads and doors give that account. */
+async function asGuest(who, run) {
+  await app.query('BEGIN');
+  try {
+    await app.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [who]);
+    const out = await run(app); await app.query('COMMIT'); return out;
+  } catch (e) { await app.query('ROLLBACK').catch(() => {}); throw e; }
+}
+async function inEtl(sql, params = []) {
+  await db.query('BEGIN');
+  try { await db.query("SELECT set_config('app.role', 'etl', true)"); const r = await db.query(sql, params); await db.query('COMMIT'); return r; }
+  catch (e) { await db.query('ROLLBACK').catch(() => {}); throw e; }
+}
+/** A real account, as somebody who signs up would have one: not the seed's, so the seed may hand it deals but never remove it. */
+const GUEST_TAG = `seed-guest-${process.pid}`;
+const makeGuest = async (k = 0) => (await inEtl('INSERT INTO accounts (legacy_phone, name) VALUES ($1, $2) RETURNING id', [`${GUEST_TAG}-${k}`, `ضيف ${k}`])).rows[0].id;
+const dropGuests = async () => {
+  await inEtl(`DELETE FROM rate_limits r USING accounts a WHERE a.legacy_phone LIKE $1 AND r.key LIKE '%' || a.id::text || '%'`, [`${GUEST_TAG}-%`]);
+  await inEtl('DELETE FROM accounts WHERE legacy_phone LIKE $1', [`${GUEST_TAG}-%`]);
+};
+
+before(async () => {
+  db = new pg.Client({ connectionString: OWNER_URL }); await db.connect();
+  app = new pg.Client({ connectionString: APP_URL }); await app.connect();
+  assert.equal((await app.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
+  await down(db);
+});
+after(async () => { try { await down(db); await dropGuests(); } finally { await db?.end(); await app?.end(); } });
+
+describe('the demo seed', () => {
+  test('a dry run writes nothing; a run makes about fifty of each, as the product\'s own views count them, and tells nobody', async () => {
+    const baseline = await census();
+    const dry = await up(db, { images: IMAGES, base: BASE, dryRun: true });
+    assert.equal(dry.dryRun, true);
+    assert.deepEqual(await census(), baseline, 'the dry run left a row behind');
+    const notices = Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n);
+    const made = await up(db, { images: IMAGES, base: BASE });
+    assert.equal(Number((await db.query('SELECT count(*) AS n FROM notifications')).rows[0].n), notices, 'the seed told somebody');
+    assert.deepEqual(made, await countsOf(db));
+    // Fifty contractors listed, about fifty of each other kind; the exact counts follow the plan, these are its floor.
+    assert.equal(made.contractorsListed, 50);
+    for (const [k, floor] of Object.entries({ accounts: 110, portfolio: 100, propertiesLive: 40, propertiesTaken: 4, propertyRatings: 4,
+      projectsOpen: 50, projectsInProgress: 6, projectsCompleted: 24, quotes: 150, projectRatings: 48, listings: 45 })) {
+      assert.ok(made[k] >= floor, `${k}: ${made[k]} < ${floor}`);
+    }
+    // The counters are the triggers' (never written by the seed): every rated account's counter equals its rows.
+    const { rows: drift } = await db.query(`SELECT a.id FROM accounts a JOIN account_ratings r ON r.account_id = a.id
+       WHERE a.legacy_serial = $1 AND (r.project_count <> (SELECT count(*) FROM reviews v WHERE v.subject_id = a.id AND v.deleted_at IS NULL)
+          OR r.property_count <> (SELECT count(*) FROM property_reviews v WHERE v.subject_id = a.id AND v.deleted_at IS NULL))`, [TAG]);
+    assert.deepEqual(drift, []);
+  });
+
+  test('what the declaration lets through is held by the seed: pairs, licences, specs through the product\'s filter, phones, digits', async () => {
+    const cat = await readSeedCatalogue(db);
+    const mine = 'SELECT id FROM accounts WHERE legacy_serial = $1';
+    const props = (await db.query(`SELECT * FROM properties WHERE owner_id IN (${mine})`, [TAG])).rows;
+    assert.ok(props.length >= 45);
+    for (const p of props) {
+      assert.ok(cat.propertyOffers.has(`${p.property_type}:${p.offer_type}`), `${p.property_type}:${p.offer_type} is no catalogue pair`);
+      assert.equal(p.offer_group, cat.propertyOfferGroup.get(p.offer_type));
+      assert.deepEqual(filterSpecs(cat.spec.property, p.property_type, p.offer_group, p.specs), p.specs, `${p.title}: a spec the product drops`);
+      const photos = Number((await db.query('SELECT count(*) AS n FROM property_images WHERE property_id = $1', [p.id])).rows[0].n);
+      if (p.offer_group === 'wanted') assert.equal(photos, 0);
+      else {
+        assert.ok(photos >= 3, `${p.title}: ${photos} photos`);
+        assert.equal((await db.query('SELECT property_licence_complete($1, $2, $3, $4) AS v',
+          [p.ad_license_number, p.ad_license_expiry, p.advertiser_role, p.fal_license_number])).rows[0].v, true, `${p.title}: licence`);
+      }
+    }
+    for (const q of (await db.query(`SELECT * FROM requests WHERE customer_id IN (${mine})`, [TAG])).rows) {
+      assert.deepEqual(filterRequestSpecs(cat.spec.project, cat.scopes, q.project_type_key, q.contract_scope, q.specs), q.specs, `${q.project_type_key}: a spec the product drops`);
+    }
+    const subjectOf = new Map(IMAGES.map((i) => [`${BASE}/public/images/t2_${i.id}.webp`, i]));
+    for (const l of (await db.query(`SELECT * FROM listings WHERE owner_id IN (${mine})`, [TAG])).rows) {
+      for (const { url } of (await db.query('SELECT url FROM listing_images WHERE listing_id = $1', [l.id])).rows) {
+        assert.equal(subjectOf.get(url)?.subject, l.category_key, `${l.title}: a photo of another thing`);
+      }
+      assert.ok(cat.listingOffers.has(`${l.category_key}:${l.offer_type}`), `${l.category_key}:${l.offer_type} is no catalogue pair`);
+      assert.deepEqual(filterListingSpecs(cat.spec.listing, cat.families, l.category_key, l.offer_group, l.specs), l.specs, `${l.title}: a spec the product drops`);
+    }
+    // No seeded phone is a Saudi mobile, so none can be signed into, and no code can be sent to anybody through one.
+    const phones = (await db.query(`SELECT phone FROM accounts WHERE legacy_serial = $1`, [TAG])).rows.map((r) => r.phone);
+    assert.ok(phones.length > 100 && phones.every((p) => /^\+9669[0-9]{8}$/.test(p)), 'a seeded phone that is not +9669…');
+    // No text the seed wrote carries a phone-shaped run (nine digits from a 5, Latin or Arabic-Indic, with or without 966).
+    const texts = (await db.query(`
+      SELECT name || ' ' || about_me AS t FROM accounts WHERE legacy_serial = $1
+      UNION ALL SELECT title || ' ' || description || ' ' || specs::text FROM properties WHERE owner_id IN (${mine})
+      UNION ALL SELECT details || ' ' || specs::text FROM requests WHERE customer_id IN (${mine})
+      UNION ALL SELECT title || ' ' || description FROM listings WHERE owner_id IN (${mine})
+      UNION ALL SELECT message FROM applications WHERE contractor_id IN (${mine})
+      UNION ALL SELECT body || ' ' || coalesce(reply, '') FROM reviews WHERE rater_id IN (${mine})`, [TAG])).rows.map((r) => r.t);
+    const latin = (s) => s.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+    assert.deepEqual(texts.filter((t) => /(^|[^0-9])(966)?5[0-9]{8}([^0-9]|$)/.test(latin(t))), []);
+  });
+
+  test('a second run replaces the first, and `down` leaves every table exactly as it found it', async () => {
+    await down(db);
+    const baseline = await census();
+    await up(db, { images: IMAGES, base: BASE });
+    const once = await countsOf(db);
+    await up(db, { images: IMAGES, base: BASE });
+    assert.deepEqual(await countsOf(db), once, 'a second up added to the first');
+    await down(db);
+    assert.deepEqual(await census(), baseline);
+    assert.equal(Number((await db.query('SELECT count(*) AS n FROM accounts WHERE legacy_serial = $1', [TAG])).rows[0].n), 0);
+  });
+
+  test('a guest — an account somebody signs into — gets a deal to answer and a deal to rate on its banner, the doors take both, and `down` leaves the guest as it was', async () => {
+    await down(db);
+    const [g1, g2] = [await makeGuest(1), await makeGuest(2)];
+    try {
+      const row = async (id) => (await db.query('SELECT * FROM accounts WHERE id = $1', [id])).rows[0];
+      const before = [await row(g1), await row(g2)];
+      const baseline = await census();
+      const made = await up(db, { images: IMAGES, base: BASE, guests: [g1, g2] });
+      assert.equal(made.dealsToAnswer, 2); assert.equal(made.dealsToRate, 2);
+      for (const g of [g1, g2]) {
+        // the banner's own read, as the guest
+        const tasks = await asGuest(g, (tx) => myDealTasks(tx));
+        assert.equal(tasks.toAnswer.length, 1, 'one proposal to answer'); assert.equal(tasks.toRate.length, 1, 'one deal to rate');
+        // each task opens a thread the guest is in, with the chat in it, from a SEEDED publisher
+        const threads = await asGuest(g, async (tx) => (await tx.query(
+          'SELECT id, last_message_text, party_low, party_high FROM chat_threads_open WHERE $1 IN (party_low, party_high)', [g])).rows);
+        assert.deepEqual(threads.map((t) => t.id).sort(), [tasks.toAnswer[0].threadId, tasks.toRate[0].threadId].sort());
+        for (const t of threads) {
+          assert.notEqual(t.last_message_text, '');
+          // a conversation, not a notice board: both of them speak in it
+          assert.equal(Number((await db.query('SELECT count(DISTINCT sender_id) AS n FROM messages WHERE conversation_id = $1', [t.id])).rows[0].n), 2);
+          const other = t.party_low === g ? t.party_high : t.party_low;
+          assert.equal((await db.query('SELECT legacy_serial FROM accounts WHERE id = $1', [other])).rows[0].legacy_serial, TAG);
+        }
+        // each deal is one the product's doors could have made: the guest contacted THAT ad (the proposal door's own precondition),
+        // the ad still waiting is live and the confirmed one is closed, as the answer door leaves it
+        for (const [t, status, live] of [[tasks.toAnswer[0], 'available', true], [tasks.toRate[0], 'closed', false]]) {
+          const { rows: [d] } = await db.query(`SELECT p.deal_status, EXISTS (SELECT 1 FROM properties_live l WHERE l.id = p.id) AS live,
+              EXISTS (SELECT 1 FROM advert_contacts c WHERE c.kind = 'property' AND c.advert_id = p.id AND c.owner_id = d.owner_id AND c.other_id = d.taker_id) AS contacted
+              FROM property_deals d JOIN properties p ON p.id = d.property_id WHERE d.id = $1`, [t.dealId]);
+          assert.deepEqual(d, { deal_status: status, live, contacted: true });
+        }
+        // and the thread's own deal strip, which the banner opens onto, shows each with its question
+        const strip = async (t) => (await asGuest(g, (tx) => threadDeal(tx, t.threadId))).deal;
+        assert.deepEqual((({ id, state, mine, canRate }) => ({ id, state, mine, canRate }))(await strip(tasks.toAnswer[0])),
+          { id: tasks.toAnswer[0].dealId, state: 'proposed', mine: 'taker', canRate: false });
+        assert.deepEqual((({ id, state, mine, canRate }) => ({ id, state, mine, canRate }))(await strip(tasks.toRate[0])),
+          { id: tasks.toRate[0].dealId, state: 'confirmed', mine: 'taker', canRate: true });
+        // the product's own doors take them: yes to the proposal, then both rated
+        const answered = await asGuest(g, async (tx) => (await tx.query('SELECT * FROM property_deal_answer($1, true)', [tasks.toAnswer[0].dealId])).rows[0]);
+        assert.equal(answered.outcome, 'confirmed');
+        for (const deal of [tasks.toRate[0].dealId, tasks.toAnswer[0].dealId]) {
+          const rated = await asGuest(g, async (tx) => (await tx.query('SELECT * FROM property_review_write($1, 5, $2)', [deal, 'تعامل ممتاز'])).rows[0]);
+          assert.equal(rated.outcome, 'written');
+        }
+        assert.deepEqual(await asGuest(g, (tx) => myDealTasks(tx)), { toAnswer: [], toRate: [] });
+      }
+      // What the guests did hangs off the seed's rows and leaves with them; the guests themselves are untouched. (A meter the
+      // guest's own rating took is the guest's, not the seed's: it is cleared by the test that made the guest, not by `down`.)
+      await down(db);
+      await inEtl(`DELETE FROM rate_limits WHERE key LIKE '%' || $1 || '%' OR key LIKE '%' || $2 || '%'`, [g1, g2]);
+      assert.deepEqual(await census(), baseline);
+      assert.deepEqual([await row(g1), await row(g2)], before);
+    } finally { await dropGuests(); }
+  });
+
+  test('the plan hands each of the most guests it takes two different publishers\' ads, and no ad to two guests or to a seeded deal', async () => {
+    const cat = await readSeedCatalogue(db);
+    const guests = Array.from({ length: MAX_GUESTS }, (_, k) => ({ id: `0199ffff-0000-7000-8000-${String(k).padStart(12, '0')}` }));
+    const { tables: T } = plan({ cat, images: IMAGES, base: BASE, now: Date.now(), guests });
+    const isGuest = (id) => guests.some((g) => g.id === id);
+    const handed = T.property_deals.filter((d) => isGuest(d.taker_id));
+    assert.equal(handed.length, 2 * MAX_GUESTS);
+    for (const g of guests) {
+      const two = handed.filter((d) => d.taker_id === g.id);
+      assert.deepEqual(two.map((d) => d.state).sort(), ['confirmed', 'proposed']);
+      assert.equal(new Set(two.map((d) => d.owner_id)).size, 2, 'one publisher for both: a pair has ONE conversation');
+    }
+    const ads = T.property_deals.map((d) => d.property_id);
+    assert.equal(new Set(ads).size, ads.length, 'an ad in two deals');
+    const pairs = T.conversations.map((c) => `${c.party_low}:${c.party_high}`);
+    assert.equal(new Set(pairs).size, pairs.length, 'a pair with two conversations');
+    // The pick itself, on the list the generated ads never make: one publisher's ads side by side.
+    const open = [{ id: 1, owner_id: 'a' }, { id: 2, owner_id: 'a' }, { id: 3, owner_id: 'b' }, { id: 4, owner_id: 'a' }];
+    assert.deepEqual(takeTwoPublishers(open).map((p) => p.id), [1, 3]);
+    assert.deepEqual(open.map((p) => p.id), [2, 4], 'what was handed out is out of the list');
+    assert.equal(takeTwoPublishers(open), null, 'two ads of one publisher are not two publishers');
+    assert.deepEqual(open.map((p) => p.id), [2, 4], 'a refused pick takes nothing');
+    assert.equal(takeTwoPublishers([]), null);
+  });
+
+  test('a guest is refused, and nothing written, when it is a seeded account, unknown, gone, not an id, named twice, or one too many', async () => {
+    await down(db);
+    await up(db, { images: IMAGES, base: BASE });
+    const seeded = (await db.query('SELECT id FROM accounts WHERE legacy_serial = $1 LIMIT 1', [TAG])).rows[0].id;
+    const g = await makeGuest(3);
+    const gone = await makeGuest(4);
+    await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [gone]);
+    try {
+      const once = await countsOf(db);
+      const many = [g];
+      for (let k = 0; k < MAX_GUESTS; k++) many.push(await makeGuest(10 + k));
+      const refusals = {
+        seeded: [seeded], unknown: ['01990000-0000-7000-8000-000000000000'], gone: [gone], notAnId: ['x'], twice: [g, g.toUpperCase()], tooMany: many,
+      };
+      const baselineWithMany = await census();
+      for (const [why, guests] of Object.entries(refusals)) {
+        await assert.rejects(up(db, { images: IMAGES, base: BASE, guests }), /refusing/, why);
+        assert.deepEqual(await census(), baselineWithMany, `${why}: a refused run wrote something`);
+      }
+      assert.deepEqual(await countsOf(db), once, 'a refused run replaced the seed');
+    } finally { await dropGuests(); }
+  });
+});
