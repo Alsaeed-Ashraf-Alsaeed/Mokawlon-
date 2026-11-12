@@ -225,6 +225,28 @@ void main() {
   });
 
   group('«عرض كل التقييمات»', () {
+    test('THE WORDS, literally (a pin on the names alone would let the text drift): the list is a contractor\'s PROJECT reviews, '
+        'and its link is not the overall card\'s «عرض كل التقييمات»', () {
+      expect(<String>[kProjectReviewsTitle, kProjectReviewsNone, kAllReviewsLink],
+          <String>['تقييمات المشاريع', 'لا توجد تقييمات مشاريع بعد', 'عرض كل تقييمات المشاريع']);
+    });
+
+    testWidgets('no project review yet: the card says «تقييمات المشاريع (0)» and that there are no PROJECT reviews, never «التقييمات (0)»',
+        (WidgetTester tester) async {
+      final UserModel none = _profile(ratingCount: 0, portfolioTotal: 0, shelf: 0);
+      final UsersCubit cubit = UsersCubit()
+        ..contractorsReads = _Reads(none, firstReviews: const <RateModel>[])
+        ..contractorReviews = _NoStanding();
+      addTearDown(cubit.close);
+      await _pump(tester, EachWorkerPage(worker: none), cubit: cubit);
+      await tester.scrollUntilVisible(find.text('$kProjectReviewsTitle (0)'), 300, scrollable: find.byType(Scrollable).first);
+      expect(find.text('$kProjectReviewsTitle (0)'), findsOneWidget);
+      expect(find.text(kProjectReviewsNone), findsOneWidget);
+      expect(find.text('التقييمات (0)'), findsNothing);
+      expect(find.text('لا توجد تقييمات بعد'), findsNothing);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
     testWidgets('carries on from the page in hand: nothing read on open; «عرض المزيد» asks C3 after its cursor, '
         'adds what it did not hold, and goes once the list is whole', (WidgetTester tester) async {
       final List<PageCursor> asked = <PageCursor>[];
@@ -237,7 +259,7 @@ void main() {
           return ReviewsPage(reviews: <RateModel>[_review('r15'), ..._reviews(16, 18)], cursor: null, exhausted: true);
         },
       ));
-      expect(find.text('التقييمات (18)'), findsOneWidget);
+      expect(find.text('$kProjectReviewsTitle (18)'), findsOneWidget);
       expect(_tileIds(tester), <String>[for (int i = 1; i <= 15; i++) 'r$i']);
       expect(asked, isEmpty, reason: 'opening the list reads nothing');
       await tester.tap(find.text(kLoadMore));
@@ -366,7 +388,7 @@ void main() {
 
       await tester.tap(find.text('$kAllReviewsLink (39)'));
       await _settle(tester);
-      expect(find.text('التقييمات (39)'), findsOneWidget);
+      expect(find.text('$kProjectReviewsTitle (39)'), findsOneWidget);
       expect(_tileIds(tester), <String>[for (int i = 1; i <= 15; i++) 'r$i']);
       expect(reads.reviewAsks, <String?>[null], reason: 'the page in hand, not read again');
       await tester.tap(find.text(kLoadMore));

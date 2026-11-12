@@ -12,15 +12,23 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
-/// How many reviews the profile draws before «عرض كل التقييمات».
+/// How many reviews the profile draws before «عرض كل تقييمات المشاريع».
 const int kReviewsOnProfile = 6;
 
-/// The words this page and the profile's link to it say; the site says the same.
-const String kAllReviewsLink = 'عرض كل التقييمات';
+/// The words this page and the profile's link to it say.
+///
+/// A contractor's PROJECT reviews (the owner, 12 Nov 2026, through mokawlon-25's crop of a contractor's page): the card above
+/// this list, «التقييم العام», counts every kind of rating an account has (projects, properties and goods), so a list headed
+/// «التقييمات (0)», «لا توجد تقييمات بعد» under «التقييم العام 1.0 — من 1 تقييم» said there were none where there was one. The
+/// list holds project reviews only, so it says so, and its link no longer repeats the card's «عرض كل التقييمات», which opens
+/// every kind.
+const String kProjectReviewsTitle = 'تقييمات المشاريع';
+const String kProjectReviewsNone = 'لا توجد تقييمات مشاريع بعد';
+const String kAllReviewsLink = 'عرض كل تقييمات المشاريع';
 const String kLoadMore = 'عرض المزيد';
 const String kLoadMoreFailed = 'تعذر تحميل المزيد، حاول مرة أخرى';
 
-/// Every review of one contractor, newest first (C3, fifteen a page): «عرض كل التقييمات» on the
+/// Every review of one contractor, newest first (C3, fifteen a page): «عرض كل تقييمات المشاريع» on the
 /// profile, which draws six. Before it, a profile with 39 reviews showed six of them and had no way
 /// to the rest (the full walk's bulk pass, 9 Nov).
 ///
@@ -93,7 +101,7 @@ class _ContractorReviewsPageState extends State<ContractorReviewsPage> {
     final int total = widget.total > _reviews.length ? widget.total : _reviews.length;
     return Scaffold(
       backgroundColor: AppTheme.surface,
-      appBar: AppTheme.appBar(context, 'التقييمات ($total)'),
+      appBar: AppTheme.appBar(context, '$kProjectReviewsTitle ($total)'),
       body: ListView(
         padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 24.h),
         children: <Widget>[

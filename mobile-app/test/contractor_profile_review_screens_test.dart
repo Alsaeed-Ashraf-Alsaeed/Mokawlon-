@@ -186,7 +186,7 @@ Future<void> _pump(WidgetTester tester, UsersCubit cubit, UserModel worker) asyn
   ));
   await _settle(tester);
   // Down to the reviews card: the page is a lazy list.
-  await tester.scrollUntilVisible(find.textContaining('التقييمات ('), 300, scrollable: find.byType(Scrollable).first);
+  await tester.scrollUntilVisible(find.textContaining('تقييمات المشاريع ('), 300, scrollable: find.byType(Scrollable).first);
   await _settle(tester);
 }
 
@@ -313,7 +313,7 @@ void main() {
   testWidgets('THE REVIEWS SURVIVE A PROFILE THAT ARRIVES AFTER THEM (rev22, O-1): C3 answered before C2, and the profile\'s array — empty on the API — no longer replaces the page C3 served', (WidgetTester tester) async {
     final Completer<UserModel?> profile = Completer<UserModel?>();
     final _Race race = _Race(profile.future);
-    // «التقييمات (1)», as rev22 walked it: the card lists the served page only when its count says there is one.
+    // «تقييمات المشاريع (1)» («التقييمات (1)» as rev22 walked it): the card lists the served page only when its count says there is one.
     UserModel counted(UserModel m) => m..ratingCount = 1;
     await _pump(tester, race, counted(_apiCard()));
     await tester.scrollUntilVisible(find.text('عمل جيد'), 300, scrollable: find.byType(Scrollable).first);

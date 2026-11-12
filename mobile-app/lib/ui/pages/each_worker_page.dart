@@ -264,7 +264,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   List<RateModel>? _served;
 
   /// Where C3 continues after [_served]; null when that page was all of them, or none came.
-  /// «عرض كل التقييمات» carries on from it, so opening the list reads nothing.
+  /// «عرض كل تقييمات المشاريع» carries on from it, so opening the list reads nothing.
   PageCursor? _reviewsCursor;
 
   /// Whether [reviews] is the served page (and [_reviewsCursor] continues it), not the array.
@@ -680,12 +680,13 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           // Icon and title lead, the action trails — logical order, so RTL
           // puts the heading on the right. Written back to front while the
           // app resolved LTR; see the `locale:` note in `main.dart`.
+          // The title takes what the action leaves and wraps there: «تقييمات المشاريع (N)» beside «اكتب تقييمًا» is wider
+          // than a 360-wide phone's card at a large text size (contractor_page_stats_fit_test, ×1.3).
           Row(
             children: [
               Icon(icon, size: 17.r, color: AppTheme.accent),
               SizedBox(width: 6.w),
-              Text(title, style: AppTheme.sectionTitle.copyWith(fontSize: 15.r)),
-              const Spacer(),
+              Expanded(child: Text(title, style: AppTheme.sectionTitle.copyWith(fontSize: 15.r))),
               if (action != null) action,
             ],
           ),
@@ -752,12 +753,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     final int total = eachWorker!.reviewCount + comments.length;
 
     return _sectionCard(
-      title: 'التقييمات ($total)',
+      title: '$kProjectReviewsTitle ($total)',
       icon: Icons.reviews_outlined,
       action: _reviewAction(),
       child: total == 0
           ? Text(
-              'لا توجد تقييمات بعد',
+              kProjectReviewsNone,
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
             )

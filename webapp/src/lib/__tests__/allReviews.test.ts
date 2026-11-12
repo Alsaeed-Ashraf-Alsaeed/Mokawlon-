@@ -142,13 +142,18 @@ describe("the words and the rule are the app's", () => {
     expect(BAD_CURSOR).toBe("تعذر تحميل المزيد، أعد فتح الصفحة");
   });
 
+  // Since 12 Nov 2026 the app's list says it holds project reviews: «تقييمات المشاريع (N)», «عرض كل تقييمات المشاريع (N)»,
+  // «لا توجد تقييمات مشاريع بعد» (mokawlon-25's crop of a contractor's page; taker). The site is paused (owner, 12 Nov 2026:
+  // «forget about the site we will do everything in the app only») and keeps «التقييمات (N)», «عرض كل التقييمات» and
+  // «لا توجد تقييمات بعد»: where the two differ, the pins below record the app's words for whoever takes the site up again.
   it("held to the Dart", () => {
     const list = dart("ui/pages/contractor_reviews_page.dart");
     expect(list).toContain("const int kReviewsOnProfile = 6;");
-    expect(list).toContain("const String kAllReviewsLink = 'عرض كل التقييمات';");
+    expect(list).toContain("const String kAllReviewsLink = 'عرض كل تقييمات المشاريع';");
+    expect(list).toContain("const String kProjectReviewsTitle = 'تقييمات المشاريع';");
     expect(list).toContain("const String kLoadMore = 'عرض المزيد';");
     expect(list).toContain("const String kLoadMoreFailed = 'تعذر تحميل المزيد، حاول مرة أخرى';");
-    expect(list).toContain("'التقييمات ($total)'");
+    expect(list).toContain("'$kProjectReviewsTitle ($total)'");
     expect(list).toContain("final int total = widget.total > _reviews.length ? widget.total : _reviews.length;");
     expect(dart("data/api/api_messages.dart")).toContain("'bad_cursor': 'تعذر تحميل المزيد، أعد فتح الصفحة',");
     const profile = dart("ui/pages/each_worker_page.dart");
@@ -362,12 +367,14 @@ describe("one review, as the profile and the list draw it", () => {
   const review = (over: Record<string, unknown> = {}) => ({ id: "a", raterName: "عميل", raterImageUrl: "", rate: 5, body: "ممتاز", when: null, reply: null, raterKey: null, ...over });
   const SUBJECT = { from: "api", account: ACCOUNT } as const;
 
-  it("no reviews: the app's «لا توجد تقييمات بعد», and no invitation saying when a review opens", () => {
+  it("no reviews: «لا توجد تقييمات بعد» (the app's words until 12 Nov 2026), and no invitation saying when a review opens", () => {
     // The site's own line went on «— كن أول من يقيّم بعد قبول عرضه على مشروعك», which said a review opens with the
     // hire; it opens once the hire has ended (0389, item 13), and the app's card says the four words alone.
     const drawn = Reviews({ reviews: [], replyAs: null }) as unknown as El;
     expect(all(drawn, (e) => e.type === "p").map(words)).toEqual(["لا توجد تقييمات بعد"]);
-    expect(dart("ui/pages/each_worker_page.dart")).toContain("'لا توجد تقييمات بعد',");
+    // The app's card now says «لا توجد تقييمات مشاريع بعد» (see "held to the Dart"); the site keeps its four words.
+    expect(dart("ui/pages/each_worker_page.dart")).toContain("              kProjectReviewsNone,");
+    expect(dart("ui/pages/contractor_reviews_page.dart")).toContain("const String kProjectReviewsNone = 'لا توجد تقييمات مشاريع بعد';");
   });
 
   it("an answered review: the contractor's answer under «رد المقاول», and no way to answer again", () => {
