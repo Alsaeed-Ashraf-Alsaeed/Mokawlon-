@@ -35,6 +35,7 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/ui/widgets/project_card.dart' show projectPosterPicture;
 
 /// One published service request.
 ///
@@ -123,7 +124,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           ..contractScope = whole.contractScope
           ..status = whole.status
           ..cancelledAt = whole.cancelledAt
-          ..posterFirstName = whole.posterFirstName;
+          ..posterFirstName = whole.posterFirstName
+          // The poster's picture (S-C3a's `posterImageUrl`, parsed by fetchOne): a board's card carries none, so before this the
+          // page drew the stock picture for every project opened from the board or the home carousel (phone's look at 14b5e4a2).
+          // The page's read is the newer word, so it is taken as it is: a picture removed since is gone here too.
+          ..customerImageUrl = whole.customerImageUrl;
       });
     } catch (_) {
       // Left as the card had it.
@@ -319,7 +324,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                     color: AppTheme.tint.withValues(alpha: 0.6),
                   ),
                   child: RemoteAvatar(
-                    url: widget.askedService.customerImageUrl,
+                    key: const ValueKey<String>('requestPosterAvatar'),
+                    url: projectPosterPicture(widget.askedService, usersCubit.currentUserModel),
                     radius: 25.r,
                     backgroundColor: AppTheme.tint,
                     fallbackAsset: 'assets/images/owner1.png',

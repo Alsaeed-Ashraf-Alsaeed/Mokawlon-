@@ -2,9 +2,12 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/asked_service_model.dart';
+import '../../data/models/company_model.dart';
+import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import 'asked_service_status.dart';
 import 'home/remote_image.dart';
@@ -40,6 +43,26 @@ class _UrgentChip extends StatelessWidget {
       color: Color(0xFFC62828),
       background: Color(0x14C62828),
     );
+  }
+}
+
+/// The picture a project's poster is drawn with, on its card and on its page: the one the row carries (a queue's, or the page's own
+/// read, S-C3a's `posterImageUrl`), else, on the viewer's OWN project, the viewer's own picture. «طلباتي» rows are the bearer's own
+/// and the API withholds the customer on them (`requestJsonFromMine`), so they carry none (phone's look at 14b5e4a2, 12 Nov 2026:
+/// your own property's «المعلن» row showed your picture while your own project showed the stock one). '' otherwise: the stock picture.
+String projectPosterPicture(AskedService s, UserModel? me) {
+  final String carried = s.customerImageUrl.trim();
+  if (carried.isNotEmpty) return carried;
+  final bool mine = me != null && s.customerPhone.isNotEmpty && s.customerPhone == me.phone;
+  return mine ? me.imageUrl.trim() : '';
+}
+
+/// The signed-in account, where a [UsersCubit] is above [context]; null where none is (a test's bare card).
+UserModel? signedInUser(BuildContext context) {
+  try {
+    return context.read<UsersCubit>().currentUserModel;
+  } on ProviderNotFoundException {
+    return null;
   }
 }
 
@@ -79,7 +102,9 @@ class ProjectCard extends StatelessWidget {
           // the footer on the same baseline across the row.
           mainAxisSize: compact ? MainAxisSize.max : MainAxisSize.min,
           children: [
-            _header(),
+            // The signed-in account is read only for a row that can be the viewer's own (it names a phone and carries no
+            // picture): a board's card names nobody, and asks nothing.
+            _header(askedService.customerPhone.isNotEmpty && askedService.customerImageUrl.trim().isEmpty ? signedInUser(context) : null),
             SizedBox(height: 10.h),
             if (compact) Expanded(child: _description()) else _description(),
             // What a contractor scans for before reading the description: is
@@ -176,11 +201,12 @@ class ProjectCard extends StatelessWidget {
   /// locale and every layout resolved as LTR; that hand-mirroring produced the
   /// right picture only for as long as the direction stayed wrong. See the
   /// `locale:` note in `main.dart`.
-  Widget _header() {
+  Widget _header(UserModel? me) {
     return Row(
       children: [
         RemoteAvatar(
-          url: askedService.customerImageUrl,
+          key: const ValueKey<String>('projectCardPosterAvatar'),
+          url: projectPosterPicture(askedService, me),
           radius: 21.r,
           backgroundColor: AppTheme.tint,
           fallbackAsset: 'assets/images/owner1.png',

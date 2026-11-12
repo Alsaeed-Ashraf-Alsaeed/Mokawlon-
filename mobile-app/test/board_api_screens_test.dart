@@ -35,6 +35,7 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/home/asked_services_carousel.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore;
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/request/poster_reviews.dart';
@@ -312,6 +313,60 @@ void main() {
           }
         }
       }
+    });
+  });
+
+  // phone's look at 14b5e4a2 (12 Nov 2026): F1, a project opened from the board drew the stock picture, since the page's read was
+  // parsed (S-C3a's posterImageUrl) and then not copied into the row the page draws; F2, your OWN project drew the stock picture
+  // while your own property's «المعلن» row drew yours.
+  group("THE POSTER'S PICTURE", () {
+    const String picture = 'https://files.mokawlon.test/u/poster.webp', mine = 'https://files.mokawlon.test/u/me.webp';
+    String avatarUrl(WidgetTester tester, String key) => tester.widget<RemoteAvatar>(find.byKey(ValueKey<String>(key))).url;
+    AskedService withPicture(AskedService r, String url) => r..customerImageUrl = url;
+    UserModel me() => UserModel.fromJson(<String, dynamic>{'apiId': _viewer, 'name': 'عميل', 'phone': _viewerPhone, 'imageUrl': mine});
+
+    test('the rule: what the row carries; else, on the viewer\'s own project, the viewer\'s picture; else none', () {
+      final AskedService own = _row()..customerPhone = _viewerPhone;
+      expect(projectPosterPicture(withPicture(_row(), picture), me()), picture);
+      expect(projectPosterPicture(own, me()), mine);
+      expect(projectPosterPicture(withPicture(_row()..customerPhone = _viewerPhone, picture), me()), picture, reason: 'the row wins');
+      expect(projectPosterPicture(_row(), me()), '', reason: 'a board row names nobody: never the viewer\'s picture');
+      expect(projectPosterPicture(_row()..customerPhone = '+966552160050', me()), '', reason: 'somebody else\'s project');
+      expect(projectPosterPicture(own, null), '', reason: 'nobody signed in');
+      // (a mutation round: a rule that let an empty phone match survived: a viewer the app holds no phone for would have
+      // had their picture drawn on every board row, which names no phone either)
+      final UserModel noPhone = UserModel.fromJson(<String, dynamic>{'apiId': _viewer, 'name': 'عميل', 'phone': '', 'imageUrl': mine});
+      expect(projectPosterPicture(_row(), noPhone), '', reason: 'an unknown phone is nobody\'s');
+    });
+
+    testWidgets('F1: opened from the board, the page draws the poster\'s picture from its own read (the card carries none)', (WidgetTester tester) async {
+      final _Cubit cubit = _Cubit(whole: withPicture(_row(), picture));
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      expect(cubit.loaded, <String>[_id], reason: 'CONTROL: the page read the project');
+      expect(avatarUrl(tester, 'requestPosterAvatar'), picture);
+    });
+
+    testWidgets('F1: a read with no picture leaves the stock one, and a signed-in stranger never sees their own', (WidgetTester tester) async {
+      isGuestUser = false;
+      final _Viewer cubit = _Viewer(404)..currentUserModel = me();
+      await _pump(tester, FullAskedServcePoge(askedService: _row()), cubit: cubit);
+      await tester.pump();
+      expect(avatarUrl(tester, 'requestPosterAvatar'), '');
+    });
+
+    testWidgets('F2: your own project from «طلباتي» draws your picture, on the page and on its card', (WidgetTester tester) async {
+      isGuestUser = false;
+      final _Viewer cubit = _Viewer(404)..currentUserModel = me();
+      final AskedService own = _row()..customerPhone = _viewerPhone;
+      await _pump(tester, FullAskedServcePoge(askedService: own), cubit: cubit);
+      await tester.pump();
+      expect(find.text(kOwnProjectBanner), findsOneWidget, reason: 'CONTROL: the page knows the project is yours');
+      expect(avatarUrl(tester, 'requestPosterAvatar'), mine);
+      await _pump(tester, Scaffold(body: ProjectCard(askedService: own, onTap: () {})), cubit: cubit);
+      expect(avatarUrl(tester, 'projectCardPosterAvatar'), mine);
+      await _pump(tester, Scaffold(body: ProjectCard(askedService: _row(), onTap: () {})), cubit: cubit);
+      expect(avatarUrl(tester, 'projectCardPosterAvatar'), '', reason: 'a board card is not yours');
     });
   });
 
