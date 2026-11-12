@@ -647,7 +647,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       tradeIds: { type: 'array', items: { type: 'integer' } },
       sitePhotos: { type: 'array', items: { type: 'string' } },
       inspirationPhotos: { type: 'array', items: { type: 'string' } },
-      customerId: { type: 'string' }, customerName: { type: 'string' },
+      customerId: { type: 'string' }, customerName: { type: 'string' }, customerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos', 'customerId', 'postedAt', 'updatedAt'],

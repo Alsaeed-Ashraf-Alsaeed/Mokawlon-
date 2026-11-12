@@ -321,7 +321,7 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
     type: 'object',
     properties: {
       ...AD_VIEW.properties,
-      publisherId: { type: 'string' }, publisherName: { type: 'string' },
+      publisherId: { type: 'string' }, publisherName: { type: 'string' }, publisherImageUrl: { type: ['string', 'null'] },
       updatedAt: { type: 'string' },
     },
     required: [...AD_VIEW.required, 'publisherId', 'updatedAt'],

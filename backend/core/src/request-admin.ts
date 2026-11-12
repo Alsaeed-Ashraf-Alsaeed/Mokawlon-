@@ -27,6 +27,8 @@ export interface QueuedRequest {
   inspirationPhotos: string[];
   customerId: string;
   customerName: string;
+  /** S-C3b (0432): the customer's picture, null when none; the queue's avatar opens their profile by customerId (by-account). */
+  customerImageUrl: string | null;
   postedAt: string;
   updatedAt: string;
 }
@@ -34,7 +36,7 @@ export interface QueuedRequest {
 /** The row every view of the queue reads (requestQueue, requestHistory): its columns and joins, before the WHERE. */
 const REQUEST_QUEUE_SELECT = `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
             r.district_id, r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, r.posted_at, r.updated_at, a.id AS customer_id, a.name AS customer_name,
+            r.is_urgent, r.posted_at, r.updated_at, a.id AS customer_id, a.name AS customer_name, nullif(app_trim(a.image_url), '') AS customer_image,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                         FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
             coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
@@ -61,6 +63,7 @@ const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
     inspirationPhotos: (r.inspiration_photos as string[] | null) ?? [],
     customerId: String(r.customer_id),
     customerName: String(r.customer_name ?? ''),
+    customerImageUrl: r.customer_image === null || r.customer_image === undefined ? null : String(r.customer_image),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });

@@ -584,6 +584,8 @@ export interface QueuedListing {
   photos: string[];
   sellerId: string;
   sellerName: string;
+  /** S-C3b (0432): the seller's picture, null when none; the queue's avatar opens their profile by sellerId (by-account). */
+  sellerImageUrl: string | null;
   postedAt: string;
   updatedAt: string;
 }
@@ -592,7 +594,7 @@ export interface QueuedListing {
 const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
             l.condition::text AS condition, l.status::text AS status, l.deal_status::text AS deal_status, l.review_note, l.city_id,
-            l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name,
+            l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
        FROM listings l JOIN accounts a ON a.id = l.owner_id`;
@@ -619,6 +621,7 @@ const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
     photos: (r.photos as string[] | null) ?? [],
     sellerId: String(r.seller_id),
     sellerName: String(r.seller_name ?? ''),
+    sellerImageUrl: r.seller_image === null || r.seller_image === undefined ? null : String(r.seller_image),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });

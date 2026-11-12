@@ -425,16 +425,19 @@ export async function myAd_(tx: Queryer, id: string): Promise<MyAd | null> {
   return row ? myAd(row) : null;
 }
 
-export interface QueuedAd extends MyAd { publisherId: string; publisherName: string; updatedAt: string }
+/** publisherImageUrl (S-C3b, 0432): the publisher's picture, null when none; the queue's avatar opens their profile by publisherId (by-account). */
+export interface QueuedAd extends MyAd { publisherId: string; publisherName: string; publisherImageUrl: string | null; updatedAt: string }
 
 /** The row every view of the queue reads (adQueue, adHistory): its columns and joins, before the WHERE. */
-const AD_QUEUE_SELECT = `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name
+const AD_QUEUE_SELECT = `SELECT ${AD_COLUMNS}, a.updated_at, p.id AS publisher_id, p.name AS publisher_name,
+       nullif(app_trim(p.image_url), '') AS publisher_image
        FROM sponsored_ads a JOIN accounts p ON p.id = a.publisher_id`;
 /** One queue row as the routes answer it. */
 const queuedAd = (r: Record<string, unknown>): QueuedAd => ({
     ...myAd(r),
     publisherId: String(r.publisher_id),
     publisherName: String(r.publisher_name ?? ''),
+    publisherImageUrl: r.publisher_image === null || r.publisher_image === undefined ? null : String(r.publisher_image),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });
 

@@ -18,7 +18,7 @@ import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { encodeCursor } from '../../core/src/cursor.ts';
 import { myRatings, NO_NAME, NO_PROJECT_TITLE } from '../../core/src/ratings.ts';
-import { PROFILE_DOORS, PROFILE_ITEMS_PAGE_SIZE, PROFILE_LISTS } from '../../core/src/profiles.ts';
+import { PROFILE_DOORS, PROFILE_ITEMS_PAGE_SIZE, PROFILE_LISTS, SIGNED_DOORS } from '../../core/src/profiles.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -57,6 +57,9 @@ async function wipe(): Promise<void> {
   await inEtl(`DELETE FROM listings WHERE owner_id IN (${MINE})`, p);
   await inEtl(`DELETE FROM conversations WHERE party_low IN (${MINE}) OR party_high IN (${MINE})`, p);
   await inEtl(`DELETE FROM notifications WHERE account_id IN (${MINE})`, p);
+  await inEtl(`DELETE FROM sponsored_ads WHERE publisher_id IN (${MINE})`, p);                    // S-C3b's queue rows
+  await inEtl(`DELETE FROM moderator_elevations WHERE account_id IN (${MINE})`, p);               // S-C3b's moderator
+  await inEtl(`DELETE FROM moderators WHERE account_id IN (${MINE})`, p);
   await inEtl(`UPDATE accounts SET deleted_at = NULL WHERE id IN (${MINE})`, p);
 }
 async function clean(): Promise<void> {
@@ -354,8 +357,9 @@ describe('S-C1: a public profile, opened through a thing, shows the same card an
   const profile = (app: Server, who: Who | null, path: string) =>
     app.inject({ method: 'GET', url: `/api/v1/profiles/${path}`, headers: who === null ? APP : who.headers });
 
-  test('the doors are the six things a profile is opened through', () => {
-    assert.deepEqual([...PROFILE_DOORS], ['property', 'listing', 'request', 'review', 'thread', 'contractor']);
+  test('the doors are the six things a profile is opened through, and a moderator\'s seventh (0432); two refuse a guest', () => {
+    assert.deepEqual([...PROFILE_DOORS], ['property', 'listing', 'request', 'review', 'thread', 'contractor', 'account']);
+    assert.deepEqual([...SIGNED_DOORS].sort(), ['account', 'thread']);
   });
 
   test('every door names its person; the card and the list are the person\'s own; nobody\'s id or phone; a stranger and a guest read the same', async (t) => {
@@ -738,5 +742,102 @@ describe('S-C3: each detail page carries its publisher\'s picture, the very one 
         assert.deepEqual(await seen(), [null, null, null], 'a blank picture is none, as the profile says');
       } finally { await inEtl("UPDATE accounts SET image_url = 'https://files.example/public/b.webp' WHERE id = $1", [b]); }
     } finally { await app.close(); }
+  });
+});
+
+// S-C3b (0432; owner, 12 Nov: «the admin page should have the same avatar»): an item waiting for review is in no public set, so its
+// own door names nobody and the queue's avatar would open the profile's one 404. The door `by-account` takes the id the queue row
+// already gave a MODERATOR (app_is_moderator(): a live elevation on this session, the switch being closed here) and opens that
+// person's profile, card, ratings and lists, for a moderator alone: a guest is refused (401, as on by-thread), and anybody else —
+// signed in, a listed moderator whose elevation lapsed — gets the same 404 as any miss. And each of the four queues carries the
+// owner's picture beside the name it already did.
+describe('S-C3b: a moderator opens the person behind a queue row; the queues carry the owner\'s picture', () => {
+  const get = (app: Server, who: Who | null, path: string) =>
+    app.inject({ method: 'GET', url: `/api/v1/${path}`, headers: who === null ? APP : who.headers });
+  const A_IMAGE = 'https://files.example/public/a.webp';
+  /** Makes `who` an elevated moderator on the session they signed in with; returns the undo. */
+  const elevate = async (who: Who): Promise<() => Promise<unknown>> => {
+    await inEtl('INSERT INTO moderators (account_id) VALUES ($1)', [who.id]);
+    await inEtl(`INSERT INTO moderator_elevations (account_id, session_id, expires_at)
+      SELECT $1, s.id, now() + interval '1 hour' FROM sessions s WHERE s.account_id = $1 AND s.revoked_at IS NULL`, [who.id]);
+    return async () => {
+      await inEtl('DELETE FROM moderator_elevations WHERE account_id = $1', [who.id]);
+      await inEtl('DELETE FROM moderators WHERE account_id = $1', [who.id]);
+    };
+  };
+
+  test('by-account: the moderator opens the person behind an ad waiting for review — the header, ratings and lists; nobody else does', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const undo = await elevate(c);
+    try {
+      const T = (h: number) => new Date(Date.parse('2026-11-10T12:00:00Z') - h * 3_600_000).toISOString();
+      const waiting = await ad(a, T(1), false);
+      const good = await listing(a, T(2));
+      // CONTROL: the ad's own door names nobody, which is why the door exists.
+      assert.equal((await get(app, c, `profiles/by-property/${waiting}`)).statusCode, 404, 'CONTROL: a waiting ad opens no profile');
+      const row = (await get(app, c, 'admin/properties')).json().items.find((i: { id: string }) => i.id === waiting);
+      assert.ok(row, 'the waiting ad is on the moderator\'s queue');
+      assert.deepEqual([row.ownerId, row.ownerName, row.ownerImageUrl], [a, 'أحمد', A_IMAGE], 'the queue row: the owner and their picture');
+
+      const door = `profiles/by-account/${row.ownerId}`;
+      const header = await get(app, c, door);
+      assert.equal(header.statusCode, 200, header.body);
+      assert.deepEqual(header.json(), (await get(app, c, `profiles/by-listing/${good}`)).json(), 'the same person as through their listing');
+      assert.deepEqual([header.json().name, header.json().imageUrl], ['أحمد', A_IMAGE]);
+      assert.equal(header.headers['cache-control'], 'private, no-cache');
+      assert.deepEqual((await get(app, c, `${door}/listings`)).json().items.map((i: { id: string }) => i.id), [good], 'their live listing');
+      assert.deepEqual((await get(app, c, `${door}/properties`)).json(), { items: [], nextCursor: null }, 'the waiting ad is not live');
+      assert.equal((await get(app, c, `${door}/ratings`)).statusCode, 200);
+      for (const path of ['', '/ratings', '/properties', '/listings', '/projects']) {
+        const r = await get(app, c, `${door}${path}`);
+        for (const id of [s.id, c.id, a, b, d]) assert.ok(!r.body.includes(id), `${path || 'header'}: an account id is in the body`);
+      }
+
+      const MISS = { error: { code: 'not_found' } };
+      for (const path of ['', '/ratings', '/properties', '/listings', '/projects']) {
+        const stranger = await get(app, s, `${door}${path}`);
+        assert.deepEqual([stranger.statusCode, stranger.json()], [404, MISS], `${path || 'header'}: a signed-in non-moderator gets the one miss`);
+        const guest = await get(app, null, `${door}${path}`);
+        assert.equal(guest.statusCode, 401, `${path || 'header'}: a guest is refused`);
+      }
+      // The moderator's own misses are the same miss: no such account, a malformed key, a deleted person.
+      for (const key of ['00000000-0000-4000-8000-000000000000', 'not-an-id']) {
+        assert.deepEqual([(await get(app, c, `profiles/by-account/${key}`)).statusCode], [404], key);
+      }
+      await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [b]);
+      assert.equal((await get(app, c, `profiles/by-account/${b}`)).statusCode, 404, 'a deleted person is nobody\'s profile');
+      assert.equal((await get(app, c, `profiles/by-account/${d}`)).statusCode, 200, 'CONTROL: a live person without a picture opens');
+      // A listed moderator whose elevation has lapsed is nobody's moderator here, as on every admin read.
+      await inEtl('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1', [c.id]);
+      assert.equal((await get(app, c, door)).statusCode, 404, 'a lapsed elevation opens nothing');
+      assert.equal((await get(app, c, 'admin/properties')).statusCode, 403, 'CONTROL: and the queue itself refuses them');
+    } finally { await undo(); await app.close(); }
+  });
+
+  test('each of the four queues carries its owner\'s picture by value, null for none', async (t) => {
+    if (needDb(t)) return;
+    const app = serve();
+    const undo = await elevate(c);
+    try {
+      const at = '2026-11-10T07:00:00Z';
+      const things = [
+        { route: 'admin/properties', id: await ad(a, at, false), none: await ad(d, at, false), who: 'ownerId', image: 'ownerImageUrl' },
+        { route: 'admin/listings?status=all', id: await listing(a, at), none: await listing(d, at), who: 'sellerId', image: 'sellerImageUrl' },
+        { route: 'admin/requests?status=all', id: await project(a, at), none: await project(d, at), who: 'customerId', image: 'customerImageUrl' },
+      ];
+      const sponsored = async (publisher: string) => (await inEtl(`INSERT INTO sponsored_ads (publisher_id, slug, title, details, kind)
+        VALUES ($1, $2, 'إعلان ممول للاختبار', 'تفاصيل', 'offering') RETURNING id`, [publisher, `${TAG}${process.pid}-${++n}`])).rows[0].id as string;
+      things.push({ route: 'admin/ads', id: await sponsored(a), none: await sponsored(d), who: 'publisherId', image: 'publisherImageUrl' });
+      for (const q of things) {
+        const r = await get(app, c, q.route);
+        assert.equal(r.statusCode, 200, `${q.route}: ${r.body}`);
+        const rows = r.json().items as Record<string, unknown>[];
+        const mine = rows.find((i) => i.id === q.id), theirs = rows.find((i) => i.id === q.none);
+        assert.ok(mine && theirs, `${q.route}: both rows are on the queue`);
+        assert.deepEqual([mine[q.who], mine[q.image]], [a, A_IMAGE], `${q.route}: the picture of the row's owner`);
+        assert.deepEqual([theirs[q.who], theirs[q.image]], [d, null], `${q.route}: none is null`);
+      }
+    } finally { await undo(); await app.close(); }
   });
 });

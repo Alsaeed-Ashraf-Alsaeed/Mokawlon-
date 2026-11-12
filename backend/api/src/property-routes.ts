@@ -414,7 +414,7 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       licenceLapsed: { type: 'boolean' }, advertiserRole: { type: 'string' },
       falLicenseNumber: { type: 'string' },
       photos: { type: 'array', items: { type: 'string' } },
-      ownerId: { type: 'string' }, ownerName: { type: 'string' },
+      ownerId: { type: 'string' }, ownerName: { type: 'string' }, ownerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
     required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed',

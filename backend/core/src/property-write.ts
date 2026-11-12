@@ -728,6 +728,8 @@ export interface QueuedProperty {
   photos: string[];
   ownerId: string;
   ownerName: string;
+  /** S-C3b (0432): the owner's picture, null when none; the queue's avatar opens their profile by ownerId (by-account). */
+  ownerImageUrl: string | null;
   postedAt: string;
   updatedAt: string;
 }
@@ -739,7 +741,7 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
-            p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name,
+            p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name, nullif(app_trim(a.image_url), '') AS owner_image,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
             ${LICENCE_LAPSED_SQL} AS licence_lapsed,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
@@ -777,6 +779,7 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
     photos: (r.photos as string[] | null) ?? [],
     ownerId: String(r.owner_id),
     ownerName: String(r.owner_name ?? ''),
+    ownerImageUrl: r.owner_image === null || r.owner_image === undefined ? null : String(r.owner_image),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });

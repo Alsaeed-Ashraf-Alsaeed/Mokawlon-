@@ -112,7 +112,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       dealStatus: { type: 'string' },
       cityId: { type: ['integer', 'null'] },
       photos: { type: 'array', items: { type: 'string' } },
-      sellerId: { type: 'string' }, sellerName: { type: 'string' },
+      sellerId: { type: 'string' }, sellerName: { type: 'string' }, sellerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
     required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'postedAt', 'updatedAt'],

@@ -26,7 +26,7 @@ const QUEUED = vi.hoisted((): QueuedProperty => ({
   contactPhone: "+966552170093", hasDisputes: true, rightsNotes: "نزاع على حد الأرض مع الجار",
   adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false, advertiserRole: "broker",
   falLicenseNumber: "1100012345", photos: ["https://files.example/p1.webp", "https://files.example/p2.webp"],
-  ownerId: "01890a5d-ac96-774b-bcce-b302099d0012", ownerName: "مكتب النرجس العقاري",
+  ownerId: "01890a5d-ac96-774b-bcce-b302099d0012", ownerName: "مكتب النرجس العقاري", ownerImageUrl: null,
   postedAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
 }));
 vi.mock("../../../../backend/core/src/property-write.ts", () => ({

@@ -7,13 +7,15 @@
 //   GET /api/v1/profiles/by-review/:key     the RATER of a live rating, of any kind (the avatar on a rating row)
 //   GET /api/v1/profiles/by-thread/:key     the OTHER party of the caller's chat thread; signed in only; a blocked pair is not there
 //   GET /api/v1/profiles/by-contractor/:key the contractor at that address (C2's slug)
+//   GET /api/v1/profiles/by-account/:key    the person behind a moderator's queue row, by the id it gave them (0432); moderators only
 // each → 200 PublicProfile, and each + /ratings?kind=&cursor= → /me/ratings' body exactly. Every miss is ONE 404 `not_found`, whatever
-// the cause. A guest reads every door but by-thread (401). The answer of by-thread turns on who asks, so no answer here is kept for
-// anybody else: `private, no-cache`, varying on the two headers that name the caller.
+// the cause, and by-account for anyone but a moderator is such a miss. A guest reads every door but by-thread and by-account (401).
+// The answers of by-thread and by-account turn on who asks, so no answer here is kept for anybody else: `private, no-cache`, varying
+// on the two headers that name the caller.
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
-import { publicProfile, publicRatings, type ProfileDoor } from '../../core/src/profiles.ts';
+import { publicProfile, publicRatings, SIGNED_DOORS, type ProfileDoor } from '../../core/src/profiles.ts';
 import { RATING_KINDS, type RatingKind } from '../../core/src/ratings.ts';
 import type { Queryer } from '../../core/src/properties.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -43,7 +45,7 @@ export const REFUSALS = { ...errorResponses, 404: errorResponses[400] };
  * of the wrong shape names nothing (0427's profile_subject), so it is the same 404 as any miss. */
 export const DOORS: Readonly<Record<string, ProfileDoor>> = {
   'by-property': 'property', 'by-listing': 'listing', 'by-request': 'request',
-  'by-review': 'review', 'by-thread': 'thread', 'by-contractor': 'contractor',
+  'by-review': 'review', 'by-thread': 'thread', 'by-contractor': 'contractor', 'by-account': 'account',
 };
 export const PARAMS = {
   type: 'object', additionalProperties: false, required: ['door', 'key'],
@@ -63,11 +65,11 @@ export function profileReader(deps: ProfileRouteDeps) {
     reply.header('vary', 'Authorization, Cookie');
   };
   type Who = Awaited<ReturnType<typeof viewer>>;
-  /** Runs `work` as the caller (signed in) or as nobody (a guest); a guest has no threads. */
+  /** Runs `work` as the caller (signed in) or as nobody (a guest); a guest has no threads, and is no moderator. */
   const asWho = async <T>(who: NonNullable<Who>, door: ProfileDoor, work: (q: Queryer) => Promise<T>):
     Promise<{ out: T } | 'guest_thread' | 'no_db'> => {
     if (who.guest) {
-      if (door === 'thread') return 'guest_thread';
+      if (SIGNED_DOORS.has(door)) return 'guest_thread';
       if (!deps.db) return 'no_db';
       return { out: await work(deps.db) };
     }

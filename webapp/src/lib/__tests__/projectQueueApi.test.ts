@@ -23,7 +23,7 @@ const QUEUED = vi.hoisted((): QueuedRequest => ({
   status: "pending", reviewNote: "أضف صوراً للموقع", cityId: 3, districtId: 7, projectTypeKey: "renovation",
   contractScope: "labourAndMaterials", budgetMin: 15000, budgetMax: 0, isUrgent: true, tradeIds: [4, 9],
   sitePhotos: ["https://files.example/s1.webp"], inspirationPhotos: ["https://files.example/i1.webp"],
-  customerId: "01890a5d-ac96-774b-bcce-b302099d0022", customerName: "أبو فهد",
+  customerId: "01890a5d-ac96-774b-bcce-b302099d0022", customerName: "أبو فهد", customerImageUrl: null,
   // 22:30 UTC is the next day in Riyadh (+03): the row's day is Riyadh's, as the Firebase half's stamp is.
   postedAt: "2026-10-26T22:30:00.000Z", updatedAt: "2026-10-26T22:30:00.000Z",
 }));

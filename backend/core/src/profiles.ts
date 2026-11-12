@@ -15,6 +15,11 @@
 // projects, each item the very card its board serves. public_items gives the ids of the person's items (newest first, keyset, empty
 // when the caller blocked the person), and each card is then read AS THE CALLER from the board's own view (saved-cards.ts), so an item
 // the caller's board would not show is not here either. 15 a page, the boards' own; a cursor names its door, key and list.
+//
+// S-C3b (0432; owner, 12 Nov: «the admin page should have the same avatar»): one more door, `account`, for a MODERATOR alone. An
+// item waiting for review is in no public set, so its own door names nobody; the queue row already gave the moderator the person's
+// id, and this door takes it. For anybody else it names nobody: the same 404 as every miss (a guest is refused first, 401, as on
+// thread). It is the one door an id comes IN through, from a caller who already held it; none goes out, as through every door.
 import { createHash } from 'node:crypto';
 import type { PropertyCard, Queryer } from './properties.ts';
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
@@ -26,8 +31,10 @@ import { listingCardsByIds, propertyCardsByIds, requestCardsByIds } from './save
 import type { ListingCard } from './listings.ts';
 import type { RequestCard } from './requests.ts';
 
-/** The things a profile is opened through, as the database names them (0427's profile_subject). */
-export const PROFILE_DOORS = ['property', 'listing', 'request', 'review', 'thread', 'contractor'] as const;
+/** The things a profile is opened through, as the database names them (0427's profile_subject; `account`, a moderator's, 0432). */
+export const PROFILE_DOORS = ['property', 'listing', 'request', 'review', 'thread', 'contractor', 'account'] as const;
+/** The doors a guest is refused at, before the database is asked: a chat thread is the caller's, an account id is a moderator's. */
+export const SIGNED_DOORS: ReadonlySet<ProfileDoor> = new Set<ProfileDoor>(['thread', 'account']);
 export type ProfileDoor = typeof PROFILE_DOORS[number];
 
 export interface PublicProfile {
