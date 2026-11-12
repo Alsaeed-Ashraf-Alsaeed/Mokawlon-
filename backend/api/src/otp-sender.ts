@@ -13,7 +13,10 @@
 //    not come.
 //
 // A sender that throws fails A1 with 502 `send_failed`. The code stays issued and the
-// cooldown stays charged, so a failing gateway cannot be retried into a flood.
+// cooldown stays charged, so a failing gateway cannot be retried into a flood. A sender that is
+// merely SLOW must not throw: a code whose message arrives after the person was told it failed is
+// worse than a short wait (12 Nov: the owner could not sign in), so `appsender.ts` resolves once
+// the caller's wait is over and lets the request finish, and be reported, in the background.
 //
 // ## Which message: `purpose` is REQUIRED
 //

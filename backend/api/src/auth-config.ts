@@ -15,6 +15,9 @@ import { jwkSet, keysFromEnv } from './jwks.ts';
 import { readKek } from './totp.ts';
 import { logSender, type OtpSender } from './otp-sender.ts';
 import { APPSENDER_DEFAULT_URL, appsenderSender } from './appsender.ts';
+
+/** APPSENDER_WAIT_MS: how long a request waits for the gateway's verdict. From half a second to 15 s: the app's own client gives up at 20 s. */
+export const APPSENDER_WAIT_MIN_MS = 500, APPSENDER_WAIT_MAX_MS = 15_000;
 import { firebaseVerifier, type FirebaseVerifier } from './firebase-token.ts';
 
 export interface AuthDeps {
@@ -122,7 +125,18 @@ async function read(
     // The keys travel in the body, so in production they travel over TLS only.
     if (production && url.protocol !== 'https:') return { ok: false, reason: 'APPSENDER_URL must be https in production' };
     if (url.protocol !== 'https:' && url.protocol !== 'http:') return { ok: false, reason: 'APPSENDER_URL is not an address' };
-    sender = appsenderSender({ url: url.href, appKey, authKey, codeTtlSeconds, report: devSink });
+    // How long a sign-in waits for the gateway's verdict (appsender.ts). Absent is the default; present and not a whole number of
+    // milliseconds inside the bounds is refused by name, like its neighbours — a typo on a tuning knob must not silently become
+    // a wait the app has already given up on.
+    let waitMs: number | undefined;
+    const rawWait = env.APPSENDER_WAIT_MS?.trim();
+    if (rawWait) {
+      waitMs = /^[0-9]{1,6}$/.test(rawWait) ? Number(rawWait) : NaN;
+      if (!(waitMs >= APPSENDER_WAIT_MIN_MS && waitMs <= APPSENDER_WAIT_MAX_MS)) {
+        return { ok: false, reason: `APPSENDER_WAIT_MS is not a whole number of milliseconds from ${APPSENDER_WAIT_MIN_MS} to ${APPSENDER_WAIT_MAX_MS}` };
+      }
+    }
+    sender = appsenderSender({ url: url.href, appKey, authKey, codeTtlSeconds, waitMs, report: devSink });
   } else if (env.OTP_SENDER === 'log') {
     if (production) return { ok: false, reason: 'OTP_SENDER=log writes codes to the log and is refused in production' };
     sender = logSender(devSink);

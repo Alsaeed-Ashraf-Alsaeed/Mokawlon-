@@ -16,7 +16,13 @@
 //     template standing in the way (YOUR-STEPS BF).
 //   * The channel is WhatsApp only. SMS is Firebase's (owner, 7 Nov), and A1 refuses it before a code is issued;
 //     a caller that asks this sender for SMS anyway is refused here too, rather than sent by WhatsApp unasked.
-//   * A gateway that does not answer within the timeout is a failure (502 send_failed), not a hung sign-in.
+//   * THE PERSON NEVER WAITS ON A SLOW GATEWAY (12 Nov: the owner could not sign in; the gateway took longer than the old
+//     10 s wait, the route answered 502 send_failed and the app stayed on the number page, while the WhatsApp message
+//     ARRIVED). A caller waits for the gateway's VERDICT for `waitMs` (4 s unless set): a refusal, a non-2xx answer or an
+//     unreachable gateway inside the wait still throws, so the route still answers 502 send_failed. A gateway that is merely
+//     slow does not: `send` resolves, the same request goes on under the ceiling `timeoutMs` (30 s) — a race, not an abort —
+//     and its outcome reaches the operator's log, by class, when it comes. The code row is committed before the send and
+//     stays valid, and the cooldown stays charged, so a failing gateway still cannot be retried into a flood.
 //   * A thrown error carries the HTTP status or the gateway's verdict word and nothing else: never a key, never the
 //     phone, never the code, never the gateway's body — its readers are the API's log (redaction is an audience
 //     question: the log's readers are not the code's).
@@ -60,7 +66,18 @@ export interface AppsenderOptions {
   authKey: string;
   /** The API's code lifetime, in seconds; the message says it in minutes. */
   codeTtlSeconds: number;
+  /**
+   * The CEILING on one request to the gateway, in ms (APPSENDER_DEFAULT_CEILING_MS unless set): the request is cut there and the
+   * outcome reported. The person does not wait this long — see `waitMs`. A ceiling shorter than the wait ends the request
+   * inside the wait, which is then a refusal.
+   */
   timeoutMs?: number;
+  /**
+   * How long a caller waits for the gateway's VERDICT, in ms (APPSENDER_DEFAULT_WAIT_MS unless set; the app's own client gives up at
+   * 20 s, so this stays far below it). A verdict inside the wait is honoured as it always was; a gateway still silent when it ends
+   * does not fail the code — `send` resolves and the request goes on, unobserved by the caller, under `timeoutMs`.
+   */
+  waitMs?: number;
   fetch?: typeof fetch;
   /**
    * Where a refusal's REASON goes — the operator's console (main.ts), since Fastify's logger stays off. The route
@@ -70,18 +87,42 @@ export interface AppsenderOptions {
   report?: (line: string) => void;
 }
 
+/** How long a caller waits for the gateway's verdict. The app's client gives up at 20 s (api_client.dart), so this is far below it. */
+export const APPSENDER_DEFAULT_WAIT_MS = 4_000;
+/** The ceiling on one request to the gateway, after the caller has stopped waiting. */
+export const APPSENDER_DEFAULT_CEILING_MS = 30_000;
+
 export function appsenderSender(o: AppsenderOptions): OtpSender {
   const doFetch = o.fetch ?? fetch;
   const minutes = Math.max(1, Math.round(o.codeTtlSeconds / 60));
+  const waitMs = o.waitMs ?? APPSENDER_DEFAULT_WAIT_MS;
+  const said = (err: unknown): string => (err instanceof AppsenderError ? err.message : 'an unexpected failure');
   return {
     name: 'appsenders',
     async send(phone: string, code: string, channel: Channel, purpose: CodePurpose): Promise<void> {
+      const attempt = deliver(phone, code, channel, purpose);
+      let slow = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const grace = new Promise<void>((resolve) => { timer = setTimeout(() => { slow = true; resolve(); }, waitMs); });
       try {
-        await deliver(phone, code, channel, purpose);
+        await Promise.race([attempt, grace]);
       } catch (err) {
-        o.report?.(`appsenders: a ${purpose} code was not sent: ${err instanceof AppsenderError ? err.message : 'an unexpected failure'}`);
+        // A verdict inside the wait, and it is a refusal: the route answers 502, the operator is told why.
+        clearTimeout(timer);
+        o.report?.(`appsenders: a ${purpose} code was not sent: ${said(err)}`);
         throw err;
       }
+      clearTimeout(timer);
+      if (!slow) return;                      // delivered inside the wait
+      // The gateway has not answered yet. The code is issued and valid, and the message usually arrives (the owner's two failed
+      // sign-ins both did): the caller is released, and the request is left to finish under its own ceiling. Its outcome is
+      // reported when it comes — by class, never the code, the number or the gateway's body — and its rejection is handled
+      // here so a late refusal can never be an unhandled one. Nothing below touches the request's transaction.
+      void attempt.then(
+        () => o.report?.(`appsenders: a ${purpose} code was accepted by the gateway late (it had not answered after ${waitMs} ms)`),
+        (err: unknown) => o.report?.(`appsenders: a ${purpose} code, released after ${waitMs} ms without a verdict, ended without one: ${said(err)}`
+          + (err instanceof AppsenderError && err.message === 'the gateway did not answer in time' ? ' (the message may still have arrived)' : '')),
+      );
     },
   };
   async function deliver(phone: string, code: string, channel: Channel, purpose: CodePurpose): Promise<void> {
@@ -93,7 +134,7 @@ export function appsenderSender(o: AppsenderOptions): OtpSender {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body,
-        signal: AbortSignal.timeout(o.timeoutMs ?? 10_000),
+        signal: AbortSignal.timeout(o.timeoutMs ?? APPSENDER_DEFAULT_CEILING_MS),
         redirect: 'error',
       });
     } catch (err) {

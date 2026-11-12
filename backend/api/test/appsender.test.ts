@@ -5,20 +5,23 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import { generateKeyPairSync } from 'node:crypto';
-import { AppsenderError, APPSENDER_DEFAULT_URL, appsenderMessage, appsenderSender } from '../src/appsender.ts';
+import {
+  AppsenderError, APPSENDER_DEFAULT_CEILING_MS, APPSENDER_DEFAULT_URL, APPSENDER_DEFAULT_WAIT_MS, appsenderMessage, appsenderSender,
+} from '../src/appsender.ts';
 import { authFromEnv } from '../src/auth-config.ts';
 
 type Seen = { method: string; type: string; form: Record<string, string> };
 const seen: Seen[] = [];
-let answer: { status: number; body: string; hang?: boolean } = { status: 200, body: '{"status":"success"}' };
+let answer: { status: number; body: string; hang?: boolean; delayMs?: number } = { status: 200, body: '{"status":"success"}' };
 let gateway: Server, URL_ = '';
 const read = (req: IncomingMessage) => new Promise<string>((ok) => { let b = ''; req.on('data', (c) => { b += c; }); req.on('end', () => ok(b)); });
 before(async () => {
   gateway = createServer(async (req, res) => {
     const body = await read(req);
     seen.push({ method: req.method ?? '', type: String(req.headers['content-type'] ?? ''), form: Object.fromEntries(new URLSearchParams(body)) });
-    if (answer.hang) return;
-    res.writeHead(answer.status, { 'content-type': 'application/json' }); res.end(answer.body);
+    const a = answer;   // the answer in force when THIS request arrived: a test moves on and reassigns it while a slow one is still pending
+    if (a.hang) return;
+    setTimeout(() => { if (!res.destroyed) { res.writeHead(a.status, { 'content-type': 'application/json' }); res.end(a.body); } }, a.delayMs ?? 0);
   });
   await new Promise<void>((ok) => gateway.listen(0, '127.0.0.1', ok));
   const a = gateway.address(); assert.ok(a && typeof a === 'object');
@@ -30,7 +33,12 @@ after(() => { gateway.closeAllConnections(); gateway.close(); });
 const APPKEY = 'app-key-stand-in-7f3a', AUTHKEY = 'auth-key-stand-in-91c2';
 const PHONE = '+966500000001', CODE = '482913';
 const reported: string[] = [];
-const sender = (timeoutMs?: number) => appsenderSender({ url: URL_, appKey: APPKEY, authKey: AUTHKEY, codeTtlSeconds: 300, timeoutMs, report: (l) => reported.push(l) });
+const sender = (timeoutMs?: number, waitMs?: number) =>
+  appsenderSender({ url: URL_, appKey: APPKEY, authKey: AUTHKEY, codeTtlSeconds: 300, timeoutMs, waitMs, report: (l) => reported.push(l) });
+const until = async (ok: () => boolean, ms = 4000) => {
+  const t0 = Date.now();
+  while (!ok()) { if (Date.now() - t0 > ms) throw new Error(`still waiting after ${ms} ms`); await new Promise((r) => setTimeout(r, 15)); }
+};
 
 describe('the words of each code', () => {
   test('sign-in is the old backend\'s text word for word, its minutes the API\'s code lifetime', () => {
@@ -89,6 +97,60 @@ describe('the request it makes, and the verdicts it reads', () => {
   });
 });
 
+// 12 Nov 2026: the owner could not sign in on the shared server. The gateway took longer than the old 10 s wait, A1 answered 502
+// send_failed and the app stayed on the number page — and the WhatsApp message ARRIVED, with a valid code. Twice in a row.
+describe('a gateway that is slow does not fail the code', () => {
+  test('slow but delivering: the caller is released inside the wait, the gateway is asked ONCE, and the late outcome is reported once, holding no secret', async () => {
+    seen.length = 0; reported.length = 0; answer = { status: 200, body: '{"status":"success"}', delayMs: 800 };
+    const t0 = Date.now();
+    await sender(5000, 100).send(PHONE, CODE, 'whatsapp', 'sign_in');
+    const took = Date.now() - t0;
+    assert.ok(took < 500, `the caller waited ${took} ms for a gateway that needs 800`);
+    assert.equal(reported.length, 0, 'nothing is reported while the gateway is still thinking');   // not deepEqual: that would narrow `reported` to never[]
+    await until(() => reported.length === 1);
+    assert.equal(reported[0], 'appsenders: a sign_in code was accepted by the gateway late (it had not answered after 100 ms)');
+    assert.equal(seen.length, 1, 'one request; the release did not send it again');
+    for (const secret of [APPKEY, AUTHKEY, PHONE, CODE]) assert.ok(!reported[0].includes(secret), `${secret} in «${reported[0]}»`);
+  });
+
+  test('slow and then REFUSED: the caller is released all the same, and the late line says it ended without a verdict, the gateway\'s word, no suffix', async () => {
+    seen.length = 0; reported.length = 0; answer = { status: 200, body: '{"status":"failed"}', delayMs: 600 };
+    await sender(5000, 100).send(PHONE, CODE, 'whatsapp', 'account_delete');
+    assert.equal(reported.length, 0);
+    await until(() => reported.length === 1);
+    assert.equal(reported[0], 'appsenders: a account_delete code, released after 100 ms without a verdict, ended without one: the gateway refused the message');
+    for (const secret of [APPKEY, AUTHKEY, PHONE, CODE]) assert.ok(!reported[0].includes(secret));
+  });
+
+  test('a gateway that NEVER answers: released at the wait, the request ends by its ceiling, ONE line, and the message may still have arrived', { timeout: 10_000 }, async () => {
+    seen.length = 0; reported.length = 0; answer = { status: 200, body: '', hang: true };
+    const t0 = Date.now();
+    await sender(700, 100).send(PHONE, CODE, 'whatsapp', 'contact_proof');
+    assert.ok(Date.now() - t0 < 500, 'released at the wait, not at the ceiling');
+    assert.equal(reported.length, 0);
+    await until(() => reported.length === 1);
+    assert.equal(reported[0], 'appsenders: a contact_proof code, released after 100 ms without a verdict, ended without one: the gateway did not answer in time (the message may still have arrived)');
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(reported.length, 1, 'one outcome per request, however it ended');
+  });
+
+  test('a verdict INSIDE the wait is honoured as it always was: a fast refusal still throws, a fast delivery returns, and neither reports late', async () => {
+    seen.length = 0; reported.length = 0; answer = { status: 200, body: '{"status":"failed"}', delayMs: 20 };
+    const e = await sender(5000, 2000).send(PHONE, CODE, 'whatsapp', 'sign_in').then(() => null, (x: unknown) => x);
+    assert.ok(e instanceof AppsenderError && e.message === 'the gateway refused the message');
+    assert.deepEqual(reported, ['appsenders: a sign_in code was not sent: the gateway refused the message']);
+    answer = { status: 200, body: '{"status":"success"}', delayMs: 20 };
+    await sender(5000, 2000).send(PHONE, CODE, 'whatsapp', 'sign_in');
+    await new Promise((r) => setTimeout(r, 150));
+    assert.equal(reported.length, 1, 'a delivery inside the wait reports nothing, then or later');
+  });
+
+  test('the defaults: a wait far below the app\'s 20 s client timeout, and a ceiling above it so a slow gateway is not cut before the message can arrive', () => {
+    assert.equal(APPSENDER_DEFAULT_WAIT_MS, 4000);
+    assert.ok(APPSENDER_DEFAULT_WAIT_MS <= 5000 && APPSENDER_DEFAULT_CEILING_MS >= 20_000);
+  });
+});
+
 describe('OTP_SENDER=appsenders: selected by the environment, every bad piece a named reason that holds no key', () => {
   const k = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
   const good = { OTP_PEPPER: 'p'.repeat(40), JWT_KID: 'k1', JWT_PRIVATE_KEY_PEM: k.privateKey, JWT_PUBLIC_KEY_PEM: k.publicKey,
@@ -120,4 +182,27 @@ describe('OTP_SENDER=appsenders: selected by the environment, every bad piece a 
       for (const secret of [APPKEY, AUTHKEY]) assert.ok(!r.reason.includes(secret));
     });
   }
+  test('APPSENDER_WAIT_MS: absent or blank is the default, 500 to 15000 whole milliseconds are taken, anything else is refused by name', async () => {
+    for (const v of [undefined, '', '   ', '500', '4000', '15000', ' 4000 ']) assert.ok((await authFromEnv({ ...good, APPSENDER_WAIT_MS: v }, () => {})).ok, `«${v}» was refused`);
+    for (const v of ['499', '15001', '0', '-1', '4.5', 'abc', '4000ms', '1e3', '0x10', '9999999', '+4000']) {
+      const r = await authFromEnv({ ...good, APPSENDER_WAIT_MS: v }, () => {});
+      assert.ok(!r.ok, `«${v}» was accepted`);
+      assert.equal(r.reason, 'APPSENDER_WAIT_MS is not a whole number of milliseconds from 500 to 15000');
+    }
+  });
+  test('the configured wait REACHES the sender: 500 ms releases a caller from a gateway that needs 1.5 s, and the default does not', async () => {
+    answer = { status: 200, body: '{"status":"success"}', delayMs: 1500 };
+    const quick = await authFromEnv({ ...good, APPSENDER_URL: URL_, APPSENDER_WAIT_MS: '500' }, () => {});
+    assert.ok(quick.ok);
+    const t0 = Date.now();
+    await quick.auth.sender.send(PHONE, CODE, 'whatsapp', 'sign_in');
+    assert.ok(Date.now() - t0 < 1200, `waited ${Date.now() - t0} ms though 500 was configured`);
+    // and with no APPSENDER_WAIT_MS the same gateway is waited for (the default 4 s is longer than its 1.5 s): the send ends WITH the verdict
+    const patient = await authFromEnv({ ...good, APPSENDER_URL: URL_ }, () => {});
+    assert.ok(patient.ok);
+    const t1 = Date.now();
+    await patient.auth.sender.send(PHONE, CODE, 'whatsapp', 'sign_in');
+    assert.ok(Date.now() - t1 >= 1400, `released after ${Date.now() - t1} ms though the default waits for a 1.5 s gateway`);
+    answer = { status: 200, body: '{"status":"success"}' };
+  });
 });

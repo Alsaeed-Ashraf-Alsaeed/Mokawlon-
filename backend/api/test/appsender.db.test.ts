@@ -21,7 +21,13 @@ const KNOWN = '+966552183701', REFUSED = '+966552183702';
 const ALL = [KNOWN, REFUSED];
 const forms: Record<string, string>[] = [];
 let verdict = '{"status":"success"}';
+let delay = 0;      // how long the stand-in gateway thinks before it answers (12 Nov: the real one took longer than the API's old 10 s wait)
 let gateway: HttpServer, auth: AuthDeps;
+let authEnv: Record<string, string> = {};
+const until = async (ok: () => boolean, ms = 4000) => {
+  const t0 = Date.now();
+  while (!ok()) { if (Date.now() - t0 > ms) throw new Error(`still waiting after ${ms} ms`); await new Promise((r) => setTimeout(r, 15)); }
+};
 
 async function clean(): Promise<void> {
   await owner!.query('DELETE FROM otp_requests WHERE phone = ANY($1)', [ALL]);
@@ -32,14 +38,19 @@ async function clean(): Promise<void> {
 before(async () => {
   gateway = createServer((req, res) => {
     let b = ''; req.on('data', (c) => { b += c; });
-    req.on('end', () => { forms.push(Object.fromEntries(new URLSearchParams(b))); res.writeHead(200, { 'content-type': 'application/json' }); res.end(verdict); });
+    req.on('end', () => {
+      forms.push(Object.fromEntries(new URLSearchParams(b)));
+      const v = verdict;
+      setTimeout(() => { if (!res.destroyed) { res.writeHead(200, { 'content-type': 'application/json' }); res.end(v); } }, delay);
+    });
   });
   await new Promise<void>((ok) => gateway.listen(0, '127.0.0.1', ok));
   const a = gateway.address(); assert.ok(a && typeof a === 'object');
   const k = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
-  const r = await authFromEnv({ OTP_PEPPER: 'q'.repeat(40), JWT_KID: 'k1', JWT_PRIVATE_KEY_PEM: k.privateKey, JWT_PUBLIC_KEY_PEM: k.publicKey,
+  authEnv = { OTP_PEPPER: 'q'.repeat(40), JWT_KID: 'k1', JWT_PRIVATE_KEY_PEM: k.privateKey, JWT_PUBLIC_KEY_PEM: k.publicKey,
     SITE_ORIGIN: 'https://mokawlon.com', OTP_SENDER: 'appsenders', APPSENDER_APP_KEY: 'app-stand-in', APPSENDER_AUTH_KEY: 'auth-stand-in',
-    APPSENDER_URL: `http://127.0.0.1:${a.port}/api/create-message` }, () => {});
+    APPSENDER_URL: `http://127.0.0.1:${a.port}/api/create-message` };
+  const r = await authFromEnv(authEnv, () => {});
   assert.ok(r.ok, r.ok ? '' : r.reason);
   auth = r.auth;
   if (!CONN) { why = 'DATABASE_URL is not set'; if (REQUIRED) throw new Error(`no database was reached (${why})`); return; }
@@ -92,5 +103,32 @@ describe('codes go out through Appsenders (OTP_SENDER=appsenders)', () => {
       assert.deepEqual([a1.statusCode, a1.json()], [502, { error: { code: 'send_failed' } }]);
       assert.equal(forms.length, 1, 'the gateway was asked');
     } finally { await app.close(); verdict = '{"status":"success"}'; }
+  });
+  test('a SLOW gateway does not fail the sign-in (12 Nov, the owner could not sign in): 200 inside the wait, the code that went out late is the code that was issued, the cooldown stays charged, and the late outcome reaches the operator', async (t) => {
+    if (needDb(t)) return;
+    await clean();      // the earlier tests spent this number's cooldown
+    const lines: string[] = [];
+    const slow = await authFromEnv({ ...authEnv, APPSENDER_WAIT_MS: '500' }, (l) => lines.push(l));
+    assert.ok(slow.ok, slow.ok ? '' : slow.reason);
+    const app = buildServer({ probes: [], keys: [], auth: slow.auth, tx: pool! });
+    try {
+      forms.length = 0; verdict = '{"status":"success"}'; delay = 1500;
+      const t0 = Date.now();
+      const a1 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: REFUSED }, headers: APP });
+      const took = Date.now() - t0;
+      assert.deepEqual([a1.statusCode, a1.json()], [200, { expiresInSeconds: 300 }], 'a slow gateway is not a failed send');
+      assert.ok(took < 1200, `the sign-in waited ${took} ms for a gateway that needs 1500 (the wait is 500)`);
+      assert.equal(forms.length, 1, 'the gateway was asked exactly once');
+      assert.deepEqual(lines, [], 'nothing is reported while the gateway is still thinking');
+      // The cooldown stayed charged: asking again is the cooldown, and the gateway is not asked a second time.
+      const again = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: REFUSED }, headers: APP });
+      assert.equal(again.statusCode, 429, JSON.stringify(again.json()));
+      assert.equal(forms.length, 1);
+      // The code in the message that went out is the code that was issued: it signs in.
+      const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: REFUSED, code: codeIn(forms[0].message) }, headers: APP });
+      assert.equal(a2.statusCode, 200, JSON.stringify(a2.json()));
+      await until(() => lines.length === 1);
+      assert.equal(lines[0], 'appsenders: a sign_in code was accepted by the gateway late (it had not answered after 500 ms)');
+    } finally { await app.close(); delay = 0; }
   });
 });
