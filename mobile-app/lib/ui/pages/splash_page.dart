@@ -1,10 +1,13 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import 'package:real_state/data/api/app_version_gate.dart';
@@ -59,9 +62,20 @@ import 'welcome_screen.dart';
 /// makes removing the splash wait on the Android main thread, and measured on a
 /// busy debug build the callback arrived 1.6 s after this route's first build —
 /// 87% of the timeline below, which had run under it (an earlier recording had
-/// the login screen already up). The same exit has a one-to-three-frame dip in brightness with or
-/// without the animation (the OS removes the splash a beat before Flutter's
-/// first frame is composited); that is not new and not this file's to fix.
+/// the login screen already up).
+///
+/// The exit used to have a one-to-three-frame dip, which this comment once put
+/// down to the OS and called not this file's to fix. It was this file's: the
+/// owner saw it as a second splash (12 Nov 2026: «there are two splash screens
+/// one after the other»). Recorded at 10 frames a second on an Android 14 phone
+/// (phone lane, splash-1648), the green ground never changed. Only the lockup
+/// dipped, to about 15% and back over two frames. The OS splash was fading out
+/// over a first frame that had the ground but not yet the artwork, because
+/// [Image.asset] decodes asynchronously. Flutter already holds the window until
+/// its first frame (`delayFirstAndroidViewDraw`, surface render mode), so
+/// holding it longer from `MainActivity` would change nothing. The artwork has
+/// to be in the image cache before that frame: [SplashPage.precacheLockup],
+/// which `main` finishes before `runApp`.
 ///
 /// That reproduction is why the artwork is split into [_markAsset] and
 /// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with
@@ -101,6 +115,32 @@ class SplashPage extends StatefulWidget {
   static bool skipsAnimationOn(TargetPlatform platform) =>
       platform == TargetPlatform.android;
 
+  /// Decodes both halves of the lockup into the image cache, so this route's
+  /// first frame draws them. Without it, the OS launch screen faded out over a
+  /// frame that had the ground and no artwork (see the class comment).
+  ///
+  /// `main` starts this right after the binding exists and awaits it just
+  /// before `runApp`, so the decode runs beside the rest of startup. Bounded by
+  /// [_precacheBound]: past it, or on any error, the app starts anyway. A dip is
+  /// better than a launch that waits.
+  ///
+  /// The cache key has to be the one [Image.asset] asks for, or the decode is
+  /// wasted: an [AssetImage] keyed by its bundle, which is [rootBundle] when no
+  /// `DefaultAssetBundle` sits above the route (none does), and by the asset
+  /// variant the device pixel ratio picks.
+  static Future<void> precacheLockup() {
+    final ImageConfiguration config = ImageConfiguration(
+      bundle: rootBundle,
+      devicePixelRatio:
+          WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio ?? 1.0,
+      platform: defaultTargetPlatform,
+    );
+    return Future.wait(<Future<void>>[
+      for (final String asset in <String>[_markAsset, _wordmarkAsset])
+        _decode(AssetImage(asset), config),
+    ]).timeout(_precacheBound, onTimeout: () => const <void>[]);
+  }
+
   @override
   State<SplashPage> createState() => _SplashPageState();
 }
@@ -112,6 +152,37 @@ const double _lockupBox = 160;
 
 const String _markAsset = 'assets/images/splash_mark.png';
 const String _wordmarkAsset = 'assets/images/splash_wordmark.png';
+
+/// How long `main` waits for the lockup's decode before it starts the app
+/// anyway. Two small PNGs decode in tens of milliseconds, and the OS launch
+/// screen covers the wait.
+const Duration _precacheBound = Duration(seconds: 1);
+
+/// Resolves [image] once and completes when its first frame is in the cache,
+/// or when it fails. Then it lets go, as `precacheImage` does, and the cache
+/// keeps the decoded image for the [Image.asset] that asks for the same key.
+Future<void> _decode(ImageProvider<Object> image, ImageConfiguration config) {
+  final Completer<void> done = Completer<void>();
+  final ImageStream stream = image.resolve(config);
+  late final ImageStreamListener listener;
+  void finish(ImageInfo? info) {
+    if (!done.isCompleted) done.complete();
+    // As `precacheImage` does: let go at the end of a frame, which here is the
+    // first one (`runApp` comes after), so the route's [Image.asset] is already
+    // listening when this listener leaves.
+    SchedulerBinding.instance.addPostFrameCallback((_) {
+      info?.dispose();
+      stream.removeListener(listener);
+    }, debugLabel: 'SplashPage.precacheLockup');
+  }
+
+  listener = ImageStreamListener(
+    (ImageInfo info, bool _) => finish(info),
+    onError: (Object _, StackTrace? __) => finish(null),
+  );
+  stream.addListener(listener);
+  return done.future;
+}
 
 /// Where each half of the artwork sits inside the launch image, as a fraction
 /// of its edge. Measured from the opaque original, so multiplying by

@@ -58,6 +58,11 @@ bool isGuestUser = false;
 void main() async {
   isGuestUser = false;
   WidgetsFlutterBinding.ensureInitialized();
+  // The splash's artwork, decoded beside the rest of startup and awaited just
+  // before `runApp`, so the first frame has it: the OS launch screen fades out
+  // over that frame, and a frame without it was seen as a second splash (owner,
+  // 12 Nov 2026). See [SplashPage.precacheLockup].
+  final Future<void> lockup = SplashPage.precacheLockup();
 
   // Firebase carries push alone: the API's sender is FCM v1, and the device
   // token comes from firebase_messaging. Nothing else here reaches Firebase —
@@ -173,6 +178,7 @@ void main() async {
 
   // DevicePreview was wrapping the app with `enabled: false` — it did nothing
   // at runtime but shipped a debug tool inside every release build.
+  await lockup;
   runApp(Phoenix(child: const MyApp()));
 }
 
