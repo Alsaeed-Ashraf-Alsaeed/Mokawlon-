@@ -13,6 +13,7 @@ import '../../styles/my_style.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'chat_room_page.dart';
 
 /// Conversation list. One query, paginated — the thread carries its own last
@@ -33,9 +34,36 @@ class ChatsPage extends StatefulWidget {
   State<ChatsPage> createState() => _ChatsPageState();
 }
 
-class _ChatsPageState extends State<ChatsPage> {
+class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPage> {
   final ScrollController _scroll = ScrollController();
   late final ChatCubit _cubit;
+  ModalRoute<dynamic>? _route;
+
+  /// Whether the list was last hidden by a page above it (a room it opened) rather than by another tab chosen.
+  bool _coveredLast = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  /// The shell's route is still the current one when another tab is chosen, and is not once a page covers it.
+  @override
+  void hiddenNow() => _coveredLast = !(_route?.isCurrent ?? true);
+
+  /// Shown again (the owner, 12 Nov 2026, first-hand: «update any page you navigate to it»). The tab chosen again, or a
+  /// push heard while the list is on screen: its first page is read again, quietly. Back from a room: nothing is read, the
+  /// room patched its own row ([ChatCubit.patchThreadAfterRoom]), and a first page read on every walk back is the cost
+  /// that patch exists to save.
+  @override
+  Future<void> readAgain() async {
+    if (_coveredLast) {
+      _coveredLast = false;
+      return;
+    }
+    await _cubit.readThreadsAgain();
+  }
 
   @override
   void initState() {

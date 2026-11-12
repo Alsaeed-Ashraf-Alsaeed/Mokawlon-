@@ -38,6 +38,11 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   /// what it showed.
   Future<void> readAgain();
 
+  /// Told when the page stops being shown: a page covered it, or its tab was left. Most pages need not know which; one
+  /// that does reads its route here (the chats tab, `ChatsPage`).
+  @protected
+  void hiddenNow() {}
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -72,7 +77,9 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   void _shownChanged() {
     final bool now = _shown?.value.enabled ?? false;
     final bool cameBack = now && !_wasShown;
+    final bool wentAway = !now && _wasShown;
     _wasShown = now;
+    if (wentAway) hiddenNow();
     if (cameBack) _scheduleRead();
   }
 

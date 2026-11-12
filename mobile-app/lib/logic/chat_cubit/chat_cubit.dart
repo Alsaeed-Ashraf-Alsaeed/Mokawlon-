@@ -40,6 +40,11 @@ class ChatCubit extends Cubit<ChatStates> {
   /// what is drawn when it comes: never emptied first, so a list on screen does not flash, and the memory a return to the
   /// tab is served from ([threadsTtl]) is this read, not the list from before the push. Nothing before a list was ever asked
   /// for; a failed read leaves the list as it was (and so does a cubit closed meanwhile: its emit refuses, and is caught).
+  /// The list read again, quietly: its first page, replacing what is drawn without emptying it, kept as drawn when the read
+  /// fails. The chats tab chosen again asks for it (the owner, 12 Nov 2026, first-hand: «update any page you navigate to
+  /// it»); the same read as a push about a conversation.
+  Future<void> readThreadsAgain() => _onConversationPush();
+
   Future<void> _onConversationPush() async {
     if (_myPhone.isEmpty) return;
     try {
