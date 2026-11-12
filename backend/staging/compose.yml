@@ -79,6 +79,12 @@ services:
       APPSENDER_APP_KEY: ${APPSENDER_APP_KEY:-}
       APPSENDER_AUTH_KEY: ${APPSENDER_AUTH_KEY:-}
       APPSENDER_URL: ${APPSENDER_URL:-}
+      # SMS CODES THROUGH FIREBASE (owner, 12 Nov 2026, first-hand: "actual sms should work now the app now is on prod"): the app
+      # asks Firebase to text the code and brings the ID token it gets to POST /auth/firebase; the API checks that token against
+      # Google's public keys for this project. A project id is NOT a secret, so it is defaulted here and a deploy cannot turn the
+      # channel off by accident; an EMPTY FIREBASE_PROJECT_ID in .env turns it off (the route then answers 503 channel_unavailable).
+      # NEVER FIREBASE_AUTH_EMULATOR_HOST on this server: it makes the API accept UNSIGNED tokens.
+      FIREBASE_PROJECT_ID: ${FIREBASE_PROJECT_ID-mokawlon-2c4da}
       OTP_PEPPER: ${OTP_PEPPER:?}
       JWT_KID: ${JWT_KID:?}
       JWT_PRIVATE_KEY_PEM: ${JWT_PRIVATE_KEY_PEM:?}

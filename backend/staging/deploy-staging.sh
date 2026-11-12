@@ -287,12 +287,11 @@ if [ "$LOCAL" = 0 ]; then
   {
     printf '%s {\n\tencode zstd gzip\n\thandle /_version {\n\t\troot * %s\n\t\trewrite * /version.txt\n\t\theader Cache-Control "no-store"\n\t\tfile_server\n\t}\n\thandle {\n\t\treverse_proxy 127.0.0.1:%s\n\t}\n}\n\n' "$API_HOST" "$DIR/pub" "${API_PORT:-3001}"
     sh "$BACKEND/infra/scripts/caddyfile-for.sh" "$FILES_HOST" 127.0.0.1 < "$BACKEND/infra/caddy/Caddyfile.store" \
-      | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g" \
-      | awk '{print} /reverse_proxy https:\/\/127\.0\.0\.1:[0-9]+ \{/ {print "\t\t\theader_up Host {host}"}'
-    # ^ MEASURED 11 Nov (Caddy v2.11.4, MinIO's own request trace): to an HTTPS upstream Caddy sends Host: <upstream
-    # address>, not the client's. A presigned URL is signed for the PUBLIC host, so every upload failed with
-    # SignatureDoesNotMatch while the same PUT sent straight to MinIO succeeded. Caddyfile.store's comment that Host is
-    # passed through by default, "no header_up Host, ever", is false for this setup — the line above puts it back.
+      | sed "s|127\.0\.0\.1:9000|127.0.0.1:${STORE_PORT:-9000}|g"
+    # The store is sent the Host the client sent by Caddyfile.store ITSELF (`header_up Host {http.request.hostport}` in both
+    # reverse_proxy blocks; gen4, 12 Nov): MEASURED 11 Nov, Caddy v2.11.4 otherwise sends the upstream's own address and every
+    # presigned request fails with SignatureDoesNotMatch. This script used to add that line with an awk; it no longer does, so
+    # each files block carries exactly ONE `header_up Host`.
   } > "$TMP/caddy-snippet"
   put "$TMP/caddy-snippet" "$DIR/caddy-snippet"
   box caddy-install
