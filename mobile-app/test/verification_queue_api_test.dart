@@ -25,6 +25,7 @@ import 'package:real_state/data/api/verification_queue_api.dart';
 import 'package:real_state/data/images/private_image.dart';
 import 'package:real_state/ui/pages/admin_hub_page.dart';
 import 'package:real_state/ui/pages/verification_queue_api_page.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _a1 = '01a0c1d2-0000-7000-8000-00000000cd01';
@@ -500,6 +501,160 @@ void main() {
       expect(<int>[find.text('مقاول ثالث').evaluate().length, find.text('مقاول ثان').evaluate().length, find.text('إعادة المحاولة').evaluate().length],
           <int>[1, 1, 0]);
       await _drainToasts(tester);
+    });
+
+    // Owner, 12 Nov 2026: every push refreshes the page it is heard on. Nothing opens above this page but a dialog, so a push
+    // is how it is shown again.
+    group('read again on a push', () {
+      int listReads(_Server s) => s.said.where((String l) => l.startsWith('GET /admin/verification?')).length;
+      Future<void> heard(WidgetTester tester) async {
+        ShownPageNudge.pushHeard();
+        await _settle(tester);
+      }
+
+      testWidgets('quietly: the rows stay drawn with no spinner while the read is out, and the new ones are swapped in', (WidgetTester tester) async {
+        final Completer<http.Response> again = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1)]),
+          () => again.future,
+        ]);
+        await pump(tester, s);
+        await heard(tester);
+        expect(listReads(s), 2);
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+        again.complete(_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])());
+        await _settle(tester);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+      });
+
+      testWidgets('a quiet read that fails keeps the rows and says nothing; one refused for a lapsed step-up still leaves', (WidgetTester tester) async {
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1)]),
+          () => _refusal(500, 'internal'),
+        ]);
+        await pump(tester, s);
+        await heard(tester);
+        expect(listReads(s), 2);
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+        expect(find.textContaining('تعذر'), findsNothing);
+        expect(find.text('إعادة المحاولة'), findsNothing);
+        s.pages.add(() => _refusal(403, 'forbidden'));
+        await heard(tester);
+        expect(listReads(s), 3);
+        expect(find.byType(VerificationQueueApiPage), findsNothing);
+        expect(find.text('افتح القائمة'), findsOneWidget);
+      });
+
+      testWidgets('a document left open stays open when its row comes back with the same document, looked at once; one whose row left, or '
+          'whose document changed, is closed and let go of, and the new one is not looked at until tapped', (WidgetTester tester) async {
+        imageCache
+          ..clear()
+          ..clearLiveImages();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان'), _row(_a3, name: 'مقاول ثالث')]),
+          _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان', ordinal: 2)]),
+        ]);
+        int looks(String id, int ordinal) => s.said.where((String l) => l == 'GET /admin/verification/$id/document/$ordinal').length;
+        PrivateImageKey key(String id, int ordinal) => PrivateImageKey('mod', '/api/v1/admin/verification/$id/document/$ordinal');
+        await pump(tester, s);
+        for (int i = 0; i < 3; i++) {
+          // Pressed as a tap presses it; the cards under two open documents reach past the test's screen, where a tap lands short.
+          final Finder button = find.ancestor(of: find.text('عرض صورة الوثيقة').first, matching: find.byWidgetPredicate((Widget w) => w is ButtonStyleButton));
+          await tester.ensureVisible(button);
+          tester.widget<ButtonStyleButton>(button).onPressed!();
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+          await _settle(tester);
+        }
+        expect(find.text('عرض صورة الوثيقة', skipOffstage: false), findsNothing, reason: 'three documents open');
+        expect(<int>[looks(_a1, 1), looks(_a2, 1), looks(_a3, 1)], <int>[1, 1, 1]);
+        expect(<bool>[imageCache.containsKey(key(_a1, 1)), imageCache.containsKey(key(_a2, 1)), imageCache.containsKey(key(_a3, 1))],
+            <bool>[true, true, true], reason: 'all three drawn, or the letting go below proves nothing');
+
+        await heard(tester);
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await _settle(tester);
+        expect(listReads(s), 2);
+        expect(find.text('مقاول ثالث', skipOffstage: false), findsNothing);
+        expect(find.text('عرض صورة الوثيقة', skipOffstage: false), findsOneWidget, reason: 'the changed document waits for a tap');
+        expect(<int>[looks(_a1, 1), looks(_a2, 1), looks(_a3, 1), looks(_a2, 2)], <int>[1, 1, 1, 0],
+            reason: 'no document looked at again, and the new one not looked at');
+        expect(<bool>[imageCache.containsKey(key(_a1, 1)), imageCache.containsKey(key(_a2, 1)), imageCache.containsKey(key(_a3, 1))],
+            <bool>[true, false, false], reason: 'only the one still open stays in memory');
+      });
+
+      testWidgets('a row decided while the quiet read is out stays out when the read lands', (WidgetTester tester) async {
+        final Completer<http.Response> again = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')]),
+          () => again.future,
+        ]);
+        await pump(tester, s);
+        await heard(tester);
+        expect(listReads(s), 2);
+        await tester.tap(find.text('توثيق الحساب').first);
+        await _settle(tester);
+        await tester.tap(find.text('نعم، وثّق الحساب'));
+        await _settle(tester);
+        expect(s.said.last, 'POST /admin/verification/$_a1/decision');
+        again.complete(_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])());
+        await _settle(tester);
+        expect(find.text('مقاول التجربة'), findsNothing);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        await _drainToasts(tester);
+      });
+
+      testWidgets('a quiet read overtaken by a pull is dropped when it lands last: the pull\'s rows stay', (WidgetTester tester) async {
+        final Completer<http.Response> slow = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1)]),
+          () => slow.future,
+          _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')]),
+        ]);
+        await pump(tester, s);
+        await heard(tester);
+        expect(listReads(s), 2, reason: 'the quiet read is out');
+        await tester.fling(find.text('مقاول التجربة'), const Offset(0, 400), 1200);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        await _settle(tester);
+        expect(listReads(s), 3, reason: 'the pull read the list');
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        slow.complete(_page(<Map<String, dynamic>>[_row(_a1)])());
+        await _settle(tester);
+        expect(find.text('مقاول ثان'), findsOneWidget, reason: 'the older answer does not undo the newer one');
+      });
+
+      testWidgets('nothing is read again before the first read answers', (WidgetTester tester) async {
+        final Completer<http.Response> first = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          () => first.future,
+          _page(<Map<String, dynamic>>[_row(_a1)]),
+        ]);
+        await pump(tester, s);
+        await heard(tester);
+        expect(listReads(s), 1);
+        first.complete(_page(<Map<String, dynamic>>[_row(_a1)])());
+        await _settle(tester);
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+      });
+
+      testWidgets('a next page asked of the list before it was read again is dropped: its cursor belongs to the old walk', (WidgetTester tester) async {
+        final Completer<http.Response> more = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[
+          _page(<Map<String, dynamic>>[_row(_a1)], 'next-1'),
+          () => more.future,
+          _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')]),
+        ]);
+        await pump(tester, s);
+        expect(s.said.where((String l) => l.contains('cursor=next-1')).length, 1, reason: 'the next page is out');
+        await heard(tester);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        more.complete(_page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول ثالث')])());
+        await _settle(tester);
+        expect(find.text('مقاول ثالث'), findsNothing);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+      });
     });
   });
 

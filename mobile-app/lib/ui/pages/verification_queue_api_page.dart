@@ -14,6 +14,7 @@ import '../../data/images/private_image.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «طلبات التوثيق» (V3): the requests waiting, oldest first (P4), each decided
 /// on the submission the moderator read (P5), its document opened through the
@@ -45,7 +46,7 @@ const String kQueueGone = 'لم يعد هذا الطلب بانتظار المر
 const String kQueueReplaced = 'أرسل المقاول طلباً جديداً منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
 const String kQueueRouted = 'لا يمكنك البت في هذا الطلب لصلتك بصاحبه — يبت فيه مشرف آخر';
 
-class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
+class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> with ReadsAgainWhenShown<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
 
   /// P6 signs for sixty seconds, so an address is kept for none: each tap
@@ -80,12 +81,23 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
   /// read then is nobody's, which missed the moderator's copy (rev22, R22-V-2b).
   late final Future<String> _account;
 
+  /// Reads of the list started: an answer overtaken by a later read, or a next page asked of a list read again since, is dropped.
+  int _listReads = 0;
+
+  /// The rows decided on this page, in order: a read asked before a decision landed must not put its row back.
+  final List<String> _decided = <String>[];
+
   @override
   void initState() {
     super.initState();
     _account = _reads.accountId();
     _load();
   }
+
+  /// Shown again: a push heard while the queue is on screen (owner, 12 Nov 2026: every push refreshes the page it is heard on;
+  /// nothing opens above this page but a dialog, which leaves it shown). The first page read again, quietly.
+  @override
+  Future<void> readAgain() => _load(quiet: true);
 
   @override
   void dispose() {
@@ -117,25 +129,45 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
-    _letGo();
-    setState(() {
-      _loading = true;
-      _moreFailed = null;
-      _error = null;
-    });
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided meanwhile stays out, and a failure
+  /// keeps them and says nothing; a lapsed elevation still leaves. A document stays open only where its row came back with the
+  /// same document ([_keepOpenedIn]). The opening read, or a pull, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _left)) return;
+    final int read = ++_listReads;
+    final int decided = _decided.length;
+    if (!quiet) {
+      _letGo();
+      setState(() {
+        _loading = true;
+        _moreFailed = null;
+        _error = null;
+      });
+    }
     try {
       final VerificationQueuePage page = await _queue.pending();
-      if (!mounted) return;
+      if (!mounted || read != _listReads) return;
+      final Set<String> since = _decided.skip(decided).toSet();
+      final List<VerificationRow> rows = <VerificationRow>[
+        for (final VerificationRow r in page.rows)
+          if (!since.contains(r.accountId)) r,
+      ];
       setState(() {
-        _rows = page.rows;
+        if (quiet) {
+          _keepOpenedIn(rows);
+        } else {
+          _opened.clear();
+        }
+        _rows = rows;
         _next = page.nextCursor;
-        _opened.clear();
+        _moreFailed = null;
+        _error = null;
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _listReads) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork
@@ -145,6 +177,23 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     }
   }
 
+  /// A document opened before a quiet read stays open only where its row is still in the list with the same document; any other
+  /// is closed and let go of, so no document is drawn that the moderator did not open (every look is recorded, R22-V-2).
+  void _keepOpenedIn(List<VerificationRow> rows) {
+    final Map<String, String?> before = <String, String?>{for (final VerificationRow r in _rows) r.accountId: r.documentAddress};
+    final Map<String, String?> after = <String, String?>{for (final VerificationRow r in rows) r.accountId: r.documentAddress};
+    _opened.removeWhere((String id) => after[id] == null || after[id] != before[id]);
+    final Set<String> stillOpen = <String>{for (final String id in _opened) after[id]!};
+    final List<String> closed = <String>[for (final String address in _drawn) if (!stillOpen.contains(address)) address];
+    if (closed.isEmpty) return;
+    _drawn.removeAll(closed);
+    _account.then((String account) {
+      for (final String address in closed) {
+        imageCache.evict(PrivateImageKey(account, address));
+      }
+    }, onError: (Object _) {});
+  }
+
   /// The next page, when the list's end is drawn — also when decisions emptied
   /// what was loaded. A failure is said once and stops the asking; the cursor
   /// stays, and the list's end offers the retry.
@@ -152,16 +201,17 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
     final String? cursor = _next;
     if (cursor == null || _loadingMore) return;
     _loadingMore = true;
+    final int read = _listReads;
     try {
       final VerificationQueuePage page = await _queue.pending(cursor: cursor);
-      if (!mounted) return;
+      if (!mounted || read != _listReads) return;
       setState(() {
         final Set<String> shown = <String>{for (final VerificationRow r in _rows) r.accountId};
         _rows = <VerificationRow>[..._rows, ...page.rows.where((VerificationRow r) => !shown.contains(r.accountId))];
         _next = page.nextCursor;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _listReads) return;
       if (_lapsed(e)) return _stepUp();
       final String said = e is ApiException ? apiMessage(e) : 'تعذر تحميل المزيد';
       // Nothing left on screen: the failure is the page's, with its retry,
@@ -202,6 +252,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       if (_lapsed(e)) return _stepUp();
       final String? reason = e is ApiException && e.code == 'conflict' ? e.reason : null;
       if (e is ApiException && e.code == 'not_found') {
+        _decided.add(row.accountId);
         setState(() => _rows = _without(row));
         showAlertToast(kQueueGone, context);
       } else if (reason == 'replaced') {
@@ -215,6 +266,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> {
       return;
     }
 
+    _decided.add(row.accountId);
     if (!mounted) return;
     setState(() {
       _busy.remove(row.accountId);
