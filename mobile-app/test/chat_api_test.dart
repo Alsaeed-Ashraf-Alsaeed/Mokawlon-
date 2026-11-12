@@ -993,6 +993,18 @@ void main() {
           throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'not_found')));
     });
 
+    test('J1 AND J3 NAME THE OTHER PARTY\'S PICTURE (the avatars beside the messages): its address as the server sent it, trimmed; none when there is none',
+        () async {
+      const String picture = 'https://files.invalid/them.jpg';
+      server.j3 = _thread(_t1)..['otherImageUrl'] = ' $picture ';
+      expect((await api.thread(_t1, myPhone: _me))!.otherImageUrl(_me), picture, reason: 'J3');
+      server.j3 = _thread(_t1);
+      expect((await api.thread(_t1, myPhone: _me))!.otherImageUrl(_me), '', reason: 'a party with no picture: the server sends \'\'');
+      server.threads = <Map<String, dynamic>>[_thread(_t1)..['otherImageUrl'] = picture, _thread(_t2)];
+      final ChatPage<ChatThreadModel> page = await api.fetchThreads(myPhone: _me);
+      expect(page.items.map((ChatThreadModel t) => t.otherImageUrl(_me)), <String>[picture, ''], reason: 'J1');
+    });
+
     test('J6: read, signed', () async {
       await api.markRead(chatId: _t1, myPhone: _me);
       expect(<Object?>[server.said, server.requests.single.headers['authorization']],

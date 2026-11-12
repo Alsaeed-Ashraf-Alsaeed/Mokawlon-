@@ -384,6 +384,7 @@ class ChatApi implements ChatStore {
       unread: <String, int>{myPhone: unread is num ? unread.toInt() : 0},
       projectSummary: _text(row['projectSummary']),
       requestId: _text(row['requestId']),
+      participantImages: <String, String>{other: _text(row['otherImageUrl']).trim()},
     );
   }
 

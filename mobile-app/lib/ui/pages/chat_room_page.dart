@@ -122,7 +122,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     _roomSub = _cubit.stream.listen(_markIncomingRead);
     _scroll.addListener(_onScroll);
     _composer.addListener(_onComposerChanged);
-    unawaited(_loadProjectState());
+    unawaited(_loadThread());
   }
 
   /// Whether the project this conversation is about was cancelled (owner, 10 Nov: a status on the top of the
@@ -130,16 +130,33 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// one of that project; nothing is drawn if either fails.
   bool _projectCancelled = false;
 
-  Future<void> _loadProjectState() async {
+  /// The other party's picture, named by the same read of the thread: `''` until it lands, and for someone with none.
+  String _otherImageUrl = '';
+
+  /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
+  UsersCubit? _users() {
     try {
-      final UsersCubit users = BlocProvider.of<UsersCubit>(context);
+      return BlocProvider.of<UsersCubit>(context, listen: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _loadThread() async {
+    final UsersCubit? users = _users();
+    // No profile above the room (a test builds one without): nothing is read and the initials stay, as the room always did.
+    if (users == null) return;
+    try {
       final thread = await _cubit.thread(widget.chatId, myPhone: widget.myPhone);
-      if (thread == null || thread.requestId.isEmpty) return;
+      if (thread == null || !mounted) return;
+      final String picture = thread.otherImageUrl(widget.myPhone);
+      if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
+      if (thread.requestId.isEmpty) return;
       final project = await users.loadBoardProject(thread.requestId);
       if (!mounted || project == null || !project.isCancelled) return;
       setState(() => _projectCancelled = true);
     } catch (_) {
-      // No band.
+      // No band, and the initials stay.
     }
   }
 
@@ -292,10 +309,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         titleSpacing: 0,
         title: Row(
           children: <Widget>[
-            // An initial, not a photo: this screen is handed a name and two
-            // phone numbers, never an image URL, so a RemoteAvatar here would
-            // render the same generic placeholder for every conversation.
-            _InitialAvatar(name: widget.otherName),
+            // Their picture once the thread's read has named it (the room is handed a name and an
+            // account, never an address); the first letter of their name until then, and for
+            // someone with no picture.
+            _PersonAvatar(key: const ValueKey<String>('chatHeaderAvatar'), name: widget.otherName, imageUrl: _otherImageUrl, size: 34.r),
             SizedBox(width: 10.w),
             Expanded(
               child: Text(
@@ -434,13 +451,21 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
 
   Widget _bubble(ChatMessageModel message) {
     final bool mine = message.isMine(widget.myPhone);
+    final me = _users()?.currentUserModel;
 
-    return Align(
-      // Side follows who sent it...
-      alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
+    // Side follows who sent it, and the sender's picture sits beside it (_MessageRow)...
+    return _MessageRow(
+      key: ValueKey<String>('chatRow-${message.id}'),
+      mine: mine,
+      avatar: _PersonAvatar(
+        key: ValueKey<String>('chatAvatar-${message.id}'),
+        name: mine ? (me?.name ?? '') : widget.otherName,
+        imageUrl: mine ? (me?.imageUrl ?? '') : _otherImageUrl,
+        size: 30.r,
+      ),
       child: Container(
+        key: ValueKey<String>('chatBubble-${message.id}'),
         constraints: BoxConstraints(maxWidth: 280.w),
-        margin: EdgeInsets.symmetric(vertical: 4.h),
         // A photo fills its bubble to the edges; the wide text padding around
         // one read as a picture in a frame.
         padding: message.hasImage ? EdgeInsets.all(5.r) : EdgeInsets.symmetric(horizontal: 14.w, vertical: 10.h),
@@ -450,16 +475,18 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
           color: mine ? MyStyles.c2 : const Color(0xFFF1F3F2),
           border: mine ? null : Border.all(color: Colors.black.withValues(alpha: 0.05)),
           // Directional, not physical: the *side* a bubble sits on is chosen
-          // with `AlignmentDirectional` above, so the clipped corner that
-          // points back at its sender has to follow the same axis. Naming
-          // bottomLeft/bottomRight put the tail on the wrong corner as soon as
-          // the app started resolving RTL — under which the sender's own
-          // bubbles move to the left. See the `locale:` note in `main.dart`.
+          // with `AlignmentDirectional` (_MessageRow), so the clipped corner that
+          // points back at its sender, the one beside the sender's picture, has
+          // to follow the same axis. Naming bottomLeft/bottomRight put the tail
+          // on the wrong corner as soon as the app started resolving RTL. Under
+          // it the sender's own bubbles start from the right (reversed for
+          // Arabic; owner, 12 Nov 2026), so their corner is the START one and
+          // the other party's the END one. See the `locale:` note in `main.dart`.
           borderRadius: BorderRadiusDirectional.only(
             topStart: Radius.circular(14.r),
             topEnd: Radius.circular(14.r),
-            bottomStart: Radius.circular(mine ? 14.r : 2.r),
-            bottomEnd: Radius.circular(mine ? 2.r : 14.r),
+            bottomStart: Radius.circular(mine ? 2.r : 14.r),
+            bottomEnd: Radius.circular(mine ? 14.r : 2.r),
           ),
         ),
         child: Column(
@@ -736,11 +763,47 @@ class _MessageSkeleton extends StatelessWidget {
   }
 }
 
-/// A circle carrying the first letter of the other party's name.
-class _InitialAvatar extends StatelessWidget {
-  const _InitialAvatar({required this.name});
+/// One message's row (owner, 12 Nov 2026: «the chat messages should be reversed as of Arabic, and put the avatar image beside each
+/// message»): the bubble on its sender's side and the sender's picture beside it, at the screen's edge. What this person writes
+/// starts from the right of an Arabic screen and what the other party writes ends on the left; both are chosen with
+/// `AlignmentDirectional`, never `Alignment`, so the rule follows the app's direction and not a side of the glass.
+class _MessageRow extends StatelessWidget {
+  const _MessageRow({super.key, required this.mine, required this.avatar, required this.child});
+
+  final bool mine;
+  final Widget avatar;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final Widget bubble = Flexible(child: child);
+    final Widget gap = SizedBox(width: 6.w);
+
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 4.h),
+      child: Align(
+        alignment: mine ? AlignmentDirectional.centerStart : AlignmentDirectional.centerEnd,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          // The picture sits at the bubble's foot, where its clipped corner points.
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: mine ? <Widget>[avatar, gap, bubble] : <Widget>[bubble, gap, avatar],
+        ),
+      ),
+    );
+  }
+}
+
+/// A person in a circle: their picture when they have one, else the first letter of their name (a person glyph for no name,
+/// or a name that is really a number).
+class _PersonAvatar extends StatelessWidget {
+  const _PersonAvatar({super.key, required this.name, required this.imageUrl, required this.size});
 
   final String name;
+
+  /// `''` for no picture.
+  final String imageUrl;
+  final double size;
 
   /// First non-space character, or a person glyph when the name is empty or is
   /// really just a phone number.
@@ -753,19 +816,24 @@ class _InitialAvatar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (imageUrl.isNotEmpty) {
+      return ClipOval(
+        child: RemoteImage(url: imageUrl, width: size, height: size, fallbackIcon: Icons.person, backgroundColor: AppTheme.tint),
+      );
+    }
     final String? initial = _initial;
 
     return Container(
-      width: 34.r,
-      height: 34.r,
+      width: size,
+      height: size,
       decoration: BoxDecoration(color: AppTheme.tint, shape: BoxShape.circle),
       alignment: Alignment.center,
       child: initial == null
-          ? Icon(Icons.person, size: 19.r, color: AppTheme.accent)
+          ? Icon(Icons.person, size: size * 0.56, color: AppTheme.accent)
           : Text(
               initial,
               style: TextStyle(
-                fontSize: 15.r,
+                fontSize: size * 0.44,
                 fontWeight: FontWeight.bold,
                 color: AppTheme.accent,
               ),

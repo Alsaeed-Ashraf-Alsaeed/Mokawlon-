@@ -20,6 +20,7 @@ class ChatThreadModel {
     required this.unread,
     this.projectSummary = '',
     this.requestId = '',
+    this.participantImages = const <String, String>{},
   });
 
   final String id;
@@ -29,6 +30,10 @@ class ChatThreadModel {
 
   /// phone -> display name, so the list never has to read the users collection.
   final Map<String, String> participantNames;
+
+  /// account -> the picture the account shows, `''` for none. The API's thread names the OTHER party's picture beside their
+  /// name (`otherImageUrl`), so a room draws it without a read of its own; the caller's own picture is their profile's.
+  final Map<String, String> participantImages;
 
   final String lastMessageText;
   final DateTime lastMessageAt;
@@ -89,6 +94,9 @@ class ChatThreadModel {
     final String name = participantNames[other] ?? '';
     return name.isEmpty ? other : name;
   }
+
+  /// The other party's picture, `''` when they have none.
+  String otherImageUrl(String myPhone) => participantImages[otherParticipant(myPhone)] ?? '';
 
   int unreadFor(String myPhone) => unread[myPhone] ?? 0;
 
