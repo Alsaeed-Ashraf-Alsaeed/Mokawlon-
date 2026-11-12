@@ -24,3 +24,23 @@ String cutText(String text, int max) {
   }
   return kept.toString();
 }
+
+/// How many CODE POINTS [text] holds: what the server's JSON-schema `maxLength` counts (Ajv's rule), so the bound of a
+/// review's words. Not `text.length` (UTF-16 units: an emoji is two) and not what a reader sees as one letter (a letter with
+/// its marks is one), which is what a text field's own `maxLength` counts.
+int codePointCount(String text) => text.runes.length;
+
+/// [text] cut to at most [max] CODE POINTS ([codePointCount]) at a boundary between characters as a reader sees them, never
+/// inside one, as [cutText] does for UTF-16 units. A character of more than [max] code points on its own is left out whole.
+String cutTextToCodePoints(String text, int max) {
+  if (codePointCount(text) <= max) return text;
+  final StringBuffer kept = StringBuffer();
+  int points = 0;
+  for (final String character in text.characters) {
+    final int size = codePointCount(character);
+    if (points + size > max) break;
+    kept.write(character);
+    points += size;
+  }
+  return kept.toString();
+}

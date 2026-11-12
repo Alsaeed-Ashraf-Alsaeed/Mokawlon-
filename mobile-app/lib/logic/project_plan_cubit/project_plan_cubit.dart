@@ -9,6 +9,7 @@ import '../../data/api/plan_store.dart';
 import '../../data/api/project_reviews.dart' show AlreadyReviewedException;
 import '../../data/models/project_plan_model.dart';
 import '../../data/models/rate__model.dart';
+import '../../data/text_cut.dart';
 import 'project_plan_states.dart';
 
 /// Drives the staged payment schedule for **one** project.
@@ -405,10 +406,10 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     if (asCustomer ? !isCustomer : !isContractor) return false;
     if (!plan.shouldRequestRatingFrom(asCustomer: asCustomer)) return false;
     if (!rate.isFinite || rate <= 0 || rate > 5) return false;
-    // F4 caps the words at 400 and would answer a longer body with its generic 400; the card's
-    // field stops at the same number, so nothing longer is sent from here either.
+    // F4 caps the words at 400 CODE POINTS and would answer a longer body with its generic 400; the card's
+    // field stops at the same number (ReviewWordsLimit), so nothing longer is sent from here either.
     final String words = body.trim();
-    if (words.length > kMaxReviewBodyChars) return false;
+    if (codePointCount(words) > kMaxReviewBodyChars) return false;
 
     // Who is rated: the store knows — the API's F4 reads the other party off
     // the caller's own hire.

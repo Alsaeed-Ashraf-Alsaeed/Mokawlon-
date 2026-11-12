@@ -6,9 +6,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/content_report_model.dart';
 import '../../../data/models/rate__model.dart';
+import '../../../data/text_cut.dart';
 import '../../../styles/app_theme.dart';
 import '../moderation/moderation_menu.dart';
 import '../home/remote_image.dart';
+import 'review_words_limit.dart';
 import 'package:real_state/data/riyadh_time.dart';
 
 /// The gold every star in the app is drawn in.
@@ -604,6 +606,7 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> {
                     controller: _body,
                     maxLines: 4,
                     maxLength: kMaxReviewBodyChars,
+                    inputFormatters: kReviewWordsFormatters,
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: TextStyle(fontSize: 13.r, height: 1.6),
@@ -702,7 +705,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
       return;
     }
     final String body = _body.text.trim();
-    if (body.length > kMaxReviewBodyChars) {
+    if (codePointCount(body) > kMaxReviewBodyChars) {
       showAlertToastLocal('التقييم أطول من $kMaxReviewBodyChars حرف');
       return;
     }
@@ -841,6 +844,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
                     controller: _body,
                     maxLines: 5,
                     maxLength: kMaxReviewBodyChars,
+                    inputFormatters: kReviewWordsFormatters,
                     textAlign: TextAlign.right,
                     textDirection: TextDirection.rtl,
                     style: TextStyle(fontSize: 13.r, height: 1.6),

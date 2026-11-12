@@ -11,6 +11,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_widgets.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
@@ -93,6 +94,12 @@ void main() {
     await tester.tap(find.text(_send));
     await tester.pump();
     expect(sent, <String>['3.0|']);
+  });
+
+  testWidgets('THE 400 STOP IS IN CODE POINTS, as F4 counts them: letters with a fatha stop at 200 of them, not at 400', (WidgetTester tester) async {
+    await tester.pumpWidget(_card(<String>[]));
+    await tester.enterText(find.byType(TextField), 'بَ' * 300);
+    expect(codePointCount(tester.widget<TextField>(find.byType(TextField)).controller!.text), kMaxReviewBodyChars);
   });
 
   testWidgets('the copy: label, each side\'s hint, the 400 cap, and the warning that it is final',

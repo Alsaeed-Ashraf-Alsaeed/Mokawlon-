@@ -13,6 +13,7 @@ import 'package:real_state/data/api/plan_store.dart';
 import 'package:real_state/data/api/project_reviews.dart';
 import 'package:real_state/data/models/project_plan_model.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_cubit.dart';
 import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 
@@ -179,6 +180,15 @@ void main() {
     final _Store bare = _Store(_plan());
     expect(await (await _loaded(bare)).submitRating(4), isTrue);
     expect(<String>[store.reviews.single.body, bare.reviews.single.body], <String>['التزم بالموعد', '']);
+  });
+
+  test('F4 COUNTS CODE POINTS: 250 emoji (500 UTF-16 units) are sent; 201 letters with a fatha (402 code points) are refused', () async {
+    final _Store store = _Store(_plan());
+    final ProjectPlanCubit cubit = await _loaded(store);
+    expect(await cubit.submitRating(5, body: 'بَ' * (kMaxReviewBodyChars ~/ 2 + 1)), isFalse);
+    expect(store.calls, <String>['fetch'], reason: 'nothing reached the store');
+    expect(await cubit.submitRating(5, body: '😀' * 250), isTrue);
+    expect(codePointCount(store.reviews.single.body), 250);
   });
 
   test('WORDS PAST F4\'S 400 are refused before the store, and the prompt keeps asking; 400 exactly is sent', () async {

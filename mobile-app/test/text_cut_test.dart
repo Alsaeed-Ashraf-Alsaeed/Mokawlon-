@@ -123,4 +123,26 @@ void main() {
       expect(projectLabelOf('  قصيرة\n  جداً '), 'قصيرة جداً');
     });
   });
+
+  group("a cap counted in CODE POINTS, as the server counts a review's words", () {
+    test('codePointCount: an emoji is one, a letter with its mark is two, a flag and a skin tone are two', () {
+      expect(codePointCount(''), 0);
+      expect(codePointCount('abc'), 3);
+      expect(codePointCount('😀'), 1, reason: 'two UTF-16 units, one code point');
+      expect(codePointCount('بَ'), 2, reason: 'one letter to a reader, two code points');
+      expect(codePointCount('🇸🇦'), 2);
+      expect(codePointCount('👍🏽'), 2);
+    });
+
+    test('cutTextToCodePoints: the cap holds in code points and never splits a letter', () {
+      expect(cutTextToCodePoints('abc', 5), 'abc');
+      expect(cutTextToCodePoints('abcdef', 4), 'abcd');
+      expect(cutTextToCodePoints('بَ' * 300, 400), 'بَ' * 200, reason: '600 code points make 200 letters at 400');
+      expect(cutTextToCodePoints('${'ا' * 399}👍🏽', 400), 'ا' * 399, reason: 'the two-code-point character across the cap is left out whole');
+      expect(cutTextToCodePoints('${'ا' * 398}👍🏽', 400), '${'ا' * 398}👍🏽', reason: 'exactly 400 is kept');
+      expect(cutTextToCodePoints('😀' * 450, 400), '😀' * 400, reason: 'by UTF-16 units it would stop at 200');
+      expect(_whole(cutTextToCodePoints('${'ع' * 399}😀😀', 400)), isTrue);
+      expect(cutTextToCodePoints('🇸🇦' * 3, 5), '🇸🇦' * 2, reason: 'a flag is two code points, never one regional letter alone');
+    });
+  });
 }

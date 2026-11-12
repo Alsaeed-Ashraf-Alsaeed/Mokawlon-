@@ -10,6 +10,7 @@ import '../../../data/models/rate__model.dart';
 import '../../../styles/app_theme.dart';
 import '../request/site_photos.dart';
 import '../reviews/review_widgets.dart';
+import '../reviews/review_words_limit.dart';
 
 /// Groups an integer amount into thousands: `12000` -> `'12,000'`.
 ///
@@ -735,6 +736,7 @@ class _PlanCompletionCardState extends State<PlanCompletionCard> {
           minLines: 2,
           maxLines: 4,
           maxLength: kMaxReviewBodyChars,
+          inputFormatters: kReviewWordsFormatters,
           textAlign: TextAlign.right,
           textDirection: TextDirection.rtl,
           style: TextStyle(fontSize: 13.r, height: 1.6),
