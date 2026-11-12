@@ -9,7 +9,8 @@
 //  2. each queue's parser keeps them beside the row, and the model it hands on (to the ad's page, the board's card) holds no
 //     account id;
 //  3. each page draws the avatar on the row's name line, and a tap opens the profile through the moderators' door, by-account,
-//     keyed by that id; a row named nobody keeps its plain name line, with no tap.
+//     keyed by that id; a row named nobody keeps its plain name line, with no tap. A projects row draws the person ONCE: its
+//     card's own header avatar carries the queue's picture, and the name line keeps the tap with no picture of its own.
 import 'dart:convert';
 import 'dart:io' show File;
 
@@ -42,6 +43,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/ui/pages/request_queue_api_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/moderation/queue_person_line.dart';
+import 'package:real_state/ui/widgets/project_card.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 
@@ -239,6 +241,11 @@ void main() {
           for (final Object row in items) {
             expect(jsonEncode(_modelJson(row)), isNot(contains(_who)), reason: 'the model carries the account id');
           }
+          // A projects row hands the picture to its card, whose header draws it (blank is none, so the stock picture).
+          if (q.role == 'customer') {
+            expect(<String>[for (final Object row in items) (row as AskedService).customerImageUrl],
+                <String>[_pic, '', '', _pic, _pic], reason: 'the card\'s header avatar does not draw the queue\'s picture');
+          }
         }
       });
 
@@ -253,10 +260,22 @@ void main() {
         final Finder line = find.byKey(const ValueKey<String>('queuePerson:$_who'));
         expect(line, findsOneWidget, reason: 'one row has a person, the other none');
         final Finder avatar = find.descendant(of: line, matching: find.byType(RemoteAvatar));
-        expect(avatar, findsOneWidget);
-        expect(tester.widget<RemoteAvatar>(avatar).url, _pic);
-        // The row named nobody: no person's line on the page but the one (a projects card draws its own header avatar, the
-        // board's, which is not this one and opens the project).
+        // A projects row draws its person once, in its card's header (whose tap opens the project); the others on the line.
+        final bool byCard = q.role == 'customer';
+        if (byCard) {
+          expect(avatar, findsNothing, reason: 'a projects row draws a second picture under its card');
+          expect(<String>[
+            for (final RemoteAvatar a in tester.widgetList<RemoteAvatar>(
+                find.descendant(of: find.byType(ProjectCard), matching: find.byType(RemoteAvatar))))
+              a.url,
+          ], <String>[_pic, _pic], reason: 'each card\'s header draws the queue\'s picture, also on the row named nobody');
+        } else {
+          expect(avatar, findsOneWidget);
+          expect(tester.widget<RemoteAvatar>(avatar).url, _pic);
+        }
+        // One picture a row at most, page-wide: the projects page's two cards, the others' one line.
+        expect(find.byType(RemoteAvatar), findsNWidgets(byCard ? 2 : 1));
+        // The row named nobody: no person's line on the page but the one.
         expect(
             find.byWidgetPredicate((Widget w) => w.key is ValueKey<String> && (w.key! as ValueKey<String>).value.startsWith('queuePerson:')),
             findsOneWidget);
@@ -273,7 +292,7 @@ void main() {
         expect(<int>[
           find.descendant(of: lines, matching: find.byType(RemoteAvatar)).evaluate().length,
           find.descendant(of: lines, matching: find.byType(InkWell)).evaluate().length,
-        ], <int>[1, 1]);
+        ], <int>[if (byCard) 0 else 1, 1]);
 
         await tester.ensureVisible(line);
         await tester.tap(line);

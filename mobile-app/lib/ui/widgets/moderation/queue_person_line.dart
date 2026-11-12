@@ -19,7 +19,7 @@ import '../home/remote_image.dart';
 /// [child], the row's name line, headed by the picture of the person [row] was read with; a tap opens their profile. A row
 /// the queue named nobody on draws [child] alone, with no picture and no tap.
 class QueuePersonLine extends StatelessWidget {
-  const QueuePersonLine({super.key, required this.row, required this.child, this.profiles});
+  const QueuePersonLine({super.key, required this.row, required this.child, this.profiles, this.avatar = true});
 
   /// The model the queue read (a Property, Listing, AskedService or SponsoredAd).
   final Object row;
@@ -27,6 +27,10 @@ class QueuePersonLine extends StatelessWidget {
 
   /// Where the profile is read; the API unless a test hands its own.
   final PublicProfileStore? profiles;
+
+  /// Whether the line draws the picture. A projects row does not: its card's header already draws the same person's
+  /// picture (the queue hands it to the card), and one row shows one picture. The tap stays on the name.
+  final bool avatar;
 
   @override
   Widget build(BuildContext context) {
@@ -37,14 +41,16 @@ class QueuePersonLine extends StatelessWidget {
       borderRadius: BorderRadius.circular(8.r),
       onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => PublicProfilePage(door: ProfileDoor.account, thing: who.id, store: profiles))),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          RemoteAvatar(url: who.imageUrl, radius: 12.r, backgroundColor: AppTheme.tint),
-          SizedBox(width: 6.w),
-          Flexible(child: child),
-        ],
-      ),
+      child: !avatar
+          ? child
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                RemoteAvatar(url: who.imageUrl, radius: 12.r, backgroundColor: AppTheme.tint),
+                SizedBox(width: 6.w),
+                Flexible(child: child),
+              ],
+            ),
     );
   }
 }

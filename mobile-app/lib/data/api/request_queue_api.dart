@@ -66,7 +66,10 @@ class RequestQueueApi {
         requestJsonFromBoard(<String, dynamic>{...a, 'trades': a['tradeIds'], 'publishedAt': a['postedAt']}, names, trades)
           ..['status'] = a['status'] is String ? a['status'] as String : 'pending'
           ..['reviewNote'] = a['reviewNote'] is String ? a['reviewNote'] as String : ''
-          ..['customerName'] = a['customerName'] is String ? a['customerName'] as String : '';
+          ..['customerName'] = a['customerName'] is String ? a['customerName'] as String : ''
+          // The customer's picture (S-C3b, 0432) for the card's own header avatar, which draws the board's stock picture
+          // without one: a projects row shows its person once, there, and the name line under the card keeps the tap.
+          ..['customerImageUrl'] = a['customerImageUrl'] is String ? (a['customerImageUrl'] as String).trim() : '';
     return withQueuePerson(AskedService.fromJson(doc), a, 'customer');
   }
 

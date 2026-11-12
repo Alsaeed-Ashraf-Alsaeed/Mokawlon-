@@ -368,10 +368,12 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
               crossAxisAlignment: WrapCrossAlignment.center,
               runSpacing: 6.h,
               children: <Widget>[
-                // The customer, with their picture: a tap opens their profile (S-C3b).
+                // The customer: a tap opens their profile (S-C3b). Their picture is the card's header avatar above, so
+                // the line draws none of its own.
                 QueuePersonLine(
                   row: project,
                   profiles: widget.profiles,
+                  avatar: false,
                   child: Text(
                     project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
                     style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
