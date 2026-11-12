@@ -18,6 +18,7 @@ import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderator_takedown.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -50,7 +51,7 @@ const String kListingNeedsReason = 'اختر سبب الرفض — يصل صاح
 String listingQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown عرضاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
-class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
+class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAgainWhenShown<ListingQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
   QueueTab _tab = QueueTab.first;
 
@@ -69,6 +70,20 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
   /// the whole queue.
   final Set<String> _busy = <String>{};
   bool _left = false;
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  /// The rows decided on this page, in order: a read asked before a decision landed must not put
+  /// its row back ([_without] writes it).
+  final List<String> _decided = <String>[];
+
+  /// Shown again (a listing opened from here closed): «قيد المراجعة» read again, quietly. A
+  /// history tab reads itself ([QueueHistoryList]).
+  @override
+  Future<void> readAgain() async {
+    if (_tab == QueueTab.pending) await _load(quiet: true);
+  }
 
   /// The runs a moderator can choose from — the site's (`RUN_OPTIONS`), the
   /// catalogue's default in the middle. The app's Firebase page also offered 7
@@ -98,22 +113,33 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided
+  /// meanwhile stays out, and a failure keeps them and says nothing; a lapsed elevation still leaves.
+  /// The opening read, or a pull, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _left)) return;
+    final int read = ++_reads;
+    final int decided = _decided.length;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final List<Listing> listings = await _queue.pending();
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
+      final Set<String> since = _decided.skip(decided).toSet();
       setState(() {
-        _listings = listings;
+        _listings = <Listing>[for (final Listing x in listings) if (!since.contains(x.id)) x];
         _full = listings.length >= ListingQueueApi.pageSize;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل القائمة، تحقق من الاتصال';
@@ -175,7 +201,11 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> {
   void _readAgainIfEmptied() {
     if (_full && _listings.isEmpty) _load();
   }
-  List<Listing> _without(Listing listing) => <Listing>[for (final Listing l in _listings) if (l.id != listing.id) l];
+  /// [listing] taken off the list, and remembered as decided here ([_decided]).
+  List<Listing> _without(Listing listing) {
+    _decided.add(listing.id);
+    return <Listing>[for (final Listing l in _listings) if (l.id != listing.id) l];
+  }
 
   /// "Approve for how long?" — the Firebase page's sheet, the default
   /// pre-selected.

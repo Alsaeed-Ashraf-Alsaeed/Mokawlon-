@@ -21,6 +21,7 @@ import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderator_takedown.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «إدارة الإعلانات»: the adverts waiting, oldest first (I10), each approved
 /// or refused with a note the publisher reads (I11), whose door tells the
@@ -50,7 +51,7 @@ const String kAdQueueGone = 'لم يعد هذا الإعلان بانتظار ا
 String adQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
-class _AdQueueApiPageState extends State<AdQueueApiPage> {
+class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShown<AdQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
   QueueTab _tab = QueueTab.first;
 
@@ -69,6 +70,20 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
   /// freezing the rest of the queue.
   final Set<String> _busy = <String>{};
   bool _left = false;
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  /// The rows decided on this page, in order: a read asked before a decision landed must not put
+  /// its row back ([_without] writes it).
+  final List<String> _decided = <String>[];
+
+  /// Shown again (an advert opened from here closed): «قيد المراجعة» read again, quietly. A
+  /// history tab reads itself ([QueueHistoryList]).
+  @override
+  Future<void> readAgain() async {
+    if (_tab == QueueTab.pending) await _load(quiet: true);
+  }
 
   @override
   void initState() {
@@ -93,22 +108,33 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided
+  /// meanwhile stays out, and a failure keeps them and says nothing; a lapsed elevation still leaves.
+  /// The opening read, or a pull, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _left)) return;
+    final int read = ++_reads;
+    final int decided = _decided.length;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final List<SponsoredAd> ads = await _queue.pending();
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
+      final Set<String> since = _decided.skip(decided).toSet();
       setState(() {
-        _ads = ads;
+        _ads = <SponsoredAd>[for (final SponsoredAd x in ads) if (!since.contains(x.id)) x];
         _full = ads.length >= AdQueueApi.pageSize;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork
@@ -167,7 +193,11 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> {
   void _readAgainIfEmptied() {
     if (_full && _ads.isEmpty) _load();
   }
-  List<SponsoredAd> _without(SponsoredAd ad) => <SponsoredAd>[for (final SponsoredAd a in _ads) if (a.id != ad.id) a];
+  /// [ad] taken off the list, and remembered as decided here ([_decided]).
+  List<SponsoredAd> _without(SponsoredAd ad) {
+    _decided.add(ad.id);
+    return <SponsoredAd>[for (final SponsoredAd a in _ads) if (a.id != ad.id) a];
+  }
 
   void _open(SponsoredAd ad) {
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();

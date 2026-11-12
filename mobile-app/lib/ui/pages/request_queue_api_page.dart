@@ -19,6 +19,7 @@ import 'full_asked_service_page.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderator_takedown.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// Preset refusal reasons for a project.
 ///
@@ -65,7 +66,7 @@ const String kRequestNeedsReason = 'اكتب سبب الرفض أولاً — ي
 String requestQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown مشروعاً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
-class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
+class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAgainWhenShown<RequestQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
   QueueTab _tab = QueueTab.first;
 
@@ -85,6 +86,20 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
   final Set<String> _busy = <String>{};
   bool _left = false;
 
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  /// The rows decided on this page, in order: a read asked before a decision landed must not put
+  /// its row back ([_without] writes it).
+  final List<String> _decided = <String>[];
+
+  /// Shown again (a project opened from here closed): «قيد المراجعة» read again, quietly. A
+  /// history tab reads itself ([QueueHistoryList]).
+  @override
+  Future<void> readAgain() async {
+    if (_tab == QueueTab.pending) await _load(quiet: true);
+  }
+
   @override
   void initState() {
     super.initState();
@@ -102,22 +117,33 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided
+  /// meanwhile stays out, and a failure keeps them and says nothing; a lapsed elevation still leaves.
+  /// The opening read, or a pull, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _left)) return;
+    final int read = ++_reads;
+    final int decided = _decided.length;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final List<AskedService> projects = await _queue.pending();
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
+      final Set<String> since = _decided.skip(decided).toSet();
       setState(() {
-        _projects = projects;
+        _projects = <AskedService>[for (final AskedService x in projects) if (!since.contains(x.apiId)) x];
         _full = projects.length >= RequestQueueApi.pageSize;
         _loading = false;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تحقق من الاتصال ثم اسحب للتحديث';
@@ -165,8 +191,11 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> {
   void _readAgainIfEmptied() {
     if (_full && _projects.isEmpty) _load();
   }
-  List<AskedService> _without(AskedService project) =>
-      <AskedService>[for (final AskedService p in _projects) if (p.apiId != project.apiId) p];
+  /// [project] taken off the list, and remembered as decided here ([_decided]).
+  List<AskedService> _without(AskedService project) {
+    _decided.add(project.apiId);
+    return <AskedService>[for (final AskedService p in _projects) if (p.apiId != project.apiId) p];
+  }
 
   /// A tab chosen. Back on «قيد المراجعة» the queue is read again: a decision taken from the
   /// history, or by another moderator meanwhile, is not left standing on a list read earlier.

@@ -21,6 +21,7 @@ import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderator_takedown.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «مراجعة العقارات»: the advertisements waiting, oldest first (G13), each
 /// approved for a run or refused with a reason the owner reads (G14), whose
@@ -56,7 +57,7 @@ const String kPropertyQueueContact = 'رقم التواصل';
 String propertyQueueTruncated(int shown) =>
     'يعرض هذا الجدول $shown إعلاناً فقط، وقد يكون هناك المزيد. راجع المعروض لتظهر البقية.';
 
-class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
+class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsAgainWhenShown<PropertyQueueApiPage> {
   /// G5: the tab showing; the queue opens on «قيد المراجعة».
   QueueTab _tab = QueueTab.first;
 
@@ -89,6 +90,17 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
   /// lock the whole queue.
   final Set<String> _busy = <String>{};
   bool _left = false;
+
+  /// The rows decided on this page, in order: a read asked before a decision landed must not put
+  /// its row back ([_without] writes it).
+  final List<String> _decided = <String>[];
+
+  /// Shown again (an advertisement opened from here closed): «قيد المراجعة» read again under the
+  /// same filter, quietly. A history tab reads itself ([QueueHistoryList]).
+  @override
+  Future<void> readAgain() async {
+    if (_tab == QueueTab.pending) await _load(quiet: true);
+  }
 
   /// The runs a moderator can choose from — the Firebase page's and the
   /// site's, the composer's default in the middle.
@@ -123,25 +135,37 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided
+  /// meanwhile stays out of the list and the count, and a failure keeps them and says nothing; a
+  /// lapsed elevation still leaves. The opening read, or a pull, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _left)) return;
     final int read = ++_reads;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+    final int decided = _decided.length;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final PropertyQueuePage<Property> page = await _queue.search(_filter);
       if (!mounted || read != _reads) return;
+      final Set<String> since = _decided.skip(decided).toSet();
+      final List<Property> rows = <Property>[for (final Property p in page.items) if (!since.contains(p.id)) p];
+      final int? total = page.total;
       setState(() {
-        _properties = page.items;
-        _total = page.total;
+        _properties = rows;
+        _total = total == null ? null : (total - (page.items.length - rows.length)).clamp(0, total);
         _capped = page.totalCapped;
         _full = page.moreThanShown(PropertyQueueApi.pageSize);
         _loading = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted || read != _reads) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork
@@ -252,8 +276,11 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> {
   void _readAgainIfEmptied() {
     if (_full && _properties.isEmpty) _load();
   }
-  List<Property> _without(Property property) =>
-      <Property>[for (final Property p in _properties) if (p.id != property.id) p];
+  /// [property] taken off the list, and remembered as decided here ([_decided]).
+  List<Property> _without(Property property) {
+    _decided.add(property.id);
+    return <Property>[for (final Property p in _properties) if (p.id != property.id) p];
+  }
 
   /// "Approve for how long?" — the Firebase page's sheet, the default
   /// pre-selected.

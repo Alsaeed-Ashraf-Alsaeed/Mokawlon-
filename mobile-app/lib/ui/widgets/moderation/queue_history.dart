@@ -17,6 +17,7 @@ import '../../../data/api/queue_tabs.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../moderator_takedown.dart';
+import '../reads_again_when_shown.dart';
 
 /// The history's words (the site's).
 const Map<String, String> kQueueHistoryCopy = <String, String>{
@@ -95,13 +96,23 @@ class QueueHistoryList<T> extends StatefulWidget {
   State<QueueHistoryList<T>> createState() => _QueueHistoryListState<T>();
 }
 
-class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> {
+class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> with ReadsAgainWhenShown<QueueHistoryList<T>> {
   List<T> _items = <T>[];
   String? _cursor;
   String? _next;
   bool _loading = true;
   String? _error;
   final Set<int> _busy = <int>{};
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  /// Shown again (a row's page opened from here closed): the page of the tab shown read again from
+  /// where it stood, quietly. A takedown under way reads it itself when it lands.
+  @override
+  Future<void> readAgain() async {
+    if (_busy.isEmpty) await _load(_cursor, quiet: true);
+  }
 
   @override
   void initState() {
@@ -111,26 +122,34 @@ class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load(String? cursor) async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), and a failure keeps
+  /// them and says nothing; a lapsed elevation still leaves. A read still under way is let finish.
+  Future<void> _load(String? cursor, {bool quiet = false}) async {
+    if (quiet && _loading) return;
+    final int read = ++_reads;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final QueuePage<T> page = await widget.read(widget.tab, cursor);
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       setState(() {
         _items = page.items;
         _cursor = cursor;
         _next = page.nextCursor;
         _busy.clear();
         _loading = false;
+        _error = null;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || read != _reads) return;
       if (_lapsed(e)) return widget.onLapsed();
       // A cursor the tab no longer accepts starts the tab again, rather than stranding the page.
-      if (e is ApiException && e.code == 'bad_cursor' && cursor != null) return _load(null);
+      if (e is ApiException && e.code == 'bad_cursor' && cursor != null) return _load(null, quiet: quiet);
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = kQueueHistoryCopy['loadFailed'];

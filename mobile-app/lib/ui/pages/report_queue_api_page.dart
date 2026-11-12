@@ -17,6 +17,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'each_worker_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «البلاغات»: the reports by tab, newest filed first (O2), each closed as
 /// acted on or as needing nothing (O3). It says what the Firebase app's page
@@ -54,7 +55,7 @@ const String kReportQueueHeldPhotos = 'صور حذفها المقاول من ا�
 /// 404 for each, so this says what is true of all three.
 const String kReportQueueNoPage = 'لا توجد صفحة عامة لهذا الحساب';
 
-class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
+class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgainWhenShown<ReportQueueApiPage> {
   late final ReportQueueApi _queue = widget.queue ?? ReportQueueApi.fromEnvironment();
 
   List<QueuedReport> _reports = <QueuedReport>[];
@@ -71,6 +72,15 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
   /// rest of the queue.
   final Set<String> _busyIds = <String>{};
   bool _left = false;
+
+  /// The reports decided on this page, in order: a read asked before a decision landed must not put
+  /// its row back ([_decided] writes it).
+  final List<QueuedReport> _decidedHere = <QueuedReport>[];
+
+  /// Shown again (a reported account's page opened from here closed): the tab shown read again from
+  /// its first page, quietly.
+  @override
+  Future<void> readAgain() => _load(quiet: true);
 
   @override
   void initState() {
@@ -89,24 +99,40 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  Future<void> _load() async {
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a report decided
+  /// meanwhile stays out as [_decided] took it out, and a failure keeps the rows and says nothing; a
+  /// lapsed elevation still leaves. A read, or a next page, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _loadingMore || _left)) return;
     final int read = ++_read;
-    setState(() {
-      _loading = true;
-      _loadingMore = false;
-      _error = null;
-    });
+    final int decided = _decidedHere.length;
+    if (!quiet) {
+      setState(() {
+        _loading = true;
+        _loadingMore = false;
+        _error = null;
+      });
+    }
     try {
       final ReportQueuePage page = await _queue.page(_filter);
       if (!mounted || read != _read) return;
+      List<QueuedReport> rows = page.rows;
+      if (_filter == ReportStatus.pending) {
+        for (final QueuedReport gone in _decidedHere.skip(decided)) {
+          rows = _without(rows, gone);
+        }
+      }
       setState(() {
-        _reports = page.rows;
+        _reports = rows;
         _next = page.nextCursor;
         _loading = false;
+        _loadingMore = false;
+        _error = null;
       });
     } catch (e) {
       if (!mounted || read != _read) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف';
@@ -183,14 +209,20 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> {
   /// the closed tab's own read lists the report just closed. Only while the row
   /// is still drawn: a list read again since counts without it already.
   void _decided(QueuedReport report) {
+    _decidedHere.add(report);
     if (_filter != ReportStatus.pending || !_reports.any((QueuedReport r) => r.id == report.id)) return;
+    setState(() => _reports = _without(_reports, report));
+  }
+
+  /// [rows] without [report], the rows against the same account counting one fewer open; [rows] as
+  /// they are when [report] is not among them.
+  static List<QueuedReport> _without(List<QueuedReport> rows, QueuedReport report) {
+    if (!rows.any((QueuedReport r) => r.id == report.id)) return rows;
     final bool counted = report.reportedId.isNotEmpty;
-    setState(() {
-      _reports = <QueuedReport>[
-        for (final QueuedReport r in _reports)
-          if (r.id != report.id) counted && r.reportedId == report.reportedId ? r.oneFewerOpen() : r,
-      ];
-    });
+    return <QueuedReport>[
+      for (final QueuedReport r in rows)
+        if (r.id != report.id) counted && r.reportedId == report.reportedId ? r.oneFewerOpen() : r,
+    ];
   }
 
   /// The note, in the Firebase page's dialog. The dialog owns its controller,
