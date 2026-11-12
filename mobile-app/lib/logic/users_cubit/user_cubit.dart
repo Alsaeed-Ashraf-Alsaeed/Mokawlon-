@@ -666,8 +666,8 @@ class UsersCubit extends Cubit<UserStates> {
     }
 
     // A re-read of the first page fills a new list and swaps it in when it lands, so the carousel
-    // keeps what it shows meanwhile: the home feed re-reads every 30 seconds (the owner, 6 Nov
-    // 2026), and an emptied list drawn by any rebuild in between flashed blank.
+    // keeps what it shows meanwhile: the home feed re-reads every minute (the owner, 6 Nov
+    // 2026; one minute since 12 Nov), and an emptied list drawn by any rebuild in between flashed blank.
     final List<UserModel> next = wantsFirstPage ? <UserModel>[] : workersByRating;
 
     await _runGuarded(key, () async {
@@ -785,7 +785,7 @@ class UsersCubit extends Cubit<UserStates> {
     // A new filter reuses the same underlying query, so the list and the
     // cursor have to be dropped together.
     // Another filter drops the list at once; the same one read again fills a new list and swaps it
-    // in when it lands (the home feed's 30-second re-read, the owner, 6 Nov 2026).
+    // in when it lands (the home feed's one-minute re-read, the owner, 6 and 12 Nov 2026).
     if (filterChanged) ideas = <IdeaPhoto>[];
     final List<IdeaPhoto> next = wantsFirstPage ? <IdeaPhoto>[] : ideas;
     ideasTrade = wantedTrade;
@@ -985,8 +985,8 @@ class UsersCubit extends Cubit<UserStates> {
     // cursor have to be dropped together — paging on with a stale
     // cursor would skip straight past the newest matching requests.
     // Another slice drops the list at once; the same slice read again fills a new one and swaps it
-    // in when it lands, so the board keeps what it shows meanwhile (the home feed's 30-second
-    // re-read, the owner, 6 Nov 2026).
+    // in when it lands, so the board keeps what it shows meanwhile (the home feed's one-minute
+    // re-read, the owner, 6 and 12 Nov 2026).
     if (filterChanged) askedServices = [];
     final List<AskedService> next = wantsFirstPage ? <AskedService>[] : askedServices;
     askedServicesFilter = wanted;

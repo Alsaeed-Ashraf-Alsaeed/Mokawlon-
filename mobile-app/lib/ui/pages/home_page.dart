@@ -235,7 +235,7 @@ class _HomePageState extends State<HomePage>
         icon: Icons.home_outlined,
         selectedIcon: Icons.home,
         builder: (context) => HomeFeedView(
-          // The 30-second refresh runs only while this tab is the one drawn and nothing is pushed
+          // The one-minute refresh runs only while this tab is the one drawn and nothing is pushed
           // over the shell (the owner, 6 Nov 2026).
           isShown: () =>
               mounted && currentIndex == indexOf(_TabId.home) &&

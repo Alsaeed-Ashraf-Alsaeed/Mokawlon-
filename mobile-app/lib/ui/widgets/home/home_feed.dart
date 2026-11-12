@@ -37,7 +37,7 @@ class HomeFeedView extends StatefulWidget {
     required this.onBrowseServices,
     required this.onBrowseRequests,
     this.isShown,
-    this.pollEvery = const Duration(seconds: 30),
+    this.pollEvery = const Duration(minutes: 1),
   });
 
   /// Whether the feed is on screen now: its tab chosen and no page over it. Null, always.
@@ -55,7 +55,7 @@ class HomeFeedView extends StatefulWidget {
   State<HomeFeedView> createState() => _HomeFeedViewState();
 }
 
-/// Whether one tick of the home feed's 30-second re-read runs: only in the foreground (an unknown
+/// Whether one tick of the home feed's one-minute re-read runs: only in the foreground (an unknown
 /// state, before the first lifecycle event, counts as the foreground), only while the feed is the
 /// screen drawn, and never while the last one is still out.
 @visibleForTesting
@@ -63,7 +63,8 @@ bool homePollMayRun({required AppLifecycleState? life, required bool shown, requ
     !busy && shown && (life == null || life == AppLifecycleState.resumed);
 
 class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver {
-  // THE OWNER, 6 Nov 2026: "add polling to the home page every 30 seconds to refresh the page".
+  // THE OWNER, 6 Nov 2026: "add polling to the home page every 30 seconds to refresh the page"; and 12 Nov 2026,
+  // first-hand: «no keep the polling but maje it 1 min» ([HomeFeedView.pollEvery]).
   // The poll below is that, bound by both causes the old one was removed for (kept next): it ticks
   // only while the app is in the foreground ([AppLifecycleState.resumed]) and the feed is the
   // screen drawn ([HomeFeedView.isShown]), never two at once, and its reads are the API's now,

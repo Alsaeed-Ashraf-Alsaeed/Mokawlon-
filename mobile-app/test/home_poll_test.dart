@@ -6,6 +6,7 @@
 // page"): the feed re-reads itself only in the foreground and on screen, and a re-read never
 // blanks what the feed shows while it is out.
 import 'dart:async';
+import 'dart:io' show File;
 import 'dart:ui' show AppLifecycleState;
 
 import 'package:flutter_test/flutter_test.dart';
@@ -91,6 +92,16 @@ class _Board implements RequestsReads {
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+  test('THE INTERVAL is one minute (the owner, 12 Nov 2026: «no keep the polling but maje it 1 min»), and the shell runs it as is',
+      () {
+    final HomeFeedView feed =
+        HomeFeedView(onOpenProfile: () {}, onRequestService: () {}, onBrowseServices: () {}, onBrowseRequests: () {});
+    expect(feed.pollEvery, const Duration(minutes: 1));
+    // The shell builds the feed without an interval of its own, so the default above is the one that runs.
+    expect(File('lib/ui/pages/home_page.dart').readAsStringSync(), contains('builder: (context) => HomeFeedView('));
+    expect(File('lib/ui/pages/home_page.dart').readAsStringSync(), isNot(contains('pollEvery')));
+  });
 
   test('THE TICK runs in the foreground, on screen, one at a time — and in no other case', () {
     expect(homePollMayRun(life: AppLifecycleState.resumed, shown: true, busy: false), isTrue);
