@@ -112,12 +112,16 @@ describe('codes go out through Appsenders (OTP_SENDER=appsenders)', () => {
     assert.ok(slow.ok, slow.ok ? '' : slow.reason);
     const app = buildServer({ probes: [], keys: [], auth: slow.auth, tx: pool! });
     try {
-      forms.length = 0; verdict = '{"status":"success"}'; delay = 1500;
+      // The gateway needs 3 s and the sender waits 0.5 s. The property is that the sign-in did NOT wait for the gateway, so the bound sits
+      // under the gateway's delay, not over the wait: 0.5 s plus the request's own database work, which a busy machine stretches. At
+      // delay 1500 with a bound of 1200 it failed under load (1452 ms and 1210 ms, gen4, 12 Nov: the only red in each run, green alone).
+      // A sender that waited for the verdict takes at least `delay`, so it still fails here.
+      forms.length = 0; verdict = '{"status":"success"}'; delay = 3000;
       const t0 = Date.now();
       const a1 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: REFUSED }, headers: APP });
       const took = Date.now() - t0;
       assert.deepEqual([a1.statusCode, a1.json()], [200, { expiresInSeconds: 300 }], 'a slow gateway is not a failed send');
-      assert.ok(took < 1200, `the sign-in waited ${took} ms for a gateway that needs 1500 (the wait is 500)`);
+      assert.ok(took < delay - 500, `the sign-in waited ${took} ms: it must answer well before the gateway does (the gateway needs ${delay}, the wait is 500)`);
       assert.equal(forms.length, 1, 'the gateway was asked exactly once');
       assert.deepEqual(lines, [], 'nothing is reported while the gateway is still thinking');
       // The cooldown stayed charged: asking again is the cooldown, and the gateway is not asked a second time.
@@ -127,7 +131,7 @@ describe('codes go out through Appsenders (OTP_SENDER=appsenders)', () => {
       // The code in the message that went out is the code that was issued: it signs in.
       const a2 = await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: REFUSED, code: codeIn(forms[0].message) }, headers: APP });
       assert.equal(a2.statusCode, 200, JSON.stringify(a2.json()));
-      await until(() => lines.length === 1);
+      await until(() => lines.length === 1, 8000);
       assert.equal(lines[0], 'appsenders: a sign_in code was accepted by the gateway late (it had not answered after 500 ms)');
     } finally { await app.close(); delay = 0; }
   });
