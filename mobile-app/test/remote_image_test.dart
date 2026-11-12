@@ -100,6 +100,22 @@ void main() {
     expect(find.byIcon(Icons.image_not_supported_outlined), findsOneWidget);
   });
 
+  testWidgets('NO PICTURE: an avatar draws a person that fills its circle; a photograph\'s place keeps its small mark',
+      (WidgetTester tester) async {
+    // mokawlon-25's crop, 12 Nov 2026: at the photograph's 0.3 the person was a fifth of the circle.
+    expect(kAvatarFallbackScale, 0.62);
+    await tester.pumpWidget(const Directionality(
+      textDirection: TextDirection.rtl,
+      child: Center(child: RemoteAvatar(url: '', radius: 20)),
+    ));
+    expect(tester.widget<Icon>(find.byIcon(Icons.person)).size, closeTo(40 * 0.62, 0.001));
+    await tester.pumpWidget(const Directionality(
+      textDirection: TextDirection.rtl,
+      child: Center(child: RemoteImage(url: '', width: 100, height: 60)),
+    ));
+    expect(tester.widget<Icon>(find.byIcon(Icons.image_not_supported_outlined)).size, closeTo(60 * 0.3, 0.001));
+  });
+
   testWidgets('an unbounded box still renders instead of throwing',
       (WidgetTester tester) async {
     // `width: double.infinity` reached this widget once before and took the

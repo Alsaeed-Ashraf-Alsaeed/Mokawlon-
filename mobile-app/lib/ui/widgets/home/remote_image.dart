@@ -37,6 +37,7 @@ class RemoteImage extends StatelessWidget {
     this.fallbackIcon,
     this.backgroundColor,
     this.reads,
+    this.fallbackIconScale = 0.3,
   });
 
   final String url;
@@ -46,6 +47,10 @@ class RemoteImage extends StatelessWidget {
   final String? fallbackAsset;
   final IconData? fallbackIcon;
   final Color? backgroundColor;
+
+  /// How much of the box's short side the fallback icon takes: a small mark in a photograph's place, where the box is the
+  /// picture's frame; [RemoteAvatar] asks for more, where the person is the whole picture.
+  final double fallbackIconScale;
 
   /// How a private photograph's API address is turned into a picture (E-3a), the app's own when
   /// none is handed in. Asked about nothing else.
@@ -67,7 +72,7 @@ class RemoteImage extends StatelessWidget {
       alignment: Alignment.center,
       child: Icon(
         fallbackIcon ?? Icons.image_not_supported_outlined,
-        size: (width < height ? width : height) * 0.3,
+        size: (width < height ? width : height) * fallbackIconScale,
         color: MyStyles.c2.withValues(alpha: 0.6),
       ),
     );
@@ -294,6 +299,11 @@ class RemoteImage extends StatelessWidget {
   }
 }
 
+/// How much of an avatar's circle the person drawn for someone with no picture takes. At the photograph's 0.3 the glyph
+/// (which carries its own margin) was about a fifth of the circle, too small to read as a person (mokawlon-25's crop of
+/// the «المعلن» row, 12 Nov 2026); every avatar without a picture draws it.
+const double kAvatarFallbackScale = 0.62;
+
 /// Circular variant used for the profile / customer avatars.
 class RemoteAvatar extends StatelessWidget {
   const RemoteAvatar({
@@ -321,6 +331,7 @@ class RemoteAvatar extends StatelessWidget {
           height: radius * 2,
           fallbackAsset: fallbackAsset,
           fallbackIcon: Icons.person,
+          fallbackIconScale: kAvatarFallbackScale,
           backgroundColor: backgroundColor,
         ),
       ),
