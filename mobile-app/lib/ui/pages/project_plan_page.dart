@@ -19,6 +19,7 @@ import '../widgets/project_plan/add_work_dialog.dart';
 import '../widgets/project_plan/plan_share.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../widgets/project_plan/plan_widgets.dart';
+import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
 import 'project_plan_editor_page.dart';
 
@@ -152,9 +153,13 @@ class _ProjectPlanView extends StatefulWidget {
   State<_ProjectPlanView> createState() => _ProjectPlanViewState();
 }
 
-class _ProjectPlanViewState extends State<_ProjectPlanView> {
+class _ProjectPlanViewState extends State<_ProjectPlanView> with ReadsAgainWhenShown<_ProjectPlanView> {
   /// The error already shown as a toast, so a rebuild does not re-toast it.
   String? _reportedError;
+
+  /// Shown again (the editor above it closed): the schedule read again, quietly ([ProjectPlanCubit.readAgain]).
+  @override
+  Future<void> readAgain() => context.read<ProjectPlanCubit>().readAgain();
 
   Future<void> _openEditor(ProjectPlanCubit cubit, ProjectPlan? plan) async {
     // A first draft opens on the accepted offer, split across the customary

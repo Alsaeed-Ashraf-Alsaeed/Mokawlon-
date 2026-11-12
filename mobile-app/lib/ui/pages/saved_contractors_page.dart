@@ -12,6 +12,7 @@ import '../../logic/moderation/blocked_users.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/contractor_card.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'each_worker_page.dart';
 
 /// "المفضلة" — the contractors this device has shortlisted.
@@ -36,21 +37,40 @@ import 'each_worker_page.dart';
 ///
 /// [embedded]: drawn as the «المقاولون» tab of [SavedPage], under its bar, rather than as a page
 /// of its own.
+///
+/// Shown again (a contractor's profile opened from here closed), the list is read again
+/// ([ReadsAgainAsATab]: as a tab, only when in view), its cards staying on screen until the answer
+/// comes. A drawn contractor who comes back with nothing keeps the card then: the read cannot tell
+/// one gone from a read that failed, and a failed read must not empty the list. The next opening
+/// read leaves such a contractor out, as above.
 class SavedContractorsPage extends StatefulWidget {
-  const SavedContractorsPage({Key? key, this.embedded = false}) : super(key: key);
+  const SavedContractorsPage({Key? key, this.embedded = false, this.tabIndex}) : super(key: key);
 
   final bool embedded;
+
+  /// Where this stands in [SavedPage]'s tabs, when [embedded] ([ReadsAgainAsATab.tabIndex]).
+  final int? tabIndex;
 
   @override
   State<SavedContractorsPage> createState() => _SavedContractorsPageState();
 }
 
-class _SavedContractorsPageState extends State<SavedContractorsPage> with AutomaticKeepAliveClientMixin {
+class _SavedContractorsPageState extends State<SavedContractorsPage>
+    with AutomaticKeepAliveClientMixin, ReadsAgainWhenShown<SavedContractorsPage>, ReadsAgainAsATab<SavedContractorsPage> {
   late final UsersCubit _usersCubit;
 
   List<UserModel> _contractors = <UserModel>[];
   bool _loading = true;
   String? _error;
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  @override
+  int? get tabIndex => widget.embedded ? widget.tabIndex : null;
+
+  @override
+  Future<void> readTabAgain() => _load(quiet: true);
 
   @override
   void initState() {
@@ -90,7 +110,10 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> with Automa
     });
   }
 
-  Future<void> _load() async {
+  /// [quiet]: shown again. The cards stay drawn while the reads run, a drawn contractor who comes
+  /// back with nothing keeps the card (see the class's note), and a failure says nothing.
+  Future<void> _load({bool quiet = false}) async {
+    final int mine = ++_reads;
     final List<String> ids = SavedContractors.instance.all;
     if (ids.isEmpty) {
       setState(() {
@@ -101,6 +124,9 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> with Automa
       return;
     }
 
+    final Map<String, UserModel> drawn = quiet
+        ? <String, UserModel>{for (final UserModel c in _contractors) SavedContractors.idOf(c): c}
+        : <String, UserModel>{};
     try {
       // The API's ids, five C2 reads at a time (see the class's note): nothing back,
       // or a failure, leaves the contractor out of this list and keeps the heart.
@@ -112,7 +138,7 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> with Automa
 
       final List<UserModel> loaded = <UserModel>[];
       for (final String id in apiIds) {
-        final UserModel? worker = byApiId[id];
+        final UserModel? worker = byApiId[id] ?? drawn[id];
         // A contractor who has since deleted their account is skipped rather than
         // rendered as an empty card.
         if (worker == null) continue;
@@ -120,14 +146,15 @@ class _SavedContractorsPageState extends State<SavedContractorsPage> with Automa
         if (BlockedUsers.instance.contains(id)) continue;
         loaded.add(worker);
       }
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
       setState(() {
         _contractors = loaded;
         _loading = false;
         _error = null;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
+      if (quiet && !_loading) return;
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل المفضلة، حاول مرة أخرى';

@@ -13,6 +13,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/project_card.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'full_asked_service_page.dart';
 
 /// "الطلبات المحفوظة" — the projects this device has bookmarked.
@@ -37,6 +38,12 @@ import 'full_asked_service_page.dart';
 /// D3a). A server older than W-8g sends no flag, and there such a project is
 /// drawn. D1 leaves such projects off the board; D2 still opens them by address.
 ///
+/// Shown again (a project opened from here closed), the list is read again, its cards staying on
+/// screen until the answer comes. A drawn project that comes back with nothing keeps its card then:
+/// the read cannot tell one withdrawn from a read that failed, and a failed read must not empty the
+/// list. The next opening read leaves it out, as above. One that comes back with D2's block flag is
+/// left out at once.
+///
 /// A block made while this page is open is D2's flag, at the next open: a row
 /// names no customer, so there is nothing on the device to drop its projects
 /// by at once, and the project page offers no block on one (the phone lane's
@@ -48,11 +55,17 @@ class SavedRequestsPage extends StatefulWidget {
   State<SavedRequestsPage> createState() => _SavedRequestsPageState();
 }
 
-class _SavedRequestsPageState extends State<SavedRequestsPage> {
+class _SavedRequestsPageState extends State<SavedRequestsPage> with ReadsAgainWhenShown<SavedRequestsPage> {
   late final UsersCubit _usersCubit;
 
   List<AskedService> _requests = <AskedService>[];
   bool _loading = true;
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  @override
+  Future<void> readAgain() => _load(quiet: true);
 
   @override
   void initState() {
@@ -78,7 +91,10 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
     });
   }
 
-  Future<void> _load() async {
+  /// [quiet]: shown again. The cards stay drawn while the reads run, and a drawn project that comes
+  /// back with nothing keeps its card (see the class's note).
+  Future<void> _load({bool quiet = false}) async {
+    final int mine = ++_reads;
     final List<String> ids = SavedRequests.instance.all;
     if (ids.isEmpty) {
       setState(() {
@@ -91,6 +107,9 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
     // The API's ids, five D2 reads at a time (see the class's note): nothing back,
     // or a failure, leaves the project out of this list and keeps its bookmark.
     final List<String> apiIds = ids.where(isApiId).toList();
+    final Map<String, AskedService> drawn = quiet
+        ? <String, AskedService>{for (final AskedService r in _requests) SavedRequests.idOf(r): r}
+        : <String, AskedService>{};
     final List<AskedService?> fromApi =
         await readInChunks<AskedService>(apiIds, _usersCubit.loadBoardProject);
     final Map<String, AskedService?> byApiId =
@@ -98,11 +117,11 @@ class _SavedRequestsPageState extends State<SavedRequestsPage> {
 
     final List<AskedService> loaded = <AskedService>[];
     for (final String id in apiIds) {
-      final AskedService? request = byApiId[id];
+      final AskedService? request = byApiId[id] ?? drawn[id];
       if (request != null && !request.customerBlockedByCaller) loaded.add(request);
     }
 
-    if (!mounted) return;
+    if (!mounted || mine != _reads) return;
     setState(() {
       _requests = loaded;
       _loading = false;

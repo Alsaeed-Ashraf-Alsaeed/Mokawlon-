@@ -15,6 +15,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/marketplace/listing_card.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'listing_page.dart';
 import 'saved_contractors_page.dart';
 
@@ -88,8 +89,9 @@ class SavedPage extends StatelessWidget {
             top: false,
             child: TabBarView(
               children: <Widget>[
-                const SavedContractorsPage(embedded: true),
+                const SavedContractorsPage(embedded: true, tabIndex: 0),
                 SavedAdvertsTab<Property>(
+                  tabIndex: 1,
                   store: SavedProperties.instance,
                   read: context.read<PropertiesCubit>().loadById,
                   idOf: (Property p) => p.id,
@@ -99,6 +101,7 @@ class SavedPage extends StatelessWidget {
                       PropertyListTile(property: p, onTap: () => openPropertyPage(ctx, p)),
                 ),
                 SavedAdvertsTab<Listing>(
+                  tabIndex: 2,
                   store: SavedListings.instance,
                   read: context.read<ListingsCubit>().loadById,
                   idOf: (Listing l) => l.id,
@@ -126,11 +129,16 @@ class SavedPage extends StatelessWidget {
 /// saved thing exactly when its page would show it, and leaves the rest saved
 /// (webapp/src/lib/data/mySavedPostgres.ts).
 ///
-/// A heart taken off on the advert's page, opened from here, drops its row on the way back, with
-/// nothing read again.
+/// A heart taken off on the advert's page, opened from here, drops its row on the way back at once.
+///
+/// Shown again (a page above closed), the tab in view reads its adverts again ([ReadsAgainAsATab]),
+/// keeping its rows on screen until the answer comes. A drawn advert that comes back with nothing is
+/// KEPT as drawn then: the read cannot tell an advert gone from a read that failed, and a failed
+/// read must not empty the list. The next opening read leaves it out, as above.
 class SavedAdvertsTab<T> extends StatefulWidget {
   const SavedAdvertsTab({
     super.key,
+    this.tabIndex,
     required this.store,
     required this.read,
     required this.idOf,
@@ -138,6 +146,9 @@ class SavedAdvertsTab<T> extends StatefulWidget {
     required this.emptyTitle,
     required this.emptyHint,
   });
+
+  /// Where this tab stands in [SavedPage]'s tabs ([ReadsAgainAsATab.tabIndex]).
+  final int? tabIndex;
 
   final SavedIdStore store;
   final Future<T?> Function(String id) read;
@@ -150,10 +161,20 @@ class SavedAdvertsTab<T> extends StatefulWidget {
   State<SavedAdvertsTab<T>> createState() => _SavedAdvertsTabState<T>();
 }
 
-class _SavedAdvertsTabState<T> extends State<SavedAdvertsTab<T>> with AutomaticKeepAliveClientMixin {
+class _SavedAdvertsTabState<T> extends State<SavedAdvertsTab<T>>
+    with AutomaticKeepAliveClientMixin, ReadsAgainWhenShown<SavedAdvertsTab<T>>, ReadsAgainAsATab<SavedAdvertsTab<T>> {
   List<T> _items = <T>[];
   bool _loading = true;
   String? _error;
+
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped.
+  int _reads = 0;
+
+  @override
+  int? get tabIndex => widget.tabIndex;
+
+  @override
+  Future<void> readTabAgain() => _load(quiet: true);
 
   // Kept while the other tabs are shown, so swiping back reads nothing again.
   @override
@@ -179,7 +200,10 @@ class _SavedAdvertsTabState<T> extends State<SavedAdvertsTab<T>> with AutomaticK
     });
   }
 
-  Future<void> _load() async {
+  /// [quiet]: the tab was shown again. Its rows stay drawn while the reads run, a drawn advert that
+  /// comes back with nothing keeps its row (see the class's note), and a failure says nothing.
+  Future<void> _load({bool quiet = false}) async {
+    final int mine = ++_reads;
     final List<String> ids = widget.store.all.where(isApiId).toList();
     if (ids.isEmpty) {
       setState(() {
@@ -189,18 +213,25 @@ class _SavedAdvertsTabState<T> extends State<SavedAdvertsTab<T>> with AutomaticK
       });
       return;
     }
+    final Map<String, T> drawn = quiet ? <String, T>{for (final T item in _items) widget.idOf(item): item} : <String, T>{};
     try {
       final List<T?> read = await readInChunks<T>(ids, widget.read);
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
+      // Left out, heart kept: see the class's note. A heart taken off while the reads were under way
+      // is honoured too.
+      final List<T> items = <T>[];
+      for (int i = 0; i < ids.length; i++) {
+        final T? item = read[i] ?? drawn[ids[i]];
+        if (item != null && widget.store.contains(widget.idOf(item))) items.add(item);
+      }
       setState(() {
-        // Left out, heart kept: see the class's note. A heart taken off while the reads were
-        // under way is honoured too.
-        _items = read.whereType<T>().where((T item) => widget.store.contains(widget.idOf(item))).toList();
+        _items = items;
         _loading = false;
         _error = null;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
+      if (quiet && !_loading) return;
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل المفضلة، حاول مرة أخرى';

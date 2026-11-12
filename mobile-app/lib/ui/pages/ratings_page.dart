@@ -10,6 +10,7 @@ import 'package:real_state/data/api/my_ratings_api.dart';
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 
 /// The words this page says.
@@ -52,12 +53,21 @@ class RatingsPage extends StatelessWidget {
   }
 }
 
-class _RatingsView extends StatelessWidget {
+class _RatingsView extends StatefulWidget {
   const _RatingsView({required this.title, required this.readOnly, required this.replyLabel});
 
   final String title;
   final bool readOnly;
   final String replyLabel;
+
+  @override
+  State<_RatingsView> createState() => _RatingsViewState();
+}
+
+class _RatingsViewState extends State<_RatingsView> with ReadsAgainWhenShown<_RatingsView> {
+  /// Shown again (a rater's page opened from here closed): the shown tab's first page read again, quietly.
+  @override
+  Future<void> readAgain() => context.read<RatingsCubit>().refresh(quiet: true);
 
   @override
   Widget build(BuildContext context) {
@@ -73,7 +83,7 @@ class _RatingsView extends StatelessWidget {
         final RatingsTab tab = state.current;
         return Scaffold(
           backgroundColor: AppTheme.surface,
-          appBar: AppTheme.appBar(context, title),
+          appBar: AppTheme.appBar(context, widget.title),
           body: RefreshIndicator(
             onRefresh: cubit.refresh,
             child: ListView(
@@ -102,8 +112,8 @@ class _RatingsView extends StatelessWidget {
                   for (final RatingItem item in tab.items) _RatingTile(
                         item: item,
                         replying: state.replying.contains('${item.kind.wire}/${item.id}'),
-                        readOnly: readOnly,
-                        replyLabel: replyLabel,
+                        readOnly: widget.readOnly,
+                        replyLabel: widget.replyLabel,
                       ),
                   if (tab.next != null)
                     Padding(

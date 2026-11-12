@@ -116,7 +116,10 @@ class RatingsCubit extends Cubit<RatingsState> {
   Future<void> open() => _readFirst(state.tab);
 
   /// Reads the shown tab again from the top (pull to refresh, or "try again").
-  Future<void> refresh() => _readFirst(state.tab);
+  ///
+  /// [quiet]: the page was shown again (a page above it closed). The ratings stay drawn while the read
+  /// runs, as on a pull, and a failure keeps them and says nothing.
+  Future<void> refresh({bool quiet = false}) => _readFirst(state.tab, quiet: quiet);
 
   /// Shows [kind]'s tab (null: all three), reading its first page when it has not been read.
   Future<void> select(RatingKind? kind) async {
@@ -127,7 +130,7 @@ class RatingsCubit extends Cubit<RatingsState> {
     if (!held.loaded && !held.loading) await _readFirst(kind);
   }
 
-  Future<void> _readFirst(RatingKind? kind) async {
+  Future<void> _readFirst(RatingKind? kind, {bool quiet = false}) async {
     if (isClosed) return;
     final int mine = (_reads[kind] ?? 0) + 1;
     _reads[kind] = mine;
@@ -144,7 +147,11 @@ class RatingsCubit extends Cubit<RatingsState> {
     } catch (_) {
       if (isClosed || _reads[kind] != mine) return;
       // What was drawn before stays; a tab that was never read is marked so the page can offer to read it again.
-      _put(kind, before.copyWith(loading: false, failed: !before.loaded), error: kRatingsLoadFailed, errors: state.errors + 1);
+      if (quiet) {
+        _put(kind, before.copyWith(loading: false, failed: !before.loaded));
+      } else {
+        _put(kind, before.copyWith(loading: false, failed: !before.loaded), error: kRatingsLoadFailed, errors: state.errors + 1);
+      }
     }
   }
 

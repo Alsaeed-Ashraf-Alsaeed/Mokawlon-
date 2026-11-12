@@ -14,6 +14,7 @@ import 'package:real_state/shared.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/contractor_reviews_page.dart' show kLoadMore, kLoadMoreFailed;
 import 'package:real_state/ui/widgets/profile/portfolio_tile.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The words of the profile's link to this page; the site says the same.
 const String kAllWorksLink = 'عرض كل الأعمال';
@@ -26,6 +27,10 @@ const String kWorksUnreadable = 'تعذر تحميل الأعمال';
 /// Reads its own first page rather than continuing the profile's: the shelf is in the
 /// contractor's order and C4 is newest first, so the two cannot be stitched. «عرض المزيد» asks for
 /// the next page only when tapped, as the site's lists do.
+///
+/// Shown again (a work opened from here closed), the first page is read again, as the list's own
+/// pages were: the works stay drawn until it comes, then it stands in for all of them; a failure
+/// keeps them and says nothing.
 class ContractorWorksPage extends StatefulWidget {
   const ContractorWorksPage({
     super.key,
@@ -52,7 +57,7 @@ class ContractorWorksPage extends StatefulWidget {
   State<ContractorWorksPage> createState() => _ContractorWorksPageState();
 }
 
-class _ContractorWorksPageState extends State<ContractorWorksPage> {
+class _ContractorWorksPageState extends State<ContractorWorksPage> with ReadsAgainWhenShown<ContractorWorksPage> {
   final List<Map<String, dynamic>> _rows = <Map<String, dynamic>>[];
   List<ProjectModel> _projects = <ProjectModel>[];
   Map<String, IdeaPhoto> _ideas = <String, IdeaPhoto>{};
@@ -63,6 +68,40 @@ class _ContractorWorksPageState extends State<ContractorWorksPage> {
   /// The first page did not come: the page says so and offers to ask again.
   bool _failed = false;
 
+  /// Reads are numbered: an answer that comes back after a newer read began is dropped, so a first
+  /// page read again cannot land under a «عرض المزيد» tapped meanwhile, nor the reverse.
+  int _reads = 0;
+
+  @override
+  Future<void> readAgain() async {
+    // A page of «عرض المزيد» on its way: it continues the list as drawn, so it is let finish.
+    if (_loading) return;
+    final int mine = ++_reads;
+    try {
+      final PortfolioPage page = await widget.load(null);
+      if (!mounted || mine != _reads) return;
+      setState(() {
+        _rows
+          ..clear()
+          ..addAll(page.projects);
+        _took(page);
+        _failed = false;
+      });
+    } catch (_) {
+      // The works drawn stay; an empty page that failed still offers to ask again.
+    }
+  }
+
+  /// What a page that came leaves behind it: the tiles, the photographs, and where the list goes on.
+  void _took(PortfolioPage page) {
+    _projects = _rows.map(ProjectModel.fromJson).toList();
+    _ideas = <String, IdeaPhoto>{
+      for (final IdeaPhoto i in IdeaPhoto.fromContractor(widget.contractor, projects: _rows)) i.id: i,
+    };
+    _cursor = page.cursor;
+    _exhausted = page.exhausted || page.cursor == null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -71,25 +110,21 @@ class _ContractorWorksPageState extends State<ContractorWorksPage> {
 
   Future<void> _load() async {
     if (_loading || _exhausted) return;
+    final int mine = ++_reads;
     setState(() {
       _loading = true;
       _failed = false;
     });
     try {
       final PortfolioPage page = await widget.load(_cursor);
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
       setState(() {
         final Set<String> held = <String>{for (final Map<String, dynamic> r in _rows) '${r['id'] ?? ''}'};
         _rows.addAll(page.projects.where((Map<String, dynamic> r) => '${r['id'] ?? ''}'.isEmpty || !held.contains('${r['id']}')));
-        _projects = _rows.map(ProjectModel.fromJson).toList();
-        _ideas = <String, IdeaPhoto>{
-          for (final IdeaPhoto i in IdeaPhoto.fromContractor(widget.contractor, projects: _rows)) i.id: i,
-        };
-        _cursor = page.cursor;
-        _exhausted = page.exhausted || page.cursor == null;
+        _took(page);
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || mine != _reads) return;
       if (_rows.isEmpty) {
         setState(() => _failed = true);
       } else {

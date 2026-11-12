@@ -1,4 +1,5 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart' show DefaultTabController, TabController;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
@@ -86,5 +87,57 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
     } finally {
       _reading = false;
     }
+  }
+}
+
+/// A tab of a [DefaultTabController] that reads again when shown again ([ReadsAgainWhenShown]).
+///
+/// A [TabBarView] leaves [TickerMode] on for every tab it has built, so a page above them closing
+/// would read them all. Only the tab in view reads then; a tab out of view is marked, and reads when
+/// it is chosen next. Moving between tabs otherwise reads nothing: each was read when first shown,
+/// moments before (the saved tabs' own cost note, kept).
+mixin ReadsAgainAsATab<T extends StatefulWidget> on ReadsAgainWhenShown<T> {
+  /// Where this tab stands in its controller; null when drawn as a page of its own.
+  int? get tabIndex;
+
+  /// The tab's own read, done again: what [ReadsAgainWhenShown.readAgain] is for a page.
+  Future<void> readTabAgain();
+
+  TabController? _tabs;
+  bool _stale = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final TabController? tabs = tabIndex == null ? null : DefaultTabController.maybeOf(context);
+    if (identical(tabs, _tabs)) return;
+    _tabs?.removeListener(_tabChanged);
+    _tabs = tabs?..addListener(_tabChanged);
+  }
+
+  @override
+  void dispose() {
+    _tabs?.removeListener(_tabChanged);
+    _tabs = null;
+    super.dispose();
+  }
+
+  bool get _inView => _tabs == null || _tabs!.index == tabIndex;
+
+  @override
+  Future<void> readAgain() async {
+    if (!_inView) {
+      _stale = true;
+      return;
+    }
+    _stale = false;
+    await readTabAgain();
+  }
+
+  void _tabChanged() {
+    // Chosen with a tap, the controller says so twice: as the move starts, and as it ends.
+    if (!_stale || !mounted || _tabs!.indexIsChanging || !_inView) return;
+    _stale = false;
+    readTabAgain().catchError((Object _) {});
   }
 }

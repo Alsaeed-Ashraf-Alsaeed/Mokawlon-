@@ -120,6 +120,25 @@ class ProjectPlanCubit extends Cubit<ProjectPlanStates> {
     }
   }
 
+  /// E1 read again, quietly: the page was shown again (the editor above it closed). The schedule stays
+  /// drawn while the read runs, and the answer is taken only if nothing else moved the page meanwhile —
+  /// a write under way answers with the server's schedule itself, and a failure keeps what is drawn.
+  /// The opening read still under way is let finish. A page that failed to open is read again.
+  Future<void> readAgain() async {
+    final ProjectPlanStates asked = state;
+    final bool settled = asked is ProjectPlanFailure ||
+        (asked is ProjectPlanReady && !asked.saving && asked.busyStageId == null);
+    if (!settled || isClosed) return;
+    try {
+      final ProjectPlan? plan = await _store.fetch();
+      if (isClosed || !identical(state, asked)) return;
+      _learnSide(plan);
+      emit(ProjectPlanReady(plan: plan));
+    } catch (e, s) {
+      _logError('readAgain', e, s);
+    }
+  }
+
   /// Writes the customer's stage list.
   ///
   /// Returns `true` only once the server write has landed — a failed write must
