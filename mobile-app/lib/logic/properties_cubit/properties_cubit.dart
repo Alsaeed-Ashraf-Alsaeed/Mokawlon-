@@ -446,6 +446,64 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     }
   }
 
+  /// The most rows [readBoardAgain] reads back in one return: three requests at the server's cap of 50.
+  static const int boardAgainMaxRows = 150;
+
+  /// The rows one request of [readBoardAgain] asks for: the server's cap.
+  static const int boardAgainChunk = 50;
+
+  /// The board read again, quietly, when its tab is shown again or a push is heard while it is on screen (the owner,
+  /// 12 Nov 2026: «update any page you navigate to it», «every push FCM notification should refresh its relevant page»).
+  /// The rows already walked are read again from the top, as many as the list holds, in requests of
+  /// [boardAgainChunk], and swapped in when they land: the list stays drawn meanwhile (no skeleton), the place a
+  /// person scrolled to keeps its rows under it, and the cursor goes on from the new last row. A failure keeps what
+  /// was shown and says nothing. Nothing is read before the board's first read, while another read is out, or for a
+  /// walk past [boardAgainMaxRows] rows (pull to refresh reads that one again from the top).
+  Future<void> readBoardAgain() async {
+    if (_loadingBoard || _boardLoadedAt == null || board.length > boardAgainMaxRows) return;
+    final int want = board.length < PropertiesReads.pageSize ? PropertiesReads.pageSize : board.length;
+    _loadingBoard = true;
+    try {
+      final List<Property> fresh = <Property>[];
+      final Set<String> known = <String>{};
+      PageCursor? cursor;
+      bool exhausted = false;
+      while (fresh.length < want) {
+        final int left = want - fresh.length;
+        final PropertiesPage page = await _reads.fetchBoard(
+          offerGroup: boardOfferGroup,
+          place: boardCity,
+          district: boardDistrict,
+          propertyTypes: _boardTypeKeys,
+          postedAfter: boardSince.cutoff,
+          sort: boardSort,
+          ranges: boardRanges,
+          startAfter: cursor,
+          limit: left < boardAgainChunk ? left : boardAgainChunk,
+        );
+        fresh.addAll(page.properties.where((Property p) => known.add(p.id)));
+        cursor = page.cursor ?? cursor;
+        exhausted = page.exhausted;
+        if (exhausted || page.properties.isEmpty) break;
+      }
+      // A filter chosen while this read was out: these rows answer the old one; the reset below reads the new.
+      if (_boardRefilterPending) return;
+      board = fresh;
+      _boardCursor = cursor;
+      boardCompleted = exhausted;
+      _boardLoadedAt = DateTime.now();
+      _emitBoard();
+    } catch (e, s) {
+      _logError('readBoardAgain', e, s);
+    } finally {
+      _loadingBoard = false;
+      if (_boardRefilterPending) {
+        _boardRefilterPending = false;
+        unawaited(loadBoard(reset: true));
+      }
+    }
+  }
+
   // ------------------------------------------------------------- my listings
 
   /// «عقاراتي»'s chip: [kMineDealClosed], [kMineDealOpen], or null for every one (owner, 12 Nov 2026). The server filters, so a

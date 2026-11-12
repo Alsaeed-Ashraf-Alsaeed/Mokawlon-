@@ -54,6 +54,7 @@ class _Me extends UsersCubit {
     List<String>? trades,
     PostedSince? since,
     bool reset = false,
+    int atLeast = 0,
   }) async {}
 
   @override

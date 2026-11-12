@@ -17,6 +17,7 @@ import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 import '../../data/posted_since.dart';
 
 /// The full list of published projects.
@@ -48,7 +49,22 @@ class AskedServicesPage extends StatefulWidget {
   State<AskedServicesPage> createState() => _AskedServicesPageState();
 }
 
-class _AskedServicesPageState extends State<AskedServicesPage> {
+class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWhenShown<AskedServicesPage> {
+  /// Shown again (a project above it closed) or a push heard while it is on screen: the board read again as far as it
+  /// was walked, quietly ([UsersCubit.readAskedServicesAgain]).
+  @override
+  Future<void> readAgain() async {
+    if (wasPaginating) return;
+    wasPaginating = true;
+    if (mounted) setState(() {});
+    try {
+      await usersCubit.readAskedServicesAgain(filter: _filter, since: _since);
+    } finally {
+      wasPaginating = false;
+      if (mounted) setState(() {});
+    }
+  }
+
   List<AskedService> askedServies = [];
   ScrollController scrollController = ScrollController();
   TextEditingController editServiveController = TextEditingController();

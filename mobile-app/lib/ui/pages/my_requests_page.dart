@@ -51,9 +51,10 @@ class MyRequestsPage extends StatefulWidget {
 }
 
 class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShown<MyRequestsPage> {
-  /// Shown again (a page above it popped, or its tab chosen again): the first page of the list, under the filter chosen, read again.
+  /// Shown again (a page above it popped, its tab chosen again, or a push heard while it is on screen): the list read
+  /// again under the filter chosen; the board as far as it was walked, the reader's own requests from their first page.
   @override
-  Future<void> readAgain() => _loadMore(reset: true);
+  Future<void> readAgain() => _loadMore(reset: true, again: true);
 
   final ScrollController _scrollController = ScrollController();
 
@@ -224,7 +225,9 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
     _loadMore();
   }
 
-  Future<void> _loadMore({bool reset = false}) async {
+  /// [again]: the board read again as far as it was walked ([UsersCubit.readAskedServicesAgain]), not from its first
+  /// page only; the reader's own requests are read from the top, as before.
+  Future<void> _loadMore({bool reset = false, bool again = false}) async {
     if (_paginating) return;
     _paginating = true;
     if (mounted) setState(() {});
@@ -234,8 +237,12 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
             filter: _filter, reset: reset);
       } else {
         final List<String> trades = _activeTrades;
-        await _usersCubit.paginateAllAskedServices(
-            filter: _filter, trades: trades, reset: reset);
+        if (again) {
+          await _usersCubit.readAskedServicesAgain(filter: _filter, trades: trades);
+        } else {
+          await _usersCubit.paginateAllAskedServices(
+              filter: _filter, trades: trades, reset: reset);
+        }
         _loadedTrades = trades;
       }
     } finally {

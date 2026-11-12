@@ -954,11 +954,27 @@ class UsersCubit extends Cubit<UserStates> {
       '$_askedServicesKey|${askedServicesFilter.name}'
       '|${_tradesKey(askedServicesTrades)}|${askedServicesSince.days}';
 
+  /// The most rows [readAskedServicesAgain] reads back in one return: six pages of the board.
+  static const int askedServicesAgainMaxRows = 90;
+
+  /// The projects board read again, quietly, when it is shown again or a push is heard while it is on screen (the
+  /// owner, 12 Nov 2026: «update any page you navigate to it», «every push FCM notification should refresh its relevant
+  /// page»). As many rows as the list holds are read again from the top and swapped in when they land
+  /// ([paginateAllAskedServices] with `atLeast`): the list stays drawn, and the place a contractor scrolled to keeps
+  /// its rows under it. A reset alone read the first page or so, and a list scrolled three pages down fell back to its
+  /// first rows on every walk back from a project. Nothing is read for a walk past [askedServicesAgainMaxRows].
+  Future<void> readAskedServicesAgain({AskedServiceFilter? filter, List<String>? trades, PostedSince? since}) async {
+    final int shown = askedServices.length;
+    if (shown > askedServicesAgainMaxRows) return;
+    await paginateAllAskedServices(filter: filter, trades: trades, since: since, reset: true, atLeast: shown);
+  }
+
   Future paginateAllAskedServices({
     AskedServiceFilter? filter,
     List<String>? trades,
     PostedSince? since,
     bool reset = false,
+    int atLeast = 0,
   }) async {
     final AskedServiceFilter wanted = filter ?? askedServicesFilter;
     final List<String> wantedTrades = trades ?? askedServicesTrades;
@@ -998,9 +1014,15 @@ class UsersCubit extends Cubit<UserStates> {
         bool completed = false;
         bool isFirstRound = wantsFirstPage;
         int added = 0;
+        // A read again ([readAskedServicesAgain]) walks as far as the list it replaces: one round per page, and one
+        // spare for rows the filter below eats.
+        final int target = atLeast > minRowsPerFetch ? atLeast : minRowsPerFetch;
+        final int pagesWanted = atLeast ~/ RequestsApi.pageSize + 2;
+        final int rounds =
+            pagesWanted > _askedServicesMaxRoundsPerCall ? pagesWanted : _askedServicesMaxRoundsPerCall;
 
         for (int round = 0;
-            round < _askedServicesMaxRoundsPerCall && added < minRowsPerFetch;
+            round < rounds && added < target;
             round++) {
           // The trades go to the store, which narrows on the server; a label the
           // catalogue cannot name is narrowed by the filter below (`RequestsApi`).

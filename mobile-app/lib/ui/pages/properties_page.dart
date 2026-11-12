@@ -16,6 +16,7 @@ import '../widgets/place_picker.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'properties_map_page.dart';
 import '../../data/posted_since.dart';
 
@@ -34,7 +35,12 @@ class PropertiesPage extends StatefulWidget {
   State<PropertiesPage> createState() => _PropertiesPageState();
 }
 
-class _PropertiesPageState extends State<PropertiesPage> {
+class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShown<PropertiesPage> {
+  /// The tab chosen again, a page above it closed, or a push heard while it is on screen: the rows walked so far are
+  /// read again, quietly, and swapped in ([PropertiesCubit.readBoardAgain]).
+  @override
+  Future<void> readAgain() => context.read<PropertiesCubit>().readBoardAgain();
+
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
   /// The search box's words. The one narrowing done on the phone, over the pages in hand: the
