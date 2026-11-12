@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -515,19 +517,24 @@ class _ListingPageState extends State<ListingPage> {
 
   Widget _sellerLine() {
     if (listing.ownerName.trim().isEmpty) return const SizedBox.shrink();
-    return Row(
-      children: <Widget>[
-        Icon(Icons.storefront_outlined, size: 14.r, color: AppTheme.textFaint),
-        SizedBox(width: 5.w),
-        Flexible(
-          child: Text(
-            'المعلن: ${listing.ownerName}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+    // The seller opens the seller's public profile, reached through this listing (S-C1, the door `by-listing`).
+    return InkWell(
+      key: const ValueKey<String>('listingPublisherProfile'),
+      onTap: listing.id.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id))),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.storefront_outlined, size: 14.r, color: AppTheme.textFaint),
+          SizedBox(width: 5.w),
+          Flexible(
+            child: Text(
+              'المعلن: ${listing.ownerName}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

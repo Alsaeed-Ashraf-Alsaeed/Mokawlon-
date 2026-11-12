@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -477,10 +479,15 @@ class _PropertyPageState extends State<PropertyPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          _disclosureRow(
-            Icons.person_outline,
-            'المعلن',
-            '${property.ownerName.trim().isEmpty ? 'أحد المستخدمين' : property.ownerName} — ${property.advertiserRole.label}',
+          // The publisher opens the publisher's public profile, reached through this ad (S-C1, the door `by-property`).
+          InkWell(
+            key: const ValueKey<String>('propertyPublisherProfile'),
+            onTap: property.id.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id))),
+            child: _disclosureRow(
+              Icons.person_outline,
+              'المعلن',
+              '${property.ownerName.trim().isEmpty ? 'أحد المستخدمين' : property.ownerName} — ${property.advertiserRole.label}',
+            ),
           ),
           if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),

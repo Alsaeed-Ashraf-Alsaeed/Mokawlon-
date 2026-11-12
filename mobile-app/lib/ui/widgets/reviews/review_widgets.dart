@@ -118,9 +118,13 @@ class ReviewTile extends StatelessWidget {
     this.reportable = true,
     this.replyLabel = 'رد المقاول',
     this.replyIcon = Icons.storefront_outlined,
+    this.onRaterTap,
   });
 
   final RateModel review;
+
+  /// Opens the rater's public profile (S-C1). Null where the tile has nowhere to take it.
+  final VoidCallback? onRaterTap;
 
   /// Who answered, over the answer: the reviewed contractor on a profile («رد المقاول»), the
   /// customer under their ratings as a customer («رد صاحب الطلب», 0391).
@@ -158,10 +162,13 @@ class ReviewTile extends StatelessWidget {
         children: <Widget>[
           Row(
             children: <Widget>[
-              RemoteAvatar(
-                url: review.raterImageUrl,
-                radius: 15.r,
-                backgroundColor: AppTheme.tint,
+              GestureDetector(
+                onTap: onRaterTap,
+                child: RemoteAvatar(
+                  url: review.raterImageUrl,
+                  radius: 15.r,
+                  backgroundColor: AppTheme.tint,
+                ),
               ),
               SizedBox(width: 8.w),
               Expanded(

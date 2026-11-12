@@ -136,6 +136,21 @@ String ratingReplyFailureText(Object error) {
   return kRatingReplyFailed;
 }
 
+/// One page of ratings as the server writes it: `/me/ratings` and a public profile's `/ratings` answer the SAME body (S-C1), so
+/// both pages read it here. An item the build cannot read is left out; the page is not.
+RatingsRead parseRatingsRead(Map<String, dynamic> json) {
+  final Object? items = json['items'], next = json['nextCursor'];
+  return RatingsRead(
+    summary: RatingsSummary.tryParse(json['summary']) ?? RatingsSummary.empty,
+    items: <RatingItem>[
+      if (items is List)
+        for (final Object? row in items)
+          if (RatingItem.tryParse(row) case final RatingItem item) item,
+    ],
+    next: next is String && next.isNotEmpty ? next : null,
+  );
+}
+
 /// What the ratings page and its cubit ask: a test hands them a fake, the app hands them [MyRatingsApi].
 abstract class MyRatingsStore {
   /// A page of one kind (null: all three), starting at [cursor] (null: the newest). A cursor is the server's, opaque, and goes back as it came.
@@ -160,16 +175,7 @@ class MyRatingsApi implements MyRatingsStore {
       query: <String, Object?>{if (kind != null) 'kind': kind.wire, if (cursor != null && cursor.isNotEmpty) 'cursor': cursor},
       auth: true,
     );
-    final Object? items = json['items'], next = json['nextCursor'];
-    return RatingsRead(
-      summary: RatingsSummary.tryParse(json['summary']) ?? RatingsSummary.empty,
-      items: <RatingItem>[
-        if (items is List)
-          for (final Object? row in items)
-            if (RatingItem.tryParse(row) case final RatingItem item) item,
-      ],
-      next: next is String && next.isNotEmpty ? next : null,
-    );
+    return parseRatingsRead(json);
   }
 
   @override

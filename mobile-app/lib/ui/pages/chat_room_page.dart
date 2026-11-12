@@ -5,6 +5,8 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter/services.dart' show MaxLengthEnforcement;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -307,26 +309,34 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         elevation: 0,
         foregroundColor: AppTheme.textPrimary,
         titleSpacing: 0,
-        title: Row(
-          children: <Widget>[
-            // Their picture once the thread's read has named it (the room is handed a name and an
-            // account, never an address); the first letter of their name until then, and for
-            // someone with no picture.
-            _PersonAvatar(key: const ValueKey<String>('chatHeaderAvatar'), name: widget.otherName, imageUrl: _otherImageUrl, size: 34.r),
-            SizedBox(width: 10.w),
-            Expanded(
-              child: Text(
-                widget.otherName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16.r,
-                  fontWeight: FontWeight.bold,
-                  color: AppTheme.textPrimary,
+        // A tap on who this is opens their public profile, reached through this thread (S-C1, the door `by-thread`: answered only
+        // to a party of it, and to nobody for a blocked pair).
+        title: InkWell(
+          key: const ValueKey<String>('chatHeaderProfile'),
+          onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => PublicProfilePage(door: ProfileDoor.thread, thing: widget.chatId),
+          )),
+          child: Row(
+            children: <Widget>[
+              // Their picture once the thread's read has named it (the room is handed a name and an
+              // account, never an address); the first letter of their name until then, and for
+              // someone with no picture.
+              _PersonAvatar(key: const ValueKey<String>('chatHeaderAvatar'), name: widget.otherName, imageUrl: _otherImageUrl, size: 34.r),
+              SizedBox(width: 10.w),
+              Expanded(
+                child: Text(
+                  widget.otherName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16.r,
+                    fontWeight: FontWeight.bold,
+                    color: AppTheme.textPrimary,
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: <Widget>[
           ModerationMenu(

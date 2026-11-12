@@ -2,6 +2,8 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/my_ratings_api.dart';
@@ -25,7 +27,7 @@ const String kRatingYourReply = 'ردّك';
 /// never hidden), and under them the ratings newest first, a page at a time. The account answers a rating once, under it; a good has
 /// no answer yet.
 class RatingsPage extends StatelessWidget {
-  const RatingsPage({super.key, this.store, this.seed});
+  const RatingsPage({super.key, this.store, this.seed, this.title = kRatingsTitle, this.readOnly = false, this.replyLabel = kRatingYourReply});
 
   /// What the page reads and answers through; the API unless a test hands it another.
   final MyRatingsStore? store;
@@ -33,17 +35,29 @@ class RatingsPage extends StatelessWidget {
   /// The account's own counts, if the profile already holds them: drawn until the first page answers.
   final RatingsSummary? seed;
 
+  /// The bar's title: «تقييماتي» on the account's own page, the person's name on a public one (S-C1).
+  final String title;
+
+  /// A public profile's ratings (S-C1): the same page with no button to answer, and the answers already given drawn under
+  /// [replyLabel] (the person's own words, which the public contractor page showed before this page existed).
+  final bool readOnly;
+  final String replyLabel;
+
   @override
   Widget build(BuildContext context) {
     return BlocProvider<RatingsCubit>(
       create: (_) => RatingsCubit(store ?? MyRatingsApi.fromEnvironment(), seed: seed)..open(),
-      child: const _RatingsView(),
+      child: _RatingsView(title: title, readOnly: readOnly, replyLabel: replyLabel),
     );
   }
 }
 
 class _RatingsView extends StatelessWidget {
-  const _RatingsView();
+  const _RatingsView({required this.title, required this.readOnly, required this.replyLabel});
+
+  final String title;
+  final bool readOnly;
+  final String replyLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -59,14 +73,14 @@ class _RatingsView extends StatelessWidget {
         final RatingsTab tab = state.current;
         return Scaffold(
           backgroundColor: AppTheme.surface,
-          appBar: AppTheme.appBar(context, kRatingsTitle),
+          appBar: AppTheme.appBar(context, title),
           body: RefreshIndicator(
             onRefresh: cubit.refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 24.h),
               children: <Widget>[
-                _OverallCard(rating: summary.overall),
+                RatingsOverallCard(rating: summary.overall),
                 SizedBox(height: 12.h),
                 _Tabs(summary: summary, selected: state.tab, onSelect: cubit.select),
                 if (state.tab != null) ...<Widget>[
@@ -85,7 +99,12 @@ class _RatingsView extends StatelessWidget {
                   // The combined tab with nothing in it is already said by the card on top; a kind with nothing in it says so itself.
                   (state.tab == null ? const SizedBox.shrink() : _EmptyLine(text: state.tab!.emptyLine))
                 else ...<Widget>[
-                  for (final RatingItem item in tab.items) _RatingTile(item: item, replying: state.replying.contains('${item.kind.wire}/${item.id}')),
+                  for (final RatingItem item in tab.items) _RatingTile(
+                        item: item,
+                        replying: state.replying.contains('${item.kind.wire}/${item.id}'),
+                        readOnly: readOnly,
+                        replyLabel: replyLabel,
+                      ),
                   if (tab.next != null)
                     Padding(
                       padding: EdgeInsets.only(top: 4.h),
@@ -106,8 +125,9 @@ class _RatingsView extends StatelessWidget {
 }
 
 /// The number: the combined average with its stars and how many ratings it is made of, or the line that there are none.
-class _OverallCard extends StatelessWidget {
-  const _OverallCard({required this.rating});
+/// The combined rating, as the account's own page and every public profile draw it (S-C1: the same card for everybody).
+class RatingsOverallCard extends StatelessWidget {
+  const RatingsOverallCard({super.key, required this.rating});
 
   final KindRating rating;
 
@@ -237,10 +257,12 @@ class _Retry extends StatelessWidget {
 /// One rating: what it is of (the kind and the title), then the shared review tile, and, under it, the account's answer or the button
 /// to write it.
 class _RatingTile extends StatelessWidget {
-  const _RatingTile({required this.item, required this.replying});
+  const _RatingTile({required this.item, required this.replying, required this.readOnly, required this.replyLabel});
 
   final RatingItem item;
   final bool replying;
+  final bool readOnly;
+  final String replyLabel;
 
   Future<void> _reply(BuildContext context) async {
     final RatingsCubit cubit = context.read<RatingsCubit>();
@@ -286,8 +308,12 @@ class _RatingTile extends StatelessWidget {
         ReviewTile(
           review: item.toRateModel(),
           reportable: false,
-          replyLabel: kRatingYourReply,
-          onReply: item.canReply && !replying ? () => _reply(context) : null,
+          replyLabel: replyLabel,
+          onReply: !readOnly && item.canReply && !replying ? () => _reply(context) : null,
+          // The rater's avatar opens the rater's public profile, reached through this rating (S-C1, the door `by-review`).
+          onRaterTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => PublicProfilePage(door: ProfileDoor.review, thing: item.id),
+          )),
         ),
       ],
     );

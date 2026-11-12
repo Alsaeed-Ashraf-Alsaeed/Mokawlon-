@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -297,17 +299,22 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
               // A tinted ring rather than a bare circle: it separates the
               // avatar from the white card without needing a border colour the
               // palette does not have.
-              Container(
-                padding: EdgeInsets.all(2.5.r),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: AppTheme.tint.withValues(alpha: 0.6),
-                ),
-                child: RemoteAvatar(
-                  url: widget.askedService.customerImageUrl,
-                  radius: 25.r,
-                  backgroundColor: AppTheme.tint,
-                  fallbackAsset: 'assets/images/owner1.png',
+              // The customer's picture opens the customer's public profile, reached through this request (S-C1, `by-request`).
+              GestureDetector(
+                key: const ValueKey<String>('requestPublisherProfile'),
+                onTap: widget.askedService.apiId.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId))),
+                child: Container(
+                  padding: EdgeInsets.all(2.5.r),
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppTheme.tint.withValues(alpha: 0.6),
+                  ),
+                  child: RemoteAvatar(
+                    url: widget.askedService.customerImageUrl,
+                    radius: 25.r,
+                    backgroundColor: AppTheme.tint,
+                    fallbackAsset: 'assets/images/owner1.png',
+                  ),
                 ),
               ),
               SizedBox(width: 12.w),

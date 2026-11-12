@@ -15,6 +15,8 @@ import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedEx
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
@@ -558,6 +560,12 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               ],
             ),
           ),
+          // The same combined rating card as the account's own (S-C1; owner, 12 Nov 2026: «I want that the same rating to appear
+          // to the users main profile so other users can see it»): projects, properties and goods together; a tap opens them all.
+          if (eachWorker!.slug.isNotEmpty) ...<Widget>[
+            SizedBox(height: 12.h),
+            PublicRatingsCard(door: ProfileDoor.contractor, thing: eachWorker!.slug, name: eachWorker!.name),
+          ],
         ],
       ),
     );
