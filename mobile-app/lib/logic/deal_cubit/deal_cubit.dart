@@ -32,7 +32,7 @@ class DealStripState {
       );
 }
 
-/// One room's view of the property deal: what is read for its thread, and the four things a person does with it (S-A).
+/// One room's view of the property deal: what is read for its thread, and the five things a person does with it (S-A, S-B).
 ///
 /// Reads are numbered: an answer that comes back after a newer read or a call began is dropped, so a slow first read can
 /// never put an old proposal back over the deal that call has just made.
@@ -90,6 +90,27 @@ class DealCubit extends Cubit<DealStripState> {
     final Deal? open = state.data?.deal;
     if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.owner) return Future<bool>.value(false);
     return _call(() => _store.withdraw(open.id), _keepCandidates);
+  }
+
+  /// The person who took the property rates its publisher, once per property (S-B): for [dealId], the deal the rating sheet was
+  /// opened for, and only while the server says they may (`canRate`). The strip can move while the sheet is open (the publisher
+  /// confirms another ad, a read brings a newer deal): a rating is never sent to a deal the person was not looking at, and one
+  /// that cannot go is SAID (kDealNotFound) and the strip read again, so a closed sheet never ends in silence. True when the
+  /// server took it.
+  Future<bool> rate(String dealId, double rate, String body) {
+    final Deal? open = state.data?.deal;
+    if (open == null) return Future<bool>.value(false);
+    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) return _cannotRate();
+    return _call(() => _store.review(open.id, rate: rate, body: body), _keepCandidates);
+  }
+
+  /// A rating the strip no longer offers for the deal it was written for: nothing is sent, the person is told to reopen the
+  /// chat, and the strip is read again.
+  Future<bool> _cannotRate() {
+    if (isClosed) return Future<bool>.value(false);
+    emit(state.copyWith(error: kDealNotFound, errors: state.errors + 1));
+    unawaited(load());
+    return Future<bool>.value(false);
   }
 
   static ThreadDeal _keepCandidates(ThreadDeal before, Deal now) => ThreadDeal(deal: now, candidates: before.candidates);

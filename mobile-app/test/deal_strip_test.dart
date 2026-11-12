@@ -13,14 +13,24 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/ui/widgets/chat/deal_strip.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart' show ReviewStars;
 
 const String _chat = 'chat-1';
 const String _name = 'سلطان';
 
-Deal _deal({String id = 'd-1', String ad = 'a-1', String title = 'شقة للإيجار في حي الملقا', DealPhase phase = DealPhase.proposed, DealSide mine = DealSide.owner}) =>
-    Deal(id: id, propertyId: ad, propertyTitle: title, phase: phase, mine: mine, proposedAt: DateTime.utc(2026, 11, 10, 10));
+Deal _deal({
+  String id = 'd-1',
+  String ad = 'a-1',
+  String title = 'شقة للإيجار في حي الملقا',
+  DealPhase phase = DealPhase.proposed,
+  DealSide mine = DealSide.owner,
+  bool canRate = false,
+  DealReview? review,
+}) =>
+    Deal(id: id, propertyId: ad, propertyTitle: title, phase: phase, mine: mine, proposedAt: DateTime.utc(2026, 11, 10, 10), canRate: canRate, review: review);
 
 DealCandidate _ad(int n, [String? title]) => DealCandidate(propertyId: 'a-$n', title: title ?? 'إعلان رقم $n');
 
@@ -52,6 +62,11 @@ class _Store implements DealStore {
 
   @override
   Future<Deal> withdraw(String dealId) => _write('withdraw $dealId', () => _deal(id: dealId, phase: DealPhase.withdrawn));
+
+  @override
+  Future<Deal> review(String dealId, {required double rate, String body = ''}) => _write(
+      'review $dealId $rate $body',
+      () => _deal(id: dealId, phase: DealPhase.confirmed, mine: DealSide.taker, review: DealReview(id: 'r-1', rate: rate, body: body.trim())));
 }
 
 Finder _band(String kind) => find.byKey(ValueKey<String>('dealBand-$kind'));
@@ -104,6 +119,27 @@ void main() {
           expect(kinds(ThreadDeal(deal: _deal(phase: p, mine: side), candidates: ads)), <DealBandKind>[DealBandKind.propose], reason: '$p/$side');
         }
       }
+    });
+  });
+
+  group('what a confirmed deal says under its line (dealNoteOf)', () {
+    Deal confirmed({DealSide mine = DealSide.taker, bool canRate = false, DealReview? review}) =>
+        _deal(phase: DealPhase.confirmed, mine: mine, canRate: canRate, review: review);
+    const DealReview rated = DealReview(id: 'r', rate: 4, body: '');
+
+    test('the person who took the property is asked while the server says they may, and not before or after', () {
+      expect(dealNoteOf(confirmed(canRate: true)), DealNote.rate);
+      expect(dealNoteOf(confirmed()), DealNote.none, reason: 'not asked: not confirmed for them, or this deal was rated already');
+    });
+
+    test('a rating is told to both sides, and it is the rating that is told, not the question', () {
+      expect(dealNoteOf(confirmed(review: rated)), DealNote.rated);
+      expect(dealNoteOf(confirmed(mine: DealSide.owner, review: rated)), DealNote.rated);
+      expect(dealNoteOf(confirmed(canRate: true, review: rated)), DealNote.rated, reason: 'never the question over an answer');
+    });
+
+    test('the publisher is never asked to rate, whatever the flag says', () {
+      expect(dealNoteOf(confirmed(mine: DealSide.owner, canRate: true)), DealNote.none);
     });
   });
 
@@ -394,6 +430,8 @@ void main() {
         ThreadDeal(deal: _deal(title: long, mine: DealSide.taker)),
         ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed)),
         ThreadDeal(deal: _deal(title: long, phase: DealPhase.declined)),
+        ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true)),
+        ThreadDeal(deal: _deal(title: long, phase: DealPhase.confirmed, review: DealReview(id: 'r', rate: 4.5, body: long * 4))),
       ];
       for (final ThreadDeal t in threads) {
         store.thread = t;
@@ -408,6 +446,171 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'the dialog overflowed');
       expect(_key('dealDialogConfirm'), findsOneWidget);
+    });
+
+    group('the rating (S-B)', () {
+      final Deal rateMe = _deal(phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true);
+      final Deal rated = _deal(
+          phase: DealPhase.confirmed, mine: DealSide.taker, review: const DealReview(id: 'r-1', rate: 4, body: 'تعامل راقٍ والتزام بالموعد'));
+
+      testWidgets('THE PERSON WHO TOOK THE PROPERTY is asked to rate; the sheet needs a star; the rating is sent, thanked, and then drawn',
+          (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        expect(_band('confirmed'), findsOneWidget);
+        expect(find.text('أكدت أخذ العقار وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+        expect(_key('dealRatePrompt'), findsOneWidget);
+        expect(find.text('قيّم سلطان'), findsOneWidget);
+        expect(find.text('تقييمك يظهر للجميع ويساعدهم على اختيار من يتعاملون معه'), findsOneWidget);
+
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        expect(_key('dealReviewSheet'), findsOneWidget);
+        expect(find.text('قيّم سلطان'), findsNWidgets(2), reason: 'the question under the header and the sheet\'s title');
+        expect(tester.widget<ElevatedButton>(_key('dealReviewSend')).onPressed, isNull, reason: 'no star chosen yet');
+        // The sheet's own words, as literals: «يُنشر تقييمك» is what S-C shows the rating as, so the note and the profile must agree.
+        expect(find.text('يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.'), findsOneWidget);
+        expect(find.text('أرسل التقييم'), findsOneWidget);
+        expect(find.text('كيف كان التعامل في هذا الاتفاق؟'), findsOneWidget);
+
+        await tester.tap(find.byIcon(Icons.star_border_rounded).at(3));
+        await tester.pump();
+        expect(tester.widget<ElevatedButton>(_key('dealReviewSend')).onPressed, isNotNull, reason: 'four stars is a rating');
+        await tester.enterText(_key('dealReviewBody'), '  تعامل راقٍ والتزام بالموعد  ');
+        store.thread = ThreadDeal(deal: rated);
+        await tester.tap(_key('dealReviewSend'));
+        await tester.pumpAndSettle();
+
+        expect(store.calls, <String>['review d-1 4.0 تعامل راقٍ والتزام بالموعد'], reason: 'four whole stars and the words, trimmed');
+        expect(_key('dealReviewSheet'), findsNothing);
+        expect(find.text('شكرًا، تم تسجيل تقييمك'), findsOneWidget);
+        expect(_key('dealRatePrompt'), findsNothing, reason: 'asked once: the card is gone');
+        expect(_key('dealRated'), findsOneWidget);
+        expect(find.text('قيّمت سلطان'), findsOneWidget);
+        expect(find.text('4.0'), findsOneWidget, reason: 'one decimal always, as a project\'s tile writes it');
+        expect(tester.widget<ReviewStars>(find.byType(ReviewStars)).rating, 4, reason: 'the stars drawn are the stars given');
+        expect(find.text('تعامل راقٍ والتزام بالموعد'), findsOneWidget);
+      });
+
+      testWidgets('a sheet put away sends nothing, and the question stays', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        await tester.tapAt(const Offset(20, 40));
+        await tester.pumpAndSettle();
+        expect(_key('dealReviewSheet'), findsNothing);
+        expect(store.calls, isEmpty);
+        expect(_key('dealRatePrompt'), findsOneWidget);
+      });
+
+      testWidgets('stars alone are a rating: no words sends none', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.star_border_rounded).at(4));
+        await tester.pump();
+        await tester.tap(_key('dealReviewSend'));
+        await tester.pumpAndSettle();
+        expect(store.calls, <String>['review d-1 5.0 ']);
+      });
+
+      testWidgets('the words run to 400 CODE POINTS and no further: the server counts code points and refuses a longer rating', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        final TextEditingController words = tester.widget<TextField>(_key('dealReviewBody')).controller!;
+        expect(tester.widget<TextField>(_key('dealReviewBody')).maxLength, 400, reason: 'the counter under the field says the server\'s bound');
+        await tester.enterText(_key('dealReviewBody'), 'ا' * 450);
+        await tester.pump();
+        expect(words.text.length, 400);
+        // 300 letters typed with a fatha are 600 code points: they used to pass the field and be refused after the sheet had closed.
+        await tester.enterText(_key('dealReviewBody'), 'بَ' * 300);
+        await tester.pump();
+        expect(codePointCount(words.text), 400);
+      });
+
+      testWidgets('THE SHEET RATES THE DEAL IT WAS OPENED FOR: if the strip shows another by the time it is sent, nothing is sent and the person is told', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.star_border_rounded).at(2));
+        await tester.pump();
+        // The publisher confirmed another ad with the same person while the sheet was open, and the strip read it.
+        store.thread = ThreadDeal(deal: _deal(id: 'd-2', ad: 'a-2', phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true));
+        await cubit.load();
+        await tester.tap(_key('dealReviewSend'));
+        await tester.pumpAndSettle();
+        expect(store.calls.where((String c) => c.startsWith('review')), isEmpty, reason: 'not to the other deal, and not to any');
+        expect(find.text(kDealNotFound), findsOneWidget);
+        expect(find.text('شكرًا، تم تسجيل تقييمك'), findsNothing);
+      });
+
+      testWidgets('THE PUBLISHER reads the rating, with its words, and has no button to press', (WidgetTester tester) async {
+        store.thread = ThreadDeal(
+            deal: _deal(phase: DealPhase.confirmed, review: const DealReview(id: 'r-1', rate: 4.5, body: 'تعامل راقٍ والتزام بالموعد')));
+        await pumpStrip(tester);
+        expect(find.text('تم الاتفاق مع سلطان وأُغلق الإعلان «شقة للإيجار في حي الملقا»'), findsOneWidget);
+        expect(find.text('سلطان قيّمك'), findsOneWidget);
+        expect(find.text('4.5'), findsOneWidget);
+        expect(tester.widget<ReviewStars>(find.byType(ReviewStars)).rating, 4.5, reason: 'the stars drawn are the stars given, a half included');
+        expect(find.text('تعامل راقٍ والتزام بالموعد'), findsOneWidget);
+        expect(_key('dealRate'), findsNothing);
+        expect(_key('dealRatePrompt'), findsNothing);
+      });
+
+      testWidgets('a rating with no words draws no empty line; a confirmed deal with neither is just the line it was', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, review: const DealReview(id: 'r-1', rate: 5, body: '')));
+        await pumpStrip(tester);
+        expect(find.text('سلطان قيّمك'), findsOneWidget);
+        expect(find.text('5.0'), findsOneWidget);
+        expect(find.text(''), findsNothing, reason: 'no words, no empty line');
+        store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed));
+        await pumpStrip(tester);
+        expect(_band('confirmed'), findsOneWidget);
+        expect(_key('dealRated'), findsNothing);
+        expect(_key('dealRatePrompt'), findsNothing);
+      });
+
+      testWidgets('WHILE THE RATING IS ON ITS WAY the button is off, so a second tap cannot be a second request', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        expect(_enabled(tester, 'dealRate'), isTrue);
+        final Completer<Deal> gate = Completer<Deal>();
+        store.writeGate = gate;
+        unawaited(cubit.rate('d-1', 4, ''));
+        // Two pumps, on purpose: the cubit's state reaches the widget in a microtask, and a pump draws a frame only if one is
+        // already scheduled, so the first one delivers the state and the second one draws it. (A tap does the first for free,
+        // which is why the buttons of the other bands need only one.)
+        await tester.pump();
+        await tester.pump();
+        expect(_enabled(tester, 'dealRate'), isFalse);
+        await tester.tap(_key('dealRate'), warnIfMissed: false);
+        await tester.pump();
+        expect(_key('dealReviewSheet'), findsNothing, reason: 'a button that is off opens no sheet');
+        expect(store.calls, <String>['review d-1 4.0 '], reason: 'one request, however many taps');
+        gate.complete(_deal(phase: DealPhase.confirmed, mine: DealSide.taker, review: const DealReview(id: 'r', rate: 4, body: '')));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('a refusal is said once in its own sentence, and the question is read again', (WidgetTester tester) async {
+        store.thread = ThreadDeal(deal: rateMe);
+        await pumpStrip(tester);
+        await tester.tap(_key('dealRate'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.star_border_rounded).at(1));
+        await tester.pump();
+        store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_rated'});
+        store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker));
+        await tester.tap(_key('dealReviewSend'));
+        await tester.pumpAndSettle();
+        expect(find.text('سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى'), findsOneWidget, reason: 'the sentence as a literal: a property is rated once (owner, 12 Nov)');
+        expect(find.text('شكرًا، تم تسجيل تقييمك'), findsNothing, reason: 'no thanks for a rating the server refused');
+        expect(_key('dealRatePrompt'), findsNothing, reason: 'the read found the deal already rated');
+      });
     });
   });
 }

@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // THE DEAL'S CLIENT AGREES WITH THE SERVER'S ROUTES, READ FROM THE SOURCES (S-A/A-1; owner, 10 Nov 2026). The client in
-// deals_api.dart and the server in backend/api/src/deal-routes.ts and backend/core/src/deals.ts are two files in two languages, and
+// deals_api.dart and the server in backend/api/src/deal-routes.ts, backend/api/src/property-review-routes.ts (the rating's door, S-B) and backend/core/src/deals.ts are files in two languages, and
 // a test that restated the server's words would agree with itself: each side is READ here and the two are compared, so a route
 // renamed, a body key changed, a state added or a refusal given a new reason on one side turns this red until the other follows.
 import 'dart:io' show File;
@@ -11,28 +11,37 @@ import 'dart:io' show File;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/deals_api.dart';
+import 'package:real_state/data/models/rate__model.dart' show kMaxReviewBodyChars;
 
 String _read(String path) => File(path).readAsStringSync();
 
 final String _routes = _read('../backend/api/src/deal-routes.ts');
+final String _review = _read('../backend/api/src/property-review-routes.ts');
 final String _core = _read('../backend/core/src/deals.ts');
 final String _client = _read('lib/data/api/deals_api.dart');
+
+Set<String> _serverRoutes(String source) => <String>{
+      for (final RegExpMatch m in RegExp(r"app\.(get|post)\('/api/v1(/[^']+)'").allMatches(source)) '${m[1]!.toUpperCase()} ${m[2]}',
+    };
 
 /// `${Uri.encodeComponent(x)}` is one path segment: `:id`, as the server writes it.
 String _segment(String path) => path.replaceAll(RegExp(r'\$\{[^}]+\}'), ':id');
 
 void main() {
-  test('the four routes are the server\'s four, by method and path', () {
-    final Set<String> server = <String>{
-      for (final RegExpMatch m in RegExp(r"app\.(get|post)\('/api/v1(/[^']+)'").allMatches(_routes)) '${m[1]!.toUpperCase()} ${m[2]}',
-    };
+  test('the five routes are the server\'s five, by method and path', () {
+    // The rating's door holds two routes: the person named rates (a deal route, so the client calls it) and the rated publisher
+    // replies (the other side of the rating, a later piece: the client does not call it yet, and says so here).
+    final Set<String> rating = _serverRoutes(_review);
+    expect(rating, <String>{'POST /deals/:id/review', 'POST /property-reviews/:id/reply'}, reason: 'the rating door\'s routes are not the two the contract names');
+    final Set<String> server = <String>{..._serverRoutes(_routes), ...rating.where((String r) => r.contains('/deals/'))};
     final Set<String> client = <String>{
       for (final RegExpMatch m in RegExp(r"_client\.(getJson|postJson)\(\s*'([^']+)'").allMatches(_client))
         '${m[1] == 'getJson' ? 'GET' : 'POST'} ${_segment(m[2]!)}',
     };
-    expect(server, <String>{'GET /chats/:id/deal', 'POST /properties/:id/deal', 'POST /deals/:id/answer', 'POST /deals/:id/withdraw'},
-        reason: 'the server\'s routes are not the four the contract names');
+    expect(server, <String>{'GET /chats/:id/deal', 'POST /properties/:id/deal', 'POST /deals/:id/answer', 'POST /deals/:id/withdraw', 'POST /deals/:id/review'},
+        reason: 'the server\'s routes are not the five the contract names');
     expect(client, server, reason: 'the client calls a route the server does not have, or leaves one unused');
+    expect(_client, isNot(contains('/property-reviews/')), reason: 'the client calls the reply route: this pin must read it');
   });
 
   test('the two bodies: the server requires `threadId` and `accept`, and the client sends exactly those', () {
@@ -43,6 +52,23 @@ void main() {
     // withdraw takes no body: the route declares none and the client sends an empty object.
     final String withdraw = _routes.substring(_routes.indexOf("app.post('/api/v1/deals/:id/withdraw'"), _routes.indexOf("app.get('/api/v1/chats/:id/deal'"));
     expect(withdraw.contains('body:'), isFalse);
+  });
+
+  test('the rating\'s body: the server requires `rate`, in halves from one to five, and takes words up to 400; the client sends exactly those', () {
+    // The rating door's OWN block: the reply route beside it has bounds and refusals of its own, and a `contains` over the whole file
+    // would be satisfied by the wrong route.
+    final String door = _review.substring(_review.indexOf("app.post('/api/v1/deals/:id/review'"), _review.indexOf("app.post('/api/v1/property-reviews/:id/reply'"));
+    expect(door, contains("required: ['rate']"));
+    expect(door, contains("rate: { type: 'number', minimum: 1, maximum: 5, multipleOf: 0.5 }"));
+    expect(door, contains("body: { type: ['string', 'null'], maxLength: 400 }"));
+    expect(kMaxReviewBodyChars, 400, reason: 'the words\' bound is the server\'s');
+    expect(_client, contains("<String, dynamic>{'rate': rate, if (words.isNotEmpty) 'body': words}"));
+    // and what comes back is the deal again.
+    expect(door, contains('properties: { deal: DEAL_SCHEMA }'));
+    expect(_client, contains("final Deal? deal = Deal.tryParse(json['deal']);"), reason: 'the answer of the four writes is read as `deal`');
+    // the refusals by code: one answer for a deal that is not the caller's, and a number that is not a rating.
+    expect(door, contains("fail(reply, 404, 'not_found')"));
+    expect(door, contains("fail(reply, 400, 'validation_failed'"));
   });
 
   test('every field the server requires of a DEAL is one the client reads, and the two sides are `owner` and `taker`', () {
@@ -60,6 +86,11 @@ void main() {
     expect(_routes, contains("required: ['propertyId', 'title']"));
     expect(_client, contains("row['propertyId']"));
     expect(_client, contains("row['title']"));
+    // the rating inside it: six fields on the wire, of which the client reads the three it draws (which rating, the stars, the words).
+    expect(_routes, contains("required: ['id', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt']"));
+    for (final String f in <String>['rate', 'body']) {
+      expect(_client, contains("$f = json['$f']"), reason: 'the client never reads the rating\'s `$f`');
+    }
   });
 
   test('the five states are the database\'s, in its order, and the client names each', () {
@@ -78,12 +109,14 @@ void main() {
 
   test('every 409 reason the server sends has a sentence in the client, and the client has none the server does not send', () {
     final String propose = _routes.substring(_routes.indexOf("case 'wanted':"), _routes.indexOf("{ reason: out.outcome }"));
+    final String rating = _review.substring(_review.indexOf("case 'not_confirmed':"), _review.indexOf("{ reason: out.outcome }"));
     final Set<String> server = <String>{
       for (final RegExpMatch m in RegExp(r"case '([a-z_]+)':").allMatches(propose)) m[1]!,
+      for (final RegExpMatch m in RegExp(r"case '([a-z_]+)':").allMatches(rating)) m[1]!,
       for (final RegExpMatch m in RegExp(r"reason: '([a-z_]+)'").allMatches(_routes)) m[1]!,
       RegExp(r"const SETTLED = '([a-z_]+)'").firstMatch(_routes)![1]!,
     };
-    expect(server, <String>{'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', 'voided', 'deal_settled'});
+    expect(server, <String>{'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', 'voided', 'deal_settled', 'not_confirmed', 'already_rated'});
     expect(kDealReasonMessages.keys.toSet(), server);
     // and the rest, by code: a missing deal, a block, the budget.
     expect(_routes, contains("fail(reply, 404, 'not_found')"));

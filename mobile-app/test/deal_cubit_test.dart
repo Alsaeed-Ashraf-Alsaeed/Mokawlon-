@@ -13,13 +13,23 @@ import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 
 const String _chat = 'chat-1';
 
-Deal _deal({String id = 'd-1', String ad = 'a-1', DealPhase phase = DealPhase.proposed, DealSide mine = DealSide.owner}) => Deal(
+Deal _deal({
+  String id = 'd-1',
+  String ad = 'a-1',
+  DealPhase phase = DealPhase.proposed,
+  DealSide mine = DealSide.owner,
+  bool canRate = false,
+  DealReview? review,
+}) =>
+    Deal(
       id: id,
       propertyId: ad,
       propertyTitle: 'شقة $ad',
       phase: phase,
       mine: mine,
       proposedAt: DateTime.utc(2026, 11, 10, 10),
+      canRate: canRate,
+      review: review,
     );
 
 const DealCandidate _a1 = DealCandidate(propertyId: 'a-1', title: 'شقة a-1');
@@ -65,6 +75,11 @@ class _Store implements DealStore {
 
   @override
   Future<Deal> withdraw(String dealId) => _write('withdraw $dealId', _deal(id: dealId, phase: DealPhase.withdrawn));
+
+  @override
+  Future<Deal> review(String dealId, {required double rate, String body = ''}) => _write(
+      'review $dealId $rate $body',
+      _deal(id: dealId, phase: DealPhase.confirmed, mine: DealSide.taker, review: DealReview(id: 'r-1', rate: rate, body: body.trim())));
 }
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
@@ -323,5 +338,97 @@ void main() {
     gate.complete(ThreadDeal(deal: _deal()));
     await read;
     expect(cubit.isClosed, isTrue);
+  });
+
+  group('the person who took the property rates its publisher (S-B)', () {
+    final Deal canRate = _deal(phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true);
+
+    test('only the person who took the property, while the server says they may: nothing is sent otherwise', () async {
+      expect(await cubit.rate('d-1', 5, 'ممتاز'), isFalse, reason: 'nothing read yet');
+      expect(cubit.state.errors, 0, reason: 'a strip that never read has nothing to say');
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker));
+      await cubit.load();
+      expect(await cubit.rate('d-1', 5, ''), isFalse, reason: 'canRate is false: this deal was rated already');
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.owner, canRate: true));
+      await cubit.load();
+      expect(await cubit.rate('d-1', 5, ''), isFalse, reason: 'the publisher never rates their own deal, whatever the flag');
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+    });
+
+    test('the stars and the words go with the deal\'s id; the rating is drawn at once from the answer, then the server is asked again', () async {
+      store.thread = ThreadDeal(deal: canRate, candidates: const <DealCandidate>[_a2]);
+      await cubit.load();
+      final Completer<ThreadDeal> followUp = Completer<ThreadDeal>();
+      store.gate = followUp;
+      expect(await cubit.rate('d-1', 4.5, '  تعامل راقٍ  '), isTrue);
+      expect(store.calls, <String>['read $_chat', 'review d-1 4.5   تعامل راقٍ  ', 'read $_chat']);
+      final Deal now = cubit.state.data!.deal!;
+      expect(now.review!.rate, 4.5);
+      expect(now.canRate, isFalse, reason: 'rated once, for good');
+      expect(cubit.state.data!.candidates.single.propertyId, 'a-2', reason: 'the rest of the thread is kept');
+      expect(cubit.state.busy, isFalse);
+      followUp.complete(ThreadDeal(deal: now));
+      await _settle();
+    });
+
+    test('while one rating is on its way a second tap is ignored: one request, not two', () async {
+      store.thread = ThreadDeal(deal: canRate);
+      await cubit.load();
+      final Completer<Deal> gate = Completer<Deal>();
+      store.writeGate = gate;
+      final Future<bool> first = cubit.rate('d-1', 5, '');
+      expect(await cubit.rate('d-1', 1, 'مرة ثانية'), isFalse);
+      gate.complete(_deal(phase: DealPhase.confirmed, mine: DealSide.taker, review: const DealReview(id: 'r', rate: 5, body: '')));
+      expect(await first, isTrue);
+      expect(store.calls.where((String c) => c.startsWith('review')).length, 1);
+    });
+
+    test('a refusal is said in its own sentence, once, and the strip is read again: the deal was rated meanwhile', () async {
+      store.thread = ThreadDeal(deal: canRate);
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_rated'});
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker));
+      expect(await cubit.rate('d-1', 3, ''), isFalse);
+      expect(cubit.state.error, kDealReasonMessages['already_rated']);
+      expect(cubit.state.errors, 1);
+      await _settle();
+      expect(store.calls.last, 'read $_chat');
+      expect(cubit.state.data!.deal!.canRate, isFalse, reason: 'what the read found: no card to press again');
+    });
+
+    test('THE DEAL THE SHEET WAS OPENED FOR: when the strip shows another by the time it is sent, nothing is sent, the person is told, and the strip is read again', () async {
+      store.thread = ThreadDeal(deal: canRate);
+      await cubit.load();
+      // The publisher confirmed another ad with the same person while the sheet was open, and a read brought it in.
+      store.thread = ThreadDeal(deal: _deal(id: 'd-2', ad: 'a-2', phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true));
+      await cubit.load();
+      final int reads = store.calls.where((String c) => c == 'read $_chat').length;
+      expect(await cubit.rate('d-1', 5, 'ممتاز'), isFalse);
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty, reason: 'not to the deal the person was not looking at, and not to the new one either');
+      expect(cubit.state.error, kDealNotFound);
+      expect(cubit.state.errors, 1);
+      await _settle();
+      expect(store.calls.where((String c) => c == 'read $_chat').length, reads + 1, reason: 'the strip is read again, once: a count, not the last call, which was a read already');
+      expect(cubit.state.busy, isFalse);
+    });
+
+    test('a rating that cannot go, asked after the room is gone, changes nothing and breaks nothing', () async {
+      store.thread = ThreadDeal(deal: canRate);
+      await cubit.load();
+      await cubit.close();
+      expect(await cubit.rate('d-2', 5, ''), isFalse);
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+    });
+
+    test('a rating the deal no longer offers (rated on another phone) is said, not dropped in silence', () async {
+      store.thread = ThreadDeal(deal: canRate);
+      await cubit.load();
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker));
+      await cubit.load();
+      expect(await cubit.rate('d-1', 5, ''), isFalse);
+      expect(cubit.state.error, kDealNotFound);
+      expect(cubit.state.errors, 1);
+      expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+    });
   });
 }

@@ -245,20 +245,59 @@ void main() {
       expect(d.phase, DealPhase.withdrawn);
     });
 
+    test('POST /deals/:id/review carries the stars, and the words only when there are some; it answers the deal with its rating', () async {
+      final Map<String, dynamic> answer = <String, dynamic>{
+        'deal': <String, dynamic>{
+          ..._row(state: 'confirmed', mine: 'taker'),
+          'canRate': false,
+          'review': <String, dynamic>{'id': 'r-1', 'rate': 4.5, 'body': 'تعامل راقٍ', 'writtenAt': '2026-11-10T12:00:00.000Z', 'reply': null, 'repliedAt': null},
+        },
+      };
+      final _Wire w = _Wire((http.Request _) => _ok(answer));
+      final Deal d = await w.api.review(_deal, rate: 4.5, body: '  تعامل راقٍ  ');
+      final http.Request r = w.requests.single;
+      expect(r.method, 'POST');
+      expect(r.url.path, '/api/v1/deals/$_deal/review');
+      expect(jsonDecode(r.body), <String, dynamic>{'rate': 4.5, 'body': 'تعامل راقٍ'}, reason: 'the words are trimmed');
+      expect(r.headers['Authorization'], 'Bearer acc');
+      expect(d.review!.rate, 4.5);
+      expect(d.review!.body, 'تعامل راقٍ');
+      expect(d.canRate, isFalse);
+
+      for (final String none in <String>['', '   ']) {
+        final _Wire bare = _Wire((http.Request _) => _ok(answer));
+        await bare.api.review(_deal, rate: 5, body: none);
+        expect(jsonDecode(bare.requests.single.body), <String, dynamic>{'rate': 5}, reason: 'no words is no `body` key, not an empty one');
+      }
+    });
+
+    test('the words go out at 400 CODE POINTS at most, cut between letters: the route refuses more with a 400', () async {
+      final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': _row(state: 'confirmed', mine: 'taker')}));
+      await w.api.review(_deal, rate: 5, body: 'بَ' * 300);
+      expect(jsonDecode(w.requests.last.body)['body'], 'بَ' * 200, reason: '600 code points were given: 200 letters are 400');
+      await w.api.review(_deal, rate: 5, body: '😀' * 450);
+      expect(jsonDecode(w.requests.last.body)['body'], '😀' * 400);
+      await w.api.review(_deal, rate: 5, body: 'ا' * 400);
+      expect(jsonDecode(w.requests.last.body)['body'], 'ا' * 400, reason: '400 exactly goes whole');
+    });
+
     test('an id is one path segment: it cannot walk to another route', () async {
       final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': _row()}));
       await w.api.answer('a/../b', accept: true);
       await w.api.propose(propertyId: 'x/y', chatId: 'c d');
+      await w.api.review('a/../b', rate: 3);
       expect(w.requests[0].url.toString(), contains('/deals/a%2F..%2Fb/answer'));
       expect(w.requests[1].url.toString(), contains('/properties/x%2Fy/deal'));
+      expect(w.requests[2].url.toString(), contains('/deals/a%2F..%2Fb/review'));
     });
 
-    test('a 200 that carries no deal is a failed call, not a state: for each of the three writes', () async {
+    test('a 200 that carries no deal is a failed call, not a state: for each of the four writes', () async {
       for (final Object? body in <Object?>[<String, dynamic>{}, <String, dynamic>{'deal': null}, <String, dynamic>{'deal': <String, dynamic>{'id': 'x'}}]) {
         final _Wire w = _Wire((http.Request _) => _ok(body!));
         await expectLater(w.api.propose(propertyId: _ad, chatId: _chat), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
         await expectLater(w.api.answer(_deal, accept: true), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
         await expectLater(w.api.withdraw(_deal), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
+        await expectLater(w.api.review(_deal, rate: 5), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
       }
     });
 
@@ -273,16 +312,17 @@ void main() {
   });
 
   group('every refusal reads in its own sentence', () {
-    // The server's reasons, written out: propose (deal-routes.ts), answer, withdraw. A test that read the table to find them
-    // would agree with the table whatever it held.
+    // The server's reasons, written out: propose (deal-routes.ts), answer, withdraw, and the rating's own (S-B). A test that read
+    // the table to find them would agree with the table whatever it held.
     const List<String> reasons = <String>[
       'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', // propose
       'deal_settled', 'voided', // answer and withdraw
+      'not_confirmed', 'already_rated', // review
     ];
 
     String say(String reason) => dealFailureText(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
 
-    test('the seven conflict reasons: each Arabic, none the general line, no two the same', () {
+    test('the nine conflict reasons: each Arabic, none the general line, no two the same', () {
       final Map<String, String> said = <String, String>{for (final String r in reasons) r: say(r)};
       for (final MapEntry<String, String> e in said.entries) {
         expect(e.value, isNot(kApiGenericMessage), reason: '${e.key} reads as the general line');
@@ -295,6 +335,11 @@ void main() {
     test('a settled deal is `deal_settled`; `not_open` is the quote door\'s and keeps its own sentence', () {
       expect(say('deal_settled'), 'سبق الرد على هذا الطلب');
       expect(say('not_open'), 'لم يعد هذا الطلب يستقبل عروضًا', reason: 'D13\'s sentence, pinned by api_messages_test, is not the deal\'s');
+    });
+
+    test('the rating\'s two refusals are literals: a property is rated once, and only after the property was taken', () {
+      expect(say('not_confirmed'), 'لا يمكن التقييم إلا بعد تأكيد أخذ العقار');
+      expect(say('already_rated'), 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى');
     });
 
     test('the wait after a no, the missing deal and the budget say what to do', () {

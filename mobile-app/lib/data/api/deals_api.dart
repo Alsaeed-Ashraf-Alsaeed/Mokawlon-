@@ -10,9 +10,12 @@
 //   POST /properties/:id/deal       {threadId}  the publisher proposes
 //   POST /deals/:id/answer          {accept}    the person named says yes or no
 //   POST /deals/:id/withdraw                    the publisher takes an open proposal back
+//   POST /deals/:id/review      {rate, body?}   the person named rates the publisher, once per property (S-B)
 // Every route is signed and party-only. Its refusals are read BY CODE and, for a conflict, by REASON, in this file's own
 // table first: `not_open` is the quote door's reason (D13) with a sentence of its own in api_messages.dart, and a settled
 // deal's reason is `deal_settled`.
+import '../models/rate__model.dart' show kMaxReviewBodyChars;
+import '../text_cut.dart';
 import 'api_client.dart';
 import 'api_messages.dart';
 import 'secure_token_store.dart';
@@ -65,13 +68,14 @@ class Deal {
   final DateTime proposedAt;
   final DateTime? answeredAt;
 
-  /// The rating the person who took the property gave its publisher (S-B), as both of them read it: null until there is one,
-  /// and null again when a moderator took it down.
+  /// The rating the person who took the property gave its publisher (S-B), as both of them read it: null until there is one.
+  /// (There is no takedown or report path for a property rating, owner 11 Nov, so nothing here promises one.)
   final DealReview? review;
 
-  /// Whether the CALLER may rate now: only the person who took the property, on a confirmed deal, while their pair has no
-  /// rating (one rating per pair, ever). The server decides; a server that does not send it has no ratings yet, so absent
-  /// reads as no.
+  /// Whether the CALLER may rate now: only the person who took the property, on a confirmed deal, while they have not rated
+  /// that property (a property is rated once: owner, 12 Nov 2026, "rating a property should be done only once"). The server
+  /// decides, and until its S-B2 lands it still refuses a second deal of the same pair, whatever the property, with the same
+  /// `already_rated`. A server that does not send it has no ratings yet, so absent reads as no.
   final bool canRate;
 
   /// The server's DEAL object, or null for anything that is not one: a deal with no id or no ad, or a side that is neither,
@@ -172,6 +176,10 @@ abstract class DealStore {
 
   /// The publisher takes an open proposal back; answers the deal as it now stands (withdrawn).
   Future<Deal> withdraw(String dealId);
+
+  /// The person who took the property rates its publisher, once per property (S-B); answers the deal as it now stands, with its
+  /// review.
+  Future<Deal> review(String dealId, {required double rate, String body = ''});
 }
 
 class DealApi implements DealStore {
@@ -203,6 +211,18 @@ class DealApi implements DealStore {
   Future<Deal> withdraw(String dealId) async =>
       _deal(await _client.postJson('/deals/${Uri.encodeComponent(dealId)}/withdraw', <String, dynamic>{}, auth: true));
 
+  @override
+  Future<Deal> review(String dealId, {required double rate, String body = ''}) async {
+    // The route refuses more than 400 CODE POINTS (kMaxReviewBodyChars) with a 400. The rating sheet stops the words there
+    // already; whatever else reaches this door is cut here, between letters, so a rating is never lost to a count.
+    final String words = cutTextToCodePoints(body.trim(), kMaxReviewBodyChars);
+    return _deal(await _client.postJson(
+      '/deals/${Uri.encodeComponent(dealId)}/review',
+      <String, dynamic>{'rate': rate, if (words.isNotEmpty) 'body': words},
+      auth: true,
+    ));
+  }
+
   /// A 200 that does not carry a deal is not an answer the person can act on: read as a failed call, so the strip says
   /// so and reads the thread again instead of drawing a state nobody sent.
   Deal _deal(Map<String, dynamic> json) {
@@ -213,7 +233,8 @@ class DealApi implements DealStore {
 }
 
 /// The sentences of the deal's refusals, by the conflict's REASON (propose: the first five; answer: `deal_settled`,
-/// `voided`; withdraw: `deal_settled`). A person's own ad and own thread are all these name, so each says what to do.
+/// `voided`; withdraw: `deal_settled`; review: `not_confirmed`, `already_rated`). A person's own ad and own thread are all
+/// these name, so each says what to do.
 const Map<String, String> kDealReasonMessages = <String, String>{
   'wanted': 'لا يُغلق إعلان «مطلوب» بهذه الطريقة، أغلقه من إعلاناتي',
   'not_live': 'هذا الإعلان لم يعد منشورًا، فلا يمكن تأكيد الاتفاق عليه',
@@ -222,6 +243,8 @@ const Map<String, String> kDealReasonMessages = <String, String>{
   'declined_recently': 'رفض الطرف الآخر هذا الطلب قبل قليل، حاول مرة أخرى بعد يوم',
   'deal_settled': 'سبق الرد على هذا الطلب',
   'voided': 'هذا الإعلان لم يعد منشورًا، فأُلغي طلب التأكيد',
+  'not_confirmed': 'لا يمكن التقييم إلا بعد تأكيد أخذ العقار',
+  'already_rated': 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى',
 };
 
 /// A deal that is not there for the caller (404): an ad or a thread that is not theirs, or a person who never contacted this ad.
