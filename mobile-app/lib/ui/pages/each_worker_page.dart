@@ -592,16 +592,23 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              if (countTo == null)
-                Text(value, style: numberStyle)
-              else
-                AnimatedCount(
-                  value: countTo,
-                  builder: (BuildContext context, double v) => Text(
-                    v.toStringAsFixed(decimals),
-                    style: numberStyle,
-                  ),
+              // Held to its third of the row, and shrunk to fit it rather than cut: the hourly rate is free text and ran
+              // past the third (the owner, 12 Nov 2026: «the hourly rate is overflowed»). A figure that fits is drawn as before.
+              Flexible(
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: countTo == null
+                      ? Text(value, maxLines: 1, style: numberStyle)
+                      : AnimatedCount(
+                          value: countTo,
+                          builder: (BuildContext context, double v) => Text(
+                            v.toStringAsFixed(decimals),
+                            maxLines: 1,
+                            style: numberStyle,
+                          ),
+                        ),
                 ),
+              ),
               SizedBox(width: 4.w),
               Icon(icon, size: 15.r, color: color),
             ],
