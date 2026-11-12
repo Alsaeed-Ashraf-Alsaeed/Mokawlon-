@@ -18,6 +18,8 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const MOD = '+966590014004', POSTER = '+966590014005';
 const TAG = 'g5-completed-';
+/** Refused adverts the plan test adds so the whole history is much wider than any tab, as in production. */
+const PAD = 400;
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048, publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
@@ -96,7 +98,10 @@ type Row = { id: string; title: string; status: string; dealStatus?: string };
 async function walk(app: ReturnType<typeof buildServer>, url: string, tab: string): Promise<string[]> {
   const out: string[] = [];
   let cursor: string | null = null;
-  for (let n = 0; n < 20; n++) {
+  // Bounded by the tab, not by this file: the database is shared with every other suite running beside it, whose sold
+  // and closed adverts sit in these tabs too (older than the fixture's 2099 rows, so after them). 20 pages was enough only
+  // while the tab held little else.
+  for (let n = 0; n < 2000; n++) {
     const res: { statusCode: number; body: string; json(): unknown } = await app.inject({
       method: 'GET', url: `${url}?status=${tab}&limit=2${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, headers: me.headers });
     assert.equal(res.statusCode, 200, `${url}?status=${tab}: ${res.body}`);
@@ -177,10 +182,40 @@ describe('«المكتملة»: sold and rented adverts leave «المنشورة
         return found;
       } finally { await c.query('ROLLBACK'); c.release(); }
     };
-    assert.equal(await plan('properties', 'completed'), 'properties_history_completed');
-    assert.equal(await plan('properties', 'published'), 'properties_history_published');
-    assert.equal(await plan('listings', 'completed'), 'listings_history_completed');
-    assert.equal(await plan('listings', 'published'), 'listings_history_published');
+    // The planner chooses by cost, and on a near-empty table the tab's own index and the whole history's
+    // (`*_history`, every live advert, filtered) cost about the same, so which one won followed whatever the
+    // suites running beside this one had left in the table and when autovacuum last analyzed it: green in
+    // one pre-push run, `listings_history` in the next on the same tree. So the planner is given the
+    // shape it will meet in production — the history much wider than any one tab — by adverts that sit in
+    // `*_history` and in no tab index here (refused, dated 2000, the poster's), and fresh statistics.
+    await etl(async () => {
+      await owner!.query(`INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, status, deal_status, posted_at, updated_at, reviewed_at)
+        SELECT $1, 'g5-pad-p-' || g, 'g5-pad-' || g, 'apartment', 'wantedBuy', 'wanted', 'rejected', 'available', d, d, d
+          FROM generate_series(1, ${PAD}) g, LATERAL (SELECT '2000-01-01T00:00:00Z'::timestamptz + make_interval(mins => g) AS d) t`, [poster]);
+      await owner!.query(`INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, status, deal_status, posted_at, updated_at, reviewed_at)
+        SELECT $1, 'g5-pad-l-' || g, 'g5-pad-' || g, 'cement', 'wantedBuy', 'wanted', 'rejected', 'available', d, d, d
+          FROM generate_series(1, ${PAD}) g, LATERAL (SELECT '2000-01-01T00:00:00Z'::timestamptz + make_interval(mins => g) AS d) t`, [poster]);
+    });
+    try {
+      await owner!.query('ANALYZE properties, listings');
+      const tuples = async (name: string) => Number((await owner!.query('SELECT reltuples FROM pg_class WHERE relname = $1', [name])).rows[0].reltuples);
+      for (const t of ['properties', 'listings'] as const) {
+        const wide = await tuples(`${t}_history`);
+        for (const tab of ['completed', 'published'] as const) {
+          const narrow = await tuples(`${t}_history_${tab}`);
+          assert.ok(wide >= 2 * narrow, `CONTROL: ${t}_history (${wide}) is at least twice ${t}_history_${tab} (${narrow}); if not, the database is busier than this fixture assumes`);
+        }
+      }
+      assert.equal(await plan('properties', 'completed'), 'properties_history_completed');
+      assert.equal(await plan('properties', 'published'), 'properties_history_published');
+      assert.equal(await plan('listings', 'completed'), 'listings_history_completed');
+      assert.equal(await plan('listings', 'published'), 'listings_history_published');
+    } finally {
+      await etl(async () => {
+        await owner!.query("DELETE FROM properties WHERE owner_id = $1 AND slug LIKE 'g5-pad-%'", [poster]);
+        await owner!.query("DELETE FROM listings WHERE owner_id = $1 AND slug LIKE 'g5-pad-%'", [poster]);
+      });
+    }
     const pred = async (name: string) => String((await owner!.query(
       'SELECT pg_get_expr(i.indpred, i.indrelid) AS p FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = $1', [name])).rows[0].p);
     assert.match(await pred('properties_history_published'), /deal_status <> 'closed'/);
