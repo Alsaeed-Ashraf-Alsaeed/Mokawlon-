@@ -7,14 +7,39 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.window.SplashScreenView
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.Proxy
+import kotlin.math.abs
 
 class MainActivity : FlutterActivity() {
 
+    /**
+     * Whether nothing of the OS launch screen is left over Flutter. `SplashPage`
+     * asks ([LAUNCH_CHANNEL], `awaitGone`) and stays on its lockup until it is.
+     *
+     * True from the start below Android 12, whose launch screen goes with
+     * Flutter's first frame, and for an activity re-created from saved state:
+     * that one opens on no launch screen, or on a snapshot of its last screen,
+     * and is never handed one, so nothing would ever answer.
+     */
+    private var launchScreenGone = false
+
+    /** Whether Flutter still draws its lockup under the launch screen: until `SplashPage` says it is leaving. */
+    private var flutterOnItsLockup = true
+
+    /** The launch screen the system handed over (a `SplashScreenView`), until it is removed. */
+    private var launchScreen: View? = null
+
+    /** `awaitGone` calls not answered yet. */
+    private val waitingForLaunchScreen = mutableListOf<MethodChannel.Result>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
+        launchScreenGone = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || savedInstanceState != null
         super.onCreate(savedInstanceState)
         removeLaunchScreenWithoutItsFade()
         createDefaultNotificationChannel()
@@ -22,52 +47,111 @@ class MainActivity : FlutterActivity() {
     }
 
     /**
-     * Takes the Android 12+ launch screen away in one frame, instead of the
-     * system's default exit.
+     * Takes the Android 12+ launch screen away in one frame, over Flutter's
+     * identical lockup, and only then lets `SplashPage` go on.
      *
-     * The default exit fades the icon out first and reveals the app after it.
-     * In between, neither layer shows the lockup, and the owner saw that as a
-     * second splash (12 Nov 2026: «there are two splash screens one after the
-     * other»). Recorded on an Android 14 phone at 10 frames a second, the
-     * lockup went to about 15%, then (once `SplashPage.precacheLockup` put the
-     * artwork in Flutter's first frame) to about 35%, over three frames, on a
-     * green ground that never changed.
+     * The system's default exit fades the icon out first and reveals the app
+     * after it. In between, neither layer shows the lockup, and the owner saw
+     * that as a second splash (12 Nov 2026: «there are two splash screens one
+     * after the other»). So this activity takes the launch screen over (the
+     * exit listener) and removes it itself. Flutter's first frame is the
+     * lockup to the pixel, in the same place, so removing the launch screen
+     * over it shows nothing, provided two things hold. Both were measured
+     * false on Small_Phone (API 36, debug build, three cold starts, logcat
+     * marks and the recorder's clock on every frame, 12 Nov 2026):
      *
-     * Flutter holds this window until its first frame is drawn
-     * (`delayFirstAndroidViewDraw`), and that frame is the lockup to the pixel,
-     * in the same place. So the screen removed here is the same picture as the
-     * one under it, and removing it at once shows nothing.
+     * 1. Flutter must still be on its lockup. It was not: `SplashPage` went on
+     *    to the first page 1.2 to 1.9 s before the system handed the launch
+     *    screen over, so its cross-fade and the seal's band played under the
+     *    launch screen, and its removal cut straight to a finished page. Now
+     *    `SplashPage` waits for [launchScreenGone] ([LAUNCH_CHANNEL]).
+     * 2. Nothing between the two may show bare green. It did, for 38 to 88 ms
+     *    in every run: the icon lives on a surface of its own (a SurfaceView),
+     *    which went a frame or two before the launch screen's green did, and
+     *    once at the hand-over too, the green drawn a frame before the icon.
+     *    So the launch screen's green is cleared before its first frame is
+     *    drawn here ([clearsTheGround]): from then on, any frame without the
+     *    icon shows Flutter's lockup under it, never green.
      *
      * `remove()` puts back the system bar colours from before Dart ran.
      * `updateSystemUiOverlays()` re-applies `SplashPage`'s, as the embedding's
      * own note on this API says to do.
      *
-     * The cost, measured on 7 Nov when this listener played a fade: the
-     * callback runs on the main thread, and on a busy debug build it arrived
-     * 1.6 s after `SplashPage` first built. Then, `SplashPage` was a 1.85 s
-     * animation and the delay hid most of it. Now `SplashPage` is the same
-     * still, so a late callback only keeps the same picture up longer. If it
-     * comes after the route has gone on, the screen cuts to the destination
-     * instead of fading. Neither is a second splash.
+     * If `SplashPage` stops waiting before the launch screen is handed over
+     * (its bound), it says so (`leaving`), the green is kept, and the launch
+     * screen is removed as soon as it comes: a cut to the page, as before.
      */
     private fun removeLaunchScreenWithoutItsFade() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        // The system adds the launch screen it hands over to this window's
+        // decor view, and draws it on the next frame: cleared here, it is never
+        // drawn green over Flutter's lockup.
+        (window.decorView as? ViewGroup)?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View, child: View) {
+                if (child !is SplashScreenView) return
+                (parent as? ViewGroup)?.setOnHierarchyChangeListener(null)
+                clearsTheGround(child)
+            }
+
+            override fun onChildViewRemoved(parent: View, child: View) {}
+        })
         splashScreen.setOnExitAnimationListener { view ->
+            launchScreen = view
             // Only once the icon's own animation has landed. Its last frame is
             // the lockup at SplashPage's size, so a removal before that would
-            // snap a larger lockup to the smaller one. The platform reports
-            // the start on the uptime clock. The wait is clamped to the
-            // animation's own length, so a reading on another clock costs at
-            // most that, and never holds the screen beyond it.
+            // snap a larger lockup to the smaller one. Clamped to the
+            // animation's own length, so a reading off by a clock never holds
+            // the screen beyond it.
             val start = view.iconAnimationStart?.toEpochMilli()
             val length = view.iconAnimationDuration?.toMillis() ?: 0L
-            val left = if (start == null) 0L
-                else (start + length - SystemClock.uptimeMillis()).coerceIn(0L, length)
-            view.postDelayed({
-                view.remove()
-                updateSystemUiOverlays()
-            }, left)
+            val left = if (start == null || !flutterOnItsLockup) 0L
+                else (start + length - nowOnTheClockOf(start)).coerceIn(0L, length)
+            view.postDelayed({ removeLaunchScreen() }, left)
         }
+    }
+
+    /**
+     * Clears the launch screen's green, so what shows where its icon is not is
+     * Flutter's identical lockup. Only while Flutter is on that lockup: over a
+     * page, the green is what hides the page until the launch screen goes.
+     */
+    private fun clearsTheGround(view: View) {
+        if (flutterOnItsLockup) view.background = null
+    }
+
+    /**
+     * Removes the launch screen, if one is held, and answers every `awaitGone`.
+     * If its green is still there (it was handed over without passing
+     * [clearsTheGround]) and Flutter is on its lockup, the green goes first and
+     * the icon [SETTLE_MS] later, so the frame between them is the lockup.
+     */
+    private fun removeLaunchScreen() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+        val view = launchScreen as? SplashScreenView ?: return
+        if (flutterOnItsLockup && view.background != null) {
+            clearsTheGround(view)
+            view.postDelayed({ removeLaunchScreen() }, SETTLE_MS)
+            return
+        }
+        launchScreen = null
+        view.remove()
+        updateSystemUiOverlays()
+        launchScreenGone = true
+        waitingForLaunchScreen.forEach { it.success(true) }
+        waitingForLaunchScreen.clear()
+    }
+
+    /**
+     * Now, on the clock [start] was read from. `iconAnimationStart` is an
+     * Instant, and on Small_Phone (API 36) it was on the wall clock
+     * (1794520644614), not on uptime (197065). Read against uptime, as this
+     * file did, the wait came out at its clamp, the whole second, on every
+     * start. The nearer of the two clocks is the one it was read from.
+     */
+    private fun nowOnTheClockOf(start: Long): Long {
+        val wall = System.currentTimeMillis()
+        val up = SystemClock.uptimeMillis()
+        return if (abs(wall - start) <= abs(up - start)) wall else up
     }
 
     /**
@@ -122,6 +206,25 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "glEsVersion" -> result.success(glEsVersion())
+                    else -> result.notImplemented()
+                }
+            }
+        // `SplashPage`'s side of the launch screen: it asks whether the launch
+        // screen is gone and leaves only then, and says when it leaves.
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LAUNCH_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "awaitGone" ->
+                        if (launchScreenGone) result.success(true) else waitingForLaunchScreen.add(result)
+                    "leaving" -> {
+                        // Flutter's lockup is about to change: a launch screen
+                        // still held goes now, over its last frame.
+                        flutterOnItsLockup = false
+                        waitingForLaunchScreen.forEach { it.success(false) }
+                        waitingForLaunchScreen.clear()
+                        removeLaunchScreen()
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -183,5 +286,11 @@ class MainActivity : FlutterActivity() {
 
         /** Must match `MapsConfig._deviceChannel`. */
         const val DEVICE_CHANNEL = "mokawlon/device"
+
+        /** Must match `launchScreenChannel` in `splash_page.dart`. */
+        const val LAUNCH_CHANNEL = "mokawlon/launch"
+
+        /** From clearing the green to removing the icon: room for the frame without the green to reach the screen. */
+        const val SETTLE_MS = 100L
     }
 }

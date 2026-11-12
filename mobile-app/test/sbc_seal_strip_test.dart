@@ -230,6 +230,11 @@ void main() {
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
       SealFrame.held.value = true; // the state at process start
+      // MainActivity has removed the OS launch screen when the splash asks, so the splash goes on at once.
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(launchScreenChannel, (MethodCall call) async => call.method == 'awaitGone' ? true : null);
+      addTearDown(() =>
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.setMockMethodCallHandler(launchScreenChannel, null));
       await tester.pumpWidget(ScreenUtilInit(
         key: UniqueKey(),
         designSize: const Size(400, 800),

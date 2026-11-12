@@ -52,9 +52,18 @@ It does three things you do not want:
   fades the icon out first and reveals the app after it, so the lockup dipped to ~30% for about 300 ms and to nothing
   for one frame (Small_Phone, 30 fps). `MainActivity.removeLaunchScreenWithoutItsFade` now removes the launch screen
   in one frame, once the icon animation has landed (the wait is clamped to the animation's length). It then re-applies
-  Flutter's system bars. Underneath is `SplashPage`'s first frame, the same lockup to the pixel: since 12 Nov its two
-  images are decoded before `runApp` (`SplashPage.precacheLockup`). Measured: no frame under 80% of the lockup; the
-  splash lasts ~0.3 s longer on a debug build.
+  Flutter's system bars. Underneath has to be `SplashPage`'s first frame, the same lockup to the pixel: since 12 Nov
+  its two images are decoded before `runApp` (`SplashPage.precacheLockup`). Measured: no frame under 80% of the
+  lockup.
+* **`SplashPage` leaves only once the launch screen is gone, and the launch screen is never green over it.** One blink
+  was left after that: a frame or two of bare green before the first page. Logged on one clock (12 Nov, Small_Phone,
+  three cold starts, the recorder's clock on every frame, `taker/splash3`), it had three causes. `SplashPage` had gone on
+  to the first page 1.2–1.9 s before the system handed the launch screen over, so it was NOT underneath. The icon wait
+  read a wall-clock start against uptime, so it always waited its whole second. And the removal showed 38–88 ms of
+  green, because the icon is on a surface of its own and went before the green. Now `SplashPage` (Android) waits on its
+  lockup for `MainActivity`'s «gone» (channel `mokawlon/launch`, at most 4 s), the launch screen's green is cleared as
+  it is added to the window, and the icon wait reads the start on its own clock. Measured after: no green frame, the
+  launch screen removed before the route moves, and the first page about 2 s sooner on a debug build.
 * **Every element starts hidden, through its animator's own start value.** An `<objectAnimator>`'s `valueFrom` is on
   screen from the first frame whatever its `startOffset` — the ring was a visible faint circle for as long as the
   process took to start, because its alpha began at 0.45 and only animated after 380 ms. The ring now uses a keyframe

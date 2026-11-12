@@ -64,7 +64,8 @@ import 'welcome_screen.dart';
 /// under it. Android no longer plays that animation (below). Since 12 Nov,
 /// `MainActivity` does register the listener, but only to remove the launch
 /// screen in one frame once its icon animation has landed (see the next
-/// paragraph). A late callback now only keeps the same still up longer.
+/// paragraph), and this route waits for that removal before it leaves (the
+/// last paragraph of this section).
 ///
 /// The exit used to have a one-to-three-frame dip, which this comment once put
 /// down to the OS and called not this file's to fix. It was this file's: the
@@ -87,7 +88,22 @@ import 'welcome_screen.dart';
 /// Measured on Small_Phone (API 36, debug build, network off), the same cold
 /// start before and after: nine frames under 80% of the settled lockup before,
 /// none after. The splash lasted 3.8 s against 3.5 s, because the removal
-/// waits for the icon animation to land.
+/// waited for the icon animation to land (read on the wrong clock, it always
+/// waited the whole second; see the next paragraph).
+///
+/// That left one blink: a frame or two of bare green before the first page
+/// (phone lane, splash-8770; 38 to 88 ms in each of three cold starts on
+/// Small_Phone, 12 Nov 2026). Logged on one clock with the recorder's, this
+/// route had gone on to the first page 1.2 to 1.9 s before the system even
+/// handed its launch screen over, so the cross-fade and the seal's band played
+/// under the launch screen, and its removal cut to a finished page. The green
+/// was the launch screen's own: its icon is on a surface of its own, which
+/// went a frame or two before the green did. So on Android this route now
+/// stays on its lockup until `MainActivity` says the launch screen is gone
+/// ([launchScreenChannel]), for at most [_launchScreenBound], and
+/// `MainActivity` clears the launch screen's green before it is first drawn,
+/// so a frame without its icon shows this route's lockup. The cross-fade is
+/// seen, and nothing between the two is green.
 ///
 /// That reproduction is why the artwork is split into [_markAsset] and
 /// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with
@@ -125,6 +141,13 @@ class SplashPage extends StatefulWidget {
   /// always went on to. iOS keeps the animation: its launch screen is a still,
   /// and this is the only brand moment it has.
   static bool skipsAnimationOn(TargetPlatform platform) =>
+      platform == TargetPlatform.android;
+
+  /// Whether this route waits for the OS launch screen to go before it leaves
+  /// on [platform]: on Android, where `MainActivity` removes it over this
+  /// route's lockup and says when ([launchScreenChannel]). iOS draws its
+  /// launch screen away itself, under the animation.
+  static bool waitsForLaunchScreenOn(TargetPlatform platform) =>
       platform == TargetPlatform.android;
 
   /// Decodes both halves of the lockup into the image cache, so this route's
@@ -169,6 +192,49 @@ const String _wordmarkAsset = 'assets/images/splash_wordmark.png';
 /// anyway. Two small PNGs decode in tens of milliseconds, and the OS launch
 /// screen covers the wait.
 const Duration _precacheBound = Duration(seconds: 1);
+
+/// Where `MainActivity` (`LAUNCH_CHANNEL`) answers for the OS launch screen:
+/// `awaitGone` answers true once it is gone, at once if it already is, and
+/// `leaving` tells it this route is about to change its lockup.
+@visibleForTesting
+const MethodChannel launchScreenChannel = MethodChannel('mokawlon/launch');
+
+/// How long this route waits on its lockup for the OS launch screen to go
+/// before it leaves anyway. Measured on Small_Phone (debug build), the system
+/// handed the launch screen over 1.2 to 1.9 s after this route's first frame,
+/// and it goes at once from there. Running out costs nothing worse than
+/// before this wait: the launch screen is removed over the first page.
+const Duration _launchScreenBound = Duration(seconds: 4);
+
+/// Whether `MainActivity` said the OS launch screen is gone within
+/// [_launchScreenBound]. False when it did not (no launch screen was shown)
+/// or cannot answer (no handler: a widget test, another platform).
+Future<bool> _launchScreenGone() async {
+  try {
+    return await launchScreenChannel
+            .invokeMethod<bool>('awaitGone')
+            .timeout(_launchScreenBound) ??
+        false;
+  } on TimeoutException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  } on PlatformException {
+    return false;
+  }
+}
+
+/// Tells `MainActivity` this route is about to leave its lockup, so a launch
+/// screen it still holds goes now, over the lockup's last frame.
+Future<void> _tellLaunchScreenLeaving() async {
+  try {
+    await launchScreenChannel.invokeMethod<void>('leaving');
+  } on MissingPluginException {
+    // No handler (a widget test, another platform): nobody to tell.
+  } on PlatformException {
+    // Nothing this route could do about it; the launch screen goes on its own.
+  }
+}
 
 /// Resolves [image] once and completes when its first frame is in the cache,
 /// or when it fails. Then it lets go, as `precacheImage` does, and the cache
@@ -279,18 +345,24 @@ class _SplashPageState extends State<SplashPage>
   /// context and the timeline has to be started from there anyway.
   bool _started = false;
 
+  /// Whether [_leave] waits for the OS launch screen to go: read with the
+  /// platform, in the first build.
+  bool _waitsForLaunchScreen = false;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
+    _waitsForLaunchScreen = SplashPage.waitsForLaunchScreenOn(Theme.of(context).platform);
 
     if (SplashPage.skipsAnimationOn(Theme.of(context).platform)) {
       // Nothing is started, so every animated value stays at its identity and
       // this frame is the launch image. Routing waits for that frame to be on
       // screen: `_leave` replaces this route, and a route replaced inside its
       // own first build would never have been shown at all, which leaves the
-      // OS launch screen to cut straight to the destination.
+      // OS launch screen to cut straight to the destination. `_leave` then
+      // waits for the OS launch screen itself to go, over this frame.
       WidgetsBinding.instance.addPostFrameCallback((_) => _leave());
       return;
     }
@@ -348,8 +420,19 @@ class _SplashPageState extends State<SplashPage>
     // the dwell; on a slow link this holds the splash for the remainder of
     // the check's own 5-second timeout rather than holding the launch image
     // for all of it. Fails open, like the check.
-    final AppVersionStatus status = await (AppVersionGate.pending ??
-        Future<AppVersionStatus>.value(AppVersionGate.current));
+    //
+    // On Android, waited on together with the OS launch screen: it is removed
+    // over this route's lockup, so the route stays until it is gone, and the
+    // cross-fade below is then seen rather than played under it (see the
+    // class comment).
+    final List<Object> ready = await Future.wait<Object>(<Future<Object>>[
+      AppVersionGate.pending ?? Future<AppVersionStatus>.value(AppVersionGate.current),
+      if (_waitsForLaunchScreen) _launchScreenGone(),
+    ]);
+    final AppVersionStatus status = ready.first as AppVersionStatus;
+    // Said before the route changes, so a launch screen still held (the wait
+    // ran out) goes over this lockup and not over the next page.
+    if (_waitsForLaunchScreen) unawaited(_tellLaunchScreenLeaving());
     if (!mounted) return;
     if (status.mustUpdate) {
       // The update wall is a dead end the seal has no business on, and it is the one place the band is never let go.
