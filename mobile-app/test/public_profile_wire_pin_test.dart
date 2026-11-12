@@ -69,7 +69,62 @@ void main() {
     expect(_client, contains('return parseRatingsRead(json);'));
     // the query: the server takes `kind` and `cursor` and refuses any other name
     expect(_routes, contains("properties: { kind: { type: 'string', enum: [...RATING_KINDS] }, cursor: { type: 'string', maxLength: 400 } }"));
-    expect(RegExp(r"'(\w+)': ").allMatches(RegExp(r'query: <String, Object\?>\{([^}]*)\}').firstMatch(_client)![1]!).map((RegExpMatch m) => m[1]).toSet(),
+    expect(RegExp(r"'(\w+)': ").allMatches(RegExp(r"/ratings',\s*query: <String, Object\?>\{([^}]*)\}").firstMatch(_client)![1]!).map((RegExpMatch m) => m[1]).toSet(),
         <String>{'kind', 'cursor'});
+  });
+
+  // S-C2: what the person publishes. The server's own file for it, read beside the client.
+  final String lists = _read('../backend/api/src/profile-list-routes.ts');
+
+  test('S-C2 THE THREE LISTS are the server\'s three routes, by the client\'s own names, through the same doors and the same signing', () {
+    expect(RegExp(r"app\.get\('([^']+)'").allMatches(lists).map((RegExpMatch m) => m[1]).toList(),
+        <String>[for (final ProfileList l in ProfileList.values) '/api/v1/profiles/:door/:key/${l.name}']);
+    expect(_client, contains("'\${path(door, key)}/\${list.name}'"));
+    // the same doors (the profile's PARAMS, keyed by its DOORS) and the same caller rule (its one profileReader: a guest is refused
+    // only by-thread), so the client signs a list exactly as it signs the profile
+    expect(RegExp(r'schema: \{ params: PARAMS,').allMatches(lists).length, 3);
+    expect(lists, contains('const { viewer, perCaller, asWho, refused } = profileReader(deps);'));
+    expect(RegExp(r'const who = await viewer\(req, reply\); if \(!who\) return reply;').allMatches(lists).length, 3);
+    expect(RegExp(r'auth: door\.signed,\s*authIfSignedIn: !door\.signed\b').allMatches(_client).length, 3,
+        reason: 'the profile, its ratings and its lists are signed the same way');
+  });
+
+  test('S-C2 EACH ITEM IS ITS BOARD\'S CARD, so the client reads it with that board\'s own parser', () {
+    // Each route's page holds the board's card schema, imported from the board's own module ...
+    final Map<String, String> schemaOf = <String, String>{
+      for (final RegExpMatch m in RegExp(r"app\.get\('/api/v1/profiles/:door/:key/(\w+)', \{\s*schema: \{[^}]*?pageOf\((.+?)\), \.\.\.REFUSALS")
+          .allMatches(lists))
+        m[1]!: m[2]!,
+    };
+    expect(schemaOf, <String, String>{
+      'properties': "{ type: 'array', items: PROPERTY_CARD_SCHEMA }",
+      'listings': "{ type: 'array', items: LISTING_CARD_SCHEMA }",
+      'projects': 'REQUEST_PAGE_SCHEMA.properties.items',
+    });
+    expect(lists, contains("import { PROPERTY_CARD_SCHEMA } from '../../core/src/properties.ts';"));
+    expect(lists, contains("import { LISTING_CARD_SCHEMA } from '../../core/src/listings.ts';"));
+    expect(lists, contains("import { REQUEST_PAGE_SCHEMA } from '../../core/src/requests.ts';"));
+    // ... and the client hands each card to the parser its board uses (properties_api, listings_api, requests_api).
+    expect(_client, contains('Property.fromJson(propertyJsonFromApi(m, names), id: m[\'id\'] as String, isCard: true)'));
+    expect(_client, contains('Listing.fromJson(listingJsonFromApi(m, names), id: m[\'id\'] as String, isCard: true)'));
+    expect(_client, contains('AskedService.fromJson(requestJsonFromBoard(m, names, trades))'));
+    // The page: {items, nextCursor}, the cursor a string or null, and `cursor` the only query name the server takes.
+    expect(lists, contains("required: ['items', 'nextCursor'],"));
+    expect(lists, contains("properties: { items, nextCursor: { type: ['string', 'null'] } },"));
+    expect(_client, contains("json['items']"));
+    expect(_client, contains("json['nextCursor']"));
+    expect(lists, contains("const QUERY = {\n  type: 'object', additionalProperties: false, properties: { cursor: { type: 'string', maxLength: 400 } },\n} as const;"));
+    expect(RegExp(r"'(\w+)': ").allMatches(RegExp(r"/\$\{list\.name\}',\s*query: <String, Object\?>\{([^}]*)\}").firstMatch(_client)![1]!).map((RegExpMatch m) => m[1]).toSet(),
+        <String>{'cursor'});
+  });
+
+  test('S-C2 A MISS is the profile\'s one 404, read as an empty list; a cursor of another list is the server\'s 400, which the client '
+      'never sends (each tab keeps its own)', () {
+    expect(RegExp(r"if \(r\.out === null\) return fail\(reply, (\d+), '(\w+)'\)").allMatches(lists).map((RegExpMatch m) => '${m[1]} ${m[2]}').toList(),
+        <String>['404 not_found']);
+    expect(lists, contains("if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');"));
+    final String list = RegExp(r'Future<Map<String, dynamic>\?> _list\([^]*?\n  \}\n').firstMatch(_client)![0]!;
+    expect(list, contains('if (e.status == 404) return null;'));
+    expect(RegExp(r'if \(json == null\) return const ProfileItems<\w+>\(<\w+>\[\], null\);').allMatches(_client).length, 3);
   });
 }

@@ -14,11 +14,23 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/listings_api.dart';
 import 'package:real_state/data/api/my_ratings_api.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/public_profile_api.dart';
+import 'package:real_state/data/api/requests_api.dart';
 import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/api/trades_api.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
+import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
+import 'package:real_state/ui/widgets/project_card.dart';
+import 'package:real_state/ui/widgets/properties/property_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 
@@ -80,8 +92,47 @@ class _Wire {
       return answer(req);
     }),
   );
-  late final PublicProfileApi api = PublicProfileApi(client);
+  late final PublicProfileApi api = PublicProfileApi(client, places: PlacesApi(client), trades: TradesApi(client));
 }
+
+// S-C2: the catalogues a card's ids are read with, and one card of each board as that board's route writes it.
+const Map<String, dynamic> _places = <String, dynamic>{
+  'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+  'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false}],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 100, 'cityId': 11, 'name': 'النهضة'}],
+};
+const Map<String, dynamic> _trades = <String, dynamic>{
+  'items': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}],
+};
+final PlaceNames _names = PlaceNames.fromJson(_places);
+
+Map<String, dynamic> _propertyCard(String id) => <String, dynamic>{
+      'id': id, 'slug': 'فيلا-$id', 'title': 'فيلا $id', 'description': 'وصف', 'propertyType': 'villa',
+      'offerType': 'sale', 'offerGroup': 'sale', 'advertiserRole': 'owner', 'cityId': 11, 'regionId': 1,
+      'districtId': 100, 'districtRaw': null, 'area': 300, 'price': 900, 'priceNegotiable': false,
+      'dealStatus': 'available', 'adLicenseNumber': 'L-$id', 'adLicenseExpiry': '2027-12-31',
+      'coverImage': null, 'postedAt': '2026-11-10T07:00:00.000Z', 'rooms': 5, 'bedrooms': 4, 'bathrooms': null, 'floors': 2,
+    };
+
+Map<String, dynamic> _listingCard(String id) => <String, dynamic>{
+      'id': id, 'slug': 'اسمنت-$id', 'title': 'أسمنت $id', 'description': 'وصف', 'categoryKey': 'cement',
+      'offerType': 'sale', 'offerGroup': 'sale', 'condition': 'isNew', 'brand': 'ب', 'model': null,
+      'quantity': null, 'minOrder': 5, 'unitKey': 'ton', 'unitRaw': null, 'price': null, 'priceText': 'عند الطلب',
+      'priceUnit': 'perUnit', 'priceNegotiable': true, 'vatIncluded': false, 'cityId': 11, 'regionId': 1,
+      'districtId': 100, 'districtRaw': null, 'deliveryScope': 'city', 'deliveryAvailable': true,
+      'dealStatus': 'available', 'coverImage': null, 'postedAt': '2026-11-10T07:00:00.000Z',
+    };
+
+Map<String, dynamic> _projectCard(String id) => <String, dynamic>{
+      'id': id, 'slug': 'سباكة-$id', 'details': 'تمديد سباكة $id', 'trades': <int>[3], 'photoCount': 0,
+      'cityId': 11, 'regionId': 1, 'districtId': null, 'projectTypeKey': null, 'contractScope': null,
+      'budgetMin': 5000, 'budgetMax': 15000, 'isUrgent': false, 'applicationsCount': 0,
+      'publishedAt': '2026-11-10T07:00:00.000Z', 'views': 3, 'status': 'open',
+    };
+
+Property _property(String id) => Property.fromJson(propertyJsonFromApi(_propertyCard(id), _names), id: id, isCard: true);
+Listing _listing(String id) => Listing.fromJson(listingJsonFromApi(_listingCard(id), _names), id: id, isCard: true);
+AskedService _project(String id) => AskedService.fromJson(requestJsonFromBoard(_projectCard(id), _names, TradeNames.fromJson(_trades)));
 
 /// A store answering from memory, recording what was asked.
 class _Store implements PublicProfileStore {
@@ -90,6 +141,30 @@ class _Store implements PublicProfileStore {
   final PublicProfile? profile;
   final List<RatingItem> items;
   final List<String> calls = <String>[];
+
+  /// S-C2: each list's pages, keyed `list|cursor` ('' for the first); a key not here is an empty last page, one in [failing] throws.
+  final Map<String, (List<Object>, String?)> pages = <String, (List<Object>, String?)>{};
+  final Set<String> failing = <String>{};
+
+  Future<ProfileItems<T>> _page<T>(ProfileList list, ProfileDoor door, String key, String? cursor) async {
+    final String at = '${list.name}|${cursor ?? ''}';
+    calls.add('${list.name} ${door.segment} $key ${cursor ?? '-'}');
+    if (failing.contains(at)) throw const ApiException(500, 'internal');
+    final (List<Object>, String?) page = pages[at] ?? (const <Object>[], null);
+    return ProfileItems<T>(page.$1.cast<T>().toList(), page.$2);
+  }
+
+  @override
+  Future<ProfileItems<Property>> properties(ProfileDoor door, String key, {String? cursor}) =>
+      _page<Property>(ProfileList.properties, door, key, cursor);
+
+  @override
+  Future<ProfileItems<Listing>> listings(ProfileDoor door, String key, {String? cursor}) =>
+      _page<Listing>(ProfileList.listings, door, key, cursor);
+
+  @override
+  Future<ProfileItems<AskedService>> projects(ProfileDoor door, String key, {String? cursor}) =>
+      _page<AskedService>(ProfileList.projects, door, key, cursor);
 
   @override
   Future<PublicProfile?> load(ProfileDoor door, String key) async {
@@ -134,6 +209,9 @@ Future<void> _pump(WidgetTester tester, Widget page) async {
 }
 
 void main() {
+  // The cards' hearts read the device's saved ids.
+  setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
   test('THE DOORS: one route per thing, the key as one segment; only a thread is signed, the rest are public reads', () async {
     final _Wire wire = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
     final Map<ProfileDoor, String> paths = <ProfileDoor, String>{
@@ -201,7 +279,7 @@ void main() {
   testWidgets('THE PAGE: who, the kind, the city, since when, the verification, and THE SAME CARD as the account\'s own', (WidgetTester tester) async {
     final _Store store = _Store(PublicProfile.tryParse(_body()));
     await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
-    expect(store.calls, <String>['load by-review r1']);
+    expect(store.calls, <String>['load by-review r1', 'properties by-review r1 -'], reason: 'the profile, then the first tab\'s first page');
     expect(find.text('سلطان'), findsOneWidget);
     expect(find.text(kPublicCustomer), findsOneWidget);
     expect(find.text(kPublicContractor), findsNothing);
@@ -273,5 +351,165 @@ void main() {
     final PublicProfilePage opened = tester.widget<PublicProfilePage>(find.byType(PublicProfilePage));
     expect(opened.door, ProfileDoor.review);
     expect(opened.thing, 'h1');
+  });
+  // ---- S-C2: what the person publishes (owner item 14, a FULL profile) ----
+
+  test('S-C2 THE LISTS\' WIRE: one route per list under the profile\'s door, `cursor` the only query, signed as the profile is; each '
+      'card read by its board\'s parser; a card with no address dropped; the one 404 an empty list; any other failure a failure', () async {
+    http.Response answer(http.Request req) {
+      final String p = req.url.path;
+      if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+      if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
+      final Map<String, Object?> body = switch (p.split('/').last) {
+        'properties' => <String, Object?>{'items': <Object?>[_propertyCard('a'), <String, dynamic>{..._propertyCard('x'), 'id': ''}], 'nextCursor': 'c2'},
+        'listings' => <String, Object?>{'items': <Object?>[_listingCard('b')], 'nextCursor': null},
+        'projects' => <String, Object?>{'items': <Object?>[_projectCard('p')], 'nextCursor': ''},
+        _ => <String, Object?>{},
+      };
+      return http.Response(jsonEncode(body), 200, headers: _json);
+    }
+
+    final _Wire wire = _Wire(answer);
+    final ProfileItems<Property> props = await wire.api.properties(ProfileDoor.listing, 'k/1', cursor: 'c1');
+    // the last request to the profile (a catalogue may be read after it, once)
+    http.Request lastOf(_Wire w) => w.requests.lastWhere((http.Request r) => r.url.path.contains('/profiles/'));
+    final http.Request asked = lastOf(wire);
+    expect(asked.method, 'GET');
+    expect(asked.url.path, '/api/v1/profiles/by-listing/k%2F1/properties');
+    expect(asked.url.queryParameters, <String, String>{'cursor': 'c1'});
+    expect(asked.headers['authorization'], 'Bearer acc', reason: 'signed when there is an account: a blocked person\'s list is empty');
+    expect(props.items.map((Property p) => '${p.id} ${p.title} ${p.city}').toList(), <String>['a فيلا a الخرج'],
+        reason: 'the board\'s parser (the city\'s NAME from its id); the card with no address is not drawn');
+    expect(props.next, 'c2');
+
+    final ProfileItems<Listing> goods = await wire.api.listings(ProfileDoor.review, 'r1');
+    expect(lastOf(wire).url.path, '/api/v1/profiles/by-review/r1/listings');
+    expect(lastOf(wire).url.queryParameters, isEmpty, reason: 'the first page sends no cursor');
+    expect(goods.items.map((Listing l) => '${l.id} ${l.title}').toList(), <String>['b أسمنت b']);
+    expect(goods.next, isNull);
+
+    final ProfileItems<AskedService> projects = await wire.api.projects(ProfileDoor.request, 'q1');
+    expect(lastOf(wire).url.path, '/api/v1/profiles/by-request/q1/projects');
+    expect(projects.items.single.apiId, 'p');
+    expect(projects.items.single.services, <String>['سباكة'], reason: 'the trades\' ids read as the catalogue\'s labels');
+    expect(projects.next, isNull, reason: 'an empty cursor is the end');
+
+    // A guest reads every door but the thread's unsigned; the thread's is always signed.
+    final _Wire guest = _Wire(answer, signedIn: false);
+    await guest.api.listings(ProfileDoor.contractor, 's');
+    expect(lastOf(guest).headers['authorization'], isNull);
+    final _Wire party = _Wire(answer);
+    await party.api.projects(ProfileDoor.thread, 't1');
+    expect(lastOf(party).url.path, '/api/v1/profiles/by-thread/t1/projects');
+    expect(lastOf(party).headers['authorization'], 'Bearer acc');
+
+    final _Wire gone = _Wire((http.Request req) => req.url.path.endsWith('/places')
+        ? http.Response(jsonEncode(_places), 200, headers: _json)
+        : http.Response(jsonEncode(<String, dynamic>{'error': 'not_found'}), 404, headers: _json));
+    final ProfileItems<Property> none = await gone.api.properties(ProfileDoor.review, 'r1');
+    expect(<Object?>[none.items, none.next], <Object?>[isEmpty, isNull]);
+    final _Wire down = _Wire((_) => http.Response(jsonEncode(<String, dynamic>{'error': 'internal'}), 500, headers: _json));
+    await expectLater(down.api.listings(ProfileDoor.review, 'r1'), throwsA(isA<ApiException>()));
+  });
+
+  testWidgets('S-C2 THE TAB SHOWN FIRST is the kind of thing the profile was reached through; the property ads otherwise', (WidgetTester tester) async {
+    final Map<ProfileDoor, String> first = <ProfileDoor, String>{
+      ProfileDoor.property: 'properties', ProfileDoor.listing: 'listings', ProfileDoor.request: 'projects',
+      ProfileDoor.review: 'properties', ProfileDoor.thread: 'properties', ProfileDoor.contractor: 'properties',
+    };
+    expect(first.keys.toSet(), ProfileDoor.values.toSet());
+    for (final MapEntry<ProfileDoor, String> e in first.entries) {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      await _pump(tester, PublicProfilePage(key: UniqueKey(), door: e.key, thing: 'k', store: store));
+      expect(store.calls, <String>['load ${e.key.segment} k', '${e.value} ${e.key.segment} k -'], reason: e.key.name);
+      final ChoiceChip shown = tester.widget<ChoiceChip>(find.ancestor(of: find.text(kPublicListTabs[firstProfileList(e.key)]!), matching: find.byType(ChoiceChip)));
+      expect(shown.selected, isTrue, reason: e.key.name);
+      expect(kPublicListTabs[firstProfileList(e.key)], kPublicListTabs[ProfileList.values.byName(e.value)]);
+    }
+  });
+
+  testWidgets('S-C2 THE TABS: each list drawn with ITS BOARD\'S CARD; a tab read the first time it is shown and kept, so going back reads '
+      'nothing; an empty tab says so', (WidgetTester tester) async {
+    final _Store store = _Store(PublicProfile.tryParse(_body()));
+    store.pages['properties|'] = (<Object>[_property('a'), _property('b')], null);
+    store.pages['projects|'] = (<Object>[_project('p')], null);
+    await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+    expect(<String>[for (final ProfileList l in ProfileList.values) kPublicListTabs[l]!], <String>['العقارات', 'إعلانات السوق', 'المشاريع']);
+    await tester.scrollUntilVisible(find.text('فيلا b'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byType(PropertyListTile), findsNWidgets(2));
+    expect(find.text('فيلا a'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text(kPublicListTabs[ProfileList.listings]!), -200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text(kPublicListTabs[ProfileList.listings]!));
+    await tester.pumpAndSettle();
+    expect(find.text(kPublicListEmpty[ProfileList.listings]!), findsOneWidget);
+    expect(find.byType(PropertyListTile), findsNothing);
+    expect(find.byType(ListingListTile), findsNothing);
+
+    await tester.tap(find.text(kPublicListTabs[ProfileList.projects]!));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProjectCard), findsOneWidget);
+
+    await tester.tap(find.text(kPublicListTabs[ProfileList.properties]!));
+    await tester.pumpAndSettle();
+    expect(find.byType(PropertyListTile), findsWidgets);
+    expect(store.calls, <String>['load by-review r1', 'properties by-review r1 -', 'listings by-review r1 -', 'projects by-review r1 -'],
+        reason: 'each tab read ONCE: going back to one already shown reads nothing again');
+    expect(kPublicListEmpty.keys.toSet(), ProfileList.values.toSet());
+  });
+
+  testWidgets('S-C2 «عرض المزيد»: shown only while the server has a next page, reads it with THAT TAB\'S cursor, and appends',
+      (WidgetTester tester) async {
+    final _Store store = _Store(PublicProfile.tryParse(_body()));
+    store.pages['listings|'] = (<Object>[_listing('g1')], 'cur-g');
+    store.pages['listings|cur-g'] = (<Object>[_listing('g2')], null);
+    store.pages['properties|'] = (<Object>[_property('a')], 'cur-p');
+    await _pump(tester, PublicProfilePage(door: ProfileDoor.listing, thing: 'L', store: store));
+    final Finder more = find.text(kPublicListMore);
+    await tester.scrollUntilVisible(more, 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byType(ListingListTile), findsOneWidget);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(store.calls.last, 'listings by-listing L cur-g');
+    await tester.scrollUntilVisible(find.text('أسمنت g2'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byType(ListingListTile), findsNWidgets(2), reason: 'the next page is added under the first');
+    // To the very end of the page, where the button would be (a sliver below the screen is not built, so a look from higher up
+    // would find nothing whether the button were there or not).
+    await tester.fling(find.byType(Scrollable).first, const Offset(0, -4000), 4000);
+    await tester.pumpAndSettle();
+    expect(find.text('أسمنت g2'), findsOneWidget, reason: 'the end of the list is on screen');
+    expect(more, findsNothing, reason: 'the last page has no next');
+    // The other tab keeps its own cursor: its first read sends none, and its «عرض المزيد» sends its own.
+    await tester.scrollUntilVisible(find.text(kPublicListTabs[ProfileList.properties]!), -200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(find.text(kPublicListTabs[ProfileList.properties]!));
+    await tester.pumpAndSettle();
+    expect(store.calls.last, 'properties by-listing L -');
+    await tester.scrollUntilVisible(more, 200, scrollable: find.byType(Scrollable).first);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    expect(store.calls.last, 'properties by-listing L cur-p');
+  });
+
+  testWidgets('S-C2 A FAILED READ says so and offers another try, which reads the same page again; the header stays', (WidgetTester tester) async {
+    final _Store store = _Store(PublicProfile.tryParse(_body()));
+    store.failing.add('properties|');
+    await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+    expect(find.text('سلطان'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text(kPublicListFailed), 200, scrollable: find.byType(Scrollable).first);
+    store.failing.clear();
+    store.pages['properties|'] = (<Object>[_property('a')], null);
+    await tester.tap(find.text(kPublicProfileRetry));
+    await tester.pumpAndSettle();
+    expect(store.calls.where((String c) => c == 'properties by-review r1 -').length, 2);
+    expect(find.text(kPublicListFailed), findsNothing);
+    await tester.scrollUntilVisible(find.text('فيلا a'), 200, scrollable: find.byType(Scrollable).first);
+    expect(find.byType(PropertyListTile), findsOneWidget);
+  });
+
+  test('S-C2 A CARD OPENS AS ITS BOARD OPENS IT (the detail pages are heavy, so this reads the source)', () {
+    final String page = File('lib/ui/pages/public_profile_page.dart').readAsStringSync();
+    expect(page, contains('Property p => PropertyListTile(property: p, onTap: () => openPropertyPage(context, p)),'));
+    expect(page, contains('Listing l => ListingListTile(listing: l, onTap: () => openListingPage(context, l)),'));
+    expect(page, contains('BlocProvider<UsersCubit>.value(value: users, child: FullAskedServcePoge(askedService: project))'));
   });
 }
