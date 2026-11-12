@@ -18,6 +18,7 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/widgets/chat/deal_strip.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -203,5 +204,38 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
     expect(deals.refreshes, 0, reason: 'the room is gone: nothing of it may still be listening to the app');
+  });
+
+  testWidgets('A PUSH HEARD while the room is on screen reads the deal again, at once: no deal push opens the conversation, and a '
+      'proposal withdrawn or voided comes as `system` (owner, 12 Nov 2026: «every actions should push a notification and update '
+      'the relevant page»)', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.loads, 1);
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(deals.loads, 2, reason: 'the strip kept what it read when the room opened');
+    // A push says the deal may have moved: no twenty-second wait, as for a message from the other party.
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(deals.loads, 3, reason: 'a second push within twenty seconds read nothing');
+  });
+
+  testWidgets('A ROOM COVERED by a page hears a push and reads nothing; shown again, it reads the deal', (WidgetTester tester) async {
+    await pump(tester);
+    expect(deals.loads, 1);
+    tester.state<NavigatorState>(find.byType(Navigator)).push(MaterialPageRoute<void>(
+        builder: (_) => const Scaffold(body: Center(child: Text('صفحة فوق الغرفة')))));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(find.text('صفحة فوق الغرفة'), findsOneWidget);
+    ShownPageNudge.pushHeard();
+    await _frames(tester);
+    expect(deals.loads, 1, reason: 'a room nobody sees read its deal');
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    expect(deals.loads, 2, reason: 'the room shown again kept the deal it read before');
   });
 }

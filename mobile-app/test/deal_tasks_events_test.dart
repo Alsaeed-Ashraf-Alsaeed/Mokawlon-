@@ -48,8 +48,9 @@ void main() {
   tearDown(() => DealTasks.shared = null);
 
   group('a push while the app is open', () {
-    test('a proposal made to this account, the answer to theirs and a rating of theirs each read the list once', () {
-      for (final String type in <String>['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated']) {
+    test('a proposal made to this account, the answer to theirs, a rating of theirs and a `system` push (a proposal withdrawn or '
+        'voided) each read the list once', () {
+      for (final String type in <String>['dealProposed', 'dealConfirmed', 'dealDeclined', 'propertyRated', 'system']) {
         final int before = reads.asked;
         PushService.instance.foregroundForTesting(RemoteMessage(data: <String, dynamic>{'type': type, 'targetType': 'property', 'targetId': 'p1'}));
         expect(reads.asked, before + 1, reason: type);

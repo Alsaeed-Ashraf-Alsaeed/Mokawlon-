@@ -14,7 +14,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
-import '../models/notification_model.dart' show NotificationType;
+import '../models/notification_model.dart' show NotificationType, NotificationTypeWire;
 import 'api_client.dart';
 import 'deals_api.dart';
 import 'secure_token_store.dart';
@@ -99,13 +99,22 @@ class DealTasksData {
 /// The banner has nothing to do with a row the server no longer holds for the caller: said in these words, and the lists read again.
 const String kDealTaskGone = 'هذا الطلب لم يعد بانتظارك';
 
-/// The pushes that change what waits on the caller: a proposal made to them, the answer to theirs, a rating of theirs. The banner is
-/// read again when one arrives while the app is open (the chat unread count does the same for a chat push).
-bool pushChangesDealTasks(NotificationType type) =>
-    type == NotificationType.dealProposed ||
-    type == NotificationType.dealConfirmed ||
-    type == NotificationType.dealDeclined ||
-    type == NotificationType.propertyRated;
+/// The pushes that change what waits on the caller: a proposal made to them, the answer to theirs, a rating of theirs, and
+/// `system`, which is how a proposal made to them is taken back: withdrawn by its publisher (0396/0413) or voided (0434, 0435). The
+/// server keeps the four deal types as one set, so those come as `system`, and a `system` push is read for all it may mean: one
+/// bounded read of the list. The banner is read again when one arrives while the app is open (the chat unread count does the same
+/// for a chat push), so a proposal taken back leaves the banner at once, not at the next opening of the shell.
+const Set<NotificationType> _dealTaskPushes = <NotificationType>{
+  NotificationType.dealProposed,
+  NotificationType.dealConfirmed,
+  NotificationType.dealDeclined,
+  NotificationType.propertyRated,
+  NotificationType.system,
+};
+
+/// Whether a push's `type`, AS SENT, is one of [_dealTaskPushes]. Matched on the wire, not on [notificationTypeFromWire], which
+/// draws a push with no type, or with a type this build does not know, as `system`: neither is a proposal taken back.
+bool pushChangesDealTasks(Object? wireType) => _dealTaskPushes.any((NotificationType t) => t.wire == wireType);
 
 /// The deals waiting on the caller, kept by the app (the home shell's banner draws them; the strip's calls and a deal push read them
 /// again), over [_read] for the lists and the deal's own routes ([_store]) for the answer and the rating.

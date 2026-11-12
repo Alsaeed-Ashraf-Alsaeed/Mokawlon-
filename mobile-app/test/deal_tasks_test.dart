@@ -14,7 +14,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/api/tokens.dart';
-import 'package:real_state/data/models/notification_model.dart' show NotificationType;
+import 'package:real_state/data/models/notification_model.dart' show NotificationType, NotificationTypeWire;
 
 import 'deal_tasks_support.dart';
 
@@ -123,17 +123,23 @@ void main() {
   });
 
   group('the pushes that make the list be read again (pushChangesDealTasks)', () {
-    test('a proposal made to this account, the answer to theirs, a rating of theirs: and nothing else', () {
+    test('a proposal made to this account, the answer to theirs, a rating of theirs, and `system` (a proposal withdrawn or '
+        'voided, 0396/0413, 0434, 0435): and nothing else', () {
       const Set<NotificationType> yes = <NotificationType>{
         NotificationType.dealProposed,
         NotificationType.dealConfirmed,
         NotificationType.dealDeclined,
         NotificationType.propertyRated,
+        NotificationType.system,
       };
       for (final NotificationType t in NotificationType.values) {
-        expect(pushChangesDealTasks(t), yes.contains(t), reason: '$t');
+        expect(pushChangesDealTasks(t.wire), yes.contains(t), reason: '$t');
       }
-      expect(yes.length, 4);
+      expect(yes.length, 5);
+      // Matched as sent: a push with no type, or one this build does not know, is drawn as `system` but is not one.
+      for (final Object? wire in <Object?>[null, '', 'a type this build has never heard of', 'System']) {
+        expect(pushChangesDealTasks(wire), isFalse, reason: '$wire');
+      }
     });
   });
 

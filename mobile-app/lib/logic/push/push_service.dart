@@ -405,7 +405,7 @@ class PushService {
     }
     // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on
     // the caller moved, so the banner at the top of the shell reads it again, whatever the banner of the push itself does.
-    if (pushChangesDealTasks(notificationTypeFromWire(message.data['type']))) DealTasks.refreshShared();
+    if (pushChangesDealTasks(message.data['type'])) DealTasks.refreshShared();
     _tellTheInbox(message);
     if (_systemDrawsForegroundBanner) return;
 

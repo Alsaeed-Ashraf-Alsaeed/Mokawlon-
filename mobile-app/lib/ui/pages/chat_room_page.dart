@@ -31,6 +31,7 @@ import '../widgets/home/animations.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/moderation/moderation_menu.dart';
+import '../widgets/reads_again_when_shown.dart';
 import '../widgets/request/site_photos.dart';
 import 'notifications_page.dart' show resolveNotificationTarget;
 
@@ -81,7 +82,7 @@ class ChatRoomPage extends StatefulWidget {
   State<ChatRoomPage> createState() => _ChatRoomPageState();
 }
 
-class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver {
+class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver, ReadsAgainWhenShown<ChatRoomPage> {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
   late final ChatCubit _cubit;
@@ -233,6 +234,16 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) unawaited(_deals.refresh());
   }
+
+  /// The deal, read again when the room is shown again (a page over it closed) and when a push is heard while it is on screen
+  /// (the owner, 12 Nov 2026: «every actions should push a notification and update the relevant page»). No deal push opens a
+  /// conversation (0396: the person named is sent to the chat list, the owner to the ad), and a withdrawn or voided proposal
+  /// comes as `system` (0396/0413, 0434, 0435), so none of them reaches the room's own conversation: before this, a party
+  /// sitting in the room kept «بانتظار التأكيد» after the other side had answered or withdrawn. A push says the deal may have
+  /// moved, so this reads at once, past [DealCubit.refresh]'s twenty seconds. The messages are the conversation's own
+  /// (ChatNudge, and the room's window): only the strip is read here.
+  @override
+  Future<void> readAgain() => _deals.load();
 
   @override
   void didChangeMetrics() {
