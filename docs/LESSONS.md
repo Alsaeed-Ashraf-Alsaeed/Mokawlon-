@@ -2853,3 +2853,11 @@ When a sweep must leave no live row behind, list the doors that create one and a
 To wait for another session's push, phone ran `until ! ps -ax -o command | grep -qE 'push origin 14b5e4a2|hooks/pre-push'; do sleep 15; done` in the background. It never ended: the shell running the loop (`zsh -c '…'`) holds the pattern in its own command line, so `ps` always found a match, long after the push was done. Two such loops sat silent for over twenty minutes. The one-shot form of the same check had worked all day: there the only process carrying the pattern is the `grep` itself, which `grep -v grep` removes. The loop's own shell is not a `grep`.
 
 A check that searches for a pattern must not be able to match its own text. Wait on the process id the first look found (`while kill -0 <pid>; do sleep 15; done`), or write the pattern so it cannot match itself (`'[p]ush origin|hooks/pre-pus[h]'`: the regex matches `push origin`, the command line holds `[p]ush origin`).
+
+## 2026-11-12 — A ranked fallback is tested only where each rank disagrees with the next one (taker, chat per listing, 0436)
+
+The thread a deal is shown in is one ORDER BY with three ranks: the pair's thread about that advert; else their oldest general or project thread; else their oldest thread (core's `dealThreadSql`). Its tests were green, and a mutation round still kept two mutants alive: rank 2 narrowed to the general thread alone, and rank 3 turned newest-first. Every fixture had at most one thread that rank 2 could pick, and at most one thread left for rank 3, so the order inside a rank, and the line between two ranks, were never tested. The two new tests build the case where the ranks disagree: a project thread that is NEWER than another ad's thread (rank 2 must win over rank 3's "oldest"), and two threads for rank 3 (the oldest must win).
+
+For each rank of a fallback, and for each tiebreak inside one, write the fixture where the wrong choice is available and differs from the right one. A fixture with one candidate cannot tell an order from its reverse.
+
+The same round's app half had the same shape one layer up: a field the page's read parsed (the poster's picture) was then dropped by the page's own merge, which copied eleven named fields into the card's row. The parser test was green. Test at the widget that draws the field, from the read the page makes.
