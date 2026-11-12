@@ -9,6 +9,7 @@
 // the list's row, else from its own read of the thread — and a tap opens that advert by its kind and id, or says it is gone.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -27,6 +28,7 @@ import 'package:real_state/data/models/chat_message_model.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/chat_cubit/chat_states.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -302,6 +304,103 @@ void main() {
       await tester.tap(find.byKey(_band));
       await _frames(tester);
       expect(asked, <String>['sponsoredAd $_ad']);
+    });
+  });
+
+  // THE WALK BACK (phone's look at d19b1a4f on 5556, 12 Nov 2026): a card about an ad drew as a general conversation, the label with
+  // the clipboard icon and no «بخصوص العقار:», until the list was read again. The server's row was right; the list's own patch of
+  // the row, as a room is left, rebuilt it from eight of its twelve fields and dropped what it is about.
+  group('THE WALK BACK', () {
+    // Every field set, and set by the constructor: a fixture built through copyWith would carry copyWith's own faults into the
+    // expectation (the first mutation round: three mutants of copyWith survived a fixture made with it).
+    ChatThreadModel whole(String id, {required String kind, required String advert, required String summary, int minute = 0}) =>
+        ChatThreadModel(
+          id: id,
+          participants: const <String>[_me, _a],
+          participantNames: const <String, String>{_a: 'سلطان'},
+          lastMessageText: 'مرحبا',
+          lastMessageAt: DateTime.utc(2026, 11, 12, 10, minute),
+          lastMessageSender: _a,
+          unread: const <String, int>{_me: 0},
+          projectSummary: summary,
+          requestId: kind == 'request' ? advert : '',
+          participantImages: const <String, String>{_a: 'https://files.mokawlon.com/public/images/a.webp'},
+          advertKind: kind,
+          advertId: advert,
+        );
+
+    testWidgets('a card about an ad keeps naming it after its room is left (the patch the tab makes as the room goes)',
+        (WidgetTester tester) async {
+      store.rows = <ChatThreadModel>[
+        whole(_chatP, kind: 'property', advert: _ad, summary: 'فيلا في النرجس', minute: 3),
+        whole(_chatL, kind: 'listing', advert: _good, summary: 'أسمنت مقاوم', minute: 2),
+      ];
+      final ChatCubit chat = ChatCubit(store: store);
+      addTearDown(chat.close);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => BlocProvider<ChatCubit>.value(
+          value: chat,
+          child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: ChatsPage(myPhone: _me, asTab: true)))),
+        ),
+      ));
+      await _frames(tester);
+      Finder about(String id, IconData icon) =>
+          find.descendant(of: find.byKey(ValueKey<String>('chatCardAbout-$id')), matching: find.byIcon(icon));
+      expect(find.text('بخصوص العقار: فيلا في النرجس'), findsOneWidget, reason: 'CONTROL: drawn from the read');
+      expect(about(_chatP, Icons.home_work_outlined), findsOneWidget, reason: 'CONTROL: drawn from the read');
+
+      chat.patchThreadAfterRoom(chatId: _chatP, myPhone: _me);
+      chat.patchThreadAfterRoom(chatId: _chatL, myPhone: _me);
+      await _frames(tester);
+      expect(store.said.where((String s) => s == 'J1').length, 1, reason: 'the patch reads nothing: what is drawn is the patched row');
+      expect(find.text('بخصوص العقار: فيلا في النرجس'), findsOneWidget);
+      expect(about(_chatP, Icons.home_work_outlined), findsOneWidget);
+      expect(find.text('بخصوص السلعة: أسمنت مقاوم'), findsOneWidget);
+      expect(about(_chatL, Icons.storefront_outlined), findsOneWidget);
+      expect(find.byIcon(Icons.assignment_outlined), findsNothing, reason: 'a card drew as a general conversation');
+    });
+
+    test('a room left under another carries its newest message into its own row, and the row keeps everything else', () async {
+      final ChatThreadModel listed = whole(_chatP, kind: 'request', advert: _ad, summary: 'ترميم مطبخ', minute: 3);
+      store.rows = <ChatThreadModel>[listed, whole(_chatL, kind: 'listing', advert: _good, summary: 'أسمنت مقاوم', minute: 2)];
+      final ChatCubit chat = ChatCubit(store: store);
+      addTearDown(chat.close);
+      await chat.loadThreads(_me, reset: true, force: true);
+      chat.watchRoom(_chatP, myPhone: _me);
+      final DateTime at = DateTime.utc(2026, 11, 12, 11);
+      store.windows.last.add(<ChatMessageModel>[ChatMessageModel(id: 'm1', senderPhone: _a, text: 'هل ما زال متاحا؟', sentAt: at)]);
+      await Future<void>.delayed(Duration.zero);
+      chat.watchRoom(_chatL, myPhone: _me);          // another room over it: the window is carried into P's row
+      chat.patchThreadAfterRoom(chatId: _chatL, myPhone: _me);
+      final ChatThreadsState? state = chat.state is ChatThreadsState ? chat.state as ChatThreadsState : null;
+      final ChatThreadModel row = (state?.threads ?? const <ChatThreadModel>[]).firstWhere((ChatThreadModel t) => t.id == _chatP);
+      expect(row.lastMessageText, 'هل ما زال متاحا؟', reason: 'CONTROL: the newest message was carried');
+      expect(row.lastMessageAt, at, reason: 'CONTROL: the newest message was carried');
+      expect(<Object>[row.advertKind, row.advertId, row.requestId, row.projectSummary, row.participantImages],
+          <Object>[listed.advertKind, listed.advertId, listed.requestId, listed.projectSummary, listed.participantImages]);
+    });
+
+    test('copyWith keeps every field it is not given, and every field the model declares is one it takes', () {
+      final ChatThreadModel t = whole(_chatP, kind: 'request', advert: _ad, summary: 'ترميم مطبخ', minute: 7);
+      expect(<bool>[t.projectSummary.isNotEmpty, t.requestId.isNotEmpty, t.participantImages.isNotEmpty, t.advertKind != t.advertId],
+          <bool>[true, true, true, true], reason: 'CONTROL: no field the comparison reads is at its default or equal to another');
+      final ChatThreadModel c = t.copyWith();
+      expect(<Object>[c.id, c.participants, c.participantNames, c.lastMessageText, c.lastMessageAt, c.lastMessageSender, c.unread,
+            c.projectSummary, c.requestId, c.participantImages, c.advertKind, c.advertId],
+          <Object>[t.id, t.participants, t.participantNames, t.lastMessageText, t.lastMessageAt, t.lastMessageSender, t.unread,
+            t.projectSummary, t.requestId, t.participantImages, t.advertKind, t.advertId]);
+      expect(t.copyWith(lastMessageText: 'جديد').lastMessageText, 'جديد');
+      // A field added to the model must be added to copyWith, or a patch drops it again: the constructor's fields, read from the
+      // source, are the twelve listed above and the twelve copyWith names.
+      final String src = File('lib/data/models/chat_thread_model.dart').readAsStringSync();
+      final String ctor = src.substring(src.indexOf('  ChatThreadModel({'), src.indexOf('});', src.indexOf('  ChatThreadModel({')));
+      final List<String> fields = RegExp(r'this\.(\w+)').allMatches(ctor).map((Match m) => m.group(1)!).toList();
+      const List<String> twelve = <String>['id', 'participants', 'participantNames', 'lastMessageText', 'lastMessageAt',
+        'lastMessageSender', 'unread', 'projectSummary', 'requestId', 'participantImages', 'advertKind', 'advertId'];
+      expect(fields, twelve);
+      final String copy = src.substring(src.indexOf('ChatThreadModel copyWith({'), src.indexOf('}) =>', src.indexOf('ChatThreadModel copyWith({')));
+      expect(RegExp(r'\? (\w+),').allMatches(copy).map((Match m) => m.group(1)!).toList(), twelve);
     });
   });
 }

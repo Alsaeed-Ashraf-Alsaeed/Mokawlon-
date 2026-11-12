@@ -550,13 +550,12 @@ class ChatCubit extends Cubit<ChatStates> {
 
   /// [thread] with [newest] as its preview — its text, or the image line for a
   /// photo, its time and its sender; null keeps the preview it had — and
-  /// [unread] as its unread counts.
+  /// [unread] as its unread counts. Everything else is the row's own, through
+  /// [ChatThreadModel.copyWith]: what the conversation is about, its project,
+  /// the other party's picture.
   static ChatThreadModel _previewed(ChatThreadModel thread, ChatMessageModel? newest,
           {required Map<String, int> unread}) =>
-      ChatThreadModel(
-        id: thread.id,
-        participants: thread.participants,
-        participantNames: thread.participantNames,
+      thread.copyWith(
         lastMessageText: newest == null
             ? thread.lastMessageText
             : (newest.text.isNotEmpty
@@ -565,7 +564,6 @@ class ChatCubit extends Cubit<ChatStates> {
         lastMessageAt: newest?.sentAt ?? thread.lastMessageAt,
         lastMessageSender: newest?.senderPhone ?? thread.lastMessageSender,
         unread: unread,
-        projectSummary: thread.projectSummary,
       );
 
   /// Newest conversation first, as the server orders the page — a conversation

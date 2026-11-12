@@ -76,6 +76,39 @@ class ChatThreadModel {
   /// Whether this conversation is about one advert (a property, a good, a sponsored ad or a project).
   bool get isAboutAdvert => ChatAdvertKind.of(advertKind) != null && advertId.isNotEmpty;
 
+  /// This conversation with the fields named changed and EVERY other field kept. The list patches a row in place when a room
+  /// is left (its preview and my unread count), and that patch used to rebuild the row field by field: it named eight of the
+  /// twelve and dropped the rest, so a card about an advert lost «بخصوص العقار:» and its icon and drew as a general
+  /// conversation until the next read (phone's look at d19b1a4f on 5556, 12 Nov 2026). A field added to the model is added here.
+  ChatThreadModel copyWith({
+    String? id,
+    List<String>? participants,
+    Map<String, String>? participantNames,
+    String? lastMessageText,
+    DateTime? lastMessageAt,
+    String? lastMessageSender,
+    Map<String, int>? unread,
+    String? projectSummary,
+    String? requestId,
+    Map<String, String>? participantImages,
+    String? advertKind,
+    String? advertId,
+  }) =>
+      ChatThreadModel(
+        id: id ?? this.id,
+        participants: participants ?? this.participants,
+        participantNames: participantNames ?? this.participantNames,
+        lastMessageText: lastMessageText ?? this.lastMessageText,
+        lastMessageAt: lastMessageAt ?? this.lastMessageAt,
+        lastMessageSender: lastMessageSender ?? this.lastMessageSender,
+        unread: unread ?? this.unread,
+        projectSummary: projectSummary ?? this.projectSummary,
+        requestId: requestId ?? this.requestId,
+        participantImages: participantImages ?? this.participantImages,
+        advertKind: advertKind ?? this.advertKind,
+        advertId: advertId ?? this.advertId,
+      );
+
   /// Deterministic id from the two numbers, sorted.
   ///
   /// Sorting is what stops A→B and B→A creating two separate threads for the
