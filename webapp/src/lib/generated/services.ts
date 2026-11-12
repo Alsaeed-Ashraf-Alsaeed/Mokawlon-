@@ -337,6 +337,10 @@ export const TRADES: Trade[] = [
     "icon": "delete_sweep_outlined"
   },
   {
+    "label": "ملاعب رياضية",
+    "icon": "sports_soccer_outlined"
+  },
+  {
     "label": "أخرى",
     "icon": "more_horiz"
   }

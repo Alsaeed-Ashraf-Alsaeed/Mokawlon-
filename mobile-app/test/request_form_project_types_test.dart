@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/catalogue/spec_field.dart' show kOtherOption;
 import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
@@ -143,5 +144,37 @@ void main() {
     expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget,
         reason: 'the line is written and every other answer is in the draft, so the step must open');
     expect(find.text('أدخل نوع المشروع'), findsNothing);
+  });
+
+  testWidgets('A NEW TYPE\'S OWN QUESTION IS ITS SUB-TYPE: every option is a chip, and the step does not open without one',
+      (WidgetTester tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{_draftKey: _draft('sportsFacilities', <String, dynamic>{})});
+    await pumpHome(tester);
+    expect(find.text(_restored), findsOneWidget, reason: 'the draft was not offered back, or this proves nothing');
+    expect(find.text('ملاعب ومنشآت رياضية'), findsWidgets);
+
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget);
+    final SpecField ask = kProjectTypes['sportsFacilities']!.fields.single;
+    final Finder question = find.byKey(const ValueKey<String>('sportsFacilities|supplyAndInstall|sportsFacilitiesSubType'));
+    expect(question, findsOneWidget, reason: 'the type\'s own question is not on the details step');
+    for (final String option in ask.options) {
+      expect(find.descendant(of: question, matching: find.text(option)), findsOneWidget, reason: '"$option" is not a chip');
+    }
+    expect(find.descendant(of: question, matching: find.text(kOtherOption)), findsOneWidget,
+        reason: 'the form adds «أخرى» to every choice question, this one too');
+
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the form moved on with the question unanswered');
+    expect(find.text('أدخل ${ask.label}'), findsOneWidget);
+
+    await tester.tap(find.descendant(of: question, matching: find.text('ملعب بادل')));
+    await tester.pump();
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget,
+        reason: 'the question is answered and every other answer is in the draft, so the step must open');
   });
 }

@@ -95,5 +95,6 @@ const Map<String, IconData> _icons = <String, IconData>{
   'فحص تربة و مختبرات': Icons.science_outlined,
   'سقالات و شدات معدنية': Icons.line_weight,
   'نقل مخلفات بناء': Icons.delete_sweep_outlined,
+  'ملاعب رياضية': Icons.sports_soccer_outlined,
   'أخرى': Icons.more_horiz,
 };

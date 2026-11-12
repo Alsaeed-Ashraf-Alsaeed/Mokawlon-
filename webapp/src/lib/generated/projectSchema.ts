@@ -710,6 +710,105 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supplyOnly"
     ]
   },
+  "externalWorks": {
+    "key": "externalWorks",
+    "label": "أسوار وأعمال خارجية",
+    "family": "build",
+    "fields": [
+      {
+        "key": "externalWorksSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "سور بلك أو خرسانة",
+          "سور حديد وشبك",
+          "بوابات مداخل",
+          "رصف إنترلوك",
+          "سفلتة مداخل وساحات",
+          "جدران استنادية"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "بناء",
+      "حدادة",
+      "حديد مشغول و ستانلس",
+      "أسفلت و رصف",
+      "مقاول عام"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "sportsFacilities": {
+    "key": "sportsFacilities",
+    "label": "ملاعب ومنشآت رياضية",
+    "family": "build",
+    "fields": [
+      {
+        "key": "sportsFacilitiesSubType",
+        "label": "نوع الملعب أو المنشأة",
+        "kind": "choice",
+        "options": [
+          "ملعب بادل",
+          "ملعب كرة قدم (عشب صناعي)",
+          "ملعب كرة سلة أو طائرة أو تنس",
+          "صالة رياضية مغطاة",
+          "مضمار جري وأرضيات رياضية",
+          "ملعب ألعاب أطفال",
+          "مسبح عام أو رياضي",
+          "ميدان رماية"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "ملاعب رياضية",
+      "تنسيق حدائق و عشب صناعي",
+      "مظلات و سواتر",
+      "إيبوكسي و أرضيات",
+      "مقاول عام"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "agriWorks": {
+    "key": "agriWorks",
+    "label": "مشاريع زراعية وحيوانية",
+    "family": "build",
+    "fields": [
+      {
+        "key": "agriWorksSubType",
+        "label": "نوع المشروع",
+        "kind": "choice",
+        "options": [
+          "بيوت محمية",
+          "عنبر دواجن",
+          "حظيرة أغنام أو أبقار أو إبل",
+          "ري زراعي (محوري أو تنقيط)",
+          "مصنع أو مبرد تمور",
+          "مزرعة أسماك وأحواض",
+          "مشتل أو منحل"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "هناجر و مستودعات",
+      "ساندوتش بانل",
+      "شبكات ري",
+      "طاقة شمسية",
+      "مقاول عام"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
   "otherBuild": {
     "key": "otherBuild",
     "label": "أعمال بناء أخرى",
@@ -1100,6 +1199,73 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "scopes": [
       "supplyAndInstall",
       "labourOnly"
+    ]
+  },
+  "waterproofing": {
+    "key": "waterproofing",
+    "label": "عزل مائي وحراري وأسطح",
+    "family": "improve",
+    "fields": [
+      {
+        "key": "waterproofingSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "عزل مائي للسطح",
+          "عزل حراري للسطح",
+          "عزل خزان مياه",
+          "عزل القبو والأساسات",
+          "عزل حمامات ومطابخ",
+          "معالجة رطوبة الجدران",
+          "تغطية سطح (قرميد أو ألواح)",
+          "عزل صوتي"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "عزل مائي و حراري",
+      "عزل خزانات",
+      "ترميمات عامة"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly"
+    ]
+  },
+  "openings": {
+    "key": "openings",
+    "label": "أبواب ونوافذ وزجاج",
+    "family": "improve",
+    "fields": [
+      {
+        "key": "openingsSubType",
+        "label": "نوع العمل",
+        "kind": "choice",
+        "options": [
+          "نوافذ ألمنيوم",
+          "نوافذ UPVC",
+          "أبواب داخلية",
+          "أبواب مداخل وأمان",
+          "زجاج سيكوريت وقواطع",
+          "شتر ورول",
+          "حمايات وناموسيات",
+          "سقف زجاجي (سكاي لايت)"
+        ],
+        "required": true
+      }
+    ],
+    "trades": [
+      "ألمينيوم",
+      "نجار باب و شباك",
+      "أعمال زجاج و سيكوريت",
+      "أبواب أوتوماتيكية و رول",
+      "حدادة"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "supplyOnly"
     ]
   },
   "otherImprove": {

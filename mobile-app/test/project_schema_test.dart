@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data.dart' show jobs;
+import 'package:real_state/data/catalogue/spec_field.dart' show isOtherAnswer, otherAnswer;
 import 'package:real_state/data/projects/project_schema.dart';
 
 /// The project catalogue's invariants — the ones that cannot be seen by reading
@@ -227,6 +228,51 @@ void main() {
                 spec, scope, <String, dynamic>{'projectTypeOther': 'ا' * 501}, 0),
             'نوع المشروع: نص أطول من المسموح');
       }
+    }
+  });
+
+  test('A SUB-TYPE QUESTION IS A PICK-LIST OF SIX TO TWELVE, AND «أخرى» IS NEVER ONE OF THE OPTIONS', () {
+    // «أخرى» is a reserved answer the form adds to every choice question (owner, 10 Nov 2026), not an option:
+    // options are stored verbatim and append-only, so a catalogue row that spelt it would draw a second chip.
+    // The 6 to 12 is the proposal's rule (project-taxonomy-proposal, section 7: cap 12), held where a list can
+    // still grow by one row at a time.
+    int seen = 0;
+    kProjectTypes.forEach((String key, ProjectTypeSpec spec) {
+      for (final SpecField f in spec.fields.where((SpecField f) => f.key.endsWith('SubType'))) {
+        seen++;
+        expect(f.kind, anyOf(SpecKind.choice, SpecKind.multiChoice), reason: '${f.key} is not a pick-list');
+        expect(f.options.length, inInclusiveRange(6, 12), reason: '${f.key} offers ${f.options.length}');
+        expect(f.options.toSet().length, f.options.length, reason: '${f.key} repeats an option');
+        for (final String o in f.options) {
+          expect(o.trim(), o, reason: '${f.key} stores "$o" untrimmed');
+          expect(o.runes.length, lessThanOrEqualTo(30), reason: '${f.key}: "$o" is longer than a chip should be');
+          expect(isOtherAnswer(o), isFalse, reason: '${f.key} spells «أخرى» as an option: "$o"');
+        }
+      }
+    });
+    expect(seen, greaterThan(0), reason: 'no sub-type question found: the naming convention moved?');
+  });
+
+  test('A NEW TYPE ASKS ITS SUB-TYPE FIRST, REQUIRED, AND NOTHING ELSE POSTS WITHOUT IT', () {
+    // Named here, batch by batch, and not derived from the catalogue: a type listed here that loses its question
+    // or its "required" fails, and a new type is added to this list in the batch that adds it.
+    const List<String> added = <String>[
+      'externalWorks', 'sportsFacilities', 'agriWorks', 'waterproofing', 'openings',
+    ];
+    for (final String key in added) {
+      final ProjectTypeSpec spec = kProjectTypes[key]!;
+      expect(spec.fields.map((SpecField f) => f.key), <String>['${key}SubType'], reason: key);
+      final SpecField ask = spec.fields.single;
+      expect(ask.required, isTrue, reason: '$key can be posted without saying what the work is');
+      expect(ask.kind, SpecKind.choice, reason: key);
+      for (final ProjectScope scope in spec.scopes) {
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'أدخل ${ask.label}', reason: '$key/${scope.name}');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: ask.options.first}, 0), 'أدخل نوع العقار',
+            reason: '$key/${scope.name}: once answered, the shared block speaks next');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: otherAnswer('شيء آخر')}, 0), 'أدخل نوع العقار',
+            reason: '$key/${scope.name}: a written «أخرى» answers it too');
+      }
+      expect(typesInFamily(spec.family).map((ProjectTypeSpec t) => t.key), contains(key));
     }
   });
 

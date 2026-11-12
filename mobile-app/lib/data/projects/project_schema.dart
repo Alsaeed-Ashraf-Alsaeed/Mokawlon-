@@ -869,6 +869,83 @@ const List<SpecField> _designSupervisionFields = <SpecField>[
       kind: SpecKind.text),
 ];
 
+const List<SpecField> _externalWorksFields = <SpecField>[
+  SpecField(
+      key: 'externalWorksSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'سور بلك أو خرسانة',
+        'سور حديد وشبك',
+        'بوابات مداخل',
+        'رصف إنترلوك',
+        'سفلتة مداخل وساحات',
+        'جدران استنادية',
+      ]),
+];
+
+const List<SpecField> _sportsFacilitiesFields = <SpecField>[
+  SpecField(
+      key: 'sportsFacilitiesSubType', label: 'نوع الملعب أو المنشأة', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'ملعب بادل',
+        'ملعب كرة قدم (عشب صناعي)',
+        'ملعب كرة سلة أو طائرة أو تنس',
+        'صالة رياضية مغطاة',
+        'مضمار جري وأرضيات رياضية',
+        'ملعب ألعاب أطفال',
+        'مسبح عام أو رياضي',
+        'ميدان رماية',
+      ]),
+];
+
+const List<SpecField> _agriWorksFields = <SpecField>[
+  SpecField(
+      key: 'agriWorksSubType', label: 'نوع المشروع', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'بيوت محمية',
+        'عنبر دواجن',
+        'حظيرة أغنام أو أبقار أو إبل',
+        'ري زراعي (محوري أو تنقيط)',
+        'مصنع أو مبرد تمور',
+        'مزرعة أسماك وأحواض',
+        'مشتل أو منحل',
+      ]),
+];
+
+const List<SpecField> _waterproofingFields = <SpecField>[
+  SpecField(
+      key: 'waterproofingSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'عزل مائي للسطح',
+        'عزل حراري للسطح',
+        'عزل خزان مياه',
+        'عزل القبو والأساسات',
+        'عزل حمامات ومطابخ',
+        'معالجة رطوبة الجدران',
+        'تغطية سطح (قرميد أو ألواح)',
+        'عزل صوتي',
+      ]),
+];
+
+const List<SpecField> _openingsFields = <SpecField>[
+  SpecField(
+      key: 'openingsSubType', label: 'نوع العمل', kind: SpecKind.choice,
+      required: true,
+      options: <String>[
+        'نوافذ ألمنيوم',
+        'نوافذ UPVC',
+        'أبواب داخلية',
+        'أبواب مداخل وأمان',
+        'زجاج سيكوريت وقواطع',
+        'شتر ورول',
+        'حمايات وناموسيات',
+        'سقف زجاجي (سكاي لايت)',
+      ]),
+];
+
 /// What the last type of every family asks, and the only thing it asks of its own: a line saying what the
 /// work is.
 ///
@@ -1016,6 +1093,31 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     ],
     scopes: _executionOrSupply,
   ),
+  'externalWorks': ProjectTypeSpec(
+    key: 'externalWorks',
+    label: 'أسوار وأعمال خارجية',
+    family: ProjectFamily.build,
+    fields: _externalWorksFields,
+    trades: <String>['بناء', 'حدادة', 'حديد مشغول و ستانلس', 'أسفلت و رصف', 'مقاول عام'],
+    scopes: _executionOnly,
+  ),
+  'sportsFacilities': ProjectTypeSpec(
+    key: 'sportsFacilities',
+    label: 'ملاعب ومنشآت رياضية',
+    family: ProjectFamily.build,
+    fields: _sportsFacilitiesFields,
+    trades: <String>['ملاعب رياضية', 'تنسيق حدائق و عشب صناعي', 'مظلات و سواتر', 'إيبوكسي و أرضيات', 'مقاول عام'],
+    scopes: _executionOnly,
+  ),
+  'agriWorks': ProjectTypeSpec(
+    key: 'agriWorks',
+    label: 'مشاريع زراعية وحيوانية',
+    family: ProjectFamily.build,
+    fields: _agriWorksFields,
+    trades: <String>['هناجر و مستودعات', 'ساندوتش بانل', 'شبكات ري', 'طاقة شمسية', 'مقاول عام'],
+    scopes: _executionOnly,
+  ),
+
   // The last of each family is its catch-all, never a type in the middle: a type added to a family goes
   // BEFORE it, so «أخرى» stays the last chip. `project_schema_test.dart` pins which key ends each family.
   'otherBuild': ProjectTypeSpec(
@@ -1082,6 +1184,23 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     ],
     scopes: _executionOnly,
   ),
+  'waterproofing': ProjectTypeSpec(
+    key: 'waterproofing',
+    label: 'عزل مائي وحراري وأسطح',
+    family: ProjectFamily.improve,
+    fields: _waterproofingFields,
+    trades: <String>['عزل مائي و حراري', 'عزل خزانات', 'ترميمات عامة'],
+    scopes: _executionOnly,
+  ),
+  'openings': ProjectTypeSpec(
+    key: 'openings',
+    label: 'أبواب ونوافذ وزجاج',
+    family: ProjectFamily.improve,
+    fields: _openingsFields,
+    trades: <String>['ألمينيوم', 'نجار باب و شباك', 'أعمال زجاج و سيكوريت', 'أبواب أوتوماتيكية و رول', 'حدادة'],
+    scopes: _executionOrSupply,
+  ),
+
   'otherImprove': ProjectTypeSpec(
     key: 'otherImprove',
     label: 'تشطيب أو تطوير آخر',
