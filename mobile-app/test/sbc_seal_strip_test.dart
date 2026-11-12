@@ -11,9 +11,12 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodCall, MethodChannel;
 import 'package:flutter_phoenix/flutter_phoenix.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:real_state/data/sbc_seal.dart';
 import 'package:real_state/main.dart' show restartApp;
 import 'package:real_state/ui/pages/splash_page.dart';
@@ -159,6 +162,56 @@ void main() {
     expect(opened, 2);
   });
 
+  /// The band's own tap (no hook of the test's), over a centre that answers with [seal] (or fails), and a browser that writes every launch down.
+  Future<List<String>> tapBandOver(WidgetTester tester, Future<http.Response> Function(http.Request) centre) async {
+    final List<String> launched = <String>[];
+    const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
+      if (call.method == 'launch') launched.add('${(call.arguments as Map<Object?, Object?>)['url']}');
+      return true;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+    await _pump(tester);
+    await http.runWithClient(() async {
+      await tester.tap(find.text(sbcSealTapHint));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }, () => MockClient(centre));
+    return launched;
+  }
+
+  testWidgets('A TAP ON THE BAND OPENS THE VERIFICATION PAGE DIRECTLY (owner, 12 Nov 2026), the seal page being read for its link',
+      (WidgetTester tester) async {
+    const String certificate = 'https://eauthenticate.saudibusiness.gov.sa/certificate-details/0000334048?vt=1.WGT.1794511788.abc.def';
+    final List<Uri> asked = <Uri>[];
+    final List<String> launched = await tapBandOver(tester, (http.Request r) async {
+      asked.add(r.url);
+      return http.Response('<a class="sbc-link" href="$certificate" target="_blank">عرض التحقق</a>', 200,
+          headers: const <String, String>{'content-type': 'text/html; charset=utf-8'});
+    });
+    expect(launched, <String>[certificate], reason: 'the page that checks the store, not a page to press on');
+    expect(asked, <Uri>[sbcSealPageUri()], reason: 'one read, of the seal page, and only because somebody tapped');
+  });
+
+  testWidgets('A TAP ON THE BAND, WHEN THE CENTRE CANNOT BE READ, OPENS THE SEAL PAGE AS IT ALWAYS DID', (WidgetTester tester) async {
+    final List<String> launched = await tapBandOver(tester, (http.Request r) async => throw http.ClientException('no network'));
+    expect(launched, <String>[sbcSealPageUri().toString()]);
+  });
+
+  testWidgets('NOTHING IS ASKED OF THE CENTRE UNTIL SOMEBODY TAPS', (WidgetTester tester) async {
+    final List<Uri> asked = <Uri>[];
+    await http.runWithClient(() async {
+      await _pump(tester);
+      await tester.pump(const Duration(seconds: 1));
+    }, () => MockClient((http.Request r) async {
+      asked.add(r.url);
+      return http.Response('', 200);
+    }));
+    expect(find.text(sbcSealTapHint), findsOneWidget);
+    expect(asked, isEmpty);
+  });
+
   testWidgets('IT IS READ OUT AS A BUTTON, by the same words the eye reads', (WidgetTester tester) async {
     final SemanticsHandle handle = tester.ensureSemantics();
     await _pump(tester);
@@ -231,7 +284,8 @@ void main() {
     final String profile = File('lib/ui/pages/profile_page.dart').readAsStringSync();
     expect(profile, contains("title: '$sbcSealTitle'"));
     expect(profile, contains("value: '$sbcSealLine'"));
-    expect(File('lib/ui/widgets/sbc_seal_strip.dart').readAsStringSync(), contains('sbcSealPageUri()'),
-        reason: 'the band opens the page the row opens');
+    expect(File('lib/ui/widgets/sbc_seal_strip.dart').readAsStringSync(), contains('openSbcVerification(toastContext)'),
+        reason: 'the band opens the page the row opens: the verification page');
+    expect(profile, contains('await openSbcVerification(context);'));
   });
 }

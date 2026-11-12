@@ -8,6 +8,26 @@ import '../../logic/push/push_service.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 
+/// Whether a tap is already on its way to the browser: the centre's page is read first, and a second tap while it is
+/// would open a second one.
+bool _openingVerification = false;
+
+/// What a tap on the band, or on the profile's row, does (owner, 12 Nov 2026: «when the user press to check the app
+/// verification you have to go to the page directly, not another page to press on»): opens the centre's verification
+/// page for the store in the browser, directly ([sbcVerificationUri] finds it; its fallback is the seal page, as it
+/// always was). [find] is a test's own, so no network is asked.
+Future<void> openSbcVerification(BuildContext context, {Future<Uri> Function()? find}) async {
+  if (_openingVerification) return;
+  _openingVerification = true;
+  try {
+    final Uri page = await (find ?? sbcVerificationUri)();
+    if (!context.mounted) return;
+    await openExternalUri(context, page, failureMessage: 'تعذر فتح صفحة التوثيق');
+  } finally {
+    _openingVerification = false;
+  }
+}
+
 /// The Saudi Business Center's «متجر موثّق» badge, on every screen — the app's answer to the frame the
 /// site fixes to a corner of every page (owner, 10 Nov 2026: "add a badge that is on top of all the
 /// screens that says verified, like the site now").
@@ -26,8 +46,9 @@ import '../../styles/app_theme.dart';
 /// Our own widget, not the centre's frame. A frame is a web view in every screen of an app that targets
 /// mid-range Android phones, and it asks the centre's server for 80–110 KB on every open, which the
 /// privacy policy covers for the tap that opens the page today and not for every launch. A tap on the
-/// band opens the same page the profile row does ([sbcSealPageUri]) — the centre's own card and its «عرض
-/// التحقق» — so the claim is the centre's to confirm, not ours.
+/// band opens the same page the profile row does ([openSbcVerification]) — the centre's own verification
+/// page for the store, directly, with the seal page's badge and card only as the fallback — so the claim is
+/// the centre's to confirm, not ours. The seal page is read for that link when somebody taps, never at launch.
 ///
 /// ## When it is not there
 ///
@@ -60,11 +81,7 @@ class SealFrame extends StatelessWidget {
     // The toast of a page that did not open needs an `Overlay`, and this widget sits above the navigator's.
     final BuildContext toastContext =
         PushService.instance.navigatorKey.currentState?.overlay?.context ?? context;
-    return openExternalUri(
-      toastContext,
-      sbcSealPageUri(),
-      failureMessage: 'تعذر فتح صفحة التوثيق',
-    );
+    return openSbcVerification(toastContext);
   }
 
   @override

@@ -21,7 +21,8 @@ void main() {
     final page = File('lib/ui/pages/profile_page.dart').readAsStringSync();
     expect(page, contains("title: 'متجر موثّق'"));
     expect(page, contains('onTap: _openSbcSeal'));
-    expect(RegExp(r'_openSbcSeal\(\) async \{\s*await openExternalUri\(\s*context,\s*sbcSealPageUri\(\)').hasMatch(page), isTrue);
+    // The verification page itself, directly (owner, 12 Nov 2026), as the band opens it: test/sbc_verification_test.dart holds what that is.
+    expect(RegExp(r'_openSbcSeal\(\) async \{\s*await openSbcVerification\(context\);').hasMatch(page), isTrue);
     // Guests included: the seal is a fact about the store, not about anybody's account. So the row is
     // no collection-if's child — the code just before its ProfileTile closes the previous tile.
     final row = page.lastIndexOf('ProfileTile(', page.indexOf("title: 'متجر موثّق'"));

@@ -7,7 +7,7 @@ import 'package:real_state/logic/session/session_teardown.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/arabic_count.dart';
-import 'package:real_state/data/sbc_seal.dart';
+import 'package:real_state/ui/widgets/sbc_seal_strip.dart' show openSbcVerification;
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
@@ -702,13 +702,10 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// Guests included: the seal is for anyone deciding whether to trust the
-  /// platform, and it opens in the browser, where the centre's page lives.
+  /// platform, and it opens in the browser, where the centre's page lives:
+  /// the verification page itself, directly (owner, 12 Nov 2026), as the band under every screen does.
   Future<void> _openSbcSeal() async {
-    await openExternalUri(
-      context,
-      sbcSealPageUri(),
-      failureMessage: 'تعذر فتح صفحة التوثيق',
-    );
+    await openSbcVerification(context);
   }
 
   /// Reachable for guests too, for the same reason as the block list: a guest
