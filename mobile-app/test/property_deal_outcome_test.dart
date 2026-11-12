@@ -6,6 +6,8 @@
 // the messages press here, then redirect the user to that messages page», and «show the rating of that property … the client rated
 // you with … based on this property»): how GET /me/properties' `taker` and `rating` are read, what the box says, where its link goes,
 // and that «عقاراتي» and the ad's page opened from it both draw it, to the owner only.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -104,26 +106,29 @@ class _Owner implements PropertiesOwnerReads {
 
 /// The cubit the pages read: the owner's list, and no similar ads and no advert read whole (a closed ad is not on the board).
 class _Properties extends PropertiesCubit {
-  _Properties(List<Property> mine, {bool mineOnServer = false}) : this._(_Owner(mine), mineOnServer);
-  _Properties._(this.owner, this.mineOnServer) : super(propertiesWrites: _Writes(), propertiesOwner: owner);
+  _Properties(List<Property> mine, {bool mineOnServer = false, Completer<Property?>? whole}) : this._(_Owner(mine), mineOnServer, whole);
+  _Properties._(this.owner, this.mineOnServer, this.whole) : super(propertiesWrites: _Writes(), propertiesOwner: owner);
   final _Owner owner;
+
+  /// The advert's read whole, answered when the test says; none given: it answers null at once.
+  final Completer<Property?>? whole;
 
   /// The server's word that an advert the row cannot place is the viewer's (GET /me/properties/:id answering 200).
   final bool mineOnServer;
   @override
   Future<List<Property>> loadSimilar(Property property) async => const <Property>[];
   @override
-  Future<Property?> loadById(String id) async => null;
+  Future<Property?> loadById(String id) => whole?.future ?? Future<Property?>.value();
   @override
   Future<bool> ownsOnServer(String id) async => mineOnServer;
 }
 
-/// [me] is the signed-in account the app's UsersCubit holds (none by default); [mineOnServer], see [_Properties].
+/// [me] is the signed-in account the app's UsersCubit holds (none by default); [mineOnServer] and [whole], see [_Properties].
 Future<void> _pump(WidgetTester tester, Widget page, List<Property> mine,
-    {double width = 400, double textScale = 1, UserModel? me, bool mineOnServer = false}) async {
+    {double width = 400, double textScale = 1, UserModel? me, bool mineOnServer = false, Completer<Property?>? whole}) async {
   userPhone = _seller;
   isGuestUser = false;
-  final PropertiesCubit properties = _Properties(mine, mineOnServer: mineOnServer);
+  final PropertiesCubit properties = _Properties(mine, mineOnServer: mineOnServer, whole: whole);
   final UsersCubit users = UsersCubit()..currentUserModel = me;
   final ChatCubit chat = ChatCubit(store: _Chat());
   properties.bind(_seller);
@@ -417,11 +422,11 @@ void main() {
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
-            String owner = '', String name = 'سلطان', String picture = ''}) =>
+            String owner = '', String name = 'سلطان', String picture = '', bool isCard = false}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
-          adLicenseNumber: licence, adLicenseExpiry: expiry,
+          adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard,
         );
 
     testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
@@ -489,6 +494,59 @@ void main() {
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.wantedBuy), profiles: _Profiles(null)),
           const <Property>[]);
       expect(find.text(kVerifiedAd), findsNothing);
+    });
+
+    // mokawlon-25's crop on 5558, 12 Nov 2026: opened from a board's card, which names no publisher, the row read
+    // «أحد المستخدمين» for the moment before the advert's own read landed, and then the name.
+    group('opened from a board\'s card', () {
+      final Finder row = find.byKey(const ValueKey<String>('propertyPublisherProfile'));
+      final Finder awaited = find.byKey(const ValueKey<String>('propertyPublisherAwaited'));
+      Finder inRow(String text) => find.descendant(of: row, matching: find.textContaining(text));
+
+      testWidgets('a placeholder until the advert\'s read answers, then the name it carries; never «أحد المستخدمين» meanwhile',
+          (WidgetTester tester) async {
+        final Completer<Property?> read = Completer<Property?>();
+        await _pump(tester, PropertyPage(property: ad(name: '', isCard: true), profiles: _Profiles(null)), const <Property>[],
+            whole: read);
+        expect(find.descendant(of: row, matching: awaited), findsOneWidget);
+        expect(inRow('أحد المستخدمين'), findsNothing);
+        read.complete(ad());
+        await tester.pump();
+        expect(awaited, findsNothing);
+        expect(inRow('سلطان'), findsOneWidget);
+      });
+
+      testWidgets('a read that answers nothing (the ad is gone): «أحد المستخدمين», and the placeholder goes',
+          (WidgetTester tester) async {
+        final Completer<Property?> read = Completer<Property?>();
+        await _pump(tester, PropertyPage(property: ad(name: '', isCard: true), profiles: _Profiles(null)), const <Property>[],
+            whole: read);
+        expect(awaited, findsOneWidget);
+        read.complete(null);
+        await tester.pump();
+        expect(awaited, findsNothing);
+        expect(inRow('أحد المستخدمين'), findsOneWidget);
+      });
+
+      testWidgets('a card that carries the name, or the viewer\'s own card: the name at once, no placeholder',
+          (WidgetTester tester) async {
+        await _pump(tester, PropertyPage(property: ad(isCard: true), profiles: _Profiles(null)), const <Property>[],
+            whole: Completer<Property?>());
+        expect(awaited, findsNothing);
+        expect(inRow('سلطان'), findsOneWidget);
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(owner: _seller, name: '', isCard: true), profiles: _Profiles(null)),
+            const <Property>[], me: _user(), whole: Completer<Property?>());
+        expect(awaited, findsNothing);
+        expect(inRow('مورد'), findsOneWidget);
+      });
+
+      testWidgets('THE CONTROL: an advert handed in whole has no read to wait for: no placeholder on its first frame',
+          (WidgetTester tester) async {
+        await _pump(tester, PropertyPage(property: ad(name: ''), profiles: _Profiles(null)), const <Property>[],
+            whole: Completer<Property?>());
+        expect(awaited, findsNothing);
+        expect(inRow('أحد المستخدمين'), findsOneWidget);
+      });
     });
 
     // Phone's crop, 12 Nov 2026: on the viewer's own closed ad the row read «أحد المستخدمين», with no picture.

@@ -22,6 +22,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
 import 'chat_room_page.dart';
+import '../widgets/home/animations.dart' show SkeletonBox;
 import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
@@ -93,6 +94,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// The server's word that this property is the viewer's, where the row cannot say ([_isMine]).
   bool _mineOnServer = false;
 
+  /// True from a board's card's first frame until the advert's own read answers, whatever it answers. The card names no
+  /// publisher, so meanwhile the «المعلن» row holds a placeholder: it read «أحد المستخدمين» for that moment and then changed
+  /// to the name (mokawlon-25's crop on 5558, 12 Nov 2026). An advert handed in whole has no such read.
+  bool _readingWhole = false;
+
   @override
   void initState() {
     super.initState();
@@ -111,8 +117,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // advertiser and no disputes (rev22, O-2). A card that no longer resolves
     // keeps drawing the card: the page never goes blank.
     if (widget.property.isCard) {
+      _readingWhole = true;
       cubit.loadById(widget.property.id).then((Property? whole) {
-        if (whole != null && mounted) setState(() => _whole = whole);
+        if (!mounted) return;
+        setState(() {
+          _readingWhole = false;
+          if (whole != null) _whole = whole;
+        });
       });
     }
     cubit.loadSimilar(property).then((List<Property> similar) {
@@ -517,6 +528,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // whole is in hand, before the profile's read below lands; a board's card carries none.
     final String bodyPicture = property.ownerImageUrl.trim();
     final String myName = me?.name.trim() ?? '';
+    // No name yet, and the advert's own read still to answer: a placeholder, not «أحد المستخدمين» (that is the answer of a
+    // read that came back with no name, or of an advert handed in without one).
+    final bool nameAwaited = myName.isEmpty && property.ownerName.trim().isEmpty && _readingWhole;
     final String publisher = myName.isNotEmpty
         ? myName
         : property.ownerName.trim().isEmpty
@@ -552,6 +566,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
               Icons.person_outline,
               'المعلن',
               '$publisher — ${property.advertiserRole.label}',
+              awaited: nameAwaited
+                  ? SkeletonBox(key: const ValueKey<String>('propertyPublisherAwaited'), width: 96.w, height: 11.r, radius: 4.r)
+                  : null,
               lead: _publisherProfile == null && me == null && bodyPicture.isEmpty
                   ? null
                   : RemoteAvatar(
@@ -634,10 +651,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  Widget _disclosureRow(IconData icon, String label, String value, {Widget? lead}) {
+  /// [awaited], when given, stands in for [value] while it is read.
+  Widget _disclosureRow(IconData icon, String label, String value, {Widget? lead, Widget? awaited}) {
     // The label may take at most half the line, so at a large text size it wraps instead of pushing the row past the edge.
     return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) => Row(
-      crossAxisAlignment: lead == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: lead == null && awaited == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: <Widget>[
         lead ?? Icon(icon, size: 15.r, color: AppTheme.accent),
         SizedBox(width: 6.w),
@@ -653,11 +671,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           ),
         ),
         Expanded(
-          child: Text(
-            value,
-            textAlign: TextAlign.start,
-            style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
-          ),
+          child: awaited != null
+              ? Align(alignment: AlignmentDirectional.centerStart, child: awaited)
+              : Text(
+                  value,
+                  textAlign: TextAlign.start,
+                  style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
+                ),
         ),
       ],
     ));
