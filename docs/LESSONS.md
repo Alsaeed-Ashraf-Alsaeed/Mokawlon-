@@ -2825,3 +2825,11 @@ One more trap, in the round's own script: `open(path, 'w').write(open(path).read
 «المفضلة» reads each saved advert by its address, and the reader turns BOTH a 404 and a failed request into `null`, on purpose: a suspension answers the same 404 as a deletion. On the opening read that is fine: what answers nothing is left out, and its heart is kept. Reusing that read unchanged when the page is shown again would have made a weak signal on the way back empty a list the person was just looking at, every row turning into "nothing back" together.
 
 When a read whose `null` means "gone OR failed" runs again over something already drawn, keep the drawn copy for a `null` and let only a fresh answer replace it. Leave the dropping to the next opening read. The same goes for a whole-list read that throws: a quiet read keeps the list and says nothing. A related trap on the same pages: a `TabBarView` leaves `TickerMode` ON for every tab it keeps alive, so a signal built on it fires for the tabs out of view too. Check the tab's own index before reading.
+
+## 2026-11-12 — The pre-push hook tests the folder it runs from, not the sha it pushes (taker, an aborted push of 9b8d8210)
+
+taker wrote a draft migration (0433, untracked) into `wt/taker` while `git push` of 9b8d8210 was running its hook from that folder. The hook's database container (`mk-pg-prepush`, 55499) was then read: its `pgmigrations` listed 0433. So that run's db, api and etl results described a tree that was not the one being pushed, though every gate would have printed green. The push was killed, and pushed again from a clean folder.
+
+The hook does not check out the pushed sha in isolation: it builds its database, and runs every suite, from the working directory of the push. Anything written there while it runs, untracked or modified, joins what it tests. A green obtained that way is evidence about another tree.
+
+While a push runs from a worktree, touch nothing in it: do the next batch in a separate worktree (`git worktree add --detach .git/mokawlon-2a/wt/<name> origin/backend-migration`). Before every push, `git status --short` is empty and the migrations directory matches git. If a file did leak in, kill the push's process group and push again; never keep that run's result.
