@@ -17,10 +17,11 @@
 // Both lists are ALWAYS present (empty is []), newest deal first, at most ten each: one probe apiece of the state's own partial index
 // (`property_deals_taker_proposed`, `_confirmed`, 0410; for a good, `listing_deals_taker_proposed`, `_confirmed`, 0426), which
 // holds only the deals that ask something. S-G2: a good's deal (listing_deals, 0413) asks the same two questions, with its own door
-// and question (listing_review_can_write); each list is the newest ten across both kinds. The thread is the pair's one conversation (conversations are unique per
-// pair), for the app to open; the rating needs only `dealId` (POST /api/v1/deals/:id/review). Nothing about the publisher is sent
+// and question (listing_review_can_write); each list is the newest ten across both kinds. The thread is the one the deal is shown in (chat.ts's
+// dealThreadSql, 0436: the pair's thread about that advert), for the app to open; the rating needs only `dealId` (POST /api/v1/deals/:id/review). Nothing about the publisher is sent
 // beyond the ad's title the caller already saw: no account id, no name, no phone.
 import type { Queryer } from './properties.ts';
+import { dealThreadSql } from './chat.ts';
 
 /** What a task is about: a property's deal or a good's (S-G2). */
 export const DEAL_TASK_KINDS = ['property', 'good'] as const;
@@ -31,7 +32,7 @@ export interface DealTask {
   kind: DealTaskKind;
   /** The ad's title when it was proposed; never empty. */
   title: string;
-  /** The pair's chat thread. */
+  /** The chat thread the deal is shown in: the pair's thread about its advert (chat.ts's dealThreadSql, 0436). */
   threadId: string;
   /** toAnswer: when it was proposed; toRate: when it was confirmed. */
   at: string;
@@ -60,9 +61,13 @@ const task = (r: Record<string, unknown>): DealTask => {
 
 /** One kind's branch: its deal table, the advert it names, the live view that advert must be in, and its rating question. */
 const KINDS = [
-  { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)' },
-  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)' },
+  { kind: 'property', deals: 'property_deals', advert: 'property_id', title: 'property_title', live: 'properties_live', canRate: 'property_review_can_write(d.id)', thread: 'property' },
+  { kind: 'good', deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', canRate: 'listing_review_can_write(d.id)', thread: 'listing' },
 ] as const;
+
+/** The thread deal `d` of one kind is shown in (chat.ts's one rule, which the strip and «عقاراتي» read too). */
+const threadOf = (k: typeof KINDS[number]): string =>
+  dealThreadSql('LEAST(d.owner_id, d.taker_id)', 'GREATEST(d.owner_id, d.taker_id)', k.thread, `d.${k.advert}`);
 
 /**
  * The caller's two lists, each the newest ten across both kinds (S-G2: a good's deal asks the same two questions). Each kind is
@@ -73,7 +78,7 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
   const answer = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
            d.proposed_at AS at, d.proposed_at AS sort_at
       FROM ${k.deals} d
-      JOIN chat_threads_open t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+      JOIN chat_threads_open t ON t.id = ${threadOf(k)}
      WHERE d.taker_id = app_account_id() AND d.state = 'proposed'
        AND EXISTS (SELECT 1 FROM ${k.live} l WHERE l.id = d.${k.advert})
      ORDER BY d.proposed_at DESC, d.id DESC
@@ -81,7 +86,7 @@ export async function myDealTasks(tx: Queryer): Promise<DealTasks> {
   const rate = KINDS.map((k) => `(SELECT d.id, '${k.kind}' AS kind, nullif(app_trim(d.${k.title}), '') AS title, t.id AS thread_id,
            d.answered_at AS at, d.proposed_at AS sort_at
       FROM ${k.deals} d
-      JOIN chat_threads t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+      JOIN chat_threads t ON t.id = ${threadOf(k)}
      WHERE d.taker_id = app_account_id() AND d.state = 'confirmed'
        AND account_is_live(d.owner_id) AND ${k.canRate}
      ORDER BY d.proposed_at DESC, d.id DESC

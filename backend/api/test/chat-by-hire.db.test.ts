@@ -143,10 +143,15 @@ async function unhired(req: string): Promise<void> {
 }
 const door = (app: Server, id: string, headers: Record<string, string>, payload: unknown = {}) =>
   app.inject({ method: 'POST', url: `/api/v1/requests/${id}/chat`, headers, payload: payload as object });
-/** The pair's thread, as the table holds it, or null. */
-async function threadOf(a: Who, b: Who): Promise<{ id: string; request_id: string | null; project_summary: string } | null> {
+/** The pair's thread about project `req` as the table holds it (0436: a pair has one thread per project, per advert, and one
+ *  general one), or, with no `req`, any thread of the pair; null when there is none. */
+async function threadOf(a: Who, b: Who, req: string | null = null): Promise<{
+  id: string; request_id: string | null; project_summary: string; advert_kind: string | null; advert_id: string | null;
+} | null> {
   const { rows } = await owner!.query(
-    'SELECT id, request_id, project_summary FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [a.id, b.id]);
+    `SELECT id, request_id, project_summary, advert_kind, advert_id FROM conversations
+      WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)
+        AND ($3::uuid IS NULL OR (advert_kind = 'request' AND advert_id = $3::uuid))`, [a.id, b.id, req]);
   return rows[0] ?? null;
 }
 /** A write the loader would make (app.role etl): the account's own triggers then follow it, as they do for the real doors. */
@@ -169,19 +174,19 @@ async function block(by: Who, whom: Who, on: boolean): Promise<void> {
 }
 
 describe('J2 BY HIRE: the contractor hired on a project opens its thread with the customer', () => {
-  test('the hired contractor FINDS the thread the decision opened, and CREATES one for this project when none stands — each names the customer, and it is the pair\'s one thread', async (t) => {
+  test('the hired contractor FINDS the thread the decision opened, and CREATES one for this project when none stands — each names the customer, and it is the project\'s own thread (0436)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hiredProject(app);
-      const opened = await threadOf(customer, hired);
-      assert.ok(opened, 'the decision (0259) did not open the pair\'s thread: the fixture is not what it says');
-      assert.equal(opened.request_id, req);
+      const opened = await threadOf(customer, hired, req);
+      assert.ok(opened, 'the decision (0259) did not open the project\'s thread: the fixture is not what it says');
+      assert.deepEqual([opened.request_id, opened.advert_kind, opened.advert_id], [req, 'request', req]);
 
       // FOUND: the decision's own thread.
       const found = await door(app, req, hired.headers, { projectSummary: 'عنوان آخر لا يُستعمل' });
       assert.equal(found.statusCode, 200, found.body);
       assert.deepEqual(found.json(), { id: opened.id, created: false, otherId: customer.id });
-      assert.equal((await threadOf(customer, hired))!.project_summary, opened.project_summary, 'a found thread was rewritten with the caller\'s summary');
+      assert.equal((await threadOf(customer, hired, req))!.project_summary, opened.project_summary, 'a found thread was rewritten with the caller\'s summary');
 
       // CREATED: with none standing, for this project and with the caller's summary, once; then found again.
       await dropThread(customer, hired);
@@ -189,18 +194,23 @@ describe('J2 BY HIRE: the contractor hired on a project opens its thread with th
       assert.equal(made.statusCode, 200, made.body);
       const madeBody = made.json() as { id: string; created: boolean; otherId: string };
       assert.deepEqual([madeBody.created, madeBody.otherId], [true, customer.id]);
-      const row = (await threadOf(customer, hired))!;
-      assert.deepEqual([row.id, row.request_id, row.project_summary], [madeBody.id, req, 'عنوان المشروع']);
+      const row = (await threadOf(customer, hired, req))!;
+      assert.deepEqual([row.id, row.request_id, row.project_summary, row.advert_kind, row.advert_id], [madeBody.id, req, 'عنوان المشروع', 'request', req]);
       const again = await door(app, req, hired.headers, {});
       assert.deepEqual(again.json(), { id: madeBody.id, created: false, otherId: customer.id });
 
-      // J3 reads it as about this project, from both sides; J2 by account finds the same one (one thread per pair).
+      // J3 reads it as about this project, from both sides. J2 by account WITH the project finds the same one; by account
+      // alone it is the pair's GENERAL thread, another one (0436: a thread per project, and one about nothing).
       const mine = (await app.inject({ method: 'GET', url: `/api/v1/chats/${madeBody.id}`, headers: hired.headers })).json().thread;
-      assert.deepEqual([mine.requestId, mine.otherId], [req, customer.id]);
+      assert.deepEqual([mine.requestId, mine.otherId, mine.advertKind, mine.advertId], [req, customer.id, 'request', req]);
       const theirs = (await app.inject({ method: 'GET', url: `/api/v1/chats/${madeBody.id}`, headers: customer.headers })).json().thread;
-      assert.deepEqual([theirs.requestId, theirs.otherId], [req, hired.id]);
-      const byAccount = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: customer.headers, payload: { otherUserId: hired.id } });
-      assert.deepEqual(byAccount.json(), { id: madeBody.id, created: false, otherId: hired.id });
+      assert.deepEqual([theirs.requestId, theirs.otherId, theirs.advertKind, theirs.advertId], [req, hired.id, 'request', req]);
+      const withProject = await app.inject({ method: 'POST', url: '/api/v1/chats', headers: customer.headers, payload: { otherUserId: hired.id, requestId: req } });
+      assert.deepEqual(withProject.json(), { id: madeBody.id, created: false, otherId: hired.id });
+      const general = (await app.inject({ method: 'POST', url: '/api/v1/chats', headers: customer.headers, payload: { otherUserId: hired.id } })).json();
+      assert.notEqual(general.id, madeBody.id, 'by account alone found the project\'s thread');
+      const g = (await app.inject({ method: 'GET', url: `/api/v1/chats/${general.id}`, headers: customer.headers })).json().thread;
+      assert.deepEqual([g.requestId, g.advertKind, g.advertId], [null, null, null]);
     } finally { await app.close(); }
   });
 
@@ -279,7 +289,7 @@ describe('J2 BY HIRE: the contractor hired on a project opens its thread with th
     if (needDb(t)) return; const app = serve();
     try {
       const req = await hiredProject(app);
-      const thread = (await threadOf(customer, hired))!;
+      const thread = (await threadOf(customer, hired, req))!;
       await block(customer, hired, true);
       try {
         const found = await door(app, req, hired.headers, {});

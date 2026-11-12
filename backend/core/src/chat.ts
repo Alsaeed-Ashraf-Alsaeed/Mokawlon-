@@ -47,6 +47,11 @@ export interface Thread {
   otherImageUrl: string;
   projectSummary: string;
   requestId: string | null;
+  /** What the thread is about (0436; owner, 12 Nov 2026: «every listing has its own chat»): a property, a listing, a sponsored
+   *  ad or a project (`request`), and that advert's id; both null for the pair's GENERAL thread, opened from a profile or a
+   *  contractor's page. The card and the room name it by `projectSummary`, the advert's title when the thread was opened. */
+  advertKind: ThreadAdvertKind | null;
+  advertId: string | null;
   lastMessageText: string;
   lastMessageAt: string | null;
   /** True when the last message is the caller's own. */
@@ -55,6 +60,10 @@ export interface Thread {
   unread: number;
   createdAt: string;
 }
+
+/** What a thread can be about (0436's `conversations.advert_kind`). */
+export const THREAD_ADVERT_KINDS = ['property', 'listing', 'sponsoredAd', 'request'] as const;
+export type ThreadAdvertKind = typeof THREAD_ADVERT_KINDS[number];
 
 export interface Message {
   id: string;
@@ -69,7 +78,7 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const THREAD_COLUMNS = `t.id, t.party_low, t.party_high, t.project_summary, t.request_id, t.last_message_text,
         t.last_message_at, t.last_message_sender, t.unread_low, t.unread_high, t.created_at,
-        t.name_low, t.name_high, t.image_low, t.image_high, app_account_id() AS me`;
+        t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, app_account_id() AS me`;
 
 const thread = (r: Record<string, unknown>): Thread => {
   const me = String(r.me);
@@ -81,6 +90,10 @@ const thread = (r: Record<string, unknown>): Thread => {
     otherImageUrl: String((low ? r.image_high : r.image_low) ?? ''),
     projectSummary: String(r.project_summary ?? ''),
     requestId: r.request_id === null || r.request_id === undefined ? null : String(r.request_id),
+    advertKind: (THREAD_ADVERT_KINDS as readonly unknown[]).includes(r.advert_kind)
+      ? r.advert_kind as ThreadAdvertKind : null,
+    advertId: r.advert_kind === null || r.advert_kind === undefined || r.advert_id === null || r.advert_id === undefined
+      ? null : String(r.advert_id),
     lastMessageText: String(r.last_message_text ?? ''),
     lastMessageAt: r.last_message_at ? new Date(r.last_message_at as string).toISOString() : null,
     lastMessageMine: r.last_message_sender !== null && r.last_message_sender !== undefined && String(r.last_message_sender) === me,
@@ -147,9 +160,12 @@ export type OpenOutcome =
   | { outcome: 'self' | 'unknown' | 'blocked' | 'unknown_request' };
 
 /**
- * J2. Open (or find) the caller's thread with `otherId`. A `requestId` that names no request is `unknown_request` — its
- * foreign key, named — rather than a failure: on a pair with no thread yet, conversation_open inserts it and the key
- * refuses it (J-2a's review, F1).
+ * J2. Open (or find) the caller's thread with `otherId` ABOUT one thing (0436; the owner, 12 Nov 2026: «the chat is based on the
+ * listing, not the user … with every listing chat you have to open a new chat»): the `advert` it is opened from, or the project
+ * `requestId` names, or neither — the pair's one GENERAL thread. Two people have one thread per advert and one general thread,
+ * and opening again finds the same one (`created: false`). A `requestId` that names no request, or a project that is neither
+ * party's, is `unknown_request` — conversation_open's `conversation_advert`, named — rather than a failure; an advert that is
+ * neither party's is `unknown` (by advert, the owner is read from the advert itself, so only a race can reach it).
  *
  * The answer's `otherId` is the other party as J3 names them on this thread at this moment, read through J3's own query
  * (`threadRow`), so the answer says nothing J3 does not already say to the same caller: by advert it is the advertiser's
@@ -158,13 +174,21 @@ export type OpenOutcome =
  * when a block commits during the call itself, a thread this call created (`created: true`); J3 answers 404 on it too.
  * It saves the app the J3 it made after J2 only to learn who it had opened a thread with (the phone lane's J-2a).
  */
-export async function openThread(tx: Queryer, otherId: string, projectSummary?: string | null, requestId?: string | null): Promise<OpenOutcome> {
+export async function openThread(
+  tx: Queryer, otherId: string, projectSummary?: string | null, requestId?: string | null, advert?: Advert | null,
+): Promise<OpenOutcome> {
+  // What the thread is about, as the door files it: the advert, else the project (its request IS its advert), else nothing.
+  const kind: ThreadAdvertKind | null = advert ? advert.kind : requestId ? 'request' : null;
+  const about: string | null = advert ? advert.id : requestId ?? null;
   const { rows: [had] } = await tx.query(
-    'SELECT id FROM conversations WHERE party_low = least(app_account_id(), $1::uuid) AND party_high = greatest(app_account_id(), $1::uuid)', [otherId]);
+    `SELECT id FROM conversations
+      WHERE party_low = least(app_account_id(), $1::uuid) AND party_high = greatest(app_account_id(), $1::uuid)
+        AND advert_kind IS NOT DISTINCT FROM $2::text AND advert_id IS NOT DISTINCT FROM $3::uuid`, [otherId, kind, about]);
   let id: string;
   await tx.query('SAVEPOINT chat_open');
   try {
-    const { rows: [r] } = await tx.query('SELECT conversation_open($1, $2, $3) AS id', [otherId, projectSummary ?? '', requestId ?? null]);
+    const { rows: [r] } = await tx.query('SELECT conversation_open($1, $2, $3, $4, $5) AS id',
+      [otherId, projectSummary ?? '', requestId ?? null, advert?.kind ?? null, advert?.id ?? null]);
     await tx.query('RELEASE SAVEPOINT chat_open');
     id = String(r.id);
   } catch (err) {
@@ -174,6 +198,7 @@ export async function openThread(tx: Queryer, otherId: string, projectSummary?: 
       case 'conversation_pair': return { outcome: 'self' };
       case 'conversation_other': return { outcome: 'unknown' };
       case 'blocked': return { outcome: 'blocked' };
+      case 'conversation_advert': return requestId ? { outcome: 'unknown_request' } : { outcome: 'unknown' };
       case 'conversations_request_id_fkey': return { outcome: 'unknown_request' };
       default: throw err;
     }
@@ -184,7 +209,8 @@ export async function openThread(tx: Queryer, otherId: string, projectSummary?: 
 /**
  * How often one account may open a thread BY ADVERT. Opening by advert answers which thread an advert's owner is in, so a
  * run of calls would group a board's adverts by advertiser — the handle the cards and the detail withhold (D1's reason).
- * Two answers carry it: `created: false` (the caller already has a thread with this advert's owner), and 403 `blocked`
+ * The 200's `otherId` names the advertiser to whoever messages them (owner, 27 Oct 2026). `created: false` no longer groups
+ * anything since 0436: it says the caller already has a thread about THIS advert, which they opened. 403 `blocked` does,
  * on a pair with no thread, for a block in EITHER direction — so a caller who blocks an account whose id they hold
  * learns which adverts are its with no thread it sees, among them adverts the caller's own properties board leaves out
  * (it drops owners the caller blocked) and the detail still shows (J-2a's review, F2). This meter is the whole bound on
@@ -198,7 +224,8 @@ export async function openThread(tx: Queryer, otherId: string, projectSummary?: 
  */
 export const CHAT_BY_ADVERT = { perHour: 20, perDay: 60 } as const;
 
-/** The advert a thread is opened from: a property's id, a listing's, or a sponsored ad's. */
+/** The advert a thread is opened from: a property's id, a listing's, or a sponsored ad's. Since 0436 the thread is that advert's
+ *  own: the same person opening a second advert of the same owner opens a second thread. */
 export type Advert = { kind: 'property' | 'listing' | 'sponsoredAd'; id: string };
 
 /**
@@ -223,7 +250,8 @@ const ADVERT_SOURCE: Record<Advert['kind'], { view: string; owner: string }> = {
  * closed by the block. So is a thread this call created (`created: true`) when a block commits during the call itself:
  * its `otherId` null, and J3 answers 404 on it too. The meter is taken first and every answer counts (CHAT_BY_ADVERT).
  * The summary is the caller's when they send one, else the advert's title, as the app's Firebase build sends it; the
- * thread carries no request.
+ * thread carries no request. THE THREAD IS THIS ADVERT'S (0436): found by the pair and the advert, so a second advert of the
+ * same owner opens its own thread, and the deal strip in it is about this advert alone (`dealThreadSql`).
  */
 export async function openThreadByAdvert(
   tx: Queryer, advert: Advert, projectSummary?: string | null,
@@ -235,7 +263,7 @@ export async function openThreadByAdvert(
   const { rows: [ad] } = await tx.query(`SELECT ${src.owner} AS owner_id, title FROM ${src.view} WHERE id = $1`, [advert.id]);
   if (!ad) return { outcome: 'unknown' };
   const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
-  const out = await openThread(tx, String(ad.owner_id), summary, null);
+  const out = await openThread(tx, String(ad.owner_id), summary, null, advert);
   // S-A (0396), S-G1 (0413): a property's or a listing's contact is written down once the thread is open, so the owner can later
   // name this person — and only a person who contacted THAT advert — in a deal. Only a thread the caller can read (`otherId` set:
   // not closed by a block), and only those two kinds: a sponsored ad's contact is not a deal's. The door re-reads the live set
@@ -282,6 +310,30 @@ export async function openThreadAsHired(tx: Queryer, requestId: string, projectS
   if (!hire) return { outcome: 'unknown' };
   return openThread(tx, String(hire.customer_id), projectSummary, requestId);
 }
+
+/**
+ * THE THREAD A DEAL IS SHOWN IN (0436): the one rule the chat strip (deals.ts), the deal banner (deal-tasks.ts) and «عقاراتي»'s
+ * taker link (property-write.ts) share, so the three never name different threads for one deal. A deal names no thread (0396,
+ * 0413): it is about an advert, between its owner and the person named. Its thread is, in this order:
+ *   1. the pair's thread ABOUT THAT ADVERT — every contact since 0436 opens one, and the strip in it is about that advert alone;
+ *   2. else the pair's OLDEST GENERAL OR PROJECT thread: a contact made before 0436, when the pair had one conversation for
+ *      everything and it was filed under no single advert, is that conversation's, which 0436 filed as the pair's general
+ *      thread or as its project's (0436's header) — never a sponsored ad's, which only a contact since 0436 opens;
+ *   3. else the pair's OLDEST thread at all, so a deal is never shown nowhere while its two people share any thread (the banner
+ *      exists because the person named must not lose the question; the owner, 12 Nov 2026).
+ * Null only when the pair has no thread. Every deal of a pair therefore has exactly one thread, and each thread's strip shows the
+ * deals whose thread it is. SQL over `conversations` under the caller's row security (a party reads the pair's threads, a block's
+ * closed ones included); the caller joins the view it needs (`chat_threads_open` for what can still be answered). `lo` and `hi`
+ * are SQL for the pair in order and `advert` SQL for the advert's id, all three written in code; `kind` is the thread kind, from
+ * a closed pair. One probe of `conversations_pair_advert`'s leading pair: a pair has few threads.
+ */
+export const dealThreadSql = (lo: string, hi: string, kind: 'property' | 'listing', advert: string): string =>
+  `(SELECT c.id FROM conversations c
+     WHERE c.party_low = ${lo} AND c.party_high = ${hi}
+     ORDER BY (c.advert_kind IS NOT DISTINCT FROM '${kind}' AND c.advert_id IS NOT DISTINCT FROM ${advert}) DESC,
+              (c.advert_kind IS NULL OR c.advert_kind = 'request') DESC,
+              c.created_at, c.id
+     LIMIT 1)`;
 
 /** True when `id` names a thread the caller is a party to and that is not closed by a block. */
 export async function threadIsOpen(tx: Queryer, id: string): Promise<boolean> {

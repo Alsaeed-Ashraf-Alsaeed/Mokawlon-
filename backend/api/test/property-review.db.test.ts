@@ -325,7 +325,10 @@ describe('POST /api/v1/property-reviews/:id/reply — the owner answers, once', 
       assert.deepEqual(await notices(t), [{ type: 'newComment', title: 'رد على تقييمك', body: 'ناشر: شكراً لك', target_type: null, target_id: null,
         opens: 'myChats', actor_id: o.id, by_system: false }]);
       assert.deepEqual(await notices(o), []);
-      const thread = (await owner!.query('SELECT id FROM conversations WHERE party_low = ANY($1) AND party_high = ANY($1)', [[o.id, t.id]])).rows[0].id as string;
+      // The deal's own thread: the pair's thread about its property (0436: a pair has one per advert).
+      const thread = (await owner!.query(`SELECT c.id FROM conversations c JOIN property_deals d ON d.id = $1
+        WHERE c.party_low = least(d.owner_id, d.taker_id) AND c.party_high = greatest(d.owner_id, d.taker_id)
+          AND c.advert_kind = 'property' AND c.advert_id = d.property_id`, [id])).rows[0].id as string;
       const st = (await strip(app, t, thread)).json().deal;
       assert.deepEqual([st.review.reply, typeof st.review.repliedAt], ['شكراً لك', 'string']);
     } finally { await app.close(); }

@@ -50,6 +50,7 @@ async function clean(): Promise<void> {
   await inEtl(`DELETE FROM properties WHERE owner_id IN (${mine})`, [PHONES]);
   await inEtl(`DELETE FROM listings WHERE owner_id IN (${mine})`, [PHONES]);
   await inEtl(`DELETE FROM sponsored_ads WHERE publisher_id IN (${mine})`, [PHONES]);
+  await inEtl(`DELETE FROM requests WHERE customer_id IN (${mine})`, [PHONES]);
   await inEtl("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
   await inEtl('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
 }
@@ -62,6 +63,7 @@ const fresh = async () => {
   await inEtl('DELETE FROM properties WHERE owner_id = ANY($1)', [ids]);
   await inEtl('DELETE FROM listings WHERE owner_id = ANY($1)', [ids]);
   await inEtl('DELETE FROM sponsored_ads WHERE publisher_id = ANY($1)', [ids]);
+  await inEtl('DELETE FROM requests WHERE customer_id = ANY($1)', [ids]);
   await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = ANY($1)', [ids]);
   await inEtl("DELETE FROM rate_limits WHERE scope IN ('deal_propose', 'deal_propose_pair', 'chat_by_advert')");
   await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [ids]);
@@ -129,13 +131,13 @@ const answer = (app: Server, who: Who, deal: string, accept: unknown) =>
   app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/answer`, headers: who.headers, payload: { accept } });
 const withdraw = (app: Server, who: Who, deal: string) => app.inject({ method: 'POST', url: `/api/v1/deals/${deal}/withdraw`, headers: who.headers });
 const strip = (app: Server, who: Who, thread: string) => app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: who.headers });
-/** t contacts `ad` through the app; the pair's one thread comes back. */
+/** t contacts `ad` through the app; that ad's own thread comes back (0436). */
 async function contact(app: Server, ad: string): Promise<string> {
   const r = await open(app, t, { propertyId: ad });
   assert.equal(r.statusCode, 200, r.body);
   return r.json().id as string;
 }
-/** A live ad of o's that t contacted, and the pair's thread. */
+/** A live ad of o's that t contacted, and its own thread. */
 async function contacted(app: Server, title = TITLE): Promise<{ ad: string; thread: string }> {
   const ad = await advert(o, title); return { ad, thread: await contact(app, ad) };
 }
@@ -145,6 +147,29 @@ async function proposed(app: Server): Promise<{ ad: string; thread: string; id: 
   const r = await propose(app, o, c.ad, c.thread);
   assert.equal(r.statusCode, 200, r.body);
   return { ...c, id: r.json().deal.id as string };
+}
+
+/**
+ * A pair's conversation from BEFORE 0436, when two people had one thread for everything: the pair's general thread (by account), and
+ * o's ads (and goods) that t contacted, written as contacts with no thread of their own. Their deals are shown, and the ads offered,
+ * in that one conversation (core's dealThreadSql, its second rule); an ad t messages about again since opens its own thread.
+ */
+async function legacy(app: Server, titles: string[], goods: string[] = []): Promise<{ thread: string; ads: string[]; goods: string[] }> {
+  const r = await open(app, t, { otherUserId: o.id });
+  assert.equal(r.statusCode, 200, r.body);
+  const ads: string[] = [];
+  for (const title of titles) {
+    const ad = await advert(o, title);
+    await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [ad, o.id, t.id]);
+    ads.push(ad);
+  }
+  const gs: string[] = [];
+  for (const title of goods) {
+    const g = await listing(o, title);
+    await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('listing', $1, $2, $3)", [g, o.id, t.id]);
+    gs.push(g);
+  }
+  return { thread: r.json().id as string, ads, goods: gs };
 }
 
 describe('the vocabulary the routes answer in (S-A)', () => {
@@ -507,56 +532,83 @@ describe('POST /api/v1/deals/:id/withdraw — the owner takes it back', () => {
 });
 
 describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
-  test('no deal yet: null, and the ads this person contacted that can be proposed, newest contact first, wanted ads left out; the person named is offered none', async (c) => {
+  test('no deal yet: null, and an ad\'s own thread offers that ad alone (0436) — a wanted or a paused ad nothing; the person named is offered none; a thread about none of the ads offers none', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const a = await contacted(app, 'الأولى'); const b = await contacted(app, 'الثانية');
-      const wanted = await advert(o, 'مطلوب', 'wanted'); await contact(app, wanted);
+      assert.notEqual(a.thread, b.thread, 'CONTROL: each ad has a thread of its own (0436)');
+      const wanted = await advert(o, 'مطلوب', 'wanted'); const wThread = await contact(app, wanted);
       // The route never records a contact for a wanted ad, so a contact row is planted (an ad edited into a wanted ad after it was
       // contacted); and an ad contacted and then paused. Neither is offered: a filter that the route's own records never test.
       await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [wanted, o.id, t.id]);
-      const paused = await advert(o, 'موقوفة'); await contact(app, paused);
+      const paused = await advert(o, 'موقوفة'); const pThread = await contact(app, paused);
       await inEtl('UPDATE properties SET is_active = false WHERE id = $1', [paused]);
       const res = await strip(app, o, a.thread);
       assert.equal(res.statusCode, 200, res.body);
-      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الثانية', propertyId: b.ad }, { kind: 'property', title: 'الأولى', propertyId: a.ad }] }));
+      assert.equal(res.body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الأولى', propertyId: a.ad }] }));
+      assert.equal((await strip(app, o, b.thread)).body, JSON.stringify({ deal: null, candidates: [{ kind: 'property', title: 'الثانية', propertyId: b.ad }] }));
+      for (const th of [wThread, pThread]) assert.equal((await strip(app, o, th)).body, JSON.stringify({ deal: null, candidates: [] }));
       assert.equal((await strip(app, t, a.thread)).body, JSON.stringify({ deal: null, candidates: [] }));
+      // The pair's general thread: every ad t contacted has its own thread, so it offers none of them.
+      const general = (await open(app, t, { otherUserId: o.id })).json().id as string;
+      assert.equal((await strip(app, o, general)).body, JSON.stringify({ deal: null, candidates: [] }));
       // The stranger has a thread with o but contacted none of o's ads: nothing to propose to them.
       const sThread = (await open(app, s, { otherUserId: o.id })).json().id as string;
       assert.equal((await strip(app, o, sThread)).body, JSON.stringify({ deal: null, candidates: [] }));
     } finally { await app.close(); }
   });
 
-  test('at most five candidates, and an ad with an open proposal is not offered again', async (c) => {
+  test('0436: an ad\'s own thread shows that ad\'s deal alone, another ad\'s thread and the general one show none of it', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const made: Array<{ ad: string; thread: string }> = [];
-      for (let i = 0; i < 6; i++) made.push(await contacted(app, `شقة ${i + 1}`));
-      const r = (await strip(app, o, made[0].thread)).json();
-      assert.deepEqual(r.candidates.map((x: { propertyId: string }) => x.propertyId), made.slice(1).reverse().map((m) => m.ad));
-      assert.equal((await propose(app, o, made[5].ad, made[0].thread)).statusCode, 200);
-      const after = (await strip(app, o, made[0].thread)).json();
-      assert.deepEqual(after.candidates.map((x: { propertyId: string }) => x.propertyId), made.slice(0, 5).reverse().map((m) => m.ad), 'the proposed ad left the offer and the sixth came in');
-      assert.equal(after.deal.propertyId, made[5].ad); assert.equal(after.deal.state, 'proposed');
+      const a = await proposed(app);
+      const b = await contacted(app, 'الثانية');
+      const sb = (await strip(app, o, b.thread)).json();
+      assert.deepEqual([sb.deal, sb.candidates.map((x: { propertyId: string }) => x.propertyId)], [null, [b.ad]], 'a\'s proposal leaked into b\'s thread');
+      for (const who of [o, t]) {
+        const sa = (await strip(app, who, a.thread)).json();
+        assert.deepEqual([sa.deal.propertyId, sa.deal.state], [a.ad, 'proposed']);
+      }
+      const general = (await open(app, t, { otherUserId: o.id })).json().id as string;
+      assert.equal((await strip(app, t, general)).body, JSON.stringify({ deal: null, candidates: [] }));
     } finally { await app.close(); }
   });
-
+  test('a conversation from before 0436 offers every ad contacted in it, at most five, newest contact first; an ad with an open proposal is not offered again; an ad contacted again since opens its own thread and leaves it', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread, ads } = await legacy(app, ['شقة 1', 'شقة 2', 'شقة 3', 'شقة 4', 'شقة 5', 'شقة 6']);
+      const r = (await strip(app, o, thread)).json();
+      assert.deepEqual(r.candidates.map((x: { propertyId: string }) => x.propertyId), ads.slice(1).reverse());
+      assert.equal((await propose(app, o, ads[5], thread)).statusCode, 200);
+      const after = (await strip(app, o, thread)).json();
+      assert.deepEqual(after.candidates.map((x: { propertyId: string }) => x.propertyId), ads.slice(0, 5).reverse(), 'the proposed ad left the offer and the sixth came in');
+      assert.equal(after.deal.propertyId, ads[5]); assert.equal(after.deal.state, 'proposed');
+      // t messages about the fifth ad again, since 0436: that opens its own thread, which offers it; the old conversation no longer
+      // does, and keeps the sixth's open proposal.
+      const own = await contact(app, ads[4]);
+      assert.notEqual(own, thread);
+      assert.deepEqual((await strip(app, o, own)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ads[4]]);
+      const old = (await strip(app, o, thread)).json();
+      assert.deepEqual(old.candidates.map((x: { propertyId: string }) => x.propertyId), ads.slice(0, 4).reverse());
+      assert.equal(old.deal.propertyId, ads[5]);
+    } finally { await app.close(); }
+  });
   test('an ad THIS person declined in the last day is not offered again — the door would refuse it (declined_recently) — and after the day it is', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
       const { ad, thread, id } = await proposed(app);
       const second = await contacted(app, 'الثانية');
       assert.deepEqual((await answer(app, t, id, false)).json().deal.state, 'declined');
-      // the strip offers the OTHER ad only; and the door agrees about the declined one
-      assert.deepEqual((await strip(app, o, thread)).json().candidates, [{ kind: 'property', propertyId: second.ad, title: 'الثانية' }]);
+      // its own thread offers nothing now, the other ad's thread still offers that ad, and the door agrees about the declined one
+      assert.deepEqual((await strip(app, o, thread)).json().candidates, []);
+      assert.deepEqual((await strip(app, o, second.thread)).json().candidates, [{ kind: 'property', propertyId: second.ad, title: 'الثانية' }]);
       assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'declined_recently' });
-      // a day later the door allows it again, and so does the strip (newest contact first: the second ad was contacted after)
+      // a day later the door allows it again, and so does the strip
       await inEtl("UPDATE property_deals SET answered_at = now() - interval '25 hours' WHERE id = $1", [id]);
-      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [second.ad, ad]);
+      assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ad]);
       assert.equal((await propose(app, o, ad, thread)).statusCode, 200);
     } finally { await app.close(); }
   });
-
   // (a mutation round: a strip that hid an ad because ANYONE declined it in the last day passed every test above, which had one taker)
   test('the cooldown is per PERSON: an ad that s declined is hidden from s\'s strip for a day, and still offered on t\'s, where the door agrees', async (c) => {
     if (needDb(c)) return; const app = serve();
@@ -571,26 +623,84 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
     } finally { await app.close(); }
   });
 
-  test('the pair\'s open proposal comes first even when a settled deal is NEWER; with nothing open, the newest deal; a new proposal comes first again', async (c) => {
+  test('the thread\'s open proposal comes first even when a settled deal is NEWER; with nothing open, the newest deal; a new proposal comes first again', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const a = await proposed(app);                                       // open, and the OLDEST
-      const b = await contacted(app, 'شقة ثانية');
-      const pb = await propose(app, o, b.ad, b.thread); assert.equal(pb.statusCode, 200, pb.body);
-      assert.equal((await withdraw(app, o, pb.json().deal.id)).statusCode, 200);   // settled, and NEWER than a
+      // Several ads' deals in one thread: a conversation from before 0436 holds them all (an ad's own thread holds its own alone).
+      const { thread, ads: [a, b, d] } = await legacy(app, ['شقة أولى', 'شقة ثانية', 'شقة ثالثة']);
+      const pa = await propose(app, o, a, thread); assert.equal(pa.statusCode, 200, pa.body);                  // open, and the OLDEST
+      const pb = await propose(app, o, b, thread); assert.equal(pb.statusCode, 200, pb.body);
+      assert.equal((await withdraw(app, o, pb.json().deal.id)).statusCode, 200);                                  // settled, and NEWER than a
       for (const who of [o, t]) {
-        const r = (await strip(app, who, a.thread)).json();
-        assert.deepEqual([r.deal.propertyId, r.deal.state], [a.ad, 'proposed'], 'a newer settled deal hid the open one');
+        const r = (await strip(app, who, thread)).json();
+        assert.deepEqual([r.deal.propertyId, r.deal.state], [a, 'proposed'], 'a newer settled deal hid the open one');
       }
       // Nothing open any more: the newest deal is b's, withdrawn.
-      assert.equal((await answer(app, t, a.id, false)).statusCode, 200);
-      const settled = (await strip(app, o, a.thread)).json();
-      assert.deepEqual([settled.deal.propertyId, settled.deal.state], [b.ad, 'withdrawn']);
+      assert.equal((await answer(app, t, pa.json().deal.id, false)).statusCode, 200);
+      const settled = (await strip(app, o, thread)).json();
+      assert.deepEqual([settled.deal.propertyId, settled.deal.state], [b, 'withdrawn']);
       // A new proposal is open again, and comes first for both sides.
-      const d = await contacted(app, 'شقة ثالثة');
-      assert.equal((await propose(app, o, d.ad, d.thread)).statusCode, 200);
-      const now = (await strip(app, t, a.thread)).json();
-      assert.deepEqual([now.deal.propertyId, now.deal.state, now.deal.mine], [d.ad, 'proposed', 'taker']);
+      assert.equal((await propose(app, o, d, thread)).statusCode, 200);
+      const now = (await strip(app, t, thread)).json();
+      assert.deepEqual([now.deal.propertyId, now.deal.state, now.deal.mine], [d, 'proposed', 'taker']);
+    } finally { await app.close(); }
+  });
+  test('a deal whose ad has no thread of its own, between two people with no general or project thread, is shown in their OLDEST thread, not a newer one — never in none', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      // o and g share no thread before this (deleted here: tests leave threads behind, and the rule reads the oldest).
+      await owner!.query('DELETE FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [o.id, g.id]);
+      const ad1 = await advert(o, 'الأولى');
+      const first = (await open(app, g, { propertyId: ad1 })).json().id as string;
+      const ad2 = await advert(o, 'الثانية');
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [ad2, o.id, g.id]);
+      // A NEWER thread of the pair's, about a third ad (a mutation round: the rule read newest-first and no test told).
+      const ad3 = await advert(o, 'الثالثة');
+      const third = (await open(app, g, { propertyId: ad3 })).json().id as string;
+      assert.notEqual(third, first, 'CONTROL: the third ad has a thread of its own (0436)');
+      // ad2 has no thread of its own and the pair no general one: it is offered in their OLDEST thread, beside ad1, and the
+      // newer thread offers its own ad alone.
+      assert.deepEqual((await strip(app, o, first)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ad2, ad1]);
+      assert.deepEqual((await strip(app, o, third)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ad3], 'ad2 went to the NEWER thread');
+      const p = await propose(app, o, ad2, first); assert.equal(p.statusCode, 200, p.body);
+      const st = (await strip(app, g, first)).json();
+      assert.deepEqual([st.deal.propertyId, st.deal.state], [ad2, 'proposed']);
+      assert.equal((await strip(app, g, third)).json().deal, null, 'the deal is shown in the newer thread too');
+      // The banner names the same thread, so the question is never lost.
+      const tasks = (await app.inject({ method: 'GET', url: '/api/v1/me/deal-tasks', headers: g.headers })).json();
+      assert.deepEqual(tasks.toAnswer.map((x: { dealId: string; threadId: string }) => [x.dealId, x.threadId]), [[p.json().deal.id, first]]);
+    } finally { await app.close(); }
+  });
+
+  // (a mutation round: the second rule read the pair's GENERAL thread alone, and no test told — the project's thread was never
+  // where the deal went, because no test had a project thread with an older thread beside it)
+  test('a deal whose ad has no thread of its own is shown in the pair\'s PROJECT thread, before an OLDER thread about another ad: a conversation from before 0436 that was opened about a project is filed under it (0436)', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      await owner!.query('DELETE FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [o.id, g.id]);
+      const ad1 = await advert(o, 'الأولى');
+      const adThread = (await open(app, g, { propertyId: ad1 })).json().id as string;                  // the OLDER thread
+      const project = (await owner!.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+        VALUES ($1, $2, 'مشروع بين الاثنين', 'open', now(), now()) RETURNING id`, [o.id, `deal-${process.pid}-${++n}`])).rows[0].id as string;
+      const pr = await open(app, g, { otherUserId: o.id, requestId: project });
+      assert.equal(pr.statusCode, 200, pr.body);
+      const projectThread = pr.json().id as string;
+      assert.notEqual(projectThread, adThread, 'CONTROL: the project has a thread of its own');
+      assert.deepEqual((await owner!.query('SELECT advert_kind, advert_id, request_id FROM conversations WHERE id = $1', [projectThread])).rows,
+        [{ advert_kind: 'request', advert_id: project, request_id: project }], 'CONTROL: filed under the project');
+      // A contact with no thread of its own: the pair's one conversation from before 0436, opened about the project.
+      const ad2 = await advert(o, 'الثانية');
+      await inEtl("INSERT INTO advert_contacts (kind, advert_id, owner_id, other_id) VALUES ('property', $1, $2, $3)", [ad2, o.id, g.id]);
+      assert.deepEqual((await strip(app, o, projectThread)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ad2]);
+      assert.deepEqual((await strip(app, o, adThread)).json().candidates.map((x: { propertyId: string }) => x.propertyId), [ad1], 'ad2 went to the older ad\'s thread');
+      const p = await propose(app, o, ad2, projectThread); assert.equal(p.statusCode, 200, p.body);
+      for (const who of [o, g]) {
+        const st = (await strip(app, who, projectThread)).json();
+        assert.deepEqual([st.deal.propertyId, st.deal.state], [ad2, 'proposed']);
+        assert.equal((await strip(app, who, adThread)).json().deal, null, 'the deal is shown in the other ad\'s thread');
+      }
+      const tasks = (await app.inject({ method: 'GET', url: '/api/v1/me/deal-tasks', headers: g.headers })).json();
+      assert.deepEqual(tasks.toAnswer.map((x: { dealId: string; threadId: string }) => [x.dealId, x.threadId]), [[p.json().deal.id, projectThread]]);
     } finally { await app.close(); }
   });
 
@@ -804,21 +914,24 @@ describe('S-G2: a good\'s deal and rating, through the routes a property\'s use'
     } finally { await app.close(); }
   });
 
-  test('the strip: the open proposal comes first whatever its kind, and the offer mixes both kinds, newest contact first', async (c) => {
+  test('the strip: the open proposal comes first whatever its kind, and the offer mixes both kinds, newest contact first, in a conversation from before 0436; since then a property and a good each offer themselves alone, in their own threads', async (c) => {
     if (needDb(c)) return; const app = serve();
     try {
-      const prop = await contacted(app, 'شقة أولى');                         // t contacts o's property first
-      const { good, thread } = await goodContacted(app, 'سلعة ثانية');       // then o's good: the same pair, the same thread
-      assert.equal(thread, prop.thread);
+      const { thread, ads: [prop], goods: [good] } = await legacy(app, ['شقة أولى'], ['سلعة ثانية']);       // the property contacted first
       assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { kind: string; title: string }) => [x.kind, x.title]),
         [['good', 'سلعة ثانية'], ['property', 'شقة أولى']]);
       const gp = (await proposeGood(app, o, good, thread)).json().deal.id as string;
       // a property deal proposed AFTER the good's, then withdrawn: the open good's proposal still comes first
-      const pp = (await propose(app, o, prop.ad, thread)).json().deal.id as string;
+      const pp = (await propose(app, o, prop, thread)).json().deal.id as string;
       await withdraw(app, o, pp);
       const s1 = (await strip(app, t, thread)).json();
       assert.deepEqual([s1.deal.id, s1.deal.kind, s1.deal.state], [gp, 'good', 'proposed']);
       assert.deepEqual((await strip(app, o, thread)).json().candidates.map((x: { kind: string }) => x.kind), ['property'], 'the good with an open proposal is not offered');
+      const p2 = await contacted(app, 'شقة جديدة'); const g2 = await goodContacted(app, 'سلعة جديدة');
+      assert.notEqual(p2.thread, g2.thread, 'CONTROL: a property and a good of one owner have two threads (0436)');
+      const offered = async (th: string) => (await strip(app, o, th)).json().candidates.map((x: { kind: string; title: string }) => [x.kind, x.title]);
+      assert.deepEqual(await offered(g2.thread), [['good', 'سلعة جديدة']]);
+      assert.deepEqual(await offered(p2.thread), [['property', 'شقة جديدة']]);
     } finally { await app.close(); }
   });
 });

@@ -145,12 +145,16 @@ describe('«عقاراتي»: who took it, the chat, and the rating', () => {
     } finally { await app.close(); }
   });
 
-  test('sold through the chat: the taker by name and the pair\'s thread, nothing else about them', async (c) => {
+  test('sold through the chat: the taker by name and that ad\'s own thread (0436), nothing else about them', async (c) => {
     if (needDb(c)) return;
     const app = serve();
     try {
+      // The pair has other threads too, OLDER than the ad's: the general one and another ad's. The link names the ad's own.
+      const general = (await app.inject({ method: 'POST', url: '/api/v1/chats', headers: t.headers, payload: { otherUserId: o.id } })).json().id as string;
+      const other = await contact(app, t, await advert(o, 'شقة أخرى'));
       const ad = await advert(o);
       const { thread } = await sell(app, t, ad);
+      assert.ok(thread !== general && thread !== other, 'CONTROL: the sale was agreed in the ad\'s own thread');
       const row = await mine(app, ad);
       assert.equal(row?.dealStatus, 'closed');
       assert.deepEqual(row?.taker, { name: 'السيد', threadId: thread });

@@ -1116,7 +1116,8 @@ first ETL run.
   the integer type); a message with neither words nor a picture
   (`messages_check`); a thread id over 120 characters or a message path over
   200 (`conversations_legacy_key_check`, `messages_legacy_key_check`); a
-  second thread for one pair (`conversations_party_low_party_high_key`); and
+  second thread for one pair (`conversations_pair_advert` since 0436: the
+  loader writes each thread as the pair's general one, about no advert); and
   text over 4,000 characters or a picture address over 2,048. In
   notifications: one with no `title` (`notifications_title_check`), one whose
   actor is its recipient (`notifications_check`), and a device token under 20
@@ -1277,7 +1278,7 @@ first ETL run.
   |---|---|
   | targeted read of a contractor | short-circuits — four of six arms `never executed` |
   | targeted read of a customer, no relationship | 0.094 ms, every arm runs, 0 rows |
-  | chat counterparty, caller holding 500 threads | 0.044 ms, Index Only Scan on `(party_low, party_high)` |
+  | chat counterparty, caller holding 500 threads | 0.044 ms, Index Only Scan on `(party_low, party_high)` (measured before 0436 replaced that unique index with `conversations_pair_advert`, which leads with the same two columns; not measured again) |
   | a `WHERE`-less `SELECT * FROM accounts` | 552 ms, **12,504 rows not 50,004** |
 
   The last row is the file's whole thesis as a number: a forgotten `WHERE` now

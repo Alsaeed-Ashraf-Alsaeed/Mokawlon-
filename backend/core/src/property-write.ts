@@ -34,6 +34,7 @@ import { slugFor } from './auth.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import { NO_NAME } from './ratings.ts';
+import { dealThreadSql } from './chat.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
@@ -629,8 +630,8 @@ export async function myProperties(
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             p.deleted_at IS NOT NULL AS taken_down,
-            -- WHO TOOK IT (0424): the confirmed deal that closed this ad and was never reopened, and the pair's one thread (conversations
-            -- are unique per pair). A per-row subquery like the three above, so it runs for the page's rows only, after the owner
+            -- WHO TOOK IT (0424): the confirmed deal that closed this ad and was never reopened, and the thread that deal is shown in
+            -- (chat.ts's dealThreadSql, 0436: the pair's thread about THIS ad). A per-row subquery like the three above, so it runs for the page's rows only, after the owner
             -- index has given them in order (0321's test: a join here made the page a sort). Asked only of a closed ad, through
             -- property_deals_property_taker's leading property_id; LIMIT 1, newest first, in case the invariant 0424's test pins were
             -- ever broken: a wrong name is worse than the newest.
@@ -638,7 +639,7 @@ export async function myProperties(
               (SELECT json_build_object('threadId', t.id,
                         'name', nullif(app_trim(CASE WHEN t.party_low = d.taker_id THEN t.name_low ELSE t.name_high END), ''))
                  FROM property_deals d
-                 JOIN chat_threads t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+                 JOIN chat_threads t ON t.id = ${dealThreadSql('LEAST(d.owner_id, d.taker_id)', 'GREATEST(d.owner_id, d.taker_id)', 'property', 'd.property_id')}
                 WHERE d.property_id = p.id AND d.state = 'confirmed' AND d.reopened_at IS NULL
                 ORDER BY d.answered_at DESC, d.id DESC
                 LIMIT 1)

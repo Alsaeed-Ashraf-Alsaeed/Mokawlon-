@@ -60,6 +60,8 @@ const thread = async (id) => (await db.query(
 
 // ---------------------------------------------------------------------------
 
+// Since 0436 a pair has one conversation per advert as well; what this block pins is the one about nothing, the
+// pair's general conversation, which a plain INSERT makes.
 describe('one conversation per pair, whichever way round it was opened', () => {
   test('the id it replaces was two phone numbers', () => {
     // `ChatThreadModel.idFor` — and the reason the rules had to gate on the
@@ -228,7 +230,7 @@ describe('nobody deletes a thread, and it is a grant that says so', () => {
       `SELECT has_table_privilege('mokawlon_app','conversations','DELETE') AS v`), false);
   });
 
-  // One thread per pair, so each test needs its own counterparty.
+  // One general thread per pair, so each test needs its own counterparty.
   const threadWith = async (phone) => {
     const o = (await db.query(
       `INSERT INTO accounts (phone, name) VALUES ($1,'طرف') RETURNING id`, [phone])).rows[0].id;

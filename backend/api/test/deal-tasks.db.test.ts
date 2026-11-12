@@ -169,16 +169,17 @@ describe('S-H: what a deal still asks of the caller', () => {
     try {
       const ad1 = await advert(o), ad2 = await advert(o, 'دور للإيجار'), ad3 = await advert(o, 'أرض تجارية');
       const thread = await contact(app, t, ad1);
-      await contact(app, t, ad2); await contact(app, t, ad3);
+      await contact(app, t, ad2); const thread3 = await contact(app, t, ad3);
       const d1 = await propose(app, ad1, thread);
       await answer(app, t, d1.id, false);
       const d2 = await propose(app, ad2, thread);
       assert.equal((await app.inject({ method: 'POST', url: `/api/v1/deals/${d2.id}/withdraw`, headers: o.headers })).statusCode, 200);
       const d3 = await propose(app, ad3, thread);
       assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [d3.id]);
-      // The ad's run ends: no row changes, and the strip reads the proposal as voided; the banner does not ask for it.
+      // The ad's run ends: no row changes, and the strip of that ad's own thread (0436) reads the proposal as voided; the banner
+      // does not ask for it.
       await inEtl("UPDATE properties SET expires_at = now() - interval '1 second' WHERE id = $1", [ad3]);
-      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: t.headers })).json().deal.state, 'voided');
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/chats/${thread3}/deal`, headers: t.headers })).json().deal.state, 'voided');
       assert.deepEqual(await body(app, t), NONE);
     } finally { await app.close(); }
   });
@@ -235,19 +236,23 @@ describe('S-H: what a deal still asks of the caller', () => {
     if (needDb(c)) return;
     const app = serve();
     try {
-      // More deals than the meters let one owner propose in an hour: written as the loader writes them.
-      const thread = await contact(app, t, await advert(o));
+      // More deals than the meters let one owner propose in an hour: written as the loader writes them, each ad with the thread its
+      // contact opened, as the route opens one (0436: an ad's own thread).
       const made: { answer: string[]; rate: string[] } = { answer: [], rate: [] };
+      const threadOf = new Map<string, string>();
       // Ten is the wire's promise, written here and not read from the code (a constant read from the code moves with it: measured).
       const TEN = 10;
       for (let k = 0; k < TEN + 2; k++) {
         for (const state of ['proposed', 'confirmed'] as const) {
           const ad = await advert(o, k === TEN + 1 ? 'عقار جديد' : TITLE);
+          const th = (await inEtl(`INSERT INTO conversations (party_low, party_high, advert_kind, advert_id)
+            VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid), 'property', $3) RETURNING id`, [o.id, t.id, ad])).rows[0].id as string;
           const id = (await inEtl(`INSERT INTO property_deals (property_id, owner_id, taker_id, property_title, state, proposed_at, answered_at)
             VALUES ($1, $2, $3, $4, $5::text::property_deal_state, now() - interval '1 hour' + $6::int * interval '1 minute',
                     CASE WHEN $5::text = 'confirmed' THEN now() END) RETURNING id`,
             [ad, o.id, t.id, k === TEN + 1 ? '   ' : TITLE, state, k])).rows[0].id as string;
           (state === 'proposed' ? made.answer : made.rate).unshift(id);
+          threadOf.set(id, th);
         }
       }
       const got = await body(app, t);
@@ -255,7 +260,7 @@ describe('S-H: what a deal still asks of the caller', () => {
       assert.deepEqual(got.toRate.map((x: { dealId: string }) => x.dealId), made.rate.slice(0, TEN));
       assert.deepEqual([made.answer.length, got.toAnswer.length, got.toRate.length], [12, 10, 10]);
       assert.deepEqual([got.toAnswer[0].title, got.toRate[0].title, got.toAnswer[1].title], [NO_TITLE, NO_TITLE, TITLE]);
-      for (const x of [...got.toAnswer, ...got.toRate]) assert.equal(x.threadId, thread);
+      for (const x of [...got.toAnswer, ...got.toRate]) assert.equal(x.threadId, threadOf.get(x.dealId), 'a task names a thread that is not its ad\'s own');
     } finally { await app.close(); }
   });
 
@@ -293,33 +298,38 @@ describe('S-H: what a deal still asks of the caller', () => {
       const ad = await advert(o);
       const thread = await contact(app, t, ad);
       const g1 = await good();
-      assert.equal(await contactGood(g1), thread, 'CONTROL: the pair has one thread');
+      const gThread = await contactGood(g1);
+      assert.notEqual(gThread, thread, 'CONTROL: the good has a thread of its own (0436)');
       const pd = await propose(app, ad, thread);
-      const gd = await proposeGood(g1, thread);
+      const gd = await proposeGood(g1, gThread);
+      // Each task names its own advert's thread.
       assert.deepEqual(await body(app, t), { toAnswer: [
-        { dealId: gd.id, kind: 'good', title: GOOD, threadId: thread, at: gd.proposedAt },
+        { dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: gd.proposedAt },
         { dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt },
       ], toRate: [] });
       assert.deepEqual(await body(app, o), NONE, 'the publisher of a good is asked nothing either');
       // Yes to the good: it is to rate; rated, it is gone, and the door refuses a second rating of that good.
       const yes = await answer(app, t, gd.id, true);
       assert.deepEqual(await body(app, t), { toAnswer: [{ dealId: pd.id, kind: 'property', title: TITLE, threadId: thread, at: pd.proposedAt }],
-        toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: thread, at: yes.answeredAt }] });
+        toRate: [{ dealId: gd.id, kind: 'good', title: GOOD, threadId: gThread, at: yes.answeredAt }] });
       assert.equal((await rate(app, t, gd.id)).statusCode, 200);
       assert.deepEqual((await body(app, t)).toRate, [], 'rated once: the good asks nothing more');
       assert.deepEqual([(await rate(app, t, gd.id)).json().error.reason], ['already_rated'], 'CONTROL: the door agrees');
       // A good whose run ends by time: the row is not touched (0413's trigger fires on the live columns, not the clock), so only the
       // banner's own check of the live set keeps it from asking.
       const g2 = await good('حديد تسليح ١٢ ملم');
-      await contactGood(g2);
-      const gd2 = await proposeGood(g2, thread);
+      const g2Thread = await contactGood(g2);
+      const gd2 = await proposeGood(g2, g2Thread);
       assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [gd2.id, pd.id]);
       await inEtl("UPDATE listings SET expires_at = now() - interval '1 second' WHERE id = $1", [g2]);
       assert.equal((await owner!.query('SELECT state::text AS s FROM listing_deals WHERE id = $1', [gd2.id])).rows[0].s, 'proposed', 'CONTROL: the row still says proposed');
       assert.deepEqual((await body(app, t)).toAnswer.map((x: { dealId: string }) => x.dealId), [pd.id]);
-      // And the strip agrees with the banner: the lapsed good's proposal is newer, but the property's can still be answered, so it is shown.
+      // And the strips agree with the banner: the property's thread shows its proposal, still answerable; the lapsed good's own thread
+      // shows its proposal as voided, and asks nothing.
       const shown = (await app.inject({ method: 'GET', url: `/api/v1/chats/${thread}/deal`, headers: t.headers })).json().deal;
       assert.deepEqual([shown.id, shown.kind, shown.state], [pd.id, 'property', 'proposed']);
+      const lapsed = (await app.inject({ method: 'GET', url: `/api/v1/chats/${g2Thread}/deal`, headers: t.headers })).json().deal;
+      assert.deepEqual([lapsed.id, lapsed.kind, lapsed.state], [gd2.id, 'good', 'voided']);
     } finally { await app.close(); }
   });
 

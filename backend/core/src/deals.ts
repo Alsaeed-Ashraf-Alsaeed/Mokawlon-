@@ -11,6 +11,7 @@
 // ended, its licence lapsed) changed no row, so no trigger voided it; it is reported 'voided' here, read from `properties_live`
 // itself, and the answer door writes the same finding when the person named tries it.
 import type { Queryer } from './properties.ts';
+import { dealThreadSql } from './chat.ts';
 
 /** The five states of a deal, in the database's enum order (`property_deal_state`, held equal by 0396's test). */
 export const DEAL_STATES = ['proposed', 'confirmed', 'declined', 'withdrawn', 'voided'] as const;
@@ -54,12 +55,15 @@ export interface Deal {
 export type DealCandidate = { kind: 'property'; propertyId: string; title: string } | { kind: 'good'; goodId: string; title: string };
 
 export interface ThreadDeal {
-  /** The pair's open proposal if there is one (either kind), else its newest deal; null when they have none. */
+  /** The open proposal shown in THIS thread if there is one (either kind), else its newest deal; null when it shows none. A deal is
+   *  shown in the thread `dealThreadSql` names for it (0436): the pair's thread about its advert, so a property's chat shows that
+   *  property's deal alone. */
   deal: Deal | null;
   /**
-   * The caller's adverts (properties and goods) the other party contacted, live, not wanted, with no open proposal and none THIS person
-   * declined in the last day (the door's declined_recently: the strip does not offer what the door will refuse): at most five across
-   * both kinds, newest contact first.
+   * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
+   * advert's own thread offers that advert alone), live, not wanted, with no open proposal and none THIS person declined in the last
+   * day (the door's declined_recently: the strip does not offer what the door will refuse): at most five across both kinds, newest
+   * contact first.
    */
   candidates: DealCandidate[];
 }
@@ -72,6 +76,10 @@ const SIDES = {
   good: { deals: 'listing_deals', advert: 'listing_id', title: 'listing_title', live: 'listings_live', reviews: 'listing_reviews', canRate: 'listing_review_can_write(d.id)', contact: 'listing' },
 } as const;
 const KINDS = ['property', 'good'] as const;
+
+/** The thread a deal row (alias `a`) of kind `k` is shown in (chat.ts's one rule). */
+const dealThreadOf = (k: DealKind, a: string): string => dealThreadSql(
+  `LEAST(${a}.owner_id, ${a}.taker_id)`, `GREATEST(${a}.owner_id, ${a}.taker_id)`, SIDES[k].contact, `${a}.${SIDES[k].advert}`);
 
 // What both parties read about a deal, from one kind's table aliased `d`. `state` as the reader sees it: a proposal whose advert left
 // the live set BY TIME reads 'voided' (the door writes the same when it is tried). `review` the deal's one live rating (a taken-down
@@ -128,7 +136,8 @@ export async function dealById(tx: Queryer, id: string): Promise<Deal | null> {
  * What the chat strip needs about this thread, or null when the caller is not a party to an OPEN thread (a blocked pair's thread is
  * closed on every surface, as chat.ts has it). Bounded index reads: per kind, the pair's newest deals either way round
  * (`property_deals_pair` / `listing_deals_pair`, two probes of at most two rows each) and, for the caller as owner, the contacts of their
- * own adverts by this person (`advert_contacts_pair`, five rows a kind). A pair's open proposal comes first whatever its kind.
+ * own adverts by this person (`advert_contacts_pair`, five rows a kind), each kept only when its thread is THIS one (`dealThreadSql`,
+ * one probe of `conversations_pair_advert` per row: a pair has few threads). The thread's open proposal comes first whatever its kind.
  */
 export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
@@ -141,12 +150,15 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   const pair = (k: DealKind) => `(SELECT ${dealColumns(k)},
             (d.state = 'proposed' AND EXISTS (SELECT 1 FROM ${SIDES[k].live} l WHERE l.id = d.${SIDES[k].advert})) AS open_now
        FROM (
-         (SELECT * FROM ${SIDES[k].deals} WHERE owner_id = $1 AND taker_id = $2 ORDER BY proposed_at DESC, id DESC LIMIT 2)
+         (SELECT * FROM ${SIDES[k].deals} p WHERE p.owner_id = $1 AND p.taker_id = $2 AND ${dealThreadOf(k, 'p')} = $3
+           ORDER BY p.proposed_at DESC, p.id DESC LIMIT 2)
          UNION ALL
-         (SELECT * FROM ${SIDES[k].deals} WHERE owner_id = $2 AND taker_id = $1 ORDER BY proposed_at DESC, id DESC LIMIT 2)
+         (SELECT * FROM ${SIDES[k].deals} p WHERE p.owner_id = $2 AND p.taker_id = $1 AND ${dealThreadOf(k, 'p')} = $3
+           ORDER BY p.proposed_at DESC, p.id DESC LIMIT 2)
        ) d)`;
   const { rows: [d] } = await tx.query(
-    `SELECT * FROM (${KINDS.map(pair).join(' UNION ALL ')}) x ORDER BY x.open_now DESC, x.proposed_at DESC, x.id DESC LIMIT 1`, [me, other]);
+    `SELECT * FROM (${KINDS.map(pair).join(' UNION ALL ')}) x ORDER BY x.open_now DESC, x.proposed_at DESC, x.id DESC LIMIT 1`,
+    [me, other, threadId]);
   const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at
        FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id
       WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
@@ -154,10 +166,12 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
         AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} x
                          WHERE x.${SIDES[k].advert} = l.id AND x.taker_id = $2 AND x.state = 'declined'
                            AND x.answered_at > now() - interval '24 hours')
+        AND ${dealThreadSql('LEAST($1::uuid, $2::uuid)', 'GREATEST($1::uuid, $2::uuid)', SIDES[k].contact, 'l.id')} = $3
       ORDER BY c.first_at DESC, c.advert_id DESC
       LIMIT 5)`;
   const { rows: cands } = await tx.query(
-    `SELECT * FROM (${KINDS.map(offer).join(' UNION ALL ')}) y ORDER BY y.first_at DESC, y.advert_id DESC LIMIT 5`, [me, other]);
+    `SELECT * FROM (${KINDS.map(offer).join(' UNION ALL ')}) y ORDER BY y.first_at DESC, y.advert_id DESC LIMIT 5`,
+    [me, other, threadId]);
   return {
     deal: d ? deal(d) : null,
     candidates: cands.map((r): DealCandidate => (r.kind === 'good'
@@ -173,6 +187,7 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
  * caller is a party of the thread itself (`chat_threads` is read under the caller's row security), the answer is the caller's own
  * newest CONFIRMED deal as the taker, of either kind, and nothing else: no proposed, declined or withdrawn deal, no candidates, and
  * nothing at all for the publisher, whose side of a block stays shut. The caller already knows everything in it: it is their own deal.
+ * Only a deal shown in THIS thread (`dealThreadSql`, which reads a closed thread too): a pair's other adverts answer in their own.
  */
 async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
   const { rows: [t] } = await tx.query(
@@ -182,11 +197,12 @@ async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDe
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
   const mineTaken = (k: DealKind) => `(SELECT ${dealColumns(k)}
        FROM ${SIDES[k].deals} d
-      WHERE d.owner_id = $2 AND d.taker_id = $1 AND d.state = 'confirmed'
+      WHERE d.owner_id = $2 AND d.taker_id = $1 AND d.state = 'confirmed' AND ${dealThreadOf(k, 'd')} = $3
       ORDER BY d.proposed_at DESC, d.id DESC
       LIMIT 1)`;
   const { rows: [d] } = await tx.query(
-    `SELECT * FROM (${KINDS.map(mineTaken).join(' UNION ALL ')}) x ORDER BY x.proposed_at DESC, x.id DESC LIMIT 1`, [me, other]);
+    `SELECT * FROM (${KINDS.map(mineTaken).join(' UNION ALL ')}) x ORDER BY x.proposed_at DESC, x.id DESC LIMIT 1`,
+    [me, other, threadId]);
   return d ? { deal: deal(d), candidates: [] } : null;
 }
 

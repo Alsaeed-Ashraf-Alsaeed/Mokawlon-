@@ -138,9 +138,15 @@ describe('a thread opened BY A SPONSORED AD (J2)', () => {
       assert.deepEqual([mine.thread.otherId, mine.thread.otherName, mine.thread.projectSummary], [who.P.id, 'حساب P', TITLE.live]);
       assert.equal(r.json().otherId, mine.thread.otherId, 'J2 names someone J3 does not');
       assert.equal((await read(app, who.P, id)).json().thread.otherId, who.V.id, 'the publisher reads the visitor, as from any thread');
-      // Again: the pair\'s one thread, found — by the ad, and from P\'s property too.
+      // J3 says what it is about (0436): this ad.
+      assert.deepEqual([mine.thread.advertKind, mine.thread.advertId], ['sponsoredAd', AD.live]);
+      // Again by the ad: its thread, found. From P\'s PROPERTY: the property\'s own thread, another one (0436; the owner, 12 Nov
+      // 2026: «every listing has its own chat»).
       assert.deepEqual((await open(app, who.V, { sponsoredAdId: AD.live })).json(), { id, created: false, otherId: who.P.id });
-      assert.deepEqual((await open(app, who.V, { propertyId: AD.property })).json(), { id, created: false, otherId: who.P.id });
+      const p = (await open(app, who.V, { propertyId: AD.property })).json();
+      assert.notEqual(p.id, id, 'the property landed in the ad\'s thread');
+      assert.deepEqual([p.created, p.otherId], [true, who.P.id]);
+      assert.deepEqual((await open(app, who.V, { sponsoredAdId: AD.live })).json(), { id, created: false, otherId: who.P.id });
     } finally { await freshMeter(); await app.close(); }
   });
 

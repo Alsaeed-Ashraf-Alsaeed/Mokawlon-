@@ -360,7 +360,7 @@ const APP_DEFINERS = [
   { sig: 'content_view(notification_target,uuid,text)',
     call: "content_view('request'::notification_target,$1,'guest')",
     open: 'a view counter; writes its own row, reads none back, names nobody' },
-  { sig: 'conversation_open(uuid,text,uuid)', call: 'conversation_open($1)',
+  { sig: 'conversation_open(uuid,text,uuid,text,uuid)', call: 'conversation_open($1)',
     open: null },
   { sig: 'plan_role_of(uuid)', call: 'plan_role_of($1)',
     open: null },

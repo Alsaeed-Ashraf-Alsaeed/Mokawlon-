@@ -4,7 +4,10 @@
 // a string — one of the clearest examples of the thing this migration exists
 // to undo. It becomes `(party_low, party_high)` with `CHECK (party_low <
 // party_high)` and a UNIQUE on the pair, so "one thread per pair, either order"
-// is a constraint rather than a convention the client has to remember.
+// is a constraint rather than a convention the client has to remember. Since
+// 0436 the UNIQUE is the pair AND what the thread is about (one per advert,
+// and one about nothing): a Firebase thread is about no advert, so each loads
+// as the pair's general thread, and that is still one per pair.
 //
 // Two things are left to the database on purpose.
 //
@@ -151,8 +154,8 @@ export async function run({ sql, dir, runId, log }) {
       continue;
     }
 
-    // The pair, ordered — which is what makes the UNIQUE mean "one thread per
-    // pair" rather than "one thread per pair per direction".
+    // The pair, ordered — which is what makes the UNIQUE mean "one general
+    // thread per pair" rather than "one per pair per direction".
     const [low, high] = ids[0] < ids[1] ? ids : [ids[1], ids[0]];
     const lowPhone = byPhone.get(parties[0]) === low ? parties[0] : parties[1];
     const highPhone = lowPhone === parties[0] ? parties[1] : parties[0];

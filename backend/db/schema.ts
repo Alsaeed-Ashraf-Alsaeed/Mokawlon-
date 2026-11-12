@@ -512,6 +512,8 @@ export interface Blocks {
 }
 
 export interface ChatThreads {
+  advertId: string | null;
+  advertKind: string | null;
   createdAt: Timestamp | null;
   id: string | null;
   imageHigh: string | null;
@@ -530,6 +532,8 @@ export interface ChatThreads {
 }
 
 export interface ChatThreadsOpen {
+  advertId: string | null;
+  advertKind: string | null;
   createdAt: Timestamp | null;
   id: string | null;
   imageHigh: string | null;
@@ -923,6 +927,14 @@ export interface ContractorTrades {
 }
 
 export interface Conversations {
+  /**
+   * 0436: the id of the advert named by advert_kind, in the table that kind picks (no foreign key, as advert_contacts). NULL exactly when advert_kind is.
+   */
+  advertId: string | null;
+  /**
+   * 0436: what the conversation is about — property, listing, sponsoredAd or request (a project) — or NULL for the pair's general thread. Written by conversation_open only.
+   */
+  advertKind: string | null;
   createdAt: Generated<Timestamp>;
   id: Generated<string>;
   lastMessageAt: Timestamp | null;

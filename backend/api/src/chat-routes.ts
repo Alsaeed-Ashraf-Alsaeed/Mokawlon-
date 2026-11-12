@@ -9,7 +9,7 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadAsHired, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
-  type Advert,
+  THREAD_ADVERT_KINDS, type Advert,
 } from '../../core/src/chat.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -39,10 +39,13 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     properties: {
       id: { type: 'string' }, otherId: { type: 'string' }, otherName: { type: 'string' }, otherImageUrl: { type: 'string' },
       projectSummary: { type: 'string' }, requestId: { type: ['string', 'null'] },
+      // What the thread is about (0436): a property, a listing, a sponsored ad or a project, and its id; both null for the pair's
+      // general thread. Named here or the response schema would strip them.
+      advertKind: { type: ['string', 'null'], enum: [...THREAD_ADVERT_KINDS, null] }, advertId: { type: ['string', 'null'] },
       lastMessageText: { type: 'string' }, lastMessageAt: { type: ['string', 'null'] }, lastMessageMine: { type: 'boolean' },
       unread: { type: 'integer' }, createdAt: { type: 'string' },
     },
-    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'projectSummary', 'requestId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt'],
+    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt'],
   } as const;
   const MESSAGE = {
     type: 'object',
@@ -92,7 +95,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
 
   // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's, a listing's or a sponsored
   // ad's id, whose owner the server finds (owner, 27 Oct 2026; the sponsored ad since 10 Nov, when contact became the app's
-  // alone), so an advertiser's account reaches no card or detail page. Exactly one of the four. A blocked pair is refused
+  // alone), so an advertiser's account reaches no card or detail page. Exactly one of the four. The thread is ABOUT what it
+  // was opened from (0436): the advert's own, the project's own (`requestId`, by account), or the pair's general one. A blocked pair is refused
   // openly (decision P); opening by advert is metered (core's CHAT_BY_ADVERT),
   // and carries no `requestId`: a thread from an advert has no request, and a request that is no request would fail the
   // call after the meter's take, rolling the take back with it (J-2a's review, F1). By account, a `requestId` naming no

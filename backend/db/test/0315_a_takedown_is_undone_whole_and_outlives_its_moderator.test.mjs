@@ -202,6 +202,8 @@ describe('0315 the whole set: every foreign key that writes NULL into a column a
       'by_id IS NULL is the first arm'],
     'complaints.resolved_by complaints_check1': ['CHECK (((resolved_by IS NULL) OR (resolved_at IS NOT NULL)))',
       'resolved_by IS NULL is the first arm'],
+    'conversations.request_id conversations_request_is_advert': ["CHECK (((request_id IS NULL) OR ((NOT (advert_kind IS DISTINCT FROM 'request'::text)) AND (NOT (advert_id IS DISTINCT FROM request_id)))))",
+      'request_id IS NULL is the first arm (0436: the conversation keeps advert_kind and advert_id, so it stays filed under the request it was opened about)'],
     'engagements.cancelled_by engagements_canceller_needs_a_cancellation': ['CHECK (((cancelled_by IS NULL) OR (cancelled_at IS NOT NULL)))',
       'cancelled_by IS NULL is the first arm (0315)'],
     'listing_reviews.deleted_by listing_reviews_takedown_actor_needs_a_takedown': ['CHECK (((deleted_by IS NULL) OR (deleted_at IS NOT NULL)))',

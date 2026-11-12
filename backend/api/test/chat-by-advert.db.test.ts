@@ -124,7 +124,7 @@ const open = (app: Server, who: Who, body: object) => app.inject({ method: 'POST
 const read = (app: Server, who: Who, id: string) => app.inject({ method: 'GET', url: `/api/v1/chats/${id}`, headers: who.headers });
 
 describe('a thread opened BY ADVERT (J2, J-2a)', () => {
-  test('a live property and a live listing reach their owner: one thread for the pair, the advert\'s title as its summary, the owner named as J3 names them', async (t) => {
+  test('a live property and a live listing reach their owner: a thread of its own for each advert (0436), the advert\'s title as its summary, the owner named as J3 names them', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       await freshMeter();
@@ -139,9 +139,22 @@ describe('a thread opened BY ADVERT (J2, J-2a)', () => {
       assert.equal(p.json().otherId, mine.thread.otherId, 'J2 names someone J3 does not');
       // The advertiser reads the visitor, as from any thread.
       assert.equal((await read(app, o, id)).json().thread.otherId, v.id);
-      // Again, and from O's listing: the pair's one thread, found.
+      // J3 says what the thread is about (0436): this property.
+      assert.deepEqual([mine.thread.advertKind, mine.thread.advertId], ['property', AD.property]);
+      // Again from the same property: its thread, found. From O's LISTING: another thread, the listing's own (0436; the owner,
+      // 12 Nov 2026: «with every listing chat you have to open a new chat»), found the same way after.
       assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false, otherId: o.id });
-      assert.deepEqual((await open(app, v, { listingId: AD.listing })).json(), { id, created: false, otherId: o.id });
+      const l = (await open(app, v, { listingId: AD.listing })).json();
+      assert.notEqual(l.id, id, 'a second advert of the same owner landed in the first one\'s thread');
+      assert.deepEqual([l.created, l.otherId], [true, o.id]);
+      const listing = (await read(app, v, l.id)).json().thread;
+      assert.deepEqual([listing.advertKind, listing.advertId, listing.projectSummary], ['listing', AD.listing, 'أسمنت مقاوم']);
+      assert.deepEqual((await open(app, v, { listingId: AD.listing })).json(), { id: l.id, created: false, otherId: o.id });
+      // By account: the pair's GENERAL thread, a third, about nothing; and the property's is still its own.
+      const g = (await open(app, v, { otherUserId: o.id })).json();
+      assert.ok(g.id !== id && g.id !== l.id, 'the general thread is one of the adverts\'');
+      assert.deepEqual([(await read(app, v, g.id)).json().thread.advertKind, (await read(app, v, g.id)).json().thread.advertId], [null, null]);
+      assert.deepEqual((await open(app, v, { propertyId: AD.property })).json(), { id, created: false, otherId: o.id });
     } finally { await app.close(); }
   });
 

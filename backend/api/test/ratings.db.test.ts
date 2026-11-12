@@ -127,7 +127,7 @@ async function propertyRating(o: { subject: string; rater: string; rate: number;
     VALUES ($1, $2, $3, $4, 'confirmed', $5::timestamptz - interval '2 days', $5::timestamptz - interval '1 day') RETURNING id`,
     [property, o.subject, o.rater, o.dealTitle ?? o.title ?? 'شقة للبيع', o.at])).rows[0].id;
   await inEtl(`INSERT INTO conversations (party_low, party_high) VALUES (least($1::uuid, $2::uuid), greatest($1::uuid, $2::uuid))
-    ON CONFLICT (party_low, party_high) DO NOTHING`, [o.subject, o.rater]);
+    ON CONFLICT DO NOTHING`, [o.subject, o.rater]);
   const id = (await inEtl(`INSERT INTO property_reviews (deal_id, property_id, subject_id, rater_id, rate, body, written_at, deleted_at)
     VALUES ($1, $2, $3, $4, $5, 'تعامل راقٍ', $6::timestamptz, CASE WHEN $7 THEN now() END) RETURNING id`,
     [deal, property, o.subject, o.rater, o.rate, o.at, o.takenDown === true])).rows[0].id;
