@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 46, planned: 6, excused: 40 },
-    'the forty-six, six planned and forty excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 47, planned: 6, excused: 41 },
+    'the forty-seven, six planned and forty-one excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 46, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 47, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,7 +286,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The seventeen functions the excuses name.
+  // The eighteen functions the excuses name.
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
   complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
@@ -301,6 +301,7 @@ const BODIES = {
   trg_listings_void_deals: '4a76f736002e78d9a01d17145c57fb9c',
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
+  trg_properties_reopen_deals: '66d7e0aff54bd982924fcfa27e5b4910', // 0424
   trg_properties_void_deals: '9db59b4c4eeef3da5ce1af9f0bedd8fe',
   trg_rating_delta: '2d4d4bb51d8572af757695f072c77b7d',
   trg_report_closed_lets_held_photos_go: '960b26c992defd96b3acd278169eff3a',

@@ -290,9 +290,22 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       photos: { type: 'integer' }, views: { type: 'integer' }, postedAt: { type: 'string' }, expiresAt: { type: ['string', 'null'] },
       // TAKEDOWN-RO (0384): a row a report's takedown hid stays in its owner's list, read-only (its detail stays 404).
       takenDown: { type: 'boolean' },
+      // WHO TOOK IT (0424): a closed ad's taker through a confirmed deal and the chat it was agreed in, null otherwise
+      // (core's MyPropertyTaker). The name only, as the owner's chat list already shows it: no account id.
+      taker: {
+        type: ['object', 'null'], additionalProperties: false,
+        properties: { name: { type: 'string' }, threadId: { type: 'string' } },
+        required: ['name', 'threadId'],
+      },
+      // THE RATING THIS AD EARNED (0402/0406, once per property), live only, null when none (core's MyPropertyRating).
+      rating: {
+        type: ['object', 'null'], additionalProperties: false,
+        properties: { rate: { type: 'number' }, body: { type: 'string' }, raterName: { type: 'string' }, writtenAt: { type: 'string' } },
+        required: ['rate', 'body', 'raterName', 'writtenAt'],
+      },
     },
     required: ['id', 'slug', 'title', 'status', 'dealStatus', 'isActive', 'licenceLapsed',
-               'photos', 'views', 'postedAt', 'takenDown'],
+               'photos', 'views', 'postedAt', 'takenDown', 'taker', 'rating'],
   } as const;
 
   app.get('/api/v1/me/properties', {

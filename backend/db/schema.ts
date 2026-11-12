@@ -1635,6 +1635,10 @@ export interface PropertyDeals {
   propertyId: string;
   propertyTitle: string;
   proposedAt: Generated<Timestamp>;
+  /**
+   * 0424: when the ad this confirmed deal closed was reopened (left deal_status closed). NULL while the deal is what keeps its ad closed; «عقاراتي» names that deal's taker.
+   */
+  reopenedAt: Timestamp | null;
   state: Generated<PropertyDealState>;
   takerId: string;
 }

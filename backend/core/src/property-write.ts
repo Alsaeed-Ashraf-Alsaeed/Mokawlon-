@@ -33,6 +33,7 @@ import { filterSpecs, loadSpecCatalogue } from './property-detail.ts';
 import { slugFor } from './auth.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
+import { NO_NAME } from './ratings.ts';
 import {
   photoList, keeps, uploadIdsOf, putJson, repeatsAPhoto, type DraftPhoto, type KeepRefusal,
 } from './photo-list.ts';
@@ -535,6 +536,58 @@ export interface MyProperty {
   expiresAt: string | null;
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»). */
   takenDown: boolean;
+  /** The person who took a closed ad through a deal, and the chat it was agreed in (0424); null otherwise. See {@link MyPropertyTaker}. */
+  taker: MyPropertyTaker | null;
+  /** The rating this ad earned its owner (0402/0406: once per property, by the person who took it), live only; null when none. */
+  rating: MyPropertyRating | null;
+}
+
+/**
+ * WHO TOOK IT (0424; owner, 12 Nov 2026: «add the name of the one who took it … then to check the messages press here»). Only on an
+ * ad that is CLOSED and was closed by a confirmed deal that has not been reopened since: an ad closed by hand from the menu, or
+ * reopened and closed by hand after an earlier sale, names nobody. The owner is a party to the deal and to the thread, so both are read
+ * under the rows' own policies (`property_deals_party`, `chat_threads`), and nothing is sent that the owner's chat list does not show
+ * already: the other party's name (the generic one when their account is gone or has no name) and the thread's id. No account id.
+ */
+export interface MyPropertyTaker {
+  /** The taker's name as the chat list shows it, or {@link NO_NAME}. */
+  name: string;
+  /** The pair's one conversation, for the app to open. */
+  threadId: string;
+}
+
+/**
+ * THE RATING OF THIS AD (owner, 12 Nov 2026: «show the rating of that property … the client rated you with … based on this
+ * property»). A property is rated once, ever (property_reviews_one_per_property, 0406), by the taker of a confirmed deal, so it is
+ * shown whatever the ad's deal status is now: a reopened ad keeps the rating it earned. Read under `property_reviews_read` (the
+ * owner is its live subject); a taken-down rating is not shown, as the ratings page does not show it. The writer is named as the
+ * ratings page names them (ratings.ts), the generic name when the account is gone.
+ */
+export interface MyPropertyRating {
+  /** 1 to 5 in halves. */
+  rate: number;
+  /** The words, '' when none were written. */
+  body: string;
+  raterName: string;
+  writtenAt: string;
+}
+
+/** The `taker` column (a json object, or null) as the wire's {@link MyPropertyTaker}. */
+function takerOf(v: unknown): MyPropertyTaker | null {
+  const k = v as { threadId?: unknown; name?: unknown } | null | undefined;
+  if (!k || typeof k.threadId !== 'string') return null;
+  return { name: typeof k.name === 'string' && k.name !== '' ? k.name : NO_NAME, threadId: k.threadId };
+}
+/** The `rating` column (a json object, or null) as the wire's {@link MyPropertyRating}. */
+function ratingOf(v: unknown): MyPropertyRating | null {
+  const r = v as { rate?: unknown; body?: unknown; writtenAt?: unknown; raterLive?: unknown; raterName?: unknown } | null | undefined;
+  if (!r || r.rate === null || r.rate === undefined) return null;
+  return {
+    rate: Number(r.rate),
+    body: typeof r.body === 'string' ? r.body : '',
+    raterName: r.raterLive === true && typeof r.raterName === 'string' && r.raterName !== '' ? r.raterName : NO_NAME,
+    writtenAt: new Date(String(r.writtenAt)).toISOString(),
+  };
 }
 
 /**
@@ -571,6 +624,27 @@ export async function myProperties(
             (SELECT count(*) FROM property_images i WHERE i.property_id = p.id) AS photos,
             COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
             p.deleted_at IS NOT NULL AS taken_down,
+            -- WHO TOOK IT (0424): the confirmed deal that closed this ad and was never reopened, and the pair's one thread (conversations
+            -- are unique per pair). A per-row subquery like the three above, so it runs for the page's rows only, after the owner
+            -- index has given them in order (0321's test: a join here made the page a sort). Asked only of a closed ad, through
+            -- property_deals_property_taker's leading property_id; LIMIT 1, newest first, in case the invariant 0424's test pins were
+            -- ever broken: a wrong name is worse than the newest.
+            CASE WHEN p.deal_status = 'closed' THEN
+              (SELECT json_build_object('threadId', t.id,
+                        'name', nullif(app_trim(CASE WHEN t.party_low = d.taker_id THEN t.name_low ELSE t.name_high END), ''))
+                 FROM property_deals d
+                 JOIN chat_threads t ON t.party_low = LEAST(d.owner_id, d.taker_id) AND t.party_high = GREATEST(d.owner_id, d.taker_id)
+                WHERE d.property_id = p.id AND d.state = 'confirmed' AND d.reopened_at IS NULL
+                ORDER BY d.answered_at DESC, d.id DESC
+                LIMIT 1)
+            END AS taker,
+            -- THE RATING OF THIS AD: one per property (property_reviews_one_per_property is the lookup), live only.
+            (SELECT json_build_object('rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
+                      'raterLive', a.id IS NOT NULL AND a.deleted_at IS NULL, 'raterName', nullif(app_trim(a.name), ''))
+               FROM property_reviews r
+               LEFT JOIN accounts a ON a.id = r.rater_id
+              WHERE r.property_id = p.id AND r.deleted_at IS NULL
+              LIMIT 1) AS rating,
             p.posted_at::text AS sort_key
        FROM properties p
       WHERE p.owner_id = app_account_id()
@@ -607,6 +681,8 @@ export async function myProperties(
     expiresAt: r.expires_at === null || r.expires_at === undefined
       ? null : new Date(r.expires_at as string).toISOString(),
     takenDown: r.taken_down === true,
+    taker: takerOf(r.taker),
+    rating: ratingOf(r.rating),
   }));
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, 'G12') : null };
 }

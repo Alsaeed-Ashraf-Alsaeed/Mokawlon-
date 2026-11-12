@@ -20,6 +20,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/deal_hint.dart';
+import '../widgets/properties/deal_outcome.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/taken_down.dart';
@@ -240,9 +241,13 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> {
           ),
         // Where a deal is closed (A-1): in the chat of the person who took it, which is what earns a rating.
         if (showsDealHint(property)) const DealHint(),
+        // Who took it, the chat it was agreed in, and the rating it earned (0424; owner, 12 Nov 2026).
+        if (showsDealOutcome(property)) DealOutcome(property: property),
         Row(
           children: <Widget>[
-            PropertyStatusPill(property: property),
+            // Flexible: «تم البيع / التأجير» is the longest pill, and at a large text size on a small phone it pushed the row past
+            // the screen's edge (found by property_deal_outcome_test at 320 wide and 1.6 text).
+            Flexible(child: PropertyStatusPill(property: property)),
             SizedBox(width: 6.w),
             Icon(Icons.visibility_outlined,
                 size: 13.r, color: AppTheme.textFaint),

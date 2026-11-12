@@ -24,6 +24,7 @@ import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
+import '../widgets/properties/deal_outcome.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/save_property_button.dart';
@@ -152,6 +153,10 @@ class _PropertyPageState extends State<PropertyPage> {
               children: <Widget>[
                 _headline(),
                 SizedBox(height: 10.h),
+                // To its owner, opened from «عقاراتي»: who took it, the chat, the rating it earned (0424). Read from the row handed in,
+                // never from the advert read whole: only the owner's list serves the two fields.
+                if ((_isMine || _mineOnServer) && showsDealOutcome(widget.property))
+                  DealOutcome(property: widget.property, margin: EdgeInsets.only(bottom: 10.h)),
                 _priceRow(),
                 SizedBox(height: 10.h),
                 _locationRow(),

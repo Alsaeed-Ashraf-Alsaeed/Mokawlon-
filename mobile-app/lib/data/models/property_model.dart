@@ -166,6 +166,8 @@ class Property {
     this.isActive = true,
     this.views = 0,
     this.takenDown = false,
+    this.taker,
+    this.dealRating,
     this.expiresAt = '',
     List<String>? images,
     List<String?>? uploadIds,
@@ -321,6 +323,13 @@ class Property {
   /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
   /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
   final bool takenDown;
+
+  /// WHO TOOK IT (0424): on the owner's own row of a closed ad that a confirmed deal closed, the person and the chat it was
+  /// agreed in; null everywhere else. Reader-owned, only «عقاراتي» serves it, never in [toJson].
+  final PropertyTaker? taker;
+
+  /// The rating this ad earned its owner (once per property), on the owner's own row; null when none. Never in [toJson].
+  final PropertyDealRating? dealRating;
 
   /// Detail-page opens, counted by the server and served on the property
   /// (`views`) — reader-owned, never in [toJson].
@@ -567,6 +576,55 @@ class Property {
       isActive: asBool(e['isActive'], fallback: true),
       views: asNum(e['views']).toInt(),
       takenDown: e['takenDown'] == true,
+      taker: PropertyTaker.fromWire(e['taker']),
+      dealRating: PropertyDealRating.fromWire(e['dealRating']),
+    );
+  }
+}
+
+/// The name the server gives a person it has no name to show for (core/src/ratings.ts NO_NAME).
+const String kNoPersonName = 'أحد المستخدمين';
+
+/// WHO TOOK A CLOSED PROPERTY (0424; owner, 12 Nov 2026: «add the name of the one who took it … then to check the messages press
+/// here»). `GET /me/properties`' `taker`: the name as the owner's chat list shows it and the pair's thread. No account id.
+class PropertyTaker {
+  const PropertyTaker({required this.name, required this.threadId});
+
+  final String name;
+  final String threadId;
+
+  /// Null for anything that is not a map with a thread: a row with no taker draws no line rather than a line that opens nothing.
+  static PropertyTaker? fromWire(Object? raw) {
+    if (raw is! Map) return null;
+    final String thread = asString(raw['threadId']).trim();
+    if (thread.isEmpty) return null;
+    final String name = asString(raw['name']).trim();
+    return PropertyTaker(name: name.isEmpty ? kNoPersonName : name, threadId: thread);
+  }
+}
+
+/// THE RATING A PROPERTY EARNED (owner, 12 Nov 2026: «the client rated you with … based on this property»). `GET /me/properties`'
+/// `rating`: one per property, ever, written by the person who took it.
+class PropertyDealRating {
+  const PropertyDealRating({required this.rate, required this.body, required this.raterName});
+
+  /// 1 to 5, in halves.
+  final double rate;
+
+  /// The words, '' when none were written.
+  final String body;
+  final String raterName;
+
+  /// Null for anything that is not a map with a rate the server could have written (1 to 5).
+  static PropertyDealRating? fromWire(Object? raw) {
+    if (raw is! Map) return null;
+    final num? rate = asNullableNum(raw['rate']);
+    if (rate == null || rate < 1 || rate > 5) return null;
+    final String name = asString(raw['raterName']).trim();
+    return PropertyDealRating(
+      rate: rate.toDouble(),
+      body: asString(raw['body']).trim(),
+      raterName: name.isEmpty ? kNoPersonName : name,
     );
   }
 }

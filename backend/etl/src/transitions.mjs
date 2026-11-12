@@ -1,7 +1,7 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Forty-two triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0396 (thirty-nine at 0370). A loader that inserts a row at its final
+// Forty-seven triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0424 (forty-two at 0396, thirty-nine at 0370). A loader that inserts a row at its final
 // state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and thirty-eight have nothing to present on load, each declared in
+// and forty-one have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -115,6 +115,9 @@ const COUNTS_BY_DELTA = 'it moves an account\'s rating counter by the change a r
   + 'every account\'s counters against the reviews that loaded.';
 // 0413 (S-G1, the goods deal and rating): the twins of the two above, for a goods listing. A goods deal and its rating are made
 // only in the app after cutover, and no loader writes `listing_deals` or `listing_reviews`.
+const REOPENS_DEAL = 'it marks the confirmed deal that closed a property as reopened when the ad leaves deal_status closed (0424), '
+  + 'so «عقاراتي» stops naming its taker. A deal is made only in the app after cutover and no loader writes `property_deals`, so a '
+  + 'property inserted at its final state, closed or not, has no confirmed deal for it to mark.';
 const VOIDS_LISTING_DEAL = 'it voids the open deal proposal of a goods listing that leaves the live set (0413). A deal is made only by '
   + 'a publisher\'s proposal in the app after cutover and no loader writes `listing_deals`, so a listing inserted at its final state '
   + 'has no open proposal for it to void.';
@@ -172,6 +175,7 @@ export const NO_TRANSITION = {
   properties: {
     properties_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     properties_touch: by('touch_updated_at', STAMPS),
+    properties_reopen_deals: by('trg_properties_reopen_deals', REOPENS_DEAL),
     properties_void_deals: by('trg_properties_void_deals', VOIDS_DEAL),
   },
   property_reviews: { property_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },

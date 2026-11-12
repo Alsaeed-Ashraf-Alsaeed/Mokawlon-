@@ -3023,6 +3023,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_review_criteria_touch', 'review_delete', 'can_review',
       'trg_properties_publish', 'trg_property_photo_floor', 'trg_property_nafath',
       'trg_properties_void_deals',                         // S-A: an ad that left the live set voids its open proposal (0396)
+      'trg_properties_reopen_deals',                       // a reopened ad's closing deal stops naming its taker (0424)
       'advert_contact_note', 'property_deal_propose', 'property_deal_answer', 'property_deal_withdraw',  // S-A: the property deal (0396)
       'property_review_write', 'property_review_reply', 'property_review_can_write',  // S-B: the property rating (0402)
       'account_rating_add', 'trg_rating_delta',            // S-B: the rating counters, by delta (0402)

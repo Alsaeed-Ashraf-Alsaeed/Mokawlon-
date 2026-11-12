@@ -100,6 +100,9 @@ Map<String, dynamic> propertyJsonFromMine(Map<String, dynamic> a, PlaceNames nam
   doc['servedLive'] = false;
   // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
   doc['takenDown'] = a['takenDown'] == true;
+  // WHO TOOK IT and THE RATING IT EARNED (0424): the list's only (the detail does not carry them); Property.fromJson reads both.
+  doc['taker'] = a['taker'];
+  doc['dealRating'] = a['rating'];
   if (a['lat'] is num) doc['lat'] = a['lat'];
   if (a['lng'] is num) doc['lng'] = a['lng'];
   return doc;
