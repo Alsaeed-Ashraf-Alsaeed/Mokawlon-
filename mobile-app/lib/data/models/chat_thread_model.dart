@@ -21,6 +21,8 @@ class ChatThreadModel {
     this.projectSummary = '',
     this.requestId = '',
     this.participantImages = const <String, String>{},
+    this.advertKind = '',
+    this.advertId = '',
   });
 
   final String id;
@@ -62,6 +64,17 @@ class ChatThreadModel {
   /// The project this conversation is about, by the API's id (the server's thread carries it); empty for one about
   /// none. A live link, unlike [projectSummary]: a room reads that project once to say it was cancelled.
   final String requestId;
+
+  /// What this conversation is about (0436; the owner, 12 Nov 2026: «every listing has its own chat … in the chat card you
+  /// have to write that the chat is linked to this listing»): one of [ChatAdvertKind]'s names, and that advert's API id. Both
+  /// '' for the pair's GENERAL conversation, opened from a profile or a contractor's page. Two people have one conversation
+  /// per advert, so the same person can be on several cards, each naming its own advert by [projectSummary], the advert's
+  /// title when the conversation was opened.
+  final String advertKind;
+  final String advertId;
+
+  /// Whether this conversation is about one advert (a property, a good, a sponsored ad or a project).
+  bool get isAboutAdvert => ChatAdvertKind.of(advertKind) != null && advertId.isNotEmpty;
 
   /// Deterministic id from the two numbers, sorted.
   ///
@@ -128,6 +141,29 @@ class ChatThreadModel {
       unread: unread,
       projectSummary: asString(json['projectSummary']),
       requestId: asString(json['requestId']),
+      advertKind: asString(json['advertKind']),
+      advertId: asString(json['advertId']),
     );
+  }
+}
+
+/// What a conversation can be about (0436's `advert_kind`), by the API's names.
+enum ChatAdvertKind {
+  property('property'),
+  listing('listing'),
+  sponsoredAd('sponsoredAd'),
+  request('request');
+
+  const ChatAdvertKind(this.wire);
+
+  /// The API's word for it.
+  final String wire;
+
+  /// The kind the API named, or null for none or a word this build does not know (a card then shows no advert line).
+  static ChatAdvertKind? of(String wire) {
+    for (final ChatAdvertKind k in values) {
+      if (k.wire == wire) return k;
+    }
+    return null;
   }
 }

@@ -1167,11 +1167,11 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
     );
   }
 
-  /// Opens the in-app conversation with this contractor.
-  ///
-  /// The same conversation `applications_section.dart` opens, so a question
-  /// asked from the profile and a quote accepted later land in one
-  /// conversation rather than two: one per pair, by the two accounts (J2).
+  /// Opens the in-app conversation with this contractor: the pair's GENERAL
+  /// one, about no advert and no project (J2 by account; 0436). A project's
+  /// own conversation is the one its page opens (`applications_section.dart`)
+  /// and approving a quote opens, so a question about a project and the hire
+  /// that follows land together, and a word sent from here lands apart.
   Future<void> _message() async {
     if (isGuestUser) {
       showAlertToast('الرجاء تسجيل الدخول لمراسلة المقاول', context);

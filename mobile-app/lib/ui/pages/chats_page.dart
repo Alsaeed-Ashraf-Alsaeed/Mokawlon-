@@ -10,6 +10,7 @@ import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
+import '../widgets/chat/chat_about.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
@@ -104,6 +105,8 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
             myPhone: widget.myPhone,
             otherPhone: other,
             otherName: thread.otherName(widget.myPhone),
+            // What it is about, from the row in hand: the room names its advert at once, before its own read lands.
+            thread: thread,
           ),
         ),
       ),
@@ -247,6 +250,17 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
   /// thread with unread messages looked exactly like one without. Unread is now
   /// carried by a tinted card, a green rule down the leading edge and a bold
   /// name, and the row finally says *when* the last message arrived.
+  /// The card's «about» line: the advert a conversation is about ([chatAboutLine]), else the label a general one was opened with.
+  static String _aboutText(ChatThreadModel thread) {
+    final String about = chatAboutLine(thread);
+    return about.isNotEmpty ? about : thread.projectSummary.trim();
+  }
+
+  static IconData _aboutIcon(ChatThreadModel thread) {
+    final ChatAdvertKind? kind = ChatAdvertKind.of(thread.advertKind);
+    return kind != null && thread.isAboutAdvert ? chatAboutIcon(kind) : Icons.assignment_outlined;
+  }
+
   Widget _tile(ChatThreadModel thread, int index) {
     final int unread = thread.unreadFor(widget.myPhone);
     final bool isUnread = unread > 0;
@@ -329,19 +343,23 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
                           ),
                         ],
                       ),
-                      // Which project this conversation is about. Omitted
-                      // entirely for threads created before the label existed,
+                      // What this conversation is about (0436: one per advert,
+                      // so the same person can be on several cards): «بخصوص
+                      // العقار: …» with its advert's icon; for the pair's
+                      // general conversation, the label it was opened with,
+                      // as before. Omitted entirely when there is neither,
                       // rather than leaving a blank line where it would go.
-                      if (thread.projectSummary.trim().isNotEmpty) ...<Widget>[
+                      if (_aboutText(thread).isNotEmpty) ...<Widget>[
                         SizedBox(height: 4.h),
                         Row(
+                          key: ValueKey<String>('chatCardAbout-${thread.id}'),
                           children: <Widget>[
-                            Icon(Icons.assignment_outlined,
+                            Icon(_aboutIcon(thread),
                                 size: 11.r, color: AppTheme.accent),
                             SizedBox(width: 3.w),
                             Expanded(
                               child: Text(
-                                thread.projectSummary,
+                                _aboutText(thread),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(

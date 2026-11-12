@@ -16,6 +16,7 @@ import 'package:image_picker/image_picker.dart';
 
 import '../../data/api/deals_api.dart';
 import '../../data/models/chat_message_model.dart';
+import '../../data/models/chat_thread_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/chat_cubit/chat_states.dart';
@@ -23,6 +24,7 @@ import '../../logic/deal_cubit/deal_cubit.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/motion.dart';
 import '../../styles/my_style.dart';
+import '../widgets/chat/chat_about.dart';
 import '../widgets/chat/deal_strip.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
@@ -30,6 +32,7 @@ import '../widgets/home/remote_image.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
+import 'notifications_page.dart' show resolveNotificationTarget;
 
 /// The longest message the server takes (chat-routes.ts, 4000); the site's box stops there too.
 const int kMaxChatMessageChars = 4000;
@@ -44,7 +47,18 @@ class ChatRoomPage extends StatefulWidget {
     required this.otherName,
     this.pickPhoto,
     this.deals,
+    this.thread,
+    this.openAdvert,
   }) : super(key: key);
+
+  /// The conversation as the list holds it, when the room is opened from the list: what it is about (0436) is drawn at once.
+  /// A room opened anywhere else names it when its own read of the thread lands.
+  final ChatThreadModel? thread;
+
+  /// Opens the advert this conversation is about: the notifications' resolver by default (one read, on tap; null when the
+  /// advert is gone or cannot be read), the same way a notice opens it. A test hands its own.
+  @visibleForTesting
+  final Future<Widget?> Function(BuildContext context, String kind, String id)? openAdvert;
 
   /// The gallery, by default; a test hands its own picture.
   @visibleForTesting
@@ -135,6 +149,32 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// The other party's picture, named by the same read of the thread: `''` until it lands, and for someone with none.
   String _otherImageUrl = '';
 
+  /// What this conversation is about (0436; the owner, 12 Nov 2026: «every listing has its own chat»): the list's row at once, then
+  /// the room's own read of the thread. Null for the pair's general conversation, which is about no advert.
+  late ChatThreadModel? _about = widget.thread != null && widget.thread!.isAboutAdvert ? widget.thread : null;
+  bool _openingAdvert = false;
+
+  Future<void> _openAdvert() async {
+    final ChatThreadModel? about = _about;
+    if (about == null || _openingAdvert) return;
+    _openingAdvert = true;
+    final NavigatorState navigator = Navigator.of(context);
+    const String gone = 'لم يعد هذا العنصر متاحا';
+    try {
+      final Widget? page = await (widget.openAdvert ?? resolveNotificationTarget)(context, about.advertKind, about.advertId);
+      if (!mounted) return;
+      if (page == null) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(gone)));
+        return;
+      }
+      await navigator.push(MaterialPageRoute<void>(builder: (_) => page));
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(gone)));
+    } finally {
+      _openingAdvert = false;
+    }
+  }
+
   /// The signed-in account's cubit, or null when none is above the room (a test builds the room without one).
   UsersCubit? _users() {
     try {
@@ -153,6 +193,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       if (thread == null || !mounted) return;
       final String picture = thread.otherImageUrl(widget.myPhone);
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
+      if (thread.isAboutAdvert && (_about == null || _about!.advertId != thread.advertId)) setState(() => _about = thread);
       if (thread.requestId.isEmpty) return;
       final project = await users.loadBoardProject(thread.requestId);
       if (!mounted || project == null || !project.isCancelled) return;
@@ -361,6 +402,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         listener: _say,
         child: Column(
           children: [
+            // What this conversation is about (0436), and a tap that opens it.
+            if (_about != null) ChatAboutBand(thread: _about!, onTap: _openAdvert),
             // «تم إلغاء هذا المشروع», to both sides, above the messages.
             if (_projectCancelled) const ProjectCancelledBanner(),
             // The property deal (S-A): the publisher's question, the wait, the other person's question, or what came of it.

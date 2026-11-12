@@ -392,6 +392,9 @@ class ChatApi implements ChatStore {
       projectSummary: _text(row['projectSummary']),
       requestId: _text(row['requestId']),
       participantImages: <String, String>{other: _text(row['otherImageUrl']).trim()},
+      // What it is about (0436): both or neither, as the server keeps them; a kind this build does not know is no advert.
+      advertKind: ChatAdvertKind.of(_text(row['advertKind'])) == null || _text(row['advertId']).isEmpty ? '' : _text(row['advertKind']),
+      advertId: ChatAdvertKind.of(_text(row['advertKind'])) == null ? '' : _text(row['advertId']),
     );
   }
 

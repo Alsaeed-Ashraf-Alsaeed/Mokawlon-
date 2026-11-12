@@ -916,8 +916,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      // Approval is what unlocks contact. One thread per pair,
-      // so calling this twice cannot create a duplicate thread.
+      // Approval is what unlocks contact. One thread per pair and project
+      // (0436: the project's own), so calling this twice cannot create a
+      // duplicate thread.
       final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
         myName: me?.name ?? 'عميل',
@@ -969,9 +970,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final me = _usersCubit.currentUserModel;
 
     try {
-      // The same thread approval would open — one per pair — so asking a
-      // question first and hiring later land in one conversation rather than
-      // two.
+      // The same thread approval would open — the project's own, one per pair
+      // and project (0436) — so asking a question first and hiring later land
+      // in one conversation rather than two.
       final ChatOpened chat = await chatCubit.open(
         myPhone: userPhone ?? '',
         myName: me?.name ?? 'عميل',
