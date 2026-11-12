@@ -3,11 +3,11 @@
 // المؤلف: السيد بدير
 //
 // THE ACCOUNT'S OWN RATINGS over the API (S-R; owner, 12 Nov 2026: the notice of a rating, and the rating card on a profile, open ONE
-// page that holds every kind of rating the account was given: projects, properties and goods). One route reads, two answer:
+// page that holds every kind of rating the account was given: projects, properties and goods). One route reads, three answer:
 //   GET  /me/ratings?kind=&cursor=      {summary: {overall, project, property, good}, items: [...], nextCursor}   newest first, a page of twenty
 //   POST /reviews/:id/reply             {reply: 1..300}   the rated account's one answer to a PROJECT rating (F3)
 //   POST /property-reviews/:id/reply    {reply: 1..400}   ... to a PROPERTY rating (S-B)
-// There is no route to answer a GOOD's rating yet (S-G), so the page offers none ([RatingKind.replyMax] is null for a good).
+//   POST /good-reviews/:id/reply        {reply: 1..400}   ... to a GOOD's rating (S-G2)
 // The account itself carries the same `summary` on `GET /me` as `ratings`, so the card on the account tab needs no request of its own.
 import '../models/rate__model.dart' show RateModel;
 import '../models/ratings_summary_model.dart';
@@ -182,7 +182,7 @@ class MyRatingsApi implements MyRatingsStore {
       case RatingKind.property:
         path = '/property-reviews/$id/reply';
       case RatingKind.good:
-        throw StateError('there is no route to answer the rating of a good yet');
+        path = '/good-reviews/$id/reply';
     }
     final Map<String, dynamic> out = await _client.postJson(path, <String, dynamic>{'reply': text.trim()}, auth: true);
     final Object? at = out['repliedAt'];

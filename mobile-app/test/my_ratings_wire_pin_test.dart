@@ -156,10 +156,11 @@ void main() {
     expect(summary.property.avg, isNull);
   });
 
-  test('the two answers go to the server\'s two routes, with the server\'s bounds, and read what the server answers', () {
+  test('the three answers go to the server\'s three routes, with the server\'s bounds, and read what the server answers', () {
     final String project = _between(_projectReply, "app.post('/api/v1/reviews/:reviewId/reply'", '\n  });');
     final String property = _between(_propertyReply, "app.post('/api/v1/property-reviews/:id/reply'", '\n  });');
-    // the routes: the server's two (and no third that this page does not know), the client's two
+    final String good = _between(_propertyReply, "app.post('/api/v1/good-reviews/:id/reply'", '\n  });');
+    // the routes: the server's three (and no fourth that this page does not know), the client's three
     final Set<String> server = <String>{};
     for (final FileSystemEntity f in Directory('../backend/api/src').listSync()) {
       if (f is! File || !f.path.endsWith('.ts') || f.path.endsWith('.test.ts')) continue;
@@ -167,12 +168,12 @@ void main() {
         server.add(_segment(m[1]!));
       }
     }
-    expect(server, <String>{'/reviews/:id/reply', '/property-reviews/:id/reply'},
-        reason: 'a route to answer a rating that this page does not call (a good\'s, S-G?): RatingKind.good.replyMax is null until the client calls it');
+    expect(server, <String>{'/reviews/:id/reply', '/property-reviews/:id/reply', '/good-reviews/:id/reply'},
+        reason: 'a route to answer a rating that this page does not call, or one of the three gone');
     final Set<String> client = <String>{for (final RegExpMatch m in RegExp(r"path = '([^']+)'").allMatches(_client)) _segment(m[1]!)};
     expect(client, server, reason: 'the client answers on a route the server does not have, or leaves one unused');
     // the body, and the bound in code points (the server's `maxLength` counts them)
-    for (final String route in <String>[project, property]) {
+    for (final String route in <String>[project, property, good]) {
       expect(route, contains("required: ['reply']"));
       expect(route, contains("required: ['repliedAt']"), reason: 'the answer no longer says when');
     }
@@ -180,11 +181,12 @@ void main() {
     expect(_client, contains("out['repliedAt']"));
     expect(int.parse(RegExp(r'maxLength: (\d+)').firstMatch(project)![1]!), kMaxReviewReplyChars);
     expect(int.parse(RegExp(r'maxLength: (\d+)').firstMatch(property)![1]!), kMaxPropertyReplyChars);
+    expect(int.parse(RegExp(r'maxLength: (\d+)').firstMatch(good)![1]!), kMaxGoodReplyChars);
     expect(RatingKind.project.replyMax, kMaxReviewReplyChars);
     expect(RatingKind.property.replyMax, kMaxPropertyReplyChars);
-    expect(RatingKind.good.replyMax, isNull, reason: 'a good has no route to be answered on yet');
+    expect(RatingKind.good.replyMax, kMaxGoodReplyChars);
     // the refusals the page says by name
-    for (final String route in <String>[project, property]) {
+    for (final String route in <String>[project, property, good]) {
       expect(route, contains("fail(reply, 409, 'conflict', { reason: 'already_replied' })"));
       expect(route, contains("fail(reply, 404, 'not_found')"));
     }

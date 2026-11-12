@@ -217,7 +217,7 @@ void main() {
     await cubit.close();
   });
 
-  test('NOTHING IS SENT FOR A BLANK ANSWER, ONE PAST THE BOUND IN CODE POINTS, OR A GOOD; THE BOUND IS THE KIND\'S', () async {
+  test('NOTHING IS SENT FOR A BLANK ANSWER OR ONE PAST THE BOUND IN CODE POINTS; THE BOUND IS THE KIND\'S', () async {
     final _FakeStore store = _FakeStore(<RatingItem>[
       ...everything,
       _item(RatingKind.good, 'g1'),
@@ -227,7 +227,6 @@ void main() {
     RatingItem find(String id) => cubit.state.current.items.firstWhere((RatingItem i) => i.id == id);
 
     expect(await cubit.reply(find('p1'), '   '), isFalse);
-    expect(await cubit.reply(find('g1'), 'شكرًا'), isFalse, reason: 'a good has no route to answer by yet');
     // 150 letters each typed with a shadda are 150 letters to a reader and 300 code points: at the project bound; one more is over.
     final String atBound = 'بّ' * 150;
     final String over = '${'بّ' * 150}ب';
@@ -239,7 +238,10 @@ void main() {
     expect(await cubit.reply(find('h1'), 'ب' * 400), isTrue);
     expect(RatingKind.project.replyMax, 300);
     expect(RatingKind.property.replyMax, 400);
-    expect(RatingKind.good.replyMax, isNull);
+    // A good's bound is 400 too (S-G2).
+    expect(await cubit.reply(find('g1'), 'ب' * 401), isFalse);
+    expect(await cubit.reply(find('g1'), 'ب' * 400), isTrue);
+    expect(RatingKind.good.replyMax, 400);
     await cubit.close();
   });
 

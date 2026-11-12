@@ -152,7 +152,7 @@ void main() {
     expect(RatingsSummary.tryParse(<String, dynamic>{})!.overall.count, 0);
   });
 
-  test('THE TWO ROUTES THAT ANSWER A RATING: a project\'s and a property\'s, the id as one segment, the reply trimmed; a good has none', () async {
+  test('THE THREE ROUTES THAT ANSWER A RATING: a project\'s, a property\'s and a good\'s, the id as one segment, the reply trimmed', () async {
     final _Wire wire = _Wire((_) => _ok(<String, dynamic>{'repliedAt': '2026-11-13T09:00:00.000Z'}));
     final RatingItem project = RatingItem.tryParse(_item(id: 'a/b c'))!;
     final RatingItem property = RatingItem.tryParse(_item(kind: 'property', id: 'p1'))!;
@@ -168,9 +168,9 @@ void main() {
     expect(wire.requests.last.url.path, '/api/v1/property-reviews/p1/reply');
     expect(jsonDecode(wire.requests.last.body), <String, dynamic>{'reply': 'مع الشكر'});
 
-    final int sent = wire.requests.length;
-    await expectLater(wire.api.reply(good, 'شكرًا'), throwsStateError);
-    expect(wire.requests.length, sent, reason: 'nothing goes to a route that does not exist');
+    await wire.api.reply(good, ' شكرًا للشراء ');
+    expect(wire.requests.last.url.path, '/api/v1/good-reviews/g1/reply');
+    expect(jsonDecode(wire.requests.last.body), <String, dynamic>{'reply': 'شكرًا للشراء'});
   });
 
   test('A REFUSED ANSWER IS SAID BY ITS REASON', () {
@@ -189,6 +189,6 @@ void main() {
     expect(ratingKindFrom(null), isNull);
     expect(RatingKind.values.map((RatingKind k) => k.plural), <String>['المشاريع', 'العقارات', 'السلع']);
     expect(RatingKind.values.map((RatingKind k) => k.emptyLine), <String>['لا توجد تقييمات للمشاريع بعد', 'لا توجد تقييمات للعقارات بعد', 'لا توجد تقييمات للسلع بعد']);
-    expect(<int?>[for (final RatingKind k in RatingKind.values) k.replyMax], <int?>[300, 400, null]);
+    expect(<int?>[for (final RatingKind k in RatingKind.values) k.replyMax], <int?>[300, 400, 400]);
   });
 }

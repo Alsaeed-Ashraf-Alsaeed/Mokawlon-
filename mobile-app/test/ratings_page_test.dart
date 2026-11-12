@@ -99,8 +99,8 @@ void main() {
     expect(find.text('سلعة'), findsOneWidget);
     expect(find.text('عمل متقن'), findsOneWidget);
     expect(find.text('شكرًا لك'), findsOneWidget, reason: 'an answer already given is drawn under its rating');
-    expect(find.text('رد على التقييم'), findsOneWidget,
-        reason: 'one button: the project rating with no answer yet. The property has its answer and a good has no route to answer by');
+    expect(find.text('رد على التقييم'), findsNWidgets(2),
+        reason: 'two buttons: the project and the good ratings with no answer yet. The property has its answer');
     expect(tester.takeException(), isNull);
   });
 
@@ -180,7 +180,7 @@ void main() {
   testWidgets('AN ANSWER: THE SHEET, THE SEND, THE ANSWER UNDER THE RATING, AND NO BUTTON LEFT', (WidgetTester tester) async {
     final _Store store = _Store(three(), summary: _three);
     await pump(tester, store);
-    await tester.tap(find.text('رد على التقييم'));
+    await tester.tap(find.text('رد على التقييم').first);
     await tester.pumpAndSettle();
     expect(find.text('ردك على تقييم ناصر'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '  شكرًا على الثقة  ');
@@ -188,15 +188,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(store.calls.last, 'reply project p1 15', reason: 'trimmed: 15 code points');
     expect(find.text('شكرًا على الثقة'), findsOneWidget);
-    expect(find.text('رد على التقييم'), findsNothing);
+    expect(find.text('رد على التقييم'), findsOneWidget, reason: 'the answered rating keeps a button, or the good\'s lost its own');
     expect(find.text(kRatingReplyDone), findsOneWidget, reason: 'the toast');
     await tester.pump(const Duration(seconds: 6));
   });
 
-  testWidgets('THE SHEET STOPS AT THE KIND\'S BOUND IN CODE POINTS: 300 FOR A PROJECT, 400 FOR A PROPERTY, MARKS AND EMOJI COUNTED AS THE SERVER COUNTS', (WidgetTester tester) async {
+  testWidgets('THE SHEET STOPS AT THE KIND\'S BOUND IN CODE POINTS: 300 FOR A PROJECT, 400 FOR A PROPERTY AND A GOOD, MARKS AND EMOJI COUNTED AS THE SERVER COUNTS', (WidgetTester tester) async {
     final _Store store = _Store(<RatingItem>[
       _item(RatingKind.project, 'p1'),
       _item(RatingKind.property, 'h1'),
+      _item(RatingKind.good, 'g1'),
     ], summary: _three);
     await pump(tester, store);
     String typed() => tester.widget<TextField>(find.byType(TextField)).controller!.text;
@@ -215,7 +216,7 @@ void main() {
     expect(store.calls.last, 'reply project p1 300');
 
     // The property's rating: 400.
-    await tester.tap(find.text('رد على التقييم'));
+    await tester.tap(find.text('رد على التقييم').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'بّ' * 300);
     await tester.pump();
@@ -223,19 +224,29 @@ void main() {
     await tester.tap(find.text('نشر الرد'));
     await tester.pumpAndSettle();
     expect(store.calls.last, 'reply property h1 400');
+
+    // The good's rating: 400 too (S-G2).
+    await tester.tap(find.text('رد على التقييم'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'بّ' * 300);
+    await tester.pump();
+    expect(codePointCount(typed()), 400);
+    await tester.tap(find.text('نشر الرد'));
+    await tester.pumpAndSettle();
+    expect(store.calls.last, 'reply good g1 400');
     await tester.pump(const Duration(seconds: 6));
   });
 
   testWidgets('A REFUSED ANSWER IS SAID AND THE BUTTON STAYS FOR ANOTHER TRY', (WidgetTester tester) async {
     final _Store store = _Store(three(), summary: _three)..failReply = const ApiException(0, 'network');
     await pump(tester, store);
-    await tester.tap(find.text('رد على التقييم'));
+    await tester.tap(find.text('رد على التقييم').first);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'شكرًا');
     await tester.tap(find.text('نشر الرد'));
     await tester.pumpAndSettle();
     expect(find.text(kRatingReplyDone), findsNothing);
-    expect(find.text('رد على التقييم'), findsOneWidget, reason: 'nothing was recorded: the button is still there');
+    expect(find.text('رد على التقييم'), findsNWidgets(2), reason: 'nothing was recorded: the button is still there');
     await tester.pump(const Duration(seconds: 6));
   });
 

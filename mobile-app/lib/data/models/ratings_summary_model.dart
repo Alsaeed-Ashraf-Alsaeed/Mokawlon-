@@ -10,6 +10,9 @@ import 'rate__model.dart' show kMaxReviewReplyChars;
 /// The most CODE POINTS of the one answer to a property's rating (the server's `maxLength`, which counts code points).
 const int kMaxPropertyReplyChars = 400;
 
+/// The most CODE POINTS of the one answer to a good's rating (the server's `maxLength` on POST /good-reviews/:id/reply, S-G2).
+const int kMaxGoodReplyChars = 400;
+
 /// What a rating is OF. The server's `kind`, one word each; a word this build does not know is not drawn.
 enum RatingKind { project, property, good }
 
@@ -70,7 +73,7 @@ extension RatingKindWords on RatingKind {
     }
   }
 
-  /// The most code points the one answer may hold, or null where there is no route to answer at all.
+  /// The most code points the one answer may hold, or null for a kind with no route to answer it (every kind has one since S-G2).
   int? get replyMax {
     switch (this) {
       case RatingKind.project:
@@ -78,7 +81,7 @@ extension RatingKindWords on RatingKind {
       case RatingKind.property:
         return kMaxPropertyReplyChars;
       case RatingKind.good:
-        return null;
+        return kMaxGoodReplyChars;
     }
   }
 }
