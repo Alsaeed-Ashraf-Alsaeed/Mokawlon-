@@ -10,6 +10,7 @@ import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/push_tokens_api.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/chat_unread.dart';
+import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -391,6 +392,9 @@ class PushService {
     onForegroundMessage?.call(message);
     // A chat push while the app is open: the tab's red count moves by one read, whatever the banner does.
     if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) ChatUnread.refreshShared();
+    // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on
+    // the caller moved, so the banner at the top of the shell reads it again, whatever the banner of the push itself does.
+    if (pushChangesDealTasks(notificationTypeFromWire(message.data['type']))) DealTasks.refreshShared();
     _tellTheInbox(message);
     if (_systemDrawsForegroundBanner) return;
 
@@ -547,6 +551,13 @@ class PushService {
         ),
       ),
     );
+  }
+
+  /// Opens the conversation [chatId] from inside the app (the deal banner's question): as a chat push does when it carries no
+  /// sender, so the conversation is read for the other party and the inbox opens where there is none to open.
+  void openChatFor(BuildContext context, String chatId) {
+    if (chatId.isEmpty) return;
+    _openChat(context, chatId: chatId, data: const <String, dynamic>{});
   }
 
   /// [_openChat]'s second half, after the read: the navigator re-read (the

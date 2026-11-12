@@ -14,8 +14,10 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/ui/pages/browse_page.dart';
 import 'properties_page.dart';
 import 'package:real_state/data/api/chat_unread.dart';
+import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/chat_unread_badge.dart';
+import 'package:real_state/ui/widgets/deals/deal_tasks_banner.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -128,8 +130,13 @@ class _HomePageState extends State<HomePage>
       // read it too, where they happen.
       ChatUnread.clearShared();
       ChatUnread.refreshShared();
+      // The deal banner's list (S-H): read when the shell opens, and again each time the app comes back to the front
+      // and when a deal push or an answer moves it; another account's deals are never drawn while this one's read is out.
+      DealTasks.clearShared();
+      DealTasks.refreshShared();
     } else {
       ChatUnread.clearShared();
+      DealTasks.clearShared();
     }
     WidgetsBinding.instance.addObserver(this);
     super.initState();
@@ -137,7 +144,10 @@ class _HomePageState extends State<HomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && !isGuestUser) ChatUnread.refreshShared();
+    if (state == AppLifecycleState.resumed && !isGuestUser) {
+      ChatUnread.refreshShared();
+      DealTasks.refreshShared();
+    }
   }
 
   @override
@@ -496,36 +506,39 @@ class _HomePageState extends State<HomePage>
           // added a second inset, and it stopped the home feed's tinted header
           // from reaching the status bar. A header that stops short of the top
           // edge leaves a white band above it that reads as a rendering fault.
-          body: AnimatedBuilder(
-            animation: tabFade,
-            builder: (BuildContext context, Widget? child) => Opacity(
-              opacity: tabFade.value,
-              child: Transform.scale(
-                // Barely perceptible on its own; together with the fade it
-                // reads as the new tab settling into place rather than two
-                // screens dissolving through each other.
-                scale: 0.98 + (0.02 * tabFade.value),
-                child: child,
+          // The deal banner (S-H) sits over every tab and takes the status bar's room itself while it shows.
+          body: DealTasksFrame(
+            child: AnimatedBuilder(
+              animation: tabFade,
+              builder: (BuildContext context, Widget? child) => Opacity(
+                opacity: tabFade.value,
+                child: Transform.scale(
+                  // Barely perceptible on its own; together with the fade it
+                  // reads as the new tab settling into place rather than two
+                  // screens dissolving through each other.
+                  scale: 0.98 + (0.02 * tabFade.value),
+                  child: child,
+                ),
               ),
-            ),
-            child: IndexedStack(
-              index: currentIndex,
-              children: List<Widget>.generate(
-                destinations.length,
-                (index) {
-                  final WidgetBuilder? builder = destinations[index].builder;
-                  // An action destination keeps a slot so every other tab's
-                  // index still matches its position in the bar, but it never
-                  // has a page — [selectTab] refuses to make it current.
-                  // Keyed by the tab's name, so a tab inserted before it (the centre, the admin tab)
-                  // moves its page with it and keeps its state, instead of handing it to its neighbour.
-                  final _TabId id = destinations[index].id;
-                  if (builder == null) return SizedBox.shrink(key: ValueKey<_TabId>(id));
-                  return KeyedSubtree(
-                    key: ValueKey<_TabId>(id),
-                    child: visitedTabs.contains(id) ? builder(context) : const SizedBox.shrink(),
-                  );
-                },
+              child: IndexedStack(
+                index: currentIndex,
+                children: List<Widget>.generate(
+                  destinations.length,
+                  (index) {
+                    final WidgetBuilder? builder = destinations[index].builder;
+                    // An action destination keeps a slot so every other tab's
+                    // index still matches its position in the bar, but it never
+                    // has a page — [selectTab] refuses to make it current.
+                    // Keyed by the tab's name, so a tab inserted before it (the centre, the admin tab)
+                    // moves its page with it and keeps its state, instead of handing it to its neighbour.
+                    final _TabId id = destinations[index].id;
+                    if (builder == null) return SizedBox.shrink(key: ValueKey<_TabId>(id));
+                    return KeyedSubtree(
+                      key: ValueKey<_TabId>(id),
+                      child: visitedTabs.contains(id) ? builder(context) : const SizedBox.shrink(),
+                    );
+                  },
+                ),
               ),
             ),
           ),

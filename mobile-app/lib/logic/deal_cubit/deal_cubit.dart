@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 
+import '../../data/api/deal_tasks.dart';
 import '../../data/api/deals_api.dart';
 
 /// What the chat room's deal strip draws (S-A; owner, 10 Nov 2026).
@@ -124,11 +125,15 @@ class DealCubit extends Cubit<DealStripState> {
     _reads++;
     try {
       final Deal now = await call();
+      // What waits on this account moved (an answer given, a rating sent): the shell's banner reads it again, whether or not
+      // this room is still open.
+      DealTasks.refreshShared();
       if (isClosed) return true;
       emit(DealStripState(data: draw(before, now), busy: false, error: state.error, errors: state.errors));
       unawaited(load());
       return true;
     } catch (e) {
+      DealTasks.refreshShared();
       if (isClosed) return false;
       emit(state.copyWith(busy: false, error: dealFailureText(e), errors: state.errors + 1));
       unawaited(load());
