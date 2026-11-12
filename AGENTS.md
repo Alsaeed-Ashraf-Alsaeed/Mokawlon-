@@ -117,6 +117,37 @@ new one belongs in both **in the commit that creates it** — six tests written 
 make a mutant killable once spent a commit running nowhere, and they were
 correct the whole time.
 
+## Every action pushes a notification and updates the page that shows it
+
+**The owner's rule, 12 November 2026: "every actions should push a notification
+and update the relevant page".** It joins the owner's earlier words: «every
+single action should send a notification» (10 November), and «EVERY ACTION
+SHOULD PUSH A NOTIFICATION», «every push FCM notification should refresh its
+relevant page» and «update any page you navigate to it» (all 12 November). A
+feature that changes something and tells nobody, or that leaves a page showing
+what was true before the action, is not finished.
+
+* **The notification.** Every action that changes what another person sees, or
+  decides something for them, writes a notice to each person it reaches, in the
+  same transaction as the action, so the set changed and the set told are the
+  same set. The worker turns the notice into a push. As built so far, three are
+  left out: the person who acted (they know), an account that is deleted
+  (nobody reads it), and anything the loader writes in ETL mode (history, not
+  news).
+* **Prove it in the inbox.** A test reads the notice in the receiver's
+  `notifications` after a write made the way production makes it. Not an event
+  row (a promise, not a delivery), and not a write in ETL mode, where every
+  notice is skipped by design, so a «tells nobody» test written there stays
+  green for the wrong reason (`docs/LESSONS.md`, 12 November).
+* **The page.** In the app, the page that shows what the action changed reads
+  its data again, quietly: when you come back to it, and when a push arrives
+  while it is on screen. A page gets both from one mixin, `ReadsAgainWhenShown`
+  (`mobile-app/lib/ui/widgets/reads_again_when_shown.dart`); a chat reads again
+  through `ChatNudge`. A new page that shows data uses it, and a new action
+  checks that every page showing what it changes already does.
+* **An action that seems to need no notice** is the owner's call, not an
+  agent's: ask, and write the answer down where the next agent will find it.
+
 ## A feature is not done until it is in both
 
 Whatever ships in the app ships on the site. The two are one product to the
