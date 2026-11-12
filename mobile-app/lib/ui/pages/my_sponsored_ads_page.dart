@@ -20,6 +20,7 @@ import '../widgets/sponsored/sponsored_strip.dart';
 import '../widgets/taken_down.dart';
 import 'sponsored_ad_form_page.dart';
 import 'sponsored_ad_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// إعلاناتي — the author's own announcements, in every status.
 ///
@@ -41,7 +42,11 @@ class MySponsoredAdsPage extends StatefulWidget {
   State<MySponsoredAdsPage> createState() => _MySponsoredAdsPageState();
 }
 
-class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> {
+class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgainWhenShown<MySponsoredAdsPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page of the viewer's adverts, read again.
+  @override
+  Future<void> readAgain() => context.read<SponsoredCubit>().loadMine(reset: true);
+
   final ScrollController _scroll = ScrollController();
   final Set<String> _busyIds = <String>{};
 

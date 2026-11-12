@@ -33,6 +33,7 @@ import '../widgets/properties/save_property_button.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/property_queue_api.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// One listing, in full: gallery, price, the answered specs, the description,
 /// the REGA disclosure strip, the map link, similar listings, and the
@@ -55,7 +56,17 @@ class PropertyPage extends StatefulWidget {
   State<PropertyPage> createState() => _PropertyPageState();
 }
 
-class _PropertyPageState extends State<PropertyPage> {
+class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<PropertyPage> {
+  /// Shown again (a page above it popped): the opening read, again. A board's card is read whole
+  /// again, so a price, a photograph or a closed deal changed since shows; an advert handed in whole
+  /// (the viewer's own, a notice's) had no opening read, and is left as it is.
+  @override
+  Future<void> readAgain() async {
+    if (!widget.property.isCard) return;
+    final Property? whole = await context.read<PropertiesCubit>().loadById(widget.property.id);
+    if (whole != null && mounted) setState(() => _whole = whole);
+  }
+
   /// The advert as drawn: the one handed in, until the advert read whole
   /// replaces a board's card ([Property.isCard]).
   Property get property => _whole ?? widget.property;

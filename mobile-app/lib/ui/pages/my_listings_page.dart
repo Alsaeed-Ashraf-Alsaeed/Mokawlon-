@@ -18,6 +18,7 @@ import '../widgets/marketplace/listing_card.dart';
 import '../widgets/taken_down.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «عروضي»: the signed-in seller's listings in every status — including the
 /// refused ones, because this is the only place the refusal reason is shown,
@@ -32,7 +33,11 @@ class MyListingsPage extends StatefulWidget {
   State<MyListingsPage> createState() => _MyListingsPageState();
 }
 
-class _MyListingsPageState extends State<MyListingsPage> {
+class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShown<MyListingsPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page of the viewer's goods, read again.
+  @override
+  Future<void> readAgain() => context.read<ListingsCubit>().loadMine(reset: true);
+
   /// The cubit's operations this screen starts itself (ListingsCubit.setAvailability and
   /// deleteListing), the only ones whose outcome it says.
   static const Set<String> _ownOperations = <String>{'availability', 'delete'};

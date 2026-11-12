@@ -25,6 +25,7 @@ import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/taken_down.dart';
 import 'property_form_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// «عقاراتي»: the signed-in user's listings in every status — including the
 /// refused ones, because this is the only place the rejection reason is
@@ -39,7 +40,11 @@ class MyPropertiesPage extends StatefulWidget {
   State<MyPropertiesPage> createState() => _MyPropertiesPageState();
 }
 
-class _MyPropertiesPageState extends State<MyPropertiesPage> {
+class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhenShown<MyPropertiesPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page of «عقاراتي», read again.
+  @override
+  Future<void> readAgain() => context.read<PropertiesCubit>().loadMine(reset: true);
+
   final ScrollController _scroll = ScrollController();
   final Set<String> _busyIds = <String>{};
 

@@ -51,6 +51,7 @@ import 'package:real_state/ui/widgets/moderator_elevation.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/notifications/arabic_relative_time.dart';
 import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The in-app notification inbox.
 ///
@@ -76,7 +77,11 @@ class NotificationsPage extends StatefulWidget {
   State<NotificationsPage> createState() => _NotificationsPageState();
 }
 
-class _NotificationsPageState extends State<NotificationsPage> {
+class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWhenShown<NotificationsPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page, as a pull does, read again.
+  @override
+  Future<void> readAgain() => onRefresh();
+
   late final NotificationsCubit notificationsCubit;
   final ScrollController scrollController = ScrollController();
 

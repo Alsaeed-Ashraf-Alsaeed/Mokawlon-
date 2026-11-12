@@ -34,6 +34,7 @@ import '../widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:real_state/data/api/request_queue_api.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// One published service request.
 ///
@@ -56,7 +57,15 @@ class FullAskedServcePoge extends StatefulWidget {
   State<FullAskedServcePoge> createState() => _FullAskedServcePogeState();
 }
 
-class _FullAskedServcePogeState extends State<FullAskedServcePoge> {
+class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAgainWhenShown<FullAskedServcePoge> {
+  /// Shown again (a page above it popped): the opening read, again. A board's row is read whole again
+  /// ([_loadWhole]), so a project closed or hired since shows its state; the owner's own row had no
+  /// opening read, and is left as it is.
+  @override
+  Future<void> readAgain() async {
+    if (_isPublicApiRow) await _loadWhole();
+  }
+
   late UsersCubit usersCubit;
   TextEditingController editServiveController = TextEditingController();
 

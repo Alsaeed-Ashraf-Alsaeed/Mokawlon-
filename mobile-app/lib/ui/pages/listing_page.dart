@@ -30,6 +30,7 @@ import '../widgets/notifications/arabic_relative_time.dart';
 import 'chat_room_page.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// Opens the detail page, carrying the marketplace's cubit onto the route.
 ///
@@ -80,7 +81,17 @@ class ListingPage extends StatefulWidget {
   State<ListingPage> createState() => _ListingPageState();
 }
 
-class _ListingPageState extends State<ListingPage> {
+class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<ListingPage> {
+  /// Shown again (a page above it popped): the opening read, again. A board's card is read whole
+  /// again; a listing handed in whole (the viewer's own, a notice's) had no opening read, and is left
+  /// as it is.
+  @override
+  Future<void> readAgain() async {
+    if (!widget.listing.isCard) return;
+    final Listing? whole = await context.read<ListingsCubit>().loadById(widget.listing.id);
+    if (whole != null && mounted) setState(() => _whole = whole);
+  }
+
   /// The listing as drawn: the one handed in, until the listing read whole
   /// replaces a board's card ([Listing.isCard]).
   Listing get listing => _whole ?? widget.listing;

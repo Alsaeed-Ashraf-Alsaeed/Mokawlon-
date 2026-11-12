@@ -24,6 +24,7 @@ import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/taken_down.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The requests tab.
 ///
@@ -49,7 +50,11 @@ class MyRequestsPage extends StatefulWidget {
   State<MyRequestsPage> createState() => _MyRequestsPageState();
 }
 
-class _MyRequestsPageState extends State<MyRequestsPage> {
+class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShown<MyRequestsPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page of the list, under the filter chosen, read again.
+  @override
+  Future<void> readAgain() => _loadMore(reset: true);
+
   final ScrollController _scrollController = ScrollController();
 
   late UsersCubit _usersCubit;

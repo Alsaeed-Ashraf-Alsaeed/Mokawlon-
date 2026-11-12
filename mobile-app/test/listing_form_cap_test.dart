@@ -135,13 +135,25 @@ Listing _liveWanted() => Listing.fromJson(<String, dynamic>{
       'contactPhone': _seller, 'date': DateTime.now().toString(), 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: 'M1');
 
-/// «عروضي»'s read: [rows], one page.
+/// «عروضي»'s read: [rows], one page, as the store holds them: an edit [writes] answered `pending` is stored as it
+/// was sent, so the read after it (the page shown again as the form pops reads its first page again) reads it back.
 class _Mine implements ListingsOwnerReads {
-  _Mine(this.rows);
+  _Mine(this.rows, [this.writes]);
   final List<Listing> rows;
+  final _ApiWrites? writes;
   @override
-  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async =>
-      ListingsPage(listings: rows, cursor: null, exhausted: true);
+  Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async {
+    final _ApiWrites? w = writes;
+    Listing stored(Listing row) {
+      if (w == null || w.answer != ListingStatus.pending) return row;
+      for (final Listing sent in w.updated.reversed) {
+        if (sent.id == row.id) return sent;
+      }
+      return row;
+    }
+
+    return ListingsPage(listings: <Listing>[for (final Listing row in rows) stored(row)], cursor: null, exhausted: true);
+  }
   @override
   Future<Listing?> fetchMineDetail(String id, {required String phone}) async => null;
 }
@@ -152,7 +164,7 @@ Future<ListingsCubit> _fromMyListings(WidgetTester tester, {required List<Listin
   userPhone = _seller;
   isGuestUser = false;
   SharedPreferences.setMockInitialValues(edit ? <String, Object>{} : <String, Object>{'listingDraft|$_seller': jsonEncode(_draft)});
-  final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Mine(mine));
+  final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Mine(mine, api));
   cubit.bind(_seller);
   final UsersCubit users = UsersCubit();
   addTearDown(cubit.close);

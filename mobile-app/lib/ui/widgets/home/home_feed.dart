@@ -23,6 +23,7 @@ import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
 /// The home tab: a summary and entry point, not a copy of every other tab.
@@ -62,7 +63,11 @@ class HomeFeedView extends StatefulWidget {
 bool homePollMayRun({required AppLifecycleState? life, required bool shown, required bool busy}) =>
     !busy && shown && (life == null || life == AppLifecycleState.resumed);
 
-class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver {
+class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver, ReadsAgainWhenShown<HomeFeedView> {
+  /// Shown again (a page above popped, the tab chosen again): one poll now, by the poll's own rules.
+  @override
+  Future<void> readAgain() => _tick();
+
   // THE OWNER, 6 Nov 2026: "add polling to the home page every 30 seconds to refresh the page"; and 12 Nov 2026,
   // first-hand: «no keep the polling but maje it 1 min» ([HomeFeedView.pollEvery]).
   // The poll below is that, bound by both causes the old one was removed for (kept next): it ticks

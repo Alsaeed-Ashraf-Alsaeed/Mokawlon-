@@ -545,9 +545,16 @@ class _HomePageState extends State<HomePage>
                     // moves its page with it and keeps its state, instead of handing it to its neighbour.
                     final _TabId id = destinations[index].id;
                     if (builder == null) return SizedBox.shrink(key: ValueKey<_TabId>(id));
+                    // Only the current tab's TickerMode is on: IndexedStack keeps the others built but does
+                    // not turn theirs off, and a page that reads again when shown ([ReadsAgainWhenShown])
+                    // takes a tab chosen again as shown, and a hidden tab as not shown when a page above
+                    // the shell pops. The hidden tabs' animations pause with it.
                     return KeyedSubtree(
                       key: ValueKey<_TabId>(id),
-                      child: visitedTabs.contains(id) ? builder(context) : const SizedBox.shrink(),
+                      child: TickerMode(
+                        enabled: id == currentTab,
+                        child: visitedTabs.contains(id) ? builder(context) : const SizedBox.shrink(),
+                      ),
                     );
                   },
                 ),

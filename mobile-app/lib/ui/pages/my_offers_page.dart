@@ -18,6 +18,7 @@ import '../widgets/quotes/quote_widgets.dart';
 import '../../data/models/service_application_model.dart';
 import '../widgets/quotes/site_visit_card.dart';
 import 'full_asked_service_page.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// "عروضي" — every offer the signed-in contractor has filed, in one place.
 ///
@@ -38,7 +39,11 @@ class MyOffersPage extends StatefulWidget {
   State<MyOffersPage> createState() => _MyOffersPageState();
 }
 
-class _MyOffersPageState extends State<MyOffersPage> {
+class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<MyOffersPage> {
+  /// Shown again (a page above it popped, or its tab chosen again): the first page of the offers, under the filter chosen, read again.
+  @override
+  Future<void> readAgain() => _loadMore(reset: true);
+
   final ScrollController _scrollController = ScrollController();
 
   late final UsersCubit _usersCubit;
