@@ -472,11 +472,13 @@ describe('0396 a party who leaves or is suspended (the account marks, not a hand
         assert.deepEqual(await answer(ids.taker, id, true), { outcome: 'not_open', deal_state: 'voided' });
       } finally { await inEtl(`UPDATE accounts SET ${undo} WHERE id = $1`, [ids.owner]); }
     });
-    test(`the PERSON NAMED ${label} after the proposal: the owner can still withdraw it, so the ad is never stuck with an open proposal`, async () => {
+    // A MARK of the person named, in ETL mode: it voids nothing, because nothing on the ad changed. A deletion through account_delete
+    // (the app's door) does void it, and tells the owner: 0435's test. A suspension voids nothing on either path: it ends.
+    test(`the PERSON NAMED ${label} by a mark after the proposal: nothing voids it, and the owner can still withdraw it, so the ad is never stuck with an open proposal`, async () => {
       const { ad, id } = await proposed();
       await inEtl(`UPDATE accounts SET ${set} WHERE id = $1`, [ids.taker]);
       try {
-        assert.equal((await deal(id)).state, 'proposed', 'a party leaving voids nothing: the ad is still live');
+        assert.equal((await deal(id)).state, 'proposed', 'a mark of the person named voided the proposal: the ad is still live');
         assert.deepEqual(await withdraw(ids.owner, id), { outcome: 'withdrawn', deal_state: 'withdrawn' });
         assert.deepEqual(await dealsOf(ad), ['withdrawn']);
       } finally { await inEtl(`UPDATE accounts SET ${undo} WHERE id = $1`, [ids.taker]); }

@@ -229,7 +229,8 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     assert.ok(src && src.length > 200, 'the door was not found, so this compares nothing');
     const updates = [...code(src).matchAll(/UPDATE\s+([a-z_]+)/g)].map((m) => m[1]).sort();
     // `applications` since 0428 (NOTIFY-ALL E): the leaver's pending quotes are WITHDRAWN, a mark on the row like the others here.
-    assert.deepEqual(updates, ['accounts', 'applications', 'moderators', 'push_tokens', 'requests', 'sessions'],
+    // `listing_deals` and `property_deals` since 0435 (NOTIFY-ALL item 12, G2): the open proposals naming the leaver are VOIDED, a mark too.
+    assert.deepEqual(updates, ['accounts', 'applications', 'listing_deals', 'moderators', 'property_deals', 'push_tokens', 'requests', 'sessions'],
       'CONTROL: the door\'s statements, written out');
     assert.deepEqual([...code(src).matchAll(/DELETE\s+FROM\s+([a-z_]+)/gi)].map((m) => m[1]), [],
       'the door deletes rows: the owner answered that deletion erases nothing');

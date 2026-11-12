@@ -426,7 +426,15 @@ describe('0398 who may call what, and what the bodies are', () => {
     assert.ok(markE, 'NOTIFY-ALL E\'s statement is not in account_delete');
     const e = piece(now, markE[0], '   ORDER BY r.id;\n');
     assert.ok(e.length < 2400 && e.includes("UPDATE applications SET status = 'withdrawn'") && !e.includes('0398 (NOTIFY-ALL C)'), 'NOTIFY-ALL E\'s statement was not isolated');
-    assert.equal(now.replace(block, '').replace(e, ''), original, 'removing the 0398 block (and E\'s statement) does not give back 0210 — the restatement changed something else');
+    // NOTIFY-ALL item 12, G2 (0435, found by its mark, not its number) put one statement of its own just after E's: the open proposals
+    // that name the leaver voided, their publishers told. Its own test holds what it says; it is taken out here too, and nothing else is.
+    const markG2 = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL item 12, G2\)/);
+    assert.ok(markG2, 'NOTIFY-ALL item 12 G2\'s statement is not in account_delete');
+    const g2 = piece(now, markG2[0], '   ORDER BY v.target_type, v.target_id;\n');
+    assert.ok(g2.length < 2600 && g2.includes("UPDATE property_deals SET state = 'voided'") && g2.includes("UPDATE listing_deals SET state = 'voided'")
+      && !g2.includes('0398 (NOTIFY-ALL C)') && !g2.includes('(NOTIFY-ALL E)'), 'G2\'s statement was not isolated');
+    assert.equal(now.replace(block, '').replace(e, '').replace(g2, ''), original,
+      'removing the 0398 block (and the statements of E and G2) does not give back 0210 — the restatement changed something else');
     // It sits between the early return and the closing of the projects: after one, before the other.
     assert.ok(now.indexOf('RETURN;') < now.indexOf(block) && now.indexOf(block) < now.indexOf("UPDATE requests SET status = 'closed'"));
   });
