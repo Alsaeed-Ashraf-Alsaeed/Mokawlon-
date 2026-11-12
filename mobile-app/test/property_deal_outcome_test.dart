@@ -7,6 +7,7 @@
 // you with … based on this property»): how GET /me/properties' `taker` and `rating` are read, what the box says, where its link goes,
 // and that «عقاراتي» and the ad's page opened from it both draw it, to the owner only.
 import 'package:flutter/material.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -210,6 +211,29 @@ void main() {
       expect(_line, findsNWidgets(2), reason: 'one branch of the line to each: the taker, then the rating');
       expect(tester.getTopRight(_line.first).dx, greaterThan(tester.getTopRight(_chat).dx),
           reason: 'the line runs at the start side (the right, in Arabic), the words beside it');
+    });
+
+    testWidgets('the line is OPAQUE in every branch: its pieces meet end to end, and a translucent stroke drew a darker '
+        'tick where they overlapped (phone\'s crop, 12 Nov)', (WidgetTester tester) async {
+      await _box(tester, _mine());
+      expect(_line, findsNWidgets(2));
+      for (final CustomPaint p in tester.widgetList<CustomPaint>(_line)) {
+        final Color c = (p.painter! as dynamic).color as Color;
+        expect(c.a, 1.0, reason: 'opaque');
+        expect(c, Color.alphaBlend(AppTheme.accent.withValues(alpha: 0.5), AppTheme.surface),
+            reason: 'the same half-strength accent it was, laid on the page\'s white');
+      }
+    });
+
+    testWidgets('the space under the chat link is no bigger than the space above it (phone\'s crop: ~90 px of empty line '
+        'before the rating)', (WidgetTester tester) async {
+      await _box(tester, _mine());
+      final Rect taker = tester.getRect(find.byKey(const ValueKey<String>('dealOutcomeTaker')));
+      final Rect link = tester.getRect(find.text(kDealChatLink));
+      final Rect rated = tester.getRect(find.text('قيّمك السيد على هذا العقار'));
+      final double above = link.top - taker.bottom, below = rated.top - link.bottom;
+      expect(above, greaterThan(0));
+      expect(below, lessThanOrEqualTo(above * 1.25), reason: 'above $above, below $below');
     });
 
     testWidgets('a rental reads «تم التأجير إلى»; a whole rate has no decimal; no words, no quotes', (WidgetTester tester) async {

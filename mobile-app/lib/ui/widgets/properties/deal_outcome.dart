@@ -100,8 +100,9 @@ class DealOutcome extends StatelessWidget {
           onTap: () => (openChat ?? _openChat)(context, taker.threadId),
           borderRadius: BorderRadius.circular(8.r),
           child: Padding(
-            // The tap target is the whole line, about 40 logical pixels high.
-            padding: EdgeInsetsDirectional.only(top: 10.h, bottom: 10.h, end: 8.w),
+            // The tap target is the whole line. Little below it: the next branch brings its own [_kBranchTop], so the
+            // space under the link matches the space over it (owner's phone, 12 Nov: ~90 px of empty line before the rating).
+            padding: EdgeInsetsDirectional.only(top: 10.h, bottom: 2.h, end: 8.w),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
@@ -170,6 +171,11 @@ class DealOutcome extends StatelessWidget {
 /// Space above a branch's first line: the length of line between the title (or the branch before) and the branch.
 const double _kBranchTop = 8;
 
+/// The trail's colour: the accent at half strength, already laid on the page's white, so it is OPAQUE. Each branch
+/// paints its own piece and the pieces meet end to end (round caps overlap there); a translucent stroke doubled
+/// where they overlap and drew a darker tick on the line (phone's crop of 5556, 12 Nov).
+final Color kDealTrailColor = Color.alphaBlend(AppTheme.accent.withValues(alpha: 0.5), AppTheme.surface);
+
 /// The gutter the line is drawn in, at the start side (the right, in Arabic), under the title's first letter.
 const double _kGutter = 24;
 
@@ -196,13 +202,13 @@ class _Branch extends StatelessWidget {
                 last: last,
                 elbow: elbow,
                 rtl: Directionality.of(context) == TextDirection.rtl,
-                color: AppTheme.accent.withValues(alpha: 0.5),
+                color: kDealTrailColor,
               ),
             ),
           ),
           Expanded(
             child: Padding(
-              padding: EdgeInsets.only(top: _kBranchTop.h, bottom: last ? 0 : 6.h),
+              padding: EdgeInsets.only(top: _kBranchTop.h),
               child: child,
             ),
           ),
