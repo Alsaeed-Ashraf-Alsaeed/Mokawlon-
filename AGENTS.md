@@ -356,13 +356,11 @@ Practical consequences, all of which follow from that:
   another agent working right now. Do not revert them, do not "clean up" the
   tree, and do not stash them. Commit alongside them and say so in the message.
 
-## A feature is built in batches, and every batch is audited before the next
+## A feature is built in batches, and each agent pushes when its own tests are green
 
-There are no pull requests here, so nothing stands between a commit and
-everybody else's next `git pull` except the gates you run and the agents you
-ask. That review has to be deliberate, because it is the only one there is.
+**The owner's rule, 12 November 2026: "Every batch is checked by other sessions before the next one. remove this and tell the other agents not need for it. Phone is checked specifically when I change something the app reads. remove this too. for the last reason you finish and push then the next will finish at another time and push and so on".** No session audits or clears another's batch before a push, and the app lane is not asked first when a change touches what the app reads. What stays is the hook, the tests and the queue: one push at a time. There are no pull requests here, so what stands between a commit and everybody else's next `git pull` is the tests you run and the pre-push hook.
 
-Work a feature in **batches**. A batch stops at whichever of these comes first:
+Work a feature in **batches**, so each push is small enough to be understood later. A batch stops at whichever of these comes first:
 
 * **one shippable unit** — the thing you would describe to the maintainer in a
   single sentence;
@@ -380,7 +378,7 @@ Work a feature in **batches**. A batch stops at whichever of these comes first:
   worse audit rather than a longer one — but a batch under the line that
   crosses two shared surfaces is still two batches.
 
-The cycle, in order, and the order is the point:
+The cycle, in order:
 
 1. **Build commit by commit** until the batch is done. Each commit a sentence.
 2. **Run every deterministic gate to green first, and name the invocation —
@@ -400,69 +398,35 @@ The cycle, in order, and the order is the point:
    agent and review by tooling are not interchangeable — two rounds this week
    were spent on something `tsc` would have caught, and a round spent that way
    is the round wasted.
-3. **Ping every live peer session** with the **commit range** — `git log
-   --oneline A..B` and the diff stat — never your description of it. A summary
-   invites a review of the summary, and the summary is not what shipped. Send
-   with it: their lane, your own weak points one line each, and the re-arming
-   block below.
-4. **They audit end to end** — not the diff alone, but what the diff *reaches*
-   **and what it falsifies: a claim elsewhere that this change makes untrue.**
-   Those are two different axes and reachability does not contain the second. A
-   guard added in one package silently invalidated a remedy printed by another,
-   and neither diff reaches the other — the defect existed only in the pair.
-   Worse, batching creates the hole: batch N is audited before N+1 exists, and
-   N+1's audit covers what N+1 reaches, so a sentence in N that N+1 falsifies is
-   in no audit's scope at all unless someone is told to look for it.
-5. **You fix.**
-6. **They verify the fixes — by re-running the artefact that demonstrated the
-   defect, and reporting both arms.** Green after the fix is not evidence.
-   Green after the fix *plus* red before it is. The verifier re-runs its own
-   mutant, probe or query against the fix and says what each arm did; if the
-   finding never had such an artefact, the verification is a reading and has to
-   use that word. Written loosely — "they check the fix" — this step permits
-   exactly the failure it exists to stop: a verifier re-reads its own finding,
-   sees the words addressed, and agrees with itself. It pays when it is done
-   properly: a fix that works by making another path return early still owes
-   what that path did, and a fix to the visible half of a leak leaves the
-   payload half open. Both were caught here, after the fix, never before it.
-7. **They write the round's lessons — DUAL-HOMED, and this is not optional.**
-   The transferable shape of the mistake, not the finding; a finding belongs in
-   the commit message. The lesson lands **twice**: in `docs/LESSONS.md`, which
-   is committed and therefore gets the same peer audit as code, and as a memory
-   entry whose index line points at it, which is what survives step 8.
+3. **Push by explicit sha through the full pre-push hook, one push at a time.** Before you start, look for another push (`ps -ax -o pid,pgid,etime,command | grep -E 'git push|pre-push'`) and for a push lock in the ledger: the hook builds its own containers on fixed ports (55496-55499), and two hooks running together delete each other's. If another push is running, wait for it to finish, then `git fetch`, rebase if origin moved, and push. Never `--no-verify`.
+4. **Say so in one line after the push:** the sha and what moved, so the next agent knows the turn is free. Nobody waits for anybody's clearance.
+5. **A lesson that would trip the next agent** goes into `docs/LESSONS.md` in the same push, with a one-line memory entry pointing at it.
 
-   **A reviewer writes nothing to the repository**, so the two halves have two
-   authors: the reviewer sends the `docs/LESSONS.md` text to the implementing
-   session, which commits it verbatim, and writes the memory half itself. The
-   first version of this step said "they write" both, which asked the reviewers
-   to break their own remit.
+**The memory index is a budget, not a place to put things.** Its lines are the
+only memory text guaranteed to arrive, so rules that must always hold go
+there — and it is loaded under a size cap, so every round's lesson spends it.
+Crossing the cap does not error; lines simply stop arriving, the interlocks
+with them. So an index line is a hook, and the detail lives in the memory file
+and in `docs/LESSONS.md`, which has no such cap. (`mokawlon-e6`, who found the
+index at 20.7KB and brought it back to 17KB with both interlock lines intact.)
 
-   **The memory index is a budget, not a place to put things.** Its lines are the
-   only memory text guaranteed to arrive, so rules that must always hold go
-   there — and it is loaded under a size cap, so every round's lesson spends it.
-   Crossing the cap does not error; lines simply stop arriving, the interlocks
-   with them. So an index line is a hook, and the detail lives in the memory file
-   and in `docs/LESSONS.md`, which has no such cap. (`mokawlon-e6`, who found the
-   index at 20.7KB and brought it back to 17KB with both interlock lines intact.)
+**The cap's size is not yet measured**, so the distance to it cannot be checked
+— and a budget with no stated size is vigilance, not a gate. A session cannot
+observe its own load, so the measurement belongs to a session started
+afterwards: sentinel lines at known byte offsets, and which of them arrived.
+Until then **no load has been measured at any size**, and the distance to the
+cap is unknown. 20.7KB is the size the FILE reached on disk, not what any
+session is known to have received — an earlier version of this sentence
+claimed it "still loaded", which nobody observed and which read as headroom.
 
-   **The cap's size is not yet measured**, so the distance to it cannot be checked
-   — and a budget with no stated size is vigilance, not a gate. A session cannot
-   observe its own load, so the measurement belongs to a session started
-   afterwards: sentinel lines at known byte offsets, and which of them arrived.
-   Until then **no load has been measured at any size**, and the distance to the
-   cap is unknown. 20.7KB is the size the FILE reached on disk, not what any
-   session is known to have received — an earlier version of this sentence
-   claimed it "still loaded", which nobody observed and which read as headroom.
-
-   Single-homing it in memory was the first version and it was wrong twice
-   over. Measured: that directory is not a git repository at all — no history,
-   no diff, no remote, no reviewer, and not discoverable from the repo. And it
-   has already failed in practice: a peer wrote a three-table list into another
-   peer's memory file beside a correct re-derivation query, **and the real
-   number was nineteen**. It was caught only because someone happened to run
-   the query sitting next to it. A wrong fact in a file whose index auto-loads
-   is a wrong fact every future session starts from.
-8. **They clear the conversation.** Then the next round re-arms.
+Single-homing it in memory was the first version and it was wrong twice
+over. Measured: that directory is not a git repository at all — no history,
+no diff, no remote, no reviewer, and not discoverable from the repo. And it
+has already failed in practice: a peer wrote a three-table list into another
+peer's memory file beside a correct re-derivation query, **and the real
+number was nineteen**. It was caught only because someone happened to run
+the query sitting next to it. A wrong fact in a file whose index auto-loads
+is a wrong fact every future session starts from.
 
 Nothing is cleared until its round is fully externalised: findings into commits,
 lessons into memory, lane into the preamble. What is only in the conversation is
