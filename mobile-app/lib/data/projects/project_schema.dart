@@ -93,7 +93,7 @@ const int kMaxProjectSpecEntries = 50;
 
 // -------------------------------------------------------------- families
 
-/// The first screen: three tiles, not fifteen.
+/// The first screen: a few tiles, not every type.
 ///
 /// Never stored — [ProjectTypeSpec.family] is recoverable from the type, so
 /// putting it on the document would be a second copy of a fact that can only
@@ -869,6 +869,21 @@ const List<SpecField> _designSupervisionFields = <SpecField>[
       kind: SpecKind.text),
 ];
 
+/// What the last type of every family asks, and the only thing it asks of its own: a line saying what the
+/// work is.
+///
+/// The owner, 10 Nov 2026: "add other with every select". Every choice question ends with «أخرى» (see
+/// [kOtherOption]), but the type step is not a question: its chips are [ProjectTypeSpec]s, so «أخرى» reaches
+/// it as a type of its own, the last of its family: `otherBuild`, `otherImprove` and `otherService`. A family
+/// added later ends with one too, and `project_schema_test.dart` fails until it does. What the customer writes
+/// is stored as typed, with no «أخرى: » in front: the type key already says that this is the catch-all.
+/// Required, because a project that names neither a type nor a line cannot be priced by anyone.
+const List<SpecField> _otherTypeFields = <SpecField>[
+  SpecField(
+      key: 'projectTypeOther', label: 'نوع المشروع', kind: SpecKind.text,
+      required: true),
+];
+
 // ----------------------------------------------------------- the types
 
 /// One kind of project, and the questions only it asks.
@@ -911,7 +926,7 @@ class ProjectTypeSpec {
   final List<ProjectScope> scopes;
 }
 
-// Scope lists, declared once so a narrowing is one edit rather than fifteen.
+// Scope lists, declared once so a narrowing is one edit rather than one per type.
 
 const List<ProjectScope> _executionOnly = <ProjectScope>[
   ProjectScope.supplyAndInstall,
@@ -1001,6 +1016,15 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     ],
     scopes: _executionOrSupply,
   ),
+  // The last of each family is its catch-all, never a type in the middle: a type added to a family goes
+  // BEFORE it, so «أخرى» stays the last chip. `project_schema_test.dart` pins which key ends each family.
+  'otherBuild': ProjectTypeSpec(
+    key: 'otherBuild',
+    label: 'أعمال بناء أخرى',
+    family: ProjectFamily.build,
+    fields: _otherTypeFields,
+    trades: <String>['مقاول عام', 'أخرى'],
+  ),
   'finishing': ProjectTypeSpec(
     key: 'finishing',
     label: 'تشطيب داخلي',
@@ -1058,6 +1082,13 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
     ],
     scopes: _executionOnly,
   ),
+  'otherImprove': ProjectTypeSpec(
+    key: 'otherImprove',
+    label: 'تشطيب أو تطوير آخر',
+    family: ProjectFamily.improve,
+    fields: _otherTypeFields,
+    trades: <String>['مقاول عام', 'أخرى'],
+  ),
   'systems': ProjectTypeSpec(
     key: 'systems',
     label: 'أنظمة وتمديدات',
@@ -1106,6 +1137,13 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
       'أعمال مساحة',
     ],
     scopes: _professionalOnly,
+  ),
+  'otherService': ProjectTypeSpec(
+    key: 'otherService',
+    label: 'خدمة أو صيانة أخرى',
+    family: ProjectFamily.service,
+    fields: _otherTypeFields,
+    trades: <String>['مقاول عام', 'أخرى'],
   ),
 };
 

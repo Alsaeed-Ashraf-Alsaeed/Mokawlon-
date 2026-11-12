@@ -312,9 +312,8 @@ class AskedService {
   /// treated as absent.
   String locationUrl;
 
-  /// Which of the fifteen kinds of project this is — a key from
-  /// `kProjectTypes`, or `''` on every request written before the catalogue
-  /// existed.
+  /// Which kind of project this is — a key from `kProjectTypes`, or `''` on
+  /// every request written before the catalogue existed.
   ///
   /// Top-level rather than in [specs] because both front ends must know *which
   /// questions were asked* before they can render the stored answers, and

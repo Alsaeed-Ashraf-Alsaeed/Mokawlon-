@@ -26,6 +26,10 @@
 //     listing    150 owners = 144 types + COMMON, MACHINE, UNIT,
 //                              SUPPLY, RENT, WANTED
 //
+// (Counts as measured when this was written. Types are added to the
+// catalogues and nothing keeps these numbers in step: the shape is the point,
+// not the counts.)
+//
 // Reading one owner's key set therefore misses every shared field, and the
 // population that goes missing is not marginal: 8 of 139 property keys, 33 of
 // 93 project keys and 33 of 221 listing keys are declared under no real type.

@@ -10,8 +10,8 @@
 //
 // ## Why generated rather than written
 //
-// The same reason the property and marketplace catalogues are: fifteen project
-// types with up to thirty-five questions each, two forms generated FROM them,
+// The same reason the property and marketplace catalogues are: a long list of
+// project types with up to thirty-five questions each, two forms generated FROM them,
 // and a hand-maintained second copy is a copy that will eventually disagree —
 // which here means the phone and the browser asking a customer different
 // questions about the same bathroom. Editing the catalogue means editing the

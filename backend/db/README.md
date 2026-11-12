@@ -307,8 +307,8 @@ the ETL has nothing to point those rows at and quarantines them instead.
 
 ### Spec fields are keyed per owner, and have to be
 
-45 property types, 146 listing types and 15 project types each ask their own
-questions, and the answers live in a `specs` JSONB column. `spec_fields` is the
+Every property type, listing type and project type asks its own questions, and
+the answers live in a `specs` JSONB column. `spec_fields` is the
 schema for that column, keyed `(catalogue, owner_key, key)`.
 
 The compound key is not tidiness. The same field key means different things on

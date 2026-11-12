@@ -3508,26 +3508,29 @@ INSERT INTO project_scopes (key, label, hint, group_key, ordinal) VALUES
   ('supervision', 'إشراف ومتابعة', 'متابعة التنفيذ والاعتماد الفني', 'professional', 6)
 ON CONFLICT (key) DO UPDATE SET label = EXCLUDED.label, hint = EXCLUDED.hint, group_key = EXCLUDED.group_key, ordinal = EXCLUDED.ordinal;
 
--- project_types: 15 rows
+-- project_types: 18 rows
 INSERT INTO project_types (key, family_key, label, ordinal) VALUES
   ('structure', 'build', 'بناء عظم', 1),
   ('turnkey', 'build', 'مبنى تسليم مفتاح', 2),
   ('extension', 'build', 'توسعة أو ملحق أو دور إضافي', 3),
   ('sitework', 'build', 'حفر وأساسات وأعمال موقع', 4),
   ('steelStructure', 'build', 'هناجر ومظلات وسواتر', 5),
-  ('finishing', 'improve', 'تشطيب داخلي', 6),
-  ('renovation', 'improve', 'ترميم وتجديد', 7),
-  ('bathroom', 'improve', 'تجديد حمامات', 8),
-  ('kitchenCloset', 'improve', 'مطابخ وخزائن', 9),
-  ('facade', 'improve', 'واجهات وكلادينج', 10),
-  ('landscape', 'improve', 'تنسيق حدائق ومسابح', 11),
-  ('systems', 'service', 'أنظمة وتمديدات', 12),
-  ('maintenance', 'service', 'صيانة وإصلاح', 13),
-  ('moving', 'service', 'نقل عفش', 14),
-  ('designSupervision', 'service', 'تصميم وإشراف هندسي', 15)
+  ('otherBuild', 'build', 'أعمال بناء أخرى', 6),
+  ('finishing', 'improve', 'تشطيب داخلي', 7),
+  ('renovation', 'improve', 'ترميم وتجديد', 8),
+  ('bathroom', 'improve', 'تجديد حمامات', 9),
+  ('kitchenCloset', 'improve', 'مطابخ وخزائن', 10),
+  ('facade', 'improve', 'واجهات وكلادينج', 11),
+  ('landscape', 'improve', 'تنسيق حدائق ومسابح', 12),
+  ('otherImprove', 'improve', 'تشطيب أو تطوير آخر', 13),
+  ('systems', 'service', 'أنظمة وتمديدات', 14),
+  ('maintenance', 'service', 'صيانة وإصلاح', 15),
+  ('moving', 'service', 'نقل عفش', 16),
+  ('designSupervision', 'service', 'تصميم وإشراف هندسي', 17),
+  ('otherService', 'service', 'خدمة أو صيانة أخرى', 18)
 ON CONFLICT (key) DO UPDATE SET family_key = EXCLUDED.family_key, label = EXCLUDED.label, ordinal = EXCLUDED.ordinal;
 
--- project_type_trades: 53 rows
+-- project_type_trades: 59 rows
 INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('structure', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
   ('structure', (SELECT id FROM trades WHERE label = 'عظم بالمواد'), 2),
@@ -3546,6 +3549,8 @@ INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('steelStructure', (SELECT id FROM trades WHERE label = 'مظلات و سواتر'), 2),
   ('steelStructure', (SELECT id FROM trades WHERE label = 'ساندوتش بانل'), 3),
   ('steelStructure', (SELECT id FROM trades WHERE label = 'حدادة'), 4),
+  ('otherBuild', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
+  ('otherBuild', (SELECT id FROM trades WHERE label = 'أخرى'), 2),
   ('finishing', (SELECT id FROM trades WHERE label = 'تشطيب'), 1),
   ('finishing', (SELECT id FROM trades WHERE label = 'مليس'), 2),
   ('finishing', (SELECT id FROM trades WHERE label = 'دهان'), 3),
@@ -3567,6 +3572,8 @@ INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('landscape', (SELECT id FROM trades WHERE label = 'تنسيق حدائق و عشب صناعي'), 1),
   ('landscape', (SELECT id FROM trades WHERE label = 'شبكات ري'), 2),
   ('landscape', (SELECT id FROM trades WHERE label = 'مسابح و نوافير'), 3),
+  ('otherImprove', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
+  ('otherImprove', (SELECT id FROM trades WHERE label = 'أخرى'), 2),
   ('systems', (SELECT id FROM trades WHERE label = 'كهربائي'), 1),
   ('systems', (SELECT id FROM trades WHERE label = 'طاقة شمسية'), 2),
   ('systems', (SELECT id FROM trades WHERE label = 'كاميرات مراقبة و أنظمة أمنية'), 3),
@@ -3581,10 +3588,12 @@ INSERT INTO project_type_trades (type_key, trade_id, ordinal) VALUES
   ('designSupervision', (SELECT id FROM trades WHERE label = 'مكاتب هندسية'), 1),
   ('designSupervision', (SELECT id FROM trades WHERE label = 'إشراف هندسي'), 2),
   ('designSupervision', (SELECT id FROM trades WHERE label = 'تصميم'), 3),
-  ('designSupervision', (SELECT id FROM trades WHERE label = 'أعمال مساحة'), 4)
+  ('designSupervision', (SELECT id FROM trades WHERE label = 'أعمال مساحة'), 4),
+  ('otherService', (SELECT id FROM trades WHERE label = 'مقاول عام'), 1),
+  ('otherService', (SELECT id FROM trades WHERE label = 'أخرى'), 2)
 ON CONFLICT (type_key, trade_id) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- project_type_scopes: 33 rows
+-- project_type_scopes: 51 rows
 INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('structure', 'supplyAndInstall', 1),
   ('structure', 'labourOnly', 2),
@@ -3597,6 +3606,12 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('steelStructure', 'supplyAndInstall', 1),
   ('steelStructure', 'labourOnly', 2),
   ('steelStructure', 'supplyOnly', 3),
+  ('otherBuild', 'supplyAndInstall', 1),
+  ('otherBuild', 'labourOnly', 2),
+  ('otherBuild', 'maintenanceContract', 3),
+  ('otherBuild', 'supplyOnly', 4),
+  ('otherBuild', 'designOnly', 5),
+  ('otherBuild', 'supervision', 6),
   ('finishing', 'supplyAndInstall', 1),
   ('finishing', 'labourOnly', 2),
   ('renovation', 'supplyAndInstall', 1),
@@ -3610,6 +3625,12 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('facade', 'labourOnly', 2),
   ('landscape', 'supplyAndInstall', 1),
   ('landscape', 'labourOnly', 2),
+  ('otherImprove', 'supplyAndInstall', 1),
+  ('otherImprove', 'labourOnly', 2),
+  ('otherImprove', 'maintenanceContract', 3),
+  ('otherImprove', 'supplyOnly', 4),
+  ('otherImprove', 'designOnly', 5),
+  ('otherImprove', 'supervision', 6),
   ('systems', 'supplyAndInstall', 1),
   ('systems', 'labourOnly', 2),
   ('systems', 'maintenanceContract', 3),
@@ -3618,10 +3639,16 @@ INSERT INTO project_type_scopes (type_key, scope_key, ordinal) VALUES
   ('maintenance', 'maintenanceContract', 3),
   ('moving', 'labourOnly', 1),
   ('designSupervision', 'designOnly', 1),
-  ('designSupervision', 'supervision', 2)
+  ('designSupervision', 'supervision', 2),
+  ('otherService', 'supplyAndInstall', 1),
+  ('otherService', 'labourOnly', 2),
+  ('otherService', 'maintenanceContract', 3),
+  ('otherService', 'supplyOnly', 4),
+  ('otherService', 'designOnly', 5),
+  ('otherService', 'supervision', 6)
 ON CONFLICT (type_key, scope_key) DO UPDATE SET ordinal = EXCLUDED.ordinal;
 
--- spec_fields: 1241 rows
+-- spec_fields: 1244 rows
 INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, min_value, max_value, required, ordinal) VALUES
   ('property', 'COMMON', 'ageYears', 'عمر العقار', 'integer', NULL, 'سنة', 0, 200, false, 1),
   ('property', 'COMMON', 'utilities', 'الخدمات المتوفرة', 'multiChoice', ARRAY['كهرباء', 'ماء', 'صرف صحي', 'ألياف بصرية', 'غاز مركزي']::text[], NULL, NULL, NULL, false, 2),
@@ -4815,6 +4842,7 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'steelStructure', 'heightM', 'الارتفاع', 'decimal', NULL, 'م', 0, 200, false, 2),
   ('project', 'steelStructure', 'coverageType', 'نوع التغطية', 'choice', ARRAY['ساندوتش بانل', 'صاج', 'قماش (PVC)', 'بولي كربونيت', 'خرسانة']::text[], NULL, NULL, NULL, true, 3),
   ('project', 'steelStructure', 'foundationsIncluded', 'الأساسات ضمن العمل', 'boolean', NULL, NULL, NULL, NULL, false, 4),
+  ('project', 'otherBuild', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1),
   ('project', 'finishing', 'finishLevel', 'مستوى التشطيب', 'choice', ARRAY['اقتصادي', 'عادي', 'فاخر', 'فندقي']::text[], NULL, NULL, NULL, false, 1),
   ('project', 'finishing', 'roomsCount', 'عدد الغرف', 'integer', NULL, NULL, 0, 200, false, 2),
   ('project', 'finishing', 'bathroomCount', 'عدد دورات المياه', 'integer', NULL, NULL, 0, 100, false, 3),
@@ -4844,6 +4872,7 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'landscape', 'landscapeElements', 'العناصر المطلوبة', 'multiChoice', ARRAY['عشب طبيعي', 'عشب صناعي', 'شلال', 'مسبح', 'جلسة خارجية', 'إنارة', 'نظام ري', 'مظلة', 'أشجار ونباتات']::text[], NULL, NULL, NULL, true, 2),
   ('project', 'landscape', 'poolSize', 'مقاس المسبح (إن وجد)', 'text', NULL, NULL, NULL, NULL, false, 3),
   ('project', 'landscape', 'soilPrepNeeded', 'يحتاج تجهيز تربة', 'boolean', NULL, NULL, NULL, NULL, false, 4),
+  ('project', 'otherImprove', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1),
   ('project', 'systems', 'systemKind', 'نوع النظام', 'choice', ARRAY['طاقة شمسية', 'كاميرات مراقبة', 'إنذار وإطفاء حريق', 'مصعد', 'أبواب أوتوماتيكية', 'شبكة بيانات', 'أنظمة صوت', 'تكييف مركزي']::text[], NULL, NULL, NULL, true, 1),
   ('project', 'systems', 'pointsCount', 'عدد النقاط أو الوحدات', 'integer', NULL, NULL, 0, 5000, false, 2),
   ('project', 'systems', 'loadKw', 'الحمل التقريبي', 'decimal', NULL, 'كيلوواط', 0, 10000, false, 3),
@@ -4863,7 +4892,8 @@ INSERT INTO spec_fields (catalogue, owner_key, key, label, kind, options, unit, 
   ('project', 'moving', 'fragileItems', 'قطع تحتاج عناية', 'multiChoice', ARRAY['زجاج ومرايا', 'بيانو', 'خزنة', 'تحف وأنتيك', 'أجهزة كبيرة', 'لا يوجد']::text[], NULL, NULL, NULL, false, 8),
   ('project', 'designSupervision', 'landArea', 'مساحة الأرض', 'decimal', NULL, 'م²', 0, 1000000, false, 1),
   ('project', 'designSupervision', 'designStage', 'المرحلة الحالية', 'choice', ARRAY['فكرة مبدئية', 'مخطط أرض جاهز', 'مخططات تحتاج تعديل', 'تنفيذ جارٍ']::text[], NULL, NULL, NULL, true, 2),
-  ('project', 'designSupervision', 'buildingType', 'نوع المبنى المطلوب تصميمه', 'text', NULL, NULL, NULL, NULL, false, 3)
+  ('project', 'designSupervision', 'buildingType', 'نوع المبنى المطلوب تصميمه', 'text', NULL, NULL, NULL, NULL, false, 3),
+  ('project', 'otherService', 'projectTypeOther', 'نوع المشروع', 'text', NULL, NULL, NULL, NULL, true, 1)
 ON CONFLICT (catalogue, owner_key, key) DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, options = EXCLUDED.options, unit = EXCLUDED.unit, min_value = EXCLUDED.min_value, max_value = EXCLUDED.max_value, required = EXCLUDED.required, ordinal = EXCLUDED.ordinal;
 
 -- reject_reasons: 16 rows

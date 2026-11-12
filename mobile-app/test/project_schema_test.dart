@@ -180,6 +180,56 @@ void main() {
     expect(counted, kProjectTypes.length);
   });
 
+  test('EVERY FAMILY ENDS WITH ITS CATCH-ALL, WHICH ASKS ONLY WHAT THE WORK IS', () {
+    // The owner, 10 Nov 2026: "add other with every select". The type step is a select whose chips are types,
+    // so «أخرى» is the last type of each family. Named here and not derived from the catalogue: a family added
+    // with no catch-all must fail this, and so must a type added AFTER the catch-all, which would push «أخرى»
+    // out of the last place.
+    const Map<ProjectFamily, String> catchAll = <ProjectFamily, String>{
+      ProjectFamily.build: 'otherBuild',
+      ProjectFamily.improve: 'otherImprove',
+      ProjectFamily.service: 'otherService',
+    };
+    expect(catchAll.keys.toSet(), ProjectFamily.values.toSet(),
+        reason: 'a family with no catch-all named here');
+    catchAll.forEach((ProjectFamily family, String key) {
+      expect(typesInFamily(family).last.key, key,
+          reason: '${family.name} does not end with its catch-all');
+      final ProjectTypeSpec spec = kProjectTypes[key]!;
+      expect(spec.scopes, ProjectScope.values,
+          reason: '$key cannot know which contract the work is under');
+      expect(spec.fields.map((SpecField f) => f.key), <String>['projectTypeOther']);
+      expect(spec.fields.single.kind, SpecKind.text);
+      expect(spec.fields.single.required, isTrue,
+          reason: 'a project that says neither a type nor a line cannot be priced');
+    });
+  });
+
+  test('A CATCH-ALL PROJECT IS NOT POSTED WITHOUT SAYING WHAT IT IS', () {
+    for (final String key in <String>['otherBuild', 'otherImprove', 'otherService']) {
+      final ProjectTypeSpec spec = kProjectTypes[key]!;
+      for (final ProjectScope scope in spec.scopes) {
+        // Its own question is the first of the first step; the shared required ones come after it.
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'أدخل نوع المشروع',
+            reason: '$key/${scope.name}');
+        expect(
+            validateProjectSpecsSection(
+                spec, scope, <String, dynamic>{'projectTypeOther': '   '}, 0),
+            'أدخل نوع المشروع',
+            reason: 'blanks are not an answer');
+        expect(
+            validateProjectSpecsSection(
+                spec, scope, <String, dynamic>{'projectTypeOther': 'تركيب مصعد خارجي'}, 0),
+            'أدخل نوع العقار',
+            reason: 'once written, the next required question speaks: the shared block is unchanged');
+        expect(
+            validateProjectSpecsSection(
+                spec, scope, <String, dynamic>{'projectTypeOther': 'ا' * 501}, 0),
+            'نوع المشروع: نص أطول من المسموح');
+      }
+    }
+  });
+
   test('the contract block follows the scope, not the type', () {
     final ProjectTypeSpec build = kProjectTypes['structure']!;
     final List<String> execution = fieldsFor(build, ProjectScope.supplyAndInstall)

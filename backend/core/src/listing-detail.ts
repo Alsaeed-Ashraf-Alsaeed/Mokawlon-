@@ -62,6 +62,10 @@
 //     project    21 owners = 15 types + 6                  93 keys
 //     listing   150 owners = 144 types + 6                 221 keys
 //
+// (Counts as measured when this was written. Types are added to the
+// catalogues and nothing keeps these numbers in step: the shape is the point,
+// not the counts.)
+//
 // And its composition is the only one with TWO axes. `fieldsFor` in
 // `listingSchema.ts` reads:
 //

@@ -710,6 +710,31 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supplyOnly"
     ]
   },
+  "otherBuild": {
+    "key": "otherBuild",
+    "label": "أعمال بناء أخرى",
+    "family": "build",
+    "fields": [
+      {
+        "key": "projectTypeOther",
+        "label": "نوع المشروع",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول عام",
+      "أخرى"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "maintenanceContract",
+      "supplyOnly",
+      "designOnly",
+      "supervision"
+    ]
+  },
   "finishing": {
     "key": "finishing",
     "label": "تشطيب داخلي",
@@ -1077,6 +1102,31 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "labourOnly"
     ]
   },
+  "otherImprove": {
+    "key": "otherImprove",
+    "label": "تشطيب أو تطوير آخر",
+    "family": "improve",
+    "fields": [
+      {
+        "key": "projectTypeOther",
+        "label": "نوع المشروع",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول عام",
+      "أخرى"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "maintenanceContract",
+      "supplyOnly",
+      "designOnly",
+      "supervision"
+    ]
+  },
   "systems": {
     "key": "systems",
     "label": "أنظمة وتمديدات",
@@ -1296,6 +1346,31 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "أعمال مساحة"
     ],
     "scopes": [
+      "designOnly",
+      "supervision"
+    ]
+  },
+  "otherService": {
+    "key": "otherService",
+    "label": "خدمة أو صيانة أخرى",
+    "family": "service",
+    "fields": [
+      {
+        "key": "projectTypeOther",
+        "label": "نوع المشروع",
+        "kind": "text",
+        "required": true
+      }
+    ],
+    "trades": [
+      "مقاول عام",
+      "أخرى"
+    ],
+    "scopes": [
+      "supplyAndInstall",
+      "labourOnly",
+      "maintenanceContract",
+      "supplyOnly",
       "designOnly",
       "supervision"
     ]
