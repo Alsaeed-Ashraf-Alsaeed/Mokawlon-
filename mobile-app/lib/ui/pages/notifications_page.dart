@@ -39,6 +39,7 @@ import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
+import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/pages/report_queue_api_page.dart';
@@ -717,6 +718,7 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
     case NotificationTarget.myRequests:
     case NotificationTarget.myPortfolio:
     case NotificationTarget.myChats:
+    case NotificationTarget.ratings:
       // The reader's own list (NOTIFY-ALL C): a guest has none, and an account not yet loaded is
       // told it is not available rather than shown someone's empty list.
       final String phone = context.read<NotificationsCubit>().phone;
@@ -791,6 +793,9 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
       return ProfileProjectsPage(cubit: users);
     case NotificationTarget.myChats:
       return ChatsPage(myPhone: phone);
+    case NotificationTarget.ratings:
+      // Every rating the reader was given, as the rating card on the profile opens it (S-R).
+      return RatingsPage(seed: me.ratings);
   }
   return null;
 }

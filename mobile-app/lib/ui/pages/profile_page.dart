@@ -44,6 +44,8 @@ import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
+import 'package:real_state/ui/pages/ratings_page.dart';
+import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/data/models/profile_completeness.dart';
 import 'package:real_state/ui/widgets/profile/completeness_card.dart';
@@ -186,6 +188,11 @@ class _ProfilePageState extends State<ProfilePage> {
                   uploadingAvatar: uploadingAvatar,
                   onChangePhoto: _updateProfileImage,
                 ),
+                // The ratings of all three kinds, as one card (S-R; owner, 12 Nov): a signed-in account has them whatever its role.
+                if (!isGuestUser && user != null) ...<Widget>[
+                  SizedBox(height: 10.h),
+                  ProfileRatingCard(summary: user.ratings, onOpen: () => _openRatings(user)),
+                ],
                 SizedBox(height: 18.h),
                 ...<Widget>[
                   if (isGuestUser)
@@ -269,6 +276,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   /// «ملفي الشخصي»: the name, the photo, the about, the city, and a contractor's services and work.
+  /// The page of every rating the account was given (S-R), seeded with the numbers the card shows.
+  void _openRatings(UserModel user) {
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => RatingsPage(seed: user.ratings)));
+  }
+
   void _openMyProfile() {
     _pushAccountPage(kMyProfileTitle, (UserModel? user) => <Widget>[
           if (_isSignedIn && user != null) ...<Widget>[

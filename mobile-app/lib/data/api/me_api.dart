@@ -129,6 +129,8 @@ Map<String, dynamic> meJsonFromApi(Map<String, dynamic> m) {
     'hourlyRate': contractor?['hourlyRateText'] ?? '',
     if (contractor?['ratingAvg'] is num) 'commulativeRating': contractor!['ratingAvg'],
     if (contractor?['ratingCount'] is num) 'ratingCount': contractor!['ratingCount'],
+    // The ratings of all three kinds and their combination (S-R): the profile's rating card, no request of its own.
+    if (m['ratings'] is Map) 'ratings': m['ratings'],
     // «أعمال منجزة» on the account's own page: the server's count, as C2 serves it; absent until
     // /me carries it (the profile then says «—», never a 0 nobody counted).
     if (contractor?['jobsDoneCount'] is num) 'jobsDoneCount': contractor!['jobsDoneCount'],

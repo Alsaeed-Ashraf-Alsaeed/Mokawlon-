@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'json_parsing.dart';
+import 'ratings_summary_model.dart';
 import 'verification.dart';
 import '../../ui/widgets/notifications/arabic_relative_time.dart' show arabicCounted, arabicDayForms, arabicHourForms;
 
@@ -118,6 +119,11 @@ class UserModel {
   /// How many reviews this user has. `null` before the backfill.
   int? ratingCount;
 
+  /// The ratings of all three kinds, projects, properties and goods, with their combination, as `GET /me` counts them (S-R; owner,
+  /// 12 Nov 2026: every account has the three, and the card on its profile shows the combination). Null until the server serves
+  /// them, and not the contractor's project rating above, which the directory still shows on its own.
+  RatingsSummary? ratings;
+
   /// The directory's sort key. Never displayed; never written by a client.
   num? ratingScore;
 
@@ -208,6 +214,7 @@ class UserModel {
     this.aboutMe = '',
     this.isAvailable = true,
     this.ratingCount,
+    this.ratings,
     this.ratingScore,
     this.criteriaAvg = const <String, dynamic>{},
     this.quoteResponses = 0,
@@ -290,6 +297,7 @@ class UserModel {
       ratingCount: e['ratingCount'] == null
           ? null
           : asNum(e['ratingCount']).toInt(),
+      ratings: RatingsSummary.tryParse(e['ratings']),
       ratingScore: asNullableNum(e['ratingScore']),
       criteriaAvg: e['criteriaAvg'] is Map
           ? Map<String, dynamic>.from(e['criteriaAvg'] as Map)

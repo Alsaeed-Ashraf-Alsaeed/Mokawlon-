@@ -97,6 +97,7 @@ describe('every field of the user document has somewhere to go', () => {
     whatsapp: '0030_contractors',        // C2's proved WhatsApp number, else the phone (phone B2); read, never written
     assessments: '0030_contractors',    // legacy embedded reviews, superseded by 0070
     goods: '0090_listings',             // the pre-migration embedded marketplace
+    ratings: '0402_a_property_deal_is_rated_by_the_person_who_took_it', // S-R: GET /me's counts and averages of the three kinds, read from the counters table account_ratings; a document holds none
   };
 
   /** Document field -> why nothing stores it. */

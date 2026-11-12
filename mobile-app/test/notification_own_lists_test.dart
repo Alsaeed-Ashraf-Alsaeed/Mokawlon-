@@ -22,6 +22,7 @@ import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
+import 'package:real_state/ui/pages/ratings_page.dart';
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart' show ProfileProjectsPage;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -33,6 +34,8 @@ const Map<String, Type> _lists = <String, Type>{
   'myRequests': MyRequestsPage,
   'myPortfolio': ProfileProjectsPage,
   'myChats': ChatsPage,
+  // S-R (owner, 12 Nov 2026): the notice of a rating names the reader's own page of ratings, with no id.
+  'ratings': RatingsPage,
 };
 
 const String _me = '+966552160052';
