@@ -135,6 +135,21 @@ describe('the worker loop', () => {
     });
   });
 
+  test('a round given no sender of its own says nothing about pushes and leaves their queue to the push loop (phone, 12 Nov 2026)', async (t) => {
+    await heldClock(t, async () => {
+      const asked: string[] = [];
+      const db = {
+        async query(sql: string) { asked.push(sql); return { rows: sql.includes('outbox_claim_kinds') ? [] : [{ n: 0 }] }; },
+      };
+      const lines: string[] = [];
+      const stop = startWorker(db, 15, (l) => lines.push(l));
+      await until(() => asked.some((q) => q.includes("ARRAY['nafath.assert']")), "the round reached its last step, the identity claim");
+      stop();
+      assert.deepEqual(lines.filter((l) => /push/i.test(l)), [], 'the round spoke of pushes it does not send (main hands the round no sender: startPushLoop sends)');
+      assert.equal(asked.filter((q) => q.includes("'notification.created'")).length, 0, 'the round claimed the push loop\'s queue');
+    });
+  });
+
   test('no round after stop: stopped mid-round, nothing is asked for when that round ends; stopped between rounds, the round asked for is cleared and never runs', async (t) => {
     await heldClock(t, async (clock) => {
       let release!: () => void;

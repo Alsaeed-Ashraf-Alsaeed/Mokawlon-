@@ -418,8 +418,11 @@ export function startWorker(
       const handled = Object.entries(round).filter(([, v]) => typeof v === 'number' && v > 0);
       if (handled.length) report(`worker: ${handled.map(([k, v]) => `${k}=${v}`).join(' ')}`);
       // The sweeps write notifications; delivering them in the same round means an expiry
-      // notice reaches the phone in this round rather than the next.
-      await deliverPushes(db, push, report);
+      // notice reaches the phone in this round rather than the next. Only with a sender of the
+      // round's own: the worker's main hands the round none, because its pushes go through
+      // startPushLoop every few seconds, and asking anyway logged «no push sender configured»
+      // every round on a server whose pushes were going out (phone, 12 Nov 2026).
+      if (push) await deliverPushes(db, push, report);
       await sweepUploads(db, store, report);
       await sweepEvidence(db, store, report);
       await bindIdentities(db, report);
