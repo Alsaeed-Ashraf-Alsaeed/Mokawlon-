@@ -125,11 +125,24 @@ class ApiNafathGateSource implements NafathGateSource {
   Future<Map<String, dynamic>?> read() => _client.getJson('/config/nafath');
 }
 
+/// Nafath is NOT OPEN YET (owner, 12 Nov 2026: "not open yet", read as: no sign-up gate and no blocked publisher, only a banner
+/// that says so). While this is true the card and the sheet carry [kNafathSoonWord] and [kNafathSoonLine] and offer no button, so
+/// nobody is sent to a start that the server answers with `not_configured`. It changes in the commit that opens Nafath, when the
+/// keys exist and T1 starts a session; the gate wording below (`requiredForPublishers`) is untouched by it.
+const bool kNafathComingSoon = true;
+
+/// The word on the card and the sheet while Nafath is not open.
+const String kNafathSoonWord = 'قريبًا';
+
+/// The line under the title while Nafath is not open: the owner's words.
+const String kNafathSoonLine = 'التوثيق عبر النفاذ الوطني سيتوفر قريبًا';
+
 /// What the banner, the prompt and the publish block say.
 ///
 /// Two states, and the difference is not cosmetic: saying «التوثيق مطلوب للنشر»
 /// while the gate is off would be the product lying about itself, because the
-/// rules would let the write through.
+/// rules would let the write through. A third, [soon], rides on the gate-off wording only: while Nafath is not open the card says
+/// so and has no button. A gate that is ON means the server has Nafath working, so its wording is never replaced by it.
 @immutable
 class NafathCopy {
   const NafathCopy._({
@@ -137,17 +150,21 @@ class NafathCopy {
     required this.body,
     required this.cta,
     required this.blocked,
+    this.soon = false,
   });
 
   final String title;
   final String body;
   final String cta;
 
+  /// Nafath is not open yet: the card and the sheet show [kNafathSoonWord] and no button.
+  final bool soon;
+
   /// The refusal shown at publish time. Empty while the gate is off, because
   /// there is nothing being refused.
   final String blocked;
 
-  factory NafathCopy.of(NafathGate gate) => gate.requiredForPublishers
+  factory NafathCopy.of(NafathGate gate, {bool soon = kNafathComingSoon}) => gate.requiredForPublishers
       ? const NafathCopy._(
           title: 'التوثيق عبر النفاذ الوطني مطلوب',
           body: 'تشترط الهيئة العامة للعقار توثيق هوية كل من ينشر إعلاناً '
@@ -157,13 +174,21 @@ class NafathCopy {
           blocked:
               'لا يمكن نشر إعلان عقاري قبل توثيق هويتك عبر النفاذ الوطني الموحد.',
         )
-      : const NafathCopy._(
-          title: 'وثّق هويتك عبر النفاذ الوطني',
-          body: 'التوثيق عبر النفاذ الوطني الموحد يضيف علامة موثّق إلى حسابك، '
-              'ويؤهلك لنشر الإعلانات العقارية عندما يبدأ العمل به.',
-          cta: 'وثّق هويتك عبر النفاذ',
-          blocked: '',
-        );
+      : soon
+          ? const NafathCopy._(
+              title: 'وثّق هويتك عبر النفاذ الوطني',
+              body: kNafathSoonLine,
+              cta: 'وثّق هويتك عبر النفاذ',
+              blocked: '',
+              soon: true,
+            )
+          : const NafathCopy._(
+              title: 'وثّق هويتك عبر النفاذ الوطني',
+              body: 'التوثيق عبر النفاذ الوطني الموحد يضيف علامة موثّق إلى حسابك، '
+                  'ويؤهلك لنشر الإعلانات العقارية عندما يبدأ العمل به.',
+              cta: 'وثّق هويتك عبر النفاذ',
+              blocked: '',
+            );
 }
 
 /// The server's refusal vocabulary, in Arabic.

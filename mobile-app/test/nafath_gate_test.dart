@@ -80,11 +80,30 @@ void main() {
       // Today's state, and until Elm/TCC issue credentials. Saying otherwise
       // would be the product lying about itself: the rules let the write
       // through.
-      final NafathCopy copy = NafathCopy.of(NafathGate.off);
+      final NafathCopy copy = NafathCopy.of(NafathGate.off, soon: false);
       expect(copy.blocked, isEmpty);
+      expect(copy.soon, isFalse);
       expect(copy.title, 'وثّق هويتك عبر النفاذ الوطني');
       expect(copy.body, contains('علامة موثّق'));
       expect(copy.body, isNot(contains('مطلوب')));
+    });
+
+    test('NOT OPEN YET (owner, 12 Nov): while Nafath is not open the gate-off copy says so, in his words, and promises nothing', () {
+      expect(kNafathComingSoon, isTrue, reason: 'today\'s state; the commit that opens Nafath flips it, and this pin with it');
+      expect(kNafathSoonWord, 'قريبًا');
+      expect(kNafathSoonLine, 'التوثيق عبر النفاذ الوطني سيتوفر قريبًا');
+      final NafathCopy copy = NafathCopy.of(NafathGate.off);
+      expect(copy.soon, isTrue);
+      expect(copy.title, 'وثّق هويتك عبر النفاذ الوطني');
+      expect(copy.body, kNafathSoonLine);
+      expect(copy.blocked, isEmpty, reason: 'nobody is blocked from anything: no sign-up gate, no publisher gate');
+    });
+
+    test('a gate that is ON is never worded as "soon": the server has Nafath working then', () {
+      final NafathCopy copy = NafathCopy.of(const NafathGate(requiredForPublishers: true));
+      expect(copy.soon, isFalse);
+      expect(copy.blocked, isNotEmpty);
+      expect(NafathCopy.of(const NafathGate(requiredForPublishers: true), soon: true).soon, isFalse);
     });
 
     test('says so plainly once the gate is on', () {

@@ -55,27 +55,53 @@ class NafathBanner extends StatelessWidget {
                   color: Colors.orange.shade800, size: 20.r),
               SizedBox(width: 8.w),
               Expanded(child: Text(copy.title, style: AppTheme.sectionTitle)),
+              if (copy.soon) const NafathSoonPill(),
             ],
           ),
           SizedBox(height: 6.h),
           Text(copy.body, style: AppTheme.caption.copyWith(height: 1.8)),
-          SizedBox(height: 10.h),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton(
-              onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                    builder: (_) => const NafathPage()),
+          if (!copy.soon) ...<Widget>[
+            SizedBox(height: 10.h),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton(
+                key: const ValueKey<String>('nafathCta'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                      builder: (_) => const NafathPage()),
+                ),
+                child: Text(copy.cta,
+                    style: TextStyle(
+                        fontSize: 13.r,
+                        fontWeight: FontWeight.bold,
+                        color: AppTheme.accent)),
               ),
-              child: Text(copy.cta,
-                  style: TextStyle(
-                      fontSize: 13.r,
-                      fontWeight: FontWeight.bold,
-                      color: AppTheme.accent)),
             ),
-          ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+/// «قريبًا»: the word that says Nafath is not open yet ([kNafathComingSoon]), on the card and on the sheet.
+class NafathSoonPill extends StatelessWidget {
+  const NafathSoonPill({Key? key}) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey<String>('nafathSoon'),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 3.h),
+      decoration: BoxDecoration(
+        color: Colors.orange.shade100,
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(kNafathSoonWord,
+          style: TextStyle(
+              fontSize: 11.r,
+              fontWeight: FontWeight.bold,
+              color: Colors.orange.shade900)),
     );
   }
 }
@@ -127,13 +153,19 @@ class _NafathPromptSheetState extends State<NafathPromptSheet> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            Text(copy.title, style: AppTheme.title),
+            Row(
+              children: <Widget>[
+                Expanded(child: Text(copy.title, style: AppTheme.title)),
+                if (copy.soon) const NafathSoonPill(),
+              ],
+            ),
             SizedBox(height: 10.h),
             Text(copy.body, style: AppTheme.caption.copyWith(height: 1.9)),
             SizedBox(height: 20.h),
-            SizedBox(
+            if (!copy.soon) SizedBox(
               height: 46.h,
               child: ElevatedButton(
+                key: const ValueKey<String>('nafathCta'),
                 onPressed: () {
                   // Skipping for this run either way: they have seen it, and
                   // being asked again on the way back from the browser would be
@@ -157,7 +189,7 @@ class _NafathPromptSheetState extends State<NafathPromptSheet> {
                         color: Colors.white)),
               ),
             ),
-            SizedBox(height: 6.h),
+            if (!copy.soon) SizedBox(height: 6.h),
             InkWell(
               onTap: () => setState(() => _never = !_never),
               child: Padding(
