@@ -369,6 +369,37 @@ void main() {
     }
   });
 
+  test('THE SIX IMPROVE TYPES GAIN THEIR SUB-TYPE (B6 D2): asked first, OPTIONAL, one answer; facade seeds the electrician', () {
+    // Named here and not derived, with each list's length, so a row lost or added in the catalogue is seen here.
+    const Map<String, (String, int)> asks = <String, (String, int)>{
+      'finishing': ('finishingSubType', 12),
+      'renovation': ('renovationSubType', 9),
+      'bathroom': ('bathroomSubType', 8),
+      'kitchenCloset': ('kitchenClosetSubType', 11),
+      'facade': ('facadeSubType', 7),
+      'landscape': ('landscapeSubType', 11),
+    };
+    asks.forEach((String type, (String, int) want) {
+      final ProjectTypeSpec spec = kProjectTypes[type]!;
+      expect(spec.family, ProjectFamily.improve, reason: type);
+      final SpecField ask = spec.fields.first;
+      expect(ask.key, want.$1, reason: '$type asks its sub-type first');
+      expect(ask.options.length, want.$2, reason: type);
+      expect(ask.required, isFalse, reason: '$type: an existing type must still post without its sub-type');
+      expect(ask.kind, SpecKind.choice, reason: '$type: one answer (rule 1)');
+      for (final ProjectScope scope in spec.scopes) {
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '$type/${scope.name}');
+      }
+    });
+    // the facade's lighting row needs an electrician (proposal 4.16), the fifth of its seeds
+    final List<String> facade = kProjectTypes['facade']!.trades;
+    expect(facade.last, 'كهربائي');
+    expect(facade.length, lessThanOrEqualTo(5));
+    for (final String t in facade) {
+      expect(jobs, contains(t), reason: 'facade seeds «$t», which is not a trade');
+    }
+  });
+
   test('every project is asked how to reach the site and when to start', () {
     // The two blocks the whole catalogue exists for. A type that skipped them
     // would be a request a contractor still has to phone about.

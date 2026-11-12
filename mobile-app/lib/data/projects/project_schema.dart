@@ -691,6 +691,22 @@ const List<SpecField> _steelStructureFields = <SpecField>[
 // --- improve family -------------------------------------------------
 
 const List<SpecField> _finishingFields = <SpecField>[
+  SpecField(
+      key: 'finishingSubType', label: 'نشاط المكان', kind: SpecKind.choice,
+      options: <String>[
+        'سكني (شقة أو فيلا)',
+        'مكتب أو مقر إداري',
+        'محل أو معرض',
+        'مطعم أو كافيه',
+        'عيادة أو مركز طبي',
+        'صالون أو سبا',
+        'فندق أو شقق مخدومة',
+        'مدرسة أو حضانة أو معهد',
+        'قاعة مناسبات أو استراحة',
+        'نادٍ أو صالة رياضية',
+        'مسجد أو مصلى',
+        'ورشة أو مستودع أو مصنع',
+      ]),
   _finishLevel,
   _roomsCount,
   _bathroomCount,
@@ -715,6 +731,19 @@ const List<SpecField> _finishingFields = <SpecField>[
 ];
 
 const List<SpecField> _renovationFields = <SpecField>[
+  SpecField(
+      key: 'renovationSubType', label: 'نوع الترميم', kind: SpecKind.choice,
+      options: <String>[
+        'تجديد شامل (منزل أو شقة)',
+        'تجديد جزئي (غرف محددة)',
+        'إصلاح أضرار (حريق أو سيول)',
+        'ترميم بيت قديم (شعبي)',
+        'معالجة ملاحظات الاستلام',
+        'تجهيز للبيع أو التأجير',
+        'تغيير نشاط المبنى',
+        'تهيئة لذوي الإعاقة',
+        'ترميم مبنى تراثي أو تاريخي',
+      ]),
   _roomsCount,
   _bathroomCount,
   SpecField(
@@ -739,6 +768,18 @@ const List<SpecField> _renovationFields = <SpecField>[
 
 const List<SpecField> _bathroomFields = <SpecField>[
   SpecField(
+      key: 'bathroomSubType', label: 'نوع الحمام', kind: SpecKind.choice,
+      options: <String>[
+        'حمام رئيسي (ماستر)',
+        'حمام مجلس أو ضيوف',
+        'حمام عائلي مشترك',
+        'حمام خادمة أو سائق',
+        'دورات مياه محل أو مكتب',
+        'دورات مياه ووضوء عامة',
+        'حمام لذوي الإعاقة',
+        'حمام مغربي أو سبا',
+      ]),
+  SpecField(
       key: 'bathroomCount', label: 'عدد دورات المياه', kind: SpecKind.integer,
       required: true, min: 1, max: 100),
   SpecField(
@@ -757,6 +798,21 @@ const List<SpecField> _bathroomFields = <SpecField>[
 ];
 
 const List<SpecField> _kitchenClosetFields = <SpecField>[
+  SpecField(
+      key: 'kitchenClosetSubType', label: 'نوع الوحدة بالتفصيل', kind: SpecKind.choice,
+      options: <String>[
+        'مطبخ رئيسي',
+        'خزانة غرفة نوم (دولاب)',
+        'مطبخ تحضير',
+        'غرفة ملابس (دريسنج روم)',
+        'مطبخ مفتوح (أمريكي)',
+        'وحدة حمام (فانتي)',
+        'وحدة تلفزيون أو مكتبة',
+        'مطبخ خارجي (شواء)',
+        'خزائن مدخل وأحذية',
+        'مطبخ تجاري (مطعم أو كافيه)',
+        'كاونتر ورفوف محلات',
+      ]),
   SpecField(
       key: 'unitKind', label: 'المطلوب', kind: SpecKind.choice, required: true,
       options: <String>['مطبخ', 'خزانة ملابس', 'الاثنان', 'وحدات أخرى']),
@@ -784,6 +840,17 @@ const List<SpecField> _kitchenClosetFields = <SpecField>[
 
 const List<SpecField> _facadeFields = <SpecField>[
   SpecField(
+      key: 'facadeSubType', label: 'نوع عمل الواجهة', kind: SpecKind.choice,
+      options: <String>[
+        'تكسية واجهة مبنى جديد',
+        'تجديد واجهة قائمة',
+        'واجهة محل أو معرض (مع لوحة)',
+        'واجهة زجاجية (كيرتن وول)',
+        'ترميم وتنظيف الواجهة',
+        'تكسية سور ومدخل',
+        'إضاءة الواجهات',
+      ]),
+  SpecField(
       key: 'facadeAreaM2', label: 'مساحة الواجهة', kind: SpecKind.decimal,
       unit: 'م²', min: 0, max: 100000),
   SpecField(
@@ -803,6 +870,21 @@ const List<SpecField> _facadeFields = <SpecField>[
 ];
 
 const List<SpecField> _landscapeFields = <SpecField>[
+  SpecField(
+      key: 'landscapeSubType', label: 'نوع المشروع', kind: SpecKind.choice,
+      options: <String>[
+        'حديقة منزل (فيلا)',
+        'حديقة استراحة أو مزرعة',
+        'مسبح خرساني',
+        'مسبح جاهز (فايبر)',
+        'جلسة خارجية وفناء',
+        'تنسيق مدخل وواجهة خارجية',
+        'حديقة سطح (روف جاردن)',
+        'حديقة داخلية أو فناء',
+        'نوافير وبرك زينة',
+        'حدائق مجمع أو فندق أو مدرسة',
+        'ممشى وحدائق عامة',
+      ]),
   SpecField(
       key: 'gardenAreaM2', label: 'مساحة الحديقة', kind: SpecKind.decimal,
       unit: 'م²', min: 0, max: 100000),
@@ -1363,6 +1445,7 @@ const Map<String, ProjectTypeSpec> kProjectTypes = <String, ProjectTypeSpec>{
       'ألمينيوم',
       'أعمال زجاج و سيكوريت',
       'معلم حجر و رخام',
+      'كهربائي',
     ],
     scopes: _executionOnly,
   ),

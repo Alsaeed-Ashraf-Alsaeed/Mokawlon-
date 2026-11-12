@@ -926,6 +926,25 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "family": "improve",
     "fields": [
       {
+        "key": "finishingSubType",
+        "label": "نشاط المكان",
+        "kind": "choice",
+        "options": [
+          "سكني (شقة أو فيلا)",
+          "مكتب أو مقر إداري",
+          "محل أو معرض",
+          "مطعم أو كافيه",
+          "عيادة أو مركز طبي",
+          "صالون أو سبا",
+          "فندق أو شقق مخدومة",
+          "مدرسة أو حضانة أو معهد",
+          "قاعة مناسبات أو استراحة",
+          "نادٍ أو صالة رياضية",
+          "مسجد أو مصلى",
+          "ورشة أو مستودع أو مصنع"
+        ]
+      },
+      {
         "key": "finishLevel",
         "label": "مستوى التشطيب",
         "kind": "choice",
@@ -997,6 +1016,22 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "family": "improve",
     "fields": [
       {
+        "key": "renovationSubType",
+        "label": "نوع الترميم",
+        "kind": "choice",
+        "options": [
+          "تجديد شامل (منزل أو شقة)",
+          "تجديد جزئي (غرف محددة)",
+          "إصلاح أضرار (حريق أو سيول)",
+          "ترميم بيت قديم (شعبي)",
+          "معالجة ملاحظات الاستلام",
+          "تجهيز للبيع أو التأجير",
+          "تغيير نشاط المبنى",
+          "تهيئة لذوي الإعاقة",
+          "ترميم مبنى تراثي أو تاريخي"
+        ]
+      },
+      {
         "key": "roomsCount",
         "label": "عدد الغرف",
         "kind": "integer",
@@ -1055,6 +1090,21 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "family": "improve",
     "fields": [
       {
+        "key": "bathroomSubType",
+        "label": "نوع الحمام",
+        "kind": "choice",
+        "options": [
+          "حمام رئيسي (ماستر)",
+          "حمام مجلس أو ضيوف",
+          "حمام عائلي مشترك",
+          "حمام خادمة أو سائق",
+          "دورات مياه محل أو مكتب",
+          "دورات مياه ووضوء عامة",
+          "حمام لذوي الإعاقة",
+          "حمام مغربي أو سبا"
+        ]
+      },
+      {
         "key": "bathroomCount",
         "label": "عدد دورات المياه",
         "kind": "integer",
@@ -1112,6 +1162,24 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "label": "مطابخ وخزائن",
     "family": "improve",
     "fields": [
+      {
+        "key": "kitchenClosetSubType",
+        "label": "نوع الوحدة بالتفصيل",
+        "kind": "choice",
+        "options": [
+          "مطبخ رئيسي",
+          "خزانة غرفة نوم (دولاب)",
+          "مطبخ تحضير",
+          "غرفة ملابس (دريسنج روم)",
+          "مطبخ مفتوح (أمريكي)",
+          "وحدة حمام (فانتي)",
+          "وحدة تلفزيون أو مكتبة",
+          "مطبخ خارجي (شواء)",
+          "خزائن مدخل وأحذية",
+          "مطبخ تجاري (مطعم أو كافيه)",
+          "كاونتر ورفوف محلات"
+        ]
+      },
       {
         "key": "unitKind",
         "label": "المطلوب",
@@ -1189,6 +1257,20 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "family": "improve",
     "fields": [
       {
+        "key": "facadeSubType",
+        "label": "نوع عمل الواجهة",
+        "kind": "choice",
+        "options": [
+          "تكسية واجهة مبنى جديد",
+          "تجديد واجهة قائمة",
+          "واجهة محل أو معرض (مع لوحة)",
+          "واجهة زجاجية (كيرتن وول)",
+          "ترميم وتنظيف الواجهة",
+          "تكسية سور ومدخل",
+          "إضاءة الواجهات"
+        ]
+      },
+      {
         "key": "facadeAreaM2",
         "label": "مساحة الواجهة",
         "kind": "decimal",
@@ -1229,7 +1311,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "كلادينج و واجهات",
       "ألمينيوم",
       "أعمال زجاج و سيكوريت",
-      "معلم حجر و رخام"
+      "معلم حجر و رخام",
+      "كهربائي"
     ],
     "scopes": [
       "supplyAndInstall",
@@ -1241,6 +1324,24 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "label": "تنسيق حدائق ومسابح",
     "family": "improve",
     "fields": [
+      {
+        "key": "landscapeSubType",
+        "label": "نوع المشروع",
+        "kind": "choice",
+        "options": [
+          "حديقة منزل (فيلا)",
+          "حديقة استراحة أو مزرعة",
+          "مسبح خرساني",
+          "مسبح جاهز (فايبر)",
+          "جلسة خارجية وفناء",
+          "تنسيق مدخل وواجهة خارجية",
+          "حديقة سطح (روف جاردن)",
+          "حديقة داخلية أو فناء",
+          "نوافير وبرك زينة",
+          "حدائق مجمع أو فندق أو مدرسة",
+          "ممشى وحدائق عامة"
+        ]
+      },
       {
         "key": "gardenAreaM2",
         "label": "مساحة الحديقة",
