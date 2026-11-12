@@ -241,8 +241,11 @@ void main() {
 
     // The order turned on 9 Nov (walk N1-N3): the reader's own first, as a property's, because D2's
     // row names no customer and a customer's own project read from it opened the stranger's view.
+    // D2 is a contractor's: see the next test for a customer and an account not read yet.
     testWidgets("a project opens as the customer's own first, then by D2; a D2 that failed opens nothing and throws nothing", (WidgetTester tester) async {
-      final _Page page = _Page()..users.mine = _project;
+      final _Page page = _Page()
+        ..users.mine = _project
+        ..users.currentUserModel = _worker;
       final dynamic state = await page.pump(tester);
       final Widget? opened = await state.resolveTarget(_row('request', _id)) as Widget?;
       expect((opened! as FullAskedServcePoge).askedService, same(_project));
@@ -258,6 +261,35 @@ void main() {
       _asked.clear();
       page.users.boardDown = true;
       expect(await state.resolveTarget(_row('request', _id)), isNull);
+      expect(_asked, <String>['my project $_id', 'D2 $_id']);
+    });
+
+    // The owner, 12 Nov 2026, first-hand: «projects listing should not appear to the normal user». A customer's
+    // tap opens their own project or nothing: the board is never asked, nor for an account not read yet.
+    testWidgets('a CUSTOMER\'s project tap never reaches the board (D2), nor an account whose profile is not read yet', (WidgetTester tester) async {
+      final _Page page = _Page()
+        ..users.board = _project
+        ..users.currentUserModel = UserModel.fromJson(<String, dynamic>{'phone': '', 'name': 'عميل', 'wasCustomer': true});
+      final dynamic state = await page.pump(tester);
+      expect(await state.resolveTarget(_row('request', _id)), isNull, reason: 'not theirs, and the board is not theirs to read');
+      expect(_asked, <String>['my project $_id']);
+
+      _asked.clear();
+      page.users.mine = _project;
+      expect(await state.resolveTarget(_row('request', _id)), isA<FullAskedServcePoge>(), reason: 'their own still opens');
+      expect(_asked, <String>['my project $_id']);
+
+      _asked.clear();
+      page.users
+        ..mine = null
+        ..currentUserModel = null;
+      expect(await state.resolveTarget(_row('request', _id)), isNull);
+      expect(_asked, <String>['my project $_id'], reason: 'an account not read yet is not shown the board either');
+
+      // The control: the same row, a contractor's, reaches D2.
+      _asked.clear();
+      page.users.currentUserModel = _worker;
+      expect(await state.resolveTarget(_row('request', _id)), isA<FullAskedServcePoge>());
       expect(_asked, <String>['my project $_id', 'D2 $_id']);
     });
 

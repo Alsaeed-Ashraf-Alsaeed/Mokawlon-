@@ -72,8 +72,14 @@ void main() {
     // The shell binds push on open, and Firebase is not started here: its refusal (core/no-app) is raised by a
     // future nobody awaits. It is the one thing allowed to escape, and nothing else is.
     final List<Object> escaped = <Object>[];
+    // A failed check inside the guarded zone is kept and thrown again OUTSIDE it: left to the zone it ends the body
+    // and the await below never returns, so a broken bar would hang the run instead of failing it (docs/LESSONS.md).
+    Object? failure;
+    StackTrace? failureTrace;
     try {
       final List<String>? words = await runZonedGuarded<Future<List<String>>>(() async {
+      List<String> words = const <String>[];
+      try {
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
         builder: (BuildContext context, Widget? _) => MultiBlocProvider(
@@ -94,14 +100,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       final Finder board = find.ancestor(of: find.byIcon(Icons.assignment_outlined), matching: find.byType(NavigationDestination));
       expect(board, findsOneWidget, reason: 'the signed-in bar has one board tab, and the control: the bar is drawn at all');
-      final List<String> words = <String>[
+      words = <String>[
         for (final Element e in find.descendant(of: board, matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? '',
       ];
+      } catch (e, s) {
+        failure = e;
+        failureTrace = s;
+      }
       // Put the tree away before the timers it started are checked, and before the print is put back.
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(milliseconds: 100));
       return words;
       }, (Object e, StackTrace _) => escaped.add(e));
+      if (failure != null) Error.throwWithStackTrace(failure!, failureTrace!);
       expect(escaped.every((Object e) => e is FirebaseException), isTrue, reason: 'only the push binding\'s refusal may escape: $escaped');
       // A body that ended in an error leaves no words: say so, rather than fail on a null.
       expect(words, isNotNull, reason: 'the bar was never read; what escaped: $escaped');

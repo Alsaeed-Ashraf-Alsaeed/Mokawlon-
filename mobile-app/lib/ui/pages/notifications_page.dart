@@ -14,7 +14,9 @@ import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -649,9 +651,12 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       // it opened the stranger's view: no plan, no contractor, no offers, no buttons, from
       // «عرض جديد على طلبك», a stage awaiting approval or «اكتمل المشروع» alike (walk N1-N3, 8 Nov).
       // The site opens /me/requests/{id} for them. A contractor's tap pays one 404 first, on tap only.
+      // The board only for whoever is shown it: a customer's tap opens their own project or nothing (the owner,
+      // 12 Nov 2026: «projects listing should not appear to the normal user»; [seesProjectsBoard]).
       final UsersCubit users = context.read<UsersCubit>();
+      final bool board = seesProjectsBoard(guest: isGuestUser, user: users.currentUserModel);
       final AskedService? request = isApiId(id)
-          ? await users.mineDetailById(id) ?? await _quietly(() => users.loadBoardProject(id))
+          ? await users.mineDetailById(id) ?? (board ? await _quietly(() => users.loadBoardProject(id)) : null)
           : null;
       return request == null
           ? null

@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
@@ -139,7 +140,7 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
       // askedServices collection over a session and the refresh gesture never
       // actually refreshed. It also bypassed the 5-minute TTL cache entirely,
       // because that guard only runs on the first-page path.
-      usersCubit.paginateAllAskedServices(reset: true),
+      if (_seesBoard) usersCubit.paginateAllAskedServices(reset: true),
       // Same floor the cold start asks for, so a pull-to-refresh cannot leave
       // the row shorter than the launch that filled it.
       usersCubit.paginateIdeas(
@@ -153,6 +154,11 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
     final UserModel? user = context.read<UsersCubit>().currentUserModel;
     return !isGuestUser && user != null && !user.wasCustomer;
   }
+
+  /// Whether the board's section is drawn and read: a guest's and a contractor's feed, never a customer's
+  /// ([seesProjectsBoard]).
+  bool get _seesBoard =>
+      seesProjectsBoard(guest: isGuestUser, user: context.read<UsersCubit>().currentUserModel);
 
   /// Carries the existing cubit into a pushed route, which every "see more"
   /// destination on this feed needs.
@@ -214,25 +220,28 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
           // Collapses with its header when there is nothing approved yet.
           const PropertiesHomeSection(),
           const SectionDivider(),
-          // Shown to everyone. Contractors were previously excluded, which
-          // was backwards: they are the side that applies to projects.
-          SectionHeader(
-            // The carousel renders `usersCubit.askedServices`, which is the
-            // one shared feed list — and it stays narrowed to the contractor's
-            // trades once they have used "تناسب خدماتي" on the requests tab.
-            // Naming that here is the difference between a contractor thinking
-            // the platform is quiet and knowing it is filtered.
-            title: _isContractor && usersCubit.askedServicesTrades.isNotEmpty
-                ? 'مشاريع تناسب تخصصاتك'
-                : 'المشاريع المعروضة',
-            subtitle: 'طلبات منشورة في انتظار عروض الأسعار',
-            icon: Icons.work_outline,
-            onSeeMore: () => _push(const AskedServicesPage()),
-          ),
-          AskedServicesCarousel(
-            onCreateRequest: _isContractor ? null : widget.onRequestService,
-          ),
-          const SectionDivider(),
+          // Not a customer's (the owner, 12 Nov 2026, first-hand: «projects listing should not appear to the
+          // normal user»; «no keep it for the guest»): a guest and a contractor see the board here, a customer
+          // never does, nor anybody signed in whose profile has not arrived yet ([seesProjectsBoard]).
+          if (_seesBoard) ...<Widget>[
+            SectionHeader(
+              // The carousel renders `usersCubit.askedServices`, which is the
+              // one shared feed list — and it stays narrowed to the contractor's
+              // trades once they have used "تناسب خدماتي" on the requests tab.
+              // Naming that here is the difference between a contractor thinking
+              // the platform is quiet and knowing it is filtered.
+              title: _isContractor && usersCubit.askedServicesTrades.isNotEmpty
+                  ? 'مشاريع تناسب تخصصاتك'
+                  : 'المشاريع المعروضة',
+              subtitle: 'طلبات منشورة في انتظار عروض الأسعار',
+              icon: Icons.work_outline,
+              onSeeMore: () => _push(const AskedServicesPage()),
+            ),
+            AskedServicesCarousel(
+              onCreateRequest: _isContractor ? null : widget.onRequestService,
+            ),
+            const SectionDivider(),
+          ],
           SectionHeader(
             // «معرض المنتجات» until the rebuild. It is the same name the site
             // and the bottom of the الخدمات tab now use, so the section, the

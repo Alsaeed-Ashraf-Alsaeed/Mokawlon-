@@ -26,8 +26,12 @@ const String _mine = '01a1bc75-0000-7000-8000-0000000000a1';
 const String _theirs = '01a1bc97-0000-7000-8000-0000000000b2';
 
 AskedService _project(String apiId, {required String customerPhone}) => AskedService(
-      customerName: 'عميل', customerImageUrl: '', customerPhone: customerPhone, serviceDetails: 'd',
-      date: '2026-08-20 10:00:00.000', location: 'الرياض',
+      customerName: 'عميل',
+      customerImageUrl: '',
+      customerPhone: customerPhone,
+      serviceDetails: 'd',
+      date: '2026-08-20 10:00:00.000',
+      location: 'الرياض',
     )..apiId = apiId;
 
 class _Board implements RequestsReads {
@@ -61,16 +65,29 @@ class _Inbox extends NotificationsCubit {
   void heardOfArrival() {}
 }
 
-UserModel _user() => UserModel(
-      name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
-      comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
-      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+UserModel _user({bool customer = true}) => UserModel(
+      name: customer ? 'عميل' : 'مقاول',
+      location: 'الرياض',
+      date: '2026-08-20 10:00:00.000',
+      serial: '',
+      services: <dynamic>[],
+      comments: <dynamic>[],
+      phone: _me,
+      stars: '0',
+      wasCustomer: customer,
+      jobsDone: <dynamic>[],
+      assessments: <dynamic>[],
+      imageUrl: '',
+      hourlyRate: '',
+      goods: <dynamic>[],
+      projects: <dynamic>[],
     );
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  testWidgets('my project opens as mine; a stranger\'s still opens from the board', (WidgetTester tester) async {
+  testWidgets('my project opens as mine; a stranger\'s opens from the board for a contractor only',
+      (WidgetTester tester) async {
     final _Board board = _Board();
     final _Own own = _Own();
     final UsersCubit users = UsersCubit()
@@ -99,10 +116,17 @@ void main() {
         reason: 'the owner\'s page: the one that shows the plan, the offers and the buttons');
     expect(board.asked, isEmpty, reason: 'the owner\'s own read answered; the board is not asked');
 
+    // A customer is never shown the board (the owner, 12 Nov 2026: «projects listing should not appear to the
+    // normal user»): a notice about another customer's project opens nothing, and the board is not asked.
+    expect(await resolveNotificationTarget(ctx, 'request', _theirs), isNull);
+    expect(own.asked, <String>[_mine, _theirs]);
+    expect(board.asked, isEmpty, reason: 'a customer\'s tap never reaches the board');
+
+    users.currentUserModel = _user(customer: false);
     final Widget? theirs = await resolveNotificationTarget(ctx, 'request', _theirs);
     expect(theirs, isA<FullAskedServcePoge>());
     expect((theirs! as FullAskedServcePoge).askedService.customerPhone, isEmpty);
-    expect(own.asked, <String>[_mine, _theirs]);
+    expect(own.asked, <String>[_mine, _theirs, _theirs]);
     expect(board.asked, <String>[_theirs], reason: 'a contractor\'s notice still opens the project');
   });
 }

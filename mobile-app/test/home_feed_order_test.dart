@@ -13,11 +13,17 @@ import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/widgets/home/home_feed.dart';
 
 void main() {
   testWidgets('PROJECTS, THEN THE MARKET, THEN (the rated contractors), THEN THE CONTRACTORS\' IDEAS LAST',
       (WidgetTester tester) async {
+    // A guest's feed: the projects are drawn for a guest and a contractor, never for a customer (the owner,
+    // 12 Nov 2026; home_projects_board_test.dart).
+    final bool wasGuest = isGuestUser;
+    isGuestUser = true;
+    addTearDown(() => isGuestUser = wasGuest);
     // Tall enough that the list builds every section: a ListView only builds what it is about to show.
     tester.view.physicalSize = const Size(411 * 2.625, 6000 * 2.625);
     tester.view.devicePixelRatio = 2.625;

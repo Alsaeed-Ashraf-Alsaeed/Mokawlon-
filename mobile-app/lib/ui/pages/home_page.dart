@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/motion.dart';
@@ -93,7 +94,9 @@ class _HomePageState extends State<HomePage>
     // above them paint before their queries are in flight.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      usersCubit.paginateAllAskedServices();
+      // The board only for whoever is shown it ([seesProjectsBoard]): a guest now, a contractor once the
+      // profile says so ([loadCurrentUserData]), a customer never.
+      if (seesBoard) usersCubit.paginateAllAskedServices();
       // The idea gallery's first page. Cheapest feed in the app per item
       // shown — one contractor document yields as many photos as they have
       // published.
@@ -177,6 +180,8 @@ class _HomePageState extends State<HomePage>
     }
     if (!mounted) return;
     setState(() {});
+    // A contractor's board, read once the profile says it is one (the first frame could not know).
+    if (!isGuestUser && seesBoard) usersCubit.paginateAllAskedServices();
 
     // النفاذ: the introduction, as soon as the profile is really loaded.
     // Skippable — «تخطٍّ الآن» for this run of the app, or the
@@ -192,6 +197,10 @@ class _HomePageState extends State<HomePage>
   }
 
   bool get isCustomer => usersCubit.currentUserModel?.wasCustomer ?? false;
+
+  /// Whether this reader is shown the projects board: a guest or a contractor, never a customer, and not a
+  /// signed-in account whose profile has not arrived yet. See [seesProjectsBoard].
+  bool get seesBoard => seesProjectsBoard(guest: isGuestUser, user: usersCubit.currentUserModel);
 
   /// Sends the user to the profile tab with the "طلب خدمة" section in view.
   void openRequestService() {
@@ -259,12 +268,15 @@ class _HomePageState extends State<HomePage>
         _HomeTab(
           id: _TabId.requests,
           // A customer's own requests; for a contractor the same page is the projects customers have posted
-          // (owner, 10 Nov 2026: "contractor app in the bottom bar instead of orders make it projects").
-          label: isCustomer ? 'طلباتي' : 'المشاريع',
+          // (owner, 10 Nov 2026: "contractor app in the bottom bar instead of orders make it projects"). Until the
+          // profile says which, it is the reader's own requests: a customer never sees the board, even for the
+          // moment the profile is read (the owner, 12 Nov 2026: «projects listing should not appear to the normal
+          // user»).
+          label: seesBoard ? 'المشاريع' : 'طلباتي',
           icon: Icons.assignment_outlined,
           selectedIcon: Icons.assignment,
           builder: (context) => MyRequestsPage(
-            onlyMine: isCustomer,
+            onlyMine: !seesBoard,
             onCreateRequest: isCustomer ? openRequestService : null,
           ),
         ),

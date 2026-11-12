@@ -13,6 +13,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/logic/session/account_deletion.dart';
 import 'package:real_state/ui/pages/delete_account_code_page.dart';
+import 'package:real_state/logic/users_cubit/projects_board.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart';
@@ -540,14 +541,14 @@ class _ProfilePageState extends State<ProfilePage> {
           icon: Icons.favorite_border,
           onTap: _openSaved,
         ),
-        // The contractor's bookmarked jobs. Contractors always see it — it is
-        // their side of the saved-items family — and anyone else only once
-        // they have actually saved something, so a customer's profile is not
-        // lengthened by a row about a feed they do not browse.
+        // The contractor's bookmarked jobs: a contractor's row only. A customer is
+        // never shown the projects board, so the projects saved from it are not
+        // theirs to open either, saved or not (the owner, 12 Nov 2026: «projects
+        // listing should not appear to the normal user»; [seesProjectsBoard]).
         AnimatedBuilder(
           animation: SavedRequests.instance,
           builder: (BuildContext context, Widget? child) {
-            if (_isCustomer && SavedRequests.instance.isEmpty) {
+            if (!seesProjectsBoard(guest: isGuestUser, user: _user)) {
               return const SizedBox.shrink();
             }
             return ProfileTile(
