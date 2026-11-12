@@ -194,7 +194,7 @@ class _KindLine extends StatelessWidget {
         SizedBox(width: 6.w),
         Text(avg.toStringAsFixed(1), textDirection: TextDirection.ltr, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
         SizedBox(width: 6.w),
-        Text('تقييم ${kind.plural} · ${rating.count}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+        Text('${kind.ratingOf} · ${rating.count}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
       ],
     );
   }

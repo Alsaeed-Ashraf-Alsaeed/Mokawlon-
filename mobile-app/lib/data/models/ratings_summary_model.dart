@@ -54,6 +54,10 @@ extension RatingKindWords on RatingKind {
     }
   }
 
+  /// «The rating of the projects»: what a number is called where it is the project rating alone (the contractor's hiring signal on the
+  /// profile strip, the public profile and the directory card), and the line under a kind's tab. One word, one place.
+  String get ratingOf => 'تقييم $plural';
+
   /// The little label over a rating: what it was given for.
   String get single {
     switch (this) {

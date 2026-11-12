@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/company_model.dart';
+import '../../data/models/ratings_summary_model.dart';
 import '../../styles/app_theme.dart';
 import 'request/save_contractor_button.dart';
 import 'request/response_badge.dart';
@@ -169,7 +170,8 @@ class ContractorCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                const Spacer(),
+                // No Spacer here: the name's Expanded already fills the row up to the trailing pills, so a Spacer only took a seventh of
+                // the free width for nothing, and at large text the «busy» pill, left with what remained, overflowed (12 Nov 2026).
                 // Only ever shown when it is *bad* news. A green "available"
                 // badge on every card is decoration; the one thing a customer
                 // needs told is which contractors will not be picking up.
@@ -223,11 +225,26 @@ class ContractorCard extends StatelessWidget {
         background: Colors.grey.shade100,
       );
     }
-    return AppChip(
-      label: rating.toStringAsFixed(1),
-      icon: Icons.star,
-      color: const Color(0xFFB26A00),
-      background: const Color(0xFFFFF3E0),
+    // The number is the PROJECT rating (the profile's own card is the combination of the three kinds), and the card says so in
+    // words anyone sees (owner, 12 Nov 2026: «with the words too»; a tooltip alone reached only whoever pressed and held). The
+    // words sit UNDER the pill, small, not inside it: inside, the pill would grow by the phrase's width, and that width comes out
+    // of the contractor's name, which shares this row. A screen reader reads the card as one, and the words right after the number.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppChip(
+          label: rating.toStringAsFixed(1),
+          icon: Icons.star,
+          color: const Color(0xFFB26A00),
+          background: const Color(0xFFFFF3E0),
+        ),
+        SizedBox(height: 2.h),
+        Text(
+          RatingKind.project.ratingOf,
+          maxLines: 1,
+          style: TextStyle(fontSize: 9.5.r, color: AppTheme.textSecondary),
+        ),
+      ],
     );
   }
 

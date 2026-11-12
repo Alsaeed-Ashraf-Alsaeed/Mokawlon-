@@ -14,6 +14,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedException;
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
+import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/main.dart';
@@ -531,7 +532,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
               children: [
                 _stat(
                   rating == null ? 'جديد' : rating.toStringAsFixed(1),
-                  'التقييم',
+                  RatingKind.project.ratingOf,
                   Icons.star,
                   const Color(0xFFB26A00),
                   // 'جديد' is a word, not a number, so it stays static.

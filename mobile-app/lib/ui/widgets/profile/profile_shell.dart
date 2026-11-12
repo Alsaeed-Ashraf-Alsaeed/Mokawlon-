@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -340,7 +341,7 @@ class ProfileHeaderCard extends StatelessWidget {
                   ),
                   _statDivider(),
                   Expanded(
-                    child: _stat('التقييم', _ratingLabel, Icons.star_rounded),
+                    child: _stat(RatingKind.project.ratingOf, _ratingLabel, Icons.star_rounded),
                   ),
                 ],
               ),
