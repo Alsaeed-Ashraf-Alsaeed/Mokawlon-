@@ -19,20 +19,8 @@ import 'api_client.dart';
 import 'deals_api.dart';
 import 'secure_token_store.dart';
 
-/// What a waiting deal is about: the server's `kind`. A kind this build does not know is dropped, because a banner never asks a
-/// question about a thing it cannot name.
-enum DealThing { property, good }
-
-DealThing? dealThingFrom(Object? wire) {
-  switch (wire) {
-    case 'property':
-      return DealThing.property;
-    case 'good':
-      return DealThing.good;
-    default:
-      return null;
-  }
-}
+// A deal's kind is the deal client's (deals_api.dart: the strip reads it too); the banner's readers keep finding it here.
+export 'deals_api.dart' show DealThing, dealThingFrom;
 
 /// One deal waiting on the caller.
 class DealTask {
@@ -195,8 +183,9 @@ class DealTasks extends ChangeNotifier {
   /// server took it, or another call is already on its way (the buttons are off meanwhile).
   Future<String?> answer(String dealId, {required bool accept}) {
     if (_busy != null) return Future<String?>.value(null);
-    if (!_data.toAnswer.any((DealTask t) => t.dealId == dealId)) return _gone();
-    return _call(dealId, () => _store.answer(dealId, accept: accept));
+    final DealTask? task = _find(_data.toAnswer, dealId);
+    if (task == null) return _gone();
+    return _call(task, () => _store.answer(dealId, accept: accept));
   }
 
   /// The person who took the property rates its publisher, for [dealId]: the deal the rating sheet was opened for, and only while
@@ -204,8 +193,16 @@ class DealTasks extends ChangeNotifier {
   /// null, as [answer] does.
   Future<String?> rate(String dealId, double rate, String body) {
     if (_busy != null) return Future<String?>.value(null);
-    if (!_data.toRate.any((DealTask t) => t.dealId == dealId)) return _gone();
-    return _call(dealId, () => _store.review(dealId, rate: rate, body: body));
+    final DealTask? task = _find(_data.toRate, dealId);
+    if (task == null) return _gone();
+    return _call(task, () => _store.review(dealId, rate: rate, body: body));
+  }
+
+  static DealTask? _find(List<DealTask> rows, String dealId) {
+    for (final DealTask t in rows) {
+      if (t.dealId == dealId) return t;
+    }
+    return null;
   }
 
   /// A row the banner no longer holds: nothing is sent, the person is told, and the lists are read again.
@@ -216,7 +213,8 @@ class DealTasks extends ChangeNotifier {
 
   /// One call: the row leaves the banner at once, then the lists are read again, because the server knows the rest (the deal an
   /// acceptance has just made rateable). A refusal is read again too: it usually means the world moved.
-  Future<String?> _call(String dealId, Future<Deal> Function() call) async {
+  Future<String?> _call(DealTask task, Future<Deal> Function() call) async {
+    final String dealId = task.dealId;
     _busy = dealId;
     notifyListeners();
     try {
@@ -230,7 +228,7 @@ class DealTasks extends ChangeNotifier {
       _busy = null;
       notifyListeners();
       unawaited(refresh());
-      return dealFailureText(e);
+      return dealFailureText(e, thing: task.thing);
     }
   }
 }

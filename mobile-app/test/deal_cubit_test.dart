@@ -20,11 +20,13 @@ Deal _deal({
   DealSide mine = DealSide.owner,
   bool canRate = false,
   DealReview? review,
+  DealThing thing = DealThing.property,
 }) =>
     Deal(
       id: id,
-      propertyId: ad,
-      propertyTitle: 'شقة $ad',
+      thing: thing,
+      advertId: ad,
+      advertTitle: 'شقة $ad',
       phase: phase,
       mine: mine,
       proposedAt: DateTime.utc(2026, 11, 10, 10),
@@ -32,9 +34,9 @@ Deal _deal({
       review: review,
     );
 
-const DealCandidate _a1 = DealCandidate(propertyId: 'a-1', title: 'شقة a-1');
-const DealCandidate _a2 = DealCandidate(propertyId: 'a-2', title: 'شقة a-2');
-const DealCandidate _a3 = DealCandidate(propertyId: 'a-3', title: 'شقة a-3');
+const DealCandidate _a1 = DealCandidate(advertId: 'a-1', title: 'شقة a-1');
+const DealCandidate _a2 = DealCandidate(advertId: 'a-2', title: 'شقة a-2');
+const DealCandidate _a3 = DealCandidate(advertId: 'a-3', title: 'شقة a-3');
 
 /// The server, as the cubit sees it: what a read answers is a field a test sets, and every call is recorded in order.
 class _Store implements DealStore {
@@ -66,8 +68,8 @@ class _Store implements DealStore {
   }
 
   @override
-  Future<Deal> propose({required String propertyId, required String chatId}) =>
-      _write('propose $propertyId $chatId', _deal(ad: propertyId));
+  Future<Deal> propose({required DealCandidate pick, required String chatId}) =>
+      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId', _deal(ad: pick.advertId, thing: pick.thing));
 
   @override
   Future<Deal> answer(String dealId, {required bool accept}) =>
@@ -103,7 +105,7 @@ void main() {
       await cubit.load();
       expect(store.calls, <String>['read $_chat']);
       expect(cubit.state.data!.deal!.id, 'd-1');
-      expect(cubit.state.data!.candidates.single.propertyId, 'a-2');
+      expect(cubit.state.data!.candidates.single.advertId, 'a-2');
     });
 
     test('a first read that fails draws nothing and says nothing: the room is for the conversation', () async {
@@ -212,10 +214,10 @@ void main() {
       expect(store.calls, <String>['read $_chat', 'propose a-1 $_chat', 'read $_chat'], reason: 'the call, then the server asked again');
       expect(cubit.state.busy, isFalse);
       expect(cubit.state.data!.deal!.phase, DealPhase.proposed);
-      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.propertyId), <String>['a-2'], reason: 'the ad proposed leaves the list');
+      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.advertId), <String>['a-2'], reason: 'the ad proposed leaves the list');
       followUp.complete(ThreadDeal(deal: _deal(), candidates: const <DealCandidate>[_a2, _a3]));
       await _settle();
-      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.propertyId), <String>['a-2', 'a-3'], reason: 'the server\'s word replaces the local one');
+      expect(cubit.state.data!.candidates.map((DealCandidate c) => c.advertId), <String>['a-2', 'a-3'], reason: 'the server\'s word replaces the local one');
     });
 
     test('while one call is on its way a second tap is ignored: one request, not two', () async {
@@ -276,7 +278,7 @@ void main() {
         expect(await c.answer(accept), isTrue);
         expect(store.calls[1], 'answer d-1 $accept');
         expect(c.state.data!.deal!.phase, accept ? DealPhase.confirmed : DealPhase.declined);
-        expect(c.state.data!.candidates.single.propertyId, 'a-2');
+        expect(c.state.data!.candidates.single.advertId, 'a-2');
       }
     });
 
@@ -305,7 +307,7 @@ void main() {
       expect(store.calls.where((String c) => c.startsWith('withdraw')), <String>['withdraw d-1']);
       await _settle();
       expect(cubit.state.data!.deal!.phase, DealPhase.withdrawn);
-      expect(cubit.state.data!.candidates.single.propertyId, 'a-1');
+      expect(cubit.state.data!.candidates.single.advertId, 'a-1');
     });
 
     test('a deal already settled is said so', () async {
@@ -365,7 +367,7 @@ void main() {
       final Deal now = cubit.state.data!.deal!;
       expect(now.review!.rate, 4.5);
       expect(now.canRate, isFalse, reason: 'rated once, for good');
-      expect(cubit.state.data!.candidates.single.propertyId, 'a-2', reason: 'the rest of the thread is kept');
+      expect(cubit.state.data!.candidates.single.advertId, 'a-2', reason: 'the rest of the thread is kept');
       expect(cubit.state.busy, isFalse);
       followUp.complete(ThreadDeal(deal: now));
       await _settle();
@@ -429,6 +431,56 @@ void main() {
       expect(cubit.state.error, kDealNotFound);
       expect(cubit.state.errors, 1);
       expect(store.calls.where((String c) => c.startsWith('review')), isEmpty);
+    });
+  });
+
+  group('GOODS (S-G2; owner, 12 Nov 2026: «goods too, like property, with a button in the chat»)', () {
+    const DealCandidate goodA1 = DealCandidate(thing: DealThing.good, advertId: 'a-1', title: 'خلاطة');
+
+    test('a good is proposed as a good; it leaves the list, and a PROPERTY with the same id is another ad and stays', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[goodA1, _a1, _a2]);
+      await cubit.load();
+      store.gate = Completer<ThreadDeal>();
+      expect(await cubit.propose(goodA1), isTrue);
+      expect(store.calls, <String>['read $_chat', 'propose good a-1 $_chat', 'read $_chat']);
+      expect(cubit.state.data!.deal!.thing, DealThing.good);
+      expect(<String>[for (final DealCandidate c in cubit.state.data!.candidates) '${c.thing.name} ${c.advertId}'], <String>['property a-1', 'property a-2']);
+    });
+
+    test('a refusal about a GOOD is said in the good\'s words; the same refusal about a property keeps the property\'s', () async {
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true, thing: DealThing.good));
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_rated'});
+      expect(await cubit.rate('d-1', 4, ''), isFalse);
+      expect(cubit.state.error, 'سبق تقييم هذه السلعة، ولا يمكن تقييمها مرة أخرى');
+      await _settle();
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker, canRate: true));
+      await cubit.load();
+      expect(await cubit.rate('d-1', 4, ''), isFalse);
+      expect(cubit.state.error, kDealReasonMessages['already_rated']);
+    });
+
+    test('the answer and the withdrawal about a good: the same calls, by deal id, and a refusal in the good\'s words', () async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker, thing: DealThing.good));
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_confirmed'});
+      expect(await cubit.answer(true), isFalse);
+      expect(store.calls.where((String c) => c.startsWith('answer')), <String>['answer d-1 true']);
+      expect(cubit.state.error, 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة', reason: 'the kind of the deal answered, not a property\'s');
+      await _settle();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_confirmed'});
+      store.thread = ThreadDeal(deal: _deal(thing: DealThing.good));
+      await cubit.load();
+      expect(await cubit.withdraw(), isFalse);
+      expect(cubit.state.error, 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة', reason: 'the withdrawal speaks of the good too');
+    });
+
+    test('a refusal of a good\'s PROPOSAL is in the good\'s words where they differ', () async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[goodA1]);
+      await cubit.load();
+      store.writeFails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_confirmed'});
+      expect(await cubit.propose(goodA1), isFalse);
+      expect(cubit.state.error, 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة');
     });
   });
 }

@@ -7,10 +7,13 @@
 // a rating of the publisher). The server holds the deal; this file is the client of its four routes:
 //   GET  /chats/:id/deal            what the chat's strip draws: this pair's open proposal or newest deal, and the ads of
 //                                   the caller's that this person contacted and that can be proposed (at most five)
-//   POST /properties/:id/deal       {threadId}  the publisher proposes
+//   POST /properties/:id/deal       {threadId}  the publisher proposes a property ad
+//   POST /goods/:id/deal            {threadId}  the publisher proposes a goods listing (S-G2; owner, 12 Nov 2026: «goods too,
+//                                               like property, with a button in the chat»): the same answers as a property's
 //   POST /deals/:id/answer          {accept}    the person named says yes or no
 //   POST /deals/:id/withdraw                    the publisher takes an open proposal back
-//   POST /deals/:id/review      {rate, body?}   the person named rates the publisher, once per property (S-B)
+//   POST /deals/:id/review      {rate, body?}   the person named rates the publisher, once per property or good (S-B, S-G2)
+// A deal and a candidate carry their `kind` and exactly one pair: propertyId + propertyTitle, or goodId + goodTitle.
 // Every route is signed and party-only. Its refusals are read BY CODE and, for a conflict, by REASON, in this file's own
 // table first: `not_open` is the quote door's reason (D13) with a sentence of its own in api_messages.dart, and a settled
 // deal's reason is `deal_settled`.
@@ -41,6 +44,25 @@ DealPhase dealPhaseFrom(Object? wire) {
   }
 }
 
+/// What a deal is about: the server's `kind`. A word this build does not know is not drawn (null), because the strip and the
+/// banner never ask a question about a thing they cannot name.
+enum DealThing { property, good }
+
+DealThing? dealThingFrom(Object? wire) {
+  switch (wire) {
+    case 'property':
+      return DealThing.property;
+    case 'good':
+      return DealThing.good;
+    default:
+      return null;
+  }
+}
+
+/// A deal's or a candidate's kind. ABSENT is a server from before goods (S-G2), where every deal was a property's; a word this
+/// build does not know is null.
+DealThing? _kindOf(Map<dynamic, dynamic> json) => json.containsKey('kind') ? dealThingFrom(json['kind']) : DealThing.property;
+
 /// Which side of the deal the CALLER is: the ad's publisher who proposed, or the person named.
 enum DealSide { owner, taker }
 
@@ -48,8 +70,9 @@ enum DealSide { owner, taker }
 class Deal {
   const Deal({
     required this.id,
-    required this.propertyId,
-    required this.propertyTitle,
+    this.thing = DealThing.property,
+    required this.advertId,
+    required this.advertTitle,
     required this.phase,
     required this.mine,
     required this.proposedAt,
@@ -59,10 +82,15 @@ class Deal {
   });
 
   final String id;
-  final String propertyId;
+
+  /// A property ad or a goods listing.
+  final DealThing thing;
+
+  /// The property ad's id, or the goods listing's: the pair [thing] names.
+  final String advertId;
 
   /// The ad's title when it was proposed: a closed ad is no longer in the live view, and the strip still names it.
-  final String propertyTitle;
+  final String advertTitle;
   final DealPhase phase;
   final DealSide mine;
   final DateTime proposedAt;
@@ -78,23 +106,27 @@ class Deal {
   /// `already_rated`. A server that does not send it has no ratings yet, so absent reads as no.
   final bool canRate;
 
-  /// The server's DEAL object, or null for anything that is not one: a deal with no id or no ad, or a side that is neither,
-  /// is not something to draw a question about.
+  /// The server's DEAL object, or null for anything that is not one: a deal with no id, a kind this build cannot name, no ad
+  /// of its kind, or a side that is neither, is not something to draw a question about.
   static Deal? tryParse(Object? json) {
     if (json is! Map) return null;
-    final Object? id = json['id'], propertyId = json['propertyId'];
-    if (id is! String || id.isEmpty || propertyId is! String || propertyId.isEmpty) return null;
+    final DealThing? thing = _kindOf(json);
+    if (thing == null) return null;
+    final bool good = thing == DealThing.good;
+    final Object? id = json['id'], advert = good ? json['goodId'] : json['propertyId'];
+    if (id is! String || id.isEmpty || advert is! String || advert.isEmpty) return null;
     final DealSide? mine = switch (json['mine']) {
       'owner' => DealSide.owner,
       'taker' => DealSide.taker,
       _ => null,
     };
     if (mine == null) return null;
-    final Object? title = json['propertyTitle'], proposed = json['proposedAt'], answered = json['answeredAt'];
+    final Object? title = good ? json['goodTitle'] : json['propertyTitle'], proposed = json['proposedAt'], answered = json['answeredAt'];
     return Deal(
       id: id,
-      propertyId: propertyId,
-      propertyTitle: title is String ? title.trim() : '',
+      thing: thing,
+      advertId: advert,
+      advertTitle: title is String ? title.trim() : '',
       phase: dealPhaseFrom(json['state']),
       mine: mine,
       proposedAt: (proposed is String ? DateTime.tryParse(proposed) : null) ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
@@ -128,11 +160,13 @@ class DealReview {
   }
 }
 
-/// An ad of the caller's that this thread's other party contacted and that can be proposed now.
+/// An ad of the caller's that this thread's other party contacted and that can be proposed now: a property ad or a goods
+/// listing.
 class DealCandidate {
-  const DealCandidate({required this.propertyId, required this.title});
+  const DealCandidate({this.thing = DealThing.property, required this.advertId, required this.title});
 
-  final String propertyId;
+  final DealThing thing;
+  final String advertId;
   final String title;
 }
 
@@ -147,16 +181,19 @@ class ThreadDeal {
   final Deal? deal;
   final List<DealCandidate> candidates;
 
-  /// Tolerant, as the other readers here are: a row with no ad id is dropped, never the whole answer.
+  /// Tolerant, as the other readers here are: a row with no ad id of its kind, or a kind this build cannot name, is dropped,
+  /// never the whole answer.
   factory ThreadDeal.fromJson(Map<String, dynamic> json) {
     final Object? rows = json['candidates'];
     final List<DealCandidate> candidates = <DealCandidate>[];
     if (rows is List) {
       for (final Object? row in rows) {
         if (row is! Map) continue;
-        final Object? id = row['propertyId'], title = row['title'];
+        final DealThing? thing = _kindOf(row);
+        if (thing == null) continue;
+        final Object? id = thing == DealThing.good ? row['goodId'] : row['propertyId'], title = row['title'];
         if (id is! String || id.isEmpty) continue;
-        candidates.add(DealCandidate(propertyId: id, title: title is String ? title.trim() : ''));
+        candidates.add(DealCandidate(thing: thing, advertId: id, title: title is String ? title.trim() : ''));
         if (candidates.length == maxCandidates) break;
       }
     }
@@ -168,8 +205,8 @@ class ThreadDeal {
 abstract class DealStore {
   Future<ThreadDeal> threadDeal(String chatId);
 
-  /// The publisher proposes [propertyId] to the other party of [chatId]; answers the new deal.
-  Future<Deal> propose({required String propertyId, required String chatId});
+  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of [chatId]; answers the new deal.
+  Future<Deal> propose({required DealCandidate pick, required String chatId});
 
   /// The person named answers; answers the deal as it now stands (confirmed or declined).
   Future<Deal> answer(String dealId, {required bool accept});
@@ -177,8 +214,8 @@ abstract class DealStore {
   /// The publisher takes an open proposal back; answers the deal as it now stands (withdrawn).
   Future<Deal> withdraw(String dealId);
 
-  /// The person who took the property rates its publisher, once per property (S-B); answers the deal as it now stands, with its
-  /// review.
+  /// The person who took the property or the good rates its publisher, once per property or good (S-B, S-G2); answers the deal
+  /// as it now stands, with its review.
   Future<Deal> review(String dealId, {required double rate, String body = ''});
 }
 
@@ -193,12 +230,20 @@ class DealApi implements DealStore {
   Future<ThreadDeal> threadDeal(String chatId) async =>
       ThreadDeal.fromJson(await _client.getJson('/chats/${Uri.encodeComponent(chatId)}/deal', auth: true));
 
+  /// Each kind has its own door, with the same body and the same answers.
   @override
-  Future<Deal> propose({required String propertyId, required String chatId}) async => _deal(await _client.postJson(
-        '/properties/${Uri.encodeComponent(propertyId)}/deal',
-        <String, dynamic>{'threadId': chatId},
-        auth: true,
-      ));
+  Future<Deal> propose({required DealCandidate pick, required String chatId}) async => _deal(switch (pick.thing) {
+        DealThing.property => await _client.postJson(
+            '/properties/${Uri.encodeComponent(pick.advertId)}/deal',
+            <String, dynamic>{'threadId': chatId},
+            auth: true,
+          ),
+        DealThing.good => await _client.postJson(
+            '/goods/${Uri.encodeComponent(pick.advertId)}/deal',
+            <String, dynamic>{'threadId': chatId},
+            auth: true,
+          ),
+      });
 
   @override
   Future<Deal> answer(String dealId, {required bool accept}) async => _deal(await _client.postJson(
@@ -247,19 +292,29 @@ const Map<String, String> kDealReasonMessages = <String, String>{
   'already_rated': 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى',
 };
 
+/// The two reasons that name the thing, said of a GOOD (S-G2); every other reason says «الإعلان» and serves both kinds.
+const Map<String, String> kDealGoodReasonMessages = <String, String>{
+  'not_confirmed': 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة',
+  'already_rated': 'سبق تقييم هذه السلعة، ولا يمكن تقييمها مرة أخرى',
+};
+
 /// A deal that is not there for the caller (404): an ad or a thread that is not theirs, or a person who never contacted this ad.
 const String kDealNotFound = 'تعذّر إتمام هذا الإجراء، أعد فتح المحادثة وحاول مرة أخرى';
 
 /// The budget of proposals (429): ten an hour and thirty a day per publisher, three a day per person named.
 const String kDealRateLimited = 'أرسلت طلبات كثيرة خلال وقت قصير، حاول لاحقًا';
 
-/// What a person reads when one of the four calls fails. The deal's own reasons first, then the API's table by code
-/// (a block, the network, a session that ended), and the general line for anything else.
-String dealFailureText(Object error) {
+/// What a person reads when one of the calls fails, about a deal on [thing]. The deal's own reasons first (a good's own words
+/// where they differ), then the API's table by code (a block, the network, a session that ended), and the general line for
+/// anything else.
+String dealFailureText(Object error, {DealThing thing = DealThing.property}) {
   if (error is! ApiException) return kApiGenericMessage;
   if (error.code == 'conflict') {
     final String? reason = error.reason;
-    if (reason != null && kDealReasonMessages.containsKey(reason)) return kDealReasonMessages[reason]!;
+    final String? said = reason == null
+        ? null
+        : (thing == DealThing.good ? kDealGoodReasonMessages[reason] : null) ?? kDealReasonMessages[reason];
+    if (said != null) return said;
   }
   if (error.code == 'not_found') return kDealNotFound;
   if (error.code == 'rate_limited') return kDealRateLimited;

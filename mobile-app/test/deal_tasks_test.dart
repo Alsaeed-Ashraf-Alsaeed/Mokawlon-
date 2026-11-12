@@ -310,6 +310,17 @@ void main() {
         expect(await tasks.rate('r-1', 5, ''), 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى');
         expect(reads.asked, 1);
       });
+
+      test('a refusal about a GOOD is said in the good\'s words (S-G2), and about a property in the property\'s', () async {
+        reads.next = DealTasksData(toRate: <DealTask>[
+          DealTask(dealId: 'g-1', thing: DealThing.good, title: 'خلاطة', threadId: 'c-1', at: DateTime.utc(2026, 11, 12)),
+          taskOf('r-1'),
+        ]);
+        await tasks.refresh();
+        store.fails = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_rated'});
+        expect(await tasks.rate('g-1', 5, ''), 'سبق تقييم هذه السلعة، ولا يمكن تقييمها مرة أخرى');
+        expect(await tasks.rate('r-1', 5, ''), 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى');
+      });
     });
 
     group('the shared one, for the places that must never fail', () {

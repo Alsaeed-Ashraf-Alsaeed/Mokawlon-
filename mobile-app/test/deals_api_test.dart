@@ -23,6 +23,7 @@ const String _chat = '01a0c1d2-0000-7000-8000-00000000c001';
 /// The server's DEAL object (deal-routes.ts), every field it requires.
 Map<String, dynamic> _row({String id = _deal, String state = 'proposed', String mine = 'owner', String? answeredAt}) => <String, dynamic>{
       'id': id,
+      'kind': 'property',
       'propertyId': _ad,
       'propertyTitle': 'شقة للإيجار في حي الملقا',
       'state': state,
@@ -66,8 +67,8 @@ void main() {
       final Deal? d = Deal.tryParse(_row(state: 'confirmed', mine: 'taker', answeredAt: '2026-11-10T11:00:00.000Z'));
       expect(d, isNotNull);
       expect(d!.id, _deal);
-      expect(d.propertyId, _ad);
-      expect(d.propertyTitle, 'شقة للإيجار في حي الملقا');
+      expect(d.advertId, _ad);
+      expect(d.advertTitle, 'شقة للإيجار في حي الملقا');
       expect(d.phase, DealPhase.confirmed);
       expect(d.mine, DealSide.taker);
       expect(d.proposedAt, DateTime.utc(2026, 11, 10, 10));
@@ -152,8 +153,8 @@ void main() {
     test('odd dates and titles are tolerated: a bad proposedAt, a title with spaces, a title that is not text', () {
       final Deal d = Deal.tryParse(<String, dynamic>{..._row(), 'proposedAt': 'soon', 'propertyTitle': '  شقة  '})!;
       expect(d.proposedAt.isUtc, isTrue);
-      expect(d.propertyTitle, 'شقة');
-      expect(Deal.tryParse(<String, dynamic>{..._row(), 'propertyTitle': 5})!.propertyTitle, '');
+      expect(d.advertTitle, 'شقة');
+      expect(Deal.tryParse(<String, dynamic>{..._row(), 'propertyTitle': 5})!.advertTitle, '');
       expect(Deal.tryParse(<String, dynamic>{..._row(), 'answeredAt': 'later'})!.answeredAt, isNull);
     });
 
@@ -169,7 +170,7 @@ void main() {
         ],
       });
       expect(t.deal!.phase, DealPhase.declined);
-      expect(<String>[for (final DealCandidate c in t.candidates) c.propertyId], <String>['a-1', 'a-2']);
+      expect(<String>[for (final DealCandidate c in t.candidates) c.advertId], <String>['a-1', 'a-2']);
       expect(t.candidates.first.title, 'فيلا');
       expect(t.candidates.last.title, '');
     });
@@ -191,7 +192,7 @@ void main() {
       });
       expect(t.candidates.length, ThreadDeal.maxCandidates);
       expect(ThreadDeal.maxCandidates, 5);
-      expect(t.candidates.last.propertyId, 'a-4', reason: 'the newest five, in the order sent');
+      expect(t.candidates.last.advertId, 'a-4', reason: 'the newest five, in the order sent');
     });
   });
 
@@ -206,12 +207,12 @@ void main() {
       expect(w.requests.single.url.path, '/api/v1/chats/$_chat/deal');
       expect(w.requests.single.headers['Authorization'], 'Bearer acc', reason: 'party-only: it is a signed call');
       expect(t.deal!.id, _deal);
-      expect(t.candidates.single.propertyId, _ad);
+      expect(t.candidates.single.advertId, _ad);
     });
 
     test('POST /properties/:id/deal carries the thread, and answers the new deal', () async {
       final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': _row()}));
-      final Deal d = await w.api.propose(propertyId: _ad, chatId: _chat);
+      final Deal d = await w.api.propose(pick: const DealCandidate(advertId: _ad, title: ''), chatId: _chat);
       final http.Request r = w.requests.single;
       expect(r.method, 'POST');
       expect(r.url.path, '/api/v1/properties/$_ad/deal');
@@ -284,7 +285,7 @@ void main() {
     test('an id is one path segment: it cannot walk to another route', () async {
       final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': _row()}));
       await w.api.answer('a/../b', accept: true);
-      await w.api.propose(propertyId: 'x/y', chatId: 'c d');
+      await w.api.propose(pick: const DealCandidate(advertId: 'x/y', title: ''), chatId: 'c d');
       await w.api.review('a/../b', rate: 3);
       expect(w.requests[0].url.toString(), contains('/deals/a%2F..%2Fb/answer'));
       expect(w.requests[1].url.toString(), contains('/properties/x%2Fy/deal'));
@@ -294,7 +295,7 @@ void main() {
     test('a 200 that carries no deal is a failed call, not a state: for each of the four writes', () async {
       for (final Object? body in <Object?>[<String, dynamic>{}, <String, dynamic>{'deal': null}, <String, dynamic>{'deal': <String, dynamic>{'id': 'x'}}]) {
         final _Wire w = _Wire((http.Request _) => _ok(body!));
-        await expectLater(w.api.propose(propertyId: _ad, chatId: _chat), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
+        await expectLater(w.api.propose(pick: const DealCandidate(advertId: _ad, title: ''), chatId: _chat), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
         await expectLater(w.api.answer(_deal, accept: true), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
         await expectLater(w.api.withdraw(_deal), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
         await expectLater(w.api.review(_deal, rate: 5), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'network')));
@@ -304,7 +305,7 @@ void main() {
     test('a refusal reaches the caller with its code and its reason intact', () async {
       final _Wire w = _Wire((http.Request _) => _no(409, 'conflict', 'declined_recently'));
       await expectLater(
-          w.api.propose(propertyId: _ad, chatId: _chat),
+          w.api.propose(pick: const DealCandidate(advertId: _ad, title: ''), chatId: _chat),
           throwsA(isA<ApiException>().having((e) => e.status, 'status', 409).having((e) => e.code, 'code', 'conflict').having((e) => e.reason, 'reason', 'declined_recently')));
       w.answer = (http.Request _) => _no(404, 'not_found');
       await expectLater(w.api.threadDeal(_chat), throwsA(isA<ApiException>().having((e) => e.code, 'code', 'not_found')));
@@ -342,6 +343,17 @@ void main() {
       expect(say('already_rated'), 'سبق تقييم هذا العقار، ولا يمكن تقييمه مرة أخرى');
     });
 
+    test('ABOUT A GOOD (S-G2) the same two name the good; every other reason reads as it does for a property', () {
+      String good(String reason) =>
+          dealFailureText(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}), thing: DealThing.good);
+      expect(good('not_confirmed'), 'لا يمكن التقييم إلا بعد تأكيد أخذ السلعة');
+      expect(good('already_rated'), 'سبق تقييم هذه السلعة، ولا يمكن تقييمها مرة أخرى');
+      for (final String r in reasons.where((String r) => r != 'not_confirmed' && r != 'already_rated')) {
+        expect(good(r), say(r), reason: '$r does not name the thing, so a good reads it as a property does');
+      }
+      expect(dealFailureText(const ApiException(404, 'not_found'), thing: DealThing.good), kDealNotFound);
+    });
+
     test('the wait after a no, the missing deal and the budget say what to do', () {
       expect(say('declined_recently'), contains('بعد يوم'));
       expect(dealFailureText(const ApiException(404, 'not_found')), kDealNotFound);
@@ -355,6 +367,67 @@ void main() {
       expect(dealFailureText(const ApiException(401, 'session_revoked')), kApiMessages['session_revoked']);
       expect(dealFailureText(StateError('x')), kApiGenericMessage);
       expect(dealFailureText(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'brand_new'})), isNotEmpty);
+    });
+  });
+
+  group('GOODS (S-G2; owner, 12 Nov 2026: «goods too, like property, with a button in the chat»)', () {
+    Map<String, dynamic> goodRow() => <String, dynamic>{
+          ..._row()..remove('propertyId')..remove('propertyTitle'),
+          'kind': 'good',
+          'goodId': 'g-1',
+          'goodTitle': ' خلاطة خرسانة ',
+        };
+
+    test('a good\'s deal is read from its own pair: kind, goodId, goodTitle', () {
+      final Deal d = Deal.tryParse(goodRow())!;
+      expect(d.thing, DealThing.good);
+      expect(d.advertId, 'g-1');
+      expect(d.advertTitle, 'خلاطة خرسانة');
+      expect(Deal.tryParse(_row())!.thing, DealThing.property);
+    });
+
+    test('a deal is read from its OWN kind\'s pair only: a good with only a property\'s id, or a property with only a good\'s, is not '
+        'a deal', () {
+      expect(Deal.tryParse(<String, dynamic>{...goodRow()..remove('goodId'), 'propertyId': _ad}), isNull);
+      expect(Deal.tryParse(<String, dynamic>{..._row()..remove('propertyId'), 'goodId': 'g-1'}), isNull);
+      // and the title comes from the same pair
+      expect(Deal.tryParse(<String, dynamic>{...goodRow()..remove('goodTitle'), 'propertyTitle': 'شقة'})!.advertTitle, '');
+    });
+
+    test('a kind this build does not know, or a kind that is there but empty, is not drawn; a server from before goods sent no kind, '
+        'and every deal it held was a property\'s', () {
+      expect(Deal.tryParse(<String, dynamic>{..._row(), 'kind': 'car'}), isNull);
+      expect(Deal.tryParse(<String, dynamic>{..._row(), 'kind': null}), isNull);
+      final Deal old = Deal.tryParse(_row()..remove('kind'))!;
+      expect(old.thing, DealThing.property);
+      expect(old.advertId, _ad);
+    });
+
+    test('the candidates mix both kinds in the server\'s order; each row is read from its own kind\'s id; an unknown kind is dropped', () {
+      final ThreadDeal t = ThreadDeal.fromJson(<String, dynamic>{
+        'deal': null,
+        'candidates': <Object?>[
+          <String, dynamic>{'kind': 'good', 'goodId': 'g-1', 'title': 'خلاطة'},
+          <String, dynamic>{'kind': 'property', 'propertyId': 'a-1', 'title': 'فيلا'},
+          <String, dynamic>{'kind': 'good', 'propertyId': 'a-9', 'title': 'سلعة بلا رقمها'},
+          <String, dynamic>{'kind': 'boat', 'goodId': 'g-9', 'title': 'نوع لا نعرفه'},
+          <String, dynamic>{'propertyId': 'a-2', 'title': 'من خادم قبل السلع'},
+        ],
+      });
+      expect(<String>[for (final DealCandidate c in t.candidates) '${c.thing.name} ${c.advertId}'], <String>['good g-1', 'property a-1', 'property a-2']);
+    });
+
+    test('a good is proposed at POST /goods/:id/deal with the same body, and a property still at /properties/:id/deal', () async {
+      final _Wire w = _Wire((http.Request _) => _ok(<String, dynamic>{'deal': goodRow()}));
+      final Deal d = await w.api.propose(pick: const DealCandidate(thing: DealThing.good, advertId: 'g 1', title: 'خلاطة'), chatId: _chat);
+      expect(w.requests.single.method, 'POST');
+      expect(w.requests.single.url.path, '/api/v1/goods/g%201/deal');
+      expect(jsonDecode(w.requests.single.body), <String, dynamic>{'threadId': _chat});
+      expect(w.requests.single.headers['Authorization'], 'Bearer acc');
+      expect(d.thing, DealThing.good);
+      w.answer = (http.Request _) => _ok(<String, dynamic>{'deal': _row()});
+      await w.api.propose(pick: const DealCandidate(advertId: 'a-1', title: 'فيلا'), chatId: _chat);
+      expect(w.requests.last.url.path, '/api/v1/properties/a-1/deal');
     });
   });
 }

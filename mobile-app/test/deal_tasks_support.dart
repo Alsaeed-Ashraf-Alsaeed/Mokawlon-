@@ -20,8 +20,8 @@ DealTasksData dataOf({List<String> ask = const <String>[], List<String> rate = c
 
 Deal dealOf(String id) => Deal(
       id: id,
-      propertyId: 'a-1',
-      propertyTitle: 'شقة',
+      advertId: 'a-1',
+      advertTitle: 'شقة',
       phase: DealPhase.confirmed,
       mine: DealSide.taker,
       proposedAt: DateTime.utc(2026, 11, 12, 10),
@@ -51,7 +51,7 @@ class FakeDealStore implements DealStore {
   Future<ThreadDeal> threadDeal(String chatId) => throw UnimplementedError();
 
   @override
-  Future<Deal> propose({required String propertyId, required String chatId}) => throw UnimplementedError();
+  Future<Deal> propose({required DealCandidate pick, required String chatId}) => throw UnimplementedError();
 
   @override
   Future<Deal> withdraw(String dealId) => throw UnimplementedError();

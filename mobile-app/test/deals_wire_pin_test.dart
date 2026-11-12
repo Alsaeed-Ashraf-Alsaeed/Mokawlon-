@@ -28,20 +28,28 @@ Set<String> _serverRoutes(String source) => <String>{
 String _segment(String path) => path.replaceAll(RegExp(r'\$\{[^}]+\}'), ':id');
 
 void main() {
-  test('the five routes are the server\'s five, by method and path', () {
-    // The rating's door holds two routes: the person named rates (a deal route, so the client calls it) and the rated publisher
-    // replies (the other side of the rating, a later piece: the client does not call it yet, and says so here).
+  test('the six routes are the server\'s six, by method and path (a goods listing has its own propose door, S-G2)', () {
+    // The rating's door holds three routes: the person named rates (a deal route, so the client calls it) and the rated publisher
+    // replies, to a property's rating or a good's (the other side of the rating, the ratings page's: this client does not call
+    // them, and says so here).
     final Set<String> rating = _serverRoutes(_review);
-    expect(rating, <String>{'POST /deals/:id/review', 'POST /property-reviews/:id/reply'}, reason: 'the rating door\'s routes are not the two the contract names');
+    expect(rating, <String>{'POST /deals/:id/review', 'POST /property-reviews/:id/reply', 'POST /good-reviews/:id/reply'},
+        reason: 'the rating door\'s routes are not the three the contract names');
     final Set<String> server = <String>{..._serverRoutes(_routes), ...rating.where((String r) => r.contains('/deals/'))};
     final Set<String> client = <String>{
       for (final RegExpMatch m in RegExp(r"_client\.(getJson|postJson)\(\s*'([^']+)'").allMatches(_client))
         '${m[1] == 'getJson' ? 'GET' : 'POST'} ${_segment(m[2]!)}',
     };
-    expect(server, <String>{'GET /chats/:id/deal', 'POST /properties/:id/deal', 'POST /deals/:id/answer', 'POST /deals/:id/withdraw', 'POST /deals/:id/review'},
-        reason: 'the server\'s routes are not the five the contract names');
+    expect(
+        server,
+        <String>{
+          'GET /chats/:id/deal', 'POST /properties/:id/deal', 'POST /goods/:id/deal', 'POST /deals/:id/answer', //
+          'POST /deals/:id/withdraw', 'POST /deals/:id/review',
+        },
+        reason: 'the server\'s routes are not the six the contract names');
     expect(client, server, reason: 'the client calls a route the server does not have, or leaves one unused');
     expect(_client, isNot(contains('/property-reviews/')), reason: 'the client calls the reply route: this pin must read it');
+    expect(_client, isNot(contains('/good-reviews/')), reason: 'the client calls the goods reply route: this pin must read it');
   });
 
   test('the two bodies: the server requires `threadId` and `accept`, and the client sends exactly those', () {
@@ -75,16 +83,32 @@ void main() {
     final RegExpMatch required = RegExp(r"required: \[('id'[^\]]*)\]").firstMatch(_routes)!;
     final Set<String> fields = <String>{for (final RegExpMatch m in RegExp(r"'([a-zA-Z]+)'").allMatches(required[1]!)) m[1]!};
     // `review` (the deal's one live rating, or null) and `canRate` (may the caller rate it now) are S-B's (migration 0402); the client reads both.
-    expect(fields, <String>{'id', 'propertyId', 'propertyTitle', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'});
+    // `kind` (S-G2) says which pair the deal carries; neither pair is required, since each deal sends only its own.
+    expect(fields, <String>{'id', 'kind', 'state', 'mine', 'proposedAt', 'answeredAt', 'review', 'canRate'});
     for (final String f in fields) {
       expect(_client, contains("json['$f']"), reason: 'the client never reads `$f`');
+    }
+    // the two pairs, both declared by the server and both read by the client, by kind.
+    expect(_routes, contains("propertyId: { type: 'string' }, propertyTitle: { type: 'string' }, goodId: { type: 'string' }, goodTitle: { type: 'string' },"));
+    expect(_client, contains("good ? json['goodId'] : json['propertyId']"));
+    expect(_client, contains("good ? json['goodTitle'] : json['propertyTitle']"));
+    // the kinds: the database's two, and the client names each.
+    expect(_routes, contains("kind: { type: 'string', enum: [...DEAL_KINDS] }"));
+    final List<String> kinds = <String>[
+      for (final RegExpMatch m in RegExp(r"'([a-z]+)'").allMatches(RegExp(r'DEAL_KINDS = \[([^\]]*)\]').firstMatch(_core)![1]!)) m[1]!,
+    ];
+    expect(kinds, <String>['property', 'good']);
+    for (final String k in kinds) {
+      expect(_client, contains("case '$k':"), reason: 'dealThingFrom never reads `$k`');
     }
     expect(_routes, contains("enum: ['owner', 'taker']"));
     expect(_client, contains("'owner' => DealSide.owner"));
     expect(_client, contains("'taker' => DealSide.taker"));
-    // and the candidates: an ad's id and its title.
-    expect(_routes, contains("required: ['propertyId', 'title']"));
-    expect(_client, contains("row['propertyId']"));
+    // and the candidates: their kind, the ad's id of that kind, and its title.
+    expect(_routes, contains("required: ['kind', 'title']"));
+    expect(_routes, contains("properties: { kind: { type: 'string', enum: [...DEAL_KINDS] }, propertyId: { type: 'string' }, goodId: { type: 'string' }, title: { type: 'string' } }"));
+    expect(_client, contains('_kindOf(row)'));
+    expect(_client, contains("row['goodId'] : row['propertyId']"));
     expect(_client, contains("row['title']"));
     // the rating inside it: six fields on the wire, of which the client reads the three it draws (which rating, the stars, the words).
     expect(_routes, contains("required: ['id', 'rate', 'body', 'writtenAt', 'reply', 'repliedAt']"));
@@ -118,6 +142,8 @@ void main() {
     };
     expect(server, <String>{'wanted', 'not_live', 'taker_gone', 'already_proposed', 'declined_recently', 'voided', 'deal_settled', 'not_confirmed', 'already_rated'});
     expect(kDealReasonMessages.keys.toSet(), server);
+    // a good's own words replace only reasons the server sends, and only the two that name the thing.
+    expect(kDealGoodReasonMessages.keys.toSet(), <String>{'not_confirmed', 'already_rated'});
     // and the rest, by code: a missing deal, a block, the budget.
     expect(_routes, contains("fail(reply, 404, 'not_found')"));
     expect(_routes, contains("fail(reply, 403, 'blocked')"));

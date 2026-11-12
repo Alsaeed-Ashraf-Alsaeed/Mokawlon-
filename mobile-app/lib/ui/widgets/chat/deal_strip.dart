@@ -19,33 +19,52 @@ import 'deal_review_sheet.dart';
 /// The other party's name when the room has none to give.
 const String kDealFallbackName = 'الطرف الآخر';
 
+// GOODS TOO (S-G2; owner, 12 Nov 2026: «goods too, like property, with a button in the chat ... both accepts then the who buys
+// can rate the one who published the same as the property»): the same sentences, with «السلعة» where a property's say «العقار».
+
+/// «العقار» or «السلعة»: the one word a deal's sentences change by kind.
+String dealThingWord(DealThing thing) => thing == DealThing.good ? 'السلعة' : 'العقار';
+
+/// The kind every one of [candidates] shares, or null when the publisher's ads this person contacted are of both kinds.
+DealThing? dealThingOfAll(List<DealCandidate> candidates) {
+  final Set<DealThing> kinds = <DealThing>{for (final DealCandidate c in candidates) c.thing};
+  return kinds.length == 1 ? kinds.single : null;
+}
+
 String dealProposeTitle(String name) => 'اتفقت مع $name؟';
-const String kDealProposeSubtitle = 'تأكيد أخذ العقار يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك';
+
+/// Under the publisher's button; [thing] null when the ads offered are of both kinds.
+String dealProposeSubtitle(DealThing? thing) =>
+    '${thing == null ? 'تأكيد الاتفاق' : 'تأكيد أخذ ${dealThingWord(thing)}'} يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك';
 const String kDealProposeButton = 'تم الاتفاق';
 
 /// Which ads, when more than one of the publisher's was contacted by this person (at most five).
 String dealSeveralAds(int count) =>
     count == 2 ? 'تواصل معك بشأن إعلانين من إعلاناتك' : 'تواصل معك بشأن $count إعلانات من إعلاناتك';
 
-const String kDealDialogTitle = 'تأكيد أخذ العقار';
+/// The dialog's title, by the kind of the ad picked in it.
+String dealDialogTitle(DealThing thing) => 'تأكيد أخذ ${dealThingWord(thing)}';
 String dealDialogBody(String name) =>
     'سيُغلق الإعلان، ويُطلب من $name تأكيد الأمر ثم تقييمك. التقييمات تظهر للآخرين على إعلاناتك وتزيد ثقة الناس بك.';
 const String kDealDialogPick = 'اختر الإعلان الذي اتفقتما عليه';
 const String kDealDialogConfirm = 'تأكيد';
 const String kDealDialogBack = 'رجوع';
 
-String dealWaitingText(String name, String title) =>
-    title.isEmpty ? 'بانتظار تأكيد $name لأخذ العقار' : 'بانتظار تأكيد $name لأخذ «$title»';
+String dealWaitingText(String name, String title, {DealThing thing = DealThing.property}) =>
+    title.isEmpty ? 'بانتظار تأكيد $name لأخذ ${dealThingWord(thing)}' : 'بانتظار تأكيد $name لأخذ «$title»';
 const String kDealWithdraw = 'سحب الطلب';
 
-String dealAnswerTitle(String name) => '$name يؤكد أنك أخذت العقار. هل هذا صحيح؟';
-const String kDealYes = 'نعم، أخذت العقار';
+String dealAnswerTitle(String name, {DealThing thing = DealThing.property}) =>
+    '$name يؤكد أنك أخذت ${dealThingWord(thing)}. هل هذا صحيح؟';
+String dealYes(DealThing thing) => 'نعم، أخذت ${dealThingWord(thing)}';
 const String kDealNo = 'لا';
 
 String _ad(String title) => title.isEmpty ? '' : ' «$title»';
 String dealConfirmedOwner(String name, String title) => 'تم الاتفاق مع $name وأُغلق الإعلان${_ad(title)}';
-String dealConfirmedTaker(String title) => 'أكدت أخذ العقار وأُغلق الإعلان${_ad(title)}';
-String dealDeclinedOwner(String name, String title) => '$name لم يؤكد أخذ العقار${_ad(title)}';
+String dealConfirmedTaker(String title, {DealThing thing = DealThing.property}) =>
+    'أكدت أخذ ${dealThingWord(thing)} وأُغلق الإعلان${_ad(title)}';
+String dealDeclinedOwner(String name, String title, {DealThing thing = DealThing.property}) =>
+    '$name لم يؤكد أخذ ${dealThingWord(thing)}${_ad(title)}';
 
 // The rating (S-B): the person who took the property is asked to rate its publisher; both read the rating after.
 String dealRateTitle(String name) => 'قيّم $name';
@@ -145,11 +164,13 @@ class DealStrip extends StatelessWidget {
           },
         );
       case DealBandKind.waiting:
-        return _WaitingBand(name: _name, title: band.deal!.propertyTitle, busy: busy, onWithdraw: cubit.withdraw);
+        return _WaitingBand(
+            name: _name, thing: band.deal!.thing, title: band.deal!.advertTitle, busy: busy, onWithdraw: cubit.withdraw);
       case DealBandKind.answer:
         return _AnswerBand(
           name: _name,
-          title: band.deal!.propertyTitle,
+          thing: band.deal!.thing,
+          title: band.deal!.advertTitle,
           busy: busy,
           onYes: () => cubit.answer(true),
           onNo: () => cubit.answer(false),
@@ -176,7 +197,7 @@ class DealStrip extends StatelessWidget {
           kind: band.kind,
           icon: Icons.highlight_off_outlined,
           color: _declinedInk,
-          text: dealDeclinedOwner(_name, band.deal!.propertyTitle),
+          text: dealDeclinedOwner(_name, band.deal!.advertTitle, thing: band.deal!.thing),
         );
     }
   }
@@ -273,7 +294,7 @@ class _ProposeBand extends StatelessWidget {
             ],
           ),
           SizedBox(height: 6.h),
-          Text(kDealProposeSubtitle, style: _noteStyle),
+          Text(dealProposeSubtitle(dealThingOfAll(candidates)), style: _noteStyle),
         ],
       ),
     );
@@ -281,9 +302,10 @@ class _ProposeBand extends StatelessWidget {
 }
 
 class _WaitingBand extends StatelessWidget {
-  const _WaitingBand({required this.name, required this.title, required this.busy, required this.onWithdraw});
+  const _WaitingBand({required this.name, required this.thing, required this.title, required this.busy, required this.onWithdraw});
 
   final String name;
+  final DealThing thing;
   final String title;
   final bool busy;
   final Future<bool> Function() onWithdraw;
@@ -296,7 +318,7 @@ class _WaitingBand extends StatelessWidget {
         children: <Widget>[
           Icon(Icons.hourglass_top_rounded, size: 22.r, color: AppTheme.accent),
           SizedBox(width: 10.w),
-          Expanded(child: Text(dealWaitingText(name, title), maxLines: 3, overflow: TextOverflow.ellipsis, style: _titleStyle)),
+          Expanded(child: Text(dealWaitingText(name, title, thing: thing), maxLines: 3, overflow: TextOverflow.ellipsis, style: _titleStyle)),
           SizedBox(width: 8.w),
           OutlinedButton(
             key: const ValueKey<String>('dealWithdraw'),
@@ -311,9 +333,11 @@ class _WaitingBand extends StatelessWidget {
 }
 
 class _AnswerBand extends StatelessWidget {
-  const _AnswerBand({required this.name, required this.title, required this.busy, required this.onYes, required this.onNo});
+  const _AnswerBand(
+      {required this.name, required this.thing, required this.title, required this.busy, required this.onYes, required this.onNo});
 
   final String name;
+  final DealThing thing;
   final String title;
   final bool busy;
   final Future<bool> Function() onYes;
@@ -334,7 +358,7 @@ class _AnswerBand extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
-                    Text(dealAnswerTitle(name), style: _titleStyle),
+                    Text(dealAnswerTitle(name, thing: thing), style: _titleStyle),
                     if (title.isNotEmpty) Text('«$title»', maxLines: 1, overflow: TextOverflow.ellipsis, style: _adStyle),
                   ],
                 ),
@@ -350,7 +374,7 @@ class _AnswerBand extends StatelessWidget {
                   key: const ValueKey<String>('dealYes'),
                   style: _primary,
                   onPressed: busy ? null : () => onYes(),
-                  child: const Text(kDealYes),
+                  child: Text(dealYes(thing)),
                 ),
               ),
               SizedBox(width: 8.w),
@@ -396,7 +420,7 @@ class _ConfirmedBand extends StatelessWidget {
               SizedBox(width: 10.w),
               Expanded(
                 child: Text(
-                  owner ? dealConfirmedOwner(name, deal.propertyTitle) : dealConfirmedTaker(deal.propertyTitle),
+                  owner ? dealConfirmedOwner(name, deal.advertTitle) : dealConfirmedTaker(deal.advertTitle, thing: deal.thing),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: _confirmedInk, height: 1.35),
@@ -493,7 +517,7 @@ class _ResultBand extends StatelessWidget {
   }
 }
 
-/// «تأكيد أخذ العقار»: the publisher confirms before the person named is asked. With several ads this person contacted, the
+/// «تأكيد أخذ العقار» (or «السلعة»): the publisher confirms before the person named is asked. With several ads this person contacted, the
 /// publisher says which one first. Answers the ad confirmed, or null for «رجوع» (and for tapping outside).
 Future<DealCandidate?> showDealProposeDialog(
   BuildContext context, {
@@ -530,7 +554,7 @@ class _ProposeDialogState extends State<_ProposeDialog> {
       backgroundColor: Colors.white,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20.r)),
       title: Text(
-        kDealDialogTitle,
+        dealDialogTitle(ads[_picked].thing),
         textAlign: TextAlign.start,
         style: MyStyles.textMedium.copyWith(color: MyStyles.c2, fontSize: 16.r),
       ),

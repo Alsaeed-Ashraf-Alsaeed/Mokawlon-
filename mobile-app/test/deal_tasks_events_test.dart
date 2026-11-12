@@ -25,8 +25,8 @@ class _StripStore extends FakeDealStore {
   Future<ThreadDeal> threadDeal(String chatId) async => ThreadDeal(
         deal: Deal(
           id: 'd-1',
-          propertyId: 'a-1',
-          propertyTitle: 'شقة',
+          advertId: 'a-1',
+          advertTitle: 'شقة',
           phase: DealPhase.proposed,
           mine: DealSide.taker,
           proposedAt: DateTime.utc(2026, 11, 12, 10),

@@ -38,7 +38,7 @@ class _Live implements ChatStore {
 }
 
 class _Deals implements DealStore {
-  ThreadDeal thread = const ThreadDeal(candidates: <DealCandidate>[DealCandidate(propertyId: 'a-1', title: 'شقة للإيجار في حي الملقا')]);
+  ThreadDeal thread = const ThreadDeal(candidates: <DealCandidate>[DealCandidate(advertId: 'a-1', title: 'شقة للإيجار في حي الملقا')]);
 
   @override
   Future<ThreadDeal> threadDeal(String chatId) async => thread;

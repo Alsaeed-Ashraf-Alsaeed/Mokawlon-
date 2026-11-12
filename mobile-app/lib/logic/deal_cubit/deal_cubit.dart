@@ -70,12 +70,18 @@ class DealCubit extends Cubit<DealStripState> {
     await load();
   }
 
-  /// The publisher proposes [pick] to the other party of this thread. True when the server took it.
+  /// The publisher proposes [pick] (a property ad or a goods listing) to the other party of this thread. True when the server
+  /// took it.
   Future<bool> propose(DealCandidate pick) => _call(
-        () => _store.propose(propertyId: pick.propertyId, chatId: chatId),
+        pick.thing,
+        () => _store.propose(pick: pick, chatId: chatId),
         (ThreadDeal before, Deal made) => ThreadDeal(
           deal: made,
-          candidates: <DealCandidate>[for (final DealCandidate c in before.candidates) if (c.propertyId != made.propertyId) c],
+          // The ad just proposed leaves the list; an ad of the OTHER kind with the same id is another ad and stays.
+          candidates: <DealCandidate>[
+            for (final DealCandidate c in before.candidates)
+              if (c.thing != made.thing || c.advertId != made.advertId) c,
+          ],
         ),
       );
 
@@ -83,17 +89,17 @@ class DealCubit extends Cubit<DealStripState> {
   Future<bool> answer(bool accept) {
     final Deal? open = state.data?.deal;
     if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.taker) return Future<bool>.value(false);
-    return _call(() => _store.answer(open.id, accept: accept), _keepCandidates);
+    return _call(open.thing, () => _store.answer(open.id, accept: accept), _keepCandidates);
   }
 
   /// The publisher takes their open proposal back. True when the server took it.
   Future<bool> withdraw() {
     final Deal? open = state.data?.deal;
     if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.owner) return Future<bool>.value(false);
-    return _call(() => _store.withdraw(open.id), _keepCandidates);
+    return _call(open.thing, () => _store.withdraw(open.id), _keepCandidates);
   }
 
-  /// The person who took the property rates its publisher, once per property (S-B): for [dealId], the deal the rating sheet was
+  /// The person who took the property or the good rates its publisher, once per property or good (S-B, S-G2): for [dealId], the deal the rating sheet was
   /// opened for, and only while the server says they may (`canRate`). The strip can move while the sheet is open (the publisher
   /// confirms another ad, a read brings a newer deal): a rating is never sent to a deal the person was not looking at, and one
   /// that cannot go is SAID (kDealNotFound) and the strip read again, so a closed sheet never ends in silence. True when the
@@ -102,7 +108,7 @@ class DealCubit extends Cubit<DealStripState> {
     final Deal? open = state.data?.deal;
     if (open == null) return Future<bool>.value(false);
     if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) return _cannotRate();
-    return _call(() => _store.review(open.id, rate: rate, body: body), _keepCandidates);
+    return _call(open.thing, () => _store.review(open.id, rate: rate, body: body), _keepCandidates);
   }
 
   /// A rating the strip no longer offers for the deal it was written for: nothing is sent, the person is told to reopen the
@@ -117,8 +123,9 @@ class DealCubit extends Cubit<DealStripState> {
   static ThreadDeal _keepCandidates(ThreadDeal before, Deal now) => ThreadDeal(deal: now, candidates: before.candidates);
 
   /// One call: drawn at once from the deal it answers, then read again, because the server knows the rest (the ad a
-  /// withdrawal frees, a proposal that voided meanwhile). A refusal is read again too: it usually means the world moved.
-  Future<bool> _call(Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw) async {
+  /// withdrawal frees, a proposal that voided meanwhile). A refusal is read again too: it usually means the world moved. A
+  /// refusal is said in [thing]'s words.
+  Future<bool> _call(DealThing thing, Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw) async {
     if (isClosed || state.busy) return false;
     final ThreadDeal before = state.data ?? const ThreadDeal();
     emit(state.copyWith(busy: true));
@@ -135,7 +142,7 @@ class DealCubit extends Cubit<DealStripState> {
     } catch (e) {
       DealTasks.refreshShared();
       if (isClosed) return false;
-      emit(state.copyWith(busy: false, error: dealFailureText(e), errors: state.errors + 1));
+      emit(state.copyWith(busy: false, error: dealFailureText(e, thing: thing), errors: state.errors + 1));
       unawaited(load());
       return false;
     }

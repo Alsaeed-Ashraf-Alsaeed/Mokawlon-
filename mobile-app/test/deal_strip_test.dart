@@ -29,10 +29,20 @@ Deal _deal({
   DealSide mine = DealSide.owner,
   bool canRate = false,
   DealReview? review,
+  DealThing thing = DealThing.property,
 }) =>
-    Deal(id: id, propertyId: ad, propertyTitle: title, phase: phase, mine: mine, proposedAt: DateTime.utc(2026, 11, 10, 10), canRate: canRate, review: review);
+    Deal(
+        id: id,
+        thing: thing,
+        advertId: ad,
+        advertTitle: title,
+        phase: phase,
+        mine: mine,
+        proposedAt: DateTime.utc(2026, 11, 10, 10),
+        canRate: canRate,
+        review: review);
 
-DealCandidate _ad(int n, [String? title]) => DealCandidate(propertyId: 'a-$n', title: title ?? 'إعلان رقم $n');
+DealCandidate _ad(int n, [String? title]) => DealCandidate(advertId: 'a-$n', title: title ?? 'إعلان رقم $n');
 
 class _Store implements DealStore {
   ThreadDeal thread = const ThreadDeal();
@@ -53,8 +63,8 @@ class _Store implements DealStore {
   }
 
   @override
-  Future<Deal> propose({required String propertyId, required String chatId}) =>
-      _write('propose $propertyId $chatId', () => _deal(ad: propertyId));
+  Future<Deal> propose({required DealCandidate pick, required String chatId}) =>
+      _write('propose ${pick.thing == DealThing.good ? 'good ' : ''}${pick.advertId} $chatId', () => _deal(ad: pick.advertId, thing: pick.thing));
 
   @override
   Future<Deal> answer(String dealId, {required bool accept}) => _write(
@@ -295,6 +305,63 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('سلطان لم يؤكد أخذ العقار «شقة للإيجار في حي الملقا»'), findsOneWidget);
       expect(_band('propose'), findsOneWidget, reason: 'a new proposal is still the publisher\'s to make (the server holds the wait)');
+    });
+
+    // GOODS (S-G2; owner, 12 Nov 2026: «goods too, like property, with a button in the chat ... the same as the property»).
+    const DealCandidate good = DealCandidate(thing: DealThing.good, advertId: 'g-1', title: 'خلاطة خرسانة');
+
+    testWidgets('A GOODS LISTING: the publisher is asked the same, in the good\'s words, and the good is what is proposed, at its own door',
+        (WidgetTester tester) async {
+      store.thread = const ThreadDeal(candidates: <DealCandidate>[good]);
+      await pumpStrip(tester);
+      expect(find.text('تأكيد أخذ السلعة يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد أخذ السلعة'), findsOneWidget, reason: 'the dialog\'s title');
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: '', thing: DealThing.good));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-1 $_chat']);
+      expect(find.text('بانتظار تأكيد سلطان لأخذ السلعة'), findsOneWidget, reason: 'a good with no title is named by what it is');
+    });
+
+    testWidgets('A GOOD, to the person named: «أخذت السلعة», «نعم، أخذت السلعة» says yes, and the confirmation names the good',
+        (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', mine: DealSide.taker, thing: DealThing.good));
+      await pumpStrip(tester);
+      expect(find.text('سلطان يؤكد أنك أخذت السلعة. هل هذا صحيح؟'), findsOneWidget);
+      expect(find.text('نعم، أخذت السلعة'), findsOneWidget);
+      expect(find.text('نعم، أخذت العقار'), findsNothing);
+      store.thread = ThreadDeal(
+          deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', mine: DealSide.taker, phase: DealPhase.confirmed, thing: DealThing.good));
+      await tester.tap(_key('dealYes'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['answer d-1 true']);
+      expect(find.text('أكدت أخذ السلعة وأُغلق الإعلان «خلاطة خرسانة»'), findsOneWidget);
+    });
+
+    testWidgets('A GOOD the person named said no to is told to its publisher in the good\'s words', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', title: 'خلاطة خرسانة', phase: DealPhase.declined, thing: DealThing.good));
+      await pumpStrip(tester);
+      expect(find.text('سلطان لم يؤكد أخذ السلعة «خلاطة خرسانة»'), findsOneWidget);
+    });
+
+    testWidgets('BOTH KINDS offered: the note says «تأكيد الاتفاق», the dialog\'s title follows the ad picked, and the pick is proposed',
+        (WidgetTester tester) async {
+      store.thread = ThreadDeal(candidates: <DealCandidate>[_ad(1, 'فيلا'), good]);
+      await pumpStrip(tester);
+      expect(find.text('تأكيد الاتفاق يتيح له تقييمك، وتقييمك يظهر للجميع فيزيد ثقتهم بك'), findsOneWidget);
+      await tester.tap(_key('dealPropose'));
+      await tester.pumpAndSettle();
+      expect(find.text('تأكيد أخذ العقار'), findsOneWidget, reason: 'the first ad, a property, is chosen');
+      await tester.tap(_key('dealDialogPick-1'));
+      await tester.pump();
+      expect(find.text('تأكيد أخذ السلعة'), findsOneWidget, reason: 'the good is chosen now');
+      expect(find.text('تأكيد أخذ العقار'), findsNothing);
+      store.thread = ThreadDeal(deal: _deal(ad: 'g-1', thing: DealThing.good));
+      await tester.tap(_key('dealDialogConfirm'));
+      await tester.pumpAndSettle();
+      expect(store.calls, <String>['propose good g-1 $_chat']);
     });
 
     testWidgets('an ad with no title is still named by what it is, never by empty guillemets', (WidgetTester tester) async {

@@ -8,7 +8,7 @@ import '../../../data/api/deal_tasks.dart';
 import '../../../logic/push/push_service.dart';
 import '../../../styles/app_theme.dart';
 import '../chat/deal_review_sheet.dart';
-import '../chat/deal_strip.dart' show kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks, kDealYes;
+import '../chat/deal_strip.dart' show dealYes, kDealNo, kDealRateButton, kDealRateNote, kDealRateThanks;
 import '../reviews/review_widgets.dart' show kStarGold;
 
 // THE DEAL BANNER (S-H; owner, 12 Nov 2026, to the server's lane: when one party presses «did you sell / take this property» in the
@@ -26,7 +26,7 @@ String dealTaskQuestion(DealTask task) => task.thing == DealThing.good ? 'هل �
 /// Under the question: why it is asked now.
 const String kDealTaskWaiting = 'الناشر ينتظر ردك على طلب التأكيد';
 
-String dealTaskYes(DealTask task) => task.thing == DealThing.good ? 'نعم، أخذت السلعة' : kDealYes;
+String dealTaskYes(DealTask task) => dealYes(task.thing);
 
 /// Who is rated, as the rating sheet's «قيّم …» takes it: the publisher of this advert.
 String dealTaskRatee(DealTask task) => task.title.isEmpty ? 'ناشر الإعلان' : 'ناشر «${task.title}»';
