@@ -6,7 +6,8 @@
 // mobile-app/lib/data/projects/project_schema.dart — into the site's mirror at
 // webapp/src/lib/generated/projectSchema.ts.
 //
-// Run:  node backend/tools/generate_project_schema.mjs
+// Run:  node backend/tools/generate_project_schema.mjs           (writes the mirror)
+//       node backend/tools/generate_project_schema.mjs --check   (writes nothing; exits 1 if the mirror is stale)
 //
 // ## Why generated rather than written
 //
@@ -344,8 +345,19 @@ export function fieldsFor(
 }
 `;
 
-writeFileSync(OUT, out);
-console.log(
-    `projectSchema.ts: ${types.length} types, ` +
-    `${Object.keys(namedFields).length} named fields, ` +
-    `max ${maxSpecEntries} spec entries`);
+// `--check` compares instead of writing, and exits 1 when the committed mirror is not what this run would write. The
+// vitest drift test (webapp/src/lib/__tests__/project.test.ts) runs it, so a label, an option, a scope list or an
+// order edited in the Dart and not regenerated fails the build; the key-by-key comparisons there cannot see those.
+if (process.argv.includes('--check')) {
+  if (readFileSync(OUT, 'utf8') !== out) {
+    console.error('projectSchema.ts is stale: run `node backend/tools/generate_project_schema.mjs` and commit the result');
+    process.exit(1);
+  }
+  console.log('projectSchema.ts is current');
+} else {
+  writeFileSync(OUT, out);
+  console.log(
+      `projectSchema.ts: ${types.length} types, ` +
+      `${Object.keys(namedFields).length} named fields, ` +
+      `max ${maxSpecEntries} spec entries`);
+}

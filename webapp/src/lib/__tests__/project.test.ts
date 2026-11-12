@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { describe, expect, it } from "vitest";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
@@ -288,6 +289,21 @@ describe("drift against the Dart catalogue", () => {
     expect(PROJECT_SCOPE_GROUP.maintenanceContract).toBe("execution");
     expect(PROJECT_SCOPE_GROUP.supplyOnly).toBe("supply");
     expect(PROJECT_SCOPE_GROUP.supervision).toBe("professional");
+  });
+
+  it("the mirror is exactly what the generator emits from the Dart", () => {
+    // The comparisons above read type keys, field keys, the enums, the ceiling, the trades and the section titles.
+    // A label, an option, a scope list or an order edited in the Dart and not regenerated passed every one of them
+    // (a mutation round on the service types showed it), and the database suite cannot see it either: its seed is
+    // generated from this mirror, so a stale mirror gives a stale seed that matches itself. The generator can say
+    // whether the committed file is what it would write now. It matters: the server drops, without an error, a choice
+    // answer that is not among the options it was seeded with, so a stale seed loses answers quietly.
+    const run = spawnSync(
+      process.execPath,
+      [join(process.cwd(), "../backend/tools/generate_project_schema.mjs"), "--check"],
+      { encoding: "utf8" },
+    );
+    expect(run.status, `${run.stdout}${run.stderr}`).toBe(0);
   });
 
   it("the section titles came from the Dart, not from the generator", () => {
