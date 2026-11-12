@@ -72,8 +72,10 @@ case "${1:?subcommand}" in
   last-migration)  # "<count> <last name>", from the box's own pgmigrations table
     docker exec mkstage-db psql -U mokawlon_owner -d mokawlon -tAc "select count(*) || ' ' || max(name) from pgmigrations" ;;
 
-  hook)  # after-migrate.sql on stdin: ONE transaction (-1), and not quiet, so the deploy log shows what it did
-    docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
+  hook)  # after-migrate.sql on stdin: ONE transaction (-1), and not quiet, so the deploy log shows what it did. The moderators the owner
+         # named are MODERATOR_PHONES in .env (comma separated, no spaces), handed to psql as a STARTUP OPTION (PGOPTIONS) that
+         # after-migrate.sql reads with current_setting('mokawlon.moderator_phones'): no number is in git, and an absent line lists nobody.
+    docker exec -i -e PGOPTIONS="-c mokawlon.moderator_phones=$(get MODERATOR_PHONES | tr -d ' \r')" mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
 
   seed)  # SQL on stdin, as the owner role (the reference seed)
     docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
