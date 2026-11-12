@@ -15,14 +15,17 @@ import '../../../data/text_cut.dart';
 // refused by the server at 450 or 800 code points, after the sheet had closed. The field below keeps the count itself.
 // The counter under a field still counts letters as a reader sees them; only the stop is in code points.
 
-/// Cuts what is typed or pasted past [kMaxReviewBodyChars] code points, between letters as a reader sees them.
-class ReviewWordsLimit extends TextInputFormatter {
-  const ReviewWordsLimit();
+/// Cuts what is typed or pasted past [max] CODE POINTS, between letters as a reader sees them. The bound of a review's words is
+/// [kMaxReviewBodyChars]; the bounds of the answers to a rating are 300 for a project's and 400 for a property's.
+class CodePointLimit extends TextInputFormatter {
+  const CodePointLimit(this.max);
+
+  final int max;
 
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    if (codePointCount(newValue.text) <= kMaxReviewBodyChars) return newValue;
-    final String kept = cutTextToCodePoints(newValue.text, kMaxReviewBodyChars);
+    if (codePointCount(newValue.text) <= max) return newValue;
+    final String kept = cutTextToCodePoints(newValue.text, max);
     return TextEditingValue(
       text: kept,
       selection: newValue.selection.copyWith(
@@ -31,6 +34,11 @@ class ReviewWordsLimit extends TextInputFormatter {
       ),
     );
   }
+}
+
+/// Cuts what is typed or pasted past [kMaxReviewBodyChars] code points, between letters as a reader sees them.
+class ReviewWordsLimit extends CodePointLimit {
+  const ReviewWordsLimit() : super(kMaxReviewBodyChars);
 }
 
 /// [ReviewWordsLimit] as a field takes it, so a screen needs no import for the type.

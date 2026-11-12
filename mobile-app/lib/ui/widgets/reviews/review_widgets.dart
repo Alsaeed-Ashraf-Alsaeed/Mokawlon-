@@ -2,6 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/content_report_model.dart';
@@ -969,9 +970,13 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> {
 
 /// "رد على التقييم" — the contractor's one public answer.
 class ReviewReplySheet extends StatefulWidget {
-  const ReviewReplySheet({super.key, required this.review});
+  const ReviewReplySheet({super.key, required this.review, this.maxChars = kMaxReviewReplyChars});
 
   final RateModel review;
+
+  /// The most code points the answer may hold: 300 for a project's rating, 400 for a property's. The server counts code points,
+  /// so the field stops there, whatever its own counter shows.
+  final int maxChars;
 
   @override
   State<ReviewReplySheet> createState() => _ReviewReplySheetState();
@@ -1043,7 +1048,8 @@ class _ReviewReplySheetState extends State<ReviewReplySheet> {
                 TextField(
                   controller: _reply,
                   maxLines: 4,
-                  maxLength: kMaxReviewReplyChars,
+                  maxLength: widget.maxChars,
+                  inputFormatters: <TextInputFormatter>[CodePointLimit(widget.maxChars)],
                   autofocus: true,
                   textAlign: TextAlign.right,
                   textDirection: TextDirection.rtl,

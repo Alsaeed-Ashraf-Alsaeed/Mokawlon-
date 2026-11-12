@@ -1,0 +1,295 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:real_state/data/api/my_ratings_api.dart';
+import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
+import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
+
+/// The words this page says.
+const String kRatingsTitle = 'تقييماتي';
+const String kRatingsAll = 'الكل';
+const String kRatingsNone = 'لا توجد تقييمات بعد';
+const String kRatingsOverall = 'التقييم العام';
+const String kRatingsMore = 'عرض المزيد';
+const String kRatingsRetry = 'إعادة المحاولة';
+const String kRatingReplyDone = 'تم نشر ردك';
+const String kRatingYourReply = 'ردّك';
+
+/// Every rating the account was given, of all three kinds (S-R; owner, 12 Nov 2026): the rating card on the profile and the notice of
+/// a rating open it. The combined rating is on top, a tab for each kind with its own count and average (an empty one says so; it is
+/// never hidden), and under them the ratings newest first, a page at a time. The account answers a rating once, under it; a good has
+/// no answer yet.
+class RatingsPage extends StatelessWidget {
+  const RatingsPage({super.key, this.store, this.seed});
+
+  /// What the page reads and answers through; the API unless a test hands it another.
+  final MyRatingsStore? store;
+
+  /// The account's own counts, if the profile already holds them: drawn until the first page answers.
+  final RatingsSummary? seed;
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider<RatingsCubit>(
+      create: (_) => RatingsCubit(store ?? MyRatingsApi.fromEnvironment(), seed: seed)..open(),
+      child: const _RatingsView(),
+    );
+  }
+}
+
+class _RatingsView extends StatelessWidget {
+  const _RatingsView();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocConsumer<RatingsCubit, RatingsState>(
+      listenWhen: (RatingsState a, RatingsState b) => a.errors != b.errors,
+      listener: (BuildContext context, RatingsState state) {
+        final String? say = state.error;
+        if (say != null) showAlertToast(say, context);
+      },
+      builder: (BuildContext context, RatingsState state) {
+        final RatingsCubit cubit = context.read<RatingsCubit>();
+        final RatingsSummary summary = state.summary ?? RatingsSummary.empty;
+        final RatingsTab tab = state.current;
+        return Scaffold(
+          backgroundColor: AppTheme.surface,
+          appBar: AppTheme.appBar(context, kRatingsTitle),
+          body: RefreshIndicator(
+            onRefresh: cubit.refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: EdgeInsets.fromLTRB(14.w, 12.h, 14.w, 24.h),
+              children: <Widget>[
+                _OverallCard(rating: summary.overall),
+                SizedBox(height: 12.h),
+                _Tabs(summary: summary, selected: state.tab, onSelect: cubit.select),
+                if (state.tab != null) ...<Widget>[
+                  SizedBox(height: 10.h),
+                  _KindLine(kind: state.tab!, rating: summary.of(state.tab)),
+                ],
+                SizedBox(height: 12.h),
+                if (tab.failed)
+                  _Retry(onTap: cubit.refresh)
+                else if (!tab.loaded)
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 24.h),
+                    child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                else if (tab.items.isEmpty)
+                  // The combined tab with nothing in it is already said by the card on top; a kind with nothing in it says so itself.
+                  (state.tab == null ? const SizedBox.shrink() : _EmptyLine(text: state.tab!.emptyLine))
+                else ...<Widget>[
+                  for (final RatingItem item in tab.items) _RatingTile(item: item, replying: state.replying.contains('${item.kind.wire}/${item.id}')),
+                  if (tab.next != null)
+                    Padding(
+                      padding: EdgeInsets.only(top: 4.h),
+                      child: Center(
+                        child: tab.loadingMore
+                            ? SizedBox(width: 24.r, height: 24.r, child: const CircularProgressIndicator(strokeWidth: 2))
+                            : OutlinedButton(onPressed: cubit.more, child: const Text(kRatingsMore)),
+                      ),
+                    ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The number: the combined average with its stars and how many ratings it is made of, or the line that there are none.
+class _OverallCard extends StatelessWidget {
+  const _OverallCard({required this.rating});
+
+  final KindRating rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final double? avg = rating.avg;
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 16.w, vertical: 16.h),
+      decoration: BoxDecoration(
+        color: AppTheme.card,
+        borderRadius: BorderRadius.circular(14.r),
+        border: Border.all(color: AppTheme.border),
+      ),
+      child: rating.count == 0 || avg == null
+          ? Center(
+              child: Text(kRatingsNone, style: TextStyle(fontSize: 14.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600)),
+            )
+          : Row(
+              children: <Widget>[
+                Text(
+                  avg.toStringAsFixed(1),
+                  textDirection: TextDirection.ltr,
+                  style: TextStyle(fontSize: 34.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+                SizedBox(width: 12.w),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(kRatingsOverall, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+                      SizedBox(height: 4.h),
+                      ReviewStars(rating: avg, size: 16.r),
+                      SizedBox(height: 4.h),
+                      Text('من ${rating.count} تقييم', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+/// «الكل» and one tab for each kind, each with its count.
+class _Tabs extends StatelessWidget {
+  const _Tabs({required this.summary, required this.selected, required this.onSelect});
+
+  final RatingsSummary summary;
+  final RatingKind? selected;
+  final void Function(RatingKind? kind) onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    return Wrap(
+      spacing: 8.w,
+      runSpacing: 6.h,
+      children: <Widget>[
+        for (final RatingKind? kind in <RatingKind?>[null, ...RatingKind.values])
+          ChoiceChip(
+            key: ValueKey<String>('ratings-tab-${kind?.wire ?? 'all'}'),
+            label: Text('${kind?.plural ?? kRatingsAll} (${summary.of(kind).count})', style: TextStyle(fontSize: 12.r)),
+            selected: selected == kind,
+            onSelected: (_) => onSelect(kind),
+          ),
+      ],
+    );
+  }
+}
+
+/// Under a kind's tab: that kind's own average and count.
+class _KindLine extends StatelessWidget {
+  const _KindLine({required this.kind, required this.rating});
+
+  final RatingKind kind;
+  final KindRating rating;
+
+  @override
+  Widget build(BuildContext context) {
+    final double? avg = rating.avg;
+    if (rating.count == 0 || avg == null) return const SizedBox.shrink();
+    return Row(
+      children: <Widget>[
+        ReviewStars(rating: avg, size: 14.r),
+        SizedBox(width: 6.w),
+        Text(avg.toStringAsFixed(1), textDirection: TextDirection.ltr, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+        SizedBox(width: 6.w),
+        Text('تقييم ${kind.plural} · ${rating.count}', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+      ],
+    );
+  }
+}
+
+class _EmptyLine extends StatelessWidget {
+  const _EmptyLine({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 24.h),
+      child: Center(child: Text(text, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary))),
+    );
+  }
+}
+
+class _Retry extends StatelessWidget {
+  const _Retry({required this.onTap});
+
+  final Future<void> Function() onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.symmetric(vertical: 24.h),
+      child: Column(
+        children: <Widget>[
+          Text(kRatingsLoadFailed, style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary)),
+          SizedBox(height: 8.h),
+          OutlinedButton(onPressed: onTap, child: const Text(kRatingsRetry)),
+        ],
+      ),
+    );
+  }
+}
+
+/// One rating: what it is of (the kind and the title), then the shared review tile, and, under it, the account's answer or the button
+/// to write it.
+class _RatingTile extends StatelessWidget {
+  const _RatingTile({required this.item, required this.replying});
+
+  final RatingItem item;
+  final bool replying;
+
+  Future<void> _reply(BuildContext context) async {
+    final RatingsCubit cubit = context.read<RatingsCubit>();
+    final int? max = item.kind.replyMax;
+    if (max == null || replying) return;
+    final String? text = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => ReviewReplySheet(review: item.toRateModel(), maxChars: max),
+    );
+    if (text == null || text.trim().isEmpty) return;
+    final bool sent = await cubit.reply(item, text);
+    if (sent && context.mounted) showDoneToast(kRatingReplyDone, context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Padding(
+          padding: EdgeInsets.only(bottom: 6.h),
+          child: Row(
+            children: <Widget>[
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 2.h),
+                decoration: BoxDecoration(color: AppTheme.tint.withValues(alpha: 0.6), borderRadius: BorderRadius.circular(20.r)),
+                child: Text(item.kind.single, style: TextStyle(fontSize: 10.r, color: AppTheme.accent, fontWeight: FontWeight.bold)),
+              ),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(
+                  item.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+        ReviewTile(
+          review: item.toRateModel(),
+          reportable: false,
+          replyLabel: kRatingYourReply,
+          onReply: item.canReply && !replying ? () => _reply(context) : null,
+        ),
+      ],
+    );
+  }
+}
