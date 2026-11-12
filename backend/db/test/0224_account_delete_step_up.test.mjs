@@ -104,7 +104,8 @@ describe('0224 deleting an account needs a code', () => {
     try {
       // Both taps wait on the account's lock, so the second is certainly inside the window.
       await holder.query('BEGIN');
-      await holder.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [twice]);
+      // FOR NO KEY UPDATE is the mode the confirm takes since 0412 (it was FOR UPDATE): the taps must queue behind a holder in THAT mode.
+      await holder.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [twice]);
       const confirm = async (c) => {
         await c.query('BEGIN');
         await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [twice]);

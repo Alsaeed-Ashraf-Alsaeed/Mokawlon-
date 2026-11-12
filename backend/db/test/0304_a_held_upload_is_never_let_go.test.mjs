@@ -4,7 +4,7 @@
 // catalogue pin on who writes a let-go.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import pg from 'pg';
@@ -215,7 +215,8 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
     const body = (file, name) => {
       const t = readFileSync(join(MIGRATIONS, file), 'utf8');
       // Either quoting: a body restated from pg_get_functiondef is dollar-quoted with $function$ (0376).
-      const m = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION ${name}\\(([\\s\\S]*?)\\$(\\w*)\\$([\\s\\S]*?)\\$\\2\\$;`).exec(t);
+      // `public.` is optional: a body restated from pg_get_functiondef names its schema (0412).
+      const m = new RegExp(`CREATE (?:OR REPLACE )?FUNCTION (?:public\\.)?${name}\\(([\\s\\S]*?)\\$(\\w*)\\$([\\s\\S]*?)\\$\\2\\$;`).exec(t);
       assert.ok(m, `${name} not found in ${file}`);
       return code(m[3]);
     };
@@ -278,6 +279,9 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
         + 'OR reviewed_by IS NOT NULL); END IF; '];
     };
     const W13C = '0347_a_changed_gallery_goes_back_for_review.sql';
+    // Found by its name, not its number: a migration that is renumbered to make room keeps its place here.
+    const L1_FILE = readdirSync(MIGRATIONS).find((f) => f.endsWith('_serialising_work_on_an_account_does_not_hold_up_a_notice_to_it.sql'));
+    assert.ok(L1_FILE, '0412 (L1) is not in the migrations directory under its name');
     const LATER = {
       // 0314: E5 refuses once the milestone is approved or paid (rev, E-3b-2 MEDIUM).
       // 0376 (NOTIFY-ALL B4): then tells the customer of the pictures, after the release. 0381 (G6): an addition after
@@ -308,8 +312,12 @@ describe('0304 who writes a let-go — the catalogue pin, secondary to the trigg
       // 0390 (item 16): a project in progress answers 'hired' before anything is written — its status read with the lock.
       request_withdraw: ['0390_the_customer_cancels_a_hired_project.sql', [' st request_status;', ', status', ', st',
         " IF st = 'inProgress' THEN RETURN 'hired'; END IF;"]],
+      // 0412 (L1): the account row is locked FOR NO KEY UPDATE instead of FOR UPDATE, so a notice written for the account does not queue
+      // behind it. The two words «NO KEY » are the whole difference, so they are what it declares (once in each body).
+      account_photo_set: [L1_FILE, 'NO KEY '],
+      account_photo_clear: [L1_FILE, 'NO KEY '],
     };
-    assert.equal(Object.keys(LATER).length, 9);
+    assert.equal(Object.keys(LATER).length, 11);
     const now = readFileSync(join(MIGRATIONS, '0304_a_held_upload_is_never_let_go.sql'), 'utf8');
     for (const [name, file, undo] of CASES) {
       const m = new RegExp(`CREATE OR REPLACE FUNCTION ${name}\\(([\\s\\S]*?)\\$\\$([\\s\\S]*?)\\$\\$;`).exec(now);

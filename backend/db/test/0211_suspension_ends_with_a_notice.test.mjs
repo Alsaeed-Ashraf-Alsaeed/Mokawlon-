@@ -135,7 +135,8 @@ describe('a moderator acting at the same moment wins', () => {
     await suspend(held, '-1 hour');
     await holder.query('BEGIN');
     try {
-      await holder.query('SELECT 1 FROM accounts WHERE id = $1 FOR UPDATE', [held]);
+      // FOR NO KEY UPDATE is the mode a moderator's suspend takes since 0412 (it was FOR UPDATE): the sweep must skip a row held in THAT mode.
+      await holder.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [held]);
       assert.equal(await sweep(), 0, 'the sweep waited for, or took, a row somebody holds');
       assert.deepEqual(await notices(held), []);
     } finally { await holder.query('ROLLBACK'); }
@@ -152,16 +153,18 @@ describe('a moderator acting at the same moment wins', () => {
 });
 
 describe('the lock that makes a concurrent re-suspension safe', () => {
-  test('the due accounts are locked FOR UPDATE SKIP LOCKED, in the body as it stands', async () => {
+  test('the due accounts are locked FOR NO KEY UPDATE SKIP LOCKED, in the body as it stands', async () => {
     // NO SUITE-SIZED TEST CAN HIT THIS RACE. The window is between the statement's
     // snapshot and the lock reaching the row; `mokawlon-3e` hit it with 3,000,000 due
     // rows and a tiny work_mem, and the body WITHOUT this clause wiped a moderator's
     // new suspension and told the person it had ended. So the clause is pinned.
+    // 0412 (L1) took the lock FOR NO KEY UPDATE instead of FOR UPDATE, so that a notice written for the account does not queue behind it.
+    // It still conflicts with a moderator's suspend (the same mode), which is what this clause is for.
     const src = (await db.query(
       "SELECT prosrc AS v FROM pg_proc WHERE proname = 'suspension_end_sweep'")).rows[0]?.v ?? '';
     const code = src.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
     assert.match(code, /WITH due AS \(/, 'CONTROL: the body was read and has its due CTE');
-    assert.match(code, /LIMIT app_batch\(p_limit, 200\)\s+FOR UPDATE SKIP LOCKED\s+\)/);
+    assert.match(code, /LIMIT app_batch\(p_limit, 200\)\s+FOR NO KEY UPDATE SKIP LOCKED\s+\)/);
   });
 });
 

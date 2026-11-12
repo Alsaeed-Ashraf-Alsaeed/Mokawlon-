@@ -397,6 +397,13 @@ describe('0398 who may call what, and what the bodies are', () => {
   const DELETE_RE = /CREATE OR REPLACE FUNCTION account_delete\(p_account uuid\)\nRETURNS void\nLANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/;
   const SUSPEND_RE = /CREATE FUNCTION account_suspend\(p_account uuid, p_reason text,\n {32}p_until timestamptz DEFAULT NULL\)\nRETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/;
   const bodyOf = (sql, re, what) => { const m = sql.match(re); assert.ok(m, `${what} was not found in its migration`); return m[1]; };
+  // 0412 (L1) took the account row FOR NO KEY UPDATE instead of FOR UPDATE, in both. That one statement is the only difference between
+  // the installed body (less what 0398 added) and the original, so it is applied to the ORIGINAL, exactly once, and nothing else is.
+  const ACCOUNT_LOCK = 'SELECT * INTO subject FROM accounts WHERE id = p_account FOR UPDATE;';
+  const lockedNoKey = (src, what) => {
+    assert.equal(src.split(ACCOUNT_LOCK).length - 1, 1, `${what}: the account lock is not in the original exactly once`);
+    return src.replace(ACCOUNT_LOCK, ACCOUNT_LOCK.replace('FOR UPDATE', 'FOR NO KEY UPDATE'));
+  };
   const installed = async (sig) => (await db.query('SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure', [sig])).rows[0].prosrc;
   /** The text from `from` to the end of `to` (inclusive), which must be there exactly once. */
   const piece = (src, from, to) => {
@@ -407,7 +414,7 @@ describe('0398 who may call what, and what the bodies are', () => {
   };
 
   test('account_delete is 0210\'s body with exactly one block inserted', async () => {
-    const original = bodyOf(read('0210_account_delete_marks_only.sql'), DELETE_RE, 'account_delete');
+    const original = lockedNoKey(bodyOf(read('0210_account_delete_marks_only.sql'), DELETE_RE, 'account_delete'), 'account_delete');
     const now = await installed('account_delete(uuid)');
     const block = piece(now, '\n  -- 0398 (NOTIFY-ALL C)', '    PERFORM account_away_tells_hires(p_account);\n  END IF;\n');
     assert.ok(block.length < 3200 && block.includes('FOR UPDATE') && block.includes('INSERT INTO notifications') && block.includes('IF NOT app_is_etl() THEN'), 'the inserted block was not isolated');
@@ -417,7 +424,7 @@ describe('0398 who may call what, and what the bodies are', () => {
   });
 
   test('account_suspend is 0165\'s body with exactly three pieces inserted', async () => {
-    const original = bodyOf(read('0165_moderation.sql'), SUSPEND_RE, 'account_suspend');
+    const original = lockedNoKey(bodyOf(read('0165_moderation.sql'), SUSPEND_RE, 'account_suspend'), 'account_suspend');
     const now = await installed('account_suspend(uuid,text,timestamptz)');
     const pieces = [
       piece(now, '        was_suspended boolean;', '(NOTIFY-ALL C)\n'),
