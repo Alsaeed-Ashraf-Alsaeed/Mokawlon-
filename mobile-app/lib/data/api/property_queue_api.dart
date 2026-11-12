@@ -9,6 +9,7 @@ import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'properties_api.dart' show propertyJsonFromApi;
 import 'property_queue_filter.dart';
+import 'queue_person.dart';
 import 'secure_token_store.dart';
 
 /// The moderators' queue of property advertisements over the API (G13, G14),
@@ -85,7 +86,7 @@ class PropertyQueueApi {
     // reports reads as one here (an empty expiry is lapsed to the model), and
     // so does a licence with no expiry, as the site's row has it.
     if (a['licenceLapsed'] == true || a['adLicenseExpiry'] is! String) doc['adLicenseExpiry'] = '';
-    return Property.fromJson(doc, id: '${a['id']}');
+    return withQueuePerson(Property.fromJson(doc, id: '${a['id']}'), a, 'owner');
   }
 
   /// G14: an approval for its run, which G14 counts from the decision; a

@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/public_profile_api.dart' show PublicProfileStore;
 import '../../data.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
@@ -17,6 +18,7 @@ import 'listing_page.dart';
 import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -36,10 +38,13 @@ import '../widgets/reads_again_when_shown.dart';
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
 class ListingQueueApiPage extends StatefulWidget {
-  const ListingQueueApiPage({super.key, this.queue});
+  const ListingQueueApiPage({super.key, this.queue, this.profiles});
 
   /// The API's queue; the build's own when none is given.
   final ListingQueueApi? queue;
+
+  /// Where a row's publisher picture opens their profile (S-C3b); the API unless a test hands its own.
+  final PublicProfileStore? profiles;
 
   @override
   State<ListingQueueApiPage> createState() => _ListingQueueApiPageState();
@@ -370,6 +375,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
     final bool thin = listing.city.trim().isEmpty ||
         listing.price <= 0 && listing.priceText.trim().isEmpty ||
         listing.description.trim().length < 10;
+    final TextStyle style = TextStyle(fontSize: 11.r, height: 1.7, color: thin ? const Color(0xFF7A5A05) : AppTheme.textSecondary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -380,22 +386,28 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
             color: thin ? const Color(0xFFFFF8E6) : AppTheme.tint.withValues(alpha: .4),
             borderRadius: BorderRadius.circular(12.r),
           ),
-          child: Text(
-            <String>[
-              'المعلن: ${listing.ownerName}',
-              'الصنف: ${listing.typeLabel} · ${listing.offerType.label}',
-              if (listing.city.trim().isEmpty)
-                '⚠ بدون مدينة — لن يظهر في أي فلتر موقع'
-              else
-                'الموقع: ${listing.city}',
-              if (listing.price <= 0 && listing.priceText.trim().isEmpty)
-                '⚠ بدون سعر — سيظهر «السعر عند الطلب»'
-              else
-                'السعر: ${listing.priceLabel}',
-              if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',
-              if (listing.images.isEmpty && listing.offerGroup != ListingOfferGroup.wanted) '⚠ بدون صور',
-            ].join('\n'),
-            style: TextStyle(fontSize: 11.r, height: 1.7, color: thin ? const Color(0xFF7A5A05) : AppTheme.textSecondary),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // The seller, with their picture: a tap opens their profile (S-C3b).
+              QueuePersonLine(row: listing, profiles: widget.profiles, child: Text('المعلن: ${listing.ownerName}', style: style)),
+              Text(
+                <String>[
+                  'الصنف: ${listing.typeLabel} · ${listing.offerType.label}',
+                  if (listing.city.trim().isEmpty)
+                    '⚠ بدون مدينة — لن يظهر في أي فلتر موقع'
+                  else
+                    'الموقع: ${listing.city}',
+                  if (listing.price <= 0 && listing.priceText.trim().isEmpty)
+                    '⚠ بدون سعر — سيظهر «السعر عند الطلب»'
+                  else
+                    'السعر: ${listing.priceLabel}',
+                  if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',
+                  if (listing.images.isEmpty && listing.offerGroup != ListingOfferGroup.wanted) '⚠ بدون صور',
+                ].join('\n'),
+                style: style,
+              ),
+            ],
           ),
         ),
         // A wrap, not the Firebase page's row: the pill and the verdicts share

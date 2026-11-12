@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/public_profile_api.dart' show PublicProfileStore;
 import '../../data.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
@@ -18,6 +19,7 @@ import '../widgets/project_card.dart';
 import 'full_asked_service_page.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -51,10 +53,13 @@ const List<String> kProjectRejectReasons = <String>[
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
 class RequestQueueApiPage extends StatefulWidget {
-  const RequestQueueApiPage({super.key, this.queue});
+  const RequestQueueApiPage({super.key, this.queue, this.profiles});
 
   /// The API's queue; the build's own when none is given.
   final RequestQueueApi? queue;
+
+  /// Where a row's publisher picture opens their profile (S-C3b); the API unless a test hands its own.
+  final PublicProfileStore? profiles;
 
   @override
   State<RequestQueueApiPage> createState() => _RequestQueueApiPageState();
@@ -363,9 +368,14 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
               crossAxisAlignment: WrapCrossAlignment.center,
               runSpacing: 6.h,
               children: <Widget>[
-                Text(
-                  project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
-                  style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+                // The customer, with their picture: a tap opens their profile (S-C3b).
+                QueuePersonLine(
+                  row: project,
+                  profiles: widget.profiles,
+                  child: Text(
+                    project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
+                    style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+                  ),
                 ),
                 if (busy)
                   SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))

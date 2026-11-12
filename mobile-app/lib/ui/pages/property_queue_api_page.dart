@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/public_profile_api.dart' show PublicProfileStore;
 import '../../data.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
@@ -20,6 +21,7 @@ import '../widgets/moderation/property_queue_filters.dart';
 import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -42,10 +44,13 @@ import '../widgets/reads_again_when_shown.dart';
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
 class PropertyQueueApiPage extends StatefulWidget {
-  const PropertyQueueApiPage({super.key, this.queue});
+  const PropertyQueueApiPage({super.key, this.queue, this.profiles});
 
   /// The API's queue; the build's own when none is given.
   final PropertyQueueApi? queue;
+
+  /// Where a row's publisher picture opens their profile (S-C3b); the API unless a test hands its own.
+  final PublicProfileStore? profiles;
 
   @override
   State<PropertyQueueApiPage> createState() => _PropertyQueueApiPageState();
@@ -483,6 +488,21 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
     final bool busy = _busy.contains(property.id);
     final bool licenceProblem = property.isLicenceExpired && property.offerGroup != PropertyOfferGroup.wanted;
     final String contact = property.contactPhone.trim();
+    final TextStyle style = TextStyle(
+      fontSize: 11.r,
+      height: 1.7,
+      color: licenceProblem ? const Color(0xFF7A1F1A) : AppTheme.textSecondary,
+    );
+    final List<String> facts = <String>[
+      // An isolate, so the digits keep their order inside the Arabic line.
+      if (contact.isNotEmpty) '$kPropertyQueueContact: \u2066$contact\u2069',
+      if (property.offerGroup != PropertyOfferGroup.wanted)
+        licenceProblem
+            ? '⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'
+            : 'الترخيص: ${property.adLicenseNumber} حتى ${property.adLicenseExpiry.split(' ').first}',
+      if (property.falLicenseNumber.trim().isNotEmpty) 'فال: ${property.falLicenseNumber}',
+      if (property.hasDisputes) '⚠ أفصح عن نزاع: ${property.rightsNotes}',
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -493,24 +513,21 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
             color: licenceProblem ? const Color(0xFFFDEDED) : AppTheme.tint.withValues(alpha: .4),
             borderRadius: BorderRadius.circular(12.r),
           ),
-          child: Text(
-            <String>[
-              // No name is «بدون اسم», as the site and the projects queue say (rev22, Q-N4).
-              'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
-              // An isolate, so the digits keep their order inside the Arabic line.
-              if (contact.isNotEmpty) '$kPropertyQueueContact: \u2066$contact\u2069',
-              if (property.offerGroup != PropertyOfferGroup.wanted)
-                licenceProblem
-                    ? '⚠ ترخيص الإعلان منتهٍ أو غير قابل للقراءة'
-                    : 'الترخيص: ${property.adLicenseNumber} حتى ${property.adLicenseExpiry.split(' ').first}',
-              if (property.falLicenseNumber.trim().isNotEmpty) 'فال: ${property.falLicenseNumber}',
-              if (property.hasDisputes) '⚠ أفصح عن نزاع: ${property.rightsNotes}',
-            ].join('\n'),
-            style: TextStyle(
-              fontSize: 11.r,
-              height: 1.7,
-              color: licenceProblem ? const Color(0xFF7A1F1A) : AppTheme.textSecondary,
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // The advertiser, with their picture: a tap opens their profile (S-C3b).
+              QueuePersonLine(
+                row: property,
+                profiles: widget.profiles,
+                // No name is «بدون اسم», as the site and the projects queue say (rev22, Q-N4).
+                child: Text(
+                  'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
+                  style: style,
+                ),
+              ),
+              if (facts.isNotEmpty) Text(facts.join('\n'), style: style),
+            ],
           ),
         ),
         // A wrap, not the Firebase page's row: the pill and the verdicts share

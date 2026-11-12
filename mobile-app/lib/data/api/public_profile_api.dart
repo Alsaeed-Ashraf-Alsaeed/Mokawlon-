@@ -25,16 +25,18 @@ import 'requests_api.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
 
-/// The thing a profile is reached through. by-review opens the RATER of that rating (the avatar on a rating row).
-enum ProfileDoor { property, listing, request, review, thread, contractor }
+/// The thing a profile is reached through. by-review opens the RATER of that rating (the avatar on a rating row). by-account
+/// opens the person behind a moderator's queue row, by the account id the queue gave the moderator (0432, S-C3b); to anyone but a
+/// moderator it is the profile's one miss.
+enum ProfileDoor { property, listing, request, review, thread, contractor, account }
 
 extension ProfileDoorWire on ProfileDoor {
-  /// The route's segment: `by-property`, ..., `by-contractor`.
+  /// The route's segment: `by-property`, ..., `by-contractor`, `by-account`.
   String get segment => 'by-$name';
 
-  /// A thread's other party is answered only to a party of it, so that door is signed; the others are public reads, signed when
-  /// there is an account (the server varies on it).
-  bool get signed => this == ProfileDoor.thread;
+  /// A thread's other party is answered only to a party of it, and an account's only to a moderator, so those two doors are
+  /// signed (a guest is refused both, 401); the others are public reads, signed when there is an account (the server varies on it).
+  bool get signed => this == ProfileDoor.thread || this == ProfileDoor.account;
 }
 
 /// What anybody may see of a person: no id, no phone, no contact. [ratings] is the same card as the account's own (GET /me).

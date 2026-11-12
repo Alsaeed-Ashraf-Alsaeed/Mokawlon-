@@ -6,6 +6,7 @@ import '../text_cut.dart';
 import 'api_client.dart';
 import 'queue_tabs.dart';
 import 'places_api.dart';
+import 'queue_person.dart';
 import 'secure_token_store.dart';
 import 'sponsored_ads_owner.dart' show AdPhoto, adJsonFromMine, adPhotosFromView;
 import 'trades_api.dart';
@@ -60,7 +61,7 @@ class AdQueueApi {
     // takes a moderator for the ad's author. I10 names them instead.
     final Map<String, dynamic> m = adJsonFromMine(a, names, trades, photos, phone: '')
       ..['publisherName'] = a['publisherName'] is String ? a['publisherName'] as String : '';
-    return SponsoredAd.fromJson(m, id: '${a['id']}');
+    return withQueuePerson(SponsoredAd.fromJson(m, id: '${a['id']}'), a, 'publisher');
   }
 
   /// I11: the verdict, with the note the publisher reads — trimmed, cut between

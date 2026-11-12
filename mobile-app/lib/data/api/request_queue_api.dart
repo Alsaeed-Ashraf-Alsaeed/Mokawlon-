@@ -7,6 +7,7 @@ import 'api_client.dart';
 import 'queue_tabs.dart';
 import 'places_api.dart';
 import 'requests_api.dart' show requestJsonFromBoard;
+import 'queue_person.dart';
 import 'secure_token_store.dart';
 import 'trades_api.dart';
 
@@ -66,7 +67,7 @@ class RequestQueueApi {
           ..['status'] = a['status'] is String ? a['status'] as String : 'pending'
           ..['reviewNote'] = a['reviewNote'] is String ? a['reviewNote'] as String : ''
           ..['customerName'] = a['customerName'] is String ? a['customerName'] as String : '';
-    return AskedService.fromJson(doc);
+    return withQueuePerson(AskedService.fromJson(doc), a, 'customer');
   }
 
   /// D21: a publication (`open`), with no note, as the site sends it; or a

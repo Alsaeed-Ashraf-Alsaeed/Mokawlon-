@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/public_profile_api.dart' show PublicProfileStore;
 import '../../data.dart';
 import '../../data/api/ad_queue_api.dart';
 import '../../data/api/api_client.dart';
@@ -20,6 +21,7 @@ import 'sponsored_ad_page.dart';
 import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
+import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -37,10 +39,13 @@ import '../widgets/reads_again_when_shown.dart';
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
 class AdQueueApiPage extends StatefulWidget {
-  const AdQueueApiPage({super.key, this.queue});
+  const AdQueueApiPage({super.key, this.queue, this.profiles});
 
   /// The API's queue; the build's own when none is given.
   final AdQueueApi? queue;
+
+  /// Where a row's publisher picture opens their profile (S-C3b); the API unless a test hands its own.
+  final PublicProfileStore? profiles;
 
   @override
   State<AdQueueApiPage> createState() => _AdQueueApiPageState();
@@ -351,12 +356,17 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
           children: <Widget>[
             const Spacer(),
             Flexible(
-              child: Text(
-                who,
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+              // The publisher, with their picture: a tap opens their profile (S-C3b).
+              child: QueuePersonLine(
+                row: ad,
+                profiles: widget.profiles,
+                child: Text(
+                  who,
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+                ),
               ),
             ),
             SizedBox(width: 6.w),

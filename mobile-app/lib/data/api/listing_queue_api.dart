@@ -8,6 +8,7 @@ import 'api_client.dart';
 import 'queue_tabs.dart';
 import 'listings_api.dart' show listingJsonFromApi;
 import 'places_api.dart';
+import 'queue_person.dart';
 import 'secure_token_store.dart';
 
 /// The moderators' queue of marketplace listings over the API (H10, H11),
@@ -59,7 +60,7 @@ class ListingQueueApi {
       ..['isActive'] = true
       ..['reviewNote'] = a['reviewNote'] ?? ''
       ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : '';
-    return Listing.fromJson(doc, id: '${a['id']}');
+    return withQueuePerson(Listing.fromJson(doc, id: '${a['id']}'), a, 'seller');
   }
 
   /// H11: an approval for its run, which H11 counts from the decision; a

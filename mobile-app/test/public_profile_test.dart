@@ -212,7 +212,8 @@ void main() {
   // The cards' hearts read the device's saved ids.
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-  test('THE DOORS: one route per thing, the key as one segment; only a thread is signed, the rest are public reads', () async {
+  test('THE DOORS: one route per thing, the key as one segment; a thread and a moderator\'s account door are signed, the rest are '
+      'public reads', () async {
     final _Wire wire = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
     final Map<ProfileDoor, String> paths = <ProfileDoor, String>{
       ProfileDoor.property: '/api/v1/profiles/by-property/k%2F1',
@@ -221,6 +222,7 @@ void main() {
       ProfileDoor.review: '/api/v1/profiles/by-review/k%2F1',
       ProfileDoor.thread: '/api/v1/profiles/by-thread/k%2F1',
       ProfileDoor.contractor: '/api/v1/profiles/by-contractor/k%2F1',
+      ProfileDoor.account: '/api/v1/profiles/by-account/k%2F1',
     };
     expect(paths.keys.toSet(), ProfileDoor.values.toSet());
     for (final MapEntry<ProfileDoor, String> door in paths.entries) {
@@ -232,7 +234,12 @@ void main() {
     final _Wire guest = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json), signedIn: false);
     expect(await guest.api.load(ProfileDoor.review, 'r1'), isNotNull);
     expect(guest.requests.last.headers['authorization'], isNull);
-    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread]);
+    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread, ProfileDoor.account]);
+    // A moderator's door is always signed: the server answers it only to a moderator, and a guest gets 401.
+    final _Wire moderator = _Wire((_) => http.Response(jsonEncode(_body()), 200, headers: _json));
+    expect(await moderator.api.load(ProfileDoor.account, 'a1'), isNotNull);
+    expect(moderator.requests.last.url.path, '/api/v1/profiles/by-account/a1');
+    expect(moderator.requests.last.headers['authorization'], 'Bearer acc');
   });
 
   test('THE ONE MISS: a 404 is «not available» (null); any other failure is a failure, not a missing person', () async {
@@ -417,6 +424,7 @@ void main() {
     final Map<ProfileDoor, String> first = <ProfileDoor, String>{
       ProfileDoor.property: 'properties', ProfileDoor.listing: 'listings', ProfileDoor.request: 'projects',
       ProfileDoor.review: 'properties', ProfileDoor.thread: 'properties', ProfileDoor.contractor: 'properties',
+      ProfileDoor.account: 'properties',
     };
     expect(first.keys.toSet(), ProfileDoor.values.toSet());
     for (final MapEntry<ProfileDoor, String> e in first.entries) {

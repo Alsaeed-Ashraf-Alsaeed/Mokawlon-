@@ -14,11 +14,13 @@ String _read(String path) => File(path).readAsStringSync();
 
 final String _routes = _read('../backend/api/src/profile-routes.ts');
 final String _client = _read('lib/data/api/public_profile_api.dart');
+// Where the server's signed doors are defined (S-C3b): the route asks the set, so the set is read here, not the route's copy of it.
+final String _core = _read('../backend/core/src/profiles.ts');
 
 List<String> _words(String list) => RegExp(r"'([^']+)'").allMatches(list).map((RegExpMatch m) => m[1]!).toList();
 
 void main() {
-  test('the doors are the server\'s six, by the same segment, and only the thread\'s is refused to a guest', () {
+  test('the doors are the server\'s seven, by the same segment, and only the thread\'s and the account\'s are refused to a guest', () {
     // The server's DOORS map: each wire segment and the database's name for it, which is the client's own name for the door.
     final String doors = RegExp(r'const DOORS: [^=]*= \{([^}]*)\};').firstMatch(_routes)![1]!;
     final Map<String, String> server = <String, String>{
@@ -31,9 +33,14 @@ void main() {
         <String>['/api/v1/profiles/:door/:key', '/api/v1/profiles/:door/:key/ratings']);
     expect(_client, contains("'/profiles/\${door.segment}/\${Uri.encodeComponent(key)}'"));
     expect(_client, contains("'\${PublicProfileApi.path(door, key)}/ratings'"));
-    // A guest is refused only the thread's door, so only that door is signed; every other one reads as a guest too.
-    expect(RegExp(r"if \(door === '(\w+)'\) return 'guest_thread';").firstMatch(_routes)![1], 'thread');
-    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread]);
+    // A guest is refused the doors in the server's SIGNED_DOORS (a thread's, a moderator's account door), so exactly those are
+    // signed; every other one reads as a guest too. The route asks the set, and the set is read where it is defined.
+    expect(_routes, contains("if (SIGNED_DOORS.has(door)) return 'guest_thread';"));
+    expect(_routes, contains("import { publicProfile, publicRatings, SIGNED_DOORS, type ProfileDoor } from '../../core/src/profiles.ts';"));
+    final List<String> signedOnServer =
+        _words(RegExp(r'export const SIGNED_DOORS: [^=]*= new Set<ProfileDoor>\(\[([^\]]*)\]\);').firstMatch(_core)![1]!);
+    expect(signedOnServer.toSet(), <String>{for (final ProfileDoor d in ProfileDoor.values) if (d.signed) d.name});
+    expect(ProfileDoor.values.where((ProfileDoor d) => d.signed), <ProfileDoor>[ProfileDoor.thread, ProfileDoor.account]);
   });
 
   test('the profile\'s fields are the server\'s (its FIRST `required` list), each read by the client, the kinds the server\'s two', () {
