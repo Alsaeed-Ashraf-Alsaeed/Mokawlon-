@@ -120,8 +120,9 @@ const CITY_WEIGHT = { 'الرياض': 30, 'جدة': 16, 'الدمام': 7, 'ال
   'الهفوف': 3, 'حائل': 2, 'جازان': 2, 'ينبع': 2, 'نجران': 1, 'خميس مشيط': 2, 'الظهران': 2, 'الجبيل': 2 };
 
 /**
- * Two ads of two DIFFERENT publishers (a pair has one conversation), the first in `open` order, taken OUT of `open` so no other
- * guest is handed them (an ad holds one open proposal). Null when two are not left; `open` is then as it was.
+ * Two ads of two DIFFERENT publishers, so the guest's banner and chats name two people (since 0436 one pair could also talk about
+ * two ads, one conversation per advert; the demo keeps the two tasks with two people), the first in `open` order, taken OUT of
+ * `open` so no other guest is handed them (an ad holds one open proposal). Null when two are not left; `open` is then as it was.
  */
 export function takeTwoPublishers(open) {
   if (open.length === 0) return null;
@@ -317,12 +318,16 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
     pics.forEach((u, i) => T.property_images.push({ property_id: id, ordinal: i + 1, url: u }));
     if (taken) takenAds.push({ id, owner: pub, title, posted });
   });
-  // the deals and their ratings: the taker contacted the ad, the publisher proposed, the taker said yes, then rated
+  // the deals and their ratings: the taker contacted the ad, the publisher proposed, the taker said yes, then rated. Each chat is
+  // the AD's own (0436: one conversation per pair and advert, as «مراسلة المعلن» files it), so the deal is shown in it by
+  // dealThreadSql's first rank, and the taker's next «مراسلة» on that ad finds it instead of opening an empty thread. Its label
+  // is the ad's title, as that door writes it (openThreadByAdvert: the caller's summary, else the advert's title).
   takenAds.forEach((ad, i) => {
     const taker = customers[(i * 7 + 3) % customers.length];
     const proposed = ad.posted + r.int(2, 6) * DAY, answered = proposed + r.int(1, 2) * DAY, written = answered + r.int(1, 4) * DAY;
     const dealId = uuidv7(proposed);
-    T.conversations.push({ party_low: [ad.owner.id, taker.id].sort()[0], party_high: [ad.owner.id, taker.id].sort()[1], created_at: iso(proposed - DAY) });
+    T.conversations.push({ party_low: [ad.owner.id, taker.id].sort()[0], party_high: [ad.owner.id, taker.id].sort()[1],
+      advert_kind: 'property', advert_id: ad.id, project_summary: ad.title, created_at: iso(proposed - DAY) });
     T.advert_contacts.push({ kind: 'property', advert_id: ad.id, owner_id: ad.owner.id, other_id: taker.id, first_at: iso(proposed - DAY) });
     T.property_deals.push({ id: dealId, property_id: ad.id, owner_id: ad.owner.id, taker_id: taker.id, property_title: ad.title,
       state: 'confirmed', proposed_at: iso(proposed), answered_at: iso(answered) });
@@ -333,7 +338,8 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
   // ---- the guests: accounts somebody really signs into on the box, named at run time (never in the tree), since no seeded account
   // can be signed into. Each is handed what the deal banner shows: a publisher's open PROPOSAL on a live sale ad, to answer, and a
   // CONFIRMED deal on another publisher's ad, not yet rated. Each pair gets a short chat, so the thread the banner opens reads as one.
-  // Two publishers per guest (a pair has one conversation), and an ad is handed to one guest only (one open proposal per ad).
+  // Two publishers per guest (two people; takeTwoPublishers), and an ad is handed to one guest only (one open proposal per ad).
+  // Each chat is filed under its ad (0436), as the taken ads' are above.
   const forGuests = T.properties.filter((p) => p.offer_group === 'sale' && p.deal_status === 'available');
   guests.forEach((guest) => {
     const picked = takeTwoPublishers(forGuests);
@@ -344,7 +350,8 @@ export function plan({ cat, images, base, now, seed = 20261112, guests = [] }) {
       const proposed = confirmed ? now - 4 * DAY : now - 3 * 3_600_000;
       const convId = uuidv7(start);
       const [lo, hi] = [ad.owner_id, guest.id].sort();
-      T.conversations.push({ id: convId, party_low: lo, party_high: hi, created_at: iso(start) });
+      T.conversations.push({ id: convId, party_low: lo, party_high: hi, advert_kind: 'property', advert_id: ad.id, project_summary: ad.title,
+        created_at: iso(start) });
       T.advert_contacts.push({ kind: 'property', advert_id: ad.id, owner_id: ad.owner_id, other_id: guest.id, first_at: iso(start) });
       (confirmed ? GUEST_CHAT_CONFIRMED : GUEST_CHAT_OPEN).forEach(([guestSpeaks, at, text], m) => {
         const sent = at === 'proposed' ? proposed + (confirmed ? DAY : 0) : start + at;

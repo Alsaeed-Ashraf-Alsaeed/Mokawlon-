@@ -15,6 +15,7 @@ import { filterRequestSpecs } from '../../core/src/request-detail.ts';
 import { filterListingSpecs } from '../../core/src/listing-detail.ts';
 import { myDealTasks } from '../../core/src/deal-tasks.ts';
 import { threadDeal } from '../../core/src/deals.ts';
+import { openThreadByAdvert } from '../../core/src/chat.ts';
 
 const OWNER_URL = databaseUrl();
 // The guest reads through the app role, on a connection of its own (the owner is not a member of it).
@@ -156,6 +157,17 @@ describe('the demo seed', () => {
       const baseline = await census();
       const made = await up(db, { images: IMAGES, base: BASE, guests: [g1, g2] });
       assert.equal(made.dealsToAnswer, 2); assert.equal(made.dealsToRate, 2);
+      // Every deal the seed made, the taken ads' and the guests', is shown in the chat its pair has about THAT ad (0436), the
+      // thread dealThreadSql ranks first, and not in a general one that the ad's own «مراسلة» would then take the strip from.
+      // Its label is the ad's title, as «مراسلة المعلن» writes it, so the card's «بخصوص العقار: …» names the ad.
+      const { rows: dealt } = await db.query(`SELECT d.property_title AS title,
+           (SELECT c.project_summary FROM conversations c
+             WHERE c.party_low = least(d.owner_id, d.taker_id) AND c.party_high = greatest(d.owner_id, d.taker_id)
+               AND c.advert_kind = 'property' AND c.advert_id = d.property_id) AS label
+         FROM property_deals d JOIN accounts o ON o.id = d.owner_id WHERE o.legacy_serial = $1`, [TAG]);
+      assert.ok(dealt.length >= 4 + 4, `${dealt.length} seeded deals`);
+      assert.deepEqual(dealt.filter((d) => d.label === null).map((d) => d.title), [], 'a seeded deal whose chat is filed under no ad');
+      assert.deepEqual(dealt.filter((d) => d.label !== d.title).map((d) => [d.title, d.label]), [], 'a seeded chat not labelled with its ad');
       for (const g of [g1, g2]) {
         // the banner's own read, as the guest
         const tasks = await asGuest(g, (tx) => myDealTasks(tx));
@@ -185,6 +197,11 @@ describe('the demo seed', () => {
           { id: tasks.toAnswer[0].dealId, state: 'proposed', mine: 'taker', canRate: false });
         assert.deepEqual((({ id, state, mine, canRate }) => ({ id, state, mine, canRate }))(await strip(tasks.toRate[0])),
           { id: tasks.toRate[0].dealId, state: 'confirmed', mine: 'taker', canRate: true });
+        // «مراسلة المعلن» on the ad still waiting, through the door the app calls, finds the seeded chat and opens no second, empty
+        // one: the chat is the ad's own (0436), so its deal strip stays where the guest's conversation is.
+        const { rows: [{ property_id: waiting }] } = await db.query('SELECT property_id FROM property_deals WHERE id = $1', [tasks.toAnswer[0].dealId]);
+        const again = await asGuest(g, (tx) => openThreadByAdvert(tx, { kind: 'property', id: waiting }));
+        assert.deepEqual([again.outcome, again.id, again.created], ['opened', tasks.toAnswer[0].threadId, false]);
         // the product's own doors take them: yes to the proposal, then both rated
         const answered = await asGuest(g, async (tx) => (await tx.query('SELECT * FROM property_deal_answer($1, true)', [tasks.toAnswer[0].dealId])).rows[0]);
         assert.equal(answered.outcome, 'confirmed');
@@ -213,12 +230,17 @@ describe('the demo seed', () => {
     for (const g of guests) {
       const two = handed.filter((d) => d.taker_id === g.id);
       assert.deepEqual(two.map((d) => d.state).sort(), ['confirmed', 'proposed']);
-      assert.equal(new Set(two.map((d) => d.owner_id)).size, 2, 'one publisher for both: a pair has ONE conversation');
+      assert.equal(new Set(two.map((d) => d.owner_id)).size, 2, 'one publisher for both: the guest is to meet two people');
     }
     const ads = T.property_deals.map((d) => d.property_id);
     assert.equal(new Set(ads).size, ads.length, 'an ad in two deals');
-    const pairs = T.conversations.map((c) => `${c.party_low}:${c.party_high}`);
-    assert.equal(new Set(pairs).size, pairs.length, 'a pair with two conversations');
+    // The key the database holds since 0436 (conversations_pair_advert): one conversation per pair and advert.
+    const keys = T.conversations.map((c) => `${c.party_low}:${c.party_high}:${c.advert_kind}:${c.advert_id}`);
+    assert.equal(new Set(keys).size, keys.length, 'a pair with two conversations about one ad');
+    // And each is filed under the ad its pair contacted, the one its advert_contacts row names.
+    const contacted = new Set(T.advert_contacts.map((c) => `${[c.owner_id, c.other_id].sort().join(':')}:${c.kind}:${c.advert_id}`));
+    assert.ok(T.conversations.length >= 4 + 2 * MAX_GUESTS);
+    assert.deepEqual(keys.filter((k) => !contacted.has(k)), [], 'a chat filed under no ad its pair contacted');
     // The pick itself, on the list the generated ads never make: one publisher's ads side by side.
     const open = [{ id: 1, owner_id: 'a' }, { id: 2, owner_id: 'a' }, { id: 3, owner_id: 'b' }, { id: 4, owner_id: 'a' }];
     assert.deepEqual(takeTwoPublishers(open).map((p) => p.id), [1, 3]);
