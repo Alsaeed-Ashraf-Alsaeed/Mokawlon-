@@ -130,7 +130,7 @@ COMMIT="$(git -C "$BACKEND" rev-parse --short=8 HEAD)"
 # a lower number is refused with --wipe-db as the only remedy). So what ships to the database is held to two rules:
 # it is committed, and it is on origin (README "Rules of the shared database"). The files this script feeds to the
 # database are exactly these: db/migrations (npm run migrate), db/sql (bootstrap.sql), db/seeds/0010_reference.sql
-# (box seed, on an empty countries table) and staging/after-migrate.sql (box hook); a dirty db TEST does not stop a
+# (box seed, on an empty countries table or when the file changed) and staging/after-migrate.sql (box hook); a dirty db TEST does not stop a
 # deploy. (general, round 2: F1, F1b, nit; gen4, round 2: F1 the seed.)
 DBSHIP="db/migrations db/sql db/seeds/0010_reference.sql staging/after-migrate.sql"
 # shellcheck disable=SC2086
@@ -260,9 +260,21 @@ else
 fi
 ( cd "$BACKEND/db" && DATABASE_URL="postgres://mokawlon_owner:$OWNER_PW@$DB_HOSTPORT/mokawlon" npm run --silent migrate )
 
-if [ "$(box countries | tr -d '[:space:]')" = "0" ]; then
-  step "reference seed (countries, regions, cities, districts, …)"
-  r "cd $DIR && bash box.sh seed" < "$BACKEND/db/seeds/0010_reference.sql"
+# The reference seed runs on an empty database AND whenever the file changed since it last ran here: its rows are upserts, so a
+# catalogue push (new spec fields, new options) reaches the shared server with its deploy. Until 12 Nov it ran on an empty database
+# only, and 41ac246c's new questions were refused by the server until the deployer applied the seed by hand (phone, 12 Nov).
+SEED_FILE="$BACKEND/db/seeds/0010_reference.sql"
+SEED_SUM=$(git -C "$BACKEND" hash-object "$SEED_FILE")
+SEED_WHY=""
+if [ "$(box countries | tr -d '[:space:]')" = "0" ]; then SEED_WHY="the database is empty"
+elif [ "$(box seed-sum | tr -d '[:space:]')" != "$SEED_SUM" ]; then SEED_WHY="the file changed since it last ran here"
+fi
+if [ -n "$SEED_WHY" ]; then
+  step "reference seed (countries, regions, cities, districts, spec fields, …): $SEED_WHY"
+  r "cd $DIR && bash box.sh seed" < "$SEED_FILE"
+  box seed-sum-set "$SEED_SUM"
+else
+  step "reference seed: unchanged since it last ran here (${SEED_SUM:0:8}), not run"
 fi
 
 # A statement the shared server needs after its database exists (and again after every --wipe-db) lives in

@@ -75,10 +75,18 @@ case "${1:?subcommand}" in
   hook)  # after-migrate.sql on stdin: ONE transaction (-1), and not quiet, so the deploy log shows what it did. The moderators the owner
          # named are MODERATOR_PHONES in .env (comma separated, no spaces), handed to psql as a STARTUP OPTION (PGOPTIONS) that
          # after-migrate.sql reads with current_setting('mokawlon.moderator_phones'): no number is in git, and an absent line lists nobody.
-    docker exec -i -e PGOPTIONS="-c mokawlon.moderator_phones=$(get MODERATOR_PHONES | tr -d ' \r')" mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
+         # The platform account (S3) is PLATFORM_PHONES, handed in the same way as mokawlon.platform_phones; an absent line marks nobody.
+    docker exec -i -e PGOPTIONS="-c mokawlon.moderator_phones=$(get MODERATOR_PHONES | tr -d ' \r') -c mokawlon.platform_phones=$(get PLATFORM_PHONES | tr -d ' \r')" mkstage-db psql -U mokawlon_owner -d mokawlon -v ON_ERROR_STOP=1 -1 ;;
 
   seed)  # SQL on stdin, as the owner role (the reference seed)
     docker exec -i mkstage-db psql -U mokawlon_owner -d mokawlon -q -v ON_ERROR_STOP=1 ;;
+
+  seed-sum)  # the git blob id of the reference seed this database was last given (empty when never recorded)
+    cat "$DIR/seed.sum" 2>/dev/null || true ;;
+
+  seed-sum-set)  # seed-sum-set <git blob id>: recorded after the seed ran, so the next deploy re-runs it only when the file changed
+    [[ "${2:-}" =~ ^[0-9a-f]{40}$ ]] || { echo "seed-sum-set: a 40-character git blob id" >&2; exit 2; }
+    printf '%s\n' "$2" > "$DIR/seed.sum" ;;
 
   up-app)  # (re)creates the API and the worker only if their image changed
     DC up -d api worker ;;

@@ -1,5 +1,5 @@
 -- What the shared test server runs after its migrations, on EVERY deploy (deploy-staging.sh -> `box hook`): psql -1, as the owner
--- role, so it must be idempotent. Both statements are the ones migration 0403's test runs word for word (A6 in
+-- role, so it must be idempotent. S1 and S2 are the statements migration 0403's test runs word for word (A6 in
 -- backend/db/test/0403_a_moderator_needs_no_code_when_the_owner_says_so.test.mjs); change them there too.
 --
 -- S1  MODERATORS OPEN THE ADMIN PAGES WITH NO CODE (owner, 11 Nov 2026: "the moderator account should open the admins page without a
@@ -7,6 +7,11 @@
 -- S2  THE MODERATORS THE OWNER NAMED. No number is in this file or in git: the list is MODERATOR_PHONES in /opt/mkstage/.env (comma
 --     separated, international form), which box.sh hands to psql as a startup option. An account is listed once it EXISTS, that is
 --     after its owner has signed in once; the next deploy (or `box hook`) lists the ones that signed in since.
+-- S3  THE PLATFORM ACCOUNT (owner, 12 Nov 2026, first-hand to the session general: «Yes, «elsaid» is mine»): the account that is the
+--     platform itself. The moderation alerts the owner gets go to it, and it is never suspended (0165). No number is in this file or in
+--     git: the list is PLATFORM_PHONES in /opt/mkstage/.env, handed to psql the same way as MODERATOR_PHONES. It MARKS and never unmarks,
+--     as S2 never revokes: a number taken out of the list keeps its mark until someone clears it by hand. A deleted account is not
+--     marked. Run word for word by backend/db/test/staging-platform-account.test.mjs, which reads it from this file.
 
 INSERT INTO app_config (key, value, note, is_public)
 VALUES ('moderator_second_factor', '{"required": false}'::jsonb,
@@ -20,3 +25,9 @@ SELECT a.id, 'named by the owner, 11 Nov 2026, for the shared test server'
  WHERE a.phone IN (SELECT btrim(p) FROM unnest(string_to_array(coalesce(current_setting('mokawlon.moderator_phones', true), ''), ',')) AS p)
 ON CONFLICT (account_id) DO NOTHING;
 SELECT count(*)::int AS listed FROM moderators WHERE revoked_at IS NULL;
+
+UPDATE accounts a SET is_platform = true
+ WHERE a.phone IN (SELECT btrim(p) FROM unnest(string_to_array(coalesce(current_setting('mokawlon.platform_phones', true), ''), ',')) AS p)
+   AND a.deleted_at IS NULL
+   AND a.is_platform IS DISTINCT FROM true;
+SELECT count(*)::int AS platform FROM accounts WHERE is_platform AND deleted_at IS NULL;
