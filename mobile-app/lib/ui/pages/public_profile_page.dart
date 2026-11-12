@@ -12,6 +12,11 @@
 // their live property ads, their goods listings and their projects, each drawn with the very card its board draws and opened the
 // way the board opens it. A tab is read the first time it is shown (one page of 15, newest first) and kept while another is shown;
 // «عرض المزيد» reads the next page. The tab shown first is the kind of thing the profile was reached through.
+//
+// Shown again (a page above it closed, or a push heard while it is on screen; owner, 12 Nov 2026: «update any page you navigate
+// to it»), the page reads the person again, quietly: what it shows stays until the answer lands, and a failure keeps it. The
+// tab shown reads its rows again as far as they were walked; the tabs already read but not shown read again when chosen next.
+// The rating card reads again on its own only where it reads at all (the contractor page); here the page hands it the person.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -34,6 +39,7 @@ import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/properties/property_card.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 const String kPublicProfileTitle = 'الملف الشخصي';
 const String kPublicProfileGone = 'هذا الملف غير متاح';
@@ -61,6 +67,12 @@ const Map<ProfileList, String> kPublicListEmpty = <ProfileList, String>{
 };
 const String kPublicListFailed = 'تعذر التحميل';
 const String kPublicListMore = 'عرض المزيد';
+
+/// The server's page of a person's list (PROFILE_ITEMS_PAGE_SIZE in backend/core/src/profiles.ts: 15 a page, newest first).
+const int kPublicListPageSize = 15;
+
+/// A tab walked further than this is left as it is when shown again: reading it from the top costs a read per page walked.
+const int kPublicListAgainMaxRows = 90;
 
 /// The tab shown first: the kind of thing the profile was reached through (a listing's seller opens on the listings, a project's
 /// customer on the projects), and the property ads otherwise, the app's lead product.
@@ -140,11 +152,30 @@ class PublicProfilePage extends StatefulWidget {
   State<PublicProfilePage> createState() => _PublicProfilePageState();
 }
 
-class _PublicProfilePageState extends State<PublicProfilePage> {
+class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWhenShown<PublicProfilePage> {
   late final PublicProfileStore _store = widget.store ?? PublicProfileApi.fromEnvironment();
   late Future<PublicProfile?> _profile = _load(widget.initial);
 
-  void _retry() => setState(() => _profile = _load(null));
+  /// Whether the first read (or its retry) has answered: the person, or «not available». Before that, and after a failure
+  /// (whose line has its own button), a return reads nothing.
+  bool _answered = false;
+
+  /// The answer of the last read again, drawn in place of the first read's; null until one lands.
+  ({PublicProfile? profile})? _again;
+
+  void _retry() => setState(() {
+        _answered = false;
+        _again = null;
+        _profile = _load(null);
+      });
+
+  @override
+  Future<void> readAgain() async {
+    if (!_answered) return;
+    final PublicProfile? fresh = await _store.load(widget.door, widget.thing);
+    if (!mounted || !_answered) return;
+    setState(() => _again = (profile: fresh));
+  }
 
   /// The profile, or, for a contractor whose page can be opened, a wait that never ends: the contractor page is replacing
   /// this route, and the spinner is what shows under it while it slides in (never the general profile for a beat).
@@ -154,6 +185,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
     if (p != null && p.isContractor && slug.isNotEmpty && mounted && await widget.openContractor(context, slug)) {
       return Completer<PublicProfile?>().future;
     }
+    _answered = true;
     return p;
   }
 
@@ -165,13 +197,14 @@ class _PublicProfilePageState extends State<PublicProfilePage> {
       body: FutureBuilder<PublicProfile?>(
         future: _profile,
         builder: (BuildContext context, AsyncSnapshot<PublicProfile?> snap) {
-          if (snap.connectionState != ConnectionState.done) {
+          final ({PublicProfile? profile})? again = _again;
+          if (again == null && snap.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator(strokeWidth: 2));
           }
-          if (snap.hasError) {
+          if (again == null && snap.hasError) {
             return _Line(text: kPublicProfileFailed, action: kPublicProfileRetry, onAction: _retry);
           }
-          final PublicProfile? p = snap.data;
+          final PublicProfile? p = again == null ? snap.data : again.profile;
           if (p == null) return const _Line(text: kPublicProfileGone);
           return CustomScrollView(
             slivers: <Widget>[
@@ -229,40 +262,53 @@ class PublicRatingsCard extends StatefulWidget {
   State<PublicRatingsCard> createState() => _PublicRatingsCardState();
 }
 
-class _PublicRatingsCardState extends State<PublicRatingsCard> {
+class _PublicRatingsCardState extends State<PublicRatingsCard> with ReadsAgainWhenShown<PublicRatingsCard> {
   late final PublicProfileStore _store = widget.store ?? PublicProfileApi.fromEnvironment();
-  late final Future<PublicProfile?> _profile = widget.profile != null
-      ? Future<PublicProfile?>.value(widget.profile)
-      : _store.load(widget.door, widget.thing).catchError((Object _) => null);
+
+  /// The card's own read, where no [PublicRatingsCard.profile] is handed in; null before it lands and for a miss.
+  PublicProfile? _own;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.profile == null) unawaited(_readOwn().catchError((Object _) {}));
+  }
+
+  /// Shown again: the card reads the person again where it reads at all, and keeps what it drew if the read fails. Handed the
+  /// person, it reads nothing: the page that handed it reads them, and draws the card again with the answer.
+  @override
+  Future<void> readAgain() async {
+    if (widget.profile == null) await _readOwn();
+  }
+
+  Future<void> _readOwn() async {
+    final PublicProfile? p = await _store.load(widget.door, widget.thing);
+    if (mounted) setState(() => _own = p);
+  }
 
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<PublicProfile?>(
-      future: _profile,
-      builder: (BuildContext context, AsyncSnapshot<PublicProfile?> snap) {
-        final PublicProfile? p = snap.data;
-        if (p == null) return const SizedBox.shrink();
-        return InkWell(
-          borderRadius: BorderRadius.circular(14.r),
-          onTap: () => openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              RatingsOverallCard(rating: p.ratings.overall),
-              Padding(
-                padding: EdgeInsets.only(top: 6.h),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: <Widget>[
-                    Text(kPublicRatingsOpen, style: TextStyle(fontSize: 12.r, color: AppTheme.accent, fontWeight: FontWeight.w600)),
-                    Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
-                  ],
-                ),
-              ),
-            ],
+    final PublicProfile? p = widget.profile ?? _own;
+    if (p == null) return const SizedBox.shrink();
+    return InkWell(
+      borderRadius: BorderRadius.circular(14.r),
+      onTap: () => openPublicRatings(context, _store, widget.door, widget.thing, name: widget.name, seed: p.ratings),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          RatingsOverallCard(rating: p.ratings.overall),
+          Padding(
+            padding: EdgeInsets.only(top: 6.h),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: <Widget>[
+                Text(kPublicRatingsOpen, style: TextStyle(fontSize: 12.r, color: AppTheme.accent, fontWeight: FontWeight.w600)),
+                Icon(Icons.chevron_left, size: 18.r, color: AppTheme.accent),
+              ],
+            ),
           ),
-        );
-      },
+        ],
+      ),
     );
   }
 }
@@ -286,9 +332,15 @@ class _Tab {
   bool started = false;
   bool loading = false;
   bool failed = false;
+
+  /// Read from the top again, quietly: the rows stay drawn until the answer lands.
+  bool again = false;
+
+  /// Read before, and the page was shown again while another tab was: read again when chosen next.
+  bool stale = false;
 }
 
-class _PublicListsSectionState extends State<PublicListsSection> {
+class _PublicListsSectionState extends State<PublicListsSection> with ReadsAgainWhenShown<PublicListsSection> {
   final Map<ProfileList, _Tab> _tabs = <ProfileList, _Tab>{for (final ProfileList l in ProfileList.values) l: _Tab()};
   late ProfileList _shown = firstProfileList(widget.door);
 
@@ -307,7 +359,7 @@ class _PublicListsSectionState extends State<PublicListsSection> {
   /// The tab's next page: its first when nothing was read, the one after [_Tab.next] otherwise. One read at a time per tab.
   Future<void> _load(ProfileList list) async {
     final _Tab tab = _tabs[list]!;
-    if (tab.loading) return;
+    if (tab.loading || tab.again) return;
     setState(() {
       tab.loading = true;
       tab.failed = false;
@@ -330,9 +382,56 @@ class _PublicListsSectionState extends State<PublicListsSection> {
   void _show(ProfileList list) {
     if (list == _shown) return;
     setState(() => _shown = list);
-    // Read the first time it is shown; kept afterwards, so going back reads nothing again.
+    // Read the first time it is shown; kept afterwards, so going back reads nothing again, unless the page was shown again
+    // since (a stale tab reads again, quietly).
     final _Tab tab = _tabs[list]!;
-    if (!tab.started && !tab.loading) _load(list);
+    if (!tab.started && !tab.loading) {
+      _load(list);
+    } else if (tab.stale) {
+      unawaited(_readTabAgain(list).catchError((Object _) {}));
+    }
+  }
+
+  /// Shown again: the tab in view reads again; the others already read are marked, and read again when chosen.
+  @override
+  Future<void> readAgain() async {
+    for (final MapEntry<ProfileList, _Tab> e in _tabs.entries) {
+      if (e.key != _shown && e.value.started) e.value.stale = true;
+    }
+    await _readTabAgain(_shown);
+  }
+
+  /// [list]'s rows read again from the top, as many as were walked (at least its first page), and swapped in when they land;
+  /// «عرض المزيد» then goes on from the new last row. Nothing for a tab never read (its first read is its own), one reading
+  /// now, or one walked past [kPublicListAgainMaxRows]. A failure throws, and the rows shown stay.
+  Future<void> _readTabAgain(ProfileList list) async {
+    final _Tab tab = _tabs[list]!;
+    tab.stale = false;
+    if (!tab.started || tab.loading || tab.again || tab.items.length > kPublicListAgainMaxRows) return;
+    final int want = tab.items.length;
+    final List<Object> fresh = <Object>[];
+    String? next;
+    tab.again = true;
+    try {
+      // At most the pages walked, and two more for rows that came in at the top since.
+      final int rounds = want ~/ kPublicListPageSize + 2;
+      for (int round = 0; round < rounds; round++) {
+        final ProfileItems<Object> page = await _read(list, round == 0 ? null : next);
+        fresh.addAll(page.items);
+        next = page.next;
+        if (next == null || fresh.length >= want) break;
+      }
+    } finally {
+      tab.again = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      tab.items
+        ..clear()
+        ..addAll(fresh);
+      tab.next = next;
+      tab.failed = false;
+    });
   }
 
   void _openProject(BuildContext context, AskedService project) {
