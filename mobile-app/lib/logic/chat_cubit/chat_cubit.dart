@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
+import '../../data/api/chat_nudge.dart';
 import '../../data/api/chat_store.dart';
 import '../../data/api/chat_unread.dart';
 import '../../data/api/page.dart' show PageCursor;
@@ -29,6 +30,29 @@ class ChatCubit extends Cubit<ChatStates> {
     // on screen until something else happens to reload it.
     BlockedUsers.instance.addListener(_onBlockListChanged);
     BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
+    _pushes = ChatNudge.stream.listen((String _) => unawaited(_onConversationPush()));
+  }
+
+  StreamSubscription<String>? _pushes;
+
+  /// A push about a conversation heard while the app is open (owner, 12 Nov 2026: «use FCM to update everything, because
+  /// now messages are not updated when someone sends a message»). The list is read again from its first page and replaces
+  /// what is drawn when it comes: never emptied first, so a list on screen does not flash, and the memory a return to the
+  /// tab is served from ([threadsTtl]) is this read, not the list from before the push. Nothing before a list was ever asked
+  /// for; a failed read leaves the list as it was (and so does a cubit closed meanwhile: its emit refuses, and is caught).
+  Future<void> _onConversationPush() async {
+    if (_myPhone.isEmpty) return;
+    try {
+      final ChatPage<ChatThreadModel> page = await _store.fetchThreads(myPhone: _myPhone);
+      _threads
+        ..clear()
+        ..addAll(page.items);
+      _threadCursor = page.cursor;
+      _threadsCompleted = !page.hasMore;
+      _emitThreads();
+    } catch (_) {
+      // The list stays as it was; the next push, a pull or a return reads again.
+    }
   }
 
   /// The conversations: the API's J1–J7, built once, on first use, as the
@@ -658,6 +682,7 @@ class ChatCubit extends Cubit<ChatStates> {
     BlockedUsers.instance.removeListener(_onBlockListChanged);
     BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
     _messageSub?.cancel();
+    _pushes?.cancel();
     return super.close();
   }
 }

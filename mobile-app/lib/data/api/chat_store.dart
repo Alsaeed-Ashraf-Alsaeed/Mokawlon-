@@ -9,6 +9,7 @@ import '../models/chat_thread_model.dart';
 import '../text_cut.dart';
 import 'page.dart' show PageCursor;
 import 'api_client.dart';
+import 'chat_nudge.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 import 'sse.dart';
@@ -200,12 +201,18 @@ class ChatApi implements ChatStore {
   Stream<List<ChatMessageModel>> watchRecentMessages(String chatId, {required String myPhone}) {
     final String path = '/chats/${Uri.encodeComponent(chatId)}';
     late final _Room room;
+    // A push naming this conversation while the room is open (ChatNudge): the stream may be quietly gone, so the room
+    // asks again at once, with its last message's id, and is replayed what came after it (owner, 12 Nov 2026).
+    StreamSubscription<String>? pushes;
     final StreamController<List<ChatMessageModel>> out = StreamController<List<ChatMessageModel>>(
       onListen: () {
         _rooms[chatId] = room;
+        pushes = ChatNudge.stream.where((String id) => id == chatId).listen((String _) => room.nudge());
         room.start();
       },
       onCancel: () {
+        unawaited(pushes?.cancel());
+        pushes = null;
         room.stop();
         if (identical(_rooms[chatId], room)) _rooms.remove(chatId);
       },
@@ -443,6 +450,11 @@ class _Room {
   int _asked = 0;
 
   void start() => unawaited(_open());
+
+  /// A push named this conversation: ask again now, replayed after [_lastId], whatever the stream seemed to be doing. An
+  /// answer to the ask it overtakes is dropped ([_asked]), so this never makes two streams; a room that was left asks
+  /// nothing ([_open] stops first, and the push subscription is cancelled with it).
+  void nudge() => _reconnect();
 
   void stop() {
     _stopped = true;

@@ -10,6 +10,7 @@ import 'package:real_state/data/api/secure_token_store.dart';
 import 'package:real_state/data/api/push_tokens_api.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/chat_unread.dart';
+import 'package:real_state/data/api/chat_nudge.dart';
 import 'package:real_state/data/api/deal_tasks.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -391,7 +392,12 @@ class PushService {
   void _handleForeground(RemoteMessage message) {
     onForegroundMessage?.call(message);
     // A chat push while the app is open: the tab's red count moves by one read, whatever the banner does.
-    if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) ChatUnread.refreshShared();
+    if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) {
+      ChatUnread.refreshShared();
+      // ...and whatever draws that conversation reads it again: the open room and the list (owner, 12 Nov 2026: «use FCM
+      // to update everything»; ChatNudge).
+      ChatNudge.conversation((message.data['targetId'] ?? '').toString());
+    }
     // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on
     // the caller moved, so the banner at the top of the shell reads it again, whatever the banner of the push itself does.
     if (pushChangesDealTasks(notificationTypeFromWire(message.data['type']))) DealTasks.refreshShared();
@@ -430,6 +436,8 @@ class PushService {
       body: alert?.body ?? '',
       type: type,
       onTap: () => _handleTap(message),
+      // The navigator's OWN overlay: [context] is the navigator's, and its overlay is below it, where no lookup from it reaches.
+      overlay: navigatorKey.currentState?.overlay,
     );
   }
 

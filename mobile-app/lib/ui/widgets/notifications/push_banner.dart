@@ -54,15 +54,21 @@ class PushBanner {
   /// transition, for instance. A dropped banner is not worth an exception: the
   /// inbox row and the unread badge are the durable record, and this is only
   /// the moment's notice.
+  ///
+  /// [overlay] is the overlay to draw into when the caller holds it. A push arrives with nothing but the NAVIGATOR's own context
+  /// (`PushService.navigatorKey`), and the navigator's overlay lies BELOW that context, never above it, so a lookup from it finds
+  /// nothing and the banner was silently dropped every time (12 Nov 2026: the first real push reached the owner's Pixel and
+  /// drew nothing; test/push_banner_foreground_test.dart builds that wiring).
   static void show(
     BuildContext context, {
     required String title,
     required String body,
     required NotificationType type,
     VoidCallback? onTap,
+    OverlayState? overlay,
   }) {
-    final OverlayState? overlay = Overlay.maybeOf(context, rootOverlay: true);
-    if (overlay == null) return;
+    final OverlayState? target = overlay ?? Overlay.maybeOf(context, rootOverlay: true);
+    if (target == null) return;
     if (title.trim().isEmpty && body.trim().isEmpty) return;
 
     dismiss();
@@ -81,7 +87,7 @@ class PushBanner {
     );
 
     _entry = entry;
-    overlay.insert(entry);
+    target.insert(entry);
     _timer = Timer(dwell, dismiss);
   }
 

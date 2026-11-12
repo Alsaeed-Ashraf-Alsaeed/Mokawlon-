@@ -51,6 +51,7 @@ import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/chat_nudge.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -1619,5 +1620,30 @@ void main() {
       expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats/$_t1']);
       expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات').evaluate().length], <Object?>[1, 0]);
     });
+  });
+
+  test('A PUSH NAMING THE OPEN ROOM (ChatNudge; owner, 12 Nov 2026: «use FCM to update everything») asks J7 again at once, '
+      'replayed after the last message; a push for another room, or after the room closed, asks nothing, and a closed room stops '
+      'listening', () async {
+    final _Server s = _Server(retries: <int>[]);
+    final ChatApi a = s.api();
+    final int before = ChatNudge.listening;
+    final StreamSubscription<List<ChatMessageModel>> sub = a.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: (Object _) {});
+    await pumpEventQueue();
+    expect(ChatNudge.listening, before + 1, reason: 'the open room listens for pushes');
+    s.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>[''], reason: 'one connection');
+    ChatNudge.conversation('01a0c1d2-0000-7000-8000-00000000ffff');
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>[''], reason: 'a push for another room asks nothing');
+    ChatNudge.conversation(_t1);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>['', _m1], reason: 'asked again at once, replayed after the last message it carried');
+    await sub.cancel();
+    ChatNudge.conversation(_t1);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>['', _m1], reason: 'a room that was left is asked nothing');
+    expect(ChatNudge.listening, before, reason: 'and it no longer listens: nothing is kept for the life of the app');
   });
 }
