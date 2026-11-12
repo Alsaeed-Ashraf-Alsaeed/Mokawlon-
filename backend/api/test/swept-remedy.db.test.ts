@@ -101,7 +101,7 @@ const propertyRow = async (id: string) => (await owner!.query(`SELECT status::te
   EXISTS (SELECT 1 FROM properties_live v WHERE v.id = p.id) AS on_board FROM properties p WHERE id = $1`, [id])).rows[0];
 /** The last decision notice the seller was given about this advertisement. */
 const told = async (id: string) => (await owner!.query(`SELECT title, body FROM notifications
-  WHERE account_id = $1 AND target_id = $2 AND type IN ('listingUpdate', 'propertyUpdate') ORDER BY created_at DESC LIMIT 1`, [A.id, id])).rows[0];
+  WHERE account_id = $1 AND target_id = $2 AND type = 'moderation' ORDER BY created_at DESC LIMIT 1`, [A.id, id])).rows[0];
 
 async function editAndApproveListing(id: string, t: string): Promise<void> {
   assert.deepEqual(await asSeller((tx) => editListing(tx, id, listingDraft(t) as never)), { outcome: 'saved', status: 'pending' });

@@ -75,7 +75,7 @@ const rowOf = async (id) => (await db.query(
 const onTheBoard = async (id) => Number((await db.query(
   'SELECT count(*) FROM sponsored_ads_live WHERE id = $1', [id])).rows[0].count);
 const lastNotice = async (who) => (await db.query(
-  `SELECT title, body FROM notifications WHERE account_id = $1 AND type = 'sponsoredAdUpdate'
+  `SELECT title, body FROM notifications WHERE account_id = $1 AND type = 'moderation'
     ORDER BY created_at DESC, id DESC LIMIT 1`, [who])).rows[0];
 const moderatorsTold = async () => Number((await db.query(
   `SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'system'

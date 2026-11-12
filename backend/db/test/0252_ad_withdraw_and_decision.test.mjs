@@ -150,7 +150,7 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     // copy: `sponsored_ad_form_page.dart` promises «إعلانك يظهر أعلى الصفحة الرئيسية».
     assert.equal(notice.title, 'تم نشر إعلانك المموّل');
     assert.equal(notice.body, 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن أعلى الصفحة الرئيسية');
-    assert.equal(notice.type, 'sponsoredAdUpdate');
+    assert.equal(notice.type, 'moderation');
     assert.equal(notice.target_type, 'sponsoredAd');
     assert.equal(notice.target_id, id);
     assert.equal(notice.by_system, true);

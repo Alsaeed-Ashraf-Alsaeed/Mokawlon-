@@ -619,7 +619,7 @@ describe('publishing a listing (H4, H9)', () => {
       // A moderator deciding on their OWN listing is not notified — which is this case, since
       // the seller and the moderator are the same account here.
       assert.equal(
-        Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'listingUpdate'", [me.id])).rows[0].count),
+        Number((await owner!.query("SELECT count(*) FROM notifications WHERE account_id = $1 AND type = 'moderation'", [me.id])).rows[0].count),
         0, 'a moderator was told about their own decision');
 
       // 0244 — A WITHDRAWN LISTING IS 404 AT THE DOOR, not a decision on a row nobody can

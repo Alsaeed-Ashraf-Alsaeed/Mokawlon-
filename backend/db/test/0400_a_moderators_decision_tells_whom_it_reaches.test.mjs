@@ -103,7 +103,7 @@ const COLS = 'type::text, title, body, target_type::text, target_id, opens::text
 const titled = async (who, title) => (await db.query(`SELECT ${COLS} FROM notifications WHERE account_id = $1 AND title = $2 ORDER BY id`, [who, title])).rows;
 const everything = async (who) => (await db.query(`SELECT ${COLS} FROM notifications WHERE account_id = $1 ORDER BY id`, [who])).rows;
 const noticeCount = async () => (await db.query('SELECT count(*)::int AS n FROM notifications WHERE account_id = ANY($1)', [ids])).rows[0].n;
-const said = (t, body) => ({ type: 'system', title: t, body, target_type: null, target_id: null, opens: null, actor_id: null, by_system: true });
+const said = (t, body) => ({ type: 'moderation', title: t, body, target_type: null, target_id: null, opens: null, actor_id: null, by_system: true });
 
 // ---- fixtures: a row of each kind a report can take down -------------------------------------------------------------------
 const project = async (customer, { status = 'open', published = true } = {}) => (await inEtl(
@@ -309,12 +309,17 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
       const closing = await titled(reporter, CLOSE_TITLE);
       const back = await titled(reporter, BACK_TITLE);
       assert.equal(closing.length, 1, 'CONTROL: the closing told the reporter');
-      assert.deepEqual(back, [{ type: 'system', title: BACK_TITLE, body: BACK_BODY(what), target_type: k.target?.[0] ?? null, target_id: k.target?.[1] ?? null,
+      assert.equal(closing[0].type, 'moderation', 'the closing is a moderation notice (0407)');
+      assert.deepEqual(back, [{ type: 'moderation', title: BACK_TITLE, body: BACK_BODY(what), target_type: k.target?.[0] ?? null, target_id: k.target?.[1] ?? null,
         opens: k.place ?? null, actor_id: null, by_system: true }]);
       // The same tap as the closing's, kind by kind: the two copies of the mapping cannot drift apart unseen.
       assert.deepEqual([back[0].target_type, back[0].target_id, back[0].opens], [closing[0].target_type, closing[0].target_id, closing[0].opens]);
       // Nobody but the reporter, and no note, no outcome ("restored", "taken down"), no moderator anywhere in it.
       for (const who of [k.reported, mod]) assert.deepEqual(await titled(who, BACK_TITLE), []);
+      // 0407: the takedown and the restore the OWNER was told (0377) are moderation notices too, for every kind a report can take down —
+      // report_tells_owner chose its type by the kind (system, requestUpdate, propertyUpdate, listingUpdate, sponsoredAdUpdate) before.
+      const owner = (await db.query('SELECT type::text AS type FROM notifications WHERE account_id = $1 AND title = ANY($2) ORDER BY id', [k.reported, OWNER_TITLES])).rows;
+      assert.deepEqual(owner.map((r) => r.type), ['moderation', 'moderation'], 'the owner\'s takedown and restore notices');
       const all = (await db.query('SELECT title || body AS t FROM notifications WHERE account_id = ANY($1)', [ids])).rows.map((r) => r.t).join(' ');
       assert.ok(!all.includes(SECRET_NOTE), 'the moderator\'s note travelled');
       assert.ok(!back[0].body.includes('أُعيد المحتوى') && !back[0].body.includes('أُخفي'), 'the outcome travelled');
@@ -484,9 +489,9 @@ describe('D3 a review taken down or put back tells the account it is about', () 
     const rid = await fresh();
     await asMod(mod, 'SELECT review_delete($1, $2)', [rid, SECRET_NOTE]);
     await asMod(mod, 'SELECT review_delete($1, $2)', [rid, SECRET_NOTE]);           // already gone: a silent no-op, as before
-    assert.deepEqual((await titled(subject, REMOVED.title)), [{ type: 'system', title: REMOVED.title, body: REMOVED.body, target_type: 'worker', target_id: subject,
+    assert.deepEqual((await titled(subject, REMOVED.title)), [{ type: 'moderation', title: REMOVED.title, body: REMOVED.body, target_type: 'worker', target_id: subject,
       opens: null, actor_id: null, by_system: true }]);
-    assert.deepEqual(await titled(writer, 'تم حذف تقييمك بعد المراجعة'), [{ type: 'system', title: 'تم حذف تقييمك بعد المراجعة', body: 'حذفت الإدارة تقييمك بعد مراجعته.',
+    assert.deepEqual(await titled(writer, 'تم حذف تقييمك بعد المراجعة'), [{ type: 'moderation', title: 'تم حذف تقييمك بعد المراجعة', body: 'حذفت الإدارة تقييمك بعد مراجعته.',
       target_type: 'worker', target_id: subject, opens: null, actor_id: null, by_system: true }], 'CONTROL: the writer\'s notice (0377) is unchanged');
     const all = (await db.query('SELECT title || body AS t, actor_id FROM notifications WHERE account_id = ANY($1)', [ids])).rows;
     assert.ok(all.every((r) => !r.t.includes(SECRET_NOTE) && r.actor_id === null), 'a reason or an actor travelled');
@@ -507,7 +512,7 @@ describe('D3 a review taken down or put back tells the account it is about', () 
     assert.deepEqual((await titled(writer, 'تم إخفاء محتوى لك بعد مراجعة بلاغ')).length, 1, 'CONTROL: 0377\'s C2 to the writer');
     await asMod(mod, 'SELECT report_restore($1, $2)', [rep, SECRET_NOTE]);
     assert.deepEqual((await titled(subject, RETURNED.title)).map((r) => [r.type, r.body, r.target_type, r.target_id, r.opens, r.by_system, r.actor_id]),
-      [['system', RETURNED.body, 'worker', subject, null, true, null]]);
+      [['moderation', RETURNED.body, 'worker', subject, null, true, null]]);
     assert.equal((await titled(writer, 'أُعيد محتواك بعد المراجعة')).length, 1, 'CONTROL: 0377\'s C3 to the writer');
     assert.deepEqual(await titled(writer, RETURNED.title), []);
     // The subject was told two things in all, and the reporter (who is neither) was told neither.
@@ -533,7 +538,7 @@ describe('D3 a review taken down or put back tells the account it is about', () 
     await forget();
     assert.equal((await db.query('SELECT 1 FROM contractor_profiles WHERE account_id = $1', [writer])).rowCount, 0, 'CONTROL: the customer has no contractor profile');
     await asMod(mod, 'SELECT review_delete($1)', [rid]);
-    assert.deepEqual(await titled(writer, REMOVED.title), [{ type: 'system', title: REMOVED.title, body: REMOVED.body, target_type: null, target_id: null,
+    assert.deepEqual(await titled(writer, REMOVED.title), [{ type: 'moderation', title: REMOVED.title, body: REMOVED.body, target_type: null, target_id: null,
       opens: 'account', actor_id: null, by_system: true }]);
   });
 
@@ -597,7 +602,7 @@ describe('D4 a project turned down while open, or approved again, tells the cont
       const out = (await decide(req, 'rejected', 'ملاحظة للعميل')).rows[0].told;
       assert.equal(out, 0, 'a turn-down announces nothing');
       for (const who of [A, B]) {
-        assert.deepEqual(await everything(who), [{ type: 'requestUpdate', title: STOPPED.title, body: STOPPED.body, target_type: null, target_id: null, opens: null,
+        assert.deepEqual(await everything(who), [{ type: 'moderation', title: STOPPED.title, body: STOPPED.body, target_type: null, target_id: null, opens: null,
           actor_id: null, by_system: true }]);
       }
       for (const who of [R, W, H, M]) assert.deepEqual(await everything(who), [], 'a contractor who should not be told was');
@@ -625,7 +630,7 @@ describe('D4 a project turned down while open, or approved again, tells the cont
     const back = (await decide(req, 'open')).rows[0].told;               // rejected -> open, published once: a return
     assert.equal(back, 0, 'a return is not a first publication: the announcement must not run');
     for (const who of [A, B]) {
-      assert.deepEqual(await everything(who), [{ type: 'requestUpdate', title: AGAIN.title, body: AGAIN.body, target_type: 'request', target_id: req, opens: null,
+      assert.deepEqual(await everything(who), [{ type: 'moderation', title: AGAIN.title, body: AGAIN.body, target_type: 'request', target_id: req, opens: null,
         actor_id: null, by_system: true }]);
     }
     // And no contractor anywhere was told «a new project» again.
@@ -669,7 +674,11 @@ describe('D4 a project turned down while open, or approved again, tells the cont
 
 // ======================================================================================================================
 describe('0400 the four definers are their previous bodies plus the blocks that name 0400, and the grants say who may call what', () => {
+  // 0407 and 0408 restate three of the four (report_tells_owner, review_delete, request_review) to move their notices to the type
+  // `moderation`, so what is INSTALLED for those three is theirs, and the 0407 test holds it. What these three tests hold is 0400's
+  // own text: the body its migration wrote, read from the migration. report_restore was not restated: it is read installed.
   const installed = async (sig) => (await db.query('SELECT prosrc FROM pg_proc WHERE oid = $1::regprocedure', [sig])).rows[0].prosrc;
+  const m400 = () => read('0400_a_moderators_decision_tells_whom_it_reaches.sql');
   const bodyOf = (sql, re, what) => { const m = sql.match(re); assert.ok(m, `${what} was not found in its migration`); return m[1]; };
   /** The text from `from` to the end of `to` (inclusive), which must be there exactly once. */
   const piece = (src, from, to) => {
@@ -682,7 +691,7 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
 
   test('report_tells_owner is 0377\'s body with one line inserted, at the end', async () => {
     const original = bodyOf(m377(), /CREATE FUNCTION report_tells_owner\(p_report uuid, p_restored boolean\) RETURNS void\nLANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/, 'report_tells_owner');
-    const now = await installed('report_tells_owner(uuid,boolean)');
+    const now = bodyOf(m400(), /CREATE OR REPLACE FUNCTION report_tells_owner\(p_report uuid, p_restored boolean\) RETURNS void\nLANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/, 'report_tells_owner in 0400');
     const block = piece(now, '  -- 0400 (NOTIFY-ALL D3)', 'PERFORM review_tells_subject(r.content_id, p_restored); END IF;\n');
     assert.ok(block.length < 400, 'the inserted block was not isolated');
     assert.equal(now.replace(block, ''), original, 'removing the 0400 block does not give back 0377 — the restatement changed something else');
@@ -709,7 +718,7 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
 
   test('review_delete is 0377\'s body with one line inserted, inside the block that already tells the writer', async () => {
     const original = bodyOf(m377(), /CREATE OR REPLACE FUNCTION public\.review_delete\(p_review uuid, p_reason text DEFAULT NULL::text\)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS \$function\$([\s\S]*?)\$function\$;/, 'review_delete');
-    const now = await installed('review_delete(uuid,text)');
+    const now = bodyOf(m400(), /CREATE OR REPLACE FUNCTION public\.review_delete\(p_review uuid, p_reason text DEFAULT NULL::text\)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS \$function\$([\s\S]*?)\$function\$;/, 'review_delete in 0400');
     const block = piece(now, '    -- 0400 (NOTIFY-ALL D3)', 'PERFORM review_tells_subject(p_review, false);\n');
     assert.ok(block.length < 300);
     assert.equal(now.replace(block, ''), original, 'removing the 0400 line does not give back 0377 — the restatement changed something else');
@@ -718,7 +727,7 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
 
   test('request_review is 0392\'s body with one block inserted, after the customer\'s notice and before the first-publication return', async () => {
     const original = bodyOf(read('0392_every_contractor_hears_of_a_new_project.sql'), /CREATE OR REPLACE FUNCTION request_review\(p_id uuid, p_status request_status, p_note text DEFAULT NULL\)\nRETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/, 'request_review');
-    const now = await installed('request_review(uuid,request_status,text)');
+    const now = bodyOf(m400(), /CREATE OR REPLACE FUNCTION request_review\(p_id uuid, p_status request_status, p_note text DEFAULT NULL\)\nRETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS \$\$([\s\S]*?)\$\$;/, 'request_review in 0400');
     const block = piece(now, '  -- 0400 (NOTIFY-ALL D4)', '     WHERE o.request_id = p_id AND o.status = \'pending\' AND o.contractor_id <> me;\n  END IF;\n\n');
     assert.ok(block.length < 2100 && block.includes('INSERT INTO notifications'), 'the inserted block was not isolated');
     assert.equal(now.replace(block, ''), original, 'removing the 0400 block does not give back 0392 — the restatement changed something else');

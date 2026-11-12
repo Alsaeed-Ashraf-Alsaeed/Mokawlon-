@@ -99,9 +99,12 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     assert.deepEqual(box.respondent.map((r) => [r.title, r.body]), [['قُدّمت شكوى بحقك', `سُجّلت الشكوى رقم ${ISO(c)} بحقك وهي قيد المراجعة.`]]);
     // No actor and no content target; since 0375 it opens its case (the case's id, `opens = 'complaint'`).
     const caseId = (await db.query('SELECT id FROM complaints WHERE case_number = $1', [c])).rows[0].id;
-    assert.deepEqual(box.respondent.map((r) => [r.type, r.by_system, r.actor_id, r.target_type, r.target_id]), [['system', true, null, null, caseId]]);
+    assert.deepEqual(box.respondent.map((r) => [r.type, r.by_system, r.actor_id, r.target_type, r.target_id]), [['moderation', true, null, null, caseId]]);
     assert.deepEqual([box.complainant.length, box.modA.map((r) => r.title), box.modB.map((r) => r.title), box.customer.length],
       [0, [DIGEST.complaints], [DIGEST.complaints], 0]);
+    // 0407, in the SAME run: what the case tells the person it is about is a moderation notice (it always shows); the doorbell that
+    // tells the MODERATORS stays `system` — it is no decision about anybody, and its dedupe reads that type.
+    assert.deepEqual([...box.modA, ...box.modB].map((r) => r.type), ['system', 'system'], 'the moderators\' doorbell changed type');
   });
 
   test('every later step: a reply, an attachment and a withdrawal tell the respondent; a decision tells both, each in their own words; an internal line nobody', async () => {
@@ -123,6 +126,8 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
       [`سُحبت الشكوى ${ISO(c)}`, 'سحب مقدم الشكوى شكواه.'],
     ]);
     assert.deepEqual([box.modA.length, box.modB.length], [0, 0], 'the deciding moderator was told of their own decision, or a moderator of a reply');
+    // 0407: the decision told to both, and the respondent's reply, attachment and withdrawal, are all moderation notices.
+    assert.deepEqual([...box.complainant, ...box.respondent].map((r) => r.type), Array(5).fill('moderation'));
     // A file landing once the case is closed is the register's own line (0278): public false, nobody told.
     const [{ v: landed }] = await as(null, "SELECT complaint_evidence_complete($1, $2, 2, 900, 'image/jpeg') AS v", [c, LOCAL(PH.complainant)]);
     const [{ pub }] = (await db.query('SELECT t.public AS pub FROM complaint_timeline t JOIN complaints k ON k.id = t.complaint_id WHERE k.case_number = $1 ORDER BY t.ordinal DESC LIMIT 1', [c])).rows;
@@ -141,6 +146,10 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     assert.deepEqual(t.respondent, [`تظلّم على قرار الشكوى ${ISO(c)}`, `رد جديد على الشكوى ${ISO(c)}`]);
     assert.deepEqual([t.modA, t.modB, t.complainant], [[DIGEST.complaints], [DIGEST.complaints], []]);
     assert.deepEqual((await inboxes()).respondent[0].body, 'قدّم مقدم الشكوى تظلمًا على القرار، وهو قيد النظر.');
+    // 0407: the appeal and the reply tell the respondent as moderation notices; the moderators' notice of the appeal stays `system`.
+    const boxes = await inboxes();
+    assert.deepEqual([boxes.respondent.map((r) => r.type), [...boxes.modA, ...boxes.modB].map((r) => r.type)],
+      [['moderation', 'moderation'], ['system', 'system']]);
   });
 
   test('a decision on a case filed by a phone with no account, or against nobody, tells whoever is there; a moderator who decides their own case is not told', async () => {

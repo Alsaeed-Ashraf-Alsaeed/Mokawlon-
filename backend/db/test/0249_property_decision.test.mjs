@@ -124,7 +124,7 @@ describe('0249 the decision, and the notice', () => {
     const [notice] = (await noticesFor(me)).slice(-1);
     assert.equal(notice.title, 'تم نشر إعلانك العقاري');
     assert.equal(notice.body, 'إعلانك "فيلا للبيع في حي النرجس" ظاهر الآن في قسم العقارات');
-    assert.equal(notice.type, 'propertyUpdate');
+    assert.equal(notice.type, 'moderation');
     assert.equal(notice.target_type, 'property');
     assert.equal(notice.target_id, id);
     assert.equal(notice.actor_id, mod);

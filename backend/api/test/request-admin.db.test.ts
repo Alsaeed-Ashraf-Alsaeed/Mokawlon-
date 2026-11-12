@@ -187,7 +187,7 @@ describe('the decision (D21)', () => {
       assert.deepEqual(r.json(), { status: 'open', announced: everyone });
       const row = (await owner!.query('SELECT status::text AS status, published_at FROM requests WHERE id = $1', [id])).rows[0];
       assert.equal(row.status, 'open'); assert.ok(row.published_at);
-      assert.equal((await notices(customer.id, 'requestUpdate')).at(-1)?.title, 'تم نشر مشروعك');
+      assert.equal((await notices(customer.id, 'moderation')).at(-1)?.title, 'تم نشر مشروعك');
       const told = await notices(contractor.id, 'matchingProject');
       assert.equal(told.at(-1)?.title, 'مشروع جديد يناسب تخصصك'); assert.match(told.at(-1)!.body, /45,000 ريال/);
       // On the board now, and a second decision announces nobody.
@@ -205,7 +205,7 @@ describe('the decision (D21)', () => {
       assert.equal((await decide(app, moderator, id, { status: 'rejected', note: '  نحتاج صورًا أوضح للموقع  ' })).statusCode, 200);
       const mine = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: customer.headers })).json();
       assert.equal(mine.status, 'rejected'); assert.equal(mine.reviewNote, 'نحتاج صورًا أوضح للموقع');
-      assert.match((await notices(customer.id, 'requestUpdate')).at(-1)!.body, /نحتاج صورًا أوضح للموقع/);
+      assert.match((await notices(customer.id, 'moderation')).at(-1)!.body, /نحتاج صورًا أوضح للموقع/);
       assert.deepEqual(refusal(await decide(app, moderator, NOWHERE, { status: 'open' })), { status: 404, code: 'not_found' });
       const withdrawn = await posted(app); await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [withdrawn]);
       assert.deepEqual(refusal(await decide(app, moderator, withdrawn, { status: 'open' })), { status: 404, code: 'not_found' });

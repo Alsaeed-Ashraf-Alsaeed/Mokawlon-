@@ -238,7 +238,7 @@ describe('0387 a report leaving the queue tells its reporter', () => {
     } catch (e) { await db.query('ROLLBACK'); throw e; }
   };
   const SAID = (what) => `راجع فريق مقاولون بلاغك عن ${what}. شكرًا لك.`;
-  const row = (what, target_type, target_id, opens = null) => ({ type: 'system', title: 'راجعنا بلاغك', body: SAID(what),
+  const row = (what, target_type, target_id, opens = null) => ({ type: 'moderation', title: 'راجعنا بلاغك', body: SAID(what),
     target_type, target_id, opens, actor_id: null, by_system: true });
 
   test('N4: closed, the reporter is told it was looked at, never what was done; the advert\'s page is the tap', async () => {

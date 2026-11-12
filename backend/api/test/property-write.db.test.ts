@@ -821,7 +821,7 @@ describe('the moderator\'s queue and decision (G13, G14)', () => {
           WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`, [them])).rows[0];
       assert.equal(notice.title, 'لم يتم نشر إعلانك العقاري');
       assert.equal(notice.body, 'إعلانك "فيلا ثانية للبيع": رقم الترخيص لا يطابق الإعلان');
-      assert.equal(notice.type, 'propertyUpdate');
+      assert.equal(notice.type, 'moderation');
 
       // A WITHDRAWN advertisement is a 404: the door agrees with the queue that showed nothing.
       const late = await app.inject({

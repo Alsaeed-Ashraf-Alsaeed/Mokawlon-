@@ -108,7 +108,7 @@ describe('0243 the decision, and the notice', () => {
     assert.equal(Number((await db.query('SELECT count(*) FROM listings_live WHERE id = $1', [id])).rows[0].count), 1);
 
     const notice = await noticeFor(seller);
-    assert.equal(notice.type, 'listingUpdate');
+    assert.equal(notice.type, 'moderation');
     assert.equal(notice.title, 'تم نشر عرضك في السوق');
     assert.equal(notice.body, 'عرضك "أسمنت مقاوم للكبريتات" ظاهر الآن في سوق المواد والمعدات');
     assert.deepEqual([notice.target_type, notice.target_id], ['listing', id]);

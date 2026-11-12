@@ -104,7 +104,7 @@ describe('the sweep ends what has ended, and only that', () => {
     assert.equal(await sweep(), 1);
     assert.deepEqual(await state(lapsed),
       { suspended_at: null, suspended_until: null, suspended_by: null, suspension_reason: null });
-    assert.deepEqual(await notices(lapsed), [{ type: 'system', title: TITLE, body: BODY, by_system: true }]);
+    assert.deepEqual(await notices(lapsed), [{ type: 'moderation', title: TITLE, body: BODY, by_system: true }]);
     assert.equal(await one('SELECT owner_visible AS v FROM properties WHERE id = $1', [property]), true,
       'the advert did not come back');
   });
@@ -199,7 +199,7 @@ describe("a moderator's lift tells the person too", () => {
       await app.query('COMMIT');
     } catch (e) { await app.query('ROLLBACK'); throw e; }
     assert.equal((await state(target)).suspended_at, null, 'CONTROL: the lift ran');
-    assert.deepEqual(await notices(target), [{ type: 'system', title: TITLE, body: BODY, by_system: true }]);
+    assert.deepEqual(await notices(target), [{ type: 'moderation', title: TITLE, body: BODY, by_system: true }]);
     assert.equal(await one(
       `SELECT count(*)::int AS v FROM account_moderation WHERE account_id = $1 AND action = 'unsuspend'`, [target]), 1);
   });

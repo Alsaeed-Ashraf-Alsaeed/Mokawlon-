@@ -104,7 +104,7 @@ describe('0351 the verdict tells the contractor', () => {
     const [n] = told;
     assert.equal(n.title, 'لم يتم قبول طلب التوثيق');
     assert.equal(n.body, 'الصورة غير واضحة', 'the body is not the note the request now holds');
-    assert.equal(n.type, 'system');
+    assert.equal(n.type, 'moderation');
     assert.equal(n.target_type, 'worker');
     assert.equal(n.target_id, id.a, 'the tap does not open the contractor\'s own profile');
     assert.equal(n.by_system, true, 'the notice is metered against the moderator');

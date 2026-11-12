@@ -160,7 +160,7 @@ describe('0264 names, oracle, grants', () => {
       assert.deepEqual(await refusalOf(() => decide(bad, 'open')), { code: '23503', constraint: 'request_reviewable' });
     const withdrawn = await project(); await db.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [withdrawn]);
     assert.deepEqual(await refusalOf(() => decide(withdrawn, 'open')), { code: '23503', constraint: 'request_reviewable' }, 'a withdrawn project was decided on');
-    assert.equal((await told(withdrawn)).length + (await told(withdrawn, 'requestUpdate')).length, 0);
+    assert.equal((await told(withdrawn)).length + (await told(withdrawn, 'moderation')).length, 0);
     for (const s of ['pending', 'inProgress', 'completed', 'closed', null])
       assert.deepEqual(await refusalOf(() => decide(id, s)), { code: '22023', constraint: 'decision_required' }, String(s));
   });
@@ -203,7 +203,7 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     for (const i of [...B.slice(0, 12), 28]) assert.ok(who.has(con[i]), `contractor ${i} was not told`);
     for (const i of [26, 27, 29, 30]) assert.ok(!who.has(con[i]), `contractor ${i} was told past the caps`);
     // And the customer, in the sibling doors' shape.
-    const c = await told(id, 'requestUpdate');
+    const c = await told(id, 'moderation');
     assert.deepEqual(c.map((x) => [x.account_id, x.title, x.body, x.actor_id, x.by_system]),
       [[ids.customer, 'تم نشر مشروعك', `مشروعك "${excerpt(40)}" ظاهر الآن للمقاولين، وسيصلك عرض قريبًا`, ids.moderator, true]]);
   });
@@ -215,7 +215,7 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     assert.equal(Number((await decide(id, 'open')).rows[0].announced), 0, 'a re-publication announced the project again');
     assert.equal((await told(id)).length, 25);
     assert.equal((await toldTheRest(id)).length, first - 25, 'a re-publication told the rest again');
-    assert.equal((await told(id, 'requestUpdate')).length, 3);
+    assert.equal((await told(id, 'moderation')).length, 3);
   });
   test('the place: a region reaches every city in it; no place reaches everyone; no budget, no budget words', async () => {
     const inRegion = await project({ city: region, trades: [tradeA], budgetMax: 0 });
@@ -236,10 +236,10 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     await decide(id, 'rejected', '  ' + 'أ'.repeat(600));
     let r = await row(id);
     assert.equal(r.status, 'rejected'); assert.equal(r.review_note.length, 500); assert.equal(r.published_at, null);
-    let c = (await told(id, 'requestUpdate')).at(-1);
+    let c = (await told(id, 'moderation')).at(-1);
     assert.equal(c.title, 'لم يتم نشر مشروعك'); assert.equal(c.body, `مشروعك "${excerpt(30)}": ${'أ'.repeat(80)}…`);
     await decide(id, 'rejected', null);
-    c = (await told(id, 'requestUpdate')).at(-1);
+    c = (await told(id, 'moderation')).at(-1);
     assert.equal(c.body, `مشروعك "${excerpt(40)}" لم يُقبل. يمكنك تعديله وإعادة إرساله`);
     assert.equal((await row(id)).review_note, '');
     await decide(id, 'rejected', 'صور غير واضحة'); await decide(id, 'open', 'ignored on approval');
@@ -308,7 +308,7 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     const ownAnnounced = Number((await decide(own, 'open')).rows[0].announced);
     assert.equal((await told(own)).length, 12);
     assert.equal(ownAnnounced, 12 + (await toldTheRest(own)).length);
-    assert.equal((await told(own, 'requestUpdate')).length, 0);
+    assert.equal((await told(own, 'moderation')).length, 0);
   });
 });
 

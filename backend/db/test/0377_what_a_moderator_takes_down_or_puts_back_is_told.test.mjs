@@ -86,11 +86,11 @@ describe('0377 a takedown and its undoing tell the owner', () => {
     const req = await request();
     const rep = await file(ids.reporter, ids.customer, 'askedService', req);
     await asModerator("SELECT report_resolve($1, 'resolved', 'ملاحظة المشرف الخاصة', true)", [rep]);
-    assert.deepEqual(await told(ids.customer), [{ type: 'requestUpdate', title: 'تم إخفاء محتوى لك بعد مراجعة بلاغ', body: 'أُخفي طلبك بعد مراجعة بلاغ عليه.',
+    assert.deepEqual(await told(ids.customer), [{ type: 'moderation', title: 'تم إخفاء محتوى لك بعد مراجعة بلاغ', body: 'أُخفي طلبك بعد مراجعة بلاغ عليه.',
       target_type: null, target_id: null, opens: 'myRequests', actor_id: null, by_system: true }]);
     await asModerator("SELECT report_restore($1, 'ملاحظة المشرف الخاصة')", [rep]);
     const [, back] = await told(ids.customer);
-    assert.deepEqual(back, { type: 'requestUpdate', title: 'أُعيد محتواك بعد المراجعة', body: 'أُعيد طلبك بعد المراجعة.',
+    assert.deepEqual(back, { type: 'moderation', title: 'أُعيد محتواك بعد المراجعة', body: 'أُعيد طلبك بعد المراجعة.',
       target_type: 'request', target_id: req, opens: null, actor_id: null, by_system: true });
     assert.deepEqual([await told(ids.reporter), await told(ids.moderator)], [[], []], 'the reporter or the moderator was told');
     const { rows } = await db.query("SELECT count(*)::int AS n FROM notifications WHERE account_id = $1 AND body LIKE '%ملاحظة المشرف%'", [ids.customer]);
@@ -108,7 +108,7 @@ describe('0377 a takedown and its undoing tell the owner', () => {
     await asModerator("SELECT report_resolve($1, 'resolved', NULL, true)", [first]);
     await asModerator("SELECT report_resolve($1, 'resolved', NULL, true)", [second]);
     assert.deepEqual((await told(ids.customer)).map((r) => [r.type, r.body, r.opens]),
-      [['propertyUpdate', 'أُخفي إعلانك العقاري بعد مراجعة بلاغ عليه.', 'myProperties']]);
+      [['moderation', 'أُخفي إعلانك العقاري بعد مراجعة بلاغ عليه.', 'myProperties']]);
     // The second report took nothing down, so its restore has nothing to put back — refused, and told nobody.
     await assert.rejects(() => asModerator('SELECT report_restore($1)', [second]), (e) => e.constraint === 'restore_nothing');
     await asModerator('SELECT report_restore($1)', [first]);
@@ -133,12 +133,12 @@ describe('0377 a takedown and its undoing tell the owner', () => {
     await asModerator("SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
     await asModerator('SELECT report_restore($1)', [rep]);
     assert.deepEqual((await told(ids.customer)).map((r) => [r.type, r.body, r.target_type, r.target_id, r.opens]), [
-      ['system', 'أُخفي تقييمك بعد مراجعة بلاغ عليه.', 'worker', ids.contractor, null],
-      ['system', 'أُعيد تقييمك بعد المراجعة.', 'worker', ids.contractor, null]]);
+      ['moderation', 'أُخفي تقييمك بعد مراجعة بلاغ عليه.', 'worker', ids.contractor, null],
+      ['moderation', 'أُعيد تقييمك بعد المراجعة.', 'worker', ids.contractor, null]]);
     await forget();
     await asModerator("SELECT review_delete($1, 'سبب المشرف الخاص')", [rid]);
     await asModerator("SELECT review_delete($1, 'سبب المشرف الخاص')", [rid]);
-    assert.deepEqual(await told(ids.customer), [{ type: 'system', title: 'تم حذف تقييمك بعد المراجعة', body: 'حذفت الإدارة تقييمك بعد مراجعته.',
+    assert.deepEqual(await told(ids.customer), [{ type: 'moderation', title: 'تم حذف تقييمك بعد المراجعة', body: 'حذفت الإدارة تقييمك بعد مراجعته.',
       target_type: 'worker', target_id: ids.contractor, opens: null, actor_id: null, by_system: true }]);
     // `told` reads the WRITER's three titles only. Since 0400 the reviewed contractor has a notice of their own, under another
     // title (0400's test holds its words); what this holds is that they were not sent the writer's.

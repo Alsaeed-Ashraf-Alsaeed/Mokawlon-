@@ -672,7 +672,7 @@ describe('the moderator\'s queue and decision (I10, I11)', () => {
           WHERE account_id = $1 ORDER BY created_at DESC LIMIT 1`, [them])).rows[0];
       assert.equal(notice.title, 'لم يتم نشر إعلانك المموّل');
       assert.equal(notice.body, 'إعلانك "إعلان ثانٍ": المحتوى لا يطابق شروط النشر');
-      assert.equal(notice.type, 'sponsoredAdUpdate');
+      assert.equal(notice.type, 'moderation');
 
       // A withdrawn announcement is a 404, and `pending` is not a decision a route may make.
       assert.equal((await app.inject({ method: 'POST', url: `/api/v1/admin/ads/${gone}/decision`,
