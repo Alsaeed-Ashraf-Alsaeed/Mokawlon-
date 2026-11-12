@@ -2861,3 +2861,11 @@ The thread a deal is shown in is one ORDER BY with three ranks: the pair's threa
 For each rank of a fallback, and for each tiebreak inside one, write the fixture where the wrong choice is available and differs from the right one. A fixture with one candidate cannot tell an order from its reverse.
 
 The same round's app half had the same shape one layer up: a field the page's read parsed (the poster's picture) was then dropped by the page's own merge, which copied eleven named fields into the card's row. The parser test was green. Test at the widget that draws the field, from the read the page makes.
+
+## 2026-11-12 — An absence assertion is only as good as the filter it reads through: control the filter before you trust a «nobody was told» (general, G3)
+
+0437's test read each inbox through one helper: the notices whose title is one of the two G3 titles, `title = ANY($2)`, the titles taken from the expected rows. One expected row was a function (`AGAIN(req)`, because its target is the project), so `AGAIN.title` was `undefined`, the array held one title and a NULL, and the helper could never return a «came back» notice. The positive tests went red and showed it. But every assertion of the form «a restore that put nothing back told nobody», «a project out of view is not told it came back», «a refused restore told nobody» was green through the same helper, and each would have stayed green with the notice written: they read through a filter that could not see it.
+
+The shape is wider than a typo. A «nobody» assertion is a claim about a set, and it is only as strong as the query that draws the set. When the query's inputs come from the expectations (a title, a type, a target read off an expected object), a wrong input turns every absence check that uses it into a pass, and nothing else in the run disagrees unless a positive check reads through the same filter.
+
+Two habits. Assert the filter's inputs before using them (here: each title is a non-empty string, a CONTROL at load). And let every absence check have a twin that reads through the same helper and must see something: the same file's positive arm, or a deliberate write the helper has to find. A «nobody» that has never been seen to be «somebody» through the same filter has not been tested.

@@ -89,7 +89,7 @@ const ALL = [...Object.keys(M0407), ...Object.keys(M0408)];
 // ---- what the catalogue must say, written out by hand -----------------------------------------------------------------------------
 /** The quoted notification-type names in each installed body: [moderation, system, matchingProject]. */
 const TYPES = {
-  report_tells_owner: [1, 0, 0],                // the variable's one value; the assignments are asserted gone below
+  report_tells_owner: [2, 0, 0],                // the variable's one value, and the notice to the contractors on a project (0437, D4's type); the assignments are asserted gone below
   report_tells_reporter: [1, 0, 0], report_restore_tells_reporter: [1, 0, 0], review_delete: [1, 0, 0], review_tells_subject: [1, 0, 0],
   verification_decide: [1, 0, 0],
   trg_complaint_step_tells: [2, 2, 0],          // the decision and the respondent's steps move; the moderators' doorbell and its dedupe stay `system`
