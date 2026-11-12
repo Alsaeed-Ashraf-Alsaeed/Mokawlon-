@@ -12,16 +12,20 @@
 // their live property ads, their goods listings and their projects, each drawn with the very card its board draws and opened the
 // way the board opens it. A tab is read the first time it is shown (one page of 15, newest first) and kept while another is shown;
 // «عرض المزيد» reads the next page. The tab shown first is the kind of thing the profile was reached through.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/public_profile_api.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart' show UserModel;
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/pages/each_worker_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
@@ -77,8 +81,49 @@ void openPublicRatings(BuildContext context, PublicProfileStore store, ProfileDo
   ));
 }
 
+/// Opens [slug]'s contractor page in place of the route it is called from, and says whether it did.
+///
+/// The owner, 12 Nov 2026: a tap on whoever published something shows their profile, «for contractor the current profile
+/// page is good but also add their listings». So a contractor reached through any door is shown THEIR CONTRACTOR PAGE
+/// (portfolio, reviews, and now what they publish), not the general profile. False, and nothing pushed, when the page cannot
+/// be built: no [UsersCubit] above the route (a test, a stand-alone screen) or the contractor could not be read. The caller
+/// then shows the general profile, which is never wrong, only less.
+typedef ContractorPageOpener = Future<bool> Function(BuildContext context, String slug);
+
+Future<bool> openContractorPageInPlace(BuildContext context, String slug) async {
+  final UsersCubit users;
+  try {
+    users = context.read<UsersCubit>();
+  } catch (_) {
+    return false;
+  }
+  final UserModel? worker;
+  try {
+    worker = await users.loadProfile(slug);
+  } catch (_) {
+    return false;
+  }
+  if (worker == null || !context.mounted) return false;
+  Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => EachWorkerPage(worker: worker!)));
+  return true;
+}
+
 class PublicProfilePage extends StatefulWidget {
-  const PublicProfilePage({super.key, required this.door, required this.thing, this.store});
+  const PublicProfilePage({
+    super.key,
+    required this.door,
+    required this.thing,
+    this.store,
+    this.initial,
+    this.openContractor = openContractorPageInPlace,
+  });
+
+  /// The profile the opener already read through the same door (the ad's publisher row reads it to draw the avatar), so the
+  /// page does not ask for it twice.
+  final PublicProfile? initial;
+
+  /// Where a contractor goes instead (see [openContractorPageInPlace]); a test hands its own.
+  final ContractorPageOpener openContractor;
 
   final ProfileDoor door;
 
@@ -94,9 +139,20 @@ class PublicProfilePage extends StatefulWidget {
 
 class _PublicProfilePageState extends State<PublicProfilePage> {
   late final PublicProfileStore _store = widget.store ?? PublicProfileApi.fromEnvironment();
-  late Future<PublicProfile?> _profile = _store.load(widget.door, widget.thing);
+  late Future<PublicProfile?> _profile = _load(widget.initial);
 
-  void _retry() => setState(() => _profile = _store.load(widget.door, widget.thing));
+  void _retry() => setState(() => _profile = _load(null));
+
+  /// The profile, or, for a contractor whose page can be opened, a wait that never ends: the contractor page is replacing
+  /// this route, and the spinner is what shows under it while it slides in (never the general profile for a beat).
+  Future<PublicProfile?> _load(PublicProfile? known) async {
+    final PublicProfile? p = known ?? await _store.load(widget.door, widget.thing);
+    final String slug = p?.contractorSlug?.trim() ?? '';
+    if (p != null && p.isContractor && slug.isNotEmpty && mounted && await widget.openContractor(context, slug)) {
+      return Completer<PublicProfile?>().future;
+    }
+    return p;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -284,8 +340,10 @@ class _PublicListsSectionState extends State<PublicListsSection> {
   }
 
   Widget _row(BuildContext context, Object item) => switch (item) {
-        Property p => PropertyListTile(property: p, onTap: () => openPropertyPage(context, p)),
-        Listing l => ListingListTile(listing: l, onTap: () => openListingPage(context, l)),
+        // Each with its status, «متاح» or «محجوز» (owner, 12 Nov 2026: «with the status of all the listings»; only live ones
+        // are on this wire, as he chose: sold and closed stay the owner's own).
+        Property p => PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), showAvailable: true),
+        Listing l => ListingListTile(listing: l, onTap: () => openListingPage(context, l), showAvailable: true),
         AskedService r => Padding(
             padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
             child: ProjectCard(askedService: r, onTap: () => _openProject(context, r)),

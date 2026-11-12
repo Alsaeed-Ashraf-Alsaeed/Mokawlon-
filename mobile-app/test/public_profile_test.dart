@@ -322,7 +322,8 @@ void main() {
     String src(String path) => File(path).readAsStringSync();
     final Map<String, String> entries = <String, String>{
       'lib/ui/pages/chat_room_page.dart': 'PublicProfilePage(door: ProfileDoor.thread, thing: widget.chatId)',
-      'lib/ui/pages/property_page.dart': 'PublicProfilePage(door: ProfileDoor.property, thing: property.id)',
+      // The profile already read for the row's avatar travels with it (taker, 12 Nov: the publisher's picture on the ad).
+      'lib/ui/pages/property_page.dart': 'PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile',
       'lib/ui/pages/listing_page.dart': 'PublicProfilePage(door: ProfileDoor.listing, thing: listing.id)',
       'lib/ui/pages/full_asked_service_page.dart': 'PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId)',
       'lib/ui/pages/ratings_page.dart': 'PublicProfilePage(door: ProfileDoor.review, thing: item.id)',
@@ -508,8 +509,136 @@ void main() {
 
   test('S-C2 A CARD OPENS AS ITS BOARD OPENS IT (the detail pages are heavy, so this reads the source)', () {
     final String page = File('lib/ui/pages/public_profile_page.dart').readAsStringSync();
-    expect(page, contains('Property p => PropertyListTile(property: p, onTap: () => openPropertyPage(context, p)),'));
-    expect(page, contains('Listing l => ListingListTile(listing: l, onTap: () => openListingPage(context, l)),'));
+    // ... each with its status, «متاح» as well as «محجوز» (taker, 12 Nov: «with the status of all the listings»).
+    expect(page, contains('Property p => PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), showAvailable: true),'));
+    expect(page, contains('Listing l => ListingListTile(listing: l, onTap: () => openListingPage(context, l), showAvailable: true),'));
     expect(page, contains('BlocProvider<UsersCubit>.value(value: users, child: FullAskedServcePoge(askedService: project))'));
+  });
+
+  // The owner, 12 Nov 2026: a tap on whoever published something shows their profile, «for contractor the current profile
+  // page is good but also add their listings with the status of all the listings». Every door goes through this page, so a
+  // contractor reached through ANY of them is shown their contractor page.
+  group('a contractor is shown their contractor page', () {
+    testWidgets('a contractor with a page: the page is opened in place with their slug, and the general profile is never drawn',
+        (WidgetTester tester) async {
+      final List<String> opened = <String>[];
+      final _Store store = _Store(PublicProfile.tryParse(_body(kind: 'contractor', slug: 'sultan-1')));
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: PublicProfilePage(
+            door: ProfileDoor.property,
+            thing: 'p1',
+            store: store,
+            openContractor: (BuildContext context, String slug) async {
+              opened.add(slug);
+              return true;
+            },
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.pump();
+      expect(opened, <String>['sultan-1']);
+      expect(find.text('سلطان'), findsNothing, reason: 'the general profile does not flash before the contractor page');
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(store.calls.where((String c) => c.startsWith('properties') || c.startsWith('listings') || c.startsWith('projects')),
+          isEmpty, reason: 'nothing of the general page is read');
+    });
+
+    testWidgets('when the contractor page cannot be built, the general profile is shown, never nothing', (WidgetTester tester) async {
+      final List<String> opened = <String>[];
+      await _pump(
+        tester,
+        PublicProfilePage(
+          door: ProfileDoor.listing,
+          thing: 'l1',
+          store: _Store(PublicProfile.tryParse(_body(kind: 'contractor', slug: 'sultan-1'))),
+          openContractor: (BuildContext context, String slug) async {
+            opened.add(slug);
+            return false;
+          },
+        ),
+      );
+      expect(opened, <String>['sultan-1']);
+      expect(find.text('سلطان'), findsOneWidget);
+      expect(find.text(kPublicContractor), findsOneWidget);
+    });
+
+    testWidgets('a customer, and a contractor with no page (no slug), stay on the general profile; the opener is not asked',
+        (WidgetTester tester) async {
+      for (final Map<String, dynamic> body in <Map<String, dynamic>>[_body(), _body(kind: 'contractor')]) {
+        final List<String> opened = <String>[];
+        await _pump(
+          tester,
+          PublicProfilePage(
+            key: UniqueKey(),
+            door: ProfileDoor.thread,
+            thing: 't1',
+            store: _Store(PublicProfile.tryParse(body)),
+            openContractor: (BuildContext context, String slug) async {
+              opened.add(slug);
+              return true;
+            },
+          ),
+        );
+        expect(opened, isEmpty, reason: '${body['kind']}');
+        expect(find.text('سلطان'), findsOneWidget);
+      }
+    });
+
+    testWidgets('a profile handed in is not read again (the ad\'s publisher row already read it)', (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.property, thing: 'p1', store: store, initial: PublicProfile.tryParse(_body())));
+      expect(store.calls.where((String c) => c.startsWith('load')), isEmpty);
+      expect(find.text('سلطان'), findsOneWidget);
+    });
+
+    test('the default opener needs the app\'s UsersCubit and goes there by the slug, replacing the route', () {
+      final String src = File('lib/ui/pages/public_profile_page.dart').readAsStringSync();
+      expect(src, contains('this.openContractor = openContractorPageInPlace,'));
+      expect(src, contains('worker = await users.loadProfile(slug);'));
+      expect(src, contains('Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => EachWorkerPage(worker: worker!)));'));
+    });
+  });
+
+  group('each ad on a person\'s lists shows its status', () {
+    testWidgets('a property: «متاح» when available, «محجوز» (and no «متاح») when reserved', (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      final Property reserved = Property.fromJson(
+          propertyJsonFromApi(<String, dynamic>{..._propertyCard('b'), 'dealStatus': 'reserved'}, _names), id: 'b', isCard: true);
+      store.pages['properties|'] = (<Object>[_property('a'), reserved], null);
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.property, thing: 'a', store: store));
+      await tester.scrollUntilVisible(find.byKey(const ValueKey<String>('propertyStatusAvailable')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('محجوز'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('محجوز'), findsOneWidget, reason: 'the reserved one says so');
+      expect(find.text('متاح'), findsOneWidget, reason: 'and only the available one says «متاح»');
+    });
+
+    testWidgets('a good: the same', (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      final Listing reserved = Listing.fromJson(
+          listingJsonFromApi(<String, dynamic>{..._listingCard('b'), 'dealStatus': 'reserved'}, _names), id: 'b', isCard: true);
+      store.pages['listings|'] = (<Object>[_listing('a'), reserved], null);
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.listing, thing: 'a', store: store));
+      await tester.scrollUntilVisible(find.byKey(const ValueKey<String>('listingStatusAvailable')), 200, scrollable: find.byType(Scrollable).first);
+      await tester.scrollUntilVisible(find.text('محجوز'), 200, scrollable: find.byType(Scrollable).first);
+      expect(find.text('محجوز'), findsOneWidget);
+      expect(find.text('متاح'), findsOneWidget);
+    });
+
+    testWidgets('the boards keep «محجوز» alone: a card without the switch shows no «متاح»', (WidgetTester tester) async {
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Scaffold(body: ListView(children: <Widget>[
+            PropertyListTile(property: _property('a'), onTap: () {}),
+            ListingListTile(listing: _listing('b'), onTap: () {}),
+          ])),
+        ),
+      ));
+      expect(find.byKey(const ValueKey<String>('propertyStatusAvailable')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('listingStatusAvailable')), findsNothing);
+    });
   });
 }

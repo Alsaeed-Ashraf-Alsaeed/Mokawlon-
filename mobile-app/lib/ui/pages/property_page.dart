@@ -2,7 +2,7 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
-import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor, PublicProfile, PublicProfileApi, PublicProfileStore;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -43,10 +43,16 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 /// regulation requires the advertiser's name, the licence number shown
 /// prominently, its expiry, and the FAL number for brokers — so they are a
 /// bordered block above the fold of the details, not a line buried in text.
+/// What the ad's licence row says in place of the number (owner, 12 Nov 2026).
+const String kVerifiedAd = 'إعلان موثّق';
+
 class PropertyPage extends StatefulWidget {
-  const PropertyPage({super.key, required this.property, this.reviewBar});
+  const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
   final Property property;
+
+  /// Where the publisher's picture and kind are read (the ad's door to their profile); a test hands its own.
+  final PublicProfileStore? profiles;
 
   /// A moderator's approve and reject, when the page is opened from a review queue
   /// ([ReviewDecisionBar]); it stands where the contact bar would.
@@ -67,6 +73,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     if (whole != null && mounted) setState(() => _whole = whole);
   }
 
+  late final PublicProfileStore _profiles = widget.profiles ?? PublicProfileApi.fromEnvironment();
+
+  /// The publisher as their public profile shows them, read once through this ad, after the page is up (never on the way
+  /// to its first frame). Their picture goes on the «المعلن» row, and the profile page opens with it already read. Null
+  /// while it is read and when it cannot be: the row then keeps its plain icon and the tap reads the profile itself.
+  PublicProfile? _publisherProfile;
+
   /// The advert as drawn: the one handed in, until the advert read whole
   /// replaces a board's card ([Property.isCard]).
   Property get property => _whole ?? widget.property;
@@ -84,6 +97,12 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   @override
   void initState() {
     super.initState();
+    if (widget.property.id.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final PublicProfile? who = await _profiles.load(ProfileDoor.property, widget.property.id).catchError((Object _) => null);
+        if (mounted && who != null) setState(() => _publisherProfile = who);
+      });
+    }
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     // One opening, counted by G11 (VIEW-COUNTS, the owner, 6 Nov 2026) — once per device, signed in,
     // the owner's own never; see the cubit.
@@ -492,24 +511,48 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          // The publisher opens the publisher's public profile, reached through this ad (S-C1, the door `by-property`).
+          // The publisher, with their picture, opens their profile, reached through this ad (S-C1, the door `by-property`); a
+          // contractor's is their contractor page (owner, 12 Nov 2026: «the property details page should have the avatar of
+          // the user who published it, tappable»). A moderator's review opens this same page, but the door resolves LIVE ads only
+          // (profile_subject, 0427): an ad still waiting for review answers 404, so there the row keeps its icon and the tap says
+          // the profile is not available, until the moderators' own door (gen4's S-C3b) lands.
           InkWell(
             key: const ValueKey<String>('propertyPublisherProfile'),
-            onTap: property.id.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id))),
+            onTap: property.id.isEmpty
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                    builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile, store: _profiles))),
             child: _disclosureRow(
               Icons.person_outline,
               'المعلن',
               '${property.ownerName.trim().isEmpty ? 'أحد المستخدمين' : property.ownerName} — ${property.advertiserRole.label}',
+              lead: _publisherProfile == null
+                  ? null
+                  : RemoteAvatar(
+                      key: const ValueKey<String>('propertyPublisherAvatar'),
+                      url: _publisherProfile!.imageUrl ?? '',
+                      radius: 14.r,
+                      backgroundColor: AppTheme.tint,
+                    ),
             ),
           ),
+          // The licence as «إعلان موثّق», its number one tap away (owner, 12 Nov 2026: «in the property details page don't
+          // display the ad verification number, hide it and write verified ad»).
           if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
-            _disclosureRow(
-              Icons.verified_outlined,
-              'رقم ترخيص الإعلان',
-              expiryLabel.isEmpty
-                  ? property.adLicenseNumber
-                  : '${property.adLicenseNumber} — ينتهي في $expiryLabel',
+            InkWell(
+              key: const ValueKey<String>('propertyVerifiedAd'),
+              onTap: () => _showLicence(expiryLabel),
+              child: Row(
+                children: <Widget>[
+                  Icon(Icons.verified, size: 15.r, color: AppTheme.accent),
+                  SizedBox(width: 6.w),
+                  Text(
+                    kVerifiedAd,
+                    style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                  ),
+                ],
+              ),
             ),
           ],
           if (property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
@@ -535,12 +578,42 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  Widget _disclosureRow(IconData icon, String label, String value) {
+  /// The licence's number and expiry, under «إعلان موثّق».
+  void _showLicence(String expiryLabel) {
+    showModalBottomSheet<void>(
+      context: context,
+      builder: (BuildContext sheet) => SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(20.w, 18.h, 20.w, 22.h),
+          child: Column(
+            key: const ValueKey<String>('propertyLicenceSheet'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(children: <Widget>[
+                Icon(Icons.verified, size: 18.r, color: AppTheme.accent),
+                SizedBox(width: 6.w),
+                Text(kVerifiedAd, style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
+              ]),
+              SizedBox(height: 12.h),
+              _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber),
+              if (expiryLabel.isNotEmpty) ...<Widget>[
+                SizedBox(height: 8.h),
+                _disclosureRow(Icons.event_outlined, 'ينتهي في', expiryLabel),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _disclosureRow(IconData icon, String label, String value, {Widget? lead}) {
     // The label may take at most half the line, so at a large text size it wraps instead of pushing the row past the edge.
     return LayoutBuilder(builder: (BuildContext context, BoxConstraints box) => Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: lead == null ? CrossAxisAlignment.start : CrossAxisAlignment.center,
       children: <Widget>[
-        Icon(icon, size: 15.r, color: AppTheme.accent),
+        lead ?? Icon(icon, size: 15.r, color: AppTheme.accent),
         SizedBox(width: 6.w),
         ConstrainedBox(
           constraints: BoxConstraints(maxWidth: box.maxWidth / 2),

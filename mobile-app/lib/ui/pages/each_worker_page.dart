@@ -15,7 +15,7 @@ import 'package:real_state/data/api/project_reviews.dart' show AlreadyReviewedEx
 import 'package:real_state/data/models/json_parsing.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/ratings_summary_model.dart';
-import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor, PublicProfileApi, PublicProfileStore;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -56,12 +56,18 @@ import 'package:real_state/data/riyadh_time.dart';
 /// held by a test and not by a reading.
 bool profileNeedsFetch(UserModel worker) => !worker.isPublicProfile;
 
+/// The heading over what a contractor publishes, on their page.
+const String kContractorListsTitle = 'إعلانات المقاول';
+
 class EachWorkerPage extends StatefulWidget {
-  const EachWorkerPage({Key? key, required this.worker}) : super(key: key);
+  const EachWorkerPage({Key? key, required this.worker, this.profiles}) : super(key: key);
 
   // Final: nothing reassigns it. The model it points at is still mutated in
   // place (comments are appended after a write lands), which `final` allows.
   final UserModel worker;
+
+  /// What the contractor publishes is read through this (a test hands its own); the API otherwise.
+  final PublicProfileStore? profiles;
 
   @override
   State<EachWorkerPage> createState() => _EachWorkerPageState();
@@ -73,6 +79,7 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
   late UsersCubit usersCubit;
   late NotificationsCubit notificationsCubit;
   ScrollController scrollController = ScrollController();
+  late final PublicProfileStore _profiles = widget.profiles ?? PublicProfileApi.fromEnvironment();
   List<ProjectModel> projects = [];
 
   /// The same portfolio, projected into the shape معرض الأفكار renders — so a
@@ -437,28 +444,48 @@ class _EachWorkerPageState extends State<EachWorkerPage> {
           ),
         ],
       ),
-      body: ListView(
+      body: CustomScrollView(
         controller: scrollController,
-        padding: EdgeInsets.only(bottom: 24.h),
-        // Sections arrive in sequence rather than the whole profile appearing
-        // at once. Indexed by hand because the rating controls are conditional,
-        // so a fixed index per call would leave gaps in the stagger.
-        children: <Widget>[
-          _profileHeader(),
-          _aboutCard(),
-          _servicesCard(),
-          _reviewsCard(),
-          _projectsSection(),
-        ].asMap().entries.map((MapEntry<int, Widget> e) {
-          // The header carries the avatar and the stat counters, which have
-          // their own entrance; sliding it as well reads as a double take.
-          if (e.key == 0) return e.value;
-          return EntranceAnimation(
-            index: e.key,
-            horizontal: false,
-            child: e.value,
-          );
-        }).toList(),
+        slivers: <Widget>[
+          // Sections arrive in sequence rather than the whole profile appearing
+          // at once. Indexed by hand because the rating controls are conditional,
+          // so a fixed index per call would leave gaps in the stagger.
+          SliverList.list(
+            children: <Widget>[
+              _profileHeader(),
+              _aboutCard(),
+              _servicesCard(),
+              _reviewsCard(),
+              _projectsSection(),
+            ].asMap().entries.map((MapEntry<int, Widget> e) {
+              // The header carries the avatar and the stat counters, which have
+              // their own entrance; sliding it as well reads as a double take.
+              if (e.key == 0) return e.value;
+              return EntranceAnimation(
+                index: e.key,
+                horizontal: false,
+                child: e.value,
+              );
+            }).toList(),
+          ),
+          // What the contractor publishes, each with its status (owner, 12 Nov 2026: «for contractor the current profile
+          // page is good but also add their listings with the status of all the listings»). The same three tabs as any
+          // person's public profile, read through the contractor's own door; live ads only, as he chose.
+          if (eachWorker != null && eachWorker!.slug.isNotEmpty) ...<Widget>[
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 10.h),
+                child: Text(
+                  kContractorListsTitle,
+                  key: const ValueKey<String>('contractorListsTitle'),
+                  style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                ),
+              ),
+            ),
+            PublicListsSection(door: ProfileDoor.contractor, thing: eachWorker!.slug, store: _profiles),
+          ],
+          SliverToBoxAdapter(child: SizedBox(height: 24.h)),
+        ],
       ),
       bottomNavigationBar: isViewingSelf ? null : _contactBar(),
     );

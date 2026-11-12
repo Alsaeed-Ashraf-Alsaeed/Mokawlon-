@@ -12,6 +12,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/api/my_ratings_api.dart' show MyRatingsStore;
+import 'package:real_state/data/api/public_profile_api.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/ui/pages/public_profile_page.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/data/api/places_api.dart' show PlaceNames;
 import 'package:real_state/data/api/properties_owner.dart';
 import 'package:real_state/data/api/properties_reads.dart';
@@ -399,4 +405,105 @@ void main() {
       expect(cubit.owner.asked.length, n);
     });
   });
+
+
+  // The owner, 12 Nov 2026: «the property details page should have the avatar of the user who published it that is tappable»,
+  // «the admin page should have the same avatar» (the moderator's review opens this same page), and «in the property details
+  // page don't display the ad verification number, hide it and write verified ad».
+  group('the ad\'s publisher and its licence', () {
+    Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale}) =>
+        Property(
+          id: 'ad-1', title: 'شقة للبيع', ownerPhone: '', ownerName: 'سلطان', date: _future, propertyType: 'apartment',
+          dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
+          adLicenseNumber: licence, adLicenseExpiry: expiry,
+        );
+
+    testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
+        (WidgetTester tester) async {
+      final _Profiles store = _Profiles(PublicProfile.tryParse(_who()));
+      await _pump(tester, PropertyPage(property: ad(), profiles: store), const <Property>[]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('propertyPublisherAvatar')), findsOneWidget);
+      expect(tester.widget<RemoteAvatar>(find.byKey(const ValueKey<String>('propertyPublisherAvatar'))).url, 'https://img.test/s.jpg');
+      expect(store.loads, <String>['by-property ad-1']);
+      // The row's own handler: on this short test screen the row sits under the contact bar once scrolled to.
+      tester.widget<InkWell>(find.byKey(const ValueKey<String>('propertyPublisherProfile'))).onTap!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      final PublicProfilePage page = tester.widget<PublicProfilePage>(find.byType(PublicProfilePage));
+      expect((page.door, page.thing), (ProfileDoor.property, 'ad-1'));
+      expect(page.initial?.name, 'سلطان');
+      expect(store.loads, hasLength(1), reason: 'the page opens with the profile already read');
+    });
+
+    testWidgets('a profile that cannot be read: the plain icon, and the tap still opens the profile', (WidgetTester tester) async {
+      final _Profiles store = _Profiles(null, fail: true);
+      await _pump(tester, PropertyPage(property: ad(), profiles: store), const <Property>[]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('propertyPublisherAvatar')), findsNothing);
+      // The row's own handler: on this short test screen the row sits under the contact bar once scrolled to.
+      tester.widget<InkWell>(find.byKey(const ValueKey<String>('propertyPublisherProfile'))).onTap!();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(PublicProfilePage), findsOneWidget);
+      expect(tester.widget<PublicProfilePage>(find.byType(PublicProfilePage)).initial, isNull);
+    });
+
+    testWidgets('«إعلان موثّق» in place of the number; a tap shows the number and its expiry', (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(property: ad(), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text(kVerifiedAd), findsOneWidget);
+      expect(find.textContaining('L-77'), findsNothing, reason: 'the number is not on the page');
+      expect(find.textContaining('رقم ترخيص الإعلان'), findsNothing);
+      await tester.ensureVisible(find.byKey(const ValueKey<String>('propertyVerifiedAd')));
+      await tester.tap(find.byKey(const ValueKey<String>('propertyVerifiedAd')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('propertyLicenceSheet')), findsOneWidget);
+      expect(find.text('L-77'), findsOneWidget);
+      expect(find.text('2027-05-01'), findsOneWidget);
+    });
+
+    testWidgets('no licence, or a wanted ad (which carries none to show): no «إعلان موثّق»', (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(property: ad(licence: ''), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text(kVerifiedAd), findsNothing);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.wantedBuy), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(find.text(kVerifiedAd), findsNothing);
+    });
+  });
+}
+
+
+Map<String, dynamic> _who() => <String, dynamic>{
+      'name': 'سلطان', 'imageUrl': 'https://img.test/s.jpg', 'kind': 'customer', 'city': 'الرياض', 'joinedAt': '2026-10-01',
+      'verified': false, 'nafathVerified': false, 'contractorSlug': null,
+      'ratings': <String, dynamic>{
+        'overall': <String, dynamic>{'count': 0, 'avg': null}, 'project': <String, dynamic>{'count': 0, 'avg': null},
+        'property': <String, dynamic>{'count': 0, 'avg': null}, 'good': <String, dynamic>{'count': 0, 'avg': null},
+      },
+    };
+
+/// The publisher's profile, from memory; the lists are empty pages.
+class _Profiles implements PublicProfileStore {
+  _Profiles(this.profile, {this.fail = false});
+
+  final PublicProfile? profile;
+  final bool fail;
+  final List<String> loads = <String>[];
+
+  @override
+  Future<PublicProfile?> load(ProfileDoor door, String key) async {
+    loads.add('${door.segment} $key');
+    if (fail) throw StateError('no profile');
+    return profile;
+  }
+
+  @override
+  Future<ProfileItems<Property>> properties(ProfileDoor door, String key, {String? cursor}) async => const ProfileItems<Property>(<Property>[], null);
+  @override
+  Future<ProfileItems<Listing>> listings(ProfileDoor door, String key, {String? cursor}) async => const ProfileItems<Listing>(<Listing>[], null);
+  @override
+  Future<ProfileItems<AskedService>> projects(ProfileDoor door, String key, {String? cursor}) async =>
+      const ProfileItems<AskedService>(<AskedService>[], null);
+  @override
+  MyRatingsStore ratings(ProfileDoor door, String key) => throw UnimplementedError('not opened here');
 }

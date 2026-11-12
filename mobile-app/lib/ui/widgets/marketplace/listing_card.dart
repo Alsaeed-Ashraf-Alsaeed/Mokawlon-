@@ -138,10 +138,16 @@ class ListingCard extends StatelessWidget {
     required this.listing,
     required this.onTap,
     this.width,
+    this.showAvailable = false,
   });
 
   final Listing listing;
   final VoidCallback onTap;
+
+  /// Shows an available ad's status too, as «متاح» beside the offer, where «محجوز» shows for a reserved one: on a person's
+  /// public lists, where each ad's status is shown (owner, 12 Nov 2026: «add their listings with the status of all the
+  /// listings»). The boards keep showing «محجوز» alone.
+  final bool showAvailable;
 
   /// Fixed width for the home carousel; `null` fills the list.
   final double? width;
@@ -181,6 +187,21 @@ class ListingCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 ListingOfferChip(offerType: listing.offerType),
+                if (showAvailable && listing.dealStatus == ListingDealStatus.available) ...<Widget>[
+                  SizedBox(width: 6.w),
+                  Container(
+                    key: const ValueKey<String>('listingStatusAvailable'),
+                    padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+                    decoration: BoxDecoration(
+                      color: AppTheme.accent.withValues(alpha: .92),
+                      borderRadius: BorderRadius.circular(20.r),
+                    ),
+                    child: Text(
+                      'متاح',
+                      style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: Colors.white),
+                    ),
+                  ),
+                ],
                 if (listing.dealStatus == ListingDealStatus.reserved) ...<Widget>[
                   SizedBox(width: 6.w),
                   Container(
@@ -407,11 +428,15 @@ class ListingListTile extends StatelessWidget {
     required this.listing,
     required this.onTap,
     this.trailing,
+    this.showAvailable = false,
   });
 
   final Listing listing;
   final VoidCallback onTap;
   final Widget? trailing;
+
+  /// See [ListingCard.showAvailable].
+  final bool showAvailable;
 
   @override
   Widget build(BuildContext context) {
@@ -421,7 +446,7 @@ class ListingListTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          ListingCard(listing: listing, onTap: onTap),
+          ListingCard(listing: listing, onTap: onTap, showAvailable: showAvailable),
           if (trailing != null) ...<Widget>[
             SizedBox(height: 8.h),
             trailing!,

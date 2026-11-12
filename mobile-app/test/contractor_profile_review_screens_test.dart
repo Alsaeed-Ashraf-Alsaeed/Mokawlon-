@@ -31,6 +31,12 @@ import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/each_worker_page.dart';
+import 'package:real_state/data/api/my_ratings_api.dart' show MyRatingsStore;
+import 'package:real_state/data/api/public_profile_api.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/ui/pages/public_profile_page.dart' show PublicListsSection;
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart' show debugReportFiler;
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -212,6 +218,50 @@ Future<void> _reviewOneStar(WidgetTester tester) async {
 }
 
 void main() {
+
+  // The owner, 12 Nov 2026: «for contractor the current profile page is good but also add their listings with the status of
+  // all the listings». Under the portfolio, the three tabs any public profile has, read through the contractor's own door.
+  testWidgets('THE CONTRACTOR\'S ADS: under the page, through the contractor\'s own door; none for a profile with no slug',
+      (WidgetTester tester) async {
+    for (final String slug in <String>['sultan-1', '']) {
+      final _Lists store = _Lists();
+      final UserModel worker = UserModel.fromJson(<String, dynamic>{
+        'apiId': _c1, 'name': 'مقاول الاختبار', 'phone': '', 'wasCustomer': false, 'publicProfile': true, 'slug': slug,
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(BlocProvider<NotificationsCubit>(
+        create: (_) => NotificationsCubit(),
+        child: ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: BlocProvider<UsersCubit>.value(
+                value: _Customer(_Stand()),
+                child: EachWorkerPage(worker: worker, profiles: store),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+      if (slug.isEmpty) {
+        expect(find.byKey(const ValueKey<String>('contractorListsTitle'), skipOffstage: false), findsNothing);
+        expect(find.byType(PublicListsSection, skipOffstage: false), findsNothing);
+        expect(store.calls, isEmpty);
+        continue;
+      }
+      await tester.scrollUntilVisible(find.byKey(const ValueKey<String>('contractorListsTitle')), 300,
+          scrollable: find.byType(Scrollable).first);
+      await _settle(tester);
+      expect(find.text(kContractorListsTitle), findsOneWidget);
+      final PublicListsSection lists = tester.widget<PublicListsSection>(find.byType(PublicListsSection));
+      expect((lists.door, lists.thing), (ProfileDoor.contractor, 'sultan-1'));
+      expect(store.calls, isNotEmpty, reason: 'the first tab is read');
+      expect(store.calls.every((String c) => c.endsWith('by-contractor sultan-1')), isTrue, reason: '${store.calls}');
+    }
+    await _drainToasts(tester);
+  });
   late bool wasGuest;
   late String? wasPhone;
   setUp(() {
@@ -473,4 +523,33 @@ class _Blocks implements BlockedRemote {
   Future<void> block({required String ownerPhone, required String blockedId}) async => calls.add('PUT $blockedId');
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async => calls.add('DELETE $blockedId');
+}
+
+
+/// What a contractor publishes, as empty pages, recording each read.
+class _Lists implements PublicProfileStore {
+  final List<String> calls = <String>[];
+
+  @override
+  Future<PublicProfile?> load(ProfileDoor door, String key) async => null;
+  @override
+  Future<ProfileItems<Property>> properties(ProfileDoor door, String key, {String? cursor}) async {
+    calls.add('properties ${door.segment} $key');
+    return const ProfileItems<Property>(<Property>[], null);
+  }
+
+  @override
+  Future<ProfileItems<Listing>> listings(ProfileDoor door, String key, {String? cursor}) async {
+    calls.add('listings ${door.segment} $key');
+    return const ProfileItems<Listing>(<Listing>[], null);
+  }
+
+  @override
+  Future<ProfileItems<AskedService>> projects(ProfileDoor door, String key, {String? cursor}) async {
+    calls.add('projects ${door.segment} $key');
+    return const ProfileItems<AskedService>(<AskedService>[], null);
+  }
+
+  @override
+  MyRatingsStore ratings(ProfileDoor door, String key) => throw UnimplementedError('not opened here');
 }
