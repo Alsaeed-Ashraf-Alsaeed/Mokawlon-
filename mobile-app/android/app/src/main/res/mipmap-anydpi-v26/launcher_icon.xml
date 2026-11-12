@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The launcher icon on Android 8 and later: the launcher masks it to its own
+  shape (circle, squircle, rounded square) and moves the two layers apart a
+  little as the user drags. Below Android 8 the flat mipmap-*/launcher_icon.png
+  is shown instead.
+
+  `monochrome` is the Android 13+ themed icon: the system tints that layer to
+  the wallpaper's colours when the user turns themed icons on. Older versions
+  ignore the element.
+
+  Every layer is drawn by tool/app_icon/build.py. Change that, run it, never
+  edit the PNGs by hand.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@mipmap/launcher_icon_background" />
+    <foreground android:drawable="@mipmap/launcher_icon_foreground" />
+    <monochrome android:drawable="@mipmap/launcher_icon_monochrome" />
+</adaptive-icon>

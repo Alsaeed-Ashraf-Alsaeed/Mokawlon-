@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!--
-      The brand green, sampled from the launcher icon's ground (#0C844C).
+      The brand green (#0C844C): the old launcher icon's ground, and the
+      middle stop of the new one's (tool/app_icon/build.py).
 
       Used as `default_notification_color`: Android tints the small icon and
       the app name in the notification shade with it. Without it the system

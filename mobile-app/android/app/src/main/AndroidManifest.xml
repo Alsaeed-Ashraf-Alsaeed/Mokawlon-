@@ -192,9 +192,9 @@
           declared, FCM falls back to `android:icon` above — and since Android
           5.0 the small icon is rendered as a *silhouette*: the system throws
           the colours away and draws every non-transparent pixel white.
-          `launcher_icon.png` is a fully opaque square (the mark is white on a
-          solid green ground), so every notification this app has ever sent
-          appeared on Android as a featureless white block.
+          The launcher icon is opaque (the mark sits on a green ground), so every
+          notification sent before this was declared appeared on Android as a
+          featureless white block.
 
           `ic_notification` is the same mark with the green ground dropped, so
           the alpha channel carries the logo shape and the silhouette is the
