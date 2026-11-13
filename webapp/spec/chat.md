@@ -64,7 +64,10 @@ compact card (W1 of the closed-chats plan: `lib/models/chatTabs.ts`,
 (`/me/chats?state=closed`) — and the room
 follows J7 live from the newest message the page drew, sending by J5, marking
 read by J6 and reading older pages by J4 (W-14b: `ChatRoomApi`,
-`chatRoomEngine.ts`); the Firebase build reads Firebase as before. Its outages
+`chatRoomEngine.ts`), and back on the tab asks J7 again at once from the last
+message its stream carried, as the app's room does when the app comes back
+(`LiveRoom.again`, the app's ChatNudge.appBack): a stream can be quietly gone
+after a while hidden; the Firebase build reads Firebase as before. Its outages
 and refusals are the app's, above, the one J3 read on a server with no stream
 included, and so is how long an outage's sentence stays (the app's matched the
 site's in the phone lane's J3-fallback change, R22-J3F-1). Two differences

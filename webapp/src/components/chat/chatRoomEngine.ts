@@ -115,6 +115,10 @@ export interface RoomView {
  *   last message the stream carried — a replay from the database, of up to 200.
  * - The read mark (J6): on opening when the visitor had unread messages, and on each new message from the other party
  *   while the room is shown; one arriving while the tab is hidden is marked when it is shown again.
+ * - Back on the tab (`again`): the stream is let go and asked again at once, from the last message it carried, as the
+ *   app's room does when the app comes back (ChatNudge.appBack, dc08df2c). A stream can be quietly gone after a while
+ *   hidden — a laptop that slept, a network that changed — and would otherwise be noticed only after
+ *   `CHAT_STREAM_IDLE_MS` of silence, or a wait between asks. Never two streams: the old one is let go first.
  */
 export class LiveRoom {
   private window: RoomMessage[];
@@ -126,6 +130,10 @@ export class LiveRoom {
   private notice: string | null = null;
   private ended = false;
   private readonly stop = new AbortController();
+  /** The connection being asked or listened to, or the wait before the next ask: what `again` lets go. */
+  private conn: AbortController | null = null;
+  /** `again` let the connection go: the room asks at once, and tells no outage for it. */
+  private kicked = false;
   private readonly doors: RoomDoors;
   private readonly onChange: (view: RoomView) => void;
 
@@ -146,6 +154,14 @@ export class LiveRoom {
   /** Lets the stream go, at once; nothing more is asked. */
   leave(): void {
     this.stop.abort();
+  }
+
+  /** The visitor is back on the tab: the stream, or the wait before asking for it, is let go, and J7 is asked again at
+   *  once from the last message it carried. Nothing for a room that was left or ended. */
+  again(): void {
+    if (this.stop.signal.aborted) return;
+    this.kicked = true;
+    this.conn?.abort();
   }
 
   /** Ends the room with `sentence`: what a send learned (the conversation closed, the sign-in over). */
@@ -189,46 +205,71 @@ export class LiveRoom {
   private async run(): Promise<void> {
     const stopped = this.stop.signal;
     while (!stopped.aborted) {
-      let opened: Opened;
+      // This connection's own signal: let go when the room stops, and by `again`, which then asks at once.
+      const conn = new AbortController();
+      const letGo = () => conn.abort();
+      stopped.addEventListener("abort", letGo, { once: true });
+      this.conn = conn;
+      this.kicked = false;
       try {
-        opened = await this.doors.open(this.lastId, stopped);
-      } catch {
-        opened = { ok: false, status: 0, error: { code: "network" } };
+        if (await this.connect(conn.signal)) return;
+      } finally {
+        stopped.removeEventListener("abort", letGo);
+        if (this.conn === conn) this.conn = null;
       }
-      if (stopped.aborted) {
-        if (opened.ok) opened.close();
-        return;
-      }
-      if (!opened.ok) {
-        if (opened.error.code === "not_configured") return this.readOnce();
-        if (opened.status >= 400 && opened.status < 500) return this.end(apiMessage(opened.error));
-        this.outage();
-        await this.pause();
-        continue;
-      }
-      this.failures = 0;
-      if (this.told) {
-        this.told = false;
-        this.notice = null;
-        this.emit();
-      }
-      let again = false;
-      let dropped = false;
-      try {
-        for await (const event of opened.events) {
-          if (this.on(event)) {
-            again = true;
-            break;
-          }
-        }
-      } catch {
-        dropped = true;
-      }
-      if (stopped.aborted) return;
-      if (again) continue;
-      if (dropped) this.outage();
-      await this.pause();
     }
+  }
+
+  /** One connection: asked, listened to until it ends, and the wait after it. True when the room asks no more. */
+  private async connect(signal: AbortSignal): Promise<boolean> {
+    const stopped = this.stop.signal;
+    let opened: Opened;
+    try {
+      opened = await this.doors.open(this.lastId, signal);
+    } catch {
+      opened = { ok: false, status: 0, error: { code: "network" } };
+    }
+    if (stopped.aborted || this.kicked) {
+      if (opened.ok) opened.close();
+      return stopped.aborted;
+    }
+    if (!opened.ok) {
+      if (opened.error.code === "not_configured") {
+        await this.readOnce();
+        return true;
+      }
+      if (opened.status >= 400 && opened.status < 500) {
+        this.end(apiMessage(opened.error));
+        return true;
+      }
+      this.outage();
+      await this.pause(signal);
+      return false;
+    }
+    this.failures = 0;
+    if (this.told) {
+      this.told = false;
+      this.notice = null;
+      this.emit();
+    }
+    let again = false;
+    let dropped = false;
+    try {
+      for await (const event of opened.events) {
+        if (this.on(event)) {
+          again = true;
+          break;
+        }
+      }
+    } catch {
+      dropped = true;
+    }
+    if (stopped.aborted) return true;
+    // Let go by `again` (the tab shown again): asked at once, and its end is no outage.
+    if (again || this.kicked) return false;
+    if (dropped) this.outage();
+    await this.pause(signal);
+    return false;
   }
 
   /** One event; true when it asks for the stream again at once. */
@@ -279,8 +320,9 @@ export class LiveRoom {
     this.emit();
   }
 
-  private pause(): Promise<void> {
-    return this.doors.sleep(retryDelayMs(this.failures++), this.stop.signal);
+  /** The wait before asking again, cut short when the room stops or the tab is shown again (`signal`). */
+  private pause(signal: AbortSignal): Promise<void> {
+    return this.doors.sleep(retryDelayMs(this.failures++), signal);
   }
 }
 

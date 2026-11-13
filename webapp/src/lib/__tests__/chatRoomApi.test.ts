@@ -96,7 +96,8 @@ function doors(script: Array<"stream" | "throws" | { status: number; code: strin
   const opened: Fed[] = [];
   const asked: string[] = [];
   const sleeps: number[] = [];
-  const state = { visible: true, read: { ok: true, status: 200, data: { messages: [] as unknown[] } } as Awaited<ReturnType<RoomDoors["read"]>> };
+  // `hold`: the wait between asks lasts until the room lets it go, as a real one of seconds would while the test looks.
+  const state = { visible: true, hold: false, read: { ok: true, status: 200, data: { messages: [] as unknown[] } } as Awaited<ReturnType<RoomDoors["read"]>> };
   const wanting: Array<() => void> = [];
   const d: RoomDoors = {
     open: (lastEventId, signal) => {
@@ -144,7 +145,11 @@ function doors(script: Array<"stream" | "throws" | { status: number; code: strin
     read: async () => (asked.push("read J3"), state.read),
     markRead: async () => (asked.push("J6"), null),
     visible: () => state.visible,
-    sleep: async (ms) => { sleeps.push(ms); },
+    sleep: (ms, signal) => {
+      sleeps.push(ms);
+      if (!state.hold || signal.aborted) return Promise.resolve();
+      return new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
+    },
   };
   return { d, opened, asked, sleeps, state, script };
 }
@@ -368,6 +373,89 @@ describe("refusals by name, outages told once", () => {
     // The third stream opened: the sentence went with the outage.
     expect(last().notice).toBeNull();
     r.leave();
+  });
+});
+
+// The app's room asks J7 again the moment the app comes back (ChatNudge.appBack, dc08df2c): after a while hidden a stream
+// can be quietly gone (a laptop that slept), and the room would hear nothing until CHAT_STREAM_IDLE_MS of silence.
+describe("back on the tab (`again`): the stream is asked again at once, from its last message", () => {
+  const OUTAGE = "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت";
+
+  it("an open stream is let go first, then J7 is asked from the last message it carried: never two, no outage, no wait", async () => {
+    const h = doors(["stream", "stream"]);
+    const { r, views } = room([msg(1)], 0, h);
+    r.start();
+    await settle();
+    h.opened[0].send(event("message", wire(2), id(2)));
+    await settle();
+    r.again();
+    await settle();
+    expect(h.opened[0].closed).toBe(true);
+    // (J6 between them: the other party's message, read while the tab is shown.)
+    expect(h.asked.filter((a) => a.startsWith("open"))).toEqual([`open ${id(1)}`, `open ${id(2)}`]);
+    expect(h.opened[1].closed).toBe(false);
+    expect(h.sleeps).toEqual([]);
+    expect(views.some((v) => v.notice === OUTAGE)).toBe(false);
+    // And the new stream is the room's: what it carries is drawn.
+    h.opened[1].send(event("message", wire(3), id(3)));
+    await settle();
+    expect(r.view().messages.map((m) => m.id)).toEqual([id(1), id(2), id(3)]);
+    // The return is spent once: when the new stream drops, it is an outage again, told and waited.
+    h.opened[1].drop();
+    await settle();
+    expect(views.some((v) => v.notice === OUTAGE)).toBe(true);
+    expect(h.sleeps).toEqual([3000]);
+    r.leave();
+  });
+
+  it("while J7 is being asked, that ask is let go and J7 asked once more, nothing told", async () => {
+    const h = doors([]);
+    const { r, views } = room([msg(1)], 0, h);
+    r.start();
+    await settle();
+    h.script.push("stream");
+    r.again();
+    await settle();
+    expect(h.asked).toEqual([`open ${id(1)}`, `open ${id(1)}`]);
+    expect(h.sleeps).toEqual([]);
+    expect(views.some((v) => v.notice === OUTAGE)).toBe(false);
+    r.leave();
+  });
+
+  it("while waiting to ask again after an outage, it asks at once; the open stream then takes the sentence away", async () => {
+    const h = doors(["throws", "stream"]);
+    h.state.hold = true;
+    const { r, last } = room([msg(1)], 0, h);
+    r.start();
+    await settle();
+    expect(h.sleeps).toEqual([3000]);
+    expect(h.asked).toHaveLength(1);
+    expect(last().notice).toBe(OUTAGE);
+    r.again();
+    await settle();
+    expect(h.asked).toEqual([`open ${id(1)}`, `open ${id(1)}`]);
+    expect(last().notice).toBeNull();
+    r.leave();
+  });
+
+  it("nothing is asked again of a room that was left, or ended", async () => {
+    const left = doors(["stream", "stream"]);
+    const one = room([msg(1)], 0, left);
+    one.r.start();
+    await settle();
+    one.r.leave();
+    one.r.again();
+    await settle();
+    expect(left.asked).toEqual([`open ${id(1)}`]);
+    const ended = doors(["stream", "stream"]);
+    const two = room([msg(1)], 0, ended);
+    two.r.start();
+    await settle();
+    two.r.end("انتهت");
+    two.r.again();
+    await settle();
+    expect(ended.asked).toEqual([`open ${id(1)}`]);
+    expect(two.r.view()).toMatchObject({ ended: true, notice: "انتهت" });
   });
 });
 

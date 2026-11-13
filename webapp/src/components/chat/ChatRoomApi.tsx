@@ -123,7 +123,13 @@ export function ChatRoomApi({
       setView,
     );
     room.current = live;
-    const shown = () => live.seen();
+    // Back on the tab: a read mark held back while it was hidden is sent, and the stream is asked again at once, from
+    // the last message it carried — after a while hidden it may be quietly gone (a laptop that slept), as the app's room
+    // asks again when the app comes back (ChatNudge.appBack).
+    const shown = () => {
+      live.seen();
+      if (document.visibilityState === "visible") live.again();
+    };
     document.addEventListener("visibilitychange", shown);
     live.start();
     return () => {

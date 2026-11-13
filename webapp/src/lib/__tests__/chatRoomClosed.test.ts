@@ -27,6 +27,8 @@ const api = vi.hoisted(() => ({
   photo: null as unknown,
   /** The stream's answer: none keeps it waiting until the room lets it go. */
   stream: null as unknown,
+  /** Each J7 the room asked, by the message it asked from. */
+  opens: [] as string[],
   /** J3 reads out, answered by the test. */
   reads: [] as Array<(answer: unknown) => void>,
 }));
@@ -66,9 +68,9 @@ vi.mock("@/lib/api/chat", () => ({
   chatPhotoPath: (t: string, m: string) => `/api/v1/chats/${t}/messages/${m}/photo`,
   markChatRead: async () => ({ ok: true }),
   olderChatMessages: async () => ({ ok: true, data: { items: [], nextCursor: null } }),
-  openChatStream: (_t: string, _last: string, signal: AbortSignal) => api.stream !== null
+  openChatStream: (_t: string, last: string, signal: AbortSignal) => (api.opens.push(last), api.stream !== null
     ? Promise.resolve(api.stream)
-    : new Promise((resolve) => signal.addEventListener("abort", () => resolve({ ok: false, status: 0, error: { code: "network" } }), { once: true })),
+    : new Promise((resolve) => signal.addEventListener("abort", () => resolve({ ok: false, status: 0, error: { code: "network" } }), { once: true }))),
   readChat: () => { api.calls.push("J3"); return new Promise((resolve) => api.reads.push(resolve)); },
   sendChatMessage: async (_t: string, body: string) => (api.calls.push(`J5 «${body}»`), api.words),
   sendChatPhoto: async (_t: string, id: string, body: string) => (api.calls.push(`J5 ${id} «${body}»`), api.photo),
@@ -201,7 +203,7 @@ async function answer(thread: unknown, n = 0) {
 
 beforeEach(() => {
   hooks.states = []; hooks.refs = []; hooks.effects = []; hooks.queued = [];
-  api.calls = []; api.words = SENT; api.photo = SENT; api.stream = null; api.reads = [];
+  api.calls = []; api.words = SENT; api.photo = SENT; api.stream = null; api.reads = []; api.opens = [];
   tab.visibility = "visible"; tab.listeners = []; tab.copied = [];
   server.threads = []; server.messages = [];
   vi.stubGlobal("document", {
@@ -701,6 +703,19 @@ describe("the room READS AGAIN when the tab is shown again, so it closes while t
     await answer(wire());
     expect(line()).toBeUndefined();
     expect(composer()).toHaveLength(1);
+  });
+
+  it("and asks J7 again at once, from the message it stood at: a stream that died while the tab was hidden is not waited out", async () => {
+    // The app's room on the app's return (ChatNudge.appBack, dc08df2c); none while hidden.
+    open(closure());
+    await settle();
+    expect(api.opens).toHaveLength(1);
+    tabIs("hidden");
+    await settle();
+    expect(api.opens).toHaveLength(1);
+    tabIs("visible");
+    await settle();
+    expect(api.opens).toEqual([api.opens[0], api.opens[0]]);
   });
 
   it("a refusal's words come back in the box when a later read opens the room again", async () => {
