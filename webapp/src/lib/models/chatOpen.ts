@@ -7,11 +7,13 @@ import type { ApiResult } from "@/lib/api/client";
 import { isApiId } from "@/lib/models/moderationApi";
 
 /** Whom a conversation is opened with (J2's `oneOf`): an account — with the project it is about, where there is one —
- *  or an advert, whose publisher the server finds (the owner's rule, 27 Oct 2026). */
+ *  or an advert, whose publisher the server finds (the owner's rule, 27 Oct 2026): a property, a listing, or a sponsored ad
+ *  (the app's sponsored_ad_page.dart, by `sponsoredAdId`; contact is through the app only, the owner, 10 Nov 2026). */
 export type ChatWith =
   | { otherUserId: string; requestId?: string }
   | { propertyId: string }
-  | { listingId: string };
+  | { listingId: string }
+  | { sponsoredAdId: string };
 
 /** J2's `projectSummary` limit (`backend/api/src/chat-routes.ts`; ChatApi.maxProjectSummary). */
 export const MAX_PROJECT_SUMMARY = 200;
@@ -55,7 +57,8 @@ const byAccount = (to: ChatWith): to is { otherUserId: string; requestId?: strin
 export function openBody(to: ChatWith, projectSummary: string): Record<string, string> {
   const body: Record<string, string> = byAccount(to)
     ? { otherUserId: to.otherUserId, ...(to.requestId && isApiId(to.requestId) ? { requestId: to.requestId } : {}) }
-    : "propertyId" in to ? { propertyId: to.propertyId } : { listingId: to.listingId };
+    : "propertyId" in to ? { propertyId: to.propertyId }
+    : "listingId" in to ? { listingId: to.listingId } : { sponsoredAdId: to.sponsoredAdId };
   const summary = cutText(projectSummary.trim(), MAX_PROJECT_SUMMARY);
   if (summary) body.projectSummary = summary;
   return body;

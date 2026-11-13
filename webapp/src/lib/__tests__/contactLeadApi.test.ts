@@ -108,10 +108,15 @@ describe("the API half", () => {
 });
 
 describe("the contractor page", () => {
-  it("mounts the API half by the contractor's id on a build for the new backend, and Firebase's by the write key otherwise", () => {
+  it("counts no lead since W-P: it draws no call or WhatsApp link to count, «مراسلة» alone, as the app's profile", () => {
+    // Contact is through the app only (the owner, 10 Nov 2026): the profile's call and WhatsApp links went, and with them
+    // the counter that told the contractor one was opened; a message sent through «مراسلة» tells them itself.
     const page = readFileSync(join(SRC, "app/contractor/[address]/page.tsx"), "utf8");
-    expect(page).toContain('actions.leadCounter && (signIn === "api" ? worker.saveKey : worker.writeKey)');
-    expect(page).toContain('{ kind: "contractor", accountId: worker.saveKey! }');
-    expect(page).toContain('{ kind: "worker", ownerPhone: worker.writeKey!.phone }');
+    expect(page).not.toContain("ContactLead");
+    expect(page).not.toContain("actions.leadCounter");
+    // Nor does the app's profile tell one: no page of the app calls the cubit's tellContacted any more.
+    const app = readFileSync(join(SRC, "..", "..", "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
+    expect(app).not.toContain("tellContacted");
+    expect(app).toContain("'مراسلة',");
   });
 });

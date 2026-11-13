@@ -138,13 +138,12 @@ const PAGES = {
 
 // What each page draws for a visitor, written out: the set the walk must find, so a page that stops drawing one is seen.
 // Since 10 Nov (owner: contact through the app only) the listing's, the property's, the contractor's AND the sponsored ad's
-// pages draw NO call or WhatsApp link (core no longer sends any of the four numbers, and their fixtures carry none). The
-// listing's and the property's draw «مراسلة»; the sponsored ad's page draws NOTHING to reach the advertiser on the new
-// backend yet: its site half («مراسلة» through { sponsoredAdId }, as the app has it) waits for the site to resume.
+// pages draw NO call or WhatsApp link (core no longer sends any of the four numbers, and their fixtures carry none). Each
+// draws «مراسلة»: the sponsored ad's through { sponsoredAdId } since W-P of the closed-chats plan, as the app has it.
 const DRAWN: Record<keyof typeof PAGES, string[]> = {
   listing: ["chat"],
   property: ["chat"],
-  ad: [],
+  ad: ["chat"],
   contractor: ["chat", "invite", "report", "save"],
 };
 

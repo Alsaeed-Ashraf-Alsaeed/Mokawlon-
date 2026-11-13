@@ -18,8 +18,10 @@
  *
  * ## The one number the page does carry
  *
- * `phone` is the contractor's business contact: the call and WhatsApp buttons and the
- * structured data. Public by owner decision (AQ, 14 September 2026; C2's header). On the new
+ * `phone` is the contractor's business contact, and THE PAGE DRAWS IT NOWHERE since W-P of the
+ * closed-chats plan (13 Nov 2026), on either build: no call or WhatsApp button and no structured
+ * `telephone`, «مراسلة» instead (the owner, 10 Nov 2026: contact is through the app only). It was
+ * public by owner decision (AQ, 14 September 2026; C2's header). On the new
  * platform it is ON the page and never IN the address (18 September 2026), and the switch a
  * contractor will get decides whether it is shown at all; until that switch exists it is
  * shown, as the live page shows it (F7's pattern: shown until they turn it off).
@@ -81,9 +83,9 @@ export interface ContractorDetailView {
   /** Trade labels, primary first. The first is the one the related rail and the quote link use. */
   trades: string[];
   aboutMe: string;
-  /** The contractor's business contact, for the call button and the structured data. `''` when none. */
+  /** The contractor's business contact, `''` when none. The page draws it nowhere since W-P (contact through the app only). */
   phone: string;
-  /** The number the WhatsApp button opens: a proved WhatsApp number, else `phone`. */
+  /** A proved WhatsApp number, else `phone`. Drawn nowhere since W-P, as `phone`. */
   whatsapp: string;
   portfolio: PortfolioView[];
   /** How many works there are in all; the strip may show fewer. */

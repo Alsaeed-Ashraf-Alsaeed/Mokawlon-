@@ -48,9 +48,12 @@ sentence stays under the messages until a stream opens again — a message sent
 during it and answered joins the room, and the sentence stays with it.
 The site's API build opens where the app's does (W-14c, `StartChatApi`): by
 account from a contractor's page and from an offer (with its project,
-`requestId`), by advert from a property's and a listing's page (the owner's
-rule), and goes to the room; on `otherId: null` it says the block's sentence and
-goes nowhere.
+`requestId`), by advert from a property's, a listing's and a sponsored ad's page
+(the owner's rule; the sponsored ad's by `sponsoredAdId` since W-P of the
+closed-chats plan), and goes to the room; on `otherId: null` it says the block's
+sentence and goes nowhere. A contractor's profile and a sponsored ad's page offer
+«مراسلة» alone, as the app's do: no call, no WhatsApp and no number (the owner,
+10 Nov 2026: contact is through the app only).
 On the site's API build, المحادثات (`/me/chats`) and the conversation
 (`/me/chats/[id]`) read J1 and J3 as the visitor on the server — the list one
 tab at a time, `?state=open|closed&kind=…` (J1's `state` and `kind`, a page of

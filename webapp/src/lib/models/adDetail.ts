@@ -15,10 +15,10 @@
  * ## The one number the page carries
  *
  * `contactPhone`: the number the advertiser typed into the advert so that people would ring
- * it, in the WhatsApp and call buttons — never the publisher's login number. FIRESTORE ONLY since
- * 10 Nov 2026: the owner decided that contact is through the app only, so core's I2 carries no
- * number and `adDetailFromCore` sets `""`. The buttons stay for the Firestore build, which the
- * paused site still serves.
+ * it — never the publisher's login number. FIRESTORE ONLY since 10 Nov 2026: the owner decided
+ * that contact is through the app only, so core's I2 carries no number and `adDetailFromCore`
+ * sets `""`. And THE PAGE DRAWS IT NOWHERE since W-P of the closed-chats plan (13 Nov 2026), on
+ * either build: no call and no WhatsApp button, «مراسلة» by the advert instead, as the app's.
  *
  * NO LOGIN NUMBER AND NO PUBLISHER, BY OWNER DECISION (BC, 19 September 2026). The live page
  * ships the publisher's LOGIN number (the publisher link and the report menu), and F7 (17
@@ -59,7 +59,7 @@ export interface AdDetailView {
   place: string | null;
   trades: string[];
   images: string[];
-  /** The advertiser's published number for the call and WhatsApp buttons, `''` when none. */
+  /** The advertiser's published number (Firestore only), `''` when none. The page draws it nowhere (W-P). */
   contactPhone: string;
   /** Firestore only: the publisher's card. */
   publisher: { name: string; imageUrl: string; href: string } | null;

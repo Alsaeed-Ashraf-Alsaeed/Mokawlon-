@@ -98,8 +98,8 @@ describe("SignInToContact: a guest's tap asks sign-in, as the app's", () => {
   it("the words are the app's, word for word", () => {
     expect(SIGN_IN_TO_CONTACT).toBe("الرجاء تسجيل الدخول للتواصل مع المقاول");
     // The app's profile has no call or WhatsApp button any more (owner, 10 Nov 2026: contact is through the app only), so
-    // there is no `_externalContactButton` to read the words from. The site's buttons stay until its half is built (the
-    // site is paused until the app ships); pinned as it stands, so the app's buttons coming back is seen.
+    // there is no `_externalContactButton` to read the words from; and since W-P neither has the site's (below). The
+    // component stays, drawn by no page; pinned as it stands, so the app's buttons coming back is seen.
     const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
     expect(dart).not.toContain("_externalContactButton(");
   });
@@ -108,25 +108,26 @@ describe("SignInToContact: a guest's tap asks sign-in, as the app's", () => {
 const REPO = join(new URL(".", import.meta.url).pathname, "../../../..");
 const PAGE = join(REPO, "webapp/src/app/contractor/[address]/page.tsx");
 
-describe("the contractor page wires it", () => {
+describe("the contractor page draws no call or WhatsApp link since W-P, as the app's profile draws none", () => {
   const src = readFileSync(PAGE, "utf8");
-  const callLinks = src.slice(src.indexOf("function CallLinks("));
 
-  it("both links are inside SignInToContact, which returns to the profile", () => {
-    expect(callLinks).toMatch(/^function CallLinks\(\{ phone, whatsapp, back \}[^)]*\) \{\s*return \(\s*<SignInToContact back=\{back\} className="space-y-2\.5">\s*<a href=\{`tel:\$\{phone\}`\}[\s\S]*?<a\s+href=\{`https:\/\/wa\.me\/[\s\S]*?<\/a>\s*<\/SignInToContact>\s*\);\s*\}/);
-    const uses = [...src.matchAll(/<CallLinks [^>]*\/>/g)].map((m) => m[0]);
-    expect(uses).toEqual([
-      "<CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />",
-      "<CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />",
-    ]);
+  it("no call link, no WhatsApp link, and nothing that wrapped them", () => {
+    expect(src).not.toMatch(/tel:|wa\.me|whatsapp:/);
+    expect(src).not.toContain("CallLinks");
+    expect(src).not.toContain("SignInToContact");
+    expect(src).not.toContain("WHATSAPP_HELLO");
   });
 
-  it("WhatsApp opens with the app's words typed", () => {
-    expect(callLinks).toContain('href={`https://wa.me/${(whatsapp || phone).replace(/\\D/g, "")}?text=${encodeURIComponent(WHATSAPP_HELLO)}`}');
-    expect(src).toContain('const WHATSAPP_HELLO = "مرحبا، أتواصل معك عبر منصة مقاولون";');
-    // The app's `profileWhatsAppUri` went with its buttons (owner, 10 Nov 2026); the site's words stay until its half is built.
+  it("nor does the app's: «مراسلة» is its one door, and no tel: or WhatsApp is launched from it", () => {
+    // The app's `profileWhatsAppUri` went with its buttons (owner, 10 Nov 2026).
     const dart = readFileSync(join(REPO, "mobile-app/lib/ui/pages/each_worker_page.dart"), "utf8");
     expect(dart).not.toContain("profileWhatsAppUri");
+    // In its code: a comment that names the buttons it once had is not one (lines that are comments are left out).
+    const code = dart.split("\n").filter((l) => !/^\s*\/\//.test(l)).join("\n");
+    expect(code).not.toMatch(/'tel:|whatsapp:\/\/|wa\.me/);
+    // CONTROL: the comment is there, so the filter is what keeps it out.
+    expect(dart).toContain("`tel:` and `whatsapp://`");
+    expect(dart).toContain("«مراسلة» is the one door (owner, 10 Nov 2026: contact is through the app only — no call and");
   });
 
   it("the encoded link is the one a browser opens", () => {

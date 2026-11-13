@@ -17,6 +17,7 @@ import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { StartChatApi } from "@/components/chat/StartChatApi";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { BumpAdvertViews } from "@/components/BumpAdvertViews";
 
@@ -170,24 +171,24 @@ export default async function AdPage({ params }: Params) {
               </ul>
             )}
 
-            {/* Not to the advert's own publisher (PRE-2): on the new backend the visitor's browser asks whether it
-                is theirs, by its id. */}
             {/* This open, counted on the new backend (I7; rev11's FEATURE REVIEW 27, F-1). */}
             {signInFrom(process.env) === "api" && ad.advertKey && <BumpAdvertViews kind="ad" id={ad.advertKey} />}
-            {ad.contactPhone && (
-              <HiddenFromOwner owned={signInFrom(process.env) === "api" && ad.advertKey ? { adId: ad.advertKey } : null}>
-                <div className="mt-8 space-y-2.5">
-                  <a
-                    href={`https://wa.me/${ad.contactPhone.replace(/\D/g, "")}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
+            {/* «مراسلة», the one door to the advertiser, as the app's (sponsored_ad_page.dart, `_contactBar`): the
+                conversation by the advert — the server finds its publisher (J2, `sponsoredAdId`) — about its title. No call
+                and no WhatsApp: contact is through the app only (the owner, 10 Nov 2026), so no number is drawn on either
+                build. Not to the advert's own publisher (PRE-2): the visitor's browser asks whether it is theirs, by its id.
+                On the new backend only: the page shows a live advert alone, as the app opens one. */}
+            {signInFrom(process.env) === "api" && ad.advertKey && (
+              <HiddenFromOwner owned={{ adId: ad.advertKey }}>
+                <div className="mt-8">
+                  <StartChatApi
+                    to={{ sponsoredAdId: ad.advertKey }}
+                    projectSummary={ad.title}
+                    back={ad.canonicalPath}
                     className="btn btn-primary w-full"
                   >
-                    واتساب المعلن
-                  </a>
-                  <a href={`tel:${ad.contactPhone}`} className="btn btn-outline w-full">
-                    اتصال
-                  </a>
+                    مراسلة
+                  </StartChatApi>
                 </div>
               </HiddenFromOwner>
             )}

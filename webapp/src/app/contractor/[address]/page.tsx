@@ -26,8 +26,6 @@ import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { StartChatButton } from "@/components/chat/StartChatButton";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { ShareButton } from "@/components/ShareButton";
-import { ContactLead } from "@/components/ContactLead";
-import { SignInToContact } from "@/components/SignInToContact";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { ContractorCard } from "@/components/ContractorCard";
 import { ogImages } from "@/lib/og";
@@ -146,8 +144,8 @@ export default async function ContractorPage({ params }: Params) {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
     name: worker.name || undefined,
-    // The business contact, public by owner decision AQ; absent when there is none.
-    telephone: worker.phone || undefined,
+    // No `telephone`: contact is through the app only (the owner, 10 Nov 2026), so no number is published here, in the
+    // structured data either, on either build.
     image: safeImageUrl(worker.imageUrl),
     description: worker.aboutMe || undefined,
     areaServed: worker.city ?? undefined,
@@ -291,8 +289,8 @@ export default async function ContractorPage({ params }: Params) {
       {/* ---------------------------------------------------------------
           BODY — content beside a sticky contact rail.
 
-          The stack of `card` sections this replaces put the phone number
-          three screens above the reviews that decide whether to use it. On a
+          The stack of `card` sections this replaces put the way to reach the
+          contractor three screens above the reviews that decide whether to. On a
           desktop the rail keeps both on screen at once, which is the whole
           reason a profile page is two columns.
       --------------------------------------------------------------- */}
@@ -379,49 +377,27 @@ export default async function ContractorPage({ params }: Params) {
               </div>
             </dl>
 
-            {/* The primary action. A `tel:` link is the one thing a browser
-                does better than the app — it works for a visitor who has
-                never installed it. */}
+            {/* The one way to reach the contractor: «مراسلة», as the app's profile has it (each_worker_page.dart,
+                `_contactBar`; the owner, 10 Nov 2026: contact is through the app only — no call and no WhatsApp between
+                users). No number is drawn, on either build. */}
             <div className="mt-6 space-y-2.5">
-              {/* Both channels inside one `ContactLead`, and nothing else:
-                  opening the dialler or WhatsApp tells the contractor a lead
-                  came in — once per visit, whichever they tapped — while the
-                  chat button below has its own notification
-                  (`onChatMessageCreated`) and the save heart is not a contact
-                  at all. The links are untouched and are not delayed by it. */}
               {/* None of the ways to reach the contractor on their own profile (PRE-2, the owner's answer of 2 Nov 2026):
                   on the new backend the visitor's browser compares its own account with this one. */}
               <HiddenFromOwner owned={signIn === "api" && worker.saveKey ? { accountId: worker.saveKey } : null}>
-                {worker.phone && (actions.leadCounter && (signIn === "api" ? worker.saveKey : worker.writeKey) ? (
-                  <ContactLead
-                    target={signIn === "api"
-                      ? { kind: "contractor", accountId: worker.saveKey! }
-                      : { kind: "worker", ownerPhone: worker.writeKey!.phone }}
-                    className="space-y-2.5"
-                  >
-                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />
-                  </ContactLead>
-                ) : (
-                  // The number itself, with no lead counter: the page grants none here, or there is no key to
-                  // announce by — the account id on a build for the new backend, the write key on Firebase.
-                  <div className="space-y-2.5">
-                    <CallLinks phone={worker.phone} whatsapp={worker.whatsapp} back={worker.canonicalPath} />
-                  </div>
-                ))}
                 {actions.chat && (signIn === "api"
                   ? worker.saveKey && (
                     // J2 by the contractor's account (W-14c), as the app's API build opens it from the profile.
-                    <StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath} className="btn btn-quiet w-full">
-                      مراسلة داخل المنصة
+                    <StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath} className="btn btn-primary w-full">
+                      مراسلة
                     </StartChatApi>
                   )
                   : worker.writeKey && (
                     <StartChatButton
                       otherPhone={worker.writeKey.phone}
                       otherName={worker.name}
-                      className="btn btn-quiet w-full"
+                      className="btn btn-primary w-full"
                     >
-                      مراسلة داخل المنصة
+                      مراسلة
                     </StartChatButton>
                   ))}
               </HiddenFromOwner>
@@ -528,31 +504,3 @@ function Section({
     </section>
   );
 }
-
-/** The call and WhatsApp links: the numbers themselves (WhatsApp may be a separate, proved number). The primary action on a profile — a
- *  `tel:` link works for a visitor who has never installed the app. A signed-out visitor's tap asks them to sign in, as the app's
- *  does (`SignInToContact`; owner, 9 Nov 2026). WhatsApp opens with the app's words already typed (each_worker_page.dart,
- *  `profileWhatsAppUri`). */
-function CallLinks({ phone, whatsapp, back }: { phone: string; whatsapp: string; back: string }) {
-  return (
-    <SignInToContact back={back} className="space-y-2.5">
-      <a href={`tel:${phone}`} className="btn btn-primary w-full">
-        <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6.3 3.5h3l1.5 4-2 1.4a12.5 12.5 0 0 0 6.3 6.3l1.4-2 4 1.5v3a2 2 0 0 1-2.2 2A17.5 17.5 0 0 1 4.3 5.7a2 2 0 0 1 2-2.2z" />
-        </svg>
-        اتصال
-      </a>
-      <a
-        href={`https://wa.me/${(whatsapp || phone).replace(/\D/g, "")}?text=${encodeURIComponent(WHATSAPP_HELLO)}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="btn btn-outline w-full"
-      >
-        واتساب
-      </a>
-    </SignInToContact>
-  );
-}
-
-/** The words WhatsApp opens with, the app's (each_worker_page.dart, `profileWhatsAppUri`). */
-const WHATSAPP_HELLO = "مرحبا، أتواصل معك عبر منصة مقاولون";

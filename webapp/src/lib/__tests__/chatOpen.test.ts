@@ -42,12 +42,14 @@ const OTHER = "01a1c0c0-0000-7000-8000-000000000002";
 const PROPERTY = "01a1d0d0-0000-7000-8000-000000000003";
 const LISTING = "01a1e0e0-0000-7000-8000-000000000004";
 const REQUEST = "01a1f0f0-0000-7000-8000-000000000005";
+const AD = "01a1c1c1-0000-7000-8000-000000000007";
 const THREAD = "01a1abab-0000-7000-8000-000000000006";
 const ok = (data: unknown): ApiResult<{ id?: unknown; otherId?: unknown }> => ({ ok: true, status: 200, data: data as never });
 const no = (status: number, error: { code: string; reason?: string; field?: string }): ApiResult<never> => ({ ok: false, status, error });
 const byAccount: ChatWith = { otherUserId: ACCOUNT };
 const byProperty: ChatWith = { propertyId: PROPERTY };
 const byListing: ChatWith = { listingId: LISTING };
+const bySponsoredAd: ChatWith = { sponsoredAdId: AD };
 
 describe("the cut, the project's line and J2's body, as the app sends them", () => {
   it("cutText: at most `max` UTF-16 units, never splitting a letter, as text_cut.dart", () => {
@@ -79,6 +81,10 @@ describe("the cut, the project's line and J2's body, as the app sends them", () 
     expect(openBody({ otherUserId: ACCOUNT, requestId: "" }, "   ")).toEqual({ otherUserId: ACCOUNT });
     expect(openBody(byProperty, "فيلا للبيع")).toEqual({ propertyId: PROPERTY, projectSummary: "فيلا للبيع" });
     expect(openBody(byListing, "اسمنت")).toEqual({ listingId: LISTING, projectSummary: "اسمنت" });
+    // A sponsored ad by its own id, about its title (W-P; the app's ChatParty(sponsoredAdId: …), J2's fourth `oneOf`).
+    expect(openBody(bySponsoredAd, " خصم على العزل ")).toEqual({ sponsoredAdId: AD, projectSummary: "خصم على العزل" });
+    expect(openBody({ sponsoredAdId: AD, requestId: REQUEST } as never, "")).toEqual({ sponsoredAdId: AD });
+    expect(read("../../backend/api/src/chat-routes.ts")).toContain("{ required: ['sponsoredAdId'] }");
     // A requestId smuggled beside an advert is not sent: J2 refuses one there.
     expect(openBody({ propertyId: PROPERTY, requestId: REQUEST } as never, "")).toEqual({ propertyId: PROPERTY });
     expect(openBody(byProperty, "ب".repeat(250)).projectSummary).toHaveLength(MAX_PROJECT_SUMMARY);
@@ -98,7 +104,7 @@ describe("the cut, the project's line and J2's body, as the app sends them", () 
 describe("what J2's answer does (ChatApi.open, ChatCubit.openFailure)", () => {
   it("a conversation with somebody the API names: to its room", () => {
     for (const created of [true, false]) {
-      for (const to of [byAccount, byProperty, byListing]) {
+      for (const to of [byAccount, byProperty, byListing, bySponsoredAd]) {
         expect(openedTo(ok({ id: THREAD, created, otherId: OTHER }), to)).toEqual({ go: `/me/chats/${THREAD}` });
       }
     }
@@ -125,6 +131,7 @@ describe("what J2's answer does (ChatApi.open, ChatCubit.openFailure)", () => {
     expect(openedTo(self, byAccount)).toEqual({ say: "لا يمكنك التعامل مع حسابك" });
     expect(openedTo(self, byProperty)).toEqual({ say: OWN_ADVERT });
     expect(openedTo(self, byListing)).toEqual({ say: OWN_ADVERT });
+    expect(openedTo(self, bySponsoredAd)).toEqual({ say: OWN_ADVERT });
     expect(OWN_ADVERT).toBe("هذا إعلانك، ولا يمكنك مراسلة نفسك");
     // The app's own label for that `self` (kApiMessages' `own_advert`), word for word.
     expect(dart("data/api/api_messages.dart")).toContain(`'own_advert': '${OWN_ADVERT}',`);
@@ -238,6 +245,11 @@ describe("where the pages open one, as the app's API build does", () => {
     expect(page).toContain('{actions.chat && (signIn === "api"');
     expect(page).toContain("<StartChatApi to={{ otherUserId: worker.saveKey }} back={worker.canonicalPath}");
     expect(page).toContain("<StartChatButton");
+    // The app's word for it, on both builds, and the page's one door, so its primary button (W-P): «مراسلة داخل المنصة»
+    // said «inside the platform» beside a call and a WhatsApp that are gone.
+    expect([...page.matchAll(/>\s*(مراسلة[^<]*?)\s*</g)].map((m) => m[1])).toEqual(["مراسلة", "مراسلة"]);
+    expect(page).not.toContain("مراسلة داخل المنصة");
+    expect([...page.matchAll(/<StartChat(?:Api|Button)[\s\S]*?className="([^"]*)"/g)].map((m) => m[1])).toEqual(["btn btn-primary w-full", "btn btn-primary w-full"]);
     expect(read("lib/models/contractorDetail.ts")).toContain('chat: signIn === "api" ? v.saveKey !== null : writable,');
     // The app's profile opens by account and sends no summary (each_worker_page.dart's _message).
     const app = dart("ui/pages/each_worker_page.dart");
@@ -253,6 +265,19 @@ describe("where the pages open one, as the app's API build does", () => {
     const app = dart("ui/pages/property_page.dart");
     expect(app).toContain("projectSummary: property.title,");
     expect(app).toContain("'مراسلة',");
+  });
+
+  it("a sponsored ad's page: by the advert, about its title, on the new backend's page only, the app's word (W-P)", () => {
+    const page = read("app/ads/[id]/page.tsx");
+    expect(page).toContain('{signInFrom(process.env) === "api" && ad.advertKey && (');
+    expect(page).toContain("<HiddenFromOwner owned={{ adId: ad.advertKey }}>");
+    expect(page).toContain("to={{ sponsoredAdId: ad.advertKey }}");
+    expect(page).toContain("projectSummary={ad.title}");
+    expect(page).toContain("back={ad.canonicalPath}");
+    expect([...page.matchAll(/>\s*(مراسلة[^<]*?)\s*</g)].map((m) => m[1])).toEqual(["مراسلة"]);
+    // The app's: by the advert while it is live, about its title, «مراسلة» its one door (sponsored_ad_page.dart).
+    const app = dart("ui/pages/sponsored_ad_page.dart");
+    for (const s of ["sponsoredAdId: ad.isLive ? ad.id : '',", "projectSummary: ad.title,", "'مراسلة',"]) expect(app, s).toContain(s);
   });
 
   it("a listing's page: by the advert, about its title, on the new backend's page only", () => {
