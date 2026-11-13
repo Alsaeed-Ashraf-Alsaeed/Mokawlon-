@@ -7,7 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
 import 'package:real_state/ui/pages/public_profile_page.dart';
-import 'package:flutter/services.dart' show MaxLengthEnforcement;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData, MaxLengthEnforcement;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
@@ -170,6 +170,50 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
 
   /// Where the composer was, once the other party is gone.
   static const String goneNotice = 'هذا الحساب غير موجود';
+
+  /// The advert this conversation is about CLOSED (0447; the owner's approved chats plan, 13 Nov 2026: the others' chats are
+  /// read-only, the two who agreed keep writing): the list's row at once, then the room's own read of the thread, again each
+  /// time the room reads again (a push heard, the app back, the room shown again), and a send the server refused for it (0448).
+  /// Read-only: where the composer was, «هذه المحادثة مغلقة لأن الإعلان أُغلق»; the top card says the advert closed and offers
+  /// no deal. Agreed: the composer stays, and the top card says they agreed and may go on. '' while open, and for a word this
+  /// build does not know ([ChatThreadModel.closedAs]). A chat about no property, good or project never closes (0447's CHECK), so
+  /// none of this reaches it.
+  late String _closedAs = widget.thread?.closedAs ?? '';
+
+  /// The refusals that closed this room ([_closedAs]): a read of the thread sent before one and answered after it is older
+  /// than the refusal, and does not open the room again (the account's own read, E7, drops the same way).
+  int _refusalsHeard = 0;
+
+  /// Where the composer was, once the advert closed: «الإعلان» for a property or a good, «المشروع» for a project.
+  static const String closedNotice = 'هذه المحادثة مغلقة لأن الإعلان أُغلق';
+  static const String closedProjectNotice = 'هذه المحادثة مغلقة لأن المشروع أُغلق';
+
+  /// The top card's line, read-only: what closed.
+  static const String closedLine = 'تم إغلاق هذا الإعلان';
+  static const String closedProjectLine = 'تم إغلاق هذا المشروع';
+
+  /// The top card's line for the two who agreed. A project's says only that it closed: it closes done, and also cancelled after
+  /// a hire (0390), where «اكتمل» would be untrue beside «تم إلغاء هذا المشروع».
+  static const String agreedLine = 'تم الاتفاق وأُغلق الإعلان، ويمكنكما متابعة المحادثة';
+  static const String agreedProjectLine = 'أُغلق المشروع، ويمكنكما متابعة المحادثة';
+
+  /// Said beside a message the server refused because the advert closed, before the room's notice: what was typed is not lost.
+  static const String notSent = 'لم تُرسل رسالتك';
+  static const String copyUnsent = 'نسخ الرسالة';
+
+  bool get _readOnly => _closedAs == ChatThreadModel.readOnly;
+
+  /// Whether the conversation is about a project, by what the room knows of it: the read of the thread, else the list's row.
+  bool get _aboutProject => (_about?.advertKind ?? widget.thread?.advertKind) == ChatAdvertKind.request.wire;
+
+  String get _closedNotice => _aboutProject ? closedProjectNotice : closedNotice;
+
+  /// The top card's line about the closing, or null while open.
+  String? get _closedLine => switch (_closedAs) {
+        ChatThreadModel.readOnly => _aboutProject ? closedProjectLine : closedLine,
+        ChatThreadModel.agreed => _aboutProject ? agreedProjectLine : agreedLine,
+        _ => null,
+      };
   bool _openingAdvert = false;
 
   Future<void> _openAdvert() async {
@@ -206,6 +250,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     final UsersCubit? users = _users();
     // No profile above the room (a test builds one without): nothing is read and the initials stay, as the room always did.
     if (users == null) return;
+    final int refusals = _refusalsHeard;
     try {
       final thread = await _cubit.thread(widget.chatId, myPhone: widget.myPhone);
       if (thread == null || !mounted) return;
@@ -213,7 +258,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
       if (thread.otherGone != _otherGone) setState(() => _otherGone = thread.otherGone);
       if (thread.isAboutAdvert && (_about == null || _about!.advertId != thread.advertId)) setState(() => _about = thread);
-      if (thread.requestId.isEmpty) return;
+      // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
+      // send was refused for the closing while this read was out.
+      if (refusals == _refusalsHeard && thread.closedAs != _closedAs) setState(() => _closedAs = thread.closedAs);
+      // A cancelled project stays cancelled (0390): read once it is.
+      if (thread.requestId.isEmpty || _projectCancelled) return;
       final project = await users.loadBoardProject(thread.requestId);
       if (!mounted || project == null || !project.isCancelled) return;
       setState(() => _projectCancelled = true);
@@ -257,7 +306,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   void _askIfAsked(DealStripState s) {
     final Deal? deal = s.data?.deal;
     if (deal == null || deal.phase != DealPhase.proposed || deal.mine != DealSide.taker) return;
-    if (!mounted || _otherGone || ModalRoute.of(context)?.isCurrent != true) return;
+    // Not in a read-only chat either: the advert closed, and the card offers no deal there.
+    if (!mounted || _otherGone || _readOnly || ModalRoute.of(context)?.isCurrent != true) return;
     if (!DealQuestionsAsked.first(deal.id)) return;
     unawaited(showDealAnswerDialog(context, cubit: _deals, deal: deal, name: _otherName).then((_) {
       // A proposal that came while this dialog was up was not asked over it (the room was not on top): asked now. The one just
@@ -275,9 +325,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// it the same way ([ShownPageNudge.appIs]): a deal push that arrived while the app was away reached no room, so a room left
   /// open on the question's eve still showed the old strip (E6; the owner, 13 Nov 2026: «the request goes to the other side
   /// but doees not update»). The messages are the conversation's own (ChatNudge, and the room's window): only the strip is
-  /// read here.
+  /// read here, and the thread (B4): the advert it is about may have closed, or opened again, since the room last read it.
   @override
-  Future<void> readAgain() => _deals.load();
+  Future<void> readAgain() => Future.wait(<Future<void>>[_deals.load(), _loadThread()]);
 
   @override
   void didChangeMetrics() {
@@ -348,15 +398,34 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     );
 
     if (!mounted) return;
+    // Refused because the advert closed (0448): the room closes at once, and says so with what was not sent, which can be
+    // copied, because the box that held it gives way to the notice.
+    final bool closedNow = !ok && _cubit.takeAdvertClosed(widget.chatId);
+    if (closedNow) _refusalsHeard++;
     setState(() {
       _sendingPhoto = false;
       if (!ok && photo != null) _pendingPhoto ??= photo;
+      if (closedNow) _closedAs = ChatThreadModel.readOnly;
     });
     // Put the text back so a failed send does not lose what they typed —
     // unless they typed something NEW during the (possibly long, offline)
     // await, which restoring the old text would silently destroy.
     if (!ok && _composer.text.trim().isEmpty) _composer.text = text;
     _refreshCanSend();
+    if (closedNow) _sayNotSent(text);
+  }
+
+  /// Goes by itself: a bar with an action otherwise stays until it is dismissed (`SnackBar.persist`), over the notice it repeats.
+  void _sayNotSent(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      key: const ValueKey<String>('chatNotSentClosed'),
+      persist: false,
+      duration: const Duration(seconds: 6),
+      content: Text('$notSent: $_closedNotice'),
+      action: text.isEmpty
+          ? null
+          : SnackBarAction(label: copyUnsent, onPressed: () => unawaited(Clipboard.setData(ClipboardData(text: text)))),
+    ));
   }
 
   /// A photograph from the gallery, into the message box — not sent until the send button.
@@ -458,6 +527,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               hidden: _keyboardUp || _otherGone,
               header: _about == null ? null : ChatAboutBand(thread: _about!, onTap: _openAdvert),
               aboutAdvertId: _about?.advertId,
+              closedLine: _closedLine,
+              agreed: _closedAs == ChatThreadModel.agreed,
+              deals: !_readOnly,
             ),
             // «تم إلغاء هذا المشروع», to both sides, above the messages.
             if (_projectCancelled) const ProjectCancelledBanner(),
@@ -484,6 +556,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
                   if (_otherGone && state.messages.isEmpty) {
                     return const AppEmptyState(icon: Icons.person_off_outlined, title: goneNotice, tone: EmptyStateTone.error);
                   }
+                  // Closed with nothing in it: the same, rather than inviting a first message nobody can send.
+                  if (_readOnly && state.messages.isEmpty) {
+                    return AppEmptyState(icon: Icons.lock_outline, title: _closedNotice, tone: EmptyStateTone.error);
+                  }
                   if (state.messages.isEmpty) {
                     return _empty();
                   }
@@ -502,12 +578,16 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
                 final bool ended = room?.ended ?? false;
                 // An empty room with nobody in it says so in its middle; one with messages, here, under them.
                 final bool goneHere = _otherGone && !ended && (room?.messages.isNotEmpty ?? false);
+                // The same for a chat closed with its advert; an account that is gone is said first, as the server refuses it
+                // first (0448).
+                final bool closedHere = _readOnly && !_otherGone && !ended && (room?.messages.isNotEmpty ?? false);
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    if (notice != null && !_closedEmpty(room!)) _RoomNotice(text: notice, last: ended || _otherGone),
+                    if (notice != null && !_closedEmpty(room!)) _RoomNotice(text: notice, last: ended || _otherGone || _readOnly),
                     if (goneHere) const _RoomNotice(key: ValueKey<String>('chatGoneNotice'), text: goneNotice, last: true),
-                    if (!ended && !_otherGone) _composerBar(),
+                    if (closedHere) _RoomNotice(key: const ValueKey<String>('chatClosedNotice'), text: _closedNotice, last: true),
+                    if (!ended && !_otherGone && !_readOnly) _composerBar(),
                   ],
                 );
               },

@@ -203,6 +203,15 @@ class ChatCubit extends Cubit<ChatStates> {
   bool _ended = false;
   String? _openChatId;
 
+  /// The conversations a send was refused in because the advert they are about closed (0448's `advert_closed`; the owner's
+  /// approved chats plan, 13 Nov 2026): kept by conversation, not by the live window, because the window can belong to a
+  /// room opened over the one that sent by the time the refusal comes. The room takes its own once ([takeAdvertClosed]).
+  final Set<String> _advertClosed = <String>{};
+
+  /// Whether a send in [chatId] was refused because its advert closed since the room last asked, and forgets it: the room
+  /// closes on it once, and a later failure of another kind is not read as a closing.
+  bool takeAdvertClosed(String chatId) => _advertClosed.remove(chatId);
+
   /// Which [watchRoom] holds the live window: each call takes the next number.
   ///
   /// Rooms stack — a chat push tapped inside a conversation opens another over
@@ -612,6 +621,14 @@ class ChatCubit extends Cubit<ChatStates> {
       _emitRoom();
       return true;
     } catch (error) {
+      // The advert this conversation is about closed (0448): only the two who agreed on it keep writing. The room closes, as its
+      // next read of the thread would close it, and says so beside what was not sent ([takeAdvertClosed]). Nothing ends: the old
+      // messages are still the user's to read, and the live window stays.
+      if (error is ApiException && error.code == 'conflict' && error.reason == 'advert_closed') {
+        _advertClosed.add(chatId);
+        _emitRoom();
+        return false;
+      }
       // The conversation itself refused — a block closed it, or it is no longer the user's: the
       // room ends with that sentence, as when its window is refused. Anything else is this send's.
       if (error is ApiException && (error.code == 'blocked' || error.code == 'not_found')) {

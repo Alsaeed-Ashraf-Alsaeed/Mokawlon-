@@ -210,6 +210,11 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'not_cancellable': 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن',
   'request_hired': 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.',
   'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
+  // A message into a conversation that closed when its advert closed (0448, J5 `409 conflict {reason: 'advert_closed'}`; the
+  // owner's approved chats plan, 13 Nov 2026): only the two who agreed on the advert keep writing. The room says it in its own
+  // words, by the advert's kind, and keeps what was typed; this is the line for anywhere else the refusal is said. The site's
+  // copy is owed (app first, site afterwards).
+  'advert_closed': 'أُغلقت هذه المحادثة، ولا يمكن إرسال رسائل فيها',
 };
 
 const String kApiGenericMessage = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';

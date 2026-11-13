@@ -98,7 +98,10 @@ void main() {
       if (actions == 0) continue;
       counts[f.path] = <int>[actions, 'persist: false'.allMatches(s).length];
     }
-    expect(counts.keys.toSet(), <String>{'lib/ui/pages/notifications_page.dart', 'lib/ui/pages/blocked_accounts_page.dart'},
+    // The chat room joined with B4 (13 Nov 2026): a message refused because the advert closed offers «نسخ الرسالة», and the bar
+    // goes by itself, uncovering the notice where the composer was.
+    expect(counts.keys.toSet(), <String>{'lib/ui/pages/notifications_page.dart', 'lib/ui/pages/blocked_accounts_page.dart',
+          'lib/ui/pages/chat_room_page.dart'},
         reason: 'the set this test was written against; a new one joins it with its own `persist: false`');
     for (final MapEntry<String, List<int>> e in counts.entries) {
       expect(e.value[1], e.value[0], reason: '${e.key}: ${e.value[0]} snackbar action(s), ${e.value[1]} `persist: false`');

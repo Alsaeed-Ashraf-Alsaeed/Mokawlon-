@@ -123,9 +123,20 @@ DealNote dealNoteOf(Deal deal) {
 /// the same card as the property about this»): what the conversation is about ([header], the room's ChatAboutBand) and, under it
 /// in the SAME card, the deal: the publisher's «تم الاتفاق», the wait, the other person's question, or what came of it. The deal's
 /// part draws nothing while [hidden] (the keyboard is up: the conversation keeps its room) and nothing for a thread with no deal;
-/// the card draws nothing at all when it has neither.
+/// the card draws nothing at all when it has neither. When the advert closed (0447), a line says so between the two
+/// ([closedLine]), and a read-only chat offers no deal at all ([deals]).
 class DealStrip extends StatelessWidget {
-  const DealStrip({super.key, required this.cubit, required this.otherName, this.hidden = false, this.header, this.aboutAdvertId});
+  const DealStrip({
+    super.key,
+    required this.cubit,
+    required this.otherName,
+    this.hidden = false,
+    this.header,
+    this.aboutAdvertId,
+    this.closedLine,
+    this.agreed = false,
+    this.deals = true,
+  });
 
   final DealCubit cubit;
   final String otherName;
@@ -140,6 +151,20 @@ class DealStrip extends StatelessWidget {
   /// The advert the conversation is about. A band about that same advert does not repeat its title: the header says it already.
   final String? aboutAdvertId;
 
+  /// What became of the advert (0447), in the room's words: closed, or closed with the two of them agreed ([agreed]). Drawn
+  /// under the header and above the deal; null while the advert is open. Hidden with the deal while [hidden]. The agreed line
+  /// is not drawn over a confirmed deal's band, which says the same («تم الاتفاق مع … وأُغلق الإعلان», «أكدت أخذ … وأُغلق
+  /// الإعلان») with the rating under it, and the composer below says the rest: the card stays compact (the owner, 13 Nov
+  /// 2026). It is drawn where no band says it: a project, which has no deal band, or a deal not read yet.
+  final String? closedLine;
+
+  /// [closedLine] says the two of them agreed: drawn as the deal's good news, not as a closing.
+  final bool agreed;
+
+  /// Whether any deal is offered or answered here: not in a chat the advert's closing made read-only, where nothing about it
+  /// can be proposed or answered (the owner's approved chats plan, 13 Nov 2026).
+  final bool deals;
+
   String get _name => otherName.trim().isEmpty ? kDealFallbackName : otherName.trim();
 
   /// The title a band names for [advertId]'s advert: [title], unless the card's header already names that advert.
@@ -153,10 +178,13 @@ class DealStrip extends StatelessWidget {
       listener: (BuildContext context, DealStripState s) =>
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.error!))),
       builder: (BuildContext context, DealStripState s) {
-        final List<DealBand> bands = hidden ? const <DealBand>[] : dealBandsOf(s.data);
-        if (bands.isEmpty && header == null) return const SizedBox.shrink();
+        final List<DealBand> bands = hidden || !deals ? const <DealBand>[] : dealBandsOf(s.data);
+        final bool saidByBand = agreed && bands.any((DealBand b) => b.kind == DealBandKind.confirmed);
+        final String? line = hidden || saidByBand ? null : closedLine;
+        if (bands.isEmpty && header == null && line == null) return const SizedBox.shrink();
         return _Card(
           header: header,
+          note: line == null ? null : _ClosedLine(text: line, agreed: agreed),
           deal: bands.isEmpty
               ? null
               : Column(
@@ -239,14 +267,18 @@ const Color _declinedInk = Color(0xFFB3402B);
 /// of the deal, a hairline between rows. It replaces a band under the header plus a card per band, which stacked two boxes, and
 /// with two bands three, before the first message.
 class _Card extends StatelessWidget {
-  const _Card({this.header, this.deal});
+  const _Card({this.header, this.note, this.deal});
 
   final Widget? header;
+
+  /// What became of the advert ([_ClosedLine]), between the header and the deal.
+  final Widget? note;
   final Widget? deal;
 
   @override
   Widget build(BuildContext context) {
     final BorderRadius round = BorderRadius.circular(14.r);
+    final List<Widget> rows = <Widget>[if (header != null) header!, if (note != null) note!, if (deal != null) deal!];
     return Container(
       key: const ValueKey<String>('chatTopCard'),
       width: double.infinity,
@@ -264,11 +296,39 @@ class _Card extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (header != null) header!,
-            if (header != null && deal != null) const _Rule(),
-            if (deal != null) deal!,
+            for (int i = 0; i < rows.length; i++) ...<Widget>[
+              if (i > 0) const _Rule(),
+              rows[i],
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// What became of the advert the conversation is about (0447): a row of the card. Closed reads in the quiet ink, with a lock;
+/// the two who agreed read in the confirmed deal's green.
+class _ClosedLine extends StatelessWidget {
+  const _ClosedLine({required this.text, required this.agreed});
+
+  final String text;
+  final bool agreed;
+
+  @override
+  Widget build(BuildContext context) {
+    final Color ink = agreed ? _confirmedInk : AppTheme.textSecondary;
+    return Padding(
+      key: const ValueKey<String>('chatClosedLine'),
+      padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
+      child: Row(
+        children: <Widget>[
+          Icon(agreed ? Icons.task_alt_outlined : Icons.lock_outline, size: _icon, color: ink),
+          SizedBox(width: _gap),
+          Expanded(
+            child: Text(text, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: ink, height: 1.35)),
+          ),
+        ],
       ),
     );
   }
