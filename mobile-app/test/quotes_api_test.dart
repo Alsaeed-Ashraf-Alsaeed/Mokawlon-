@@ -169,6 +169,25 @@ void main() {
         <String>['pending|null', 'pending|c1', 'approved|null'], reason: 'a walk of one status continued another\'s');
   });
 
+  test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page of the offers follows the ones already read', () async {
+    int served = 0;
+    bool down = false;
+    final _Server s = _Server(answer: (http.Request req) {
+      if (down) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json);
+      served++;
+      return http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[offer(_p1)], 'nextCursor': 'c$served'}), 200, headers: _json);
+    });
+    final QuotesApi api = s.api();
+    List<http.Request> offersCalls() => s.requests.where((http.Request r) => r.url.path.endsWith('/me/offers')).toList();
+    await api.fetchMyOffers(contractorPhone: _me, reset: true);
+    await api.fetchMyOffers(contractorPhone: _me);
+    down = true;
+    await expectLater(api.fetchMyOffers(contractorPhone: _me, reset: true), throwsA(isA<ApiException>()));
+    down = false;
+    await api.fetchMyOffers(contractorPhone: _me);
+    expect(offersCalls().map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'c1', null, 'c2']);
+  });
+
   test('D14, SIGNED, by the project\'s address: 204 is done; a refusal is the server\'s, by name; an offer with no address sends nothing', () async {
     final MyOffer apiOffer = MyOffer(application: ServiceApplication.fromJson(<String, dynamic>{'status': 'pending'}),
         customerPhone: '', serviceDate: '', projectApiId: _p1);

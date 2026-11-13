@@ -127,6 +127,32 @@ void main() {
       await api.paginateIdeas(reset: true);
       expect(s.gallery.length, 2);
     });
+
+    test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page follows the photographs already read, and an ended gallery stays ended', () async {
+      int served = 0;
+      bool down = false;
+      bool last = false;
+      final _Server s = _Server((http.Request req) {
+        if (down) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json);
+        served++;
+        return _ok(<String, dynamic>{'items': <dynamic>[_item('p$served')], 'nextCursor': last ? null : 'cur-$served'});
+      });
+      final IdeasApi api = s.api();
+      await api.paginateIdeas(reset: true);
+      await api.paginateIdeas();
+      down = true;
+      await expectLater(api.paginateIdeas(reset: true), throwsA(isA<ApiException>()));
+      down = false;
+      await api.paginateIdeas();
+      expect(s.gallery.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'cur-1', null, 'cur-2']);
+      last = true;
+      await api.paginateIdeas(reset: true, trade: 'سباكة');
+      down = true;
+      await expectLater(api.paginateIdeas(reset: true, trade: 'سباكة'), throwsA(isA<ApiException>()));
+      down = false;
+      expect(await api.paginateIdeas(trade: 'سباكة'), same(IdeasPage.end));
+      expect(s.gallery.length, 6, reason: 'an ended gallery asked again from the top would land under itself');
+    });
   });
 
   group('an item', () {

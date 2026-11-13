@@ -62,9 +62,10 @@ class RequestsApi implements RequestsReads {
       if (id != null && !ids.contains('$id')) ids.add('$id');
     }
     final String key = '${closedTab ? 'closed' : 'open'}|${ids.join(',')}|${postedAfter ?? ''}';
-    if (reset) _next.remove(key);
-    if (_next.containsKey(key) && _next[key] == null) return QueryPage.end;
-    final String? cursor = _next[key];
+    // From the top asks as if the place were new, and the place moves only once the server answers: a read that
+    // fails leaves it where it was, under the rows the cubit keeps (`ContractorsApi.paginateAllWorkers`).
+    if (!reset && _next.containsKey(key) && _next[key] == null) return QueryPage.end;
+    final String? cursor = reset ? null : _next[key];
 
     final Map<String, dynamic> json = await _client.getJson('/requests', authIfSignedIn: true, query: <String, Object?>{
       if (closedTab) 'status': 'closed',

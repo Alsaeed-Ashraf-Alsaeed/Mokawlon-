@@ -55,6 +55,10 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   Map<String, dynamic> detail = <String, dynamic>{};
 
+  /// Every board read fails while set (a 503), and a failed one is not counted against [pages].
+  bool down = false;
+  int _failed = 0;
+
   List<http.Request> get boardCalls => requests.where((http.Request r) => r.url.path.endsWith('/requests')).toList();
 
   RequestsApi api() {
@@ -67,7 +71,11 @@ class _Server {
         if (p.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/requests')) {
-          final int n = boardCalls.length - 1;
+          if (down) {
+            _failed++;
+            return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json);
+          }
+          final int n = boardCalls.length - 1 - _failed;
           return http.Response(jsonEncode(n < pages.length ? pages[n] : <String, dynamic>{'items': <dynamic>[], 'nextCursor': null}), 200, headers: _json);
         }
         if (p.endsWith('/requests/$_p1/views') && req.method == 'POST') {
@@ -150,6 +158,27 @@ void main() {
     expect(s.boardCalls[2].url.queryParameters.containsKey('cursor'), isFalse, reason: 'a reset starts from the top');
     await api.fetchBoard(trades: <String>['سباكة']);
     expect(s.boardCalls[3].url.queryParameters.containsKey('cursor'), isFalse, reason: 'another question walks its own board');
+  });
+
+  test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page follows the rows already read, not the first page again under them; an ended board stays ended', () async {
+    final _Server s = _Server(pages: <Map<String, dynamic>>[
+      <String, dynamic>{'items': <dynamic>[_card(_p1)], 'nextCursor': 'c-one'},
+      <String, dynamic>{'items': <dynamic>[_card(_p2)], 'nextCursor': 'c-two'},
+      <String, dynamic>{'items': <dynamic>[], 'nextCursor': null},
+    ]);
+    final RequestsApi api = s.api();
+    await api.fetchBoard(reset: true);
+    await api.fetchBoard();
+    s.down = true;
+    await expectLater(api.fetchBoard(reset: true), throwsA(isA<ApiException>()));
+    s.down = false;
+    expect((await api.fetchBoard()).exhausted, isTrue);
+    expect(s.boardCalls.map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'c-one', null, 'c-two']);
+    s.down = true;
+    await expectLater(api.fetchBoard(reset: true), throwsA(isA<ApiException>()));
+    s.down = false;
+    expect(await api.fetchBoard(), same(QueryPage.end));
+    expect(s.boardCalls.length, 5, reason: 'an ended board asked again from the top would land under itself');
   });
 
   test('«المغلقة» IS THE API\'S CLOSED TAB (0317): the pages are told, it asks `status=closed`, its rows carry their state, and it walks its own cursor; «الكل» is the open board, which the API has no list for (API)', () async {

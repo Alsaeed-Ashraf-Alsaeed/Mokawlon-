@@ -110,6 +110,42 @@ void main() {
       expect(again.isEmpty, isTrue);
       expect(_directory(s).length, before, reason: 'a spent cursor issues no query');
     });
+
+    test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page follows the rows already read, not the first page again under them', () async {
+      int served = 0;
+      bool down = false;
+      final _Server s = _Server((http.Request req) {
+        if (down) return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json);
+        served++;
+        return _ok(<String, dynamic>{'items': <dynamic>[_card('c$served')], 'nextCursor': 'cur-$served'});
+      });
+      final ContractorsApi api = s.api();
+      await api.paginateAllWorkers(reset: true, byRating: true);
+      await api.paginateAllWorkers(byRating: true);
+      down = true;
+      await expectLater(api.paginateAllWorkers(reset: true, byRating: true), throwsA(isA<ApiException>()));
+      down = false;
+      await api.paginateAllWorkers(byRating: true);
+      expect(_directory(s).map((http.Request r) => r.url.queryParameters['cursor']).toList(), <String?>[null, 'cur-1', null, 'cur-2'],
+          reason: 'the cubit keeps the two pages it showed; the first page again would put its rows on the list twice');
+      // CONTROL: a read from the top that is answered does move the place to the top.
+      await api.paginateAllWorkers(reset: true, byRating: true);
+      await api.paginateAllWorkers(byRating: true);
+      expect(_directory(s).map((http.Request r) => r.url.queryParameters['cursor']).skip(4).toList(), <String?>[null, 'cur-4']);
+    });
+
+    test('… and a list read to its end stays ended after a read from the top fails: the next call asks nothing', () async {
+      bool down = false;
+      final _Server s = _Server((http.Request req) =>
+          down ? http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json) : _ok(<String, dynamic>{'items': <dynamic>[_card('c1')], 'nextCursor': null}));
+      final ContractorsApi api = s.api();
+      expect((await api.paginateAllWorkers(reset: true, service: 'سباكة')).exhausted, isTrue);
+      down = true;
+      await expectLater(api.paginateAllWorkers(reset: true, service: 'سباكة'), throwsA(isA<ApiException>()));
+      down = false;
+      expect(await api.paginateAllWorkers(service: 'سباكة'), same(QueryPage.end));
+      expect(_directory(s).length, 2, reason: 'the first page again would land under the whole list');
+    });
   });
 
   group('what comes back', () {

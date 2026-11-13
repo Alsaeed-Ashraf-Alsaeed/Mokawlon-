@@ -45,25 +45,29 @@ class ContractorsApi implements ContractorsReads {
     final bool sortByRating = byRating == true;
     final String key = 'workers|${sortByRating ? 'rating' : 'date'}|$service|$location';
     final _Position position = _positions.putIfAbsent(key, () => _Position());
-    if (reset == true) position.reset();
-    if (position.exhausted) return QueryPage.end;
+    // From the top asks as if the place were new, and the place moves only once the server answers: a read that
+    // fails leaves it where it was, under the rows the cubit keeps, so the next page follows those rows instead of
+    // adding the first page again below them.
+    final bool fromTop = reset == true;
+    if (!fromTop && position.exhausted) return QueryPage.end;
+    final String? cursor = fromTop ? null : position.cursor;
 
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
     // The picker's words → the API's ids. An unknown word matches nothing.
     final String wanted = AllCities.placeOrNull(location ?? '') ?? '';
     final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
-    if (wanted.isNotEmpty && cityId == null) { position.exhausted = true; return QueryPage.end; }
+    if (wanted.isNotEmpty && cityId == null) { position.end(); return QueryPage.end; }
     final bool region = cityId != null && names.isRegion(cityId);
     final String label = (service ?? '').trim();
     final int? tradeId = label.isEmpty ? null : trades.idOf(label);
-    if (label.isNotEmpty && tradeId == null) { position.exhausted = true; return QueryPage.end; }
+    if (label.isNotEmpty && tradeId == null) { position.end(); return QueryPage.end; }
 
     final Map<String, dynamic> json = await _client.getJson('/contractors', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       'sort': sortByRating ? 'rating' : 'newest',
-      if (position.cursor != null) 'cursor': position.cursor,
+      if (cursor != null) 'cursor': cursor,
       'limit': '$pageSize',
     });
     final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
@@ -191,9 +195,11 @@ Map<String, dynamic> rateJsonFromApi(Map<String, dynamic> r) => <String, dynamic
 class _Position {
   String? cursor;
   bool exhausted = false;
-  void reset() {
+
+  /// An answer that nothing matches: the list ends where it starts.
+  void end() {
     cursor = null;
-    exhausted = false;
+    exhausted = true;
   }
 }
 

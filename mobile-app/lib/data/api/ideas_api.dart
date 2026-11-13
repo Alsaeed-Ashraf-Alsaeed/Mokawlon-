@@ -38,23 +38,26 @@ class IdeasApi implements IdeasReads {
   @override
   Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
     final _Position position = _positions.putIfAbsent('ideas|$trade|$city', () => _Position());
-    if (reset == true) position.reset();
-    if (position.exhausted) return IdeasPage.end;
+    // From the top asks as if the place were new, and the place moves only once the server answers: a read that
+    // fails leaves it where it was, under the photographs the cubit keeps (`ContractorsApi.paginateAllWorkers`).
+    final bool fromTop = reset == true;
+    if (!fromTop && position.exhausted) return IdeasPage.end;
+    final String? cursor = fromTop ? null : position.cursor;
 
     final PlaceNames names = await _places.catalogue();
     final TradeNames trades = await _trades.catalogue();
     // The pickers' words → the API's ids. An unknown word matches nothing.
     final String place = AllCities.placeOrNull(city ?? '') ?? '';
     final int? cityId = place.isEmpty ? null : names.cityId(place);
-    if (place.isNotEmpty && cityId == null) { position.exhausted = true; return IdeasPage.end; }
+    if (place.isNotEmpty && cityId == null) { position.end(); return IdeasPage.end; }
     final String label = (trade ?? '').trim();
     final int? tradeId = label.isEmpty ? null : trades.idOf(label);
-    if (label.isNotEmpty && tradeId == null) { position.exhausted = true; return IdeasPage.end; }
+    if (label.isNotEmpty && tradeId == null) { position.end(); return IdeasPage.end; }
 
     final Map<String, dynamic> json = await _client.getJson('/ideas', authIfSignedIn: true, query: <String, Object?>{
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) 'city': '$cityId',
-      if (position.cursor != null) 'cursor': position.cursor,
+      if (cursor != null) 'cursor': cursor,
       'limit': '$pageSize',
     });
     final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
@@ -104,9 +107,11 @@ IdeaPhoto? ideaPhotoFromApi(Map<String, dynamic> a, PlaceNames names, TradeNames
 class _Position {
   String? cursor;
   bool exhausted = false;
-  void reset() {
+
+  /// An answer that nothing matches: the list ends where it starts.
+  void end() {
     cursor = null;
-    exhausted = false;
+    exhausted = true;
   }
 }
 

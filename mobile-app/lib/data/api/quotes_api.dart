@@ -69,12 +69,14 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
       OfferFilter.approved => 'approved',
     };
     final String key = status ?? 'all';
-    if (reset) _next.remove(key);
-    if (_next.containsKey(key) && _next[key] == null) return QueryPage.end;
+    // From the top asks as if the place were new, and the place moves only once the server answers
+    // (`ContractorsApi.paginateAllWorkers`).
+    if (!reset && _next.containsKey(key) && _next[key] == null) return QueryPage.end;
+    final String? cursor = reset ? null : _next[key];
     final PlaceNames names = await _places.catalogue();
     final Map<String, dynamic> json = await _client.getJson('/me/offers', auth: true, query: <String, Object?>{
       'status': status,
-      'cursor': _next[key],
+      'cursor': cursor,
       'limit': '$pageSize',
     });
     final List<PageRow> rows = <PageRow>[
