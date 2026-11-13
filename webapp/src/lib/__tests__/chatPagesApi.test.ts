@@ -344,6 +344,24 @@ describe("«المحادثات» on the new backend: J1 by tab and J8, as the vi
     expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات بعد</p>');
   });
 
+  it("the contract line, the app's words, at the top of every tab, an empty one too, and in no card", async () => {
+    const { CHATS_CONTRACT_TEXT } = await import("@/components/chat/ChatsContract");
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/chat/chats_contract.dart"), "utf8");
+    expect(app).toContain(`const String chatsContractText = '${CHATS_CONTRACT_TEXT}';`);
+    expect(CHATS_CONTRACT_TEXT).toBe("محادثتك مع المستخدم هي العقد بينكما");
+    server.threads = [threadRow(1, { id: uuid(4, 1), name: "مقاول" })];
+    for (const query of [{}, { state: "closed" }, { state: "open", kind: "people" }] as Record<string, string>[]) {
+      const html = await inbox(query);
+      expect(html.split(CHATS_CONTRACT_TEXT), JSON.stringify(query)).toHaveLength(2);
+      // Above the tabs, under the page's title.
+      expect(html.indexOf(CHATS_CONTRACT_TEXT), JSON.stringify(query)).toBeLessThan(html.indexOf('<nav aria-label="المحادثات"'));
+      expect(html.indexOf('data-title="المحادثات"')).toBeLessThan(html.indexOf(CHATS_CONTRACT_TEXT));
+      for (const card of links(html).filter((l) => l.href.startsWith("/me/chats/"))) expect(card.html).not.toContain(CHATS_CONTRACT_TEXT);
+    }
+  });
+
   it("nobody signed in goes to the sign-in page, and back to the tab after", async () => {
     server.visitor = false;
     await expect(inbox()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fchats");

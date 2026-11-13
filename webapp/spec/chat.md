@@ -56,7 +56,9 @@ On the site's API build, المحادثات (`/me/chats`) and the conversation
 tab at a time, `?state=open|closed&kind=…` (J1's `state` and `kind`, a page of
 20 as the app's), each tab's red count from J8's `tabs`, each chat the app's
 compact card (W1 of the closed-chats plan: `lib/models/chatTabs.ts`,
-`lib/models/chatCard.ts`) — and the room
+`lib/models/chatCard.ts`), under the app's contract line «محادثتك مع المستخدم
+هي العقد بينكما» (W3); a notice that a chat closed opens it on «مغلقة»
+(`/me/chats?state=closed`) — and the room
 follows J7 live from the newest message the page drew, sending by J5, marking
 read by J6 and reading older pages by J4 (W-14b: `ChatRoomApi`,
 `chatRoomEngine.ts`); the Firebase build reads Firebase as before. Its outages

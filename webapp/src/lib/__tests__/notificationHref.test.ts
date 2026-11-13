@@ -222,19 +222,37 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
     // `ratings` (0409) opens too while the site has no ratings page.
     expect([...Object.keys(PLACE_QUEUES), ...Object.keys(PLACE_MINE), "account", "complaint", "ratings"].sort()).toEqual([...NOTIFICATION_PLACES].sort());
     for (const path of [...Object.values(PLACE_QUEUES), ...Object.values(PLACE_MINE)]) {
-      expect(existsSync(join(__dirname, "..", "..", "app", ...path.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
+      // The page is the path's: a place may open one of its tabs (`?state=closed`), which is the page's query, not a route.
+      const [route] = path.split("?");
+      expect(existsSync(join(__dirname, "..", "..", "app", ...route.split("/").filter(Boolean), "page.tsx")), path).toBe(true);
     }
   });
 
   it.each([
     ["myProperties", "/me/properties"], ["myListings", "/me/goods"], ["myAds", "/me/ads"], ["myRequests", "/me/requests"],
     ["myPortfolio", "/me/portfolio"], ["myChats", "/me/chats"],
-    // 0446: a chat closed with its listing (0447). The site's chats page has no «مغلقة» tab yet, so the page as it is.
-    ["myClosedChats", "/me/chats"],
+    // 0446: a chat closed with its listing (0447): the chats page on «مغلقة» (W3 of the closed-chats plan).
+    ["myClosedChats", "/me/chats?state=closed"],
   ] as const)("%s (0377: a takedown's notice) opens the reader's own %s, moderator or not", (place, href) => {
     expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: false })).toBe(href);
     expect(apiNotificationHref({ targetType: place, targetId: null })).toBe(href);
     expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: true })).toBe(href);
+  });
+
+  it("a chat that closed opens the chats page on «مغلقة», and the chats notice on «مفتوحة»: the page's own tabs, as the app's", async () => {
+    const { PLACE_MINE } = await import("@/lib/models/notification");
+    const { chatsHref, chatsTabFrom } = await import("@/lib/models/chatTabs");
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const tabOf = (href: string) => chatsTabFrom(Object.fromEntries(new URL(href, "https://x.invalid").searchParams));
+    expect(tabOf(PLACE_MINE.myClosedChats)).toEqual({ state: "closed", kind: "all" });
+    expect(PLACE_MINE.myClosedChats).toBe(chatsHref({ state: "closed", kind: "all" }));
+    expect(tabOf(PLACE_MINE.myChats)).toEqual({ state: "open", kind: "all" });
+    expect(PLACE_MINE.myChats).toBe(chatsHref({ state: "open", kind: "all" }));
+    // The app opens the same two (notifications_page.dart): «مغلقة» for the closed one, the page as it opens for the other.
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/notifications_page.dart"), "utf8");
+    expect(app).toMatch(/case NotificationTarget\.myClosedChats:\n(?:\s*\/\/[^\n]*\n)*\s*return ChatsPage\(myPhone: phone, initialState: ChatTabState\.closed\);/);
+    expect(app).toMatch(/case NotificationTarget\.myChats:\n\s*return ChatsPage\(myPhone: phone\);/);
   });
 
   it.each([

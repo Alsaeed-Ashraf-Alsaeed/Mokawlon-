@@ -17,6 +17,7 @@ import { chatsEmptyText, chatsHref, chatsTabFrom, threadsQueryOf, type ChatsTab 
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { Reveal } from "@/components/motion/Reveal";
 import { ChatCard } from "@/components/chat/ChatCard";
+import { ChatsContract } from "@/components/chat/ChatsContract";
 import { ChatsTabs } from "@/components/chat/ChatsTabs";
 import {
   BadCursorError, chatUnreadTabs, myThreads as inbox, type Page, type Thread, type UnreadTabs,
@@ -125,6 +126,8 @@ export default async function ChatsPage({ searchParams }: { searchParams: Promis
 
   return (
     <MeShell title="المحادثات">
+      {/* The contract line, at the top of the page on every tab and never inside a room, as the app's (W3). */}
+      <ChatsContract />
       <ChatsTabs tab={tab} counts={counts} />
       <div className="mt-5">
         {cards.length === 0 ? (

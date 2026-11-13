@@ -138,8 +138,9 @@ export function notificationHref(
 export const PLACE_MINE: Readonly<Record<string, string>> = {
   myProperties: "/me/properties", myListings: "/me/goods", myAds: "/me/ads", myRequests: "/me/requests",
   myPortfolio: "/me/portfolio", myChats: "/me/chats",
-  // 0446: «مغلقة» on the chats page. The site's chats page has no closed tab yet (W1), so it opens the page as it is.
-  myClosedChats: "/me/chats",
+  // 0446: a chat closed with its listing (0447): the chats page on «مغلقة», as the app opens it (notifications_page.dart,
+  // ChatsPage(initialState: ChatTabState.closed)); the page's own address for that tab (chatTabs.ts's chatsHref).
+  myClosedChats: "/me/chats?state=closed",
 };
 
 /** Each moderator queue a place opens (0374), and the site's page for it. */
