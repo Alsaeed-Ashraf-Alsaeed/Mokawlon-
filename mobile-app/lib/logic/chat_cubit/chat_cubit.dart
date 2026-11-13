@@ -507,16 +507,23 @@ class ChatCubit extends Cubit<ChatStates> {
         // vanishes from the middle of the open transcript — and [loadOlder]
         // can never recover it, because that anchors below the oldest message
         // still displayed.
-        if (incoming.isNotEmpty && _recent.isNotEmpty) {
-          final String windowStart = incoming.first.id;
-          final int cut = _recent
-              .indexWhere((ChatMessageModel m) => m.id == windowStart);
-          if (cut > 0) {
-            _older.addAll(_recent.sublist(0, cut));
-          } else if (cut < 0) {
-            // The window slid past the entire previous batch in one jump.
-            _older.addAll(_recent);
-          }
+        //
+        // What fell off is what the new window no longer holds, by id: the
+        // store's window keeps every message it has seen and lets go only of
+        // the oldest, so those are older than all it holds now, and they go to
+        // the end of the scroll-back buffer in their order. Not "everything
+        // before the new window's first message": a message older than the
+        // whole window can start it (two people writing a chat's first
+        // messages at once, the other's answered after mine), and read that
+        // way the window had slid past all of it, so the messages still in it
+        // were moved too and the transcript was drawn twice (13 Nov 2026). A
+        // message the window holds is drawn from the window alone, whatever
+        // the scroll-back buffer holds.
+        if (incoming.isNotEmpty) {
+          final Set<String> live = <String>{for (final ChatMessageModel m in incoming) m.id};
+          _older
+            ..removeWhere((ChatMessageModel m) => live.contains(m.id))
+            ..addAll(_recent.where((ChatMessageModel m) => !live.contains(m.id)));
         }
         _recent = incoming;
         // Messages again: whatever went wrong is over.
