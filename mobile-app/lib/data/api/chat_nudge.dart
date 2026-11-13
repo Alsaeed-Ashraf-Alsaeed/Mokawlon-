@@ -40,4 +40,30 @@ class ChatNudge {
     if (id.isEmpty) return;
     _pushes.add(id);
   }
+
+  static final StreamController<void> _back = StreamController<void>.broadcast();
+  static int _rooms = 0;
+
+  /// The app came back from the background (`ShownPageNudge.appIs`: hidden or paused, then resumed). A chat push that came
+  /// while it was away was shown by the system and never told here, and the open room's stream may be quietly gone: the
+  /// phone's network sleeps while the app is away, the server lets go of a connection it cannot reach, and the phone's end
+  /// still looks open. The room would then hear nothing until its silence limit ([ChatApi.quietLimit], a minute) and say the
+  /// conversation is out of reach. So every open room asks again at once, replayed after its last message, as on a push
+  /// naming it ([ChatApi.watchRecentMessages]). The list is not read here: the page on screen reads itself again when the
+  /// app comes back (`ReadsAgainWhenShown`). Each room is counted while it listens ([listeningForTheAppBack]).
+  static Stream<void> get appBack => Stream<void>.multi((MultiStreamController<void> out) {
+        _rooms++;
+        final StreamSubscription<void> sub = _back.stream.listen((void _) => out.add(null));
+        out.onCancel = () {
+          _rooms--;
+          return sub.cancel();
+        };
+      });
+
+  /// How many rooms listen for the app's return now: the only way a test can see that a room that was left stopped.
+  @visibleForTesting
+  static int get listeningForTheAppBack => _rooms;
+
+  /// Tells every open room that the app came back from the background ([appBack]).
+  static void theAppCameBack() => _back.add(null);
 }

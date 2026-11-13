@@ -52,6 +52,7 @@ import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/chat_nudge.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -69,6 +70,10 @@ const String _m2 = '01a0c1d2-0000-7000-8000-0000000000d2';
 const String _m3 = '01a0c1d2-0000-7000-8000-0000000000d3';
 const String _m0 = '01a0c1d2-0000-7000-8000-0000000000d0';
 const String _sent = '01a0c1d2-0000-7000-8000-0000000000d9';
+// A live message, newer than the snapshot's (ids are time-ordered), then one written while the app was away and carried by
+// the connection asked for on its return.
+const String _m4 = '01a0c1d2-0000-7000-8000-0000000000d4';
+const String _cameBack = '01a0c1d2-0000-7000-8000-0000000000d5';
 const String _name = 'مقاول التجربة';
 
 Tokens _live() => Tokens(
@@ -1260,6 +1265,35 @@ void main() {
       userPhone = null;
     });
 
+    testWidgets('BACK FROM THE BACKGROUND (13 Nov 2026), the open room asks J7 again at once, replayed after its last message, '
+        'and draws what was written while the app was away: told by Flutter, as a real app is', (WidgetTester tester) async {
+      final _Server server = _Server(retries: <int>[]);
+      final ChatCubit cubit = ChatCubit(store: server.api());
+      addTearDown(cubit.close);
+      await _room(tester, cubit);
+      await tester.pump(const Duration(milliseconds: 300));
+      server.emit('message', _message(_m4, text: 'وصلت'), id: _m4);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(<Object?>[find.text('غدا').evaluate().length, find.text('وصلت').evaluate().length, server.askedAfter],
+          <Object?>[1, 1, <String>['']], reason: 'the snapshot and a message drawn on one connection, or this proves nothing');
+
+      Future<void> go(List<AppLifecycleState> through) async {
+        for (final AppLifecycleState state in through) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+          await tester.pump();
+        }
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+
+      await go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+      expect(server.askedAfter, <String>[''], reason: 'nothing is asked while away');
+      await go(<AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      expect(server.askedAfter, <String>['', _m4], reason: 'back: asked again at once, replayed after the last message');
+      server.emit('message', _message(_cameBack, text: 'كتبت لك وأنت بعيد'), id: _cameBack);
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('كتبت لك وأنت بعيد'), findsOneWidget, reason: 'what the new connection carries is drawn');
+    });
+
     testWidgets('on an API build offers no photo button, and blocks the other party by account', (WidgetTester tester) async {
       final _Server server = _Server();
       final ChatCubit cubit = ChatCubit(store: server.api());
@@ -1645,5 +1679,45 @@ void main() {
     await pumpEventQueue();
     expect(s.askedAfter, <String>['', _m1], reason: 'a room that was left is asked nothing');
     expect(ChatNudge.listening, before, reason: 'and it no longer listens: nothing is kept for the life of the app');
+  });
+
+  test('THE APP BACK FROM THE BACKGROUND (ShownPageNudge.appIs; 13 Nov 2026) asks the open room\'s J7 again at once, replayed '
+      'after the last message, and lets the old connection go: a chat push that came while the app was away was never heard, '
+      'and the stream may be quietly gone. A glance at the shade asks nothing, nothing is asked while away, and a room that '
+      'was left is asked nothing and no longer listens', () async {
+    final _Server s = _Server(retries: <int>[]);
+    final ChatApi a = s.api();
+    final int before = ChatNudge.listeningForTheAppBack;
+    final List<List<String>> windows = <List<String>>[];
+    final StreamSubscription<List<ChatMessageModel>> sub = a.watchRecentMessages(_t1, myPhone: _me).listen(
+        (List<ChatMessageModel> w) => windows.add(<String>[for (final ChatMessageModel m in w) m.id]),
+        onError: (Object _) {});
+    await pumpEventQueue();
+    expect(ChatNudge.listeningForTheAppBack, before + 1, reason: 'the open room listens for the app\'s return');
+    s.emit('message', _message(_m1, text: 'وصلت'), id: _m1);
+    await pumpEventQueue();
+    expect(<Object?>[s.askedAfter, s.wires.single.hasListener], <Object?>[<String>[''], true], reason: 'one connection, held');
+
+    void go(List<AppLifecycleState> through) => through.forEach(ShownPageNudge.appIs);
+    go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>[''], reason: 'a glance at the shade: the app never left the foreground');
+    go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>[''], reason: 'nothing is asked while away');
+    go(<AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>['', _m1], reason: 'back: asked again at once, replayed after the last message it carried');
+    expect(s.wires.first.hasListener, isFalse, reason: 'the old connection is let go: never two streams');
+    s.emit('message', _message(_cameBack, text: 'كتبت لك وأنت بعيد'), id: _cameBack);
+    await pumpEventQueue();
+    expect(windows.last.first, _cameBack, reason: 'what the new connection carries joins the window');
+
+    await sub.cancel();
+    go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
+    go(<AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    await pumpEventQueue();
+    expect(s.askedAfter, <String>['', _m1], reason: 'a room that was left is asked nothing');
+    expect(ChatNudge.listeningForTheAppBack, before, reason: 'and it no longer listens: nothing is kept for the life of the app');
   });
 }

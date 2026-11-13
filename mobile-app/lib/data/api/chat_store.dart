@@ -207,15 +207,21 @@ class ChatApi implements ChatStore {
     // A push naming this conversation while the room is open (ChatNudge): the stream may be quietly gone, so the room
     // asks again at once, with its last message's id, and is replayed what came after it (owner, 12 Nov 2026).
     StreamSubscription<String>? pushes;
+    // The app back from the background (ChatNudge.appBack): a push that came while it was away was never heard, and the
+    // stream may be quietly gone, so the room asks again at once, as on a push naming it (13 Nov 2026).
+    StreamSubscription<void>? back;
     final StreamController<List<ChatMessageModel>> out = StreamController<List<ChatMessageModel>>(
       onListen: () {
         _rooms[chatId] = room;
         pushes = ChatNudge.stream.where((String id) => id == chatId).listen((String _) => room.nudge());
+        back = ChatNudge.appBack.listen((void _) => room.nudge());
         room.start();
       },
       onCancel: () {
         unawaited(pushes?.cancel());
         pushes = null;
+        unawaited(back?.cancel());
+        back = null;
         room.stop();
         if (identical(_rooms[chatId], room)) _rooms.remove(chatId);
       },

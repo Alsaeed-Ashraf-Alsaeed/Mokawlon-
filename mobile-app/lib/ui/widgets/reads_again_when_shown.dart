@@ -5,6 +5,8 @@ import 'package:flutter/material.dart' show DefaultTabController, TabController;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/widgets.dart';
 
+import '../../data/api/chat_nudge.dart';
+
 /// A page that reads its data again each time it comes back into view (the owner, 12 Nov 2026,
 /// first-hand: «update any page you navigate to it», «even if the user popped a page then the next
 /// page should update»).
@@ -208,6 +210,10 @@ class ShownPageNudge {
   /// notification shade or a system dialog over the app only makes it inactive: nothing is read then, because the app is
   /// still in the foreground and a push in that time is heard as usual. One read per return of the page on screen; a page
   /// covered or a hidden tab reads when it is shown again, as with a push.
+  ///
+  /// An open chat room's messages are not its page's read: they come on the room's own stream, which may be quietly gone
+  /// after a while away. So the return is told to every open room too ([ChatNudge.appBack]), covered or not: each asks
+  /// again at once, replayed after its last message, as on a chat push naming it (13 Nov 2026).
   @visibleForTesting
   static void appIs(AppLifecycleState state) {
     switch (state) {
@@ -218,6 +224,7 @@ class ShownPageNudge {
         if (_away) {
           _away = false;
           _pushes.add(null);
+          ChatNudge.theAppCameBack();
         }
       case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
