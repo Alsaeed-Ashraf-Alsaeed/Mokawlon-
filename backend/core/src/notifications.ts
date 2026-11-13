@@ -75,6 +75,8 @@ export const NOTIFICATION_PLACES = [
   'account', 'complaint',
   // 0377: one of the reader's own lists — where a notice about their content taken down opens, its own page being gone.
   'myProperties', 'myListings', 'myAds', 'myRequests', 'myPortfolio', 'myChats',
+  // 0446: the chats page on «مغلقة», where a notice that a chat closed with its listing opens (0447). After myChats, not last.
+  'myClosedChats',
   // 0409: the reader's own ratings page (GET /api/v1/me/ratings), where a notice about a rating they received opens (0410).
   'ratings',
 ] as const;

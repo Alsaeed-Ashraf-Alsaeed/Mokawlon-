@@ -115,6 +115,7 @@ export enum NotificationPlace {
   LISTING_QUEUE = "listingQueue",
   MY_ADS = "myAds",
   MY_CHATS = "myChats",
+  MY_CLOSED_CHATS = "myClosedChats",
   MY_LISTINGS = "myListings",
   MY_PORTFOLIO = "myPortfolio",
   MY_PROPERTIES = "myProperties",
@@ -514,6 +515,8 @@ export interface Blocks {
 export interface ChatThreads {
   advertId: string | null;
   advertKind: string | null;
+  closedAs: string | null;
+  closedAt: Timestamp | null;
   createdAt: Timestamp | null;
   goneHigh: boolean | null;
   goneLow: boolean | null;
@@ -536,6 +539,8 @@ export interface ChatThreads {
 export interface ChatThreadsOpen {
   advertId: string | null;
   advertKind: string | null;
+  closedAs: string | null;
+  closedAt: Timestamp | null;
   createdAt: Timestamp | null;
   goneHigh: boolean | null;
   goneLow: boolean | null;
@@ -939,6 +944,14 @@ export interface Conversations {
    * 0436: what the conversation is about — property, listing, sponsoredAd or request (a project) — or NULL for the pair's general thread. Written by conversation_open only.
    */
   advertKind: string | null;
+  /**
+   * 0447: agreed (the pair who agreed on the advert: closed, and still writable) or readOnly (everyone else who contacted it); NULL while the advert is open. A stored cache of advert_closure(), kept true by advert_chats_sync.
+   */
+  closedAs: string | null;
+  /**
+   * 0447: when this chat closed with its advert (the deal's answered_at, the project's completed_at or cancelled_at, the withdrawal's deleted_at, or the advert's updated_at when it was closed by hand). NULL while it is open. Written by advert_chats_sync and conversations_born_closed only.
+   */
+  closedAt: Timestamp | null;
   createdAt: Generated<Timestamp>;
   id: Generated<string>;
   lastMessageAt: Timestamp | null;
@@ -1085,6 +1098,10 @@ export interface ListingDeals {
   listingTitle: string;
   ownerId: string;
   proposedAt: Generated<Timestamp>;
+  /**
+   * 0447: when the good this confirmed deal sold was put back on sale (left deal_status sold). NULL while the deal is what keeps it sold, and then its two people are the pair who agreed (advert_closure). The twin of property_deals.reopened_at (0424).
+   */
+  reopenedAt: Timestamp | null;
   state: Generated<PropertyDealState>;
   takerId: string;
 }

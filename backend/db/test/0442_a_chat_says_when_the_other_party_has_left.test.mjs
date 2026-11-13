@@ -114,12 +114,14 @@ describe('V2 not gone, and a block', () => {
 });
 
 describe('V3 the shape', () => {
-  test('the two columns are the last, boolean, in order; the open view has the base view\'s columns; security_invoker and the grants are kept', async () => {
+  test('the two columns follow the advert, boolean, in order; the open view has the base view\'s columns; security_invoker and the grants are kept', async () => {
     const cols = async (rel) => (await db.query(
       `SELECT a.attname, format_type(a.atttypid, a.atttypmod) AS type FROM pg_attribute a
         WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`, [rel])).rows;
     const base = await cols('chat_threads');
-    assert.deepEqual(base.slice(-4), [{ attname: 'advert_kind', type: 'text' }, { attname: 'advert_id', type: 'uuid' },
+    // Where 0442 appended them: right after the advert. 0447 appends its own after them (its test pins those).
+    const at = base.findIndex((c) => c.attname === 'advert_kind');
+    assert.deepEqual(base.slice(at, at + 4), [{ attname: 'advert_kind', type: 'text' }, { attname: 'advert_id', type: 'uuid' },
       { attname: 'gone_low', type: 'boolean' }, { attname: 'gone_high', type: 'boolean' }]);
     assert.deepEqual(await cols('chat_threads_open'), base, 'the open view takes up every column of the base view');
     const opts = (await db.query("SELECT relname, reloptions FROM pg_class WHERE relname IN ('chat_threads', 'chat_threads_open') ORDER BY relname")).rows;
@@ -146,7 +148,7 @@ describe('M the file', () => {
     return sql.slice(i, sql.indexOf(';\n', i) + 2);
   };
   const BASE = 'CREATE OR REPLACE VIEW chat_threads WITH', OPEN = 'CREATE OR REPLACE VIEW chat_threads_open WITH';
-  test('each view is 0436\'s statement: the open view unchanged, the base view with the ONE insertion; nothing else in the file; no later migration restates either', () => {
+  test('each view is 0436\'s statement: the open view unchanged, the base view with the ONE insertion; nothing else in the file; only 0447 restates them later', () => {
     const now = readFileSync(join(MIGRATIONS, FILE), 'utf8'), was = readFileSync(join(MIGRATIONS, BEFORE), 'utf8');
     const AFTER = '         c.advert_kind, c.advert_id\n';
     assert.equal(statement(was, BASE).split(AFTER).length, 2, 'the insertion point is in 0436\'s statement once');
@@ -161,6 +163,8 @@ describe('M the file', () => {
     assert.equal(code, `${statement(now, BASE)}${statement(now, OPEN)}`.trim(), 'the file is the two statements and its comments');
     const later = readdirSync(MIGRATIONS).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > FILE)
       .filter((f) => /VIEW\s+chat_threads(_open)?\b/.test(readFileSync(join(MIGRATIONS, f), 'utf8')));
-    assert.deepEqual(later, [], 'a later migration restates a view: this test pins the wrong text');
+    // 0447 (a chat closes with its listing) appends two columns to both, and its own test holds its statements to this file's with
+    // that one insertion. Any other restatement means this test pins the wrong text.
+    assert.deepEqual(later.map((f) => f.slice(5)), ['a_chat_closes_with_its_listing.sql'], 'a later migration restates a view: this test pins the wrong text');
   });
 });

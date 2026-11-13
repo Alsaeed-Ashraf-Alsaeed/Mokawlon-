@@ -34,6 +34,8 @@ const Map<String, Type> _lists = <String, Type>{
   'myRequests': MyRequestsPage,
   'myPortfolio': ProfileProjectsPage,
   'myChats': ChatsPage,
+  // 0447 (owner, 13 Nov 2026): «تم إغلاق الإعلان» names the chats page's «مغلقة», with no id; until that tab exists, the chats page.
+  'myClosedChats': ChatsPage,
   // S-R (owner, 12 Nov 2026): the notice of a rating names the reader's own page of ratings, with no id.
   'ratings': RatingsPage,
 };

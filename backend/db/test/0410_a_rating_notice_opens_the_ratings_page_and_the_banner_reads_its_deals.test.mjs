@@ -24,7 +24,8 @@ const can = async (role, sig) => (await db.query("SELECT has_function_privilege(
 describe('0409/0410 a rating notice opens the ratings page, and the banner reads its deals', () => {
   test('`ratings` is the last place, after the reader\'s own lists', async () => {
     const places = (await db.query('SELECT unnest(enum_range(NULL::notification_place))::text AS p')).rows.map((r) => r.p);
-    assert.deepEqual(places.slice(-2), ['myChats', 'ratings']);
+    // 0446 put `myClosedChats` after `myChats`, among the reader's own lists, and `ratings` stays last.
+    assert.deepEqual(places.slice(-3), ['myChats', 'myClosedChats', 'ratings']);
     assert.equal(places.filter((p) => p === 'ratings').length, 1);
   });
 

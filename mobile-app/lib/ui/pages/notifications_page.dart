@@ -730,6 +730,7 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
     case NotificationTarget.myRequests:
     case NotificationTarget.myPortfolio:
     case NotificationTarget.myChats:
+    case NotificationTarget.myClosedChats:
     case NotificationTarget.ratings:
       // The reader's own list (NOTIFY-ALL C): a guest has none, and an account not yet loaded is
       // told it is not available rather than shown someone's empty list.
@@ -804,6 +805,8 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
     case NotificationTarget.myPortfolio:
       return ProfileProjectsPage(cubit: users);
     case NotificationTarget.myChats:
+    // A chat that closed with its listing (0447): the chats page, until it has its «مغلقة» tab to open on (the plan's B6).
+    case NotificationTarget.myClosedChats:
       return ChatsPage(myPhone: phone);
     case NotificationTarget.ratings:
       // Every rating the reader was given, as the rating card on the profile opens it (S-R).

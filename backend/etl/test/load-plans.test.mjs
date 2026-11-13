@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 47, planned: 6, excused: 41 },
-    'the forty-seven, six planned and forty-one excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 51, planned: 6, excused: 45 },
+    'the fifty-one, six planned and forty-five excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 47, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 51, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,18 +286,20 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The eighteen functions the excuses name.
+  // The twenty functions the excuses name.
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
   complaint_evidence_change_guard: 'b29bbac9db432e2745c0cf7abff8f32a',
   complaints_guard: 'ef5951cb98e7e22151667d55311aed22',
   deny_change: '00fd4cf2cb266eef069870b212416f03',
   touch_updated_at: 'f234abd95efe1212814d1dec2d25c4ce',
+  trg_advert_chats_follow: 'fabe10fffcd697eeaea953461c3605db', // 0447: the chats that close with their advert, at COMMIT
   trg_accounts_city_reaches_portfolio: '4db64279109d8e0397d0cd38fb380ee0',
   trg_accounts_email_unverified: 'ea9b009aae300b88babd3e15b7bb10d0',
   trg_accounts_rename_unverifies: '38fadc865e4908c94e574104f6342fd5',
   trg_applications_hired_terms: '907646c3f6495f8e9e8f8ac5b837ef70',
   trg_content_views_frozen: 'f0bb8aa86b1270cc04454fa24e56fb7a',
   trg_engagement_parties_frozen: 'dfe523b9cf19b78be7b6dabbe7bde7eb',
+  trg_listings_reopen_deals: '3e62cf355ee37beab679fec825ff1876', // 0447: the twin of 0424
   trg_listings_void_deals: 'bb221417a2e6e871504ba63df3d68cea', // 0434: + the notice to the person named (excuse re-read)
   trg_messages_immutable: '958ac33bcde268d9983910cf0a7885e9',
   trg_poster_first_name: 'c7227cd246ef0964418d65c2465770e3',
@@ -309,8 +311,12 @@ const BODIES = {
   // What they rest on: the load's bypass, which most of them open with; the project's own insert, which
   // copies the poster's name; the request's insert, which the rename excuse says sets the badge; and the
   // photograph's own insert, which the move excuse says reads the account's city (0335); and the rating counters' two INSERT
-  // triggers with the one writer they call, which the rating excuse says count a review at its final state (0402).
+  // triggers with the one writer they call, which the rating excuse says count a review at its final state (0402); and the
+  // closed chats' sync, which the 0447 excuses say tells nobody in ETL mode, with the insert trigger they say marks a chat opened
+  // later.
   account_rating_add: 'e46dae99de17b64b778a657a0404c602', // 0413 re-read: it learned the goods counter; the 0402 excuse is unchanged
+  advert_chats_sync: '4bf6dfea4d3ef2f84242b9e3a6b61a40',
+  trg_conversation_born_closed: '3b99d1fff6c06693a4721831840d2cde',
   app_is_etl: '5441f5219aa8dff7c3e1a3d44ce67fe0',
   trg_portfolio_effective_city: '40e3bf53f7ff92b85c173454bab97ba0',
   trg_set_poster_first_name: '4de1e48fa758bc0e30a1196780aa4faa',
@@ -318,6 +324,7 @@ const BODIES = {
 };
 const RESTS_ON = [
   'CREATE TRIGGER contractor_portfolio_effective_city BEFORE INSERT OR UPDATE OF city_id, account_id, effective_city_id ON public.contractor_portfolio FOR EACH ROW EXECUTE FUNCTION trg_portfolio_effective_city()',
+  'CREATE TRIGGER conversations_born_closed BEFORE INSERT ON public.conversations FOR EACH ROW WHEN ((new.advert_kind = ANY (ARRAY[\'property\'::text, \'listing\'::text, \'request\'::text]))) EXECUTE FUNCTION trg_conversation_born_closed()',
   'CREATE TRIGGER listings_tell_moderators AFTER INSERT ON public.listings FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER properties_tell_moderators AFTER INSERT ON public.properties FOR EACH ROW WHEN (((new.status = \'pending\'::moderation_status) AND (new.deleted_at IS NULL))) EXECUTE FUNCTION trg_submission_tells_moderators()',
   'CREATE TRIGGER property_reviews_rating_delta_row AFTER INSERT OR DELETE ON public.property_reviews FOR EACH ROW EXECUTE FUNCTION trg_rating_delta(\'property\')',
@@ -344,7 +351,7 @@ test('every function an excuse reads, and every INSERT trigger one rests on, is 
   const defs = (await db.query(
     `SELECT pg_get_triggerdef(t.oid) AS d FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid
       WHERE c.relnamespace = 'public'::regnamespace
-        AND t.tgname IN ('contractor_portfolio_effective_city', 'listings_tell_moderators', 'properties_tell_moderators',
+        AND t.tgname IN ('contractor_portfolio_effective_city', 'conversations_born_closed', 'listings_tell_moderators', 'properties_tell_moderators',
                          'property_reviews_rating_delta_row', 'requests_set_poster_first_name', 'requests_tell_moderators',
                          'reviews_rating_delta_row', 'sponsored_ads_tell_moderators',
                          'verification_requests_tell_moderators')

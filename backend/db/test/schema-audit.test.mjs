@@ -3147,6 +3147,8 @@ describe('nothing is declared and then forgotten', () => {
       'complaint_evidence_guard',
       'conversation_has', 'conversation_open', 'conversation_mark_read',
       'conversation_advert_label', 'trg_conversation_names_its_advert',   // a chat filed under an advert names it (0439)
+      'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
+      'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
@@ -3708,6 +3710,8 @@ describe('a grant cannot be talked into anything', () => {
       ['account_is_suspended(timestamp with time zone,timestamp with time zone)', 'boolean', '5c669e6d966e5e77157dc36a09d13c93', 's', 'sql', false, false, ''],
       // 0339: the set the app's Dart trim() and the site's JavaScript trim() remove. A new set leaves every
       // reply and review body as the old one trimmed it, and the doors' blank checks change with it.
+      // 0447: the one rule of a closed chat, whose answer conversations.closed_as / closed_at keep.
+      ['advert_closure(text,uuid)', 'record', '37346d80db41e97de5f0b09e6a9f718a', 's', 'plpgsql', false, false, 'search_path=public'],
       ['app_trim(text)', 'text', 'c1f2ef91dd795fa505dd1c9a573da87e', 'i', 'sql', true, false, ''],
       ['ar_digits(text)', 'text', '87526b04509e418fd6beac5bd40f80ab', 'i', 'sql', true, false, ''],
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
@@ -3743,6 +3747,10 @@ describe('a grant cannot be talked into anything', () => {
       ['app_trim', 'reviews.reply and reviews.body as the reviews doors stored them (0339): a person\'s text trimmed '
         + 'by the set both clients trim; a new body leaves each stored one as the old set trimmed it'],
       ['message_preview', 'conversations.last_message_text, a copy of the newest message'],
+      ['advert_closure', 'conversations.closed_as and closed_at (0447): the stored answer of the one rule of a closed chat, '
+        + 'which the chats page\'s tabs and counts (and the send refusal) read; a new body leaves every chat marked as the old '
+        + 'rule marked it — re-run 0447\'s backfill (advert_chats_sync over every advert a chat is about) in the migration that '
+        + 'replaces it'],
       ['job_key', 'the key a completed job is recorded and deduplicated under; a new body records every job twice'],
       ['complaint_digest', 'complaints.source_digest, which proves the intake unaltered by being recomputed'],
       ['complaint_phone', 'complaints.complainant_phone, which complaint_open matches by normalising what the '
@@ -3802,6 +3810,8 @@ describe('a grant cannot be talked into anything', () => {
         'reports_routed_away']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
+        // 0447: marks an advert's chats from advert_closure (the cache, pinned above) and tells; it returns how many it marked.
+        'advert_chats_sync',
         'plan_open', 'plan_save_structure',
         // 11b: the sign-in doors core/src/auth.ts calls — each writes its own rows and answers an
         // outcome, an id or an expiry that the caller returns to the client and never stores.
@@ -4482,6 +4492,29 @@ describe('the indexes are the ones the README promises', () => {
     const { rows } = await db.query(
       `SELECT conname, condeferred FROM pg_constraint WHERE contype = 'f' AND condeferrable ORDER BY conname`);
     assert.deepEqual(rows, [{ conname: 'plan_stage_photos_stage_id_fkey', condeferred: false }]);
+  });
+  test('the deferred CONSTRAINT TRIGGERS are exactly the ones decided', async () => {
+    // 0270's reason holds for a trigger too: what fires at COMMIT fails past the handler that believed it had worked. Two kinds are
+    // decided. The photo floors (0080, 0090) are deferred so an advert and its photographs commit together, and they RAISE: a
+    // floor not met is refused at COMMIT. The chats that close with their advert (0447) are deferred because three doors move the
+    // advert's row before the data the rule reads (report_resolve's takedown before its report, account_delete's projects before
+    // the account, the doors' own notices after the row), and the sync NEVER raises. A new one is a decision made here, not drift.
+    const { rows } = await db.query(
+      `SELECT t.tgname, c.relname AS tbl, co.condeferred FROM pg_constraint co
+         JOIN pg_trigger t ON t.tgconstraint = co.oid JOIN pg_class c ON c.oid = t.tgrelid
+        WHERE co.contype = 't' AND co.condeferrable ORDER BY t.tgname`);
+    assert.deepEqual(rows, [
+      { tgname: 'listing_photo_floor', tbl: 'listings', condeferred: true },
+      { tgname: 'listing_photo_floor_images', tbl: 'listing_images', condeferred: true },
+      { tgname: 'listings_chats_follow', tbl: 'listings', condeferred: true },
+      { tgname: 'properties_chats_follow', tbl: 'properties', condeferred: true },
+      { tgname: 'property_photo_floor', tbl: 'properties', condeferred: true },
+      { tgname: 'property_photo_floor_images', tbl: 'property_images', condeferred: true },
+      { tgname: 'requests_chats_follow', tbl: 'requests', condeferred: true },
+    ]);
+    // And no constraint trigger that is not deferrable: such a one is an ordinary trigger with a constraint's name.
+    const { rows: [n] } = await db.query(`SELECT count(*)::int AS n FROM pg_constraint WHERE contype = 't' AND NOT condeferrable`);
+    assert.equal(n.n, 0);
   });
   test('the deferrable PRIMARY and UNIQUE keys are exactly the ones decided, each deferred or not as decided', async () => {
     // A deferrable key is a trap for an upsert on its table: ON CONFLICT ON CONSTRAINT naming it is

@@ -229,6 +229,8 @@ describe("a notice about no one row opens its place (TAP GAP; owner, 7 Nov: ever
   it.each([
     ["myProperties", "/me/properties"], ["myListings", "/me/goods"], ["myAds", "/me/ads"], ["myRequests", "/me/requests"],
     ["myPortfolio", "/me/portfolio"], ["myChats", "/me/chats"],
+    // 0446: a chat closed with its listing (0447). The site's chats page has no «مغلقة» tab yet, so the page as it is.
+    ["myClosedChats", "/me/chats"],
   ] as const)("%s (0377: a takedown's notice) opens the reader's own %s, moderator or not", (place, href) => {
     expect(apiNotificationHref({ targetType: place, targetId: null }, { moderator: false })).toBe(href);
     expect(apiNotificationHref({ targetType: place, targetId: null })).toBe(href);

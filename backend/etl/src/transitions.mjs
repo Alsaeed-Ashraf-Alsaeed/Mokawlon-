@@ -1,8 +1,8 @@
 // منصة مقاولون — where the ETL must present a transition, not an end state.
 //
-// Forty-seven triggers in this schema fire on UPDATE and never on INSERT, by
-// `pg_trigger`'s own bits at 0424 (forty-two at 0396, thirty-nine at 0370). A loader that inserts a row at its final
-// state does not fire them, gets no error, and produces a table that looks
+// Fifty-one triggers in this schema fire on UPDATE and never on INSERT, by
+// `pg_trigger`'s own bits at 0447 (forty-seven at 0424, forty-two at 0396, thirty-nine at 0370). A loader that inserts a row
+// at its final state does not fire them, gets no error, and produces a table that looks
 // right. Six of them have work a load must present:
 //
 //   applications . application_approval   AFTER  UPDATE OF status
@@ -12,7 +12,7 @@
 //   sessions     . sessions_revoke_elevations  AFTER UPDATE OF revoked_at
 //   uploads      . uploads_held_stays     BEFORE UPDATE OF detached_at  (0304)
 //
-// and forty-one have nothing to present on load, each declared in
+// and forty-five have nothing to present on load, each declared in
 // NO_TRANSITION below with the reason, by what its function does.
 //
 // The first of the six already bit: `requests.mjs` inserted applications at their
@@ -124,6 +124,21 @@ const VOIDS_LISTING_DEAL = 'it voids the open deal proposal of a goods listing t
 const COUNTS_GOODS_BY_DELTA = 'it moves an account\'s goods rating counter by the change a goods rating\'s rate, takedown or subject '
   + 'makes (0413). A goods rating is written only in the app after cutover and no loader writes `listing_reviews`, so the load has '
   + 'no such row to insert or to change.';
+// 0447 (closed chats): an advert that closes or reopens marks its chats at COMMIT and tells their people; a good put back on sale
+// marks the confirmed deal that sold it as reopened (the twin of 0424). Every thread the load writes is a general one, about no
+// advert (`chats.mjs`), and no loader writes `listing_deals`.
+const MARKS_CHATS = 'it marks the chats about an advert whose deal status or deletion moved, at COMMIT, and tells their people '
+  + '(0447, `advert_chats_sync`). Every thread the load writes is a general one, about no advert (`chats.mjs`), so an advert '
+  + 'inserted at its final state has no chat about it to mark; a chat opened about it later is marked as it is inserted '
+  + '(`conversations_born_closed`); and in ETL mode the sync tells nobody. A later move (a delta load, a repair) is an UPDATE, '
+  + 'and fires it.';
+const MARKS_PROJECT_CHATS = 'it marks the chats about a project whose status or deletion moved, at COMMIT, and tells their people '
+  + '(0447, `advert_chats_sync`). Every thread the load writes is a general one, about no project (`chats.mjs`), so a project '
+  + 'inserted at its final state has no chat about it to mark. It does fire in the load when a presented plan completes a '
+  + 'project (`plan_recount`, `plans.mjs`), and finds no chat; and in ETL mode the sync tells nobody.';
+const REOPENS_LISTING_DEAL = 'it marks the confirmed deal that sold a good as reopened when the good leaves deal_status sold '
+  + '(0447, the twin of 0424). A deal is made only in the app after cutover and no loader writes `listing_deals`, so a listing '
+  + 'inserted at its final state, sold or not, has no confirmed deal for it to mark.';
 const by = (fn, why) => Object.freeze({ fn, why });
 
 export const NO_TRANSITION = {
@@ -167,6 +182,8 @@ export const NO_TRANSITION = {
     listings_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     listings_touch: by('touch_updated_at', STAMPS),
     listings_void_deals: by('trg_listings_void_deals', VOIDS_LISTING_DEAL),
+    listings_chats_follow: by('trg_advert_chats_follow', MARKS_CHATS),
+    listings_reopen_deals: by('trg_listings_reopen_deals', REOPENS_LISTING_DEAL),
   },
   messages: { messages_immutable: by('trg_messages_immutable', REFUSES) },
   negotiation_rounds: { negotiation_rounds_append_only: by('deny_change', REFUSES) },
@@ -177,6 +194,7 @@ export const NO_TRANSITION = {
     properties_touch: by('touch_updated_at', STAMPS),
     properties_reopen_deals: by('trg_properties_reopen_deals', REOPENS_DEAL),
     properties_void_deals: by('trg_properties_void_deals', VOIDS_DEAL),
+    properties_chats_follow: by('trg_advert_chats_follow', MARKS_CHATS),
   },
   property_reviews: { property_reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   // 0370 (REPORT-HOLD): a report leaving pending lets go the pictures it held. What a report holds is written only by
@@ -192,6 +210,7 @@ export const NO_TRANSITION = {
   requests: {
     requests_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
     requests_touch: by('touch_updated_at', STAMPS),
+    requests_chats_follow: by('trg_advert_chats_follow', MARKS_PROJECT_CHATS),
   },
   reviews: { reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
   sponsored_ads: {

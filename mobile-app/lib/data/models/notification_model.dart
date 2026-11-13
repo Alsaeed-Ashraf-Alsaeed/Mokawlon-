@@ -256,12 +256,19 @@ class NotificationTarget {
   static const String myPortfolio = 'myPortfolio';
   static const String myChats = 'myChats';
 
+  /// «مغلقة» on the chats page (0446): the notice that a chat closed with its listing, «تم إغلاق الإعلان» / «تم إغلاق المشروع»
+  /// (0447; the owner, 13 Nov 2026: «closed means the lisiting is closed»). Until the chats page has its two tabs (the closed-chats
+  /// plan's B6), it opens the chats page as [myChats] does, so the tap is never dead.
+  static const String myClosedChats = 'myClosedChats';
+
   /// The page of every rating the reader was given, of all three kinds (S-R; owner, 12 Nov 2026): a notice of a rating opens it, as
   /// the rating card on the profile does. The reader's own, so it needs no id and opens for anyone signed in.
   static const String ratings = 'ratings';
 
   /// The reader's own lists among the targets.
-  static const Set<String> mine = <String>{myProperties, myListings, myAds, myRequests, myPortfolio, myChats, ratings};
+  static const Set<String> mine = <String>{
+    myProperties, myListings, myAds, myRequests, myPortfolio, myChats, myClosedChats, ratings,
+  };
 
   /// The targets that need no id: the page is the place itself.
   static const Set<String> withoutId = <String>{...queues, account, ...mine};
