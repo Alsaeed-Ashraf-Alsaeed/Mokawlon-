@@ -55,15 +55,27 @@ It does three things you do not want:
   Flutter's system bars. Underneath has to be `SplashPage`'s first frame, the same lockup to the pixel: since 12 Nov
   its two images are decoded before `runApp` (`SplashPage.precacheLockup`). Measured: no frame under 80% of the
   lockup.
-* **`SplashPage` leaves only once the launch screen is gone, and the launch screen is never green over it.** One blink
-  was left after that: a frame or two of bare green before the first page. Logged on one clock (12 Nov, Small_Phone,
-  three cold starts, the recorder's clock on every frame, `taker/splash3`), it had three causes. `SplashPage` had gone on
-  to the first page 1.2–1.9 s before the system handed the launch screen over, so it was NOT underneath. The icon wait
-  read a wall-clock start against uptime, so it always waited its whole second. And the removal showed 38–88 ms of
-  green, because the icon is on a surface of its own and went before the green. Now `SplashPage` (Android) waits on its
-  lockup for `MainActivity`'s «gone» (channel `mokawlon/launch`, at most 4 s), the launch screen's green is cleared as
-  it is added to the window, and the icon wait reads the start on its own clock. Measured after: no green frame, the
-  launch screen removed before the route moves, and the first page about 2 s sooner on a debug build.
+* **`SplashPage` leaves only once the launch screen is gone, and the launch screen's green is cleared before it is
+  drawn over it.** One blink was left after that: a frame or two of bare green before the first page. Logged on one
+  clock (12 Nov, Small_Phone, three cold starts, the recorder's clock on every frame, `taker/splash3`), it had three
+  causes. `SplashPage` had gone on to the first page 1.2–1.9 s before the system handed the launch screen over, so it
+  was NOT underneath. The icon wait read a wall-clock start against uptime, so it always waited its whole second. And
+  the removal showed 38–88 ms of green, because the icon is on a surface of its own and went before the green. Now
+  `SplashPage` (Android) waits on its lockup for `MainActivity`'s «gone» (channel `mokawlon/launch`, at most 4 s), the
+  launch screen's green is cleared as it is added to the window, and the icon wait reads the start on its own clock.
+  Measured after on Small_Phone, signed out (five cold starts, debug build): no green frame, the launch screen removed
+  before the route moves, and the first page about 2 s sooner. On a second emulator of the same profile and system
+  image, signed in (the phone lane's, six cold starts, 12 Nov), the blink before the first page is gone too, and the
+  launch screen goes before the route moves, but the other two did not hold:
+  * **The first page came no sooner** (held 9.3–9.4 s against 9.1 s). The second the icon wait no longer costs goes to
+    the first page's own first frame instead, which is now drawn after the launch screen goes rather than under it.
+    There the first page is the home page, 1.2 s to its first frame on that debug build; Small_Phone's signed-out
+    welcome page takes about 0.6 s. Not measured on a release build.
+  * **One frame of plain green, 18 ms, still showed in 2 of the 6 runs**, mid-hold, about 0.1 s after Android logged
+    the app as displayed: at the system's hand-over of the launch screen, not at its removal. None in 5 on
+    Small_Phone, and none in the 3 of the 6 that carried the log marks, so the marks may move it. Its cause is not
+    established. If it is the system's own launch window drawn once without its icon while the icon's surface moves
+    over to the app, a still launch icon (no surface to move) would remove it, and the animation with it.
 * **Every element starts hidden, through its animator's own start value.** An `<objectAnimator>`'s `valueFrom` is on
   screen from the first frame whatever its `startOffset` — the ring was a visible faint circle for as long as the
   process took to start, because its alpha began at 0.45 and only animated after 380 ms. The ring now uses a keyframe

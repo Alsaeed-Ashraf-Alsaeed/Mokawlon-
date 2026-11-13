@@ -71,7 +71,10 @@ class MainActivity : FlutterActivity() {
      *    once at the hand-over too, the green drawn a frame before the icon.
      *    So the launch screen's green is cleared before its first frame is
      *    drawn here ([clearsTheGround]): from then on, any frame without the
-     *    icon shows Flutter's lockup under it, never green.
+     *    icon shows Flutter's lockup under it, never green. Not yet every
+     *    frame: on a second emulator one 18 ms green frame still showed at the
+     *    hand-over in 2 of 6 cold starts (none in 5 on Small_Phone), cause
+     *    not established (tool/native_splash/README.md).
      *
      * `remove()` puts back the system bar colours from before Dart ran.
      * `updateSystemUiOverlays()` re-applies `SplashPage`'s, as the embedding's

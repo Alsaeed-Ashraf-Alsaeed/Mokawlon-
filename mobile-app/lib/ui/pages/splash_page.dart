@@ -103,7 +103,10 @@ import 'welcome_screen.dart';
 /// ([launchScreenChannel]), for at most [_launchScreenBound], and
 /// `MainActivity` clears the launch screen's green before it is first drawn,
 /// so a frame without its icon shows this route's lockup. The cross-fade is
-/// seen, and nothing between the two is green.
+/// seen, and nothing between the two is green. One earlier frame is left: on
+/// a second emulator, signed in, one 18 ms green frame still showed at the
+/// system's hand-over in 2 of 6 cold starts, cause not established, and the
+/// first page came no sooner there (`tool/native_splash/README.md`).
 ///
 /// That reproduction is why the artwork is split into [_markAsset] and
 /// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with
