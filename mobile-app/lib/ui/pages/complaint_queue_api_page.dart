@@ -19,6 +19,7 @@ import '../../data/models/complaint.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'each_worker_page.dart';
 import 'report_queue_api_page.dart' show kReportQueueNoPage;
 
@@ -75,7 +76,7 @@ String arabicCount(int n, {required String one, required String two, required St
 }
 
 /// «السجل» on a row: its stages, and its documents when there are any — Q7's
-/// count, which includes an upload not yet completed.
+/// count, which counts only a completed upload (0360).
 @visibleForTesting
 String complaintRecord(int stages, int files) {
   final String said = arabicCount(stages, one: 'مرحلة واحدة', two: 'مرحلتان', few: 'مراحل', many: 'مرحلة');
@@ -106,13 +107,14 @@ String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, Str
   return null;
 }
 
-class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
+class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with ReadsAgainWhenShown<ComplaintQueueApiPage> {
   late final ComplaintQueueApi _queue = widget.queue ?? ComplaintQueueApi.fromEnvironment();
 
   /// Q8's file door signs for five minutes, and each tap asks again: an
   /// address is kept for none. The picture is a second cache, under the
   /// account and the API's address, so every picture this page drew is let go
-  /// of when the list is read again and when the page closes ([_letGo]), as
+  /// of when the list is read again and when the page closes ([_letGo]) — a
+  /// quiet read lets go of those of a file it closes ([_keepOpenedIn]) — as
   /// the verification queue lets its documents go.
   late final SignedReads _reads =
       widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
@@ -133,6 +135,21 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
 
   /// Which read is current: a tab changed mid-read drops the old tab's answer.
   int _read = 0;
+
+  /// A quiet read from the top is out: no next page is asked meanwhile ([_more]).
+  bool _readingAgain = false;
+
+  /// Every change this page made to its rows, in order: the case, and the row
+  /// the door answered a move with, or null for a case that left this list. A
+  /// read asked before a change landed lays the changes made since over its
+  /// answer ([_withChangesSince]).
+  final List<(String, QueuedComplaint?)> _changedHere = <(String, QueuedComplaint?)>[];
+
+  /// Shown again: the page of the party complained about («ضد») or a PDF
+  /// closed above this page, or a push heard while it is shown. The tab shown
+  /// read again from its first page, quietly.
+  @override
+  Future<void> readAgain() => _load(quiet: true);
 
   /// Case numbers mid-read or mid-write, so one row's buttons disable without
   /// freezing the rest of the register.
@@ -210,43 +227,116 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
         _rowError = message;
       });
 
-  Future<void> _load() async {
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no
+  /// spinner), a change made here meanwhile is laid over its answer, a file
+  /// stays open only where its case came back unchanged ([_keepOpenedIn]), and
+  /// a failure keeps the rows and says nothing; a lapsed elevation still
+  /// leaves. A read, or a next page, still under way is let finish.
+  Future<void> _load({bool quiet = false}) async {
+    if (quiet && (_loading || _loadingMore || _left)) return;
     final int read = ++_read;
-    _letGo();
-    setState(() {
-      _loading = true;
-      _loadingMore = false;
-      _moreFailed = null;
-      _error = null;
-      _rowError = null;
-      _rowErrorCase = null;
-    });
+    final int changed = _changedHere.length;
+    if (quiet) {
+      _readingAgain = true;
+    } else {
+      _letGo();
+      setState(() {
+        _loading = true;
+        _loadingMore = false;
+        _moreFailed = null;
+        _error = null;
+        _rowError = null;
+        _rowErrorCase = null;
+      });
+    }
     try {
       final ComplaintQueuePage page = await _queue.page(open: !_showClosed);
       if (!mounted || read != _read) return;
+      final List<QueuedComplaint> rows = _withChangesSince(page.rows, changed);
       setState(() {
-        _rows = page.rows;
+        if (quiet) {
+          _keepOpenedIn(rows);
+        } else {
+          _files.clear();
+          _shown.clear();
+        }
+        _rows = rows;
         _next = page.nextCursor;
-        _files.clear();
-        _shown.clear();
+        _moreFailed = null;
+        _error = null;
         _loading = false;
       });
     } catch (e) {
       if (!mounted || read != _read) return;
       if (_lapsed(e)) return _stepUp();
+      if (quiet) return;
       setState(() {
         _loading = false;
         _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل الشكاوى — تأكد أنك مسجل بحساب مشرف';
       });
+    } finally {
+      if (read == _read) {
+        _readingAgain = false;
+        // The list's end drawn while the read was out asked nothing: drawn
+        // again, it asks, with the cursor this read brought.
+        if (quiet && mounted) setState(() {});
+      }
     }
   }
 
+  /// [rows] with the changes this page made since change number [since] laid
+  /// over them, in order: a case that left this list stays out, and a case
+  /// moved here shows the row the door answered the move with.
+  List<QueuedComplaint> _withChangesSince(List<QueuedComplaint> rows, int since) {
+    List<QueuedComplaint> laid = rows;
+    for (final (String n, QueuedComplaint? now) in _changedHere.skip(since)) {
+      laid = <QueuedComplaint>[
+        for (final QueuedComplaint c in laid)
+          if (c.caseNumber != n) c else if (now != null) now,
+      ];
+    }
+    return laid;
+  }
+
+  /// A file opened before a quiet read stays open only where its case came
+  /// back with the file still whole: as many stages, and as many completed
+  /// files, as Q7 now counts (0360). Any other closes, and its pictures are let
+  /// go of, so the moderator opens it again and reads what the case holds now.
+  void _keepOpenedIn(List<QueuedComplaint> rows) {
+    final Map<String, QueuedComplaint> back = <String, QueuedComplaint>{for (final QueuedComplaint c in rows) c.caseNumber: c};
+    final List<String> closed = <String>[
+      for (final MapEntry<String, ComplaintFile> f in _files.entries)
+        if (!_whole(f.value, back[f.key])) f.key,
+    ];
+    final Set<String> pictures = <String>{
+      for (final String n in closed)
+        for (final ComplaintEvidence e in _files[n]!.evidence) e.address,
+    };
+    closed.forEach(_files.remove);
+    _shown.removeAll(pictures);
+    final List<String> drawn = <String>[for (final String address in _drawn) if (pictures.contains(address)) address];
+    if (drawn.isEmpty) return;
+    _drawn.removeAll(drawn);
+    _account.then((String account) {
+      for (final String address in drawn) {
+        imageCache.evict(PrivateImageKey(account, address));
+      }
+    }, onError: (Object _) {});
+  }
+
+  static bool _whole(ComplaintFile file, QueuedComplaint? row) =>
+      row != null &&
+      file.timeline.length == row.stageCount &&
+      file.evidence.where((ComplaintEvidence e) => e.completed).length == row.evidenceCount;
+
   /// The next page, when the list's end is drawn — also when the moderator's
   /// own decisions emptied what was loaded. A failure is said once and stops
-  /// the asking; the cursor stays, and the list's end offers the retry.
+  /// the asking; the cursor stays, and the list's end offers the retry. None
+  /// is asked while a quiet read is out: it would land under that read's first
+  /// page from the old walk's cursor, and skip what came in at the top since.
   Future<void> _more() async {
     final String? cursor = _next;
-    if (cursor == null || _loadingMore) return;
+    if (cursor == null || _loadingMore || _readingAgain) return;
     final int read = _read;
     _loadingMore = true;
     try {
@@ -283,6 +373,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
       return true;
     }
     if (e is ApiException && e.code == 'not_found') {
+      _changedHere.add((caseNumber, null));
       setState(() => _rows = _without(caseNumber));
       showAlertToast(kComplaintQueueGone, context);
       return true;
@@ -321,6 +412,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
   /// the site's words.
   void _closedSince(QueuedComplaint c) {
     final String n = c.caseNumber;
+    _changedHere.add((n, null));
     setState(() {
       _rows = _without(n);
       _files.remove(n);
@@ -359,13 +451,13 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> {
     // The case as the door now holds it: closing takes it out of the open
     // half; otherwise it stays, as it now stands.
     final QueuedComplaint now = got.row.caseNumber == n ? got.row : c;
+    final bool leaves = !_showClosed && !now.isOpen;
+    _changedHere.add((n, leaves ? null : now));
     setState(() {
       _busy.remove(n);
       _files[n] = got.file;
       _actions.remove(n);
-      _rows = !_showClosed && !now.isOpen
-          ? _without(n)
-          : <QueuedComplaint>[for (final QueuedComplaint x in _rows) x.caseNumber == n ? now : x];
+      _rows = leaves ? _without(n) : <QueuedComplaint>[for (final QueuedComplaint x in _rows) x.caseNumber == n ? now : x];
     });
     showDoneToast('تم حفظ القرار', context);
   }

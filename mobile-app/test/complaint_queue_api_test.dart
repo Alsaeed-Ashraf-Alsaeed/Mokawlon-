@@ -763,7 +763,9 @@ void main() {
       addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
       final List<(Uint8List, String)> drawn = <(Uint8List, String)>[];
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
-      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      // The row counts what its file holds (two stages, two completed files), as Q7 counts them: the register is read
+      // again when the PDF's page closes, and a file whose case came back with other counts is closed.
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, stages: 2)]);
       await pump(tester, s, pdfView: (Uint8List bytes, String source) {
         drawn.add((bytes, source));
         return const Text('عارض PDF');
@@ -785,6 +787,7 @@ void main() {
       tester.state<NavigatorState>(find.byType(Navigator).last).pop();
       await _settle(tester);
       expect(<int>[find.text('عارض PDF').evaluate().length, find.text(_c1).evaluate().length], <int>[0, 1]);
+      expect(s.said.where((String l) => l == _open).length, 2, reason: 'the PDF\'s page closed: the register is read again');
       s.evidence = () => _refusal(404, 'not_found');
       await tester.tap(find.text('عقد.pdf'));
       await _settle(tester);
