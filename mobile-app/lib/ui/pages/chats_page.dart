@@ -11,6 +11,7 @@ import '../../logic/chat_cubit/chat_states.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/chat/chat_about.dart';
+import '../widgets/chat/chats_contract.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
@@ -173,6 +174,8 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
                   ),
                 ),
               ),
+              // The contract line, at the top of the page and never inside a room (owner, 13 Nov 2026).
+              const ChatsContractCard(),
               Expanded(child: body),
             ],
           ),
@@ -185,7 +188,14 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
       appBar: AppTheme.appBar(context, 'المحادثات'),
       body: SafeArea(
         top: false,
-        child: body,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            SizedBox(height: 6.h),
+            const ChatsContractCard(),
+            Expanded(child: body),
+          ],
+        ),
       ),
     );
   }

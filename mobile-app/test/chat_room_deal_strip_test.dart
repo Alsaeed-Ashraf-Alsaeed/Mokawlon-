@@ -166,14 +166,17 @@ void main() {
     expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.byType(TextField)).dy), reason: 'above the box one types in');
   });
 
-  // THE CONTRACT LINE (owner, 13 Nov 2026, first-hand: «that chatting with the user is the contract»): every room says it at the top,
-  // naming the other person, in a conversation about an advert or not; not while the keyboard is up, and not to an account that
-  // is gone. The card's own order and words are deal_strip_test.dart's.
-  group('THE CONTRACT LINE (owner, 13 Nov 2026)', () {
-    const String sultan = 'هذه المحادثة هي العقد بينك وبين سلطان';
-    final Finder card = find.byKey(const ValueKey<String>('chatTopCard'));
-    final Finder line = find.byKey(const ValueKey<String>('chatContract'));
-    ChatThreadModel general({bool gone = false}) => ChatThreadModel(
+  testWidgets('NOT IN THE ROOM (owner, 13 Nov 2026: «not in the chat»): a room about an advert with its deal, and a conversation '
+      'about nothing with no deal, say nothing of the contract; the chats page says it (chats_contract_test)', (WidgetTester tester) async {
+    final _Spy asked = _Spy(_Deals()
+      ..thread = ThreadDeal(
+          deal: Deal(
+              id: 'd-1', advertId: 'a-1', advertTitle: 'فيلا', phase: DealPhase.proposed, mine: DealSide.taker,
+              proposedAt: DateTime.utc(2026, 11, 13, 9))));
+    addTearDown(() async {
+      if (!asked.isClosed) await asked.close();
+    });
+    ChatThreadModel thread({String? kind}) => ChatThreadModel(
           id: _chat,
           participants: const <String>[_me, _other],
           participantNames: const <String, String>{_other: 'سلطان'},
@@ -181,41 +184,24 @@ void main() {
           lastMessageAt: DateTime.utc(2026, 11, 13, 9),
           lastMessageSender: _other,
           unread: const <String, int>{_me: 0},
-          otherGone: gone,
+          advertKind: kind ?? '',
+          advertId: kind == null ? '' : 'a-1',
+          projectSummary: kind == null ? '' : 'فيلا',
         );
+    await pump(tester, cubit: asked, thread: thread(kind: 'property'));
+    expect(find.byKey(const ValueKey<String>('chatTopCard')), findsOneWidget, reason: 'CONTROL: the top card is drawn');
+    expect(find.textContaining('العقد'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('chatsContract')), findsNothing);
+    expect(find.byKey(const ValueKey<String>('chatContract')), findsNothing);
 
-    testWidgets('a conversation about NO advert and with no deal still says it, in the top card under the header', (WidgetTester tester) async {
-      final _Spy none = _Spy(_Deals()..thread = const ThreadDeal());
-      addTearDown(() async {
-        if (!none.isClosed) await none.close();
-      });
-      await pump(tester, cubit: none, thread: general());
-      expect(find.descendant(of: card, matching: find.text(sultan)), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('chatAboutBand')), findsNothing, reason: 'about no advert');
-      expect(tester.getTopLeft(card).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy), reason: 'under the header');
-      expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.byType(TextField)).dy), reason: 'above the box one types in');
+    final _Spy none = _Spy(_Deals()..thread = const ThreadDeal());
+    addTearDown(() async {
+      if (!none.isClosed) await none.close();
     });
-
-    testWidgets('THE KEYBOARD takes it away, and it comes back when the keyboard goes', (WidgetTester tester) async {
-      await pump(tester);
-      expect(line, findsOneWidget);
-      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
-      await _frames(tester);
-      expect(line, findsNothing, reason: 'the keyboard is up');
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await _frames(tester);
-      expect(line, findsOneWidget, reason: 'the keyboard is down');
-    });
-
-    testWidgets('AN ACCOUNT THAT IS GONE: no contract line (nobody is left to hold to it)', (WidgetTester tester) async {
-      final _Spy none = _Spy(_Deals()..thread = const ThreadDeal());
-      addTearDown(() async {
-        if (!none.isClosed) await none.close();
-      });
-      await pump(tester, cubit: none, thread: general(gone: true));
-      expect(line, findsNothing);
-      expect(find.textContaining('هذه المحادثة هي العقد'), findsNothing);
-    });
+    await pump(tester, cubit: none, thread: thread());
+    expect(find.byType(TextField), findsOneWidget, reason: 'CONTROL: the room is drawn');
+    expect(find.textContaining('العقد'), findsNothing);
+    expect(find.byKey(const ValueKey<String>('chatsContract')), findsNothing);
   });
 
   testWidgets('a conversation with no deal has no strip', (WidgetTester tester) async {

@@ -426,18 +426,16 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
         listener: _say,
         child: Column(
           children: [
-            // ONE card at the top (owner, 13 Nov 2026): what this conversation is about (0436; a tap opens it), then, in every
-            // conversation, «هذه المحادثة هي العقد بينك وبين …» (owner, 13 Nov: «that chatting with the user is the contract»), then
-            // the property deal (S-A): the publisher's question, the wait, the other person's question, or what came of it. No deal
-            // is offered to an account that is gone (0435 voided any proposal naming it when it left), and nobody is left to hold
-            // to a contract; neither is drawn while the keyboard is up, and the first row stays.
+            // ONE card at the top (owner, 13 Nov 2026): what this conversation is about (0436; a tap opens it) and, under it in the
+            // same card, the property deal (S-A): the publisher's question, the wait, the other person's question, or what came of it.
+            // No deal is offered to an account that is gone (0435 voided any proposal naming it when it left), and none is drawn
+            // while the keyboard is up; the first row stays.
             DealStrip(
               cubit: _deals,
               otherName: _otherName,
               hidden: _keyboardUp || _otherGone,
               header: _about == null ? null : ChatAboutBand(thread: _about!, onTap: _openAdvert),
               aboutAdvertId: _about?.advertId,
-              contract: true,
             ),
             // «تم إلغاء هذا المشروع», to both sides, above the messages.
             if (_projectCancelled) const ProjectCancelledBanner(),
