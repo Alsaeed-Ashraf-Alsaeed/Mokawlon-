@@ -433,8 +433,16 @@ describe('0398 who may call what, and what the bodies are', () => {
     const g2 = piece(now, markG2[0], '   ORDER BY v.target_type, v.target_id;\n');
     assert.ok(g2.length < 2600 && g2.includes("UPDATE property_deals SET state = 'voided'") && g2.includes("UPDATE listing_deals SET state = 'voided'")
       && !g2.includes('0398 (NOTIFY-ALL C)') && !g2.includes('(NOTIFY-ALL E)'), 'G2\'s statement was not isolated');
-    assert.equal(now.replace(block, '').replace(e, '').replace(g2, ''), original,
-      'removing the 0398 block (and the statements of E and G2) does not give back 0210 — the restatement changed something else');
+    // NOTIFY-ALL item 12, the complaints (0441, found by its mark, not its number; the owner, 13 Nov 2026) put one statement of its own
+    // just after G2's: each open case against the leaver tells its complainant. Its own test holds what it says; it is taken out here
+    // too, and nothing else is.
+    const markC = now.match(/\n {2}-- \d{4} \(NOTIFY-ALL item 12; the owner, 13 Nov 2026\)/);
+    assert.ok(markC, 'NOTIFY-ALL item 12\'s complaint statement is not in account_delete');
+    const complaints = piece(now, markC[0], '   ORDER BY c.id;\n');
+    assert.ok(complaints.length < 2000 && complaints.includes('FROM complaints c') && !complaints.includes('0398 (NOTIFY-ALL C)')
+      && !complaints.includes('(NOTIFY-ALL E)') && !complaints.includes('G2)'), 'the complaint statement was not isolated');
+    assert.equal(now.replace(block, '').replace(e, '').replace(g2, '').replace(complaints, ''), original,
+      'removing the 0398 block (and the statements of E, G2 and the complaints) does not give back 0210 — the restatement changed something else');
     // It sits between the early return and the closing of the projects: after one, before the other.
     assert.ok(now.indexOf('RETURN;') < now.indexOf(block) && now.indexOf(block) < now.indexOf("UPDATE requests SET status = 'closed'"));
   });
