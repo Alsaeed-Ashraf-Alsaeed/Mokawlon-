@@ -38,6 +38,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     type: 'object',
     properties: {
       id: { type: 'string' }, otherId: { type: 'string' }, otherName: { type: 'string' }, otherImageUrl: { type: 'string' },
+      // The other party deleted their account (0442): the app says «هذا الحساب غير موجود» in the room. Named here or the response
+      // schema would strip it.
+      otherGone: { type: 'boolean' },
       projectSummary: { type: 'string' }, requestId: { type: ['string', 'null'] },
       // What the thread is about (0436): a property, a listing, a sponsored ad or a project, and its id; both null for the pair's
       // general thread. Named here or the response schema would strip them.
@@ -45,7 +48,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       lastMessageText: { type: 'string' }, lastMessageAt: { type: ['string', 'null'] }, lastMessageMine: { type: 'boolean' },
       unread: { type: 'integer' }, createdAt: { type: 'string' },
     },
-    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt'],
+    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'otherGone', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt'],
   } as const;
   const MESSAGE = {
     type: 'object',

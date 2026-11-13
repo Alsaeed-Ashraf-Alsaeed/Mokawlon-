@@ -45,6 +45,10 @@ export interface Thread {
   otherId: string;
   otherName: string;
   otherImageUrl: string;
+  /** The other party DELETED their account (0442; the owner, 13 Nov 2026: «just in the chat write this account does not exist»):
+   *  the app then names them «حساب غير موجود» and says «هذا الحساب غير موجود» where the composer was. Their name and picture are ''
+   *  then, but '' alone is not gone: a live account can have no name. A suspended account is not gone. */
+  otherGone: boolean;
   projectSummary: string;
   requestId: string | null;
   /** What the thread is about (0436; owner, 12 Nov 2026: «every listing has its own chat»): a property, a listing, a sponsored
@@ -78,7 +82,7 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const THREAD_COLUMNS = `t.id, t.party_low, t.party_high, t.project_summary, t.request_id, t.last_message_text,
         t.last_message_at, t.last_message_sender, t.unread_low, t.unread_high, t.created_at,
-        t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, app_account_id() AS me`;
+        t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, t.gone_low, t.gone_high, app_account_id() AS me`;
 
 const thread = (r: Record<string, unknown>): Thread => {
   const me = String(r.me);
@@ -88,6 +92,7 @@ const thread = (r: Record<string, unknown>): Thread => {
     otherId: String(low ? r.party_high : r.party_low),
     otherName: String((low ? r.name_high : r.name_low) ?? ''),
     otherImageUrl: String((low ? r.image_high : r.image_low) ?? ''),
+    otherGone: (low ? r.gone_high : r.gone_low) === true,
     projectSummary: String(r.project_summary ?? ''),
     requestId: r.request_id === null || r.request_id === undefined ? null : String(r.request_id),
     advertKind: (THREAD_ADVERT_KINDS as readonly unknown[]).includes(r.advert_kind)

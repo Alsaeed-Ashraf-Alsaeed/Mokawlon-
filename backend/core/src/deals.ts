@@ -63,7 +63,7 @@ export interface ThreadDeal {
    * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
    * advert's own thread offers that advert alone), live, not wanted, with no open proposal and none THIS person declined in the last
    * day (the door's declined_recently: the strip does not offer what the door will refuse): at most five across both kinds, newest
-   * contact first.
+   * contact first. None while the other party has left or is suspended: the doors refuse them by name (`taker_gone`, account_is_live).
    */
   candidates: DealCandidate[];
 }
@@ -140,8 +140,11 @@ export async function dealById(tx: Queryer, id: string): Promise<Deal | null> {
  * one probe of `conversations_pair_advert` per row: a pair has few threads). The thread's open proposal comes first whatever its kind.
  */
 export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadDeal | null> {
+  // `other_live` is the propose doors' own question about the person they would name (account_is_live: not deleted, not suspended).
   const { rows: [t] } = await tx.query(
-    'SELECT t.party_low, t.party_high, app_account_id() AS me FROM chat_threads_open t WHERE t.id = $1', [threadId]);
+    `SELECT t.party_low, t.party_high, app_account_id() AS me,
+            account_is_live(CASE WHEN t.party_low = app_account_id() THEN t.party_high ELSE t.party_low END) AS other_live
+       FROM chat_threads_open t WHERE t.id = $1`, [threadId]);
   if (!t) return blockedTakerDeal(tx, threadId);
   const me = String(t.me);
   const other = String(t.party_low) === me ? String(t.party_high) : String(t.party_low);
@@ -159,6 +162,10 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
   const { rows: [d] } = await tx.query(
     `SELECT * FROM (${KINDS.map(pair).join(' UNION ALL ')}) x ORDER BY x.open_now DESC, x.proposed_at DESC, x.id DESC LIMIT 1`,
     [me, other, threadId]);
+  // A person who has left or is suspended cannot be named: both doors answer `taker_gone` (0440), so the strip offers nothing then,
+  // as it offers nothing the door will refuse. The thread's deal is still shown: a deletion voids an open one, the leaver's as the
+  // person named (account_delete) and as the publisher (0434 takes the ads down, and the void triggers end their proposals).
+  if (t.other_live !== true) return { deal: d ? deal(d) : null, candidates: [] };
   const offer = (k: DealKind) => `(SELECT '${k}' AS kind, l.id AS advert_id, l.title, c.first_at
        FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id
       WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'

@@ -515,6 +515,8 @@ export interface ChatThreads {
   advertId: string | null;
   advertKind: string | null;
   createdAt: Timestamp | null;
+  goneHigh: boolean | null;
+  goneLow: boolean | null;
   id: string | null;
   imageHigh: string | null;
   imageLow: string | null;
@@ -535,6 +537,8 @@ export interface ChatThreadsOpen {
   advertId: string | null;
   advertKind: string | null;
   createdAt: Timestamp | null;
+  goneHigh: boolean | null;
+  goneLow: boolean | null;
   id: string | null;
   imageHigh: string | null;
   imageLow: string | null;

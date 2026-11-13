@@ -622,6 +622,41 @@ describe('GET /api/v1/chats/:id/deal — what the strip draws', () => {
       assert.equal((await propose(app, o, ad, thread)).statusCode, 200, 'and the door lets o propose it to t');
     } finally { await app.close(); }
   });
+  test('0442: nothing is offered while the other party has left or is suspended — the door refuses them by name (taker_gone) — and the offer comes back once they are live; another person\'s thread keeps its offer', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { ad, thread } = await contacted(app);                                          // t contacted it
+      const sThread = (await open(app, s, { propertyId: ad })).json().id as string;          // and so did s, who stays live
+      const offered = [{ kind: 'property', propertyId: ad, title: TITLE }];
+      assert.deepEqual((await strip(app, o, thread)).json(), { deal: null, candidates: offered }, 'the control: t is live and is offered the ad');
+      for (const [why, set, unset] of [
+        ['left', 'UPDATE accounts SET deleted_at = now() WHERE id = $1', 'UPDATE accounts SET deleted_at = NULL WHERE id = $1'],
+        ['suspended', "UPDATE accounts SET suspended_at = now(), suspended_until = now() + interval '1 day' WHERE id = $1",
+          'UPDATE accounts SET suspended_at = NULL, suspended_until = NULL WHERE id = $1'],
+      ] as const) {
+        await inEtl(set, [t.id]);
+        try {
+          assert.deepEqual((await strip(app, o, thread)).json(), { deal: null, candidates: [] }, `t ${why}: nothing is offered`);
+          assert.deepEqual(refusal(await propose(app, o, ad, thread)), { status: 409, code: 'conflict', reason: 'taker_gone' }, `t ${why}: and the door agrees`);
+          assert.deepEqual((await strip(app, o, sThread)).json().candidates, offered, `t ${why}: s, live, is still offered the ad`);
+        } finally { await inEtl(unset, [t.id]); }
+        assert.deepEqual((await strip(app, o, thread)).json().candidates, offered, `t live again after being ${why}: offered again`);
+      }
+      assert.equal((await dealRows(ad)).length, 0, 'no refusal wrote a deal');
+    } finally { await app.close(); }
+  });
+  test('0442: a settled deal is still shown in its thread after the person who took it has left; nothing is offered beside it', async (c) => {
+    if (needDb(c)) return; const app = serve();
+    try {
+      const { thread, id } = await proposed(app);
+      assert.equal((await answer(app, t, id, true)).json().deal.state, 'confirmed');
+      await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [t.id]);
+      try {
+        const r = (await strip(app, o, thread)).json();
+        assert.deepEqual([r.deal?.id, r.deal?.state, r.candidates], [id, 'confirmed', []]);
+      } finally { await inEtl('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [t.id]); }
+    } finally { await app.close(); }
+  });
 
   test('the thread\'s open proposal comes first even when a settled deal is NEWER; with nothing open, the newest deal; a new proposal comes first again', async (c) => {
     if (needDb(c)) return; const app = serve();
