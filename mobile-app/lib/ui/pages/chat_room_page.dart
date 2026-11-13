@@ -92,6 +92,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// what came of it. One read when the room opens; again when the other party writes or the app comes back (at most every
   /// twenty seconds), and after anything this person does with it.
   late final DealCubit _deals;
+
+  /// What the deal cubit says, heard so a proposal waiting on this person is ASKED in a dialog (E6, [_askIfAsked]).
+  StreamSubscription<DealStripState>? _asking;
   late final bool _dealsBuilt;
 
   /// Whether the keyboard is up. The deal strip gives its room to the conversation while it is; told here, once each way,
@@ -133,6 +136,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     _cubit = BlocProvider.of<ChatCubit>(context);
     _dealsBuilt = widget.deals == null;
     _deals = widget.deals ?? DealCubit(DealApi.fromEnvironment(), widget.chatId);
+    _asking = _deals.stream.listen(_askIfAsked);
     unawaited(_deals.load());
     WidgetsBinding.instance.addObserver(this);
     _attachment = _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
@@ -243,9 +247,30 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     unawaited(_deals.refresh());
   }
 
+  /// The app comes back: the deal is read at once, not after [DealCubit.refresh]'s twenty seconds. A deal push that arrived
+  /// while the app was away reached no room, so a room left open on the question's eve still showed the old strip (E6; the
+  /// owner, 13 Nov 2026: «the request goes to the other side but doees not update»). One read per return to the app.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_deals.refresh());
+    if (state == AppLifecycleState.resumed) unawaited(_deals.load());
+  }
+
+  /// E6 (the owner, 13 Nov 2026, first-hand: «the notfication should update the chat and show the dialog»): a read that brings
+  /// a proposal waiting on THIS person (the publisher said «تم الاتفاق» naming them) asks it in a dialog as well as in the band,
+  /// once per proposal in a run of the app ([DealQuestionsAsked]), so «لاحقًا» stays said. Any read does: the room opening, a
+  /// push heard while it is shown, the app coming back, the room shown again. Only while the room is the page on top: a room
+  /// under another page asks when it is shown again, because being shown again reads the deal ([readAgain]). Not to an account
+  /// that is gone: no deal is drawn for one.
+  void _askIfAsked(DealStripState s) {
+    final Deal? deal = s.data?.deal;
+    if (deal == null || deal.phase != DealPhase.proposed || deal.mine != DealSide.taker) return;
+    if (!mounted || _otherGone || ModalRoute.of(context)?.isCurrent != true) return;
+    if (!DealQuestionsAsked.first(deal.id)) return;
+    unawaited(showDealAnswerDialog(context, cubit: _deals, deal: deal, name: _otherName).then((_) {
+      // A proposal that came while this dialog was up was not asked over it (the room was not on top): asked now. The one just
+      // closed is not asked again, answered or left for later.
+      if (mounted) _askIfAsked(_deals.state);
+    }));
   }
 
   /// The deal, read again when the room is shown again (a page over it closed) and when a push is heard while it is on screen
@@ -276,6 +301,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_asking?.cancel());
     if (_dealsBuilt) unawaited(_deals.close());
     _roomSub?.cancel();
     _scroll

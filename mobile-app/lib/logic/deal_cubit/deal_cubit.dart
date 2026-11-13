@@ -62,8 +62,9 @@ class DealCubit extends Cubit<DealStripState> {
     }
   }
 
-  /// A read, unless one was answered less than [age] ago: for the moments the room only SUSPECTS the deal moved (the other
-  /// party wrote, the app came back), so a chatty pair does not read it on every message.
+  /// A read, unless one was answered less than [age] ago: for the moment the room only SUSPECTS the deal moved (the other
+  /// party wrote), so a chatty pair does not read it on every message. The app coming back reads at once ([load]): a deal
+  /// push heard while the app was away reached no room (E6).
   Future<void> refresh({Duration age = const Duration(seconds: 20)}) async {
     final DateTime? at = _answeredAt;
     if (at != null && _clock().difference(at) < age) return;
@@ -86,9 +87,15 @@ class DealCubit extends Cubit<DealStripState> {
       );
 
   /// The person named answers the open proposal addressed to them. True when the server took it.
-  Future<bool> answer(bool accept) {
+  ///
+  /// [dealId]: the proposal the question was ASKED about (the room's dialog, E6). A read can bring another proposal while a
+  /// dialog is open (the publisher withdrew and asked about another ad): an answer is never sent to a proposal the person was
+  /// not looking at. It is SAID (kDealNotFound) and the strip read again, as a rating that cannot go is.
+  Future<bool> answer(bool accept, {String? dealId}) {
     final Deal? open = state.data?.deal;
-    if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.taker) return Future<bool>.value(false);
+    if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.taker || (dealId != null && open.id != dealId)) {
+      return dealId == null ? Future<bool>.value(false) : _notOffered();
+    }
     return _call(open.thing, () => _store.answer(open.id, accept: accept), _keepCandidates);
   }
 
@@ -107,13 +114,13 @@ class DealCubit extends Cubit<DealStripState> {
   Future<bool> rate(String dealId, double rate, String body) {
     final Deal? open = state.data?.deal;
     if (open == null) return Future<bool>.value(false);
-    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) return _cannotRate();
+    if (open.id != dealId || !open.canRate || open.mine != DealSide.taker) return _notOffered();
     return _call(open.thing, () => _store.review(open.id, rate: rate, body: body), _keepCandidates);
   }
 
-  /// A rating the strip no longer offers for the deal it was written for: nothing is sent, the person is told to reopen the
-  /// chat, and the strip is read again.
-  Future<bool> _cannotRate() {
+  /// An answer or a rating the strip no longer offers for the deal it was meant for: nothing is sent, the person is told to
+  /// reopen the chat, and the strip is read again.
+  Future<bool> _notOffered() {
     if (isClosed) return Future<bool>.value(false);
     emit(state.copyWith(error: kDealNotFound, errors: state.errors + 1));
     unawaited(load());

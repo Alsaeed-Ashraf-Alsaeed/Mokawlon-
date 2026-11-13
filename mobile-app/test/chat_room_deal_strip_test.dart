@@ -85,6 +85,7 @@ void main() {
 
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    DealQuestionsAsked.forget();
     room = _Live();
     deals = _Spy(_Deals());
   });
@@ -161,7 +162,8 @@ void main() {
     expect(find.descendant(of: card, matching: find.byKey(const ValueKey<String>('chatAboutBand'))), findsOneWidget);
     expect(find.descendant(of: card, matching: find.byKey(const ValueKey<String>('dealBand-answer'))), findsOneWidget);
     expect(find.text('بخصوص العقار: $title'), findsOneWidget);
-    expect(find.text('«$title»'), findsNothing, reason: 'named once, in the card\'s first row');
+    // In the card: the dialog that asks the same question (E6, chat_room_deal_dialog_test) names the ad on its own.
+    expect(find.descendant(of: card, matching: find.text('«$title»')), findsNothing, reason: 'named once, in the card\'s first row');
     expect(tester.getTopLeft(card).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy), reason: 'under the header');
     expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.byType(TextField)).dy), reason: 'above the box one types in');
   });
@@ -233,15 +235,22 @@ void main() {
     expect(deals.refreshes, 2, reason: 'a new message of theirs');
   });
 
-  testWidgets('THE APP COMES BACK: the room asks again', (WidgetTester tester) async {
+  testWidgets('THE APP COMES BACK: the room reads the deal AT ONCE, every time (E6: a deal push heard while the app was away reached '
+      'no room), not after the twenty seconds a message from the other party waits', (WidgetTester tester) async {
     await pump(tester);
-    expect(deals.refreshes, 0);
+    expect(deals.loads, 1, reason: 'the room opening read it');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await tester.pump();
-    expect(deals.refreshes, 0, reason: 'going away asks nothing');
+    expect(deals.loads, 1, reason: 'going away asks nothing');
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    expect(deals.refreshes, 1);
+    expect(deals.loads, 2, reason: 'back within twenty seconds of the last read, and read again');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(deals.loads, 3, reason: 'each return reads');
+    expect(deals.refreshes, 0, reason: 'never through the throttled read');
   });
 
   testWidgets('THE KEYBOARD takes the room, through the room\'s own Scaffold: the strip is hidden while it is up and back after', (WidgetTester tester) async {
@@ -273,13 +282,15 @@ void main() {
 
   testWidgets('A ROOM THAT IS GONE is not asked again when the app comes back: the observer goes with the room', (WidgetTester tester) async {
     await pump(tester);
-    expect(deals.refreshes, 0);
+    expect(deals.loads, 1, reason: 'the room opening read it');
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump();
-    expect(deals.refreshes, 0, reason: 'the room is gone: nothing of it may still be listening to the app');
+    // The app coming back reads with load() (E6); counting refresh() alone would pass whatever the observer did.
+    expect(deals.loads, 1, reason: 'the room is gone: nothing of it may still be listening to the app');
+    expect(deals.refreshes, 0);
   });
 
   testWidgets('A PUSH HEARD while the room is on screen reads the deal again, at once: no deal push opens the conversation, and a '

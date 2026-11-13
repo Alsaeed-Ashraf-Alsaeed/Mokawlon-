@@ -58,6 +58,8 @@ String dealAnswerTitle(String name, {DealThing thing = DealThing.property}) =>
     '$name يؤكد أنك أخذت ${dealThingWord(thing)}. هل هذا صحيح؟';
 String dealYes(DealThing thing) => 'نعم، أخذت ${dealThingWord(thing)}';
 const String kDealNo = 'لا';
+/// The dialog's third answer (E6): not now. The band in the top card keeps asking.
+const String kDealLater = 'لاحقًا';
 
 String _ad(String title) => title.isEmpty ? '' : ' «$title»';
 String dealConfirmedOwner(String name, String title) => 'تم الاتفاق مع $name وأُغلق الإعلان${_ad(title)}';
@@ -712,6 +714,98 @@ class _ProposeDialogState extends State<_ProposeDialog> {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// The proposals this app has asked about in a dialog (E6), by id: each is asked ONCE in a run of the app, whichever room shows
+/// it, so «لاحقًا» is not undone by the next read, the next push or the room opened again. The band in the top card asks for as
+/// long as the proposal waits.
+class DealQuestionsAsked {
+  DealQuestionsAsked._();
+
+  static final Set<String> _ids = <String>{};
+
+  /// True the first time the proposal [id] is offered, which records it; false ever after.
+  static bool first(String id) => _ids.add(id);
+
+  @visibleForTesting
+  static void forget() => _ids.clear();
+}
+
+/// E6 (the owner, 13 Nov 2026, first-hand: «the notfication should update the chat and show the dialog»): the person named is
+/// ASKED in a dialog the question the band asks, in the same words, with the same two answers through the same cubit, and
+/// «لاحقًا», which leaves the question to the band. The dialog carries the proposal it was opened for: an answer goes to that
+/// proposal only ([DealCubit.answer]'s `dealId`), and the dialog closes itself once that proposal stops waiting on this person
+/// (answered here or elsewhere, withdrawn, voided).
+Future<void> showDealAnswerDialog(BuildContext context, {required DealCubit cubit, required Deal deal, required String name}) =>
+    showDialog<void>(
+      context: context,
+      builder: (BuildContext _) => _AnswerDialog(cubit: cubit, deal: deal, name: name.trim().isEmpty ? kDealFallbackName : name.trim()),
+    );
+
+class _AnswerDialog extends StatefulWidget {
+  const _AnswerDialog({required this.cubit, required this.deal, required this.name});
+
+  final DealCubit cubit;
+  final Deal deal;
+  final String name;
+
+  @override
+  State<_AnswerDialog> createState() => _AnswerDialogState();
+}
+
+class _AnswerDialogState extends State<_AnswerDialog> {
+  /// Closed once: two reads landing after the proposal left would otherwise pop the room under the dialog too.
+  bool _closed = false;
+
+  /// Whether [s] still has [_AnswerDialog.deal] waiting on this person.
+  bool _waits(DealStripState s) {
+    final Deal? now = s.data?.deal;
+    return now != null && now.id == widget.deal.id && now.phase == DealPhase.proposed && now.mine == DealSide.taker;
+  }
+
+  void _close() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final DealThing thing = widget.deal.thing;
+    return BlocConsumer<DealCubit, DealStripState>(
+      bloc: widget.cubit,
+      listenWhen: (_, DealStripState s) => !_waits(s),
+      listener: (_, __) => _close(),
+      builder: (BuildContext context, DealStripState s) => AlertDialog(
+        key: const ValueKey<String>('dealAnswerDialog'),
+        icon: Icon(Icons.handshake_outlined, color: AppTheme.accent),
+        title: Text(dealAnswerTitle(widget.name, thing: thing), textAlign: TextAlign.center),
+        content: widget.deal.advertTitle.isEmpty
+            ? null
+            : Text('«${widget.deal.advertTitle}»', textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis),
+        actionsAlignment: MainAxisAlignment.center,
+        actions: <Widget>[
+          ElevatedButton(
+            key: const ValueKey<String>('dealAnswerYes'),
+            style: _primary(context),
+            onPressed: s.busy ? null : () => widget.cubit.answer(true, dealId: widget.deal.id),
+            child: Text(dealYes(thing)),
+          ),
+          OutlinedButton(
+            key: const ValueKey<String>('dealAnswerNo'),
+            style: _secondary(context),
+            onPressed: s.busy ? null : () => widget.cubit.answer(false, dealId: widget.deal.id),
+            child: const Text(kDealNo),
+          ),
+          TextButton(
+            key: const ValueKey<String>('dealAnswerLater'),
+            onPressed: _close,
+            child: const Text(kDealLater),
+          ),
+        ],
       ),
     );
   }
