@@ -376,7 +376,7 @@ export async function olderMessages(tx: Queryer, conversationId: string, opts: {
 
 export type SendOutcome =
   | { outcome: 'sent'; id: string; sentAt: string }
-  | { outcome: 'unknown' | 'blocked' | 'empty' | 'unknown_photo' | 'already_used' | 'other_gone' };
+  | { outcome: 'unknown' | 'blocked' | 'empty' | 'unknown_photo' | 'already_used' | 'other_gone' | 'advert_closed' };
 
 /**
  * J5. Send words, a photograph, or both. The door queues the other side's push.
@@ -388,6 +388,11 @@ export type SendOutcome =
  * `other_gone` (0443): the other party has deleted their account, so nothing is stored and nobody is pushed. It is
  * answered exactly where J3 says `otherGone`: after the party check and the block (a blocked pair is `blocked`, as
  * before), and before the picture is looked at.
+ *
+ * `advert_closed` (0448; the owner, 13 Nov 2026: «no more messgaes when a lsiting is closed»): the chat closed with its
+ * advert and is read-only for this pair (0447's `closed_as` 'readOnly'), so nothing is stored and nobody is pushed. The pair
+ * who agreed ('agreed') keep writing, and a people chat never closes. Answered after `other_gone` (a chat both gone and
+ * closed says gone first, as J3 draws it) and before the picture. Only the insert trigger refuses words, as for a block.
  *
  * `message_send`'s own party check is an ECHO of `trg_messages_insert`, which is the
  * enforcing layer: both raise `conversation_party`, so a mutant that drops the door's check
@@ -414,6 +419,7 @@ export async function sendMessage(
       case 'unknown_photo': return { outcome: 'unknown_photo' };
       case 'already_used': return { outcome: 'already_used' };
       case 'other_gone': return { outcome: 'other_gone' };
+      case 'advert_closed': return { outcome: 'advert_closed' };
       default: throw err;
     }
   }

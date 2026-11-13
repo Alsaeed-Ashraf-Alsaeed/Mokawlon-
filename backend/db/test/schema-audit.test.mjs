@@ -3153,6 +3153,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
       'conversation_other_gone',                         // 0443: the send-side question, the other party has left
+      'conversation_read_only',                          // 0448: the send-side question, the chat closed with its advert
       'trg_ideabooks_cap', 'trg_ideabook_items_touch',
       'trg_blocks_own', 'conversation_recount',
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
@@ -3782,6 +3783,9 @@ describe('a grant cannot be talked into anything', () => {
         // 0443: decides WHETHER a message is written (the other party has left, so it is refused); its answer is the
         // refusal, never stored.
         'conversation_other_gone',
+        // 0448: decides WHETHER a message is written (the chat is read-only: its advert closed, and they are not the pair who
+        // agreed); its answer is the refusal, never stored. The mark it reads is 0447's, kept by advert_chats_sync.
+        'conversation_read_only',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',

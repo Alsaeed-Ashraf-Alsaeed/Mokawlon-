@@ -244,6 +244,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       // otherGone, after a block (a blocked pair is 403, as before) and before the picture is looked at. The app maps the
       // reason to «هذا الحساب غير موجود» (mokawlon-25, who pins the string).
       case 'other_gone': return fail(reply, 409, 'conflict', { reason: 'other_gone' });
+      // The chat closed with its advert and is read-only for this pair (0448; the owner, 13 Nov 2026: «no more messgaes
+      // when a lsiting is closed»): nothing is stored and nobody is pushed. The pair who agreed keep writing (200), and a
+      // people chat never closes. Answered after other_gone and before the picture is looked at.
+      case 'advert_closed': return fail(reply, 409, 'conflict', { reason: 'advert_closed' });
     }
   });
 

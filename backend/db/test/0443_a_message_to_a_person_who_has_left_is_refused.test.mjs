@@ -13,7 +13,8 @@
 //   G   the grants: the app may call the photo door, the worker and the read-only role may not; the writer and the question
 //       (conversation_other_gone) stay the owner's alone.
 //   M   the file: the question (a definer), the trigger as 0273's statement with the ONE insertion, the photo door as 0366's with
-//       the ONE insertion, the door's grants restated, and nothing else; no later migration restates any of them.
+//       the ONE insertion, the door's grants restated, and nothing else; only 0448 restates the trigger and the door later
+//       (its own test holds them to these), and nothing restates the question.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -225,7 +226,7 @@ describe('0443 a message to a person who has deleted their account is refused', 
       [false, false, false, false], 'the question is the owner\'s alone: an insert by any other role fails closed');
   });
 
-  test('M the file: each function is its last statement with the ONE insertion, the door\'s grants restated, nothing else; no later migration restates either', () => {
+  test('M the file: each function is its last statement with the ONE insertion, the door\'s grants restated, nothing else; only 0448 restates the two later', () => {
     const read = (f) => readFileSync(join(MIGRATIONS, f), 'utf8');
     const statement = (src, head) => {
       const i = src.indexOf(head);
@@ -270,7 +271,13 @@ describe('0443 a message to a person who has deleted their account is refused', 
     const rest = mine.replace(statement(mine, TRIGGER), '').replace(statement(mine, PHOTO), '').replace(GRANTS, '').replace(HELPER, '');
     const stray = rest.split('\n').filter((l) => l.trim() !== '' && !l.trim().startsWith('--'));
     assert.deepEqual(stray, [], 'nothing else in the file');
-    const later = readdirSync(MIGRATIONS).filter((f) => f.endsWith('.sql') && f > FILE);
-    for (const f of later) assert.ok(!/FUNCTION\s+(trg_messages_insert|message_send_photo|conversation_other_gone)\s*\(/.test(read(f)), `${f} restates a function of 0443's`);
+    // 0448 (a closed chat takes no message) restates the trigger and the photo door, and its own test holds each to this file's
+    // statement with its ONE insertion. Found by name, not number. The question is restated by nobody; any other restatement
+    // means this test pins the wrong text.
+    const later = readdirSync(MIGRATIONS).filter((f) => /^\d{4}_.*\.sql$/.test(f) && f > FILE);
+    const restating = (name) => later.filter((f) => new RegExp(`FUNCTION\\s+${name}\\s*\\(`).test(read(f))).map((f) => f.slice(5));
+    assert.deepEqual(restating('trg_messages_insert'), ['a_closed_chat_takes_no_message.sql'], 'a later migration restates the trigger');
+    assert.deepEqual(restating('message_send_photo'), ['a_closed_chat_takes_no_message.sql'], 'a later migration restates the photo door');
+    assert.deepEqual(restating('conversation_other_gone'), [], 'a later migration restates the question');
   });
 });
