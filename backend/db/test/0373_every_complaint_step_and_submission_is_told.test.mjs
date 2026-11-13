@@ -206,6 +206,14 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     // Filed from modA's phone against modB's: both are related (complaint_conflict), so no other decider
     // exists and modA may decide — and is the complainant. LAST in this describe: from here modA is
     // related to every case naming modB's phone.
+    // «Every moderator related» is a universal over every LIVE moderator, so this case owns that set, as 0130's
+    // ownLiveSet and 0165's ownTheLiveSet do: whoever another file left live is retired first, then the set is checked
+    // to be this file's two. A stranger left live (0175's test left two, found 13 Nov 2026) is a decider with no
+    // connection to the case, and complaint_decide refuses `complaint_routed`.
+    await db.query('UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL AND account_id <> ALL($1::uuid[])',
+      [[id.modA, id.modB]]);
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM moderators WHERE revoked_at IS NULL')).rows[0].n, 2,
+      'the live moderators are this file\'s two');
     await fresh();
     const c = await file({ from: PH.modA, against: PH.modB });
     await decide(c, 'inReview', 'underStudy');
