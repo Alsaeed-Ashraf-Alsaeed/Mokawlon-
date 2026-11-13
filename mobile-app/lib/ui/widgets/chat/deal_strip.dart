@@ -117,13 +117,27 @@ DealNote dealNoteOf(Deal deal) {
   return deal.canRate && deal.mine == DealSide.taker ? DealNote.rate : DealNote.none;
 }
 
+/// THE CONTRACT LINE (owner, 13 Nov 2026, first-hand: «add to the top of the chats that this is your contract with the user», then
+/// «that chatting with the user is the contract»): what the room's top card says under what the conversation is about, naming
+/// the other person.
+String chatContractText(String name) => 'هذه المحادثة هي العقد بينك وبين $name';
+
 /// THE ROOM'S TOP CARD (owner, 13 Nov 2026, first-hand: «make the card better and more compact attached to the top chat to be in
-/// the same card as the property about this»): what the conversation is about ([header], the room's ChatAboutBand) and, under it
-/// in the SAME card, the deal: the publisher's «تم الاتفاق», the wait, the other person's question, or what came of it. The deal's
-/// part draws nothing while [hidden] (the keyboard is up: the conversation keeps its room) and nothing for a thread with no deal;
-/// the card draws nothing at all when it has neither.
+/// the same card as the property about this»): what the conversation is about ([header], the room's ChatAboutBand), then the
+/// contract line ([contract]), then, in the SAME card, the deal: the publisher's «تم الاتفاق», the wait, the other person's
+/// question, or what came of it. The contract line and the deal draw nothing while [hidden] (the keyboard is up: the conversation
+/// keeps its room; or the other person's account is gone), and the deal nothing for a thread with no deal; the card draws nothing
+/// at all when it has none of the three.
 class DealStrip extends StatelessWidget {
-  const DealStrip({super.key, required this.cubit, required this.otherName, this.hidden = false, this.header, this.aboutAdvertId});
+  const DealStrip({
+    super.key,
+    required this.cubit,
+    required this.otherName,
+    this.hidden = false,
+    this.header,
+    this.aboutAdvertId,
+    this.contract = false,
+  });
 
   final DealCubit cubit;
   final String otherName;
@@ -137,6 +151,10 @@ class DealStrip extends StatelessWidget {
 
   /// The advert the conversation is about. A band about that same advert does not repeat its title: the header says it already.
   final String? aboutAdvertId;
+
+  /// Whether the card says this conversation is the contract between the two ([chatContractText]): the room asks for it in
+  /// every conversation, about an advert or not.
+  final bool contract;
 
   String get _name => otherName.trim().isEmpty ? kDealFallbackName : otherName.trim();
 
@@ -152,9 +170,11 @@ class DealStrip extends StatelessWidget {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.error!))),
       builder: (BuildContext context, DealStripState s) {
         final List<DealBand> bands = hidden ? const <DealBand>[] : dealBandsOf(s.data);
-        if (bands.isEmpty && header == null) return const SizedBox.shrink();
+        final bool saysContract = contract && !hidden;
+        if (bands.isEmpty && header == null && !saysContract) return const SizedBox.shrink();
         return _Card(
           header: header,
+          contract: saysContract ? _ContractRow(name: _name) : null,
           deal: bands.isEmpty
               ? null
               : Column(
@@ -233,18 +253,20 @@ class DealStrip extends StatelessWidget {
 const Color _confirmedInk = Color(0xFF2F8F5B);
 const Color _declinedInk = Color(0xFFB3402B);
 
-/// ONE card on the white page, under the room's header and above the messages: what the conversation is about, then each band
-/// of the deal, a hairline between rows. It replaces a band under the header plus a card per band, which stacked two boxes, and
-/// with two bands three, before the first message.
+/// ONE card on the white page, under the room's header and above the messages: what the conversation is about, the contract
+/// line, then each band of the deal, a hairline between rows. It replaces a band under the header plus a card per band, which
+/// stacked two boxes, and with two bands three, before the first message.
 class _Card extends StatelessWidget {
-  const _Card({this.header, this.deal});
+  const _Card({this.header, this.contract, this.deal});
 
   final Widget? header;
+  final Widget? contract;
   final Widget? deal;
 
   @override
   Widget build(BuildContext context) {
     final BorderRadius round = BorderRadius.circular(14.r);
+    final List<Widget> rows = <Widget>[if (header != null) header!, if (contract != null) contract!, if (deal != null) deal!];
     return Container(
       key: const ValueKey<String>('chatTopCard'),
       width: double.infinity,
@@ -262,11 +284,42 @@ class _Card extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            if (header != null) header!,
-            if (header != null && deal != null) const _Rule(),
-            if (deal != null) deal!,
+            for (int i = 0; i < rows.length; i++) ...<Widget>[
+              if (i > 0) const _Rule(),
+              rows[i],
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// «هذه المحادثة هي العقد بينك وبين سلطان»: a row of the card, under what the conversation is about and above the deal.
+class _ContractRow extends StatelessWidget {
+  const _ContractRow({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey<String>('chatContract'),
+      padding: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 8.h),
+      child: Row(
+        children: <Widget>[
+          // A signed paper, not the deal's handshake: the deal's own rows under it already carry that one.
+          Icon(Icons.history_edu_outlined, size: 17.r, color: AppTheme.accent),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: Text(
+              chatContractText(name),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary, height: 1.35),
+            ),
+          ),
+        ],
       ),
     );
   }

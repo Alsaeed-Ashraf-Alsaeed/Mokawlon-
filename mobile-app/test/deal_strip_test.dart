@@ -798,4 +798,102 @@ void main() {
       }
     });
   });
+
+  // THE CONTRACT LINE (owner, 13 Nov 2026, first-hand: «add to the top of the chats that this is your contract with the user», then
+  // «that chatting with the user is the contract»): the top card says so, naming the other person, under what the conversation is
+  // about and above the deal; in a conversation about no advert and with no deal, the card is that line alone.
+  group('THE CONTRACT LINE (owner, 13 Nov 2026)', () {
+    const Key header = ValueKey<String>('aboutRow');
+    final Finder card = find.byKey(const ValueKey<String>('chatTopCard'));
+    final Finder line = find.byKey(const ValueKey<String>('chatContract'));
+    // Written out, not built by chatContractText: the words are the owner's, and a pin built by the code agrees with any change to it.
+    const String sultan = 'هذه المحادثة هي العقد بينك وبين سلطان';
+    late _Store store;
+    late DealCubit cubit;
+
+    setUp(() => store = _Store());
+
+    Future<void> pumpCard(WidgetTester tester,
+        {bool withHeader = true, bool hidden = false, bool contract = true, String name = _name, double textScale = 1}) async {
+      tester.view.physicalSize = const Size(360 * 3, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          builder: (BuildContext context, Widget? child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: Directionality(textDirection: TextDirection.rtl, child: child!),
+          ),
+          home: Scaffold(
+            body: Column(children: <Widget>[
+              DealStrip(
+                cubit: cubit,
+                otherName: name,
+                hidden: hidden,
+                header: withHeader ? const SizedBox(key: header, height: 30, child: Text('بخصوص العقار: شقة للإيجار في حي الملقا')) : null,
+                aboutAdvertId: withHeader ? 'a-1' : null,
+                contract: contract,
+              ),
+              const Expanded(child: SizedBox()),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    Finder inCard(Finder f) => find.descendant(of: card, matching: f);
+
+    testWidgets('the card says this conversation is the contract between the two, under what it is about and above the deal', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester);
+      expect(card, findsOneWidget);
+      expect(inCard(find.text(sultan)), findsOneWidget);
+      expect(inCard(line), findsOneWidget);
+      expect(tester.getTopLeft(line).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(header)).dy), reason: 'under what it is about');
+      expect(tester.getBottomLeft(line).dy, lessThanOrEqualTo(tester.getTopLeft(_band('answer')).dy), reason: 'above the deal');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a conversation about no advert and with no deal: the card is the contract line alone', (WidgetTester tester) async {
+      store.thread = const ThreadDeal();
+      await pumpCard(tester, withHeader: false);
+      expect(card, findsOneWidget);
+      expect(inCard(find.text(sultan)), findsOneWidget);
+      expect(_key('dealStrip'), findsNothing);
+      // Not asked for: no line, and with nothing else to say, no card.
+      await pumpCard(tester, withHeader: false, contract: false);
+      expect(line, findsNothing);
+      expect(card, findsNothing);
+    });
+
+    testWidgets('THE KEYBOARD (or an account that is gone) takes the line away with the deal; what the conversation is about stays',
+        (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester, hidden: true);
+      expect(inCard(find.byKey(header)), findsOneWidget);
+      expect(line, findsNothing);
+      expect(find.text(sultan), findsNothing);
+      await pumpCard(tester, hidden: true, withHeader: false);
+      expect(card, findsNothing, reason: 'nothing left to say');
+    });
+
+    testWidgets('a room with no name for the other person says «الطرف الآخر»', (WidgetTester tester) async {
+      await pumpCard(tester, name: '  ');
+      expect(inCard(find.text('هذه المحادثة هي العقد بينك وبين الطرف الآخر')), findsOneWidget);
+    });
+
+    testWidgets('a long name at a large text size keeps to two lines and to the card', (WidgetTester tester) async {
+      const String long = 'عبدالرحمن بن عبدالعزيز بن عبدالله الشهري للمقاولات العامة والصيانة';
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester, name: long, textScale: 1.3);
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<Text>(find.descendant(of: line, matching: find.byType(Text))).maxLines, 2);
+      expect(tester.getSize(line).width, lessThanOrEqualTo(tester.getSize(card).width));
+    });
+  });
 }
