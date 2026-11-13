@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The Android 12+ launch icon: nothing. The launch screen is the ground colour alone, and SplashPage's first frame
+  is the same bare ground; the two people appear there, already moving (owner, 13 Nov 2026: «they should not be there
+  without animating and stand still as they are they should appear and at once animate to each other»). Named in
+  values-v31/styles.xml and values-night-v31/styles.xml: without an icon of its own, Android would show the app icon.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@android:color/transparent" />
+</shape>

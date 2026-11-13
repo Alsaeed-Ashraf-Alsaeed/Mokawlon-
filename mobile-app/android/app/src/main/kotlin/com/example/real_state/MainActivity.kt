@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
 import android.window.SplashScreenView
@@ -14,7 +13,6 @@ import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.lang.reflect.Proxy
-import kotlin.math.abs
 
 class MainActivity : FlutterActivity() {
 
@@ -29,7 +27,7 @@ class MainActivity : FlutterActivity() {
      */
     private var launchScreenGone = false
 
-    /** Whether Flutter still draws its lockup under the launch screen: until `SplashPage` says it is leaving. */
+    /** Whether Flutter still draws the launch screen's own bare ground under it: until `SplashPage` starts to move. */
     private var flutterOnItsLockup = true
 
     /** The launch screen the system handed over (a `SplashScreenView`), until it is removed. */
@@ -48,33 +46,41 @@ class MainActivity : FlutterActivity() {
 
     /**
      * Takes the Android 12+ launch screen away in one frame, over Flutter's
-     * identical lockup, and only then lets `SplashPage` go on.
+     * identical first frame, and only then lets `SplashPage` move.
      *
      * The system's default exit fades the icon out first and reveals the app
      * after it. In between, neither layer shows the lockup, and the owner saw
      * that as a second splash (12 Nov 2026: «there are two splash screens one
      * after the other»). So this activity takes the launch screen over (the
-     * exit listener) and removes it itself. Flutter's first frame is the
-     * lockup to the pixel, in the same place, so removing the launch screen
-     * over it shows nothing, provided two things hold. Both were measured
-     * false on Small_Phone (API 36, debug build, three cold starts, logcat
-     * marks and the recorder's clock on every frame, 12 Nov 2026):
+     * exit listener) and removes it itself. The launch screen is the ground
+     * colour alone (its icon, `res/drawable/splash_blank.xml`, draws nothing)
+     * and so is Flutter's first frame, so removing the launch screen over it
+     * shows nothing, provided three things hold. The first two were
+     * measured false on Small_Phone (API 36, debug build, three cold starts,
+     * logcat marks and the recorder's clock on every frame, 12 Nov 2026):
      *
-     * 1. Flutter must still be on its lockup. It was not: `SplashPage` went on
+     * 1. Flutter must still be on that frame. It was not: `SplashPage` went on
      *    to the first page 1.2 to 1.9 s before the system handed the launch
-     *    screen over, so its cross-fade and the seal's band played under the
-     *    launch screen, and its removal cut straight to a finished page. Now
-     *    `SplashPage` waits for [launchScreenGone] ([LAUNCH_CHANNEL]).
+     *    screen over, so what it did played under the launch screen, and its
+     *    removal cut straight to a finished page. Now `SplashPage` waits for
+     *    [launchScreenGone] ([LAUNCH_CHANNEL]) before it moves.
      * 2. Nothing between the two may show bare green. It did, for 38 to 88 ms
-     *    in every run: the icon lives on a surface of its own (a SurfaceView),
-     *    which went a frame or two before the launch screen's green did, and
-     *    once at the hand-over too, the green drawn a frame before the icon.
-     *    So the launch screen's green is cleared before its first frame is
-     *    drawn here ([clearsTheGround]): from then on, any frame without the
-     *    icon shows Flutter's lockup under it, never green. Not yet every
-     *    frame: on a second emulator one 18 ms green frame still showed at the
-     *    hand-over in 2 of 6 cold starts (none in 5 on Small_Phone), cause
-     *    not established (tool/native_splash/README.md).
+     *    in every run: the icon was animated then, and an animated icon lives
+     *    on a surface of its own (a SurfaceView), which went a frame or two
+     *    before the launch screen's green did. So the launch screen's green is
+     *    cleared before its first frame is drawn here ([clearsTheGround]):
+     *    from then on, any frame without the icon shows Flutter's picture.
+     * 3. Nothing may show bare green when the system hands its launch screen
+     *    over, either. On the phone lane's emulator (5556: API 36, signed in,
+     *    debug build) one 18 ms frame of it still showed in 2 of 6 cold starts
+     *    of 977f1032, about 0.1 s after the app was displayed: when the system
+     *    moves an animated icon's surface out of its own launch window into
+     *    this one (owner, 13 Nov 2026: «splash bg is flickering this is bad»).
+     *    A still icon showed none in 6; the icon is now blank, with nothing to
+     *    move, and nothing standing still either (the owner wants the splash's
+     *    people to appear already moving, which `SplashPage` draws). With no
+     *    animation to land, the launch screen goes as soon as it is handed
+     *    over.
      *
      * `remove()` puts back the system bar colours from before Dart ran.
      * `updateSystemUiOverlays()` re-applies `SplashPage`'s, as the embedding's
@@ -82,13 +88,13 @@ class MainActivity : FlutterActivity() {
      *
      * If `SplashPage` stops waiting before the launch screen is handed over
      * (its bound), it says so (`leaving`), the green is kept, and the launch
-     * screen is removed as soon as it comes: a cut to the page, as before.
+     * screen is removed as soon as it comes, over wherever the splash is.
      */
     private fun removeLaunchScreenWithoutItsFade() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
         // The system adds the launch screen it hands over to this window's
         // decor view, and draws it on the next frame: cleared here, it is never
-        // drawn green over Flutter's lockup.
+        // drawn green over Flutter's first frame.
         (window.decorView as? ViewGroup)?.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
             override fun onChildViewAdded(parent: View, child: View) {
                 if (child !is SplashScreenView) return
@@ -100,23 +106,15 @@ class MainActivity : FlutterActivity() {
         })
         splashScreen.setOnExitAnimationListener { view ->
             launchScreen = view
-            // Only once the icon's own animation has landed. Its last frame is
-            // the lockup at SplashPage's size, so a removal before that would
-            // snap a larger lockup to the smaller one. Clamped to the
-            // animation's own length, so a reading off by a clock never holds
-            // the screen beyond it.
-            val start = view.iconAnimationStart?.toEpochMilli()
-            val length = view.iconAnimationDuration?.toMillis() ?: 0L
-            val left = if (start == null || !flutterOnItsLockup) 0L
-                else (start + length - nowOnTheClockOf(start)).coerceIn(0L, length)
-            view.postDelayed({ removeLaunchScreen() }, left)
+            // The icon draws nothing: nothing to let land, so it goes now.
+            removeLaunchScreen()
         }
     }
 
     /**
-     * Clears the launch screen's green, so what shows where its icon is not is
-     * Flutter's identical lockup. Only while Flutter is on that lockup: over a
-     * page, the green is what hides the page until the launch screen goes.
+     * Clears the launch screen's green, so what shows is Flutter's identical
+     * first frame. Only while Flutter is on that frame: over anything else,
+     * the green is what hides it until the launch screen goes.
      */
     private fun clearsTheGround(view: View) {
         if (flutterOnItsLockup) view.background = null
@@ -125,8 +123,9 @@ class MainActivity : FlutterActivity() {
     /**
      * Removes the launch screen, if one is held, and answers every `awaitGone`.
      * If its green is still there (it was handed over without passing
-     * [clearsTheGround]) and Flutter is on its lockup, the green goes first and
-     * the icon [SETTLE_MS] later, so the frame between them is the lockup.
+     * [clearsTheGround]) and Flutter is on its first frame, the green goes
+     * first and the icon [SETTLE_MS] later, so the frame between them is
+     * Flutter's picture.
      */
     private fun removeLaunchScreen() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
@@ -142,19 +141,6 @@ class MainActivity : FlutterActivity() {
         launchScreenGone = true
         waitingForLaunchScreen.forEach { it.success(true) }
         waitingForLaunchScreen.clear()
-    }
-
-    /**
-     * Now, on the clock [start] was read from. `iconAnimationStart` is an
-     * Instant, and on Small_Phone (API 36) it was on the wall clock
-     * (1794520644614), not on uptime (197065). Read against uptime, as this
-     * file did, the wait came out at its clamp, the whole second, on every
-     * start. The nearer of the two clocks is the one it was read from.
-     */
-    private fun nowOnTheClockOf(start: Long): Long {
-        val wall = System.currentTimeMillis()
-        val up = SystemClock.uptimeMillis()
-        return if (abs(wall - start) <= abs(up - start)) wall else up
     }
 
     /**
@@ -213,15 +199,15 @@ class MainActivity : FlutterActivity() {
                 }
             }
         // `SplashPage`'s side of the launch screen: it asks whether the launch
-        // screen is gone and leaves only then, and says when it leaves.
+        // screen is gone and moves only then, and says when it moves.
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LAUNCH_CHANNEL)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "awaitGone" ->
                         if (launchScreenGone) result.success(true) else waitingForLaunchScreen.add(result)
                     "leaving" -> {
-                        // Flutter's lockup is about to change: a launch screen
-                        // still held goes now, over its last frame.
+                        // Flutter's picture is about to change: a launch
+                        // screen still held goes now.
                         flutterOnItsLockup = false
                         waitingForLaunchScreen.forEach { it.success(false) }
                         waitingForLaunchScreen.clear()

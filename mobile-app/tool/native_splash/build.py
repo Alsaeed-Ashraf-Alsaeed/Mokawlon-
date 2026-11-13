@@ -1,204 +1,267 @@
 #!/usr/bin/env python3
-"""Builds the launch artwork from lockup.json.
+"""Builds the splash's artwork: the app icon's mark (tool/app_icon/build.py) over the wordmark (lockup.json).
 
     python3 tool/native_splash/build.py            # from mobile-app/; needs Pillow
     python3 tool/native_splash/build.py --check    # change nothing; exit 1 if a file differs
 
 Writes
-    assets/images/splash.png                              640x640 still, the source flutter_native_splash
-                                                          cuts the older-Android and iOS launch images from
-    assets/images/splash_wordmark.png                     310x103 letters with alpha, SplashPage's wordmark
-    android/app/src/main/res/drawable/splash_animated.xml the Android 12+ launch animation
+    lib/ui/pages/splash_art.dart      the geometry SplashPage draws and animates: one half of the mark (the right half
+                                      is its mirror), where the left arm reaches once the hands are clasped, the
+                                      name, the colours
+    assets/images/splash_mark.png     the finished mark with alpha (the welcome page's logo)
 
-then run `dart run flutter_native_splash:create` for the still launch images — and read README.md first,
-because that command also rewrites a line in the Android 12+ styles that this folder depends on.
+The phone's own launch screen is the ground colour alone (README.md): nothing stands still on it. Do not run
+`dart run flutter_native_splash:create`.
+
+The splash (owner, 13 Nov 2026): «the app starts, the two people are far then approach each other to construct the
+logo then the app opens, and the name should animate below them while they are approaching, and add another thing
+like two circles gets big and big till the app opens»; «both parts should look identical and the gold should be
+there»; «the gold bars should be attached from the beginning»; «make it as two person hand shake at the end as the app
+meaning». The mark is the app icon's («with the new logo which is the app icon logo»): its geometry and colours are
+read from tool/app_icon/build.py, so the icon and the splash cannot drift apart.
 """
+import importlib.util
+import io
 import json
 import os
 import re
 import sys
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, "..", ".."))          # mobile-app/
-GROUND = (13, 133, 77)                                            # #0D854D, SplashPage.ground
-WORD_X, WORD_Y, WORD_W, WORD_H = 162, 350, 310, 103                # SplashPage._wordmarkRect, in the 640 space
+WORD_BOX = (167, 352, 468, 452)                                   # the letters' own extent, in the 640 space
 
-# --- the animation, in ms. Everything is hidden at t=0 and finished at END.
-T = dict(
-    head_l=(40, 340), head_r=(110, 340),
-    body=(150, 430), body_fade=(150, 240),
-    stroke_r=(430, 300), stroke_l=(490, 300),
-    ring=(380, 520),
-    word_wipe=(520, 380), word_move=(520, 380), word_fade=(520, 220),
-    settle=(350, 650),
-)
-END = max(o + d for o, d in T.values())
-# 288dp (what the system draws the icon at) -> 160dp (SplashPage._lockupBox)
-SETTLE_TO = 0.5556
+_spec = importlib.util.spec_from_file_location("app_icon", os.path.join(HERE, "..", "app_icon", "build.py"))
+icon = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(icon)
+G = icon.G
+STYLE = icon.STYLES[icon.STYLE]
 
-FOSI = "@android:interpolator/fast_out_slow_in"
-OVER = "@android:anim/overshoot_interpolator"
-LIN = "@android:anim/linear_interpolator"
-DEC = "@android:interpolator/decelerate_quad"
-
-
-# ------------------------------------------------------------------ raster
-def subpaths(d):
-    """'M x,y C ... L ... Z ...' -> list of polygons (Béziers flattened)."""
-    polys, pts, cur = [], [], None
-    for cmd, args in re.findall(r"([MLCZ])([^MLCZ]*)", d):
-        nums = [float(n) for n in re.findall(r"-?\d+\.?\d*", args)]
-        pairs = list(zip(nums[0::2], nums[1::2]))
-        if cmd == "M":
-            pts, cur = [pairs[0]], pairs[0]
-        elif cmd == "L":
-            pts.append(pairs[0]); cur = pairs[0]
-        elif cmd == "C":
-            (x0, y0), (x1, y1), (x2, y2), (x3, y3) = cur, *pairs
-            for i in range(1, 15):
-                t = i / 14; u = 1 - t
-                pts.append((u**3*x0 + 3*u*u*t*x1 + 3*u*t*t*x2 + t**3*x3,
-                            u**3*y0 + 3*u*u*t*y1 + 3*u*t*t*y2 + t**3*y3))
-            cur = pairs[2]
-        else:
-            polys.append(pts)
-    return polys
+# --- where the finished mark sits in the 640 space, which SplashPage draws in a box of BOX_DP. Its top and height are
+# the old traced mark's, so the wordmark under it keeps its place.
+BOX_DP = 288
+MARK_TOP, MARK_H = 159.0, 173.0
+K = MARK_H / G["height"]                      # 640-space units per icon unit
+MARK_W = G["width"] * K
+MARK_LEFT = 320 - MARK_W / 2
+MARK_CY = MARK_TOP + MARK_H / 2               # where the mark's own centre (G["cy"]) lands
+STROKE = icon.W * K
+RING_R = (icon.HEAD_R - icon.W / 2) * K       # a head ring's centre line
+# The lockup is drawn at SCALE of the box, about its centre, in every frame: it never grows, shrinks or moves up or
+# down (owner, 13 Nov 2026, of the animation before this one: «at the end I can see the logo going down like a bug
+# check it and remove it»), and it is 40% bigger than that one rested at («the logo should be 40% bigger»): the 640
+# space at 224dp against 160dp.
+SCALE = round(1.4 * 160 / BOX_DP, 4)
 
 
-def raster(paths, size, ss, origin=(0, 0)):
-    """Even-odd fill of every sub-path, anti-aliased by supersampling."""
-    w, h = size[0] * ss, size[1] * ss
-    acc = Image.new("1", (w, h), 0)
-    for d in paths:
-        for poly in subpaths(d):
-            m = Image.new("1", (w, h), 0)
-            ImageDraw.Draw(m).polygon([((x - origin[0]) * ss, (y - origin[1]) * ss) for x, y in poly], fill=1)
-            acc = ImageChops.logical_xor(acc, m)
-    return acc.convert("L").resize(size, Image.LANCZOS)
+def at(x, y):
+    """A point of the mark (icon units) in the 640 space."""
+    return (320 + K * x, MARK_CY + K * (y - G["cy"]))
 
 
-def still(L):
-    mask = raster(list(L["pieces"].values()) + [L["wordmark"]], (640, 640), 6)
-    img = Image.new("RGB", (640, 640), GROUND)
-    img.paste(Image.new("RGB", (640, 640), (255, 255, 255)), (0, 0), mask)
-    return img
+def fmt(v):
+    return f"{v:.2f}".rstrip("0").rstrip(".")
 
 
-def wordmark(L):
-    img = Image.new("RGBA", (WORD_W, WORD_H), (255, 255, 255, 0))
-    img.putalpha(raster([L["wordmark"]], (WORD_W, WORD_H), 8, origin=(WORD_X, WORD_Y)))
-    return img
+def pt(p):
+    return tuple(float(fmt(c)) for c in at(*p))
 
 
-# ------------------------------------------------------------------ animated vector
-def animator(prop, frm, to, key, interp, vtype="floatType"):
-    o, d = T[key]
-    return (f'                    <objectAnimator android:propertyName="{prop}" android:valueFrom="{frm}" android:valueTo="{to}"\n'
-            f'                        android:valueType="{vtype}" android:startOffset="{o}" android:duration="{d}" android:interpolator="{interp}" />\n')
+def mirror(p):
+    return (640 - p[0], p[1])
 
 
-def target(name, *anims):
-    return (f'    <target android:name="{name}">\n        <aapt:attr name="android:animation">\n            <set android:ordering="together">\n'
-            + "".join(anims) + '            </set>\n        </aapt:attr>\n    </target>\n')
+# --- one half of the mark, the left; the right half is its mirror about x = 320. The icon's two halves mirror exactly
+# except for the weave: the left arm passes over and reaches the right hand, the right arm stops short of it. So the
+# half has the SHORT arm (the right one's, mirrored), and REACH is where the left arm ends once the hands are clasped.
+LEFT, RIGHT = G["people"]
+BODY = [pt(p) for p in LEFT[:3]] + [mirror(pt(RIGHT[3]))]
+REACH = pt(LEFT[3])
+HEAD = pt(G["heads"][0])
+V = [pt(p) for p in G["clasp"][0]]
+CLASP = [V[0], V[1]]                          # the V's left stroke: from its outer end to the point
+FINGER = [pt(p) for p in G["clasp"][1]]
 
 
-def path(name, d, alpha):
-    return f'            <path android:name="{name}" android:fillColor="#FFFFFF" android:fillAlpha="{alpha}"\n                android:pathData="{d}" />\n'
+def check_halves():
+    """The right half is the left one's mirror, but for the arm; and the left arm's reach runs on along its own line."""
+    def close(a, b):
+        return all(abs(x - y) < 0.011 for x, y in zip(a, b))
+    assert all(close(mirror(a), pt(b)) for a, b in zip(BODY[:3], RIGHT[:3])), "the bodies are not mirrors"
+    assert close(mirror(BODY[3]), pt(RIGHT[3])), "the right arm is not the half's short arm"
+    assert close(mirror(HEAD), pt(G["heads"][1])), "the heads are not mirrors"
+    assert close(mirror(V[0]), V[2]) and abs(V[1][0] - 320) < 0.011, "the V is not symmetric about the axis"
+    assert all(close(mirror(a), pt(b)) for a, b in zip(FINGER, G["clasp"][2])), "the fingers are not mirrors"
+    (cx, cy), (sx, sy), (rx, ry) = BODY[2], BODY[3], REACH
+    assert abs((sx - cx) * (ry - cy) - (sy - cy) * (rx - cx)) < 1, "the reach is not on the arm's line"
 
 
-def pop(name, pivot, inner):
-    return (f'        <group android:name="{name}" android:pivotX="{pivot[0]}" android:pivotY="{pivot[1]}" android:scaleX="0" android:scaleY="0">\n'
-            f'{inner}        </group>\n')
+def name_pieces(d):
+    """The name split as it is read, right to left: each letter group with the holes inside it, and the dots that
+    belong to it. Returns [(letters path, dots path)], every contour of `d` in exactly one of them."""
+    contours = re.findall(r"M[^M]*", d)
+
+    def box(c):
+        n = [float(v) for v in re.findall(r"-?\d+\.?\d*", c)]
+        return min(n[0::2]), min(n[1::2]), max(n[0::2]), max(n[1::2])
+
+    def inside(a, b):
+        return b[0] <= a[0] and b[1] <= a[1] and a[2] <= b[2] and a[3] <= b[3]
+
+    def turning(c):
+        """The sign of the contour's area: potrace turns a letter's outline one way and the holes in it the other."""
+        n = [float(v) for v in re.findall(r"-?\d+\.?\d*", c)]
+        pts = list(zip(n[0::2], n[1::2]))
+        return sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(pts, pts[1:] + pts[:1])) > 0
+
+    boxes = [box(c) for c in contours]
+    small = [(b[2] - b[0]) * (b[3] - b[1]) < 600 for b in boxes]
+    assert all(turning(c) for i, c in enumerate(contours) if not small[i]), "a letter outline turns the other way"
+    # a hole turns against its letter; a dot is an outline of its own, even inside a letter group's box (the dots of
+    # «ق» sit inside the box of «مقا», whose «ا» is tall)
+    holes = [i for i, b in enumerate(boxes)
+             if small[i] and not turning(contours[i]) and any(inside(b, o) for j, o in enumerate(boxes) if not small[j])]
+    letters = [i for i in range(len(contours)) if not small[i]]
+    dots = [i for i in range(len(contours)) if small[i] and i not in holes]
+    pieces = []
+    for i in sorted(letters, key=lambda i: -boxes[i][2]):
+        mine = [i] + [h for h in holes if inside(boxes[h], boxes[i])]
+        over = [t for t in dots if boxes[i][0] <= (boxes[t][0] + boxes[t][2]) / 2 <= boxes[i][2]]
+        pieces.append(("".join(contours[k].strip() + " " for k in mine).strip(), " ".join(contours[k].strip() for k in over)))
+    used = sorted(re.findall(r"M[^M]*", " ".join(a + " " + b for a, b in pieces)))
+    assert len(used) == len(contours), f"{len(used)} contours placed of {len(contours)}"
+    return pieces
 
 
-def animated_vector(L):
-    P, V = L["pieces"], L["pivots"]
-    mark = V["mark"]
-    r = 100                                                      # ring radius at scale 1
-    ring_d = f"M{mark[0]-r},{mark[1]} a{r},{r} 0 1,0 {2*r},0 a{r},{r} 0 1,0 {-2*r},0 Z"
-    x_right, x_left, y0, y1 = 480, 150, 330, 470                 # the wordmark's wipe window
-    clip = lambda x: f"M{x_right},{y0} L{x},{y0} L{x},{y1} L{x_right},{y1} Z"
-    ring_alpha = (f'                    <objectAnimator android:startOffset="{T["ring"][0]}" android:duration="{T["ring"][1]}" android:interpolator="{LIN}">\n'
-                  '                        <propertyValuesHolder android:propertyName="strokeAlpha">\n'
-                  '                            <keyframe android:fraction="0" android:value="0" />\n'
-                  '                            <keyframe android:fraction="0.15" android:value="0.45" />\n'
-                  '                            <keyframe android:fraction="1" android:value="0" />\n'
-                  '                        </propertyValuesHolder>\n'
-                  '                    </objectAnimator>\n')
-    vec = (
-        '        <vector android:width="288dp" android:height="288dp" android:viewportWidth="640" android:viewportHeight="640">\n'
-        '        <!-- The pull-back: the lockup is drawn at the 288dp the system gives the icon and eases down to 160/288 of\n'
-        '             that, which is the size SplashPage draws the same artwork at — so the finished frame IS its first frame. -->\n'
-        '        <group android:name="lockup_g" android:pivotX="320" android:pivotY="320">\n'
-        '            <!-- A soft ring that leaves the mark once it has landed. Kept under radius 138 so it is always\n'
-        '                 inside the 192dp circle the system masks the icon with. -->\n'
-        f'        <group android:name="ring_g" android:pivotX="{mark[0]}" android:pivotY="{mark[1]}" android:scaleX="0.5" android:scaleY="0.5">\n'
-        f'            <path android:name="ring" android:pathData="{ring_d}" android:strokeColor="#FFFFFF" android:strokeWidth="3" android:strokeAlpha="0" />\n'
-        '        </group>\n'
-        + pop("head_left_g", V["head_left"], path("head_left", P["head_left"], "1"))
-        + pop("head_right_g", V["head_right"], path("head_right", P["head_right"], "1"))
-        + f'        <group android:name="body_left_g" android:translateX="-70">\n{path("body_left", P["body_left"], "0")}        </group>\n'
-        + f'        <group android:name="body_right_g" android:translateX="70">\n{path("body_right", P["body_right"], "0")}        </group>\n'
-        + pop("stroke_left_g", V["stroke_left"], path("stroke_left", P["stroke_left"], "1"))
-        + pop("stroke_right_g", V["stroke_right"], path("stroke_right", P["stroke_right"], "1"))
-        + '        <group android:name="word_move_g" android:translateY="22">\n'
-          '            <group android:name="word_wipe_g">\n'
-          f'                <clip-path android:name="word_clip" android:pathData="{clip(x_right)}" />\n'
-        + path("wordmark", L["wordmark"], "0")
-        + '            </group>\n        </group>\n        </group>\n        </vector>')
-    return f'''<?xml version="1.0" encoding="utf-8"?>
-<!--
-  GENERATED by tool/native_splash/build.py from tool/native_splash/lockup.json — change those, not this.
+def clasp_span():
+    """Top and bottom of the clasp's strokes in the 640 space: the gold's gradient runs across exactly this."""
+    ys = [at(x, y)[1] for line in G["clasp"] for x, y in line]
+    return min(ys) - STROKE / 2, max(ys) + STROKE / 2
 
-  The Android 12+ launch animation: the mark assembles, the wordmark is written in from the right, and the
-  whole lockup eases down to the size SplashPage draws it at. Everything is in the 640x640 space of
-  assets/images/splash.png, drawn at 288dp.
 
-  Rules this file is held to (test/native_splash_test.dart):
-   - every element is hidden at t=0: an animator's valueFrom is on screen from the first frame, whatever
-     its startOffset, so each one STARTS at its hidden value (the ring through a keyframe, not valueFrom);
-   - it ends at {END} ms, which is also windowSplashScreenAnimationDuration (Android 12/12L read that,
-     13+ read this file; the platform caps it at 1000);
-   - it ends at 160/288 scale, so its finished frame is SplashPage's first frame.
--->
-<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:aapt="http://schemas.android.com/aapt">
-    <aapt:attr name="android:drawable">
-{vec}
-    </aapt:attr>
-''' + (
-        target("lockup_g", animator("scaleX", 1, SETTLE_TO, "settle", FOSI), animator("scaleY", 1, SETTLE_TO, "settle", FOSI))
-        + target("head_left_g", animator("scaleX", 0, 1, "head_l", OVER), animator("scaleY", 0, 1, "head_l", OVER))
-        + target("head_right_g", animator("scaleX", 0, 1, "head_r", OVER), animator("scaleY", 0, 1, "head_r", OVER))
-        + target("body_left_g", animator("translateX", -70, 0, "body", FOSI))
-        + target("body_left", animator("fillAlpha", 0, 1, "body_fade", LIN))
-        + target("body_right_g", animator("translateX", 70, 0, "body", FOSI))
-        + target("body_right", animator("fillAlpha", 0, 1, "body_fade", LIN))
-        + target("stroke_right_g", animator("scaleX", 0, 1, "stroke_r", OVER), animator("scaleY", 0, 1, "stroke_r", OVER))
-        + target("stroke_left_g", animator("scaleX", 0, 1, "stroke_l", OVER), animator("scaleY", 0, 1, "stroke_l", OVER))
-        + target("ring_g", animator("scaleX", 0.5, 1.3, "ring", DEC), animator("scaleY", 0.5, 1.3, "ring", DEC))
-        + target("ring", ring_alpha)
-        + target("word_clip", animator("pathData", clip(x_right), clip(x_left), "word_wipe", FOSI, "pathType"))
-        + target("word_move_g", animator("translateY", 22, 0, "word_move", FOSI))
-        + target("wordmark", animator("fillAlpha", 0, 1, "word_fade", LIN))
-    ) + "</animated-vector>\n"
+# ------------------------------------------------------------------ the welcome page's logo
+def mark_image(size, px, origin, ss=4):
+    """The finished mark coloured as the app icon's (white people; the clasp's gold running top to bottom), without
+    its shadow, on a transparent canvas of `size` px whose pixel (0, 0) is the 640-space point `origin`."""
+    big = (size[0] * ss, size[1] * ss)
+    people, clasp = (m.crop((0, 0) + big) for m in icon.masks(
+        max(big), (320 - origin[0]) * px * ss, (MARK_CY - origin[1]) * px * ss, K * px * ss))
+    white = Image.new("RGBA", big, icon.rgb(STYLE["people"]) + (255,))
+    white.putalpha(people)
+    top, bottom = clasp_span()
+    t0, t1 = (top - origin[1]) * px * ss, (bottom - origin[1]) * px * ss
+    a, b = STYLE["clasp"]
+    column = Image.new("RGBA", (1, big[1]))
+    column.putdata([icon.ramp([(0, a), (1, b)], (y + 0.5 - t0) / (t1 - t0)) + (255,) for y in range(big[1])])
+    gold = column.resize(big, Image.NEAREST)
+    gold.putalpha(clasp)
+    img = Image.alpha_composite(Image.new("RGBA", big, (0, 0, 0, 0)), white)
+    return Image.alpha_composite(img, gold).resize(size, Image.LANCZOS)
+
+
+def mark_asset():
+    """The finished mark's box at 1.5 px per unit."""
+    px = 1.5
+    return mark_image((round(MARK_W * px), round(MARK_H * px)), px, (MARK_LEFT, MARK_TOP))
+
+
+# ------------------------------------------------------------------ SplashPage's copy
+def dart_list(line):
+    return "<double>[" + ", ".join(f"{fmt(x)}, {fmt(y)}" for x, y in line) + "]"
+
+
+def dart_colour(h):
+    return f"Color(0xFF{h.lstrip('#').upper()})"
+
+
+def dart_art(L):
+    top, bottom = clasp_span()
+    a, b = STYLE["clasp"]
+    def literal(path):
+        if not path:
+            return "    '',"
+        chunks = [path[i:i + 100] for i in range(0, len(path), 100)]
+        return "\n".join(f"    '{c}'" for c in chunks) + ","
+
+    pieces = name_pieces(L["wordmark"])
+    letters = "\n".join(literal(a) for a, _ in pieces)
+    dots = "\n".join(literal(b) for _, b in pieces)
+    return f'''// GENERATED by tool/native_splash/build.py from tool/app_icon/build.py (the mark) and
+// tool/native_splash/lockup.json (the wordmark): change those and run it, never this file.
+import 'dart:ui' show Color, Rect;
+
+/// The splash's artwork, as numbers, in the 640x640 space SplashPage draws in a box of [boxDp], with the mark
+/// finished and in its place. The mark is the app icon's.
+abstract final class SplashArt {{
+  /// The box the 640 space is drawn in, in logical pixels.
+  static const double boxDp = {BOX_DP};
+
+  /// The lockup's scale about the centre of the box, the same in every frame: 40% bigger than the splash before.
+  static const double scale = {SCALE};
+
+  /// The width of every stroke of the mark, heads included.
+  static const double stroke = {fmt(STROKE)};
+
+  // One half of the mark, the left; the right half is its mirror about x = 320. The icon's halves mirror exactly but
+  // for the weave: its left arm reaches over to the right hand, its right arm stops short. So the half has the short
+  // arm, and the left arm runs on to [reach] once the hands are clasped.
+
+  /// The body: leg, shoulder, arm, as x, y pairs.
+  static const List<double> body = {dart_list(BODY)};
+
+  /// Where the left arm ends once the hands are clasped, along the arm's own line.
+  static const List<double> reach = <double>[{fmt(REACH[0])}, {fmt(REACH[1])}];
+
+  /// The head's centre, and the radius of its ring's centre line.
+  static const List<double> head = <double>[{fmt(HEAD[0])}, {fmt(HEAD[1])}];
+  static const double headRadius = {fmt(RING_R)};
+
+  /// The hand, in gold: the V's stroke on this side (its outer end, then the V's point on the axis), and the finger.
+  static const List<double> clasp = {dart_list(CLASP)};
+  static const List<double> finger = {dart_list(FINGER)};
+
+  /// The clasp's gold: the app icon's two colours, from [claspTop] down to [claspBottom].
+  static const Color goldTop = {dart_colour(a)};
+  static const Color goldBottom = {dart_colour(b)};
+  static const double claspTop = {fmt(top)};
+  static const double claspBottom = {fmt(bottom)};
+
+  /// The colour of the people and of the name.
+  static const Color white = {dart_colour(STYLE["people"])};
+
+  /// The finished mark's box, and its centre.
+  static const Rect markBox = Rect.fromLTWH({fmt(MARK_LEFT)}, {fmt(MARK_TOP)}, {fmt(MARK_W)}, {fmt(MARK_H)});
+  static const double markCentreY = {fmt(MARK_CY)};
+
+  /// The name «مقاولون», letters only, in its pieces as it is read, right to left: each letter group with the holes
+  /// inside it ([nameLetters]), and the dots that belong to it ([nameDots], empty when it has none). SVG paths of
+  /// absolute M, L, C and Z, filled even-odd; [wordBox] is their extent.
+  static const Rect wordBox = Rect.fromLTRB({", ".join(str(v) for v in WORD_BOX)});
+  static const List<String> nameLetters = <String>[
+{letters}
+  ];
+  static const List<String> nameDots = <String>[
+{dots}
+  ];
+}}
+'''
 
 
 # ------------------------------------------------------------------ main
 def png_bytes(img):
-    import io
     b = io.BytesIO(); img.save(b, "PNG"); return b.getvalue()
 
 
 def main(argv):
     check = "--check" in argv
     L = json.load(open(os.path.join(HERE, "lockup.json")))
+    assert set(re.findall(r"[A-Za-z]", L["wordmark"])) <= set("MLCZ"), "SplashPage reads only M, L, C and Z"
+    check_halves()
     outputs = {
-        "assets/images/splash.png": png_bytes(still(L)),
-        "assets/images/splash_wordmark.png": png_bytes(wordmark(L)),
-        "android/app/src/main/res/drawable/splash_animated.xml": animated_vector(L).encode("utf-8"),
+        "lib/ui/pages/splash_art.dart": dart_art(L).encode("utf-8"),
+        "assets/images/splash_mark.png": png_bytes(mark_asset()),
     }
     differ = []
     for rel, data in outputs.items():
@@ -209,7 +272,7 @@ def main(argv):
             if not check:
                 open(dst, "wb").write(data)
         print(("DIFFERS " if old != data else "same    ") + rel + (" (written)" if old != data and not check else ""))
-    print(f"animation length {END} ms")
+    print(f"the lockup is drawn at {BOX_DP * SCALE:.0f}dp (the old splash rested at 160)")
     return 1 if (check and differ) else 0
 
 

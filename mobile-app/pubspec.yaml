@@ -115,25 +115,20 @@ dependency_overrides:
 #    background_image: assets/images/back.png
 
   path: any
-# The native launch screen. Its ground colour must stay equal to
-# `SplashPage.ground` — the Dart splash reproduces this image as its first
-# frame, and any difference between the two greens shows as a flash at the
-# handoff. #0D854D is the green baked into `splash.png` itself, so the artwork
-# now sits on a ground it matches instead of on the slightly different #1b844c
-# it used to, which drew the image as a visible square.
-#
-# Android 12+ does NOT show `android_12.image`: it shows the animation in
-# `res/drawable/splash_animated.xml`, which this tool cannot express and which
-# `dart run flutter_native_splash:create` quietly un-wires. Read
-# `tool/native_splash/README.md` before running it — and the artwork, the
-# animation and `splash.png` are all built by `tool/native_splash/build.py`.
+# The native launch screen: the ground colour alone, on every platform, and
+# it must stay equal to `SplashPage.ground` (#0D854D), which is the colour of
+# the splash route's first frame. Nothing is drawn on it: the splash's two
+# people appear in Flutter, already moving (owner, 13 Nov 2026: «they should
+# not be there without animating and stand still»). The launch screens are
+# hand-written (`res/drawable/splash_blank.xml` named in `values*-v31/styles.xml`,
+# `launch_background.xml`, `LaunchScreen.storyboard`); DO NOT run
+# `dart run flutter_native_splash:create`, which would draw an image on them
+# again. This block only records the colour. See `tool/native_splash/README.md`.
 flutter_native_splash:
   color: "#0D854D"
-  image: assets/images/splash.png
 
   android_12:
     color: "#0D854D"
-    image: assets/images/splash.png
 
   web: false
 

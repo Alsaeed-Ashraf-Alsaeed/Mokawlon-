@@ -1,101 +1,79 @@
-# Native launch screen
+# The splash
 
-What the phone shows between the tap and the first Flutter frame.
+What the phone shows between the tap and the first page.
 
-| Platform | What it shows | Where it comes from |
+| When | What it shows | Where it comes from |
 |---|---|---|
-| Android 12+ | **Animated**: the mark assembles, the wordmark is written in from the right, the lockup eases down to its resting size (1000 ms) | `android/app/src/main/res/drawable/splash_animated.xml`, named in `values-v31/styles.xml` and `values-night-v31/styles.xml` |
-| Android 8–11 | The still | `drawable-*/splash.png` (`flutter_native_splash`) |
-| iOS | The still. **iOS cannot animate its launch screen** — it is a storyboard, drawn before any code runs — so the animation continues in `SplashPage` | `Assets.xcassets/LaunchImage.imageset` (`flutter_native_splash`) |
+| While the app starts | The ground colour alone, `#0D854D`, on every platform | Android 12+: `res/drawable/splash_blank.xml` (draws nothing) named in `values-v31/styles.xml` and `values-night-v31/styles.xml`. Android 11 and older: `res/drawable*/launch_background.xml`. iOS: `ios/Runner/Base.lproj/LaunchScreen.storyboard`. All hand-written |
+| Then | The motion, then the first page | `lib/ui/pages/splash_page.dart`, drawn from `lib/ui/pages/splash_art.dart` |
 
-Everything is drawn from one set of vectors, `lockup.json`, so the still and the animation cannot drift apart.
+The motion (owner, 13 Nov 2026, picked from twelve examples: «5 Jump — They jump towards each other in an arc and
+land holding hands», the logo compact): two identical people, each with its gold hand, appear near the two edges of
+the screen and at once jump towards each other, up and over in an arc, and land in their places; the name «مقاولون»
+is written below them right to left while they jump (each letter group rises into place, then its dots drop in). As
+they land, the left arm reaches over to the right hand, the gold V closes, the hands shake twice while the gold
+shines: the app icon's mark, which is a handshake. The finished logo rests a moment, and the app opens at once, with no
+fade (owner, of that build: «the bg keeps changing colors fix it», «remove also the circles no need for them»). The
+logo is 40% bigger than the old splash rested at and compact (the name a little smaller, just under the mark), and
+once it is whole it never grows, shrinks or moves.
 
-## Change the artwork or the timing
+The examples page the owner picked from: `phone/shared/splash-redesign/template.html` in the lanes' shared folder
+(`.git/mokawlon-2a`), not in the repository.
+
+## Change the artwork
 
 ```bash
 # from mobile-app/ — needs Pillow only
-python3 tool/native_splash/build.py            # writes splash.png, splash_wordmark.png, splash_animated.xml
+python3 tool/native_splash/build.py            # writes lib/ui/pages/splash_art.dart and assets/images/splash_mark.png
 python3 tool/native_splash/build.py --check    # writes nothing; exit 1 if a file differs from what it would write
-dart run flutter_native_splash:create          # cuts the still launch images from splash.png — then do the next section
-flutter test test/native_splash_test.dart
+flutter test test/native_splash_test.dart test/splash_android_test.dart test/splash_launch_screen_test.dart
 ```
 
-`splash_animated.xml` is generated. Edit `build.py` (the timeline `T`, the choreography) or `lockup.json`
-(the vectors), never the XML.
+`splash_art.dart` is generated: the mark's geometry and colours come from `tool/app_icon/build.py` (the app icon),
+the name from `lockup.json`. The timing is `SplashTimeline` in `splash_page.dart`.
 
-## After `dart run flutter_native_splash:create` — always
-
-It does three things you do not want:
-
-1. **It writes `@drawable/android12splash` back into both `values*-v31/styles.xml`**, so Android 12+ silently goes
-   back to a still. `test/native_splash_test.dart` fails when it happens. Fix:
-   ```bash
-   sed -i '' 's#@drawable/android12splash</item>#@drawable/splash_animated</item>#' \
-       android/app/src/main/res/values-v31/styles.xml android/app/src/main/res/values-night-v31/styles.xml
-   ```
-   and check `windowSplashScreenAnimationDuration` is still `1000`.
-2. It re-encodes three 1×1 ground images and re-indents one line of `ios/Runner/Info.plist`, with no change in
-   what they show: `git checkout -- ios/Runner/Info.plist android/app/src/main/res/drawable/background.png android/app/src/main/res/drawable-v21/background.png ios/Runner/Assets.xcassets/LaunchBackground.imageset/background.png`.
-3. It rewrites `android12splash.png` (now only a fallback nothing references).
+**Do not run `dart run flutter_native_splash:create`.** The launch screens are hand-written now; that command would
+draw an image on them again, and write `@drawable/android12splash` over the Android 12+ icon line.
+`test/native_splash_test.dart` fails when that line or the launch backgrounds change.
 
 ## Why it is built the way it is
 
-* **The animation ends at the size `SplashPage` starts at.** The system draws the icon at 288 dp;
-  `SplashPage._lockupBox` is 160 dp. So the last 650 ms of the animation eases the whole lockup down by 160/288, and
-  its final frame is the splash route's first frame — measured on a 1080×2400 device, 197×192 px against 196.9×191.6
-  expected, in the same place to 0.3 px. If Flutter is ready before the animation ends the OS cuts it where it stands
-  (as it always cut the old still).
-* **The exit listener removes, it does not animate.** On 7 Nov a `setOnExitAnimationListener` that faded the lockup
-  into `SplashPage` was measured and left out: the callback runs on the Android main thread, and on a busy debug build
-  it arrived 1.6 s after `SplashPage` first built, under most of the Dart animation of that time. On 12 Nov the owner
-  saw the system's DEFAULT exit as a second splash («there are two splash screens one after the other»). That exit
-  fades the icon out first and reveals the app after it, so the lockup dipped to ~30% for about 300 ms and to nothing
-  for one frame (Small_Phone, 30 fps). `MainActivity.removeLaunchScreenWithoutItsFade` now removes the launch screen
-  in one frame, once the icon animation has landed (the wait is clamped to the animation's length). It then re-applies
-  Flutter's system bars. Underneath has to be `SplashPage`'s first frame, the same lockup to the pixel: since 12 Nov
-  its two images are decoded before `runApp` (`SplashPage.precacheLockup`). Measured: no frame under 80% of the
-  lockup.
-* **`SplashPage` leaves only once the launch screen is gone, and the launch screen's green is cleared before it is
-  drawn over it.** One blink was left after that: a frame or two of bare green before the first page. Logged on one
-  clock (12 Nov, Small_Phone, three cold starts, the recorder's clock on every frame, `taker/splash3`), it had three
-  causes. `SplashPage` had gone on to the first page 1.2–1.9 s before the system handed the launch screen over, so it
-  was NOT underneath. The icon wait read a wall-clock start against uptime, so it always waited its whole second. And
-  the removal showed 38–88 ms of green, because the icon is on a surface of its own and went before the green. Now
-  `SplashPage` (Android) waits on its lockup for `MainActivity`'s «gone» (channel `mokawlon/launch`, at most 4 s), the
-  launch screen's green is cleared as it is added to the window, and the icon wait reads the start on its own clock.
-  Measured after on Small_Phone, signed out (five cold starts, debug build): no green frame, the launch screen removed
-  before the route moves, and the first page about 2 s sooner. On a second emulator of the same profile and system
-  image, signed in (the phone lane's, six cold starts, 12 Nov), the blink before the first page is gone too, and the
-  launch screen goes before the route moves, but the other two did not hold:
-  * **The first page came no sooner** (held 9.3–9.4 s against 9.1 s). The second the icon wait no longer costs goes to
-    the first page's own first frame instead, which is now drawn after the launch screen goes rather than under it.
-    There the first page is the home page, 1.2 s to its first frame on that debug build; Small_Phone's signed-out
-    welcome page takes about 0.6 s. Not measured on a release build.
-  * **One frame of plain green, 18 ms, still showed in 2 of the 6 runs**, mid-hold, about 0.1 s after Android logged
-    the app as displayed: at the system's hand-over of the launch screen, not at its removal. None in 5 on
-    Small_Phone, and none in the 3 of the 6 that carried the log marks, so the marks may move it. Its cause is not
-    established. If it is the system's own launch window drawn once without its icon while the icon's surface moves
-    over to the app, a still launch icon (no surface to move) would remove it, and the animation with it.
-* **Every element starts hidden, through its animator's own start value.** An `<objectAnimator>`'s `valueFrom` is on
-  screen from the first frame whatever its `startOffset` — the ring was a visible faint circle for as long as the
-  process took to start, because its alpha began at 0.45 and only animated after 380 ms. The ring now uses a keyframe
-  that starts at 0. If animations are switched off in the phone's settings the drawable jumps to its end state
-  (checked: the finished lockup, not a blank screen).
-* **Nothing may leave the 192 dp circle.** Android 12 masks the icon to a circle two-thirds of its 288 dp box. The
-  lockup, and the ring at its largest, are inside it.
-* **The wordmark is the letters alone.** The first artwork had a grey, blurred drop shadow offset to the left that
-  read as a smudge on a flat green ground; it is not in `lockup.json`.
+* **Nothing on the launch screen.** It is shown while the app process starts — seconds on a debug build — and
+  whatever is drawn on it stands still for that long. The owner did not want the people standing still («they should
+  appear and at once animate to each other»), so the launch screen is the bare ground, `SplashPage`'s first frame is
+  the same bare ground, and the people appear only when the motion starts.
+* **No animated launch icon.** An Android 12+ animated icon is drawn on a surface of its own, which the system moves
+  into the app when it hands the launch screen over, and one 18 ms frame of bare green showed while it moved: 2 of 6
+  cold starts on the phone lane's emulator (5556, API 36, signed in, debug build, 13 Nov), seen by the owner as
+  «splash bg is flickering». A still icon showed none in 6. A blank one has nothing to move.
+* **The exit listener removes, it does not animate.** The system's default exit fades the icon out first and reveals
+  the app after it; the owner saw that as a second splash (12 Nov: «there are two splash screens one after the
+  other»). `MainActivity.removeLaunchScreenWithoutItsFade` removes the launch screen in one frame as soon as it is
+  handed over, its green cleared before it is first drawn, over `SplashPage`'s identical bare ground.
+* **`SplashPage` starts only once the launch screen is gone.** Measured on Small_Phone (debug build, 12 Nov), the
+  system handed the launch screen over 1.2 to 1.9 s after the route's first frame; a motion started at that frame
+  played unseen under it. On Android the route asks `MainActivity` (channel `mokawlon/launch`, `awaitGone`, at most
+  4 s) and says when it starts (`leaving`). iOS draws its launch screen away itself.
+* **Vectors, not images.** The mark and the name are drawn from `splash_art.dart` on a canvas, so the logo is sharp
+  at any size and nothing has to be decoded before the first frame. (An earlier splash drew two PNGs and its first
+  frame had the ground without the artwork, which the owner saw as a dip.)
+* **The halves are one drawing, mirrored.** The icon's two halves mirror exactly except for the weave: its left arm
+  reaches over to the right hand, its right arm stops short. So each half is drawn with the short arm, and the left
+  one runs on along its own line to `SplashArt.reach` as the hands meet.
+* **Nothing on the ground but the logo, and no fade out.** The ground must never change colour. A filled translucent
+  circle lightened the green under it («bg shows two colors»). Two rings sweeping across it, and a cross-fade that
+  washed the green through mint and pale to the page's white with the logo showing through, were seen as «the bg
+  keeps changing colors» (both read frame by frame from recordings on the phone lane's emulator, 13 Nov). So only the
+  people and the name are drawn, and the app opens in one frame. `test/native_splash_test.dart` fails if anything else
+  is drawn on the ground at any moment, `test/splash_android_test.dart` if the page fades in.
 
 ## Where `lockup.json` came from
 
-Traced once with potrace (`pip install potracer`): the six pieces of the mark from `assets/images/icon_logo.png`
-(it is crisp; the mark in the old `splash.png` is 194 px wide), the wordmark from the old `splash.png` thresholded
-to its white letters at 4× — both placed into the 640×640 space of the old `splash.png`, measured against it
-(IoU 0.93–0.94 on the mark and the letters; the difference is the old artwork's soft edges). The old image is in git
-history at the commit before this folder appeared.
+Traced once with potrace (`pip install potracer`): the wordmark from the original `splash.png` thresholded to its
+white letters at 4×, placed into its 640×640 space (IoU 0.93–0.94; the difference is the old artwork's soft edges).
+The old images are in git history.
 
 ## Looking at it on a device
 
 Record a cold start on an Android 12+ emulator — `adb shell screenrecord`, `am force-stop`, then `am start` — and read
-the frames back with ffmpeg. A **debug** build is slow to its first frame (seconds), so the animation completes and the
-last frame holds; a release build may cut it. Never point a build at a real API to do this.
+the frames back with ffmpeg. Never point a build at a real API to do this.

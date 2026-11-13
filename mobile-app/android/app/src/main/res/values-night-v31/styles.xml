@@ -7,13 +7,14 @@
         <item name="android:windowDrawsSystemBarBackgrounds">false</item>
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
         <item name="android:windowSplashScreenBackground">#0D854D</item>
-        <!-- The animated launch mark: res/drawable/splash_animated.xml, built by tool/native_splash.
-             `dart run flutter_native_splash:create` writes @drawable/android12splash (a still) back
-             over the next line; test/native_splash_test.dart fails when it does, and
-             tool/native_splash/README.md has the fix. 1000 is the length of the drawable: Android
-             12/12L read that number, 13+ read the drawable itself, and the platform caps it at 1000. -->
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_animated</item>
-        <item name="android:windowSplashScreenAnimationDuration">1000</item>
+        <!-- No launch mark: res/drawable/splash_blank.xml draws nothing, so the launch screen is the ground alone and
+             nothing stands still on it (owner, 13 Nov 2026). SplashPage's first frame is the same bare ground, and the
+             two people appear there, already moving. Not an animated icon either: that is drawn on a surface of its
+             own, which the system moves into the app when it hands the launch screen over, and one frame of bare green
+             showed while it moved (2 of 6 cold starts on the phone lane's emulator). Without an icon of its own,
+             Android would show the app icon. `dart run flutter_native_splash:create` would write a line back over the
+             next one; do not run it (tool/native_splash/README.md). test/native_splash_test.dart holds this. -->
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_blank</item>
     </style>
     <!-- Theme applied to the Android Window as soon as the process has started.
          This theme determines the color of the Android Window while your

@@ -5,8 +5,8 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
@@ -16,197 +16,156 @@ import '../../main.dart';
 import '../../styles/motion.dart';
 import 'home_page.dart';
 import '../widgets/sbc_seal_strip.dart';
+import 'splash_art.dart';
 import 'update_required_page.dart';
 import 'welcome_screen.dart';
 
 /// The app's splash screen — the first Flutter route on every launch.
 ///
-/// ## Why this exists as a route at all
+/// ## What it shows
 ///
-/// The app used to go straight from the OS launch image to the home feed (or
-/// to the login screen, which drew a green overlay of its own for a second).
-/// So a signed-in user never saw the brand, and a signed-out one saw it in a
-/// *third* shade of green that matched neither the launch image nor the theme.
-/// This screen replaces both: one branded moment, identical on every launch,
-/// signed in or not.
+/// The owner, 13 Nov 2026, over several messages: «the app starts, the two
+/// people are far then approach each other to construct the logo then the
+/// app opens, and the name should animate below them while they are
+/// approaching, and add another thing like two circles gets big and big till
+/// the app opens»; «with the new logo which is the app icon logo»; «the logo
+/// should be more clear»; «splash bg is flickering this is bad»; «the
+/// animation should last more of the two parties approaching»; «at the end I
+/// can see the logo going down like a bug»; «the logo should be 40% bigger»;
+/// «both parts should look identical and the gold should be there and they
+/// should not be there without animating and stand still as they are they
+/// should appear and at once animate to each other»; «the gold bars should be
+/// attached from the beginning»; «make it as two person hand shake at the end
+/// as the app meaning».
 ///
-/// ## Continuity with the native launch screen
+/// And «with the app name animates too with the best animation».
 ///
-/// The interesting constraint is the handoff. `flutter_native_splash` paints
-/// `assets/images/splash.png` at **160 logical pixels square, centred**, on a
-/// solid ground, and the OS tears that down the instant Flutter paints its
-/// first frame. If this route's first frame differs in *any* way — a different
-/// green, a logo at a different size, a logo fading up from nothing — the seam
-/// shows as a flash, which is exactly the thing a splash screen is supposed to
-/// avoid.
+/// And «when they come together they should not be walking on one line, it
+/// should be something better».
 ///
-/// So frame zero here reproduces the launch image: the same ground colour
-/// ([SplashPage.ground], which `pubspec.yaml` also gives to the native
-/// splash), and the same artwork at the same size in the same place. Every
-/// animated quantity below starts at its identity value. The animation
-/// *continues* the launch image rather than replacing it — the mark lifts, the
-/// flat ground blooms into a gradient, and the tagline and progress track
-/// arrive underneath.
+/// And, from twelve examples drawn for it to choose from (a page of
+/// phones, each looping one way in): «5 Jump — They jump towards each other
+/// in an arc and land holding hands», with the logo compact.
 ///
-/// That reproduction is exact on iOS and on Android before 12, which both draw
-/// the image themselves at [_lockupBox]. Android 12 and up draw the icon at
-/// 288dp, so `res/drawable/splash_animated.xml` assembles the lockup at that
-/// size and then eases it down by 160/288 as the last part of its own
-/// animation. Once it has finished (1000 ms; a slow start always outlasts it)
-/// its final frame IS this route's first frame — measured on a 1080×2400
-/// device, 197×192 px in the same place to within 0.3 px, against 196.9×191.6
-/// expected. If Flutter is ready before it finishes, the OS cuts it where it
-/// stands and the lockup resettles under the OS's own fade, as it always did.
+/// And, of that build: «works good but the bg keeps changing colors fix it»;
+/// «remove also the circles no need for them».
 ///
-/// On 7 Nov a `setOnExitAnimationListener` that faded the lockup was built and
-/// left out: on a busy debug build its callback arrived 1.6 s after this
-/// route's first build, by which time most of the Dart animation had run
-/// under it. Android no longer plays that animation (below). Since 12 Nov,
-/// `MainActivity` does register the listener, but only to remove the launch
-/// screen in one frame once its icon animation has landed (see the next
-/// paragraph), and this route waits for that removal before it leaves (the
-/// last paragraph of this section).
+/// So: two identical people, each with its gold hand, appear near the two
+/// edges of the screen and at once jump towards each other, up and over in
+/// an arc, leaning back as they take off and forward as they land, and land
+/// in their places holding hands; meanwhile the name «مقاولون» is written
+/// below them as it is read, right to left, each letter group rising into
+/// place and its dots dropping in after it. As they land, the left one's arm
+/// reaches over to the right one's hand, the gold V closes, and the two hands
+/// shake twice while the gold shines: the app icon's mark, which is a
+/// handshake. The finished logo rests a moment, and the app opens at once, with
+/// no fade. The logo is 40% bigger than the old
+/// splash rested at ([SplashArt.scale]) and compact (the name a little
+/// smaller, just under the mark, the two centred together), and it never
+/// grows, shrinks or moves once it is whole: then only the hands shake. The
+/// ground is [SplashPage.ground] throughout, one colour everywhere, and
+/// nothing is ever drawn on it but the people and the name: not a filled
+/// circle (owner, 13 Nov 2026: «bg shows two colors», of discs that lightened
+/// the green inside them), not a ring sweeping across it, and not the next
+/// page fading in through it («the bg keeps changing colors»: two rings swept
+/// the screen, and a cross-fade washed the green through mint and pale to
+/// white with the logo showing through; measured frame by frame on the phone
+/// lane's emulator). Everything is drawn from vectors ([SplashArt], generated by
+/// `tool/native_splash/build.py` from the app icon's own geometry), so the
+/// logo is sharp at any size and nothing has to be decoded before the first
+/// frame.
 ///
-/// The exit used to have a one-to-three-frame dip, which this comment once put
-/// down to the OS and called not this file's to fix. It was this file's: the
-/// owner saw it as a second splash (12 Nov 2026: «there are two splash screens
-/// one after the other»). Recorded at 10 frames a second on an Android 14 phone
-/// (phone lane, splash-1648), the green ground never changed. Only the lockup
-/// dipped, to about 15% and back over two frames. The OS splash was fading out
-/// over a first frame that had the ground but not yet the artwork, because
-/// [Image.asset] decodes asynchronously. Flutter already holds the window until
-/// its first frame (`delayFirstAndroidViewDraw`, surface render mode), so
-/// holding it longer from `MainActivity` would change nothing. The artwork has
-/// to be in the image cache before that frame: [SplashPage.precacheLockup],
-/// which `main` finishes before `runApp`.
+/// ## One splash, not two
 ///
-/// That made the dip shallower but did not remove it. Re-recorded, the lockup
-/// still went to about 30% for nine frames at 30 a second and to nothing for
-/// one: the system's default exit fades the icon out FIRST and reveals the app
-/// after it. So `MainActivity.removeLaunchScreenWithoutItsFade` takes the
-/// launch screen away in one frame, over this route's identical first frame.
-/// Measured on Small_Phone (API 36, debug build, network off), the same cold
-/// start before and after: nine frames under 80% of the settled lockup before,
-/// none after. The splash lasted 3.8 s against 3.5 s, because the removal
-/// waited for the icon animation to land (read on the wrong clock, it always
-/// waited the whole second; see the next paragraph).
+/// The phone's own launch screen, shown while the app starts, is the ground
+/// alone, on every platform (`tool/native_splash/README.md`): nothing stands
+/// still on it. This route's first frame is the same, the bare ground, so the
+/// hand-over shows nothing, and the people appear only when the motion
+/// starts. The Android 12+ launch icon is a transparent drawable: an animated
+/// icon is drawn on a surface of its own, which the system moves into the app
+/// when it hands the launch screen over, and one 18 ms frame of bare green
+/// showed while it moved (2 of 6 cold starts on the phone lane's emulator,
+/// 13 Nov); and a still one stood still, which the owner did not want.
+/// `MainActivity` removes the launch screen in one frame as soon as it is
+/// handed over (the system's own exit faded the icon out first, and the owner
+/// saw that as a second splash, 12 Nov).
 ///
-/// That left one blink: a frame or two of bare green before the first page
-/// (phone lane, splash-8770; 38 to 88 ms in each of three cold starts on
-/// Small_Phone, 12 Nov 2026). Logged on one clock with the recorder's, this
-/// route had gone on to the first page 1.2 to 1.9 s before the system even
-/// handed its launch screen over, so the cross-fade and the seal's band played
-/// under the launch screen, and its removal cut to a finished page. The green
-/// was the launch screen's own: its icon is on a surface of its own, which
-/// went a frame or two before the green did. So on Android this route now
-/// stays on its lockup until `MainActivity` says the launch screen is gone
-/// ([launchScreenChannel]), for at most [_launchScreenBound], and
-/// `MainActivity` clears the launch screen's green before it is first drawn,
-/// so a frame without its icon shows this route's lockup. The cross-fade is
-/// seen, and nothing between the two is green. One earlier frame is left: on
-/// a second emulator, signed in, one 18 ms green frame still showed at the
-/// system's hand-over in 2 of 6 cold starts, cause not established, and the
-/// first page came no sooner there (`tool/native_splash/README.md`).
-///
-/// That reproduction is why the artwork is split into [_markAsset] and
-/// [_wordmarkAsset]: they are the two halves of the lockup, rasterised with
-/// transparency from the vectors in `tool/native_splash/lockup.json`, so they
-/// can be laid on a *gradient* ground without the hard square edge a 640×640
-/// opaque PNG would show. The wordmark is the letters alone — the grey drop
-/// shadow the first artwork carried is gone, from here and from the launch
-/// image. Their placement constants are the bounding boxes of the original,
-/// expressed as fractions of it — see [_markRect] and [_wordmarkRect].
+/// On Android this route waits on its first frame until `MainActivity` says
+/// the launch screen is gone ([launchScreenChannel], at most
+/// [_launchScreenBound]): measured on a debug build, the system handed it over
+/// 1.2 to 1.9 s after this route's first frame, and a motion started before
+/// that would play unseen under it. Only then does it start, and it says so
+/// (`leaving`), so a launch screen still held past the bound goes at once.
+/// iOS draws its launch screen away itself, under the first frame, so there
+/// it starts at once.
 ///
 /// ## Sizing
 ///
 /// Deliberately in raw logical pixels rather than `flutter_screenutil`'s `.w`
-/// / `.h`. The native launch image is 160dp on every device regardless of
-/// screen size; scaling this one against a 400×800 design frame would make it
-/// disagree with the launch image on any phone that is not exactly that size,
-/// which is the whole point of the previous section.
+/// / `.h`, so the logo is the same size on every phone; only where the two
+/// people start depends on the screen, near its two edges.
 class SplashPage extends StatefulWidget {
   const SplashPage({super.key});
 
   /// The green the native launch screen paints, and therefore the only colour
-  /// this route may start on. Sampled from `assets/images/splash.png`; kept in
-  /// sync by hand with the `flutter_native_splash:` block in `pubspec.yaml`
-  /// and with `values-v31/styles.xml`.
+  /// this route is ever drawn on. Kept in sync by hand with the
+  /// `flutter_native_splash:` block in `pubspec.yaml` and with
+  /// `values-v31/styles.xml` (test/native_splash_test.dart).
   static const Color ground = Color(0xFF0D854D);
 
-  /// Whether this route plays no animation of its own on [platform].
-  ///
-  /// Android has a native launch screen that animates (12 and up) and a still
-  /// before that, and the owner saw this route's own animation come after it as
-  /// a second splash (10 Nov 2026: "for the android there are two splashes, the
-  /// native and the dart second one, remove the second one"). So on Android
-  /// this route draws its first frame — the launch image, to the pixel, which
-  /// is what makes the handoff invisible — and goes on at once to what it
-  /// always went on to. iOS keeps the animation: its launch screen is a still,
-  /// and this is the only brand moment it has.
-  static bool skipsAnimationOn(TargetPlatform platform) =>
-      platform == TargetPlatform.android;
-
-  /// Whether this route waits for the OS launch screen to go before it leaves
-  /// on [platform]: on Android, where `MainActivity` removes it over this
-  /// route's lockup and says when ([launchScreenChannel]). iOS draws its
-  /// launch screen away itself, under the animation.
+  /// Whether this route stays on its first frame until the OS launch screen
+  /// is gone on [platform]: on Android, where `MainActivity` removes it over
+  /// that frame and says when ([launchScreenChannel]). iOS draws its launch
+  /// screen away itself.
   static bool waitsForLaunchScreenOn(TargetPlatform platform) =>
       platform == TargetPlatform.android;
-
-  /// Decodes both halves of the lockup into the image cache, so this route's
-  /// first frame draws them. Without it, the OS launch screen faded out over a
-  /// frame that had the ground and no artwork (see the class comment).
-  ///
-  /// `main` starts this right after the binding exists and awaits it just
-  /// before `runApp`, so the decode runs beside the rest of startup. Bounded by
-  /// [_precacheBound]: past it, or on any error, the app starts anyway. A dip is
-  /// better than a launch that waits.
-  ///
-  /// The cache key has to be the one [Image.asset] asks for, or the decode is
-  /// wasted: an [AssetImage] keyed by its bundle, which is [rootBundle] when no
-  /// `DefaultAssetBundle` sits above the route (none does), and by the asset
-  /// variant the device pixel ratio picks.
-  static Future<void> precacheLockup() {
-    final ImageConfiguration config = ImageConfiguration(
-      bundle: rootBundle,
-      devicePixelRatio:
-          WidgetsBinding.instance.platformDispatcher.implicitView?.devicePixelRatio ?? 1.0,
-      platform: defaultTargetPlatform,
-    );
-    return Future.wait(<Future<void>>[
-      for (final String asset in <String>[_markAsset, _wordmarkAsset])
-        _decode(AssetImage(asset), config),
-    ]).timeout(_precacheBound, onTimeout: () => const <void>[]);
-  }
 
   @override
   State<SplashPage> createState() => _SplashPageState();
 }
 
-// --------------------------------------------------------------- constants
+// --------------------------------------------------------------- the timeline
 
-/// Edge of the square the launch image is drawn into, in logical pixels.
-const double _lockupBox = 160;
+/// The motion, in milliseconds from the moment it starts.
+///
+/// The two people appear over [appearEnd] while already moving, and jump
+/// together over [approachEnd]; the name is written below them while they
+/// do, one letter group every [nameStagger], each rising over
+/// [nameLetterLength], its dots dropping in [nameDotDelay] after it starts,
+/// over [nameDotLength]. The left arm reaches over as they land ([gripStart]
+/// to [built]), and then the hands shake ([shakeLength]) and the gold shines
+/// ([shineLength]). Then the finished logo rests, and the app opens at
+/// [opensAt].
+@visibleForTesting
+abstract final class SplashTimeline {
+  static const double appearEnd = 180;
+  static const double approachEnd = 1700;
+  static const double nameStart = 300;
+  static const double nameStagger = 240;
+  static const double nameLetterLength = 460;
+  static const double nameDotDelay = 260;
+  static const double nameDotLength = 420;
+  static const double gripStart = 1450;
+  static const double built = 1750;
+  static const double shakeLength = 650;
+  static const double shineLength = 650;
+  static const double opensAt = 2900;
+}
 
-const String _markAsset = 'assets/images/splash_mark.png';
-const String _wordmarkAsset = 'assets/images/splash_wordmark.png';
-
-/// How long `main` waits for the lockup's decode before it starts the app
-/// anyway. Two small PNGs decode in tens of milliseconds, and the OS launch
-/// screen covers the wait.
-const Duration _precacheBound = Duration(seconds: 1);
+/// Under reduced motion nothing moves: the finished logo is held for this
+/// long, then the app opens.
+const Duration _reducedDwell = Duration(milliseconds: 700);
 
 /// Where `MainActivity` (`LAUNCH_CHANNEL`) answers for the OS launch screen:
 /// `awaitGone` answers true once it is gone, at once if it already is, and
-/// `leaving` tells it this route is about to change its lockup.
+/// `leaving` tells it this route is about to leave its first frame.
 @visibleForTesting
 const MethodChannel launchScreenChannel = MethodChannel('mokawlon/launch');
 
-/// How long this route waits on its lockup for the OS launch screen to go
-/// before it leaves anyway. Measured on Small_Phone (debug build), the system
-/// handed the launch screen over 1.2 to 1.9 s after this route's first frame,
-/// and it goes at once from there. Running out costs nothing worse than
-/// before this wait: the launch screen is removed over the first page.
+/// How long this route waits on its first frame for the OS launch screen to
+/// go before it moves anyway. Measured on Small_Phone (debug build), the
+/// system handed the launch screen over 1.2 to 1.9 s after this route's first
+/// frame, and it goes at once from there.
 const Duration _launchScreenBound = Duration(seconds: 4);
 
 /// Whether `MainActivity` said the OS launch screen is gone within
@@ -227,8 +186,8 @@ Future<bool> _launchScreenGone() async {
   }
 }
 
-/// Tells `MainActivity` this route is about to leave its lockup, so a launch
-/// screen it still holds goes now, over the lockup's last frame.
+/// Tells `MainActivity` this route is about to leave its first frame, so a
+/// launch screen it still holds goes now.
 Future<void> _tellLaunchScreenLeaving() async {
   try {
     await launchScreenChannel.invokeMethod<void>('leaving');
@@ -239,175 +198,86 @@ Future<void> _tellLaunchScreenLeaving() async {
   }
 }
 
-/// Resolves [image] once and completes when its first frame is in the cache,
-/// or when it fails. Then it lets go, as `precacheImage` does, and the cache
-/// keeps the decoded image for the [Image.asset] that asks for the same key.
-Future<void> _decode(ImageProvider<Object> image, ImageConfiguration config) {
-  final Completer<void> done = Completer<void>();
-  final ImageStream stream = image.resolve(config);
-  late final ImageStreamListener listener;
-  void finish(ImageInfo? info) {
-    if (!done.isCompleted) done.complete();
-    // As `precacheImage` does: let go at the end of a frame, which here is the
-    // first one (`runApp` comes after), so the route's [Image.asset] is already
-    // listening when this listener leaves.
-    SchedulerBinding.instance.addPostFrameCallback((_) {
-      info?.dispose();
-      stream.removeListener(listener);
-    }, debugLabel: 'SplashPage.precacheLockup');
-  }
-
-  listener = ImageStreamListener(
-    (ImageInfo info, bool _) => finish(info),
-    onError: (Object _, StackTrace? __) => finish(null),
-  );
-  stream.addListener(listener);
-  return done.future;
-}
-
-/// Where each half of the artwork sits inside the launch image, as a fraction
-/// of its edge. Measured from the opaque original, so multiplying by
-/// [_lockupBox] reproduces its layout exactly.
-const Rect _markRect = Rect.fromLTWH(0.34844, 0.24844, 0.30312, 0.27031);
-const Rect _wordmarkRect = Rect.fromLTWH(0.25312, 0.54688, 0.48438, 0.16094);
-
-/// Centre of the mark relative to the centre of the lockup box. The bloom and
-/// the pulse rings radiate from here rather than from the middle of the box,
-/// which sits between the mark and the wordmark and would look off-axis.
-final double _markCentreDy =
-    (_markRect.top + _markRect.height / 2 - 0.5) * _lockupBox;
-
-/// How far the lockup travels to make room for the tagline and the progress
-/// track. Small on purpose — the launch image is the anchor, and a long
-/// journey would read as two different screens rather than one continuing.
-const double _lift = -44;
-
-/// The wordmark trails the mark by this much, so the lockup opens up slightly
-/// as it rises instead of moving as one rigid block.
-const double _wordmarkLag = 9;
-
-/// Total time on screen before the destination is pushed. Long enough for the
-/// motion to land, short enough that a returning user does not resent it.
-const Duration _dwell = Duration(milliseconds: 1850);
-
-/// Under reduced motion nothing animates, so there is nothing to wait for
-/// beyond a brief, deliberate beat on the brand.
-const Duration _reducedDwell = Duration(milliseconds: 700);
-
 class _SplashPageState extends State<SplashPage>
-    with TickerProviderStateMixin {
-  /// Runs once, start to finish. Every visual below reads from it through an
-  /// [Interval], so the whole sequence is one timeline that can be scrubbed to
-  /// the end by a tap.
-  late final AnimationController _timeline = AnimationController(
-    vsync: this,
-    duration: _dwell,
+    with SingleTickerProviderStateMixin {
+  /// Where the motion is, in milliseconds: 0 is the launch screen's picture.
+  final ValueNotifier<double> _clock = ValueNotifier<double>(0);
+
+  late final Ticker _ticker = createTicker(
+    (Duration elapsed) => _clock.value = elapsed.inMicroseconds / 1000,
   );
 
-  /// Free-running, independent of [_timeline]: the rings pulse at their own
-  /// cadence and must not speed up or stop when the timeline is skipped.
-  late final AnimationController _pulse = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  );
+  /// Completes when the app may open: the motion has reached
+  /// [SplashTimeline.opensAt], the user tapped, or (reduced motion) the dwell
+  /// is over.
+  final Completer<void> _mayOpen = Completer<void>();
 
-  /// Flat ground → gradient, bloom, rings. Everything atmospheric fades in
-  /// together so the launch image's solid colour is the only thing on screen
-  /// at frame zero.
-  late final Animation<double> _depth = CurvedAnimation(
-    parent: _timeline,
-    curve: const Interval(0.06, 0.46, curve: AppMotion.enter),
-  );
-
-  late final Animation<double> _rise = CurvedAnimation(
-    parent: _timeline,
-    curve: const Interval(0.06, 0.52, curve: AppMotion.emphasized),
-  );
-
-  late final Animation<double> _tagline = CurvedAnimation(
-    parent: _timeline,
-    curve: const Interval(0.34, 0.68, curve: AppMotion.enter),
-  );
-
-  late final Animation<double> _trackFade = CurvedAnimation(
-    parent: _timeline,
-    curve: const Interval(0.38, 0.58, curve: AppMotion.enter),
-  );
-
-  /// The bar fills across most of the remaining time and finishes just before
-  /// the route is replaced, so it never looks abandoned mid-way.
-  late final Animation<double> _trackFill = CurvedAnimation(
-    parent: _timeline,
-    curve: const Interval(0.40, 0.97, curve: Curves.easeInOutCubic),
-  );
-
-  /// Guards against a tap and the timeline both trying to navigate.
+  /// Guards against leaving twice.
   bool _leaving = false;
 
-  /// Resolved once, in the first build, because [prefersReducedMotion] needs a
-  /// context and the timeline has to be started from there anyway.
+  /// Resolved once, in the first build, because the platform and
+  /// [prefersReducedMotion] need a context.
   bool _started = false;
 
-  /// Whether [_leave] waits for the OS launch screen to go: read with the
-  /// platform, in the first build.
-  bool _waitsForLaunchScreen = false;
+  @override
+  void initState() {
+    super.initState();
+    _clock.addListener(_onClock);
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _waitsForLaunchScreen = SplashPage.waitsForLaunchScreenOn(Theme.of(context).platform);
-
-    if (SplashPage.skipsAnimationOn(Theme.of(context).platform)) {
-      // Nothing is started, so every animated value stays at its identity and
-      // this frame is the launch image. Routing waits for that frame to be on
-      // screen: `_leave` replaces this route, and a route replaced inside its
-      // own first build would never have been shown at all, which leaves the
-      // OS launch screen to cut straight to the destination. `_leave` then
-      // waits for the OS launch screen itself to go, over this frame.
-      WidgetsBinding.instance.addPostFrameCallback((_) => _leave());
-      return;
-    }
-
-    if (prefersReducedMotion(context)) {
-      // Hold the launch image, then go. `value = 1` is deliberate: it puts
-      // every element at its resting position, so the screen still reads as
-      // the finished composition rather than as a bare logo.
-      _timeline.value = 1;
-      Future<void>.delayed(_reducedDwell, _leave);
-      return;
-    }
-
-    _pulse.repeat();
-    // A status listener rather than `forward().whenComplete(...)`: restarting
-    // the controller — which [_skip] does — marks the previously returned
-    // `TickerFuture` as *canceled*, and a canceled one never completes. The
-    // callback would be dropped and the splash would sit there forever.
-    _timeline.addStatusListener(_onTimelineStatus);
-    _timeline.forward();
+    final bool waits = SplashPage.waitsForLaunchScreenOn(Theme.of(context).platform);
+    final bool still = prefersReducedMotion(context);
+    // After the first frame, which is the launch screen's picture: a route
+    // that moved or left inside its own first build would never show it.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _run(waits: waits, still: still));
   }
 
-  void _onTimelineStatus(AnimationStatus status) {
-    if (status == AnimationStatus.completed) _leave();
+  Future<void> _run({required bool waits, required bool still}) async {
+    if (waits) {
+      await _launchScreenGone();
+      if (!mounted) return;
+      // From here this route's frame changes: a launch screen still held (the
+      // wait ran out) goes now rather than over a moving picture.
+      unawaited(_tellLaunchScreenLeaving());
+    }
+    if (!mounted) return;
+    if (still) {
+      // The finished logo, held: nothing moves, not even the shake.
+      _clock.value = SplashTimeline.built;
+      Future<void>.delayed(_reducedDwell, _open);
+    } else {
+      _ticker.start();
+    }
+    await _mayOpen.future;
+    await _leave();
+  }
+
+  void _onClock() {
+    if (_clock.value >= SplashTimeline.opensAt) _open();
+  }
+
+  void _open() {
+    if (!_mayOpen.isCompleted) _mayOpen.complete();
+  }
+
+  /// Lets an impatient user through once the motion has started: the app
+  /// opens from wherever it is.
+  void _skip() {
+    if (_ticker.isActive) _open();
   }
 
   @override
   void dispose() {
-    _timeline
-      ..removeStatusListener(_onTimelineStatus)
+    _ticker.dispose();
+    _clock
+      ..removeListener(_onClock)
       ..dispose();
-    _pulse.dispose();
     super.dispose();
-  }
-
-  /// Lets an impatient user through without cutting the animation dead — the
-  /// timeline runs out at speed so the lockup still arrives where the next
-  /// frame expects it.
-  void _skip() {
-    if (_leaving || !_timeline.isAnimating) return;
-    _timeline.duration = const Duration(milliseconds: 220);
-    _timeline.forward();
   }
 
   Future<void> _leave() async {
@@ -418,24 +288,12 @@ class _SplashPageState extends State<SplashPage>
     if (ModalRoute.of(context)?.isCurrent != true) return;
     _leaving = true;
 
-    // The version verdict, which `main` starts but no longer waits for — this
-    // is the first place it is needed. Normally long resolved by the end of
-    // the dwell; on a slow link this holds the splash for the remainder of
-    // the check's own 5-second timeout rather than holding the launch image
-    // for all of it. Fails open, like the check.
-    //
-    // On Android, waited on together with the OS launch screen: it is removed
-    // over this route's lockup, so the route stays until it is gone, and the
-    // cross-fade below is then seen rather than played under it (see the
-    // class comment).
-    final List<Object> ready = await Future.wait<Object>(<Future<Object>>[
-      AppVersionGate.pending ?? Future<AppVersionStatus>.value(AppVersionGate.current),
-      if (_waitsForLaunchScreen) _launchScreenGone(),
-    ]);
-    final AppVersionStatus status = ready.first as AppVersionStatus;
-    // Said before the route changes, so a launch screen still held (the wait
-    // ran out) goes over this lockup and not over the next page.
-    if (_waitsForLaunchScreen) unawaited(_tellLaunchScreenLeaving());
+    // The version verdict, which `main` starts but does not wait for — this
+    // is the first place it is needed. Normally long resolved by now; on a
+    // slow link this holds the finished logo for the rest of the check's own
+    // 5-second timeout. Fails open, like the check.
+    final AppVersionStatus status =
+        await (AppVersionGate.pending ?? Future<AppVersionStatus>.value(AppVersionGate.current));
     if (!mounted) return;
     if (status.mustUpdate) {
       // The update wall is a dead end the seal has no business on, and it is the one place the band is never let go.
@@ -447,17 +305,17 @@ class _SplashPageState extends State<SplashPage>
       return;
     }
 
-    // Cross-fade rather than the app's shared-axis slide: nothing about a
-    // splash "came from" a direction, and a slide would undo the continuity
-    // the whole screen is built around.
+    // No transition: the page is simply there, in one frame. A cross-fade
+    // washed the green through mint and pale to the page's white with the logo
+    // showing through it, which the owner saw as the ground changing colour
+    // (13 Nov 2026: «the bg keeps changing colors fix it»), and the app's
+    // shared-axis slide would put two grounds on the screen at once.
     Navigator.of(context).pushReplacement(
       PageRouteBuilder<void>(
-        transitionDuration: AppMotion.slow,
+        transitionDuration: Duration.zero,
         reverseTransitionDuration: Duration.zero,
         pageBuilder: (_, __, ___) =>
             userPhone == null ? const WelcomePage() : HomePage(phone: userPhone!),
-        transitionsBuilder: (_, Animation<double> animation, __, Widget child) =>
-            FadeTransition(opacity: animation, child: child),
       ),
     );
 
@@ -467,11 +325,11 @@ class _SplashPageState extends State<SplashPage>
     // the first moment there is both a navigator and a screen worth opening
     // over, so this route is what spends it.
     //
-    // Held back by the length of the cross-fade above so the target lands *on*
-    // the destination instead of racing it onto the screen.
+    // Held back a moment ([AppMotion.slow]) so the target lands *on* the
+    // destination instead of racing it onto the screen.
     Future<void>.delayed(AppMotion.slow, () {
       // The launch has landed: the seal's band (owner, 10 Nov 2026) may come in under it. Not before, because this
-      // route's first frame is the OS launch screen's last, and a band at the bottom of it would break the handoff.
+      // route's first frame is the OS launch screen's picture, and a band at the bottom of it would break the handoff.
       SealFrame.held.value = false;
       PushService.instance.routeLaunchTap(phone: userPhone);
     });
@@ -496,205 +354,10 @@ class _SplashPageState extends State<SplashPage>
         body: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: _skip,
-          child: AnimatedBuilder(
-            animation: Listenable.merge(<Listenable>[_timeline, _pulse]),
-            builder: (BuildContext context, _) => Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                _atmosphere(),
-                _aura(),
-                _lockup(),
-                _taglineText(),
-                _progress(),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The flat launch-screen green opening out into a lit gradient.
-  ///
-  /// Painted *over* the scaffold's solid [SplashPage.ground] at animated
-  /// opacity rather than as a tween between two gradients, which is what keeps
-  /// frame zero exactly equal to the launch image.
-  Widget _atmosphere() {
-    return Opacity(
-      opacity: _depth.value,
-      child: const DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            // Above centre, roughly behind the mark, so the light appears to
-            // come from the logo rather than from the middle of the screen.
-            center: Alignment(0, -0.28),
-            radius: 1.05,
-            colors: <Color>[
-              Color(0xFF17A863),
-              Color(0xFF0D854D),
-              Color(0xFF07603A),
-              Color(0xFF044527),
-            ],
-            stops: <double>[0, 0.42, 0.78, 1],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// Glow and pulse rings behind the mark.
-  Widget _aura() {
-    return Opacity(
-      opacity: _depth.value,
-      child: CustomPaint(
-        painter: _AuraPainter(
-          // Follows the mark up, so the light stays attached to it.
-          centreDy: _markCentreDy + _lift * _rise.value,
-          phase: _pulse.value,
-        ),
-      ),
-    );
-  }
-
-  /// The launch image's artwork, rebuilt from its two transparent halves at
-  /// the size and position the OS drew it.
-  Widget _lockup() {
-    final double rise = _rise.value;
-    return Center(
-      child: Transform.translate(
-        offset: Offset(0, _lift * rise),
-        child: SizedBox(
-          width: _lockupBox,
-          height: _lockupBox,
-          child: Stack(
-            children: <Widget>[
-              _piece(_markRect, _mark(rise)),
-              _piece(
-                _wordmarkRect,
-                Transform.translate(
-                  offset: Offset(0, _wordmarkLag * rise),
-                  child: Image.asset(_wordmarkAsset, fit: BoxFit.fill),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The mark, with a blurred copy of itself behind it.
-  ///
-  /// A white-on-white sheen would be invisible, so the logo "lighting up" is
-  /// done as bloom: the same bitmap, blurred and faint, growing as the mark
-  /// rises.
-  Widget _mark(double rise) {
-    final Widget sharp = Image.asset(_markAsset, fit: BoxFit.fill);
-    if (rise == 0) return sharp;
-
-    return Stack(
-      fit: StackFit.expand,
-      children: <Widget>[
-        Transform.scale(
-          scale: 1 + 0.22 * rise,
-          child: Opacity(
-            opacity: 0.34 * rise,
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(
-                sigmaX: 9 * rise,
-                sigmaY: 9 * rise,
-              ),
-              child: sharp,
-            ),
-          ),
-        ),
-        sharp,
-      ],
-    );
-  }
-
-  /// Places one half of the artwork by its measured fraction of the launch
-  /// image.
-  Widget _piece(Rect fraction, Widget child) => Positioned(
-        left: fraction.left * _lockupBox,
-        top: fraction.top * _lockupBox,
-        width: fraction.width * _lockupBox,
-        height: fraction.height * _lockupBox,
-        child: child,
-      );
-
-  Widget _taglineText() {
-    final double t = _tagline.value;
-    return Align(
-      child: Transform.translate(
-        // Sits just under the risen wordmark; the extra 10px of travel is the
-        // line settling into place rather than simply appearing.
-        offset: Offset(0, 30 + 10 * (1 - t)),
-        child: Opacity(
-          opacity: t,
-          // The two audiences, named. It read «منصة تجمع العميل بالمقاول»,
-          // which described the app as it launched — a contractor directory.
-          // The board is the lead product now, and the first line a new user
-          // reads should name both halves of what is here.
-          //
-          // Written in logical order — the ampersand is a neutral character,
-          // so the RTL bidi run places it between the two words on screen
-          // exactly as it sits in the source.
-          child: const Text(
-            'عقاريون & مقاولون',
-            textDirection: TextDirection.rtl,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.4,
-              letterSpacing: 0.2,
-              color: Color(0xE6FFFFFF),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// A hairline track filling across the bottom of the screen.
-  ///
-  /// Determinate rather than a spinner, because the wait is a fixed brand
-  /// beat and not a network call: a bar that visibly completes reads as the
-  /// app being ready, where an indeterminate spinner reads as it being stuck.
-  Widget _progress() {
-    return Positioned(
-      left: 0,
-      right: 0,
-      // Above the gesture bar rather than a fixed distance from the physical
-      // edge, or the track and the home indicator stack up as two similar
-      // white bars.
-      bottom: 44 + MediaQuery.paddingOf(context).bottom,
-      child: Center(
-        child: Opacity(
-          opacity: _trackFade.value,
-          child: SizedBox(
-            width: 108,
-            height: 3,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  const ColoredBox(color: Color(0x33FFFFFF)),
-                  FractionallySizedBox(
-                    alignment: Alignment.centerRight,
-                    widthFactor: _trackFill.value.clamp(0.0, 1.0),
-                    child: const DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        boxShadow: <BoxShadow>[
-                          BoxShadow(color: Color(0x66FFFFFF), blurRadius: 6),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
+          child: SizedBox.expand(
+            child: CustomPaint(
+              key: SplashFramePainter.paintKey,
+              painter: SplashFramePainter(_clock),
             ),
           ),
         ),
@@ -703,63 +366,218 @@ class _SplashPageState extends State<SplashPage>
   }
 }
 
-/// The soft light behind the mark: one static bloom plus rings leaving it.
+// --------------------------------------------------------------- the picture
+
+/// Draws the splash at a moment of [SplashTimeline]: the 640-unit space of
+/// [SplashArt], centred, in a box of [SplashArt.boxDp], the lockup at
+/// [SplashArt.scale].
 ///
-/// A painter rather than stacked widgets because the rings are three cheap
-/// [Canvas.drawCircle] strokes that change every frame — building and laying
-/// out three widgets sixty times a second to draw an outline would be the
-/// expensive way to get the same picture.
-class _AuraPainter extends CustomPainter {
-  const _AuraPainter({required this.centreDy, required this.phase});
+/// A painter rather than widgets: every piece moves every frame, and a few
+/// strokes and one path drawn straight to the canvas are the cheap way to do
+/// that on a mid-range phone.
+@visibleForTesting
+class SplashFramePainter extends CustomPainter {
+  SplashFramePainter(this.clock) : super(repaint: clock);
 
-  /// Offset of the mark's centre from the centre of the screen.
-  final double centreDy;
+  /// Finds the splash's picture in a test.
+  static const Key paintKey = ValueKey<String>('splash-frame');
 
-  /// Position in the pulse cycle, 0 → 1, free-running.
-  final double phase;
+  /// Where the motion is, in milliseconds.
+  final ValueListenable<double> clock;
 
-  /// Rings are evenly spaced through the cycle, so one leaves as the previous
-  /// is halfway out.
-  static const int _ringCount = 3;
-  static const double _ringStart = 52;
-  static const double _ringEnd = 190;
+  /// How far from the screen's edge each person starts, in logical pixels.
+  static const double margin = 22;
 
-  @override
-  void paint(Canvas canvas, Size size) {
-    final Offset centre = Offset(size.width / 2, size.height / 2 + centreDy);
+  /// How high the two jump at the top of their arc, in the lockup's space (the 640 space at [SplashArt.scale]).
+  static const double jumpHeight = 150;
 
-    canvas.drawCircle(
-      centre,
-      140,
-      Paint()
-        ..shader = ui.Gradient.radial(centre, 140, <Color>[
-          const Color(0x2EFFFFFF),
-          const Color(0x00FFFFFF),
-        ]),
-    );
+  /// How far the hands go down and up in the shake, in the lockup's space.
+  static const double _shakeDepth = 9;
 
-    for (int i = 0; i < _ringCount; i++) {
-      final double t = (phase + i / _ringCount) % 1.0;
-      // Decelerating: a ring that expands linearly reads as mechanical.
-      final double eased = 1 - math.pow(1 - t, 2.4).toDouble();
-      // Fades in over the first fifth so a ring never pops into existence at
-      // full strength right on top of the mark.
-      final double alpha =
-          (t < 0.2 ? t / 0.2 : (1 - t) / 0.8).clamp(0.0, 1.0) * 0.16;
-      if (alpha <= 0.002) continue;
+  // The logo, compact (the owner's pick, 13 Nov 2026, from the examples page): the name at [_nameScale] of the size
+  // `lockup.json` draws it, [_nameGap] under the mark, and mark and name together moved [down] so that they sit at
+  // the middle of the screen.
+  static const double _nameScale = 0.9;
+  static const double _nameGap = 6;
+  static double get _nameTop => SplashArt.markBox.bottom + _nameGap;
+  static double get _nameHeight => SplashArt.wordBox.height * _nameScale;
 
-      canvas.drawCircle(
-        centre,
-        _ringStart + (_ringEnd - _ringStart) * eased,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.2
-          ..color = Colors.white.withValues(alpha: alpha),
-      );
-    }
+  /// How far mark and name are moved down, in the lockup's space, to sit together at the middle of the screen.
+  static double get down => 320 - (SplashArt.markBox.top + _nameTop + _nameHeight) / 2;
+
+  /// Where the name's letters are drawn, in the lockup's space: its own box, made compact.
+  static Rect get nameBox => Rect.fromCenter(
+      center: Offset(SplashArt.wordBox.center.dx, _nameTop + _nameHeight / 2),
+      width: SplashArt.wordBox.width * _nameScale,
+      height: _nameHeight);
+
+  /// A half's own centre, which it leans about as it jumps.
+  static final Offset _halfCentre = Offset((SplashArt.markBox.left + 320) / 2, SplashArt.markCentreY);
+
+  /// The name's letter groups, right to left, filled even-odd so their holes stay open, and the dots of each (null
+  /// where a group has none).
+  static final List<Path> _letters = <Path>[
+    for (final String d in SplashArt.nameLetters) _parse(d)..fillType = PathFillType.evenOdd,
+  ];
+  static final List<Path?> _dots = <Path?>[
+    for (final String d in SplashArt.nameDots) d.isEmpty ? null : _parse(d),
+  ];
+
+  /// How far each person starts from its place in the mark, in the lockup's space: its leg's outer edge [margin] from
+  /// its own edge of a screen [width] wide.
+  static double startApart(double width) {
+    final double outer = 320 - (SplashArt.body[0] - SplashArt.stroke / 2);
+    return math.max(60, (width / 2 - margin) / (SplashArt.boxDp / 640 * SplashArt.scale) - outer);
+  }
+
+  /// The hands' shake at [u] of it, 0 to 1: down and up twice, dying away, in the lockup's space.
+  static double shake(double u) {
+    if (u <= 0 || u >= 1) return 0;
+    return _shakeDepth * math.sin(4 * math.pi * u) * math.pow(1 - u, 1.5);
   }
 
   @override
-  bool shouldRepaint(_AuraPainter old) =>
-      old.phase != phase || old.centreDy != centreDy;
+  void paint(Canvas canvas, Size size) {
+    final double ms = clock.value;
+    double span(double from, double to, [Curve curve = Curves.linear]) =>
+        curve.transform(((ms - from) / (to - from)).clamp(0.0, 1.0));
+
+    final double appear = span(0, SplashTimeline.appearEnd);
+    // The jump (the owner's pick, 13 Nov 2026: «5 Jump — They jump towards each other in an arc and land holding
+    // hands»): each half comes in from near its own edge of the screen along an arc, up and over, leaning back as it
+    // takes off and forward as it lands, and lands in its place.
+    final double jump = span(0, SplashTimeline.approachEnd, Curves.easeInOutSine);
+    final double apart = startApart(size.width) * (1 - jump);
+    final double lift = jumpHeight * 4 * jump * (1 - jump);
+    final double lean = -0.25 * (1 - 2 * jump) * (1 - jump);
+    final double grip = span(SplashTimeline.gripStart, SplashTimeline.built, Curves.easeInOut);
+    final double hands = shake((ms - SplashTimeline.built) / SplashTimeline.shakeLength);
+    const double k = SplashArt.boxDp / 640 * SplashArt.scale;
+
+    // The lockup's space: the 640 space at the lockup's scale, centred, mark and name moved [down] together.
+    canvas.save();
+    canvas.translate(size.width / 2, size.height / 2);
+    canvas.scale(k);
+    canvas.translate(-320, -320 + down);
+
+    // Nothing is drawn on the ground but the people and the name (owner, 13 Nov 2026: «the bg keeps changing colors
+    // fix it», «remove also the circles no need for them»).
+    if (appear > 0) {
+      final Paint white = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = SplashArt.stroke
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = SplashArt.white.withValues(alpha: appear);
+      // The gold shines as the hands shake: the strokes themselves lighten and come back. Never a glow on the ground:
+      // the green must be one colour everywhere, always (owner, 13 Nov 2026: «bg shows two colors»).
+      final double shine = _shine((ms - SplashTimeline.built) / SplashTimeline.shineLength);
+      final Paint gold = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = SplashArt.stroke
+        ..strokeCap = StrokeCap.round
+        ..shader = ui.Gradient.linear(const Offset(320, SplashArt.claspTop), const Offset(320, SplashArt.claspBottom), <Color>[
+          Color.lerp(SplashArt.goldTop, _shineColour, shine)!.withValues(alpha: appear),
+          Color.lerp(SplashArt.goldBottom, _shineColour, shine)!.withValues(alpha: appear),
+        ]);
+
+      // The two halves are one drawing, the right one mirrored about the axis, so they look the same and move the
+      // same, each with its gold hand from the start. Every white first, then every gold, as the icon lays them.
+      for (final bool gilded in <bool>[false, true]) {
+        for (final bool left in <bool>[true, false]) {
+          canvas.save();
+          if (!left) {
+            canvas.translate(640, 0);
+            canvas.scale(-1, 1);
+          }
+          canvas.translate(-apart, -lift);
+          canvas.translate(_halfCentre.dx, _halfCentre.dy);
+          canvas.rotate(lean);
+          canvas.translate(-_halfCentre.dx, -_halfCentre.dy);
+          if (gilded) {
+            canvas.translate(0, hands);
+            canvas.drawLine(Offset(SplashArt.clasp[0], SplashArt.clasp[1]), Offset(SplashArt.clasp[2], SplashArt.clasp[3]), gold);
+            canvas.drawLine(
+                Offset(SplashArt.finger[0], SplashArt.finger[1]), Offset(SplashArt.finger[2], SplashArt.finger[3]), gold);
+          } else {
+            canvas.drawPath(_body(left ? grip : 0, hands), white);
+            canvas.drawCircle(Offset(SplashArt.head[0], SplashArt.head[1]), SplashArt.headRadius, white);
+          }
+          canvas.restore();
+        }
+      }
+    }
+
+    // The name, under the mark, made compact, written as it is read, right to left, while the two jump: each letter
+    // group rises into its place as it fades in, and then its dots drop in from above.
+    canvas.save();
+    final Rect name = nameBox;
+    canvas.translate(name.center.dx, name.center.dy);
+    canvas.scale(_nameScale);
+    canvas.translate(-SplashArt.wordBox.center.dx, -SplashArt.wordBox.center.dy);
+    for (int i = 0; i < _letters.length; i++) {
+      final double from = SplashTimeline.nameStart + i * SplashTimeline.nameStagger;
+      final double rise = span(from, from + SplashTimeline.nameLetterLength, Curves.easeOutCubic);
+      if (rise > 0) {
+        canvas.save();
+        canvas.translate(0, 26 * (1 - rise));
+        canvas.drawPath(_letters[i], Paint()..color = SplashArt.white.withValues(alpha: rise));
+        canvas.restore();
+      }
+      final Path? dots = _dots[i];
+      final double fall = SplashTimeline.nameDotDelay + from;
+      final double drop = span(fall, fall + SplashTimeline.nameDotLength, Curves.bounceOut);
+      if (dots != null && drop > 0) {
+        canvas.save();
+        canvas.translate(0, -30 * (1 - drop));
+        canvas.drawPath(dots, Paint()..color = SplashArt.white.withValues(alpha: math.min(1, 2 * drop)));
+        canvas.restore();
+      }
+    }
+    canvas.restore();
+
+    canvas.restore();
+  }
+
+  /// A half's body: leg, shoulder and arm. The arm ends short, as the icon's right one does, until [grip] takes it on
+  /// along its own line to [SplashArt.reach], over the other's hand, and its hand then goes with the shake ([hands]).
+  static Path _body(double grip, double hands) {
+    const List<double> b = SplashArt.body;
+    final Path path = Path()
+      ..moveTo(b[0], b[1])
+      ..lineTo(b[2], b[3])
+      ..lineTo(b[4], b[5]);
+    if (grip <= 0) return path..lineTo(b[6], b[7]);
+    return path
+      ..lineTo(b[6] + (SplashArt.reach[0] - b[6]) * grip, b[7] + (SplashArt.reach[1] - b[7]) * grip + hands * grip);
+  }
+
+  /// The colour the gold lightens towards as it shines.
+  static const Color _shineColour = Color(0xFFFFF4CF);
+
+  /// How far the gold has lightened at [u] of the shine, 0 to 1: up and back down, at most two thirds of the way.
+  static double _shine(double u) => u <= 0 || u >= 1 ? 0 : 0.65 * math.sin(math.pi * u);
+
+  /// An SVG path of absolute M, L, C and Z only, which is all `build.py` lets through.
+  static Path _parse(String d) {
+    final Path path = Path();
+    for (final RegExpMatch m in RegExp(r'([MLCZ])([^MLCZ]*)').allMatches(d)) {
+      final List<double> n =
+          RegExp(r'-?\d+\.?\d*').allMatches(m.group(2)!).map((RegExpMatch x) => double.parse(x.group(0)!)).toList();
+      switch (m.group(1)) {
+        case 'M':
+          path.moveTo(n[0], n[1]);
+        case 'L':
+          path.lineTo(n[0], n[1]);
+        case 'C':
+          path.cubicTo(n[0], n[1], n[2], n[3], n[4], n[5]);
+        case 'Z':
+          path.close();
+      }
+    }
+    return path;
+  }
+
+  @override
+  bool shouldRepaint(SplashFramePainter old) => old.clock != clock;
 }
