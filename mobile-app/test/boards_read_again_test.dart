@@ -16,6 +16,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/api/requests_reads.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/property_model.dart';
@@ -80,6 +81,18 @@ class _Properties implements PropertiesReads {
       exhausted: end >= rows.length,
     );
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The owner's own writes, as the store answers them: an edit that changed something goes back to review.
+class _Writes implements PropertiesWrites {
+  @override
+  Future<PropertyStatus> updateContent(Property property) async => PropertyStatus.pending;
+
+  @override
+  Future<void> setOwnerFlags({required String id, bool? isActive, PropertyDealStatus? dealStatus}) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -234,6 +247,28 @@ void main() {
       await deep.readBoardAgain();
       expect(server.asked, isEmpty);
     });
+
+    // A write of the viewer's own clears the board's read mark to say «read me again», and the read again took a
+    // cleared mark for «never read»: the one return that most needs the read read nothing, and the advert just
+    // reserved, or just sent back to review, stayed on the board as it was until the five minutes ran out.
+    for (final (String name, Future<bool> Function(PropertiesCubit, Property) write) in <(String, Future<bool> Function(PropertiesCubit, Property))>[
+      ('marked reserved', (PropertiesCubit c, Property p) => c.setOwnerFlags(property: p, dealStatus: PropertyDealStatus.reserved)),
+      ('edited, and so back in review', (PropertiesCubit c, Property p) => c.resubmit(p)),
+    ]) {
+      test('the viewer\'s own advert $name: the return reads the board again', () async {
+        final _Properties server = _Properties()..serve(40, 'قبل');
+        final PropertiesCubit cubit = PropertiesCubit(propertiesReads: server, propertiesWrites: _Writes())..bind('');
+        addTearDown(cubit.close);
+        await cubit.loadBoard();
+        expect(await write(cubit, cubit.board.first), isTrue, reason: 'the write went through, or this proves nothing');
+        server
+          ..serve(40, 'بعد')
+          ..asked.clear();
+        await cubit.readBoardAgain();
+        expect(server.asked, <String>['sale from=top limit=15']);
+        expect(cubit.board.first.title, 'بعد');
+      });
+    }
 
     testWidgets('the «عقارات» tab chosen again reads its board again, and a push heard while it is shown does too',
         (WidgetTester tester) async {

@@ -17,6 +17,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
 
@@ -79,7 +80,12 @@ class MarketplacePage extends StatefulWidget {
   State<MarketplacePage> createState() => _MarketplacePageState();
 }
 
-class _MarketplacePageState extends State<MarketplacePage> {
+class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenShown<MarketplacePage> {
+  /// Shown again (a page above it closed: a listing, the form) or a push heard while it is on screen: the rows walked
+  /// so far, read again quietly and swapped in ([ListingsCubit.readBoardAgain]).
+  @override
+  Future<void> readAgain() => context.read<ListingsCubit>().readBoardAgain();
+
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
   final _LocalFilters _filters = _LocalFilters();
@@ -93,7 +99,12 @@ class _MarketplacePageState extends State<MarketplacePage> {
   @override
   void initState() {
     super.initState();
-    context.read<ListingsCubit>().loadBoard();
+    final ListingsCubit cubit = context.read<ListingsCubit>();
+    cubit.loadBoard();
+    // Opened again while the cubit still holds the board (its five minutes): the rows held are drawn at once and read
+    // again behind them, as a return reads them (the owner: «update any page you navigate to it»). A first opening,
+    // or one past the five minutes, is reading already, and this reads nothing.
+    cubit.readBoardAgain();
     _scroll.addListener(_onScroll);
   }
 

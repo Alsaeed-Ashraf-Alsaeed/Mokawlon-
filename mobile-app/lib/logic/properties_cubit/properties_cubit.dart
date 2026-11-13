@@ -177,6 +177,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   DateTime? _stripLoadedAt;
   DateTime? _boardLoadedAt;
 
+  /// Whether the board was ever asked for ([loadBoard]): [readBoardAgain] reads nothing before that. Not
+  /// [_boardLoadedAt], which a write of the viewer's own clears to say «read me again» ([resubmit], [setOwnerFlags]),
+  /// as a failed read does: a return after either is the one that most needs the read.
+  bool _boardOpened = false;
+
   bool _loadingStrip = false;
   bool _loadingBoard = false;
 
@@ -347,6 +352,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     bool reset = false,
     bool more = false,
   }) async {
+    _boardOpened = true;
     // Record the filter BEFORE the in-flight guard, never after.
     //
     // The guard used to be the first line, so a filter tapped while a page was
@@ -457,10 +463,11 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   /// The rows already walked are read again from the top, as many as the list holds, in requests of
   /// [boardAgainChunk], and swapped in when they land: the list stays drawn meanwhile (no skeleton), the place a
   /// person scrolled to keeps its rows under it, and the cursor goes on from the new last row. A failure keeps what
-  /// was shown and says nothing. Nothing is read before the board's first read, while another read is out, or for a
-  /// walk past [boardAgainMaxRows] rows (pull to refresh reads that one again from the top).
+  /// was shown and says nothing. Nothing is read before the board was first asked for, while another read is out, or
+  /// for a walk past [boardAgainMaxRows] rows (pull to refresh reads that one again from the top). A board a write of
+  /// the viewer's own marked stale, or whose last read failed, is read: that return is the one that most needs it.
   Future<void> readBoardAgain() async {
-    if (_loadingBoard || _boardLoadedAt == null || board.length > boardAgainMaxRows) return;
+    if (_loadingBoard || !_boardOpened || board.length > boardAgainMaxRows) return;
     final int want = board.length < PropertiesReads.pageSize ? PropertiesReads.pageSize : board.length;
     _loadingBoard = true;
     try {
