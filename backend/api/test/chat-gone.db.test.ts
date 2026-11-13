@@ -6,6 +6,8 @@
 //       the deletion both threads say false, after it both say true, on J1 and on J3, and the leaver's name and picture are ''.
 //   G2  not gone: a live account with no name ('' is not gone), a suspended account, and the caller's own side.
 //   G3  the field is on every J1 item, a boolean, whatever the thread.
+//   G4  0443: J5 to a person who has left is 409 `conflict` with reason `other_gone`, for words and for a picture; nothing is
+//       stored, and J3 says otherGone for the same thread (the control: a message lands while they are here).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -20,15 +22,15 @@ const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
-const X = '+966590044201', G = '+966590044202', Y = '+966590044203', N = '+966590044204', S = '+966590044205';
-const PHONES = [X, G, Y, N, S];
+const X = '+966590044201', G = '+966590044202', Y = '+966590044203', N = '+966590044204', S = '+966590044205', L = '+966590044206';
+const PHONES = [X, G, Y, N, S, L];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 let auth: AuthDeps;
 type Who = { id: string; headers: Record<string, string> };
-/** x and y: live, each with a thread with g. g: leaves. n: live, with no name. s: suspended. */
-let x: Who, g: Who, y: Who, nameless: Who, suspended: Who;
+/** x and y: live, each with a thread with g. g: leaves. n: live, with no name. s: suspended. leaver: leaves in G4. */
+let x: Who, g: Who, y: Who, nameless: Who, suspended: Who, leaver: Who;
 const APP = { 'x-mokawlon-build': '34', 'x-mokawlon-platform': 'android' };
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! });
@@ -40,6 +42,7 @@ async function clean(): Promise<void> {
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
     await owner!.query('DELETE FROM notifications WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
+    await owner!.query("DELETE FROM outbox WHERE aggregate = 'message' AND (payload->>'sender')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
     await owner!.query('DELETE FROM conversations WHERE party_low IN (SELECT id FROM accounts WHERE phone = ANY($1)) OR party_high IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
     await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
     await owner!.query('COMMIT');
@@ -66,7 +69,7 @@ before(async () => {
     // In this order: account ids are uuidv7, so x < g < y, and g is the HIGH party of (x, g) and the LOW party of (g, y). G1 checks it.
     try {
       x = await signIn(X, 'سامر'); g = await signIn(G, 'مغادر'); y = await signIn(Y, 'يوسف');
-      nameless = await signIn(N, ''); suspended = await signIn(S, 'موقوف');
+      nameless = await signIn(N, ''); suspended = await signIn(S, 'موقوف'); leaver = await signIn(L, 'راحل');
     } finally { await first.close(); }
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
@@ -148,5 +151,35 @@ test('G3 every J1 item carries otherGone as a boolean (the response schema names
     const items = r.json().items as Array<Record<string, unknown>>;
     assert.ok(items.length >= 1, 'x has threads');
     for (const t of items) assert.equal(typeof t.otherGone, 'boolean', `thread ${t.id}`);
+  } finally { await app.close(); }
+});
+
+test('G4 0443: J5 to a person who has left is 409 conflict other_gone, for words and for a picture; nothing is stored, and J3 says otherGone', async (c) => {
+  if (needDb(c)) return; const app = serve();
+  let t = '';
+  const send = (payload: object) => app.inject({ method: 'POST', url: `/api/v1/chats/${t}/messages`, headers: x.headers, payload });
+  const refusal = (r: { statusCode: number; json(): { error: Record<string, unknown> } }) => ({ status: r.statusCode, ...r.json().error });
+  try {
+    t = await open(app, x, leaver);
+    // The control: while they are here, words land.
+    const ok = await send({ text: 'مرحبا' });
+    assert.equal(ok.statusCode, 200, ok.body);
+    // They leave the way the app does it: a code to their own number, then DELETE /me with it.
+    assert.equal((await app.inject({ method: 'POST', url: '/api/v1/me/delete-code', headers: leaver.headers })).statusCode, 200);
+    const done = await app.inject({ method: 'DELETE', url: '/api/v1/me', headers: leaver.headers, payload: { code: sent.get(L) } });
+    assert.deepEqual([done.statusCode, done.json()], [200, { done: true }]);
+
+    const stored = async () => (await owner!.query('SELECT count(*)::int AS n FROM messages WHERE conversation_id = $1', [t])).rows[0].n as number;
+    const was = await stored();
+    assert.deepEqual(refusal(await send({ text: 'هل أنت هنا؟' })), { status: 409, code: 'conflict', reason: 'other_gone' }, 'words');
+    // x's own finished chat picture: it would pass every photo check, so the thread is what refuses it.
+    const up = (await owner!.query(
+      `INSERT INTO uploads (account_id, kind, object_key, content_type, bytes, completed_at)
+       VALUES ($1::uuid, 'chat_image', 'chat/' || $1::text || '/' || gen_random_uuid() || '.webp', 'image/webp', 64, now()) RETURNING id`,
+      [x.id])).rows[0].id as string;
+    assert.deepEqual(refusal(await send({ uploadId: up })), { status: 409, code: 'conflict', reason: 'other_gone' }, 'a picture');
+    assert.deepEqual(refusal(await send({ text: 'وهذه', uploadId: up })), { status: 409, code: 'conflict', reason: 'other_gone' }, 'a picture with words');
+    assert.equal(await stored(), was, 'nothing stored');
+    assert.equal((await seen(app, x, t)).otherGone, true, 'J3 and J1 say otherGone where J5 answered other_gone');
   } finally { await app.close(); }
 });

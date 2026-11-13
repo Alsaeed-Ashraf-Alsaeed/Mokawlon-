@@ -240,6 +240,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       // this client's own upload. Sent already: a retry after a lost answer (the first landed).
       case 'unknown_photo': return fail(reply, 409, 'conflict', { reason: 'unknown_photo' });
       case 'already_used': return fail(reply, 409, 'conflict', { reason: 'already_used' });
+      // The other party has deleted their account (0443): nothing is stored and nobody is pushed. Answered where J3 says
+      // otherGone, after a block (a blocked pair is 403, as before) and before the picture is looked at. The app maps the
+      // reason to «هذا الحساب غير موجود» (mokawlon-25, who pins the string).
+      case 'other_gone': return fail(reply, 409, 'conflict', { reason: 'other_gone' });
     }
   });
 

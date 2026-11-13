@@ -3145,6 +3145,7 @@ describe('nothing is declared and then forgotten', () => {
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
       'blocked_between', 'conversation_blocked',          // P: the send-side guard
+      'conversation_other_gone',                         // 0443: the send-side question, the other party has left
       'trg_ideabooks_cap', 'trg_ideabook_items_touch',
       'trg_blocks_own', 'conversation_recount',
       'outbox_emit', 'outbox_claim', 'outbox_ack', 'outbox_fail', 'trg_outbox_wake',
@@ -3765,6 +3766,9 @@ describe('a grant cannot be talked into anything', () => {
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
+        // 0443: decides WHETHER a message is written (the other party has left, so it is refused); its answer is the
+        // refusal, never stored.
+        'conversation_other_gone',
         'conversation_has', 'complaint_open', 'complaint_appeal_window', 'complaint_undecidable',
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
