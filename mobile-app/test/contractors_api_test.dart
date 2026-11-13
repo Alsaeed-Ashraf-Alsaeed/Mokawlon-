@@ -111,6 +111,16 @@ void main() {
       expect(_directory(s).length, before, reason: 'a spent cursor issues no query');
     });
 
+    test('a LIMIT goes as asked, never past C1\'s 50 and never below one; none is a page of 15', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_card('c1')], 'nextCursor': 'cur'}));
+      final ContractorsApi api = s.api();
+      await api.paginateAllWorkers(reset: true, byRating: true, limit: 30);
+      await api.paginateAllWorkers(reset: true, byRating: true, limit: 80);
+      await api.paginateAllWorkers(reset: true, byRating: true, limit: 0);
+      await api.paginateAllWorkers(reset: true, byRating: true);
+      expect(_directory(s).map((http.Request r) => r.url.queryParameters['limit']).toList(), <String>['30', '50', '1', '15']);
+    });
+
     test('A READ FROM THE TOP THAT FAILS leaves the place where it was: the next page follows the rows already read, not the first page again under them', () async {
       int served = 0;
       bool down = false;
@@ -333,7 +343,7 @@ class _FakeReads implements ContractorsReads {
   final List<String> asked = <String>[];
 
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async => QueryPage.end;
 
   @override
   Future<UserModel?> fetchProfile(String address) async {

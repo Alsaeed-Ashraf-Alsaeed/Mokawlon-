@@ -43,11 +43,17 @@ abstract class ContractorsReads {
   /// Rows fetched per page of a list of people or projects.
   static const int pageSize = 15;
 
+  /// The most rows one page of the directory holds: C1's `MAX_LIMIT` (`backend/core/src/contractors.ts`).
+  static const int maxPageSize = 50;
+
+  /// A page of the directory. [limit] is the rows to ask for, [pageSize] when not given and never more than
+  /// [maxPageSize]: a read again asks for as many rows as the list it replaces (`UsersCubit.readWorkersAgain`).
   Future<QueryPage> paginateAllWorkers({
     bool? reset,
     String? service,
     String? location,
     bool? byRating,
+    int? limit,
   });
 
   /// One contractor by address, or null when there is no such account (or it

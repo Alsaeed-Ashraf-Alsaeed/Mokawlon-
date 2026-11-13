@@ -41,6 +41,7 @@ class ContractorsApi implements ContractorsReads {
     String? service,
     String? location,
     bool? byRating,
+    int? limit,
   }) async {
     final bool sortByRating = byRating == true;
     final String key = 'workers|${sortByRating ? 'rating' : 'date'}|$service|$location';
@@ -68,7 +69,7 @@ class ContractorsApi implements ContractorsReads {
       if (cityId != null) region ? 'region' : 'city': '$cityId',
       'sort': sortByRating ? 'rating' : 'newest',
       if (cursor != null) 'cursor': cursor,
-      'limit': '$pageSize',
+      'limit': '${(limit ?? pageSize).clamp(1, ContractorsReads.maxPageSize)}',
     });
     final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final dynamic next = json['nextCursor'];

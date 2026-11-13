@@ -94,7 +94,7 @@ class _Contractors implements ContractorsReads {
   Completer<void>? hold;
 
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async {
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async {
     asked.add('reset=$reset service=$service location=$location byRating=$byRating');
     if (hold != null) await hold!.future;
     if (down) throw const ApiException(0, 'network');

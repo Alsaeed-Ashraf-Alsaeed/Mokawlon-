@@ -150,7 +150,7 @@ class _Reads implements ContractorsReads {
   }
 
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async => QueryPage.end;
 }
 
 UserModel _profile({int ratingCount = 39, int? portfolioTotal = 23, int shelf = 12, String whatsapp = '', String phone = '+966552180146'}) =>

@@ -11,6 +11,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
 import 'package:real_state/ui/widgets/place_picker.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
@@ -31,7 +32,12 @@ class WorkersPage extends StatefulWidget {
   State<WorkersPage> createState() => _WorkersPageState();
 }
 
-class _WorkersPageState extends State<WorkersPage> {
+class _WorkersPageState extends State<WorkersPage> with ReadsAgainWhenShown<WorkersPage> {
+  /// Shown again, or a push heard while it is shown: the contractors read again as far as the list was walked,
+  /// quietly, with the filters it shows ([UsersCubit.readWorkersAgain]).
+  @override
+  Future<void> readAgain() => usersCubit.readWorkersAgain(service: widget.job, location: _location);
+
   /// The active city filter; `null` means كل المناطق.
   ///
   /// Was two shadowing pieces of state — an untyped `dropDownValue` holding the

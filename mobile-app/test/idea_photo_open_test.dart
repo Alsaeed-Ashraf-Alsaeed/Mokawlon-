@@ -66,7 +66,7 @@ class _Reads implements ContractorsReads {
   Future<PortfolioPage> fetchPortfolio(String address, {PageCursor? startAfter}) async => PortfolioPage.end;
 
   @override
-  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating}) async => QueryPage.end;
+  Future<QueryPage> paginateAllWorkers({bool? reset, String? service, String? location, bool? byRating, int? limit}) async => QueryPage.end;
 }
 
 /// Where the report sheet files: what it was given.

@@ -14,6 +14,7 @@ import 'package:real_state/ui/widgets/contractor_card.dart';
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/list_footer.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:real_state/ui/pages/each_worker_page.dart';
 
 
@@ -26,7 +27,12 @@ class WorkersByRatingPage extends StatefulWidget {
   State<WorkersByRatingPage> createState() => WorkersByRatingPageState();
 }
 
-class WorkersByRatingPageState extends State<WorkersByRatingPage> {
+class WorkersByRatingPageState extends State<WorkersByRatingPage> with ReadsAgainWhenShown<WorkersByRatingPage> {
+  /// Shown again, or a push heard while it is shown: the list read again as far as it was walked, quietly
+  /// ([UsersCubit.readWorkersByRatingAgain]).
+  @override
+  Future<void> readAgain() => usersCubit.readWorkersByRatingAgain();
+
   TextEditingController serviceController = TextEditingController();
 
   bool wasPaginating = false;
@@ -88,6 +94,10 @@ class WorkersByRatingPageState extends State<WorkersByRatingPage> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _loadMore();
       });
+    } else {
+      // Opened over the rows the cubit holds — the home carousel's, as fresh as the home was last shown: drawn at once,
+      // and read again behind them (the owner, 12 Nov 2026: «update any page you navigate to it»).
+      usersCubit.readWorkersByRatingAgain();
     }
     super.initState();
   }
