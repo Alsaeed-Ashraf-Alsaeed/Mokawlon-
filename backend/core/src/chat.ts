@@ -14,11 +14,15 @@
 // SYMMETRIC BY CHOICE, not by inheritance: the blocker loses the thread too, as they already
 // lost the send (decision P refuses both directions) — a block closes the pair, and nothing is
 // erased, so lifting it restores the history to both (c8 measured both arms, batch 40 fix).
-import type { Queryer } from './properties.ts';
+import { publishedCount, type Queryer } from './properties.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
+// deals.ts imports this module (dealThreadSql), so its exports are read only inside functions, never while this module loads.
+import { dealStateSql, type DealState } from './deals.ts';
+import { ratingSummaryColumns, ratingSummaryFrom } from './ratings.ts';
+import type { Trade } from './contractor-detail.ts';
 export { BadCursorError };
 /** The two keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
  *  time to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST tail of
@@ -68,6 +72,73 @@ export interface Thread {
   closedAt: string | null;
   /** How it is closed: 'agreed', the pair who agreed, who keep writing; 'readOnly', everyone else. Null while it is open. */
   closedAs: ClosedAs | null;
+  /** The card's details of the advert the thread is about (§6.3; the owner, 13 Nov 2026: «all these details should appear in the
+   *  chats page in the cards», ~17:42; «3-no photos neede the card is compact but has more detaisl», ~18:10): read as the caller
+   *  reads the advert, its status from its own row and live view. Null for a general chat. No photograph (Q3). */
+  about: ThreadAbout | null;
+  /** The other person, on a people chat only (a general one, a sponsored ad's; §19.4): what their own public profile shows this
+   *  caller, through the same door the room's header opens (`public_profile('thread', …)`). Null on every other chat, and for a
+   *  person who has left or is suspended. */
+  person: ThreadPerson | null;
+}
+
+/** What each kind of advert's status can be on a card (§6.3). 'live' is the advert's live view's own answer. */
+export const ABOUT_STATUSES = {
+  property: ['live', 'reserved', 'closed', 'paused', 'expired', 'review', 'withdrawn', 'removed'],
+  listing: ['live', 'reserved', 'sold', 'paused', 'expired', 'review', 'withdrawn', 'removed'],
+  request: ['open', 'inProgress', 'completed', 'closed', 'cancelled', 'withdrawn', 'removed'],
+  sponsoredAd: ['live', 'paused', 'expired', 'review', 'withdrawn', 'removed'],
+} as const;
+/** An advert that is gone: withdrawn by its owner, or removed (taken down, rejected, under review or hidden for this caller). */
+export type GoneStatus = 'withdrawn' | 'removed';
+/** The pair's newest deal on the advert (a property's or a good's): its state as the strip reads it, and whether the caller is its
+ *  owner, the publisher who asked «تم الاتفاق» (a boolean, as every `mine` on the card). */
+export interface AboutDeal { state: DealState; mine: boolean }
+export interface PropertyAbout {
+  kind: 'property'; title: string; mine: boolean;
+  status: Exclude<typeof ABOUT_STATUSES.property[number], GoneStatus>;
+  propertyType: string | null; offerType: string | null; offerGroup: string | null;
+  price: number | null; priceNegotiable: boolean; area: number | null; bedrooms: number | null; bathrooms: number | null;
+  cityId: number | null; districtId: number | null; deal: AboutDeal | null;
+}
+export interface ListingAbout {
+  kind: 'listing'; title: string; mine: boolean;
+  status: Exclude<typeof ABOUT_STATUSES.listing[number], GoneStatus>;
+  categoryKey: string | null; condition: string | null; price: number | null; priceText: string; priceUnit: string | null;
+  priceNegotiable: boolean; cityId: number | null; districtId: number | null; deal: AboutDeal | null;
+}
+export interface RequestAbout {
+  kind: 'request'; title: string; mine: boolean;
+  status: Exclude<typeof ABOUT_STATUSES.request[number], GoneStatus>;
+  projectTypeKey: string | null; trades: number[]; budgetMin: number | null; budgetMax: number | null; isUrgent: boolean;
+  applicationsCount: number; cityId: number | null; districtId: number | null;
+  /** The contractor party's quote on the project (its application's status), null when they sent none. */
+  quote: string | null;
+  /** Their hire: 'hired', 'done' (the work completed) or 'cancelled'; null when they were never hired. */
+  hire: 'hired' | 'done' | 'cancelled' | null;
+}
+export interface SponsoredAbout {
+  kind: 'sponsoredAd'; title: string; mine: boolean;
+  status: Exclude<typeof ABOUT_STATUSES.sponsoredAd[number], GoneStatus>;
+  price: number | null; priceText: string; cityId: number | null;
+}
+/** A gone advert's card: what it was and whose, when the caller can still read its row; its status alone when it cannot. No fact
+ *  and no price (§6.3: a withdrawn advert's photographs are let go, a removed one is hidden by row security or a moderator). */
+export interface GoneAbout { kind: ThreadAdvertKind; status: GoneStatus; title?: string; mine?: boolean }
+export type ThreadAbout = PropertyAbout | ListingAbout | RequestAbout | SponsoredAbout | GoneAbout;
+
+/** The other person on a people chat, as their public profile shows them to this caller. Never an id, a phone, an email or a
+ *  licence: these six keys are the whole object. */
+export interface ThreadPerson {
+  kind: 'contractor' | 'customer';
+  /** Their account's city, by name. */
+  city: string | null;
+  verified: boolean;
+  nafathVerified: boolean;
+  /** Every rating they received, of every kind, as their profile's card counts it (ratings.ts's overall); null at none. */
+  rating: { avg: number; count: number } | null;
+  /** A contractor's first three trades, as their page lists them (C2's shape and order); [] for a customer. */
+  trades: Trade[];
 }
 
 /** What a thread can be about (0436's `conversations.advert_kind`). */
@@ -114,19 +185,24 @@ const THREAD_COLUMNS = `t.id, t.party_low, t.party_high, t.project_summary, t.re
         t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, t.gone_low, t.gone_high,
         t.closed_at, t.closed_as, app_account_id() AS me`;
 
+/** The other party's id on a row that selected THREAD_COLUMNS. */
+const otherOf = (r: Record<string, unknown>): string =>
+  String(String(r.party_low) === String(r.me) ? r.party_high : r.party_low);
+
+/** A thread as J1 and J3 send it: a row that selected THREAD_COLUMNS and the card's decoration (cardSql). */
 const thread = (r: Record<string, unknown>): Thread => {
   const me = String(r.me);
   const low = String(r.party_low) === me;
+  const advertKind = (THREAD_ADVERT_KINDS as readonly unknown[]).includes(r.advert_kind) ? r.advert_kind as ThreadAdvertKind : null;
   return {
     id: String(r.id),
-    otherId: String(low ? r.party_high : r.party_low),
+    otherId: otherOf(r),
     otherName: String((low ? r.name_high : r.name_low) ?? ''),
     otherImageUrl: String((low ? r.image_high : r.image_low) ?? ''),
     otherGone: (low ? r.gone_high : r.gone_low) === true,
     projectSummary: String(r.project_summary ?? ''),
     requestId: r.request_id === null || r.request_id === undefined ? null : String(r.request_id),
-    advertKind: (THREAD_ADVERT_KINDS as readonly unknown[]).includes(r.advert_kind)
-      ? r.advert_kind as ThreadAdvertKind : null,
+    advertKind,
     advertId: r.advert_kind === null || r.advert_kind === undefined || r.advert_id === null || r.advert_id === undefined
       ? null : String(r.advert_id),
     lastMessageText: String(r.last_message_text ?? ''),
@@ -138,8 +214,184 @@ const thread = (r: Record<string, unknown>): Thread => {
     // Matched as stored: a value this build does not know reads as open, never as one of the two (a parser's fallback is a
     // member of every set it is tested against).
     closedAs: (CLOSED_AS as readonly unknown[]).includes(r.closed_as) ? r.closed_as as ClosedAs : null,
+    about: aboutOf(advertKind, r.about),
+    person: personOf(r.person),
   };
 };
+
+/**
+ * THE CARD (§6.3, §19.4), as SQL over a thread row aliased `th` that selected THREAD_COLUMNS: `about` and `person`, one subquery
+ * each per row, in the SELECT list of a query over a page ALREADY CUT (J1's outer query, J3's one row), so it runs for the rows sent
+ * and never for the caller's other threads (LESSONS 2771: decorate a keyset page per row; the plan test in chat-cards.db.test.ts).
+ * Everything is read AS THE CALLER: the advert under its own row policy (unreadable is the gone card), its deal, quote and hire under
+ * theirs, the person through their public profile's own door. Built per call: deals.ts imports this module, so its exports are not
+ * there while this one loads.
+ *
+ * `about` per kind, its status in this order: a deleted advert is gone (`goneSql`); a rejected one removed; then closed or sold, under
+ * review, live or reserved by the live view itself, paused, and expired (its run or its licence ran out). A request's status is its
+ * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected. The facts go out only for an advert
+ * that is not gone (aboutOf). No photograph is read (Q3). The aliases (`p`, `g`, `rq`, `s`, `pp`) are what the plan test finds.
+ *
+ * `person` only on a people chat (a general one, a sponsored ad's): public_profile('thread', id), the room header's own door, so a
+ * deleted or suspended person, and a blocked pair, give null. A contractor's trades are read only through the directory row that
+ * made them one (`owner_visible`), the first three by their own order.
+ */
+function cardSql(): string {
+  /** The party of `th` who is not the advert's owner (`owner`, an SQL expression). */
+  const other = (owner: string): string => `CASE WHEN th.party_low = ${owner} THEN th.party_high ELSE th.party_low END`;
+  const property = `(SELECT jsonb_build_object(
+          'title', p.title, 'mine', p.owner_id = app_account_id(),
+          'status', CASE WHEN p.deleted_at IS NOT NULL THEN ${goneSql('p', 'p.owner_id', 'property')}
+                         WHEN p.status = 'rejected' THEN 'removed'
+                         WHEN p.deal_status = 'closed' THEN 'closed'
+                         WHEN p.status = 'pending' THEN 'review'
+                         WHEN EXISTS (SELECT 1 FROM properties_live v WHERE v.id = p.id)
+                              THEN CASE WHEN p.deal_status = 'reserved' THEN 'reserved' ELSE 'live' END
+                         WHEN NOT p.is_active THEN 'paused'
+                         ELSE 'expired' END,
+          'property_type', p.property_type, 'offer_type', p.offer_type, 'offer_group', p.offer_group,
+          'price', p.price, 'price_negotiable', p.price_negotiable, 'area', p.area,
+          'bedrooms', ${publishedCount('bedrooms')}, 'bathrooms', ${publishedCount('bathrooms')},
+          'city_id', p.city_id, 'district_id', p.district_id,
+          'deal', (SELECT jsonb_build_object('state', ${dealStateSql('property')}, 'mine', d.owner_id = app_account_id())
+                     FROM property_deals d
+                    WHERE d.property_id = p.id AND d.owner_id = p.owner_id AND d.taker_id = ${other('p.owner_id')}
+                    ORDER BY d.proposed_at DESC, d.id DESC LIMIT 1))
+        FROM properties p WHERE p.id = th.advert_id)`;
+  const listing = `(SELECT jsonb_build_object(
+          'title', g.title, 'mine', g.owner_id = app_account_id(),
+          'status', CASE WHEN g.deleted_at IS NOT NULL THEN ${goneSql('g', 'g.owner_id', 'good')}
+                         WHEN g.status = 'rejected' THEN 'removed'
+                         WHEN g.deal_status = 'sold' THEN 'sold'
+                         WHEN g.status = 'pending' THEN 'review'
+                         WHEN EXISTS (SELECT 1 FROM listings_live v WHERE v.id = g.id)
+                              THEN CASE WHEN g.deal_status = 'reserved' THEN 'reserved' ELSE 'live' END
+                         WHEN NOT g.is_active THEN 'paused'
+                         ELSE 'expired' END,
+          'category_key', g.category_key, 'condition', g.condition, 'price', g.price, 'price_text', g.price_text,
+          'price_unit', g.price_unit, 'price_negotiable', g.price_negotiable, 'city_id', g.city_id, 'district_id', g.district_id,
+          'deal', (SELECT jsonb_build_object('state', ${dealStateSql('good')}, 'mine', d.owner_id = app_account_id())
+                     FROM listing_deals d
+                    WHERE d.listing_id = g.id AND d.owner_id = g.owner_id AND d.taker_id = ${other('g.owner_id')}
+                    ORDER BY d.proposed_at DESC, d.id DESC LIMIT 1))
+        FROM listings g WHERE g.id = th.advert_id)`;
+  const request = `(SELECT jsonb_build_object(
+          'title', left(rq.details, 200), 'mine', rq.customer_id = app_account_id(),
+          'status', CASE WHEN rq.deleted_at IS NOT NULL THEN ${goneSql('rq', 'rq.customer_id', 'askedService')}
+                         WHEN rq.status IN ('pending', 'rejected') THEN 'removed'
+                         WHEN rq.status = 'closed' AND rq.cancelled_at IS NOT NULL THEN 'cancelled'
+                         ELSE rq.status::text END,
+          'project_type_key', rq.project_type_key,
+          'trades', coalesce((SELECT jsonb_agg(x.trade_id ORDER BY x.ordinal) FROM request_trades x WHERE x.request_id = rq.id), '[]'::jsonb),
+          'budget_min', rq.budget_min, 'budget_max', rq.budget_max, 'is_urgent', rq.is_urgent,
+          'applications_count', rq.applications_count, 'city_id', rq.city_id, 'district_id', rq.district_id,
+          'quote', (SELECT a.status::text FROM applications a WHERE a.request_id = rq.id AND a.contractor_id = ${other('rq.customer_id')}),
+          'hire', (SELECT CASE WHEN e.cancelled_at IS NOT NULL THEN 'cancelled' WHEN e.completed_at IS NOT NULL THEN 'done' ELSE 'hired' END
+                     FROM engagements e WHERE e.request_id = rq.id AND e.contractor_id = ${other('rq.customer_id')}))
+        FROM requests rq WHERE rq.id = th.advert_id)`;
+  const sponsored = `(SELECT jsonb_build_object(
+          'title', s.title, 'mine', s.publisher_id = app_account_id(),
+          'status', CASE WHEN s.deleted_at IS NOT NULL THEN ${goneSql('s', 's.publisher_id', 'sponsoredAd')}
+                         WHEN s.status = 'rejected' THEN 'removed'
+                         WHEN s.status = 'pending' THEN 'review'
+                         WHEN EXISTS (SELECT 1 FROM sponsored_ads_live v WHERE v.id = s.id) THEN 'live'
+                         WHEN NOT s.is_active THEN 'paused'
+                         ELSE 'expired' END,
+          'price', s.price, 'price_text', s.price_text, 'city_id', s.city_id)
+        FROM sponsored_ads s WHERE s.id = th.advert_id)`;
+  const person = `(SELECT to_jsonb(z) FROM (
+          SELECT pp.kind, pp.city, pp.verified, pp.nafath_verified, ${ratingSummaryColumns('pp')},
+                 CASE WHEN pp.kind = 'contractor' THEN
+                   (SELECT coalesce(jsonb_agg(jsonb_build_object('tradeId', c.trade_id, 'ordinal', c.ordinal, 'isPrimary', c.is_primary)
+                                              ORDER BY c.ordinal), '[]'::jsonb)
+                      FROM (SELECT ct.trade_id, ct.ordinal, ct.is_primary
+                              FROM contractor_directory cd JOIN contractor_trades ct ON ct.account_id = cd.id
+                             WHERE cd.id = CASE WHEN th.party_low = app_account_id() THEN th.party_high ELSE th.party_low END
+                               AND cd.owner_visible
+                             ORDER BY ct.ordinal LIMIT 3) c)
+                 END AS trades
+            FROM public_profile('thread', th.id::text) pp) z)`;
+  return `CASE th.advert_kind WHEN 'property' THEN ${property} WHEN 'listing' THEN ${listing}
+                              WHEN 'request' THEN ${request} WHEN 'sponsoredAd' THEN ${sponsored} END AS about,
+          CASE WHEN ${peopleSql('th.advert_kind')} THEN ${person} END AS person`;
+}
+
+/**
+ * A DELETED advert's status. Its owner reads 'withdrawn', or 'removed' while a moderator's takedown of it stands (0384's door, which
+ * answers only about the caller's own row). ANYONE ELSE READS 'removed': a takedown hides by the same `deleted_at` a withdrawal writes,
+ * and only `reports`, the moderators' alone, tells the two apart, so this caller cannot; «غير متاح» is what the close notice already
+ * told them («لم يعد متاحًا»). Either way the card carries no fact and no price.
+ */
+const goneSql = (row: string, owner: string, report: 'property' | 'good' | 'askedService' | 'sponsoredAd'): string =>
+  `CASE WHEN ${owner} = app_account_id() AND NOT my_content_taken_down('${report}', ${row}.id, ${row}.deleted_at)
+             THEN 'withdrawn' ELSE 'removed' END`;
+
+/**
+ * `about` on the wire, from cardSql's object: an allowlist, field by field, so nothing the SQL selects rides out unnamed. A gone
+ * advert (withdrawn or removed) carries its kind, title, status and whose it is, and NO FACT AND NO PRICE; an advert the caller cannot
+ * read at all, its kind and 'removed'. A closed, sold, expired or paused one carries everything (Q1, the owner: «1-yes»). A status
+ * this build does not list is a gone one: the disclosure fails closed.
+ */
+function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null {
+  if (kind === null) return null;
+  if (v === null || v === undefined || typeof v !== 'object') return { kind, status: 'removed' };
+  const r = v as Record<string, unknown>;
+  const title = String(r.title ?? ''), mine = r.mine === true;
+  const listed = (ABOUT_STATUSES[kind] as readonly string[]).includes(String(r.status));
+  const status = listed ? String(r.status) : 'removed';
+  if (status === 'withdrawn' || status === 'removed') return { kind, title, status, mine };
+  const num = (x: unknown): number | null => (x === null || x === undefined ? null : Number(x));
+  const str = (x: unknown): string | null => (x === null || x === undefined ? null : String(x));
+  const deal = (x: unknown): AboutDeal | null => {
+    if (x === null || x === undefined || typeof x !== 'object') return null;
+    const d = x as Record<string, unknown>;
+    return { state: String(d.state) as DealState, mine: d.mine === true };
+  };
+  switch (kind) {
+    case 'property': return {
+      kind, title, mine, status: status as PropertyAbout['status'],
+      propertyType: str(r.property_type), offerType: str(r.offer_type), offerGroup: str(r.offer_group),
+      // The board's own reading: a price is stated or null; an area of 0 is the sentinel for none (properties.ts, statedNum).
+      price: num(r.price), priceNegotiable: r.price_negotiable === true, area: num(r.area) === 0 ? null : num(r.area),
+      bedrooms: num(r.bedrooms), bathrooms: num(r.bathrooms), cityId: num(r.city_id), districtId: num(r.district_id),
+      deal: deal(r.deal),
+    };
+    case 'listing': return {
+      kind, title, mine, status: status as ListingAbout['status'],
+      categoryKey: str(r.category_key), condition: str(r.condition), price: num(r.price), priceText: String(r.price_text ?? ''),
+      priceUnit: str(r.price_unit), priceNegotiable: r.price_negotiable === true, cityId: num(r.city_id), districtId: num(r.district_id),
+      deal: deal(r.deal),
+    };
+    case 'request': return {
+      kind, title, mine, status: status as RequestAbout['status'],
+      projectTypeKey: str(r.project_type_key), trades: Array.isArray(r.trades) ? r.trades.map((t) => Number(t)) : [],
+      budgetMin: num(r.budget_min), budgetMax: num(r.budget_max), isUrgent: r.is_urgent === true,
+      applicationsCount: Number(r.applications_count ?? 0), cityId: num(r.city_id), districtId: num(r.district_id),
+      quote: str(r.quote), hire: r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null,
+    };
+    case 'sponsoredAd': return {
+      kind, title, mine, status: status as SponsoredAbout['status'],
+      price: num(r.price), priceText: String(r.price_text ?? ''), cityId: num(r.city_id),
+    };
+  }
+}
+
+/** `person` on the wire, from cardSql's row of public_profile: the six keys of ThreadPerson and nothing else. */
+function personOf(v: unknown): ThreadPerson | null {
+  if (v === null || v === undefined || typeof v !== 'object') return null;
+  const r = v as Record<string, unknown>;
+  const overall = ratingSummaryFrom(r).overall;
+  return {
+    kind: r.kind === 'contractor' ? 'contractor' : 'customer',
+    city: typeof r.city === 'string' ? r.city : null,
+    verified: r.verified === true,
+    nafathVerified: r.nafath_verified === true,
+    rating: overall.count > 0 && overall.avg !== null ? { avg: overall.avg, count: overall.count } : null,
+    trades: Array.isArray(r.trades)
+      ? (r.trades as Record<string, unknown>[]).map((t) => ({ tradeId: Number(t.tradeId), ordinal: Number(t.ordinal), isPrimary: t.isPrimary === true }))
+      : [],
+  };
+}
 
 /**
  * A photograph sent through J5 (0364) is a private object: its row holds the store's KEY, which no reader is shown. It
@@ -205,11 +457,16 @@ export async function myThreads(tx: Queryer, opts: ThreadsQuery = {}): Promise<P
     const c = keys(opts.cursor, tab);
     where.push(`(coalesce(t.last_message_at, t.created_at), t.id) < (${bind(c.at)}::timestamptz, ${bind(c.id)}::uuid)`);
   }
+  // TWO LEVELS (§6.1): the inner query filters, keysets and cuts the page; the outer one decorates the page's rows with the card
+  // (cardSql), at most limit + 1 of them, and orders them again by the same keys. The card is never read for a thread the page
+  // does not send, however many threads the caller has (the plan test in chat-cards.db.test.ts, at 3,000).
   const { rows } = await tx.query(
-    `SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key FROM chat_threads_open t
-      ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
-      ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
-      LIMIT ${bind(limit + 1)}`, params);
+    `SELECT th.*, ${cardSql()}
+       FROM (SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key FROM chat_threads_open t
+              ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
+              ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
+              LIMIT ${bind(limit + 1)}) th
+      ORDER BY coalesce(th.last_message_at, th.created_at) DESC, th.id DESC`, params);
   const items = rows.slice(0, limit).map(thread);
   const last = rows[limit - 1];
   const nextCursor = rows.length > limit && last ? cursorFor(last, tab) : null;
@@ -258,8 +515,8 @@ export type OpenOutcome =
  * party's, is `unknown_request` — conversation_open's `conversation_advert`, named — rather than a failure; an advert that is
  * neither party's is `unknown` (by advert, the owner is read from the advert itself, so only a race can reach it).
  *
- * The answer's `otherId` is the other party as J3 names them on this thread at this moment, read through J3's own query
- * (`threadRow`), so the answer says nothing J3 does not already say to the same caller: by advert it is the advertiser's
+ * The answer's `otherId` is the other party as J3 names them on this thread at this moment, read through J3's own view and
+ * columns (`threadOther`, with no card), so the answer says nothing J3 does not already say to the same caller: by advert it is the advertiser's
  * id, known to the people who message them (owner, 27 Oct 2026); and it is `null` exactly when J3 answers 404 — a pair
  * blocked AFTER their thread exists, whose thread is found (0150: a block is checked on creation only) and closed, or,
  * when a block commits during the call itself, a thread this call created (`created: true`); J3 answers 404 on it too.
@@ -294,7 +551,7 @@ export async function openThread(
       default: throw err;
     }
   }
-  return { outcome: 'opened', id, created: !had, otherId: (await threadRow(tx, id))?.otherId ?? null };
+  return { outcome: 'opened', id, created: !had, otherId: await threadOther(tx, id) };
 }
 
 /**
@@ -432,9 +689,18 @@ export async function threadIsOpen(tx: Queryer, id: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** The thread `id` as J3 reads it, and J2's `otherId` with it. `null` for a non-party or a pair a block has closed. */
-async function threadRow(tx: Queryer, id: string): Promise<Thread | null> {
+/** J2's `otherId`: the other party of thread `id` as J3 names them, through J3's own view and columns, with no card read (J2
+ *  needs only the id). `null` for a non-party or a pair a block has closed. */
+async function threadOther(tx: Queryer, id: string): Promise<string | null> {
   const { rows: [t] } = await tx.query(`SELECT ${THREAD_COLUMNS} FROM chat_threads_open t WHERE t.id = $1`, [id]);
+  return t ? otherOf(t) : null;
+}
+
+/** The thread `id` as J3 reads it: J1's row, with the card (§6.2: the room reads `closedAs`, and the app's list takes a J3 thread
+ *  in as a card). One row, so the card's few primary-key reads once. `null` for a non-party or a pair a block has closed. */
+async function threadRow(tx: Queryer, id: string): Promise<Thread | null> {
+  const { rows: [t] } = await tx.query(
+    `SELECT th.*, ${cardSql()} FROM (SELECT ${THREAD_COLUMNS} FROM chat_threads_open t WHERE t.id = $1) th`, [id]);
   return t ? thread(t) : null;
 }
 

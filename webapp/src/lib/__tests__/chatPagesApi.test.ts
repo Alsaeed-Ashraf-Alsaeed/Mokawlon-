@@ -20,13 +20,15 @@ vi.mock("@/lib/auth/account", () => ({
     const tx = {
       query: async (text: string, values?: unknown[]) => {
         server.tx.push({ text, values });
+        // J3 first: since the chat card (13 Nov 2026) its one row is read with the card's subqueries, and those order their
+        // own rows (a deal, a contractor's trades), so «ORDER BY» alone no longer tells J1 from it.
+        if (text.includes("FROM chat_threads_open t WHERE t.id = $1")) {
+          return { rows: server.threads.filter((t) => t.id === values?.[0]) };
+        }
         if (text.includes("FROM chat_threads_open t") && text.includes("ORDER BY")) {
           // J1's limit is its last parameter: since the chats page's tabs (13 Nov 2026) J1 binds what it uses, so a first page
           // with no tab binds the limit alone, and a next page the cursor's two keys before it.
           return { rows: server.threads.slice(0, Number(values?.[values.length - 1])) };
-        }
-        if (text.includes("FROM chat_threads_open t WHERE t.id = $1")) {
-          return { rows: server.threads.filter((t) => t.id === values?.[0]) };
         }
         if (text.includes("FROM messages m")) return { rows: server.messages.slice(0, Number(values?.[2])) };
         return { rows: [] };

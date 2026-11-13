@@ -82,17 +82,26 @@ const KINDS = ['property', 'good'] as const;
 const dealThreadOf = (k: DealKind, a: string): string => dealThreadSql(
   `LEAST(${a}.owner_id, ${a}.taker_id)`, `GREATEST(${a}.owner_id, ${a}.taker_id)`, SIDES[k].contact, `${a}.${SIDES[k].advert}`);
 
-// What both parties read about a deal, from one kind's table aliased `d`. `state` as the reader sees it: a proposal whose advert left
-// the live set BY TIME reads 'voided' (the door writes the same when it is tried). `review` the deal's one live rating (a taken-down
-// one reads as none: row security alone lets a LISTED moderator who owns the deal read it once the code gate is open, 0403); `can_rate`
-// through the button's question (property_review_can_write 0402/0406, listing_review_can_write 0413), which also sees a taken-down
-// rating: it is the door's own rule.
+/**
+ * A deal's state AS ITS READER SEES IT, as SQL over one kind's deal row aliased `a`: a proposal whose advert left the live set BY TIME
+ * (its run ended, its licence lapsed) changed no row, so no trigger voided it; it reads 'voided' here, from the live view itself, and
+ * the answer door writes the same finding when the person named tries it. ONE definition: the deal reads below (dealColumns: the
+ * strip, the deal by id, the banner) and the chat card's `deal` (chat.ts, J1 and J3) read it from here, so a card never calls a deal
+ * open that the strip calls voided.
+ */
+export const dealStateSql = (k: DealKind, a = 'd'): string =>
+  `CASE WHEN ${a}.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].live} l WHERE l.id = ${a}.${SIDES[k].advert})
+             THEN 'voided' ELSE ${a}.state::text END`;
+
+// What both parties read about a deal, from one kind's table aliased `d`. `state` as the reader sees it (dealStateSql). `review` the
+// deal's one live rating (a taken-down one reads as none: row security alone lets a LISTED moderator who owns the deal read it once the
+// code gate is open, 0403); `can_rate` through the button's question (property_review_can_write 0402/0406, listing_review_can_write
+// 0413), which also sees a taken-down rating: it is the door's own rule.
 const dealColumns = (k: DealKind): string => {
   const t = SIDES[k];
   return `'${k}' AS kind, d.id, d.${t.advert} AS advert_id, d.${t.title} AS advert_title, d.proposed_at, d.answered_at,
         (d.owner_id = app_account_id()) AS is_owner,
-        CASE WHEN d.state = 'proposed' AND NOT EXISTS (SELECT 1 FROM ${t.live} l WHERE l.id = d.${t.advert})
-             THEN 'voided' ELSE d.state::text END AS state,
+        ${dealStateSql(k)} AS state,
         (SELECT jsonb_build_object('id', r.id, 'rate', r.rate, 'body', r.body, 'writtenAt', r.written_at,
                                    'reply', r.reply, 'repliedAt', r.replied_at)
            FROM ${t.reviews} r WHERE r.deal_id = d.id AND r.deleted_at IS NULL) AS review,

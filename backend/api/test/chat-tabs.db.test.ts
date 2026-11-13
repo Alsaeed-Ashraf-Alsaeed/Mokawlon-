@@ -299,10 +299,10 @@ describe('the chats page\'s tabs (J1 state and kind)', () => {
     assert.deepEqual(ids(rows), before);
     assert.ok(rows.some((r) => r.closedAt !== null) && rows.some((r) => bucket(r.advertKind) === 'people'),
       'the call with no tab must list closed and people chats');
-    // The fields it always sent, and the two this batch adds.
+    // The fields it always sent, and the four the closed-chats batches add (closedAt, closedAs; the card's about and person).
     const first = (await get('C', { limit: 1 })).json().items[0] as Record<string, unknown>;
-    assert.deepEqual(Object.keys(first).sort(), ['advertId', 'advertKind', 'closedAs', 'closedAt', 'createdAt', 'id', 'lastMessageAt',
-      'lastMessageMine', 'lastMessageText', 'otherGone', 'otherId', 'otherImageUrl', 'otherName', 'projectSummary', 'requestId', 'unread']);
+    assert.deepEqual(Object.keys(first).sort(), ['about', 'advertId', 'advertKind', 'closedAs', 'closedAt', 'createdAt', 'id', 'lastMessageAt',
+      'lastMessageMine', 'lastMessageText', 'otherGone', 'otherId', 'otherImageUrl', 'otherName', 'person', 'projectSummary', 'requestId', 'unread']);
   });
 
   test('a state or a kind the route does not know is 400, and so is any other field: the querystring is closed', async (t) => {

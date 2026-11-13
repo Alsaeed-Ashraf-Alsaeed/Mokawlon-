@@ -9,8 +9,9 @@ import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
   BadCursorError, chatPhoto, chatUnreadTabs, markRead, myThreads, olderMessages, openThread, openThreadAsHired, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
-  CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSED_AS, THREAD_ADVERT_KINDS, type Advert, type ChatTabKind, type ChatTabState,
+  ABOUT_STATUSES, CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSED_AS, THREAD_ADVERT_KINDS, type Advert, type ChatTabKind, type ChatTabState,
 } from '../../core/src/chat.ts';
+import { DEAL_STATES } from '../../core/src/deals.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
@@ -34,6 +35,44 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
   const { signedIn } = guards(deps);
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const REFUSALS = { ...errorResponses, 400: ERROR_WITH_FIELD, 403: ERROR_WITH_FIELD, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD };
+  // The card's details of the advert a thread is about (core's aboutOf; §6.3): one shape for the four kinds, each field named, so
+  // nothing core does not name can ride out. A gone advert sends kind, title, status and mine alone; an unreadable one, kind and
+  // status. No photograph, no phone, no licence number.
+  const ABOUT = {
+    type: 'object', additionalProperties: false, required: ['kind', 'status'],
+    properties: {
+      kind: { type: 'string', enum: [...THREAD_ADVERT_KINDS] }, title: { type: 'string' }, mine: { type: 'boolean' },
+      status: { type: 'string', enum: [...new Set(Object.values(ABOUT_STATUSES).flat())] },
+      propertyType: { type: ['string', 'null'] }, offerType: { type: ['string', 'null'] }, offerGroup: { type: ['string', 'null'] },
+      price: { type: ['number', 'null'] }, priceNegotiable: { type: 'boolean' }, area: { type: ['number', 'null'] },
+      bedrooms: { type: ['integer', 'null'] }, bathrooms: { type: ['integer', 'null'] },
+      categoryKey: { type: ['string', 'null'] }, condition: { type: ['string', 'null'] }, priceText: { type: 'string' },
+      priceUnit: { type: ['string', 'null'] },
+      projectTypeKey: { type: ['string', 'null'] }, trades: { type: 'array', items: { type: 'integer' } },
+      budgetMin: { type: ['number', 'null'] }, budgetMax: { type: ['number', 'null'] }, isUrgent: { type: 'boolean' },
+      applicationsCount: { type: 'integer' },
+      cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      // The pair's newest deal on a property or a good: its state as the strip reads it, and whether the caller is its owner (the
+      // publisher who asked «تم الاتفاق»), a boolean as every `mine` here.
+      deal: { anyOf: [{ type: 'object', additionalProperties: false, required: ['state', 'mine'],
+        properties: { state: { type: 'string', enum: [...DEAL_STATES] }, mine: { type: 'boolean' } } }, { type: 'null' }] },
+      // A project's: the contractor party's quote (its application's status) and hire.
+      quote: { type: ['string', 'null'] }, hire: { type: ['string', 'null'], enum: ['hired', 'done', 'cancelled', null] },
+    },
+  } as const;
+  // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no
+  // id, phone, email or licence among them.
+  const PERSON = {
+    type: 'object', additionalProperties: false, required: ['kind', 'city', 'verified', 'nafathVerified', 'rating', 'trades'],
+    properties: {
+      kind: { type: 'string', enum: ['contractor', 'customer'] }, city: { type: ['string', 'null'] },
+      verified: { type: 'boolean' }, nafathVerified: { type: 'boolean' },
+      rating: { anyOf: [{ type: 'object', additionalProperties: false, required: ['avg', 'count'],
+        properties: { avg: { type: 'number' }, count: { type: 'integer' } } }, { type: 'null' }] },
+      trades: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['tradeId', 'ordinal', 'isPrimary'],
+        properties: { tradeId: { type: 'integer' }, ordinal: { type: 'integer' }, isPrimary: { type: 'boolean' } } } },
+    },
+  } as const;
   const THREAD = {
     type: 'object',
     properties: {
@@ -49,8 +88,10 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       unread: { type: 'integer' }, createdAt: { type: 'string' },
       // The chat closed with its advert (0447): when, and whether this pair still writes ('agreed') or reads only. Null while open.
       closedAt: { type: ['string', 'null'] }, closedAs: { type: ['string', 'null'], enum: [...CLOSED_AS, null] },
+      // The card (§6.3, §19.4): the advert's details, null for a general chat; the person, on a people chat only.
+      about: { anyOf: [ABOUT, { type: 'null' }] }, person: { anyOf: [PERSON, { type: 'null' }] },
     },
-    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'otherGone', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt', 'closedAt', 'closedAs'],
+    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'otherGone', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt', 'closedAt', 'closedAs', 'about', 'person'],
   } as const;
   /** One row of the chats page's tab counts (J8's `tabs`). */
   const TAB_COUNTS = {
