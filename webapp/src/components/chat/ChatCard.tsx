@@ -12,6 +12,9 @@ import {
  * One conversation on «المحادثات», the approved compact card (chat_card.dart), in the site's own card: who, their role and
  * marks, when; the person's line on a people chat; the last message and the unread count; then what the chat is about in one
  * tinted panel. Everything it says is `chatCardView`'s; this only draws it. No photograph of a listing.
+ *
+ * Each line the app draws on one line with an ellipsis is a div with `truncate`, never a paragraph: globals.css's unlayered
+ * `p, li { text-wrap: pretty }` beats Tailwind's layered `.truncate`, so a paragraph given `truncate` wraps instead.
  */
 export function ChatCard({ view: v }: { view: ChatCardView }) {
   const unread = v.unread > 0;
@@ -25,7 +28,7 @@ export function ChatCard({ view: v }: { view: ChatCardView }) {
         <Avatar avatar={v.avatar} unread={unread} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <p className="flex min-w-0 flex-1 items-center gap-1.5">
+            <div className="flex min-w-0 flex-1 items-center gap-1.5">
               <span className={`truncate text-[15px] ${unread ? "font-bold" : "font-semibold"} ${v.gone ? "text-ink-faint" : "text-ink"}`}>
                 {v.name}
               </span>
@@ -44,11 +47,11 @@ export function ChatCard({ view: v }: { view: ChatCardView }) {
                   <Icon name="shield" size={15} />
                 </span>
               )}
-            </p>
+            </div>
             <span className={`shrink-0 text-xs ${unread ? "font-bold text-accent" : "text-ink-faint"}`}>{v.time}</span>
           </div>
           {v.personLine && (
-            <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-ink-muted">
+            <div className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-ink-muted">
               {[
                 v.personLine.city && <span key="city">{v.personLine.city}</span>,
                 v.personLine.rating && (
@@ -59,10 +62,10 @@ export function ChatCard({ view: v }: { view: ChatCardView }) {
                 ),
                 v.personLine.trades && <span key="trades" className="truncate">{v.personLine.trades}</span>,
               ].filter(Boolean).flatMap((part, i) => (i === 0 ? [part] : [<span key={`dot-${i}`} aria-hidden="true">·</span>, part]))}
-            </p>
+            </div>
           )}
           <div className="mt-1 flex items-center gap-2">
-            <p className={`min-w-0 flex-1 truncate text-sm ${unread ? "text-ink" : "text-ink-muted"}`}>{v.last}</p>
+            <div className={`min-w-0 flex-1 truncate text-sm ${unread ? "text-ink" : "text-ink-muted"}`}>{v.last}</div>
             {v.unreadLabel && (
               <span className="grid min-w-6 shrink-0 place-items-center rounded-full bg-accent px-1.5 py-0.5 text-xs font-bold tabular-nums text-white" dir="ltr">
                 {v.unreadLabel}
@@ -80,20 +83,20 @@ export function ChatCard({ view: v }: { view: ChatCardView }) {
 function Panel({ panel: p }: { panel: CardPanel }) {
   if (p.kind === "label") {
     return (
-      <p className="mt-2.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
+      <div className="mt-2.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
         <span className="inline-flex shrink-0"><Icon name="history" size={13} /></span>
         <span className="truncate">{p.text}</span>
-      </p>
+      </div>
     );
   }
   if (p.kind === "ad") {
     return (
       <div className="mt-3 flex items-center gap-2 rounded-xl bg-tint/30 px-3 py-2">
         <KindIcon kind="sponsoredAd" />
-        <p className="min-w-0 flex-1 truncate text-[13px]">
+        <div className="min-w-0 flex-1 truncate text-[13px]">
           <span className="font-semibold text-accent">{p.lead}</span>
           <span className="font-bold text-ink">{p.title}</span>
-        </p>
+        </div>
         {p.status && <Chip chip={p.status} />}
       </div>
     );
@@ -103,10 +106,10 @@ function Panel({ panel: p }: { panel: CardPanel }) {
     <div className="mt-3 rounded-xl bg-tint/30 px-3 py-2.5">
       <div className="flex items-center gap-2">
         {p.advert ? <KindIcon kind={p.advert} /> : <span className="inline-flex shrink-0 text-accent"><Icon name="request" size={15} /></span>}
-        <p className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{p.title}</p>
+        <div className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{p.title}</div>
         {p.status && <Chip chip={p.status} />}
       </div>
-      {p.facts && <p className="mt-1 truncate text-xs text-ink-muted">{p.facts}</p>}
+      {p.facts && <div className="mt-1 truncate text-xs text-ink-muted">{p.facts}</div>}
       {(p.price || chips.length > 0) && (
         // The price whole, never cut: a line of its own when the chips leave it no room (an ellipsis on a number reads as
         // another number). With no price the chips sit at the end, as the app's do.

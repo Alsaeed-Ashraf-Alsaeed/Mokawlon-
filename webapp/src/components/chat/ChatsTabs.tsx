@@ -11,7 +11,9 @@ import type { UnreadTabs } from "../../../../backend/core/src/chat.ts";
 /**
  * «مفتوحة | مغلقة» and the chips under the top tab shown, as LINKS (the app's chats_page.dart: `_topTabs`, `_chipsRow`): each
  * with its red unread count from J8, the top tabs' beside the word and the chips' on the chip's corner, «99+» above 99 and
- * nothing at 0. A top tab opens its own «الكل»: a link carries no memory of the chip it was left on.
+ * nothing at 0. A top tab opens its own «الكل»: a link carries no memory of the chip it was left on. The chips WRAP where
+ * the app's row scrolls: a page drawn on the server cannot scroll the chosen chip into view, and a chip half off a phone's
+ * edge would be chosen and unseen.
  */
 export function ChatsTabs({ tab, counts }: { tab: ChatsTab; counts: UnreadTabs["tabs"] | null }) {
   return (
@@ -37,7 +39,7 @@ export function ChatsTabs({ tab, counts }: { tab: ChatsTab; counts: UnreadTabs["
         })}
       </nav>
 
-      <nav aria-label={CHATS_STATE_LABEL[tab.state]} className="-mx-1 mt-1 flex gap-2 overflow-x-auto px-1 pb-1 pt-3">
+      <nav aria-label={CHATS_STATE_LABEL[tab.state]} className="mt-1 flex flex-wrap gap-x-1.5 gap-y-3 pt-3">
         {chipsOf(tab.state).map((kind) => {
           const on = kind === tab.kind;
           const count = countLabel(tabCount(counts, { state: tab.state, kind }));
@@ -47,7 +49,7 @@ export function ChatsTabs({ tab, counts }: { tab: ChatsTab; counts: UnreadTabs["
               href={chatsHref({ state: tab.state, kind })}
               spinner={false}
               aria-current={on ? "true" : undefined}
-              className={`relative shrink-0 rounded-full px-4 py-1.5 text-[13px] transition-colors duration-fast ${
+              className={`relative shrink-0 rounded-full px-3 py-1.5 text-[13px] transition-colors duration-fast ${
                 on
                   ? "bg-accent font-bold text-white"
                   : "border border-line bg-surface font-semibold text-ink hover:border-accent/50 hover:text-accent"

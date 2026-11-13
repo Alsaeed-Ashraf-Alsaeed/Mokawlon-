@@ -459,6 +459,19 @@ describe("the card's words are the app's, both ways", () => {
     expect(tsWords("lib/models/chatTabs.ts")).toContain("لا توجد محادثات مع أشخاص بعد");
   });
 
+  it("one line stays one line: no truncating paragraph on the card (the site's `p { text-wrap }` beats `.truncate`), and the chips wrap", () => {
+    const card = readFileSync(join(SRC, "components/chat/ChatCard.tsx"), "utf8");
+    const tabs = readFileSync(join(SRC, "components/chat/ChatsTabs.tsx"), "utf8");
+    const globals = readFileSync(join(SRC, "app/globals.css"), "utf8");
+    // Why: an unlayered rule outranks every layered utility, whatever its specificity (seen in the render, 13 Nov 2026).
+    expect(globals).toMatch(/\np,\nli \{\n {2}text-wrap: pretty;\n\}/);
+    expect(card).not.toMatch(/<p\b/);
+    expect(card.match(/<div className=[^>]*\btruncate\b/g)?.length).toBeGreaterThanOrEqual(5);
+    // A server-drawn page cannot scroll the chosen chip into view, so the row wraps where the app's scrolls.
+    expect(tabs).toContain('className="mt-1 flex flex-wrap gap-x-1.5 gap-y-3 pt-3"');
+    expect(tabs).not.toContain("overflow-x-auto");
+  });
+
   it("the chips' inks are the app's", () => {
     const card = readFileSync(join(SRC, "components/chat/ChatCard.tsx"), "utf8");
     const strip = readFileSync(join(APP, "ui/widgets/chat/deal_strip.dart"), "utf8");
