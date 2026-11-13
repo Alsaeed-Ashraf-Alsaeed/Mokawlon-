@@ -5,6 +5,7 @@
 // A PERSON'S PUBLIC PROFILE (S-C1; owner, 12 Nov 2026: «I want that the same rating to appear to the users main profile so other
 // users can see it»). The doors' paths and signing, the one 404, the body read as the server writes it (and nothing else drawn), the
 // same card as the account's own, and the ratings page opened READ ONLY under the person's name with the person's answers kept.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io' show Directory, File, FileSystemEntity;
 
@@ -146,9 +147,13 @@ class _Store implements PublicProfileStore {
   final Map<String, (List<Object>, String?)> pages = <String, (List<Object>, String?)>{};
   final Set<String> failing = <String>{};
 
+  /// A page in here answers only once its completer is completed: the frames drawn while it is still being read.
+  final Map<String, Completer<void>> held = <String, Completer<void>>{};
+
   Future<ProfileItems<T>> _page<T>(ProfileList list, ProfileDoor door, String key, String? cursor) async {
     final String at = '${list.name}|${cursor ?? ''}';
     calls.add('${list.name} ${door.segment} $key ${cursor ?? '-'}');
+    if (held[at] case final Completer<void> hold) await hold.future;
     if (failing.contains(at)) throw const ApiException(500, 'internal');
     final (List<Object>, String?) page = pages[at] ?? (const <Object>[], null);
     return ProfileItems<T>(page.$1.cast<T>().toList(), page.$2);
@@ -648,6 +653,98 @@ void main() {
       ));
       expect(find.byKey(const ValueKey<String>('propertyStatusAvailable')), findsNothing);
       expect(find.byKey(const ValueKey<String>('listingStatusAvailable')), findsNothing);
+    });
+  });
+
+  // taker, 13 Nov 2026, the contractor page on Small_Phone: a tab chosen with the chips near the top of the screen drew a
+  // spinner or a shorter list, the page got shorter, the scroll was pulled back, and the new rows landed below the screen.
+  group('choosing a tab keeps the page where it stood', () {
+    Finder chip(ProfileList l) => find.text(kPublicListTabs[l]!);
+    ScrollPosition pageOf(WidgetTester tester) => tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+    double screenBottom(WidgetTester tester) => tester.getBottomLeft(find.byType(Scrollable).first).dy;
+    List<Object> ads(int n) => <Object>[for (int i = 0; i < n; i++) _property('$i')];
+
+    testWidgets('a tab with fewer rows, chosen with the chips at the top: the chips stay under the finger on the frame it is read '
+        'on and once read, and its line comes in under them on the screen', (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      store.pages['properties|'] = (ads(4), null);
+      final Completer<void> reading = Completer<void>();
+      store.held['listings|'] = reading;
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+      await tester.ensureVisible(chip(ProfileList.listings));
+      await tester.pumpAndSettle();
+      final double at = tester.getTopLeft(chip(ProfileList.listings)).dy;
+      final ScrollPosition page = pageOf(tester);
+      // CONTROL: the page stands where the new tab alone could not hold it: the empty tab's line and the page's end are far
+      // shorter than the screen under the chips, so without room the scroll would be pulled back.
+      expect(page.pixels, greaterThan(0));
+      expect(at, lessThan(screenBottom(tester) / 4), reason: 'the chips near the top of the screen');
+
+      await tester.tap(chip(ProfileList.listings));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsOneWidget, reason: 'the tab is still being read');
+      expect(tester.getTopLeft(chip(ProfileList.listings)).dy, moreOrLessEquals(at), reason: 'the frame it is read on');
+      reading.complete();
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(chip(ProfileList.listings)).dy, moreOrLessEquals(at), reason: 'once read');
+      final Finder line = find.text(kPublicListEmpty[ProfileList.listings]!);
+      expect(line, findsOneWidget);
+      expect(tester.getTopLeft(line).dy, greaterThan(at), reason: 'under the chips');
+      expect(tester.getBottomLeft(line).dy, lessThan(screenBottom(tester)), reason: 'on the screen');
+    });
+
+    testWidgets('each choice holds the page where it stood THEN: a later choice, further down the page, is held too',
+        (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      store.pages['properties|'] = (ads(4), null);
+      store.pages['projects|'] = (<Object>[_project('p')], null);
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+      // First, with the chips low on the screen (scrollUntilVisible leaves them at the top: the page is moved back down from
+      // there); then back to the ads.
+      await tester.scrollUntilVisible(chip(ProfileList.projects), 100, scrollable: find.byType(Scrollable).first);
+      final ScrollPosition page = pageOf(tester);
+      page.jumpTo((page.pixels - page.viewportDimension * 0.6).clamp(0.0, page.pixels).toDouble());
+      await tester.pumpAndSettle();
+      final double low = page.pixels;
+      expect(tester.getTopLeft(chip(ProfileList.projects)).dy, greaterThan(screenBottom(tester) / 3),
+          reason: 'CONTROL: the first choice is made with the chips low on the screen');
+      await tester.tap(chip(ProfileList.projects));
+      await tester.pumpAndSettle();
+      await tester.tap(chip(ProfileList.properties));
+      await tester.pumpAndSettle();
+      // Then with the chips at the top, further down than the first choice.
+      await tester.ensureVisible(chip(ProfileList.listings));
+      await tester.pumpAndSettle();
+      expect(pageOf(tester).pixels, greaterThan(low), reason: 'CONTROL: the second choice stands further down than the first');
+      final double at = tester.getTopLeft(chip(ProfileList.listings)).dy;
+      await tester.tap(chip(ProfileList.listings));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(chip(ProfileList.listings)).dy, moreOrLessEquals(at));
+      expect(find.text(kPublicListEmpty[ProfileList.listings]!), findsOneWidget);
+    });
+
+    testWidgets('no room is added before a tab is chosen, nor once the rows reach: the page ends with its last row', (WidgetTester tester) async {
+      final _Store store = _Store(PublicProfile.tryParse(_body()));
+      store.pages['properties|'] = (ads(6), null);
+      await _pump(tester, PublicProfilePage(door: ProfileDoor.review, thing: 'r1', store: store));
+      Future<double> gapAtTheEnd() async {
+        final ScrollPosition page = pageOf(tester);
+        page.jumpTo(page.maxScrollExtent);
+        await tester.pumpAndSettle();
+        return screenBottom(tester) - tester.getBottomLeft(find.byType(PropertyListTile).last).dy;
+      }
+
+      // Under the last row, only the page's own end (24.h) and the card's margin.
+      final double natural = await gapAtTheEnd();
+      expect(natural, lessThan(60), reason: 'before any choice');
+      // A shorter tab chosen with the chips at the top, then the ads again: once they reach past the screen, the room is gone.
+      await tester.scrollUntilVisible(chip(ProfileList.listings), -200, scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      await tester.tap(chip(ProfileList.listings));
+      await tester.pumpAndSettle();
+      await tester.tap(chip(ProfileList.properties));
+      await tester.pumpAndSettle();
+      expect(await gapAtTheEnd(), moreOrLessEquals(natural), reason: 'the rows reach past where the page stood');
     });
   });
 }

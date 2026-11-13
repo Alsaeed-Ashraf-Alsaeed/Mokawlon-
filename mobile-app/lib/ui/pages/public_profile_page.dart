@@ -20,6 +20,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show SliverConstraints;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/public_profile_api.dart';
@@ -344,6 +345,10 @@ class _PublicListsSectionState extends State<PublicListsSection> with ReadsAgain
   final Map<ProfileList, _Tab> _tabs = <ProfileList, _Tab>{for (final ProfileList l in ProfileList.values) l: _Tab()};
   late ProfileList _shown = firstProfileList(widget.door);
 
+  /// Where the page stood (its scroll offset) when a tab was last chosen; null until one is. The room under the rows keeps
+  /// the page at least that long, so a tab with fewer rows, or none read yet, cannot pull it up from under the chips.
+  double? _chosenAt;
+
   @override
   void initState() {
     super.initState();
@@ -381,7 +386,11 @@ class _PublicListsSectionState extends State<PublicListsSection> with ReadsAgain
 
   void _show(ProfileList list) {
     if (list == _shown) return;
-    setState(() => _shown = list);
+    final ScrollPosition? page = Scrollable.maybeOf(context)?.position;
+    setState(() {
+      _shown = list;
+      _chosenAt = page != null && page.hasPixels ? page.pixels : null;
+    });
     // Read the first time it is shown; kept afterwards, so going back reads nothing again, unless the page was shown again
     // since (a stale tab reads again, quietly).
     final _Tab tab = _tabs[list]!;
@@ -503,6 +512,15 @@ class _PublicListsSectionState extends State<PublicListsSection> with ReadsAgain
             ),
           ),
       ],
+      // Room under a tab shorter than the one it replaced, or still reading, as much as keeps the page where it stood when the
+      // tab was chosen: the chips stay under the finger and the new rows, or their line, come in under them. Without it the
+      // page got shorter, the scroll was pulled back, and the rows landed below the screen (taker, 13 Nov 2026, the contractor
+      // page on Small_Phone). Nothing before a tab is chosen, and nothing once the rows reach that far.
+      if (_chosenAt != null)
+        SliverLayoutBuilder(builder: (BuildContext context, SliverConstraints c) {
+          final double room = _chosenAt! + c.viewportMainAxisExtent - c.precedingScrollExtent;
+          return SliverToBoxAdapter(child: SizedBox(height: room > 0 ? room : 0));
+        }),
     ]);
   }
 }
