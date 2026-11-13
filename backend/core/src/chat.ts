@@ -20,11 +20,11 @@ import type { Queryer } from './properties.ts';
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
 import { BadCursorError, cursorFor, decodeCursor } from './cursor.ts';
 export { BadCursorError };
-/** The two keys of a cursor this route minted; a refusal for any other. Every thread has a time
- *  to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST
- *  tail of never-written threads, which no longer exists, and would now page through nothing. */
-function keys(cursor: string): { at: string; id: string } {
-  const c = decodeCursor(cursor, null, 'instant');
+/** The two keys of a cursor this route minted FOR THIS TAB (`tab`, threadsTab); a refusal for any other. Every thread has a
+ *  time to sort by (0348), so a cursor without one is not this route's: it once addressed the NULLS LAST tail of
+ *  never-written threads, which no longer exists, and would now page through nothing. */
+function keys(cursor: string, tab: string | null): { at: string; id: string } {
+  const c = decodeCursor(cursor, tab, 'instant');
   if (!c || c.key === null) throw new BadCursorError();
   return { at: c.key, id: c.id };
 }
@@ -63,11 +63,40 @@ export interface Thread {
   /** The caller's unread count on this thread. */
   unread: number;
   createdAt: string;
+  /** When the chat closed with its advert (0447; the owner, 13 Nov 2026: «closed means the lisiting is closed»), ISO; null
+   *  while it is open. A people chat (a general one, a sponsored ad's) is never closed: the database refuses it. */
+  closedAt: string | null;
+  /** How it is closed: 'agreed', the pair who agreed, who keep writing; 'readOnly', everyone else. Null while it is open. */
+  closedAs: ClosedAs | null;
 }
 
 /** What a thread can be about (0436's `conversations.advert_kind`). */
 export const THREAD_ADVERT_KINDS = ['property', 'listing', 'sponsoredAd', 'request'] as const;
 export type ThreadAdvertKind = typeof THREAD_ADVERT_KINDS[number];
+
+/**
+ * THE THREE KINDS A CHAT CLOSES WITH (0447), and so the three listing tabs of the chats page: a chat about a property, a good or
+ * a project. Every other chat (the pair's general one, a sponsored ad's, and any kind added later) is a PEOPLE chat, «الأشخاص»
+ * (the owner, 13 Nov 2026, ~18:38: «if a user chatted another user out of any project good or property they have to have a
+ * normal chat like any normal chat»). Which side is exhaustive: these three are listed, and people is the rest, NULL included.
+ * The database's CHECK `conversations_people_never_close` names the same three, and chat-tabs.db.test.ts holds the two equal from
+ * the catalogue; the app's bucket is the third copy (its B6).
+ */
+export const CLOSABLE_KINDS = ['property', 'listing', 'request'] as const;
+export type ClosableKind = typeof CLOSABLE_KINDS[number];
+/** J1's two states: «مفتوحة» (the chat is not closed) and «مغلقة». */
+export const CHAT_TAB_STATES = ['open', 'closed'] as const;
+export type ChatTabState = typeof CHAT_TAB_STATES[number];
+/** J1's kind tabs: the three that close, then «الأشخاص». */
+export const CHAT_TAB_KINDS = [...CLOSABLE_KINDS, 'people'] as const;
+export type ChatTabKind = typeof CHAT_TAB_KINDS[number];
+/** 0447's `closed_as`, as stored and as sent. */
+export const CLOSED_AS = ['agreed', 'readOnly'] as const;
+export type ClosedAs = typeof CLOSED_AS[number];
+
+/** SQL: whether the thread kind `kind` (an SQL expression) is a people chat's, the rest of CLOSABLE_KINDS, NULL included. */
+const peopleSql = (kind: string): string =>
+  `coalesce(${kind}, '') NOT IN (${CLOSABLE_KINDS.map((k) => `'${k}'`).join(', ')})`;
 
 export interface Message {
   id: string;
@@ -82,7 +111,8 @@ export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const THREAD_COLUMNS = `t.id, t.party_low, t.party_high, t.project_summary, t.request_id, t.last_message_text,
         t.last_message_at, t.last_message_sender, t.unread_low, t.unread_high, t.created_at,
-        t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, t.gone_low, t.gone_high, app_account_id() AS me`;
+        t.name_low, t.name_high, t.image_low, t.image_high, t.advert_kind, t.advert_id, t.gone_low, t.gone_high,
+        t.closed_at, t.closed_as, app_account_id() AS me`;
 
 const thread = (r: Record<string, unknown>): Thread => {
   const me = String(r.me);
@@ -104,6 +134,10 @@ const thread = (r: Record<string, unknown>): Thread => {
     lastMessageMine: r.last_message_sender !== null && r.last_message_sender !== undefined && String(r.last_message_sender) === me,
     unread: Number(low ? r.unread_low : r.unread_high),
     createdAt: new Date(r.created_at as string).toISOString(),
+    closedAt: r.closed_at ? new Date(r.closed_at as string).toISOString() : null,
+    // Matched as stored: a value this build does not know reads as open, never as one of the two (a parser's fallback is a
+    // member of every set it is tested against).
+    closedAs: (CLOSED_AS as readonly unknown[]).includes(r.closed_as) ? r.closed_as as ClosedAs : null,
   };
 };
 
@@ -143,21 +177,73 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * (load/chats.mjs), so an old thread nobody wrote in keeps its place.
  *
  * Keyset on (that time, id): the cursor is the last row's two keys, and the time is never NULL.
+ *
+ * THE TABS (the owner, 13 Nov 2026: «top two tabs closed and opened … each chat is a listing», ~17:20; «الأشخاص», ~18:38). Each
+ * of `state` and `kind` is optional and ABSENT MEANS ALL, so the call with neither (the app before its tabs, the site today) lists
+ * what it always listed, in the same order, with the same cursor. `state` reads the chat's own mark (0447's `closed_at`); `kind`
+ * is the thread's own kind for the three that close, and for 'people' everything else (a general chat, a sponsored ad's), so every
+ * thread is in exactly one kind tab and «الكل» is their union. Both are a Filter on the rows the caller's threads are read as
+ * anyway: the row policy's `IN (party_low, party_high)` is an OR, so the plan reads all of the caller's threads through a BitmapOr
+ * over conversations_of_low/_high and sorts (0348), with or without a tab, and no index order could serve a tab before it.
+ *
+ * THE CURSOR NAMES ITS TAB (threadsTab), so a page of one tab cannot resume another's: a cursor minted under «مغلقة» and replayed
+ * under «مفتوحة» would page from the middle of the wrong list. Any cursor not minted for this tab is BadCursorError, the route's
+ * 400 `bad_cursor`. The call with neither keeps the name it always had, null, so a cursor minted before the tabs still reads.
  */
-export async function myThreads(tx: Queryer, opts: { cursor?: string | null; limit?: number } = {}): Promise<Page<Thread>> {
+export async function myThreads(tx: Queryer, opts: ThreadsQuery = {}): Promise<Page<Thread>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
-  let afterAt: string | null = null, afterId: string | null = null;
-  if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
+  const state = tabState(opts.state), kind = tabKind(opts.kind);
+  const tab = threadsTab(state, kind);
+  const params: unknown[] = [];
+  const bind = (v: unknown): string => { params.push(v); return `$${params.length}`; };
+  const where: string[] = [];
+  if (state === 'open') where.push('t.closed_at IS NULL');
+  if (state === 'closed') where.push('t.closed_at IS NOT NULL');
+  if (kind === 'people') where.push(peopleSql('t.advert_kind'));
+  else if (kind !== null) where.push(`t.advert_kind = ${bind(kind)}`);
+  if (opts.cursor) {
+    const c = keys(opts.cursor, tab);
+    where.push(`(coalesce(t.last_message_at, t.created_at), t.id) < (${bind(c.at)}::timestamptz, ${bind(c.id)}::uuid)`);
+  }
   const { rows } = await tx.query(
     `SELECT ${THREAD_COLUMNS}, coalesce(t.last_message_at, t.created_at)::text AS sort_key FROM chat_threads_open t
-      WHERE ($1::uuid IS NULL
-             OR (coalesce(t.last_message_at, t.created_at), t.id) < ($2::timestamptz, $1::uuid))
+      ${where.length > 0 ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY coalesce(t.last_message_at, t.created_at) DESC, t.id DESC
-      LIMIT $3`, [afterId, afterAt, limit + 1]);
+      LIMIT ${bind(limit + 1)}`, params);
   const items = rows.slice(0, limit).map(thread);
   const last = rows[limit - 1];
-  const nextCursor = rows.length > limit && last ? cursorFor(last, null) : null;
+  const nextCursor = rows.length > limit && last ? cursorFor(last, tab) : null;
   return { items, nextCursor };
+}
+
+/** J1's page: where it resumes, how many, and which tab. Every field optional; a tab left out is every thread. */
+export interface ThreadsQuery {
+  cursor?: string | null;
+  limit?: number;
+  /** «مفتوحة» or «مغلقة»; absent, both. */
+  state?: ChatTabState | null;
+  /** A listing tab or «الأشخاص»; absent, every kind («الكل»). */
+  kind?: ChatTabKind | null;
+}
+
+/**
+ * The name a J1 cursor carries in its sort slot: `j1:<state|all>:<kind|all>`, or null for the call with neither, which is the name
+ * every J1 cursor carried before the tabs. Exported for the site's paging links (W1) and the tests.
+ */
+export const threadsTab = (state: ChatTabState | null, kind: ChatTabKind | null): string | null =>
+  state === null && kind === null ? null : `j1:${state ?? 'all'}:${kind ?? 'all'}`;
+
+/** A tab named by a caller in this process (the site passes its own query string): one of the closed set, or absent. Anything else
+ *  is a fault of the caller, never a filter: the HTTP route's schema refuses it before this. */
+function tabState(v: unknown): ChatTabState | null {
+  if (v === null || v === undefined) return null;
+  if (!(CHAT_TAB_STATES as readonly unknown[]).includes(v)) throw new TypeError(`not a chats state: ${String(v)}`);
+  return v as ChatTabState;
+}
+function tabKind(v: unknown): ChatTabKind | null {
+  if (v === null || v === undefined) return null;
+  if (!(CHAT_TAB_KINDS as readonly unknown[]).includes(v)) throw new TypeError(`not a chats kind: ${String(v)}`);
+  return v as ChatTabKind;
 }
 
 export type OpenOutcome =
@@ -451,13 +537,52 @@ export const CHAT_UNREAD_CAP = 100;
  * A SUM of the per-thread counters the server already keeps (a message sent raises the other party's, J6 zeroes the
  * reader's), never a count over messages. It reads the same view as the list (`chat_threads_open`), so a thread a block
  * has closed is in neither. Its cost is the caller's own threads, found through conversations_of_low/_high. Capped at
- * CHAT_UNREAD_CAP: a backlog of thousands answers, and reads, the same as a hundred on the badge.
+ * CHAT_UNREAD_CAP: a backlog of thousands answers, and reads, the same as a hundred on the badge. It is chatUnreadTabs'
+ * `unread`: one read, one definition of the set.
  */
 export async function chatUnread(tx: Queryer): Promise<number> {
+  return (await chatUnreadTabs(tx)).unread;
+}
+
+/** One tab row of the chats page's counts: «الكل», then each kind tab. */
+export interface TabCounts { all: number; property: number; listing: number; request: number; people: number }
+
+export interface UnreadTabs {
+  /** The bottom bar's number: every open thread's unread, closed chats included (the pair who agreed still write there). */
+  unread: number;
+  /** The red number on each tab of the chats page (§6.4, §19.4), «مفتوحة» and «مغلقة». `closed.people` is always 0: a people
+   *  chat never closes (0447's CHECK), and the number is read like its nine siblings so it says so on its own. */
+  tabs: { open: TabCounts; closed: TabCounts };
+}
+
+/**
+ * J8 with its tabs: the caller's unread messages per tab, from ONE pass over the same read as the badge's (`chat_threads_open`,
+ * the caller's own threads, a blocked pair's not among them), each a FILTER on that pass. Never a count from a page the client
+ * holds: a tab's number covers every thread in it. Every number stops at CHAT_UNREAD_CAP, as the badge's does; «الكل» is the sum
+ * of its four kinds before the cap, so the four partition it. Its cost is the badge's: the per-thread counters are summed, nothing
+ * is counted.
+ */
+export async function chatUnreadTabs(tx: Queryer): Promise<UnreadTabs> {
+  const sum = (filter: string, as: string): string => `coalesce(sum(s.u) FILTER (WHERE ${filter}), 0) AS ${as}`;
+  const row = (state: ChatTabState): string => {
+    const c = state === 'closed' ? 's.c' : 'NOT s.c';
+    return [sum(c, `${state}_all`),
+      ...CLOSABLE_KINDS.map((k) => sum(`${c} AND s.k = '${k}'`, `${state}_${k}`)),
+      sum(`${c} AND ${peopleSql('s.k')}`, `${state}_people`)].join(',\n            ');
+  };
   const { rows: [r] } = await tx.query(
-    `SELECT coalesce(sum(CASE WHEN t.party_low = app_account_id() THEN t.unread_low ELSE t.unread_high END), 0) AS n
-       FROM chat_threads_open t`);
-  return Math.min(Number(r?.n ?? 0), CHAT_UNREAD_CAP);
+    `SELECT coalesce(sum(s.u), 0) AS n,
+            ${row('open')},
+            ${row('closed')}
+       FROM (SELECT CASE WHEN t.party_low = app_account_id() THEN t.unread_low ELSE t.unread_high END AS u,
+                    t.closed_at IS NOT NULL AS c, t.advert_kind AS k
+               FROM chat_threads_open t) s`);
+  const cap = (v: unknown): number => Math.min(Number(v ?? 0), CHAT_UNREAD_CAP);
+  const counts = (state: ChatTabState): TabCounts => ({
+    all: cap(r?.[`${state}_all`]), property: cap(r?.[`${state}_property`]), listing: cap(r?.[`${state}_listing`]),
+    request: cap(r?.[`${state}_request`]), people: cap(r?.[`${state}_people`]),
+  });
+  return { unread: cap(r?.n), tabs: { open: counts('open'), closed: counts('closed') } };
 }
 
 /** J6. The caller has read the thread: their counter goes to zero. `unknown` for a non-party or a closed pair. */

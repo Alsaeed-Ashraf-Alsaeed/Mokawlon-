@@ -32,6 +32,10 @@ const noDb = { query: async (): Promise<never> => { throw new Error('the databas
 type Caller = [string, string | null, (cursor: string) => Promise<unknown>];
 const TIME_CALLERS: Caller[] = [
   ['myThreads (J1, /me/chats)', null, (cursor) => myThreads(noDb, { cursor })],
+  // The chats page's tabs (13 Nov 2026): the same order under a tab's own name, a state alone, a kind alone, and both.
+  ['myThreads (J1), «مغلقة»', 'j1:closed:all', (cursor) => myThreads(noDb, { cursor, state: 'closed' })],
+  ['myThreads (J1), «الأشخاص»', 'j1:all:people', (cursor) => myThreads(noDb, { cursor, kind: 'people' })],
+  ['myThreads (J1), «مفتوحة» «العقارات»', 'j1:open:property', (cursor) => myThreads(noDb, { cursor, state: 'open', kind: 'property' })],
   ['complaintQueue', null, (cursor) => complaintQueue(noDb, { cursor })],
   ['reportQueue', null, (cursor) => reportQueue(noDb, { cursor })],
   ['verificationQueue, pending', null, (cursor) => verificationQueue(noDb, { cursor })],

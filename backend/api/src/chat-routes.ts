@@ -8,8 +8,8 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, chatPhoto, chatUnread, markRead, myThreads, olderMessages, openThread, openThreadAsHired, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
-  THREAD_ADVERT_KINDS, type Advert,
+  BadCursorError, chatPhoto, chatUnreadTabs, markRead, myThreads, olderMessages, openThread, openThreadAsHired, openThreadByAdvert, sendMessage, threadIsOpen, threadWithMessages,
+  CHAT_TAB_KINDS, CHAT_TAB_STATES, CLOSED_AS, THREAD_ADVERT_KINDS, type Advert, type ChatTabKind, type ChatTabState,
 } from '../../core/src/chat.ts';
 import type { ObjectStore } from './object-store.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -47,8 +47,16 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       advertKind: { type: ['string', 'null'], enum: [...THREAD_ADVERT_KINDS, null] }, advertId: { type: ['string', 'null'] },
       lastMessageText: { type: 'string' }, lastMessageAt: { type: ['string', 'null'] }, lastMessageMine: { type: 'boolean' },
       unread: { type: 'integer' }, createdAt: { type: 'string' },
+      // The chat closed with its advert (0447): when, and whether this pair still writes ('agreed') or reads only. Null while open.
+      closedAt: { type: ['string', 'null'] }, closedAs: { type: ['string', 'null'], enum: [...CLOSED_AS, null] },
     },
-    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'otherGone', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt'],
+    required: ['id', 'otherId', 'otherName', 'otherImageUrl', 'otherGone', 'projectSummary', 'requestId', 'advertKind', 'advertId', 'lastMessageText', 'lastMessageAt', 'lastMessageMine', 'unread', 'createdAt', 'closedAt', 'closedAs'],
+  } as const;
+  /** One row of the chats page's tab counts (J8's `tabs`). */
+  const TAB_COUNTS = {
+    type: 'object', additionalProperties: false,
+    properties: { all: { type: 'integer' }, property: { type: 'integer' }, listing: { type: 'integer' }, request: { type: 'integer' }, people: { type: 'integer' } },
+    required: ['all', 'property', 'listing', 'request', 'people'],
   } as const;
   const MESSAGE = {
     type: 'object',
@@ -64,18 +72,24 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     required: ['items', 'nextCursor'],
   } as const);
 
-  // J1 — my threads, newest activity first.
+  // J1 — my threads, newest activity first. The chats page's tabs (the owner, 13 Nov 2026): `state` «مفتوحة» / «مغلقة» and
+  // `kind` a listing tab or «الأشخاص», each optional, absent meaning all: a call with neither lists what it always listed, so
+  // every client in use keeps working. Both are named here: the querystring takes no other field. A cursor is its tab's only
+  // (core's threadsTab); another's is 400 `bad_cursor`, and the app reads that tab from the top.
   app.get('/api/v1/chats', {
     schema: {
       querystring: { type: 'object', additionalProperties: false,
-        properties: { cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 } } },
+        properties: {
+          cursor: { type: 'string', maxLength: 200 }, limit: { type: 'integer', minimum: 1, maximum: 50 },
+          state: { type: 'string', enum: [...CHAT_TAB_STATES] }, kind: { type: 'string', enum: [...CHAT_TAB_KINDS] },
+        } },
       response: { 200: page(THREAD), ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const { cursor, limit } = req.query as { cursor?: string; limit?: number };
+    const { cursor, limit, state, kind } = req.query as { cursor?: string; limit?: number; state?: ChatTabState; kind?: ChatTabKind };
     try {
-      const out = await withActor(r.tx, r.actor, (tx) => myThreads(tx, { cursor, limit }));
+      const out = await withActor(r.tx, r.actor, (tx) => myThreads(tx, { cursor, limit, state, kind }));
       return reply.code(200).send(out);
     } catch (err) {
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
@@ -83,17 +97,28 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     }
   });
 
-  // J8 — how many unread messages I have in all: the chats tab's red number (owner, 10 Nov 2026). Core's chatUnread:
-  // a sum of the counters the server keeps, over the open threads the list shows, capped at 100 (the badge's «99+»).
-  // The site calls it for its header on every signed-in page, which is why it is a sum and capped, never a count.
+  // J8 — how many unread messages I have in all: the chats tab's red number (owner, 10 Nov 2026), and since the tabs
+  // (13 Nov) the number on each tab of the chats page, `tabs.open` and `tabs.closed` by kind. Core's chatUnreadTabs: sums
+  // of the counters the server keeps, over the open threads the list shows, in one pass, each capped at 100 (the badge's
+  // «99+»). `unread` is what it always was, closed chats included. A sum and capped, never a count.
   app.get('/api/v1/chats/unread', {
     schema: {
       querystring: { type: 'object', additionalProperties: false, properties: {} },
-      response: { 200: { type: 'object', additionalProperties: false, properties: { unread: { type: 'integer' } }, required: ['unread'] }, ...REFUSALS },
+      response: {
+        200: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            unread: { type: 'integer' },
+            tabs: { type: 'object', additionalProperties: false, properties: { open: TAB_COUNTS, closed: TAB_COUNTS }, required: ['open', 'closed'] },
+          },
+          required: ['unread', 'tabs'],
+        },
+        ...REFUSALS,
+      },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    return reply.code(200).send({ unread: await withActor(r.tx, r.actor, (tx) => chatUnread(tx)) });
+    return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => chatUnreadTabs(tx)));
   });
 
   // J2 — open (or find) my thread with somebody: by their account, or BY ADVERT — a property's, a listing's or a sponsored

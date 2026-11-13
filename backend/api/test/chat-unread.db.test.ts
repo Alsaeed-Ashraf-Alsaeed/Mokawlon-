@@ -71,7 +71,8 @@ const unread = async (k: string): Promise<number> => {
   const res = await app!.inject({ method: 'GET', url: '/api/v1/chats/unread', headers: who[k].headers });
   assert.equal(res.statusCode, 200, res.body);
   const body = res.json() as { unread: number };
-  assert.deepEqual(Object.keys(body), ['unread'], 'the answer is the number and nothing else');
+  // The number, and since the chats page's tabs (13 Nov 2026) the count per tab (chat-tabs.db.test.ts holds those).
+  assert.deepEqual(Object.keys(body), ['unread', 'tabs'], 'the answer is the number and the tabs\' numbers, nothing else');
   return body.unread;
 };
 const open = async (from: string, to: string): Promise<string> => {
@@ -151,10 +152,19 @@ describe('the chats tab\'s unread total', () => {
   test('the total is a SUM of the maintained counters over the open view, capped, never a count of messages', () => {
     // A sum and a count over the messages answer the same on a fixture this small; the cost is the claim. Pinned at
     // its source (README: a comment made falsifiable).
+    // Since the tabs, J8's one pass is chatUnreadTabs: the caller's own counter of each thread, summed per tab by a FILTER, over
+    // the open view, each number stopped at the cap; chatUnread is that pass's `unread`.
     const src = readFileSync(new URL('../../core/src/chat.ts', import.meta.url), 'utf8');
-    assert.match(src, /sum\(CASE WHEN t\.party_low = app_account_id\(\) THEN t\.unread_low ELSE t\.unread_high END\)/);
-    assert.match(src, /FROM chat_threads_open t/);
+    const from = src.indexOf('export async function chatUnreadTabs(');
+    assert.ok(from > 0, 'CONTROL: chatUnreadTabs is in core');
+    const pass = src.slice(from, src.indexOf('\n/**', from));
+    assert.match(pass, /SELECT coalesce\(sum\(s\.u\), 0\) AS n,/);
+    assert.match(pass, /FROM \(SELECT CASE WHEN t\.party_low = app_account_id\(\) THEN t\.unread_low ELSE t\.unread_high END AS u,/);
+    assert.match(pass, /FROM chat_threads_open t\) s`/);
+    assert.match(pass, /coalesce\(sum\(s\.u\) FILTER \(WHERE \$\{filter\}\), 0\)/);
     assert.match(src, /export const CHAT_UNREAD_CAP = 100;/);
-    assert.match(src, /Math\.min\(Number\(r\?\.n \?\? 0\), CHAT_UNREAD_CAP\)/);
+    assert.match(pass, /const cap = \(v: unknown\): number => Math\.min\(Number\(v \?\? 0\), CHAT_UNREAD_CAP\);/);
+    assert.match(src, /export async function chatUnread\(tx: Queryer\): Promise<number> \{\n {2}return \(await chatUnreadTabs\(tx\)\)\.unread;/);
+    assert.doesNotMatch(pass, /count\(/, 'a count over messages or threads');
   });
 });

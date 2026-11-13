@@ -21,7 +21,9 @@ vi.mock("@/lib/auth/account", () => ({
       query: async (text: string, values?: unknown[]) => {
         server.tx.push({ text, values });
         if (text.includes("FROM chat_threads_open t") && text.includes("ORDER BY")) {
-          return { rows: server.threads.slice(0, Number(values?.[2])) };
+          // J1's limit is its last parameter: since the chats page's tabs (13 Nov 2026) J1 binds what it uses, so a first page
+          // with no tab binds the limit alone, and a next page the cursor's two keys before it.
+          return { rows: server.threads.slice(0, Number(values?.[values.length - 1])) };
         }
         if (text.includes("FROM chat_threads_open t WHERE t.id = $1")) {
           return { rows: server.threads.filter((t) => t.id === values?.[0]) };
@@ -113,7 +115,8 @@ describe("the inbox on the new backend: J1, as the visitor", () => {
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx).toHaveLength(1);
     expect(server.tx[0].text).toContain("FROM chat_threads_open t");
-    expect(server.tx[0].values).toEqual([null, null, 51]);
+    // The limit alone: no cursor and no tab, so nothing else is bound (the call the site makes today, J1 with neither tab).
+    expect(server.tx[0].values).toEqual([51]);
   });
 
   it("draws each conversation by the other party's name — «أحد المستخدمين» for a deleted one — and the visitor's unread", async () => {
@@ -135,7 +138,7 @@ describe("the inbox on the new backend: J1, as the visitor", () => {
     expect(next.startsWith("/me/chats?cursor=")).toBe(true);
     server.tx.length = 0;
     await inbox(decodeURIComponent(next.slice("/me/chats?cursor=".length)));
-    expect(server.tx[0].values).toEqual([T(50), server.threads[49].sort_key, 51]);
+    expect(server.tx[0].values).toEqual([server.threads[49].sort_key, T(50), 51]);
   });
 
   it("no next page draws no link to one", async () => {
