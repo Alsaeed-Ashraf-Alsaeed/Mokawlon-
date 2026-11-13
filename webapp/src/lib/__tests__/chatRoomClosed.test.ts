@@ -441,6 +441,21 @@ describe("RoomClosing: what the room keeps of the closing", () => {
     expect(NOT_SENT_MS).toBe(6000);
   });
 
+  it("a SECOND refusal while the bar shows gets its own six seconds: the first refusal's clock does not take it away", async () => {
+    // Reachable: each send is its own J5, so a photograph still uploading when the words were refused is refused in its turn.
+    vi.useFakeTimers();
+    const { c } = closing(closure());
+    c.refused(DRAFT);
+    await vi.advanceTimersByTimeAsync(4_000);
+    c.refused("");
+    // Past the first refusal's six seconds: the second bar is still up, with nothing to copy.
+    await vi.advanceTimersByTimeAsync(NOT_SENT_MS - 4_000 + 1);
+    expect(c.view().unsent).toEqual({ said: `${NOT_SENT}: ${CLOSED_NOTICE}`, typed: "" });
+    // The second's own six seconds: gone.
+    await vi.advanceTimersByTimeAsync(4_000 - 1);
+    expect(c.view().unsent).toBeNull();
+  });
+
   it("a project's bar says «المشروع»; a photograph alone leaves nothing to copy", () => {
     const { c } = closing(closure({ project: true }));
     c.refused("");
