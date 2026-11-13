@@ -89,8 +89,9 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   late final ChatCubit _cubit;
 
   /// This conversation's property deal (S-A; owner, 10 Nov 2026): the publisher's «تم الاتفاق», the other person's question,
-  /// what came of it. One read when the room opens; again when the other party writes or the app comes back (at most every
-  /// twenty seconds), and after anything this person does with it.
+  /// what came of it. One read when the room opens; again when the other party writes (at most every twenty seconds), at once
+  /// when the room is shown again, a push is heard or the app comes back from the background ([readAgain]), and after anything
+  /// this person does with it.
   late final DealCubit _deals;
 
   /// What the deal cubit says, heard so a proposal waiting on this person is ASKED in a dialog (E6, [_askIfAsked]).
@@ -247,14 +248,6 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     unawaited(_deals.refresh());
   }
 
-  /// The app comes back: the deal is read at once, not after [DealCubit.refresh]'s twenty seconds. A deal push that arrived
-  /// while the app was away reached no room, so a room left open on the question's eve still showed the old strip (E6; the
-  /// owner, 13 Nov 2026: «the request goes to the other side but doees not update»). One read per return to the app.
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_deals.load());
-  }
-
   /// E6 (the owner, 13 Nov 2026, first-hand: «the notfication should update the chat and show the dialog»): a read that brings
   /// a proposal waiting on THIS person (the publisher said «تم الاتفاق» naming them) asks it in a dialog as well as in the band,
   /// once per proposal in a run of the app ([DealQuestionsAsked]), so «لاحقًا» stays said. Any read does: the room opening, a
@@ -278,8 +271,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// conversation (0396: the person named is sent to the chat list, the owner to the ad), and a withdrawn or voided proposal
   /// comes as `system` (0396/0413, 0434, 0435), so none of them reaches the room's own conversation: before this, a party
   /// sitting in the room kept «بانتظار التأكيد» after the other side had answered or withdrawn. A push says the deal may have
-  /// moved, so this reads at once, past [DealCubit.refresh]'s twenty seconds. The messages are the conversation's own
-  /// (ChatNudge, and the room's window): only the strip is read here.
+  /// moved, so this reads at once, past [DealCubit.refresh]'s twenty seconds. The app coming back from the background reads
+  /// it the same way ([ShownPageNudge.appIs]): a deal push that arrived while the app was away reached no room, so a room left
+  /// open on the question's eve still showed the old strip (E6; the owner, 13 Nov 2026: «the request goes to the other side
+  /// but doees not update»). The messages are the conversation's own (ChatNudge, and the room's window): only the strip is
+  /// read here.
   @override
   Future<void> readAgain() => _deals.load();
 

@@ -21,7 +21,8 @@ import 'package:flutter/widgets.dart';
 ///    stays quiet when a page above the shell pops.
 ///
 /// A push heard while the app is open reads the page on screen again too ([ShownPageNudge]): a page
-/// covered, or a hidden tab, ignores it, and reads when it is shown again.
+/// covered, or a hidden tab, ignores it, and reads when it is shown again. So does the app coming
+/// back from the background, where a push is shown by the system and never heard here.
 ///
 /// The first read stays the page's own, in `initState`: only a return reads again. The read runs
 /// after the frame that showed the page (the signal fires while a frame is being built), only if
@@ -48,6 +49,7 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
     super.didChangeDependencies();
     _listenToShown();
     _nudged ??= ShownPageNudge.stream.listen((_) => _pushHeard());
+    ShownPageNudge._watchTheApp();
   }
 
   @override
@@ -187,4 +189,45 @@ class ShownPageNudge {
 
   /// Tells the page on screen that a push was heard.
   static void pushHeard() => _pushes.add(null);
+
+  /// The app's comings and goings, watched once, by the first page that reads again ([appIs]).
+  static _AppWatch? _watch;
+
+  /// Whether the app went to the background (hidden, then paused) since it was last in the foreground.
+  static bool _away = false;
+
+  static void _watchTheApp() {
+    if (_watch != null) return;
+    WidgetsBinding.instance.addObserver(_watch = _AppWatch());
+  }
+
+  /// The app's lifecycle, as Flutter says it ([_AppWatch]). Back in the foreground from the background, the page on screen
+  /// reads again, as it does on a push heard (E8, 13 Nov 2026): a push that came while the app was away was shown by the
+  /// system and never heard here, so coming back is the one moment the page can catch up — a deal asked, an advert approved,
+  /// a case answered. Away means hidden or paused (another app, the home screen, the screen locked). A glance at the
+  /// notification shade or a system dialog over the app only makes it inactive: nothing is read then, because the app is
+  /// still in the foreground and a push in that time is heard as usual. One read per return of the page on screen; a page
+  /// covered or a hidden tab reads when it is shown again, as with a push.
+  @visibleForTesting
+  static void appIs(AppLifecycleState state) {
+    switch (state) {
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+        _away = true;
+      case AppLifecycleState.resumed:
+        if (_away) {
+          _away = false;
+          _pushes.add(null);
+        }
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.detached:
+        break;
+    }
+  }
+}
+
+/// Tells [ShownPageNudge] what the app's lifecycle does; one for the whole app, added by the first page that reads again.
+class _AppWatch with WidgetsBindingObserver {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) => ShownPageNudge.appIs(state);
 }

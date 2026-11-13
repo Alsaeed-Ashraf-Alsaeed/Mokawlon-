@@ -235,21 +235,28 @@ void main() {
     expect(deals.refreshes, 2, reason: 'a new message of theirs');
   });
 
-  testWidgets('THE APP COMES BACK: the room reads the deal AT ONCE, every time (E6: a deal push heard while the app was away reached '
-      'no room), not after the twenty seconds a message from the other party waits', (WidgetTester tester) async {
+  testWidgets('THE APP COMES BACK from the background: the room reads the deal AT ONCE, every time (E6, and since E8 through the '
+      'page\'s own read again: a deal push that arrived while the app was away reached no room), not after the twenty seconds a '
+      'message from the other party waits; a glance at the notification shade reads nothing', (WidgetTester tester) async {
     await pump(tester);
     expect(deals.loads, 1, reason: 'the room opening read it');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
+    Future<void> go(List<AppLifecycleState> through) async {
+      for (final AppLifecycleState state in through) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+        await tester.pump();
+      }
+      await tester.pump();
+    }
+
+    await go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]);
     expect(deals.loads, 1, reason: 'going away asks nothing');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
+    await go(<AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
     expect(deals.loads, 2, reason: 'back within twenty seconds of the last read, and read again');
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    await tester.pump();
+    await go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+        AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]);
     expect(deals.loads, 3, reason: 'each return reads');
+    await go(<AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    expect(deals.loads, 3, reason: 'a glance never left the foreground: a push then is heard in the room as usual');
     expect(deals.refreshes, 0, reason: 'never through the throttled read');
   });
 
@@ -285,8 +292,14 @@ void main() {
     expect(deals.loads, 1, reason: 'the room opening read it');
     await tester.pumpWidget(const SizedBox());
     await tester.pump();
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    // From the background and back, which reads a room still on screen (E8); a glance alone would read nothing either way.
+    for (final AppLifecycleState state in <AppLifecycleState>[
+      AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+      AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+      await tester.pump();
+    }
     await tester.pump();
     // The app coming back reads with load() (E6); counting refresh() alone would pass whatever the observer did.
     expect(deals.loads, 1, reason: 'the room is gone: nothing of it may still be listening to the app');

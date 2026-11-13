@@ -102,10 +102,15 @@ Future<void> _frames(WidgetTester tester) async {
   }
 }
 
+/// The app to the background and back, as Flutter tells it (E8: only a return from the background reads the room again).
 Future<void> _comeBack(WidgetTester tester) async {
-  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
-  await tester.pump();
-  tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+  for (final AppLifecycleState state in <AppLifecycleState>[
+    AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+    AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed,
+  ]) {
+    tester.binding.handleAppLifecycleStateChanged(state);
+    await tester.pump();
+  }
   await _frames(tester);
 }
 
