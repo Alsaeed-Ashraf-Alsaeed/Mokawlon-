@@ -199,6 +199,27 @@ class _ReportQueue implements ReportQueueApi {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// The reports' queue with its cursors: each read from the top answers a first page of its own and the cursor after it,
+/// held on [hold] when set; a next page answers one report named for its cursor. Every cursor asked is recorded.
+class _PagedReports implements ReportQueueApi {
+  final List<String?> asked = <String?>[];
+  Completer<void>? hold;
+  int _firsts = 0;
+
+  @override
+  Future<ReportQueuePage> page(ReportStatus status, {String? cursor}) async {
+    asked.add(cursor);
+    if (cursor != null) return ReportQueuePage(<QueuedReport>[_report('m-$cursor', 'بلاغ بعد $cursor')], null);
+    final int n = ++_firsts;
+    final Completer<void>? h = hold;
+    if (h != null) await h.future;
+    return ReportQueuePage(<QueuedReport>[_report('o$n', 'بلاغ القراءة $n')], 'c$n');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   tearDown(ModeratorSession.instance.forget);
 
@@ -338,5 +359,36 @@ void main() {
     expect(find.text('بلاغ أول 2'), findsNothing, reason: 'decided while the read was out: it stays out');
     expect(find.text('بلاغ ثان 2'), findsOneWidget);
     await _drainToasts(tester);
+  });
+
+  testWidgets('the reports\' queue: «تحميل المزيد» pressed while a read from the top is out reads nothing (the queue is newest '
+      'first, and a page from the old walk\'s cursor would land under the new first page); pressed once the read is in, it '
+      'reads the cursor that read brought', (WidgetTester tester) async {
+    // A press that lands on nothing fails the test: one that missed would pass here without reaching the guard.
+    WidgetController.hitTestWarningShouldBeFatal = true;
+    addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+    Future<void> more() async {
+      await tester.ensureVisible(find.text('تحميل المزيد'));
+      await tester.pump();
+      await tester.tap(find.text('تحميل المزيد'));
+      await _settle(tester);
+    }
+
+    final _PagedReports queue = _PagedReports();
+    await _open(tester, ReportQueueApiPage(queue: queue));
+    expect(queue.asked, <String?>[null]);
+    await _cover(tester);
+    queue.hold = Completer<void>();
+    await _uncover(tester);
+    expect(queue.asked, <String?>[null, null], reason: 'the read again is out');
+    await more();
+    expect(queue.asked, <String?>[null, null], reason: 'a next page asked from the old walk\'s cursor (c1) beside the read');
+    queue.hold!.complete();
+    queue.hold = null;
+    await _settle(tester);
+    expect(find.text('بلاغ القراءة 2'), findsOneWidget);
+    await more();
+    expect(queue.asked, <String?>[null, null, 'c2']);
+    expect(find.text('بلاغ بعد c2'), findsOneWidget);
   });
 }

@@ -77,6 +77,9 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
   /// its row back ([_decided] writes it).
   final List<QueuedReport> _decidedHere = <QueuedReport>[];
 
+  /// A quiet read from the top is out: «تحميل المزيد» reads nothing meanwhile ([_loadMore]).
+  bool _readingAgain = false;
+
   /// Shown again (a reported account's page opened from here closed): the tab shown read again from
   /// its first page, quietly.
   @override
@@ -106,7 +109,9 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
     if (quiet && (_loading || _loadingMore || _left)) return;
     final int read = ++_read;
     final int decided = _decidedHere.length;
-    if (!quiet) {
+    if (quiet) {
+      _readingAgain = true;
+    } else {
       setState(() {
         _loading = true;
         _loadingMore = false;
@@ -137,12 +142,18 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
         _loading = false;
         _error = e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر تحميل البلاغات — تأكد أنك مسجل بحساب مشرف';
       });
+    } finally {
+      if (read == _read) _readingAgain = false;
     }
   }
 
+  /// The next page, on «تحميل المزيد». Pressed while a quiet read from the top is out, it reads
+  /// nothing: its cursor belongs to the old walk, and the page it brought would land under the new
+  /// first page, skipping the reports filed since (the queue is newest first, O2). Pressed again once
+  /// the read is in, it reads the cursor that read brought.
   Future<void> _loadMore() async {
     final String? cursor = _next;
-    if (_loadingMore || cursor == null) return;
+    if (_loadingMore || cursor == null || _readingAgain) return;
     final int read = _read;
     setState(() => _loadingMore = true);
     try {
