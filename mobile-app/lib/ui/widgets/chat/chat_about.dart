@@ -26,8 +26,8 @@ String chatAboutLead(ChatAdvertKind kind) {
   }
 }
 
-/// The same, for an advert whose title the conversation does not hold.
-String _untitled(ChatAdvertKind kind) {
+/// The same, for an advert whose title the conversation does not hold: the card's panel says it where it has no title.
+String chatAboutUntitled(ChatAdvertKind kind) {
   switch (kind) {
     case ChatAdvertKind.property:
       return 'بخصوص عقار';
@@ -59,7 +59,7 @@ String chatAboutLine(ChatThreadModel thread) {
   final ChatAdvertKind? kind = ChatAdvertKind.of(thread.advertKind);
   if (kind == null || !thread.isAboutAdvert) return '';
   final String title = thread.projectSummary.trim();
-  return title.isEmpty ? _untitled(kind) : '${chatAboutLead(kind)}: $title';
+  return title.isEmpty ? chatAboutUntitled(kind) : '${chatAboutLead(kind)}: $title';
 }
 
 /// What this conversation is about, and a tap that opens it ([onTap]; none, no chevron): the FIRST ROW of the room's top card, with

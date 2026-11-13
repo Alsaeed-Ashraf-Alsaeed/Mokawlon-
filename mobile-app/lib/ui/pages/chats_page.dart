@@ -13,9 +13,9 @@ import '../../logic/chat_cubit/chat_states.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/chat/chat_about.dart';
+import '../widgets/chat/chat_card.dart';
 import '../widgets/chat/chats_contract.dart';
 import '../widgets/home/animations.dart';
-import '../widgets/notifications/arabic_relative_time.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'chat_room_page.dart';
 
@@ -455,7 +455,13 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
         itemCount: view.threads.length + 1,
         itemBuilder: (context, index) {
           if (index == view.threads.length) return _footer(tab, view);
-          return _tile(view.threads[index], index);
+          final ChatThreadModel thread = view.threads[index];
+          // The approved compact card (B7): the conversation, then what it is about.
+          return EntranceAnimation(
+            index: index,
+            horizontal: false,
+            child: ChatCard(thread: thread, myPhone: widget.myPhone, onTap: () => _open(thread)),
+          );
         },
       ),
     );
@@ -494,188 +500,6 @@ class _ChatsPageState extends State<ChatsPage> with ReadsAgainWhenShown<ChatsPag
       );
     }
     return SizedBox(height: 12.h);
-  }
-
-  /// One conversation.
-  ///
-  /// Was a `ListTile` on a `Colors.white` / `Colors.white70` background — two
-  /// whites on a white page, which is not a distinction anybody can see, so a
-  /// thread with unread messages looked exactly like one without. Unread is now
-  /// carried by a tinted card, a green rule down the leading edge and a bold
-  /// name, and the row finally says *when* the last message arrived.
-  /// The card's «about» line: the advert a conversation is about ([chatAboutLine]), else the label a general one was opened with.
-  static String _aboutText(ChatThreadModel thread) {
-    final String about = chatAboutLine(thread);
-    return about.isNotEmpty ? about : thread.projectSummary.trim();
-  }
-
-  static IconData _aboutIcon(ChatThreadModel thread) {
-    final ChatAdvertKind? kind = ChatAdvertKind.of(thread.advertKind);
-    return kind != null && thread.isAboutAdvert ? chatAboutIcon(kind) : Icons.assignment_outlined;
-  }
-
-  Widget _tile(ChatThreadModel thread, int index) {
-    final int unread = thread.unreadFor(widget.myPhone);
-    final bool isUnread = unread > 0;
-    final String name = thread.otherName(widget.myPhone);
-
-    return EntranceAnimation(
-      index: index,
-      horizontal: false,
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 4.h),
-        child: PressableCard(
-          onTap: () => _open(thread),
-          scale: 0.98,
-          child: Container(
-            padding: EdgeInsets.fromLTRB(12.w, 12.h, 12.w, 12.h),
-            decoration: BoxDecoration(
-              color: isUnread
-                  ? AppTheme.tint.withValues(alpha: 0.28)
-                  : AppTheme.card,
-              borderRadius: BorderRadius.circular(16.r),
-              border: Border.all(
-                color: isUnread
-                    ? AppTheme.accent.withValues(alpha: 0.28)
-                    : Colors.black.withValues(alpha: 0.07),
-              ),
-              boxShadow: isUnread ? null : AppTheme.shadow,
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                CircleAvatar(
-                  radius: 22.r,
-                  backgroundColor: isUnread
-                      ? AppTheme.accent
-                      : AppTheme.tint.withValues(alpha: 0.7),
-                  child: Text(
-                    name.isEmpty ? '؟' : name.characters.first,
-                    style: TextStyle(
-                      color: isUnread ? Colors.white : AppTheme.accent,
-                      fontSize: 16.r,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                SizedBox(width: 11.w),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 14.r,
-                                color: AppTheme.textPrimary,
-                                fontWeight: isUnread
-                                    ? FontWeight.bold
-                                    : FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                          SizedBox(width: 8.w),
-                          // When, not just what. A conversation list with no
-                          // times cannot be scanned for the one that moved.
-                          Text(
-                            arabicRelativeTime(thread.lastMessageAt),
-                            style: TextStyle(
-                              fontSize: 10.r,
-                              color: isUnread
-                                  ? AppTheme.accent
-                                  : AppTheme.textFaint,
-                              fontWeight:
-                                  isUnread ? FontWeight.bold : FontWeight.normal,
-                            ),
-                          ),
-                        ],
-                      ),
-                      // What this conversation is about (0436: one per advert,
-                      // so the same person can be on several cards): «بخصوص
-                      // العقار: …» with its advert's icon; for the pair's
-                      // general conversation, the label it was opened with,
-                      // as before. Omitted entirely when there is neither,
-                      // rather than leaving a blank line where it would go.
-                      if (_aboutText(thread).isNotEmpty) ...<Widget>[
-                        SizedBox(height: 4.h),
-                        Row(
-                          key: ValueKey<String>('chatCardAbout-${thread.id}'),
-                          children: <Widget>[
-                            Icon(_aboutIcon(thread),
-                                size: 11.r, color: AppTheme.accent),
-                            SizedBox(width: 3.w),
-                            Expanded(
-                              child: Text(
-                                _aboutText(thread),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                    fontSize: 10.r, color: AppTheme.accent),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ],
-                      SizedBox(height: 4.h),
-                      Row(
-                        children: <Widget>[
-                          Expanded(
-                            child: Text(
-                              thread.lastMessageText.isEmpty
-                                  ? 'لا توجد رسائل بعد'
-                                  : thread.lastMessageText,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5.r,
-                                color: isUnread
-                                    ? AppTheme.textPrimary
-                                    : AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                          if (isUnread) ...<Widget>[
-                            SizedBox(width: 8.w),
-                            Container(
-                              constraints: BoxConstraints(minWidth: 19.r),
-                              padding: EdgeInsets.symmetric(
-                                  horizontal: 6.w, vertical: 2.h),
-                              decoration: BoxDecoration(
-                                color: AppTheme.accent,
-                                borderRadius: BorderRadius.circular(20.r),
-                              ),
-                              child: Text(
-                                unread > 99 ? '99+' : '$unread',
-                                // A numeral: kept LTR so bidi reordering
-                                // cannot turn "99+" into "+99".
-                                textDirection: TextDirection.ltr,
-                                textAlign: TextAlign.center,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10.r,
-                                  fontWeight: FontWeight.bold,
-                                  height: 1.3,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
   }
 
   /// Under the same pull as the list, scrollable to the viewport so a drag on

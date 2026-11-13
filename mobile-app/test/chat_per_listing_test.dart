@@ -160,7 +160,8 @@ void main() {
   });
 
   group('THE CARD', () {
-    testWidgets('two conversations with ONE person each name their own advert, with its icon; a general one keeps the label it was opened with',
+    testWidgets('two conversations with ONE person each name their own advert, with its icon; a general one keeps the label it was opened with '
+        '(the approved card: the listing\'s panel, and a people chat\'s «بخصوص:» line)',
         (WidgetTester tester) async {
       store.rows = <ChatThreadModel>[
         _row(_chatP, kind: 'property', advert: _ad, summary: 'فيلا في النرجس', minute: 3),
@@ -178,14 +179,16 @@ void main() {
       ));
       await _frames(tester);
       expect(find.text('سلطان'), findsNWidgets(3), reason: 'one person, three conversations, three cards');
-      Finder about(String chat, IconData icon) =>
-          find.descendant(of: find.byKey(ValueKey<String>('chatCardAbout-$chat')), matching: find.byIcon(icon));
-      expect(find.text('بخصوص العقار: فيلا في النرجس'), findsOneWidget);
-      expect(about(_chatP, Icons.home_work_outlined), findsOneWidget);
-      expect(find.text('بخصوص السلعة: أسمنت مقاوم'), findsOneWidget);
-      expect(about(_chatL, Icons.storefront_outlined), findsOneWidget);
-      expect(find.text('سؤال قديم'), findsOneWidget);
-      expect(about(_chatG, Icons.assignment_outlined), findsOneWidget);
+      Finder panel(String chat, IconData icon) =>
+          find.descendant(of: find.byKey(ValueKey<String>('chatCardPanel-$chat')), matching: find.byIcon(icon));
+      Finder title(String chat) => find.byKey(ValueKey<String>('chatCardTitle-$chat'));
+      expect(tester.widget<Text>(title(_chatP)).data, 'فيلا في النرجس');
+      expect(panel(_chatP, Icons.home_work_outlined), findsOneWidget);
+      expect(tester.widget<Text>(title(_chatL)).data, 'أسمنت مقاوم');
+      expect(panel(_chatL, Icons.storefront_outlined), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('chatCardPanel-$_chatG')), findsNothing, reason: 'a general chat is about no listing');
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('chatCardLabel-$_chatG')), matching: find.text('بخصوص: سؤال قديم')),
+          findsOneWidget);
     });
   });
 
@@ -362,19 +365,19 @@ void main() {
       ));
       await _frames(tester);
       Finder about(String id, IconData icon) =>
-          find.descendant(of: find.byKey(ValueKey<String>('chatCardAbout-$id')), matching: find.byIcon(icon));
-      expect(find.text('بخصوص العقار: فيلا في النرجس'), findsOneWidget, reason: 'CONTROL: drawn from the read');
+          find.descendant(of: find.byKey(ValueKey<String>('chatCardPanel-$id')), matching: find.byIcon(icon));
+      expect(find.text('فيلا في النرجس'), findsOneWidget, reason: 'CONTROL: drawn from the read');
       expect(about(_chatP, Icons.home_work_outlined), findsOneWidget, reason: 'CONTROL: drawn from the read');
 
       chat.patchThreadAfterRoom(chatId: _chatP, myPhone: _me);
       chat.patchThreadAfterRoom(chatId: _chatL, myPhone: _me);
       await _frames(tester);
       expect(store.said.where((String s) => s == 'J1').length, 1, reason: 'the patch reads nothing: what is drawn is the patched row');
-      expect(find.text('بخصوص العقار: فيلا في النرجس'), findsOneWidget);
+      expect(find.text('فيلا في النرجس'), findsOneWidget);
       expect(about(_chatP, Icons.home_work_outlined), findsOneWidget);
-      expect(find.text('بخصوص السلعة: أسمنت مقاوم'), findsOneWidget);
+      expect(find.text('أسمنت مقاوم'), findsOneWidget);
       expect(about(_chatL, Icons.storefront_outlined), findsOneWidget);
-      expect(find.byIcon(Icons.assignment_outlined), findsNothing, reason: 'a card drew as a general conversation');
+      expect(find.byIcon(Icons.history_rounded), findsNothing, reason: 'a card drew as a general conversation');
     });
 
     test('a room left under another carries its newest message into its own row, and the row keeps everything else', () async {

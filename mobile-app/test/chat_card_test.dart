@@ -1,0 +1,439 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE CHAT CARD (the owner, 13 Nov 2026, first-hand: «all these details should appear in the chats page in the cards» ~17:42; «3-no
+// photos neede the card is compact but has more detaisl» ~18:10; «good the compact looks good» ~18:13; the people tab ~18:38). The
+// approved compact card (PLAN §18, §19.5): the conversation first, then a listing's panel (kind, title, status; facts and place;
+// the price, never cut; the deal or the hire; in «مغلقة» whether the chat goes on), or a person's line, a sponsored ad's one line,
+// or a loaded chat's old label. Each field per kind, present and absent; the board's own words; the widest values; RTL; the unread
+// emphasis; gone; and never a status, deal or closed footer on a people card.
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/chat_store.dart';
+import 'package:real_state/data/models/chat_about_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
+import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/widgets/chat/chat_card.dart';
+
+const String _me = 'me', _other = 'acct-a';
+
+ChatThreadModel _t(String id,
+        {String kind = '',
+        String name = 'سلطان المطيري',
+        String summary = '',
+        String closedAs = '',
+        ChatAbout? about,
+        ChatPerson? person,
+        int unread = 0,
+        bool gone = false,
+        String picture = ''}) =>
+    ChatThreadModel(
+      id: id,
+      participants: const <String>[_me, _other],
+      participantNames: <String, String>{_other: gone ? ChatApi.gone : name},
+      participantImages: <String, String>{_other: picture},
+      lastMessageText: 'تمام، متى نوقّع العقد؟',
+      lastMessageAt: DateTime.now().subtract(const Duration(minutes: 5)),
+      lastMessageSender: _other,
+      unread: <String, int>{_me: unread},
+      projectSummary: summary,
+      advertKind: kind,
+      advertId: kind.isEmpty ? '' : 'ad-$id',
+      otherGone: gone,
+      closedAs: closedAs,
+      closedAt: closedAs.isEmpty ? null : DateTime.utc(2026, 11, 13, 9),
+      about: about,
+      person: person,
+    );
+
+const ChatAboutProperty _apartment = ChatAboutProperty(
+  status: ChatAboutStatus.live,
+  title: 'شقة للإيجار في حي الملقا',
+  mine: false,
+  propertyType: 'apartment',
+  offerType: 'yearlyRent',
+  offerGroup: 'rent',
+  price: 85000,
+  area: 120,
+  bedrooms: 3,
+  bathrooms: 2,
+  cityId: 11,
+  districtId: 101,
+  city: 'الرياض',
+  district: 'الملقا',
+  deal: ChatDeal(state: ChatDealState.proposed, mine: false),
+);
+
+const ChatAboutListing _rebar = ChatAboutListing(
+  status: ChatAboutStatus.sold,
+  title: 'حديد تسليح سابك 12 مم',
+  mine: true,
+  categoryKey: 'rebar',
+  condition: 'isNew',
+  price: 2450,
+  priceUnit: 'perUnit',
+  city: 'جدة',
+  district: 'الروضة',
+  deal: ChatDeal(state: ChatDealState.confirmed, mine: true),
+);
+
+const ChatAboutRequest _villa = ChatAboutRequest(
+  status: ChatAboutStatus.open,
+  title: 'ترميم فيلا دورين مع ملحق',
+  mine: false,
+  projectTypeKey: 'renovation',
+  budgetMin: 50000,
+  budgetMax: 80000,
+  isUrgent: true,
+  applicationsCount: 5,
+  city: 'الدمام',
+  district: 'الشاطئ',
+  quote: 'pending',
+);
+
+const ChatPerson _contractor = ChatPerson(
+  contractor: true,
+  city: 'الرياض',
+  verified: true,
+  ratingAvg: 4.6,
+  ratingCount: 12,
+  trades: <String>['سباكة', 'كهرباء', 'دهانات'],
+);
+
+Future<void> _pump(WidgetTester tester, List<ChatThreadModel> threads, {double scale = 1.0}) async {
+  tester.view.physicalSize = const Size(400 * 2.625, 800 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      builder: (BuildContext context, Widget? child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+        child: Directionality(textDirection: TextDirection.rtl, child: child!),
+      ),
+      home: Scaffold(
+        body: ListView(
+          children: <Widget>[for (final ChatThreadModel t in threads) ChatCard(thread: t, myPhone: _me, onTap: () {})],
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+Finder _in(String id, String key) => find.byKey(ValueKey<String>('$key-$id'));
+String? _text(WidgetTester tester, String id, String key) {
+  final Finder f = _in(id, key);
+  if (f.evaluate().isEmpty) return null;
+  final Widget w = tester.widget(f);
+  if (w is Text) return w.data ?? w.textSpan?.toPlainText();
+  final Finder inner = find.descendant(of: f, matching: find.byType(Text));
+  return inner.evaluate().isEmpty ? null : tester.widgetList<Text>(inner).map((Text t) => t.data ?? t.textSpan?.toPlainText()).join('|');
+}
+
+void main() {
+  setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  group('A LISTING\'S CARD, field by field, in the board\'s words', () {
+    testWidgets('a property: «المعلن», title, «متاح», type · offer · rooms · area · place, price and its unit, «بانتظار التأكيد»',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('p', kind: 'property', about: _apartment)]);
+      expect(tester.takeException(), isNull);
+      expect(<String?>[
+        _text(tester, 'p', 'chatCardName'),
+        _text(tester, 'p', 'chatCardRole'),
+        _text(tester, 'p', 'chatCardTitle'),
+        _text(tester, 'p', 'chatCardStatus'),
+        _text(tester, 'p', 'chatCardFacts'),
+        _text(tester, 'p', 'chatCardPrice'),
+        _text(tester, 'p', 'chatCardDeal'),
+        _text(tester, 'p', 'chatCardFooter'),
+      ], <String?>[
+        'سلطان المطيري',
+        'المعلن',
+        'شقة للإيجار في حي الملقا',
+        'متاح',
+        'شقة · إيجار سنوي · 3 غرف نوم · 2 دورات مياه · 120 م² · الرياض · الملقا',
+        '85,000 ريال / سنويًا',
+        'بانتظار التأكيد',
+        null,
+      ]);
+      expect(find.descendant(of: _in('p', 'chatCardPanel'), matching: find.byIcon(Icons.home_work_outlined)), findsOneWidget);
+    });
+
+    testWidgets('a good, the caller\'s: «مهتم», «تم البيع» with its lock, condition · category · place, the board\'s price, «تم الاتفاق»',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('l', kind: 'listing', about: _rebar, closedAs: ChatThreadModel.agreed)]);
+      expect(<String?>[
+        _text(tester, 'l', 'chatCardRole'),
+        _text(tester, 'l', 'chatCardStatus'),
+        _text(tester, 'l', 'chatCardFacts'),
+        _text(tester, 'l', 'chatCardPrice'),
+        _text(tester, 'l', 'chatCardDeal'),
+        _text(tester, 'l', 'chatCardFooter'),
+      ], <String?>['مهتم', 'تم البيع', 'جديد · حديد تسليح · جدة · الروضة', '2450 ريال', 'تم الاتفاق', 'المحادثة مستمرة']);
+      expect(find.descendant(of: _in('l', 'chatCardStatus'), matching: find.byIcon(Icons.lock_outline)), findsOneWidget);
+      expect(find.descendant(of: _in('l', 'chatCardPanel'), matching: find.byIcon(Icons.storefront_outlined)), findsOneWidget);
+    });
+
+    testWidgets('a project: «العميل», «يستقبل العروض», type · quotes · «عاجل» · place, the budget, the contractor\'s own quote waiting; '
+        'the customer\'s side: «مقاول» and «عرض بانتظار الرد»', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('r', kind: 'request', about: _villa),
+        _t('m', kind: 'request', about: const ChatAboutRequest(status: ChatAboutStatus.open, title: 'تشطيب', mine: true, quote: 'pending')),
+      ]);
+      expect(<String?>[
+        _text(tester, 'r', 'chatCardRole'),
+        _text(tester, 'r', 'chatCardStatus'),
+        _text(tester, 'r', 'chatCardFacts'),
+        _text(tester, 'r', 'chatCardPrice'),
+        _text(tester, 'r', 'chatCardDeal'),
+      ], <String?>['العميل', 'يستقبل العروض', 'ترميم وتجديد · 5 متقدم · عاجل · الدمام · الشاطئ', 'من 50,000 إلى 80,000 ريال', 'عرضك بانتظار الرد']);
+      expect(<String?>[_text(tester, 'm', 'chatCardRole'), _text(tester, 'm', 'chatCardDeal'), _text(tester, 'm', 'chatCardPrice')],
+          <String?>['مقاول', 'عرض بانتظار الرد', null]);
+    });
+
+    testWidgets('the hire: «تم التعاقد» in force, «اكتمل العمل» done; a project cancelled after a hire, its pair agreed, never says «اكتمل»',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('h', kind: 'request', about: const ChatAboutRequest(status: ChatAboutStatus.inProgress, title: 'أ', mine: false, hire: 'hired', quote: 'approved')),
+        _t('d', kind: 'request', closedAs: ChatThreadModel.agreed,
+            about: const ChatAboutRequest(status: ChatAboutStatus.completed, title: 'ب', mine: false, hire: 'done')),
+        _t('c', kind: 'request', closedAs: ChatThreadModel.agreed,
+            about: const ChatAboutRequest(status: ChatAboutStatus.cancelled, title: 'ج', mine: true, hire: 'hired')),
+      ]);
+      expect(<String?>[_text(tester, 'h', 'chatCardStatus'), _text(tester, 'h', 'chatCardDeal')], <String?>['قيد التنفيذ', 'تم التعاقد']);
+      expect(<String?>[_text(tester, 'd', 'chatCardStatus'), _text(tester, 'd', 'chatCardDeal'), _text(tester, 'd', 'chatCardFooter')],
+          <String?>['مكتمل', 'اكتمل العمل', 'المحادثة مستمرة']);
+      expect(<String?>[_text(tester, 'c', 'chatCardStatus'), _text(tester, 'c', 'chatCardDeal'), _text(tester, 'c', 'chatCardFooter')],
+          <String?>['ملغي', 'تم التعاقد', 'المحادثة مستمرة']);
+      expect(find.descendant(of: _in('c', 'chatCard'), matching: find.textContaining('اكتمل')), findsNothing);
+      expect(find.descendant(of: _in('c', 'chatCard'), matching: find.textContaining('مكتمل')), findsNothing);
+    });
+
+    testWidgets('absent: a server before `about` names the title alone (the label, or the kind\'s own words); no role, chip, fact or price',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('old', kind: 'property', summary: 'فيلا في النرجس'),
+        _t('bare', kind: 'listing'),
+      ]);
+      expect(<String?>[_text(tester, 'old', 'chatCardTitle'), _text(tester, 'bare', 'chatCardTitle')], <String?>['فيلا في النرجس', 'بخصوص سلعة']);
+      for (final String key in <String>['chatCardRole', 'chatCardStatus', 'chatCardFacts', 'chatCardPrice', 'chatCardDeal', 'chatCardFooter']) {
+        expect(<Finder>[_in('old', key), _in('bare', key)].map((Finder f) => f.evaluate().length).toList(), <int>[0, 0], reason: key);
+      }
+    });
+
+    testWidgets('a listing withdrawn or removed: its chip, no facts and no price, whatever the row says (disclosure)', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('w', kind: 'property', closedAs: ChatThreadModel.readOnly,
+            about: const ChatAboutProperty(status: ChatAboutStatus.withdrawn, title: 'أرض', mine: false, propertyType: 'residentialLand', price: 10, city: 'الرياض')),
+        _t('x', kind: 'listing', about: const ChatAboutListing(status: ChatAboutStatus.removed, title: '', mine: false, price: 5, city: 'جدة'), summary: 'أسمنت'),
+      ]);
+      expect(<String?>[_text(tester, 'w', 'chatCardStatus'), _text(tester, 'w', 'chatCardFooter'), _text(tester, 'x', 'chatCardStatus'), _text(tester, 'x', 'chatCardTitle')],
+          <String?>['محذوف', 'للقراءة فقط', 'غير متاح', 'أسمنت']);
+      for (final String key in <String>['chatCardFacts', 'chatCardPrice']) {
+        expect(<int>[_in('w', key).evaluate().length, _in('x', key).evaluate().length], <int>[0, 0], reason: key);
+      }
+    });
+
+    test('THE STATUS CHIPS, kind by kind (PLAN §11.2): words, inks and the lock of the closed family', () {
+      ChatCardChip? chip(ChatAbout a, [String closedAs = '']) => chatStatusChip(a, closedAs: closedAs);
+      const ChatAboutProperty rent = ChatAboutProperty(status: ChatAboutStatus.closed, title: '', mine: false, offerType: 'monthlyRent');
+      const ChatAboutProperty sale = ChatAboutProperty(status: ChatAboutStatus.closed, title: '', mine: false, offerGroup: 'sale');
+      const ChatAboutProperty wanted = ChatAboutProperty(status: ChatAboutStatus.closed, title: '', mine: false, offerType: 'wantedBuy');
+      expect(<ChatCardChip?>[chip(rent, ChatThreadModel.agreed), chip(sale, ChatThreadModel.readOnly), chip(wanted)], <ChatCardChip?>[
+        const ChatCardChip('تم التأجير', kChatConfirmedInk, icon: Icons.lock_outline),
+        const ChatCardChip('تم البيع', kChatDeclinedInk, icon: Icons.lock_outline),
+        const ChatCardChip('تمت الصفقة', kChatDeclinedInk, icon: Icons.lock_outline),
+      ]);
+      ChatCardChip? of(ChatAboutStatus s) => chip(ChatAboutRequest(status: s, title: '', mine: false));
+      expect(<String?>[for (final ChatAboutStatus s in ChatAboutStatus.values) of(s)?.label], <String?>[
+        null, 'متاح', 'محجوز', 'مغلق', 'تم البيع', 'موقوف مؤقتًا', 'انتهى العرض', 'قيد المراجعة', 'يستقبل العروض', 'قيد التنفيذ', 'مكتمل',
+        'ملغي', 'محذوف', 'غير متاح',
+      ]);
+      expect(<bool>[for (final ChatAboutStatus s in ChatAboutStatus.values) of(s)?.icon == Icons.lock_outline],
+          <bool>[false, false, false, true, true, false, false, false, false, false, true, true, true, false],
+          reason: 'the lock on what closes a chat: closed, sold, completed, cancelled, withdrawn');
+    });
+
+    test('the inks are the room\'s deal strip\'s, copied while the room is phone\'s batch: pinned to the originals', () {
+      final String strip = File('lib/ui/widgets/chat/deal_strip.dart').readAsStringSync();
+      expect(strip, contains('const Color _confirmedInk = Color(0x${kChatConfirmedInk.toARGB32().toRadixString(16).toUpperCase()});'));
+      expect(strip, contains('const Color _declinedInk = Color(0x${kChatDeclinedInk.toARGB32().toRadixString(16).toUpperCase()});'));
+    });
+  });
+
+  group('A PEOPLE CARD', () {
+    testWidgets('a contractor: «مقاول», the verified tick, city · ★ rating (count) · three trades; no panel, no status, deal or footer',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('g', name: 'نورة القحطاني', person: _contractor, unread: 1)]);
+      expect(<String?>[_text(tester, 'g', 'chatCardRole'), _text(tester, 'g', 'chatCardPerson')],
+          <String?>['مقاول', 'الرياض · ￼ 4.6 (12) · سباكة · كهرباء · دهانات']);
+      expect(<int>[_in('g', 'chatCardVerified').evaluate().length, _in('g', 'chatCardNafath').evaluate().length], <int>[1, 0]);
+      for (final String key in <String>['chatCardPanel', 'chatCardStatus', 'chatCardDeal', 'chatCardFooter', 'chatCardAd', 'chatCardLabel']) {
+        expect(_in('g', key), findsNothing, reason: key);
+      }
+    });
+
+    testWidgets('a customer with the Nafath shield; each missing part of the line dropped with its dot; no line with nothing to say',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('c', person: const ChatPerson(contractor: false, city: 'الرياض', nafathVerified: true, ratingAvg: 5, ratingCount: 2)),
+        _t('t', person: const ChatPerson(contractor: true, trades: <String>['عزل'])),
+        _t('n', person: const ChatPerson(contractor: false)),
+      ]);
+      expect(<String?>[_text(tester, 'c', 'chatCardRole'), _text(tester, 'c', 'chatCardPerson')], <String?>['صاحب مشروع أو عقار', 'الرياض · ￼ 5.0 (2)']);
+      expect(<int>[_in('c', 'chatCardVerified').evaluate().length, _in('c', 'chatCardNafath').evaluate().length], <int>[0, 1]);
+      expect(_text(tester, 't', 'chatCardPerson'), 'عزل');
+      expect(_in('n', 'chatCardPerson'), findsNothing);
+    });
+
+    testWidgets('a sponsored ad\'s chat: «بخصوص الإعلان: ‹title›» and its status; the caller\'s own: «بخصوص إعلانك: ‹title›»; nothing else',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('a', kind: 'sponsoredAd', person: const ChatPerson(contractor: true, city: 'جدة'),
+            about: const ChatAboutSponsoredAd(status: ChatAboutStatus.live, title: 'عروض العزل الحراري لشهر نوفمبر', mine: false)),
+        _t('b', kind: 'sponsoredAd', person: const ChatPerson(contractor: false),
+            about: const ChatAboutSponsoredAd(status: ChatAboutStatus.paused, title: 'خصم 20% على أعمال العزل', mine: true)),
+      ]);
+      expect(<String?>[_text(tester, 'a', 'chatCardAd'), _text(tester, 'a', 'chatCardAdStatus')],
+          <String?>['بخصوص الإعلان: عروض العزل الحراري لشهر نوفمبر|متاح', 'متاح']);
+      expect(<String?>[_text(tester, 'b', 'chatCardAd'), _text(tester, 'b', 'chatCardRole')],
+          <String?>['بخصوص إعلانك: خصم 20% على أعمال العزل|موقوف مؤقتًا', 'صاحب مشروع أو عقار']);
+      for (final String id in <String>['a', 'b']) {
+        for (final String key in <String>['chatCardPanel', 'chatCardStatus', 'chatCardDeal', 'chatCardFooter', 'chatCardLabel']) {
+          expect(_in(id, key), findsNothing, reason: '$id $key');
+        }
+      }
+    });
+
+    testWidgets('a loaded chat\'s old label: «بخصوص: ‹label›», faint, with the history icon; none with no label', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('o', summary: 'ترميم مطبخ وحمامين'), _t('e')]);
+      expect(_text(tester, 'o', 'chatCardLabel'), 'بخصوص: ترميم مطبخ وحمامين');
+      expect(find.descendant(of: _in('o', 'chatCardLabel'), matching: find.byIcon(Icons.history_rounded)), findsOneWidget);
+      expect(_in('e', 'chatCardLabel'), findsNothing);
+    });
+
+    testWidgets('GONE: «حساب غير موجود», faint, the person-off avatar; no role, no marks, no line', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('z', gone: true, person: _contractor)]);
+      expect(_text(tester, 'z', 'chatCardName'), 'حساب غير موجود');
+      expect(tester.widget<Text>(_in('z', 'chatCardName')).style!.color, AppTheme.textFaint);
+      expect(find.descendant(of: _in('z', 'chatCardAvatar'), matching: find.byIcon(Icons.person_off_outlined)), findsOneWidget);
+      for (final String key in <String>['chatCardRole', 'chatCardVerified', 'chatCardNafath', 'chatCardPerson']) {
+        expect(_in('z', key), findsNothing, reason: key);
+      }
+    });
+  });
+
+  group('THE CONVERSATION', () {
+    testWidgets('unread: the wash, the stronger border, the count, «99+» above 99; read: white, the faint border, no count',
+        (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('u', unread: 3), _t('w', unread: 120), _t('r')]);
+      BoxDecoration box(String id) => tester.widget<Container>(_in(id, 'chatCard')).decoration! as BoxDecoration;
+      expect(<Object?>[box('u').color, (box('u').border! as Border).top.color, _text(tester, 'u', 'chatCardUnread')],
+          <Object?>[AppTheme.tint.withValues(alpha: 0.22), AppTheme.accent.withValues(alpha: 0.40), '3']);
+      expect(_text(tester, 'w', 'chatCardUnread'), '99+');
+      expect(<Object?>[box('r').color, (box('r').border! as Border).top.color, _in('r', 'chatCardUnread').evaluate().length],
+          <Object?>[Colors.white, AppTheme.accent.withValues(alpha: 0.16), 0]);
+      expect(tester.widget<Text>(_in('u', 'chatCardName')).style!.fontWeight, FontWeight.bold);
+      expect(tester.widget<Text>(_in('r', 'chatCardName')).style!.fontWeight, FontWeight.w600);
+    });
+
+    testWidgets('the picture once the thread names one, else the initial', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[_t('i'), _t('j', picture: 'https://files.invalid/a.webp')]);
+      expect(find.descendant(of: _in('i', 'chatCardAvatar'), matching: find.text('س')), findsOneWidget);
+      expect(find.descendant(of: _in('j', 'chatCardAvatar'), matching: find.byType(Image)), findsOneWidget);
+    });
+
+    testWidgets('RTL: the avatar, the name, then the time at the far end; the title before its status; the price before the chips',
+        (WidgetTester tester) async {
+      // A short price and chip, so that they share one line in the test's face too (it draws each letter a full em wide).
+      await _pump(tester, <ChatThreadModel>[
+        _t('p', kind: 'property', about: const ChatAboutProperty(status: ChatAboutStatus.live, title: 'شقة', mine: false, offerType: 'sale',
+            price: 500, deal: ChatDeal(state: ChatDealState.confirmed, mine: false))),
+      ]);
+      expect((tester.getCenter(_in('p', 'chatCardPrice')).dy - tester.getCenter(_in('p', 'chatCardDeal')).dy).abs(), lessThan(4),
+          reason: 'CONTROL: one line');
+      double x(String key) => tester.getCenter(_in('p', key)).dx;
+      expect(x('chatCardAvatar') > x('chatCardName'), isTrue);
+      expect(x('chatCardName') > x('chatCardRole'), isTrue);
+      expect(x('chatCardRole') > x('chatCardTime'), isTrue);
+      expect(x('chatCardTitle') > x('chatCardStatus'), isTrue);
+      expect(x('chatCardPrice') > x('chatCardDeal'), isTrue);
+    });
+
+    testWidgets('the closed footers: «المحادثة مستمرة» for the pair, «للقراءة فقط» for the rest, none while open', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('a', kind: 'property', closedAs: ChatThreadModel.agreed, about: _apartment),
+        _t('r', kind: 'property', closedAs: ChatThreadModel.readOnly, about: _apartment),
+        _t('o', kind: 'property', about: _apartment),
+      ]);
+      expect(<String?>[_text(tester, 'a', 'chatCardFooter'), _text(tester, 'r', 'chatCardFooter'), _text(tester, 'o', 'chatCardFooter')],
+          <String?>['المحادثة مستمرة', 'للقراءة فقط', null]);
+    });
+  });
+
+  group('THE WIDEST VALUES', () {
+    const String longTitle = 'فيلا فاخرة جديدة للبيع بتشطيب سوبر لوكس مع مسبح خاص وحديقة واسعة وملحق خارجي في أرقى أحياء شمال الرياض';
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('at text scale $scale: every chip, the longest title, name and places, and a price of 100,000,000 drawn whole',
+          (WidgetTester tester) async {
+        const ChatAboutProperty wide = ChatAboutProperty(
+          status: ChatAboutStatus.closed,
+          title: longTitle,
+          mine: false,
+          propertyType: 'villa',
+          offerType: 'sale',
+          offerGroup: 'sale',
+          price: 100000000,
+          area: 12500,
+          bedrooms: 12,
+          bathrooms: 14,
+          city: 'الرياض',
+          district: 'حي الأمير عبدالعزيز بن مساعد بن جلوي',
+          deal: ChatDeal(state: ChatDealState.confirmed, mine: false),
+        );
+        await _pump(
+            tester,
+            <ChatThreadModel>[
+              _t('w', kind: 'property', name: 'مؤسسة البناء الحديث للمقاولات العامة والصيانة والتشغيل', closedAs: ChatThreadModel.agreed, about: wide, unread: 150),
+              _t('v', kind: 'sponsoredAd', name: 'مؤسسة البناء الحديث للمقاولات العامة والصيانة والتشغيل',
+                  person: const ChatPerson(contractor: false, city: 'حفر الباطن', verified: true, nafathVerified: true, ratingAvg: 4.25, ratingCount: 1234),
+                  about: const ChatAboutSponsoredAd(status: ChatAboutStatus.review, title: longTitle, mine: true)),
+            ],
+            scale: scale);
+        expect(tester.takeException(), isNull, reason: 'nothing runs off the card');
+        final Text price = tester.widget<Text>(_in('w', 'chatCardPrice'));
+        expect(<Object?>[price.data, price.maxLines, price.overflow], <Object?>['100,000,000 ريال', null, null]);
+        final RenderParagraph drawn = tester.renderObject<RenderParagraph>(find.descendant(of: _in('w', 'chatCardPrice'), matching: find.byType(RichText)));
+        expect(<Object>[drawn.text.toPlainText(), drawn.didExceedMaxLines], <Object>['100,000,000 ريال', false]);
+        for (final String key in <String>['chatCardStatus', 'chatCardDeal', 'chatCardFooter', 'chatCardRole', 'chatCardUnread']) {
+          expect(_in('w', key), findsOneWidget, reason: key);
+        }
+        final Rect card = tester.getRect(_in('w', 'chatCard'));
+        for (final String key in <String>['chatCardPrice', 'chatCardStatus', 'chatCardDeal', 'chatCardFooter', 'chatCardTime', 'chatCardUnread']) {
+          final Rect r = tester.getRect(_in('w', key));
+          expect(r.left >= card.left && r.right <= card.right, isTrue, reason: '$key inside the card');
+        }
+        expect(_text(tester, 'w', 'chatCardUnread'), '99+');
+      });
+    }
+
+    testWidgets('never a phone number or a licence number on any card', (WidgetTester tester) async {
+      await _pump(tester, <ChatThreadModel>[
+        _t('p', kind: 'property', about: _apartment),
+        _t('l', kind: 'listing', about: _rebar),
+        _t('r', kind: 'request', about: _villa),
+        _t('g', person: _contractor),
+      ]);
+      final Iterable<String> words = tester.widgetList<Text>(find.byType(Text)).map((Text t) => t.data ?? t.textSpan?.toPlainText() ?? '');
+      expect(words.where((String w) => RegExp(r'\d{6,}').hasMatch(w.replaceAll(',', 'x'))), isEmpty);
+    });
+  });
+}
