@@ -61,9 +61,10 @@ export interface ThreadDeal {
   deal: Deal | null;
   /**
    * The caller's adverts (properties and goods) the other party contacted, whose deal THIS thread would show (`dealThreadSql`; an
-   * advert's own thread offers that advert alone), live, not wanted, with no open proposal and none THIS person declined in the last
-   * day (the door's declined_recently: the strip does not offer what the door will refuse): at most five across both kinds, newest
-   * contact first. None while the other party has left or is suspended: the doors refuse them by name (`taker_gone`, account_is_live).
+   * advert's own thread offers that advert alone), live, not wanted, with no open proposal: at most five across both kinds, newest
+   * contact first. One THIS person declined is offered again at once, as the door proposes it again at once (0445, owner 13 Nov 2026:
+   * a «لا» may be a mistake; the doors' meters bound asking again). None while the other party has left or is suspended: the doors
+   * refuse them by name (`taker_gone`, account_is_live).
    */
   candidates: DealCandidate[];
 }
@@ -170,9 +171,6 @@ export async function threadDeal(tx: Queryer, threadId: string): Promise<ThreadD
        FROM advert_contacts c JOIN ${SIDES[k].live} l ON l.id = c.advert_id
       WHERE c.kind = '${SIDES[k].contact}' AND c.owner_id = $1 AND c.other_id = $2 AND l.offer_group <> 'wanted'
         AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} o WHERE o.${SIDES[k].advert} = l.id AND o.state = 'proposed')
-        AND NOT EXISTS (SELECT 1 FROM ${SIDES[k].deals} x
-                         WHERE x.${SIDES[k].advert} = l.id AND x.taker_id = $2 AND x.state = 'declined'
-                           AND x.answered_at > now() - interval '24 hours')
         AND ${dealThreadSql('LEAST($1::uuid, $2::uuid)', 'GREATEST($1::uuid, $2::uuid)', SIDES[k].contact, 'l.id')} = $3
       ORDER BY c.first_at DESC, c.advert_id DESC
       LIMIT 5)`;
@@ -213,7 +211,8 @@ async function blockedTakerDeal(tx: Queryer, threadId: string): Promise<ThreadDe
   return d ? { deal: deal(d), candidates: [] } : null;
 }
 
-/** Why a proposal is refused; each is an outcome of the door and wrote nothing. */
+/** Why a proposal is refused; each is an outcome of the door and wrote nothing. `declined_recently` is kept for a database before
+ *  0445, whose doors refused the same person for a day after a «لا»; since 0445 no door answers it. */
 export type ProposeRefusal = 'unknown' | 'wanted' | 'not_live' | 'taker_gone' | 'blocked' | 'already_proposed' | 'declined_recently'
   | 'rate_limited';
 export type ProposeOutcome = { outcome: 'proposed'; deal: Deal } | { outcome: ProposeRefusal };

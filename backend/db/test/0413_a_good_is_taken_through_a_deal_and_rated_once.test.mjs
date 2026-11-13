@@ -153,13 +153,23 @@ describe('0413 the publisher proposes', () => {
     await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.taker, ids.owner]);
     await check('a blocked pair', () => propose(ids.owner, ad, th), ad, 'blocked');
     await inEtl('DELETE FROM blocks WHERE blocker_id = $1', [ids.taker]);
-    // declined in the last day: the same listing to the same person waits; another person does not
+    // a «لا» is no longer a refusal here (0445, its own test below)
+  });
+
+  // 0445 (owner, 13 Nov 2026, first-hand: «if they refused allow the first one to send another request the rejection maybe a
+  // mistake»). Until 0445 a «لا» barred the same publisher from asking the same person about the same good for 24 hours.
+  test('0445: after a «لا» the publisher asks the same person about the same good again AT ONCE, the person is told again, and their «نعم» takes it', async () => {
+    const { ad, thread: th } = await contacted();
     const d = await propose(ids.owner, ad, th);
-    await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
+    assert.equal(d.outcome, 'proposed');
     assert.equal((await answer(ids.taker, d.deal_id, false)).outcome, 'declined');
-    await check('declined in the last day', () => propose(ids.owner, ad, th), ad, 'declined_recently');
-    assert.equal(await note(ids.other, 'listing', ad), true);
-    assert.equal((await propose(ids.owner, ad, await thread(ids.owner, ids.other))).outcome, 'proposed', 'another person who contacted it');
+    await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
+    const again = await propose(ids.owner, ad, th);
+    assert.equal(again.outcome, 'proposed', 'a «لا» still bars asking the same person again');
+    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.actor_id]), [['dealProposed', 'هل أخذت هذه السلعة؟', ids.owner]],
+      'the person was not asked again');
+    assert.equal(await dealsOf(ad), 2);
+    assert.deepEqual(await answer(ids.taker, again.deal_id, true), { outcome: 'confirmed', deal_state: 'confirmed' });
   });
 
   test('the meters are the property\'s own and are taken last: three a day per pair, whatever the advert', async () => {

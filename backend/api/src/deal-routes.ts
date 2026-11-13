@@ -68,7 +68,8 @@ export function registerDealRoutes(app: FastifyInstance, deps: AuthRouteDeps): v
   const ONE_DEAL = { type: 'object', additionalProperties: false, properties: { deal: DEAL }, required: ['deal'] } as const;
 
   // The owner proposes. 200 {deal}. 404 for an ad that is not theirs, a thread that is not theirs, or a person who never contacted
-  // THIS ad; 403 `blocked`; 409 `conflict` with reason wanted | not_live | taker_gone | already_proposed | declined_recently;
+  // THIS ad; 403 `blocked`; 409 `conflict` with reason wanted | not_live | taker_gone | already_proposed (declined_recently is still
+  // mapped, for a database before 0445; since 0445 no door answers it: after a «لا» the owner may ask the same person again at once);
   // 429 `rate_limited` (ten an hour and thirty a day per owner, three a day per person named). Its `Retry-After: 3600` is a MINIMUM wait,
   // not a promise: the hourly meter clears in an hour, but the daily ones (thirty an owner, three a pair) can need longer, and the door
   // answers one outcome for both, so a client that retries after an hour may be refused once more, at no cost.

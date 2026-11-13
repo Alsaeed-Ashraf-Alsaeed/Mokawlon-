@@ -244,17 +244,34 @@ describe('0396 the owner proposes', () => {
     assert.equal((await withdraw(ids.owner, id)).outcome, 'withdrawn');
     assert.equal((await propose(ids.owner, ad, threads.other)).outcome, 'proposed');
   });
-  test('after a DECLINE the same owner cannot propose the same ad to the same person for 24 hours; another person, or another ad, or a day later, can', async () => {
+  // 0445 (owner, 13 Nov 2026, first-hand: «if they refused allow the first one to send another request the rejection maybe a
+  // mistake»). Until 0445 a «لا» barred the same owner from asking the same person about the same ad for 24 hours (declined_recently).
+  test('0445: after a «لا» the owner asks the same person about the same ad again AT ONCE, the person is told again, and their «نعم» closes the ad', async () => {
     const { ad, id } = await proposed();
     assert.equal((await answer(ids.taker, id, false)).outcome, 'declined');
-    const before = await meterRows();
-    assert.equal((await propose(ids.owner, ad, threads.taker)).outcome, 'declined_recently');
-    assert.equal(await meterRows(), before, 'the cooldown refusal spends no take');
+    await inEtl('DELETE FROM notifications WHERE account_id = $1', [ids.taker]);
+    const again = await propose(ids.owner, ad, threads.taker);
+    assert.equal(again.outcome, 'proposed', 'a «لا» still bars asking the same person again');
+    assert.deepEqual((await notices(ids.taker)).map((x) => [x.type, x.title, x.actor_id]), [['dealProposed', 'هل أخذت هذا العقار؟', ids.owner]],
+      'the person was not asked again');
+    assert.deepEqual(await dealsOf(ad), ['declined', 'proposed']);
+    assert.deepEqual(await answer(ids.taker, again.deal_id, true), { outcome: 'confirmed', deal_state: 'confirmed' });
+    assert.deepEqual(await advertRow(ad), { deal: 'closed', status: 'approved' });
+  });
+  test('0445: asking again after a «لا» is bounded by the pair\'s meter: the fourth question about one ad to one person in a day is rate_limited, writes nothing and tells nobody', async () => {
+    const ad = await contacted();
+    for (let i = 1; i <= 3; i++) {
+      const r = await propose(ids.owner, ad, threads.taker);
+      assert.equal(r.outcome, 'proposed', `question ${i}`);
+      assert.equal((await answer(ids.taker, r.deal_id, false)).outcome, 'declined');
+    }
+    const asked = (await notices(ids.taker)).filter((x) => x.type === 'dealProposed').length;
+    assert.equal(asked, 3, 'CONTROL: each of the three was told');
+    assert.equal((await propose(ids.owner, ad, threads.taker)).outcome, 'rate_limited');
+    assert.deepEqual(await dealsOf(ad), ['declined', 'declined', 'declined']);
+    assert.equal((await notices(ids.taker)).filter((x) => x.type === 'dealProposed').length, asked, 'the fourth told the person');
     await contact(ids.other, ad);
-    assert.equal((await propose(ids.owner, ad, threads.other)).outcome, 'proposed', 'somebody else is not under the cooldown');
-    await inEtl("UPDATE property_deals SET answered_at = now() - interval '25 hours' WHERE id = $1", [id]);
-    await db.query('DELETE FROM property_deals WHERE property_id = $1 AND state = $2', [ad, 'proposed']);
-    assert.equal((await propose(ids.owner, ad, threads.taker)).outcome, 'proposed', 'after 24 hours it is allowed again');
+    assert.equal((await propose(ids.owner, ad, threads.other)).outcome, 'proposed', 'CONTROL: the meter is the pair\'s, not the ad\'s');
   });
   test('the meters: three proposals a day to one person however they end; ten an hour and thirty a day for one owner; a refusal spends nothing', async () => {
     for (let i = 0; i < 3; i++) {
