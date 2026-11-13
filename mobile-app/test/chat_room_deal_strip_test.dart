@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
@@ -94,8 +95,9 @@ void main() {
     await room.live.close();
   });
 
-  /// [own]: hand the room NO cubit, so it builds (and must close) the API's, as it does in the app.
-  Future<void> pump(WidgetTester tester, {_Spy? cubit, bool own = false}) async {
+  /// [own]: hand the room NO cubit, so it builds (and must close) the API's, as it does in the app. [thread]: the list's row,
+  /// which names what the conversation is about.
+  Future<void> pump(WidgetTester tester, {_Spy? cubit, bool own = false, ChatThreadModel? thread}) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 3;
     addTearDown(tester.view.reset);
@@ -108,7 +110,8 @@ void main() {
         child: MaterialApp(
           home: Directionality(
             textDirection: TextDirection.rtl,
-            child: ChatRoomPage(chatId: _chat, myPhone: _me, otherPhone: _other, otherName: 'سلطان', deals: own ? null : (cubit ?? deals)),
+            child: ChatRoomPage(
+                chatId: _chat, myPhone: _me, otherPhone: _other, otherName: 'سلطان', deals: own ? null : (cubit ?? deals), thread: thread),
           ),
         ),
       ),
@@ -126,6 +129,41 @@ void main() {
     final double composer = tester.getTopLeft(find.byType(TextField)).dy;
     expect(strip, greaterThanOrEqualTo(header), reason: 'under the header');
     expect(strip, lessThan(composer), reason: 'above the box the person types in');
+  });
+
+  testWidgets('THE TOP CARD (owner, 13 Nov 2026): what the conversation is about and its deal are ONE card under the header, and the '
+      'deal does not name again the ad the card\'s first row names', (WidgetTester tester) async {
+    const String title = 'شقة للإيجار في حي الملقا';
+    final _Spy asked = _Spy(_Deals()
+      ..thread = ThreadDeal(
+          deal: Deal(
+              id: 'd-1', advertId: 'a-1', advertTitle: title, phase: DealPhase.proposed, mine: DealSide.taker,
+              proposedAt: DateTime.utc(2026, 11, 13, 9))));
+    addTearDown(() async {
+      if (!asked.isClosed) await asked.close();
+    });
+    await pump(tester,
+        cubit: asked,
+        thread: ChatThreadModel(
+          id: _chat,
+          participants: const <String>[_me, _other],
+          participantNames: const <String, String>{_other: 'سلطان'},
+          lastMessageText: 'مرحبا',
+          lastMessageAt: DateTime.utc(2026, 11, 13, 9),
+          lastMessageSender: _other,
+          unread: const <String, int>{_me: 0},
+          projectSummary: title,
+          advertKind: 'property',
+          advertId: 'a-1',
+        ));
+    final Finder card = find.byKey(const ValueKey<String>('chatTopCard'));
+    expect(card, findsOneWidget);
+    expect(find.descendant(of: card, matching: find.byKey(const ValueKey<String>('chatAboutBand'))), findsOneWidget);
+    expect(find.descendant(of: card, matching: find.byKey(const ValueKey<String>('dealBand-answer'))), findsOneWidget);
+    expect(find.text('بخصوص العقار: $title'), findsOneWidget);
+    expect(find.text('«$title»'), findsNothing, reason: 'named once, in the card\'s first row');
+    expect(tester.getTopLeft(card).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy), reason: 'under the header');
+    expect(tester.getBottomLeft(card).dy, lessThan(tester.getTopLeft(find.byType(TextField)).dy), reason: 'above the box one types in');
   });
 
   testWidgets('a conversation with no deal has no strip', (WidgetTester tester) async {

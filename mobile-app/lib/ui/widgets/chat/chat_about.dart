@@ -62,7 +62,8 @@ String chatAboutLine(ChatThreadModel thread) {
   return title.isEmpty ? _untitled(kind) : '${chatAboutLead(kind)}: $title';
 }
 
-/// The room's band under its header: what this conversation is about, and a tap that opens it ([onTap]; none, no chevron).
+/// What this conversation is about, and a tap that opens it ([onTap]; none, no chevron): the FIRST ROW of the room's top card, with
+/// the deal under it in the same card (DealStrip's header; owner, 13 Nov 2026: «… in the same card as the property about this»).
 class ChatAboutBand extends StatelessWidget {
   const ChatAboutBand({super.key, required this.thread, this.onTap});
 
@@ -80,17 +81,17 @@ class ChatAboutBand extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 9.h),
           child: Row(
             children: <Widget>[
-              Icon(chatAboutIcon(kind), size: 16.r, color: AppTheme.accent),
+              Icon(chatAboutIcon(kind), size: 17.r, color: AppTheme.accent),
               SizedBox(width: 8.w),
               Expanded(
                 child: Text(
                   line,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                  style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
                 ),
               ),
               if (onTap != null) Icon(Icons.chevron_left_rounded, size: 18.r, color: AppTheme.textSecondary),

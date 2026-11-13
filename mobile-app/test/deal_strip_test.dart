@@ -680,4 +680,122 @@ void main() {
       });
     });
   });
+
+  // THE ROOM'S TOP CARD (owner, 13 Nov 2026, first-hand: «make the card better and more compact attached to the top chat to be in the
+  // same card as the property about this»): what the conversation is about (the header) and the deal are ONE card; a band about the
+  // header's own advert does not name it again; the keyboard takes the deal away, never the header.
+  group('ONE CARD AT THE TOP (owner, 13 Nov 2026)', () {
+    const Key header = ValueKey<String>('aboutRow');
+    final Finder card = find.byKey(const ValueKey<String>('chatTopCard'));
+    late _Store store;
+    late DealCubit cubit;
+
+    setUp(() => store = _Store());
+
+    /// The header is about advert 'a-1', the ad of `_deal()` and of `_ad(1)`.
+    Future<void> pumpCard(WidgetTester tester, {bool withHeader = true, bool hidden = false}) async {
+      tester.view.physicalSize = const Size(360 * 3, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      cubit = DealCubit(store, _chat);
+      addTearDown(cubit.close);
+      await cubit.load();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: Column(children: <Widget>[
+                DealStrip(
+                  cubit: cubit,
+                  otherName: _name,
+                  hidden: hidden,
+                  header: withHeader ? const SizedBox(key: header, height: 30, child: Text('بخصوص العقار: شقة للإيجار في حي الملقا')) : null,
+                  aboutAdvertId: withHeader ? 'a-1' : null,
+                ),
+                const Expanded(child: SizedBox()),
+              ]),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+    }
+
+    Finder inCard(Finder f) => find.descendant(of: card, matching: f);
+
+    testWidgets('the question and its buttons are in the SAME card as what the conversation is about, under it', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester);
+      expect(card, findsOneWidget);
+      expect(inCard(find.byKey(header)), findsOneWidget);
+      expect(inCard(_band('answer')), findsOneWidget);
+      expect(inCard(_key('dealYes')), findsOneWidget);
+      expect(inCard(_key('dealNo')), findsOneWidget);
+      expect(tester.getTopLeft(_band('answer')).dy, greaterThanOrEqualTo(tester.getBottomLeft(find.byKey(header)).dy), reason: 'under it');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('two bands (a refusal, then the question again) are two rows of the one card, not a card each', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(phase: DealPhase.declined), candidates: <DealCandidate>[_ad(2, 'فيلا في النرجس')]);
+      await pumpCard(tester);
+      expect(card, findsOneWidget);
+      expect(inCard(_band('declined')), findsOneWidget);
+      expect(inCard(_band('propose')), findsOneWidget);
+    });
+
+    testWidgets('a band about the header\'s OWN advert does not name it again; a band about ANOTHER advert names it', (WidgetTester tester) async {
+      const String villa = 'فيلا في النرجس';
+      // [what the thread holds, the line drawn, the ad's name that must NOT be drawn (or '')].
+      final List<(ThreadDeal, String, String)> cases = <(ThreadDeal, String, String)>[
+        (ThreadDeal(deal: _deal(mine: DealSide.taker)), 'سلطان يؤكد أنك أخذت العقار. هل هذا صحيح؟', '«شقة للإيجار في حي الملقا»'),
+        (ThreadDeal(deal: _deal()), 'بانتظار تأكيد سلطان لأخذ العقار', ''),
+        (ThreadDeal(deal: _deal(phase: DealPhase.confirmed)), 'تم الاتفاق مع سلطان وأُغلق الإعلان', ''),
+        (ThreadDeal(deal: _deal(phase: DealPhase.confirmed, mine: DealSide.taker)), 'أكدت أخذ العقار وأُغلق الإعلان', ''),
+        (ThreadDeal(deal: _deal(phase: DealPhase.declined)), 'سلطان لم يؤكد أخذ العقار', ''),
+        (ThreadDeal(candidates: <DealCandidate>[_ad(1, 'شقة للإيجار في حي الملقا')]), 'اتفقت مع سلطان؟', '«شقة للإيجار في حي الملقا»'),
+        // Another advert than the header's: named, as without a header.
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, mine: DealSide.taker)), '«$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa)), 'بانتظار تأكيد سلطان لأخذ «$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.confirmed)), 'تم الاتفاق مع سلطان وأُغلق الإعلان «$villa»', ''),
+        (ThreadDeal(deal: _deal(ad: 'a-9', title: villa, phase: DealPhase.declined)), 'سلطان لم يؤكد أخذ العقار «$villa»', ''),
+        (ThreadDeal(candidates: <DealCandidate>[_ad(9, villa)]), '«$villa»', ''),
+      ];
+      for (final (ThreadDeal thread, String drawn, String notDrawn) in cases) {
+        store.thread = thread;
+        await pumpCard(tester);
+        expect(inCard(find.text(drawn)), findsOneWidget, reason: drawn);
+        if (notDrawn.isNotEmpty) expect(find.text(notDrawn), findsNothing, reason: 'named once, by the header: $drawn');
+      }
+    });
+
+    testWidgets('THE KEYBOARD takes the deal away and leaves what the conversation is about', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester, hidden: true);
+      expect(inCard(find.byKey(header)), findsOneWidget);
+      expect(_key('dealStrip'), findsNothing);
+      expect(_key('dealYes'), findsNothing);
+    });
+
+    testWidgets('no deal: the card is what the conversation is about alone; with neither, there is no card', (WidgetTester tester) async {
+      store.thread = const ThreadDeal();
+      await pumpCard(tester);
+      expect(inCard(find.byKey(header)), findsOneWidget);
+      expect(_key('dealStrip'), findsNothing);
+      await pumpCard(tester, withHeader: false);
+      expect(card, findsNothing);
+    });
+
+    testWidgets('a button\'s words are in the theme\'s label face, as the words beside it are', (WidgetTester tester) async {
+      store.thread = ThreadDeal(deal: _deal(mine: DealSide.taker));
+      await pumpCard(tester);
+      final String? face = Theme.of(tester.element(_key('dealYes'))).textTheme.labelLarge?.fontFamily;
+      expect(face, isNotNull);
+      for (final String button in <String>['dealYes', 'dealNo']) {
+        final RichText label = tester.widget<RichText>(find.descendant(of: _key(button), matching: find.byType(RichText)));
+        expect(label.text.style?.fontFamily, face, reason: '$button: a bare style drops the family and the engine\'s default face draws it');
+      }
+    });
+  });
 }

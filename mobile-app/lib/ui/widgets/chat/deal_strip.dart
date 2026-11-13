@@ -117,10 +117,13 @@ DealNote dealNoteOf(Deal deal) {
   return deal.canRate && deal.mine == DealSide.taker ? DealNote.rate : DealNote.none;
 }
 
-/// The strip under the room's header: the publisher's «تم الاتفاق», the wait, the other person's question, or what came of it.
-/// It draws nothing while [hidden] (the keyboard is up: the conversation keeps its room) and nothing for a thread with no deal.
+/// THE ROOM'S TOP CARD (owner, 13 Nov 2026, first-hand: «make the card better and more compact attached to the top chat to be in
+/// the same card as the property about this»): what the conversation is about ([header], the room's ChatAboutBand) and, under it
+/// in the SAME card, the deal: the publisher's «تم الاتفاق», the wait, the other person's question, or what came of it. The deal's
+/// part draws nothing while [hidden] (the keyboard is up: the conversation keeps its room) and nothing for a thread with no deal;
+/// the card draws nothing at all when it has neither.
 class DealStrip extends StatelessWidget {
-  const DealStrip({super.key, required this.cubit, required this.otherName, this.hidden = false});
+  const DealStrip({super.key, required this.cubit, required this.otherName, this.hidden = false, this.header, this.aboutAdvertId});
 
   final DealCubit cubit;
   final String otherName;
@@ -129,7 +132,16 @@ class DealStrip extends StatelessWidget {
   /// the page above it can tell the keyboard is up.
   final bool hidden;
 
+  /// The card's first row: what the conversation is about. Null for the pair's general conversation, which is about no advert.
+  final Widget? header;
+
+  /// The advert the conversation is about. A band about that same advert does not repeat its title: the header says it already.
+  final String? aboutAdvertId;
+
   String get _name => otherName.trim().isEmpty ? kDealFallbackName : otherName.trim();
+
+  /// The title a band names for [advertId]'s advert: [title], unless the card's header already names that advert.
+  String _titleOf(String advertId, String title) => header != null && advertId == aboutAdvertId ? '' : title;
 
   @override
   Widget build(BuildContext context) {
@@ -139,13 +151,23 @@ class DealStrip extends StatelessWidget {
       listener: (BuildContext context, DealStripState s) =>
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s.error!))),
       builder: (BuildContext context, DealStripState s) {
-        if (hidden) return const SizedBox.shrink();
-        final List<DealBand> bands = dealBandsOf(s.data);
-        if (bands.isEmpty) return const SizedBox.shrink();
-        return Column(
-          key: const ValueKey<String>('dealStrip'),
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[for (final DealBand b in bands) _band(context, b, s.busy)],
+        final List<DealBand> bands = hidden ? const <DealBand>[] : dealBandsOf(s.data);
+        if (bands.isEmpty && header == null) return const SizedBox.shrink();
+        return _Card(
+          header: header,
+          deal: bands.isEmpty
+              ? null
+              : Column(
+                  key: const ValueKey<String>('dealStrip'),
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    for (int i = 0; i < bands.length; i++) ...<Widget>[
+                      if (i > 0) const _Rule(),
+                      _band(context, bands[i], s.busy),
+                    ],
+                  ],
+                ),
         );
       },
     );
@@ -154,9 +176,11 @@ class DealStrip extends StatelessWidget {
   Widget _band(BuildContext context, DealBand band, bool busy) {
     switch (band.kind) {
       case DealBandKind.propose:
+        final List<DealCandidate> ads = band.candidates;
         return _ProposeBand(
           name: _name,
-          candidates: band.candidates,
+          candidates: ads,
+          title: ads.length == 1 ? _titleOf(ads.single.advertId, ads.single.title) : '',
           busy: busy,
           onPressed: () async {
             final DealCandidate? pick = await showDealProposeDialog(context, name: _name, candidates: band.candidates);
@@ -164,13 +188,12 @@ class DealStrip extends StatelessWidget {
           },
         );
       case DealBandKind.waiting:
-        return _WaitingBand(
-            name: _name, thing: band.deal!.thing, title: band.deal!.advertTitle, busy: busy, onWithdraw: cubit.withdraw);
+        return _WaitingBand(name: _name, thing: band.deal!.thing, title: _dealTitle(band.deal!), busy: busy, onWithdraw: cubit.withdraw);
       case DealBandKind.answer:
         return _AnswerBand(
           name: _name,
           thing: band.deal!.thing,
-          title: band.deal!.advertTitle,
+          title: _dealTitle(band.deal!),
           busy: busy,
           onYes: () => cubit.answer(true),
           onNo: () => cubit.answer(false),
@@ -178,6 +201,7 @@ class DealStrip extends StatelessWidget {
       case DealBandKind.confirmed:
         return _ConfirmedBand(
           deal: band.deal!,
+          title: _dealTitle(band.deal!),
           name: _name,
           busy: busy,
           onRate: () async {
@@ -197,89 +221,138 @@ class DealStrip extends StatelessWidget {
           kind: band.kind,
           icon: Icons.highlight_off_outlined,
           color: _declinedInk,
-          text: dealDeclinedOwner(_name, band.deal!.advertTitle, thing: band.deal!.thing),
+          text: dealDeclinedOwner(_name, _dealTitle(band.deal!), thing: band.deal!.thing),
         );
     }
   }
+
+  String _dealTitle(Deal deal) => _titleOf(deal.advertId, deal.advertTitle);
 }
 
 // The deal's greens and red are the notification tiles' (a yes, a no), so the strip and the inbox row say it in one colour.
 const Color _confirmedInk = Color(0xFF2F8F5B);
 const Color _declinedInk = Color(0xFFB3402B);
 
-/// Every band sits in the same wash: a card on the white page, below the header and above the messages.
-class _Frame extends StatelessWidget {
-  const _Frame({required this.bandKey, required this.child});
+/// ONE card on the white page, under the room's header and above the messages: what the conversation is about, then each band
+/// of the deal, a hairline between rows. It replaces a band under the header plus a card per band, which stacked two boxes, and
+/// with two bands three, before the first message.
+class _Card extends StatelessWidget {
+  const _Card({this.header, this.deal});
+
+  final Widget? header;
+  final Widget? deal;
+
+  @override
+  Widget build(BuildContext context) {
+    final BorderRadius round = BorderRadius.circular(14.r);
+    return Container(
+      key: const ValueKey<String>('chatTopCard'),
+      width: double.infinity,
+      margin: EdgeInsets.fromLTRB(10.w, 6.h, 10.w, 2.h),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: round,
+        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.22)),
+        boxShadow: <BoxShadow>[BoxShadow(color: Colors.black.withValues(alpha: 0.06), blurRadius: 10.r, offset: Offset(0, 2.h))],
+      ),
+      // The header's wash and its tap's ripple stay inside the card's corners.
+      child: ClipRRect(
+        borderRadius: round,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            if (header != null) header!,
+            if (header != null && deal != null) const _Rule(),
+            if (deal != null) deal!,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// The hairline between the card's rows.
+class _Rule extends StatelessWidget {
+  const _Rule();
+
+  @override
+  Widget build(BuildContext context) => Divider(height: 1, thickness: 1, color: AppTheme.accent.withValues(alpha: 0.14));
+}
+
+/// One band of the deal: a row of the card.
+class _Section extends StatelessWidget {
+  const _Section({required this.bandKey, required this.child});
 
   final String bandKey;
   final Widget child;
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: ValueKey<String>('dealBand-$bandKey'),
-      width: double.infinity,
-      margin: EdgeInsets.fromLTRB(12.w, 8.h, 12.w, 0),
-      padding: EdgeInsets.all(12.r),
-      decoration: BoxDecoration(
-        color: AppTheme.tint.withValues(alpha: 0.35),
-        borderRadius: BorderRadius.circular(14.r),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.25)),
-      ),
-      child: child,
-    );
-  }
+  Widget build(BuildContext context) =>
+      Padding(key: ValueKey<String>('dealBand-$bandKey'), padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h), child: child);
 }
 
-TextStyle get _titleStyle => TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary, height: 1.35);
-TextStyle get _adStyle => TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.accent, height: 1.35);
-TextStyle get _noteStyle => TextStyle(fontSize: 12.r, color: AppTheme.textSecondary, height: 1.45);
+/// A band's icon, and the gap after it: a band's later lines start where its words do ([_indent]).
+double get _icon => 19.r;
+double get _gap => 8.w;
+double get _indent => _icon + _gap;
 
-ButtonStyle get _primary => ElevatedButton.styleFrom(
+TextStyle get _titleStyle => TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary, height: 1.35);
+TextStyle get _adStyle => TextStyle(fontSize: 12.r, fontWeight: FontWeight.w600, color: AppTheme.accent, height: 1.35);
+TextStyle get _noteStyle => TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary, height: 1.4);
+
+/// A button's words in the theme's own label face, as the words beside it are: a bare TextStyle here drops the theme's family,
+/// so a label was drawn in the engine's default face (a box per letter in a test's render).
+TextStyle _label(BuildContext context) =>
+    (Theme.of(context).textTheme.labelLarge ?? const TextStyle()).copyWith(fontSize: 13.r, fontWeight: FontWeight.bold);
+
+ButtonStyle _primary(BuildContext context) => ElevatedButton.styleFrom(
       backgroundColor: AppTheme.accent,
       foregroundColor: Colors.white,
-      minimumSize: Size(0, 36.h),
+      elevation: 0,
+      minimumSize: Size(0, 34.h),
       padding: EdgeInsets.symmetric(horizontal: 14.w),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
-      textStyle: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold),
+      textStyle: _label(context),
     );
 
-ButtonStyle get _secondary => OutlinedButton.styleFrom(
+ButtonStyle _secondary(BuildContext context) => OutlinedButton.styleFrom(
       foregroundColor: AppTheme.accent,
-      minimumSize: Size(0, 36.h),
+      minimumSize: Size(0, 34.h),
       padding: EdgeInsets.symmetric(horizontal: 14.w),
       side: BorderSide(color: AppTheme.accent.withValues(alpha: 0.5)),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
-      textStyle: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold),
+      textStyle: _label(context),
     );
 
 class _ProposeBand extends StatelessWidget {
-  const _ProposeBand({required this.name, required this.candidates, required this.busy, required this.onPressed});
+  const _ProposeBand({required this.name, required this.candidates, required this.title, required this.busy, required this.onPressed});
 
   final String name;
   final List<DealCandidate> candidates;
+
+  /// The one ad's title, or '' (several ads, or the card's header names it already).
+  final String title;
   final bool busy;
   final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
-    final String one = candidates.length == 1 ? candidates.single.title : '';
-    return _Frame(
+    return _Section(
       bandKey: 'propose',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
             children: <Widget>[
-              Icon(Icons.handshake_outlined, size: 22.r, color: AppTheme.accent),
-              SizedBox(width: 10.w),
+              Icon(Icons.handshake_outlined, size: _icon, color: AppTheme.accent),
+              SizedBox(width: _gap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(dealProposeTitle(name), maxLines: 2, overflow: TextOverflow.ellipsis, style: _titleStyle),
-                    if (one.isNotEmpty) Text('«$one»', maxLines: 1, overflow: TextOverflow.ellipsis, style: _adStyle),
+                    if (title.isNotEmpty) Text('«$title»', maxLines: 1, overflow: TextOverflow.ellipsis, style: _adStyle),
                     if (candidates.length > 1) Text(dealSeveralAds(candidates.length), style: _adStyle),
                   ],
                 ),
@@ -287,14 +360,16 @@ class _ProposeBand extends StatelessWidget {
               SizedBox(width: 8.w),
               ElevatedButton(
                 key: const ValueKey<String>('dealPropose'),
-                style: _primary,
+                style: _primary(context),
                 onPressed: busy ? null : onPressed,
                 child: const Text(kDealProposeButton),
               ),
             ],
           ),
-          SizedBox(height: 6.h),
-          Text(dealProposeSubtitle(dealThingOfAll(candidates)), style: _noteStyle),
+          Padding(
+            padding: EdgeInsetsDirectional.only(start: _indent, top: 2.h),
+            child: Text(dealProposeSubtitle(dealThingOfAll(candidates)), style: _noteStyle),
+          ),
         ],
       ),
     );
@@ -312,17 +387,17 @@ class _WaitingBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Frame(
+    return _Section(
       bandKey: 'waiting',
       child: Row(
         children: <Widget>[
-          Icon(Icons.hourglass_top_rounded, size: 22.r, color: AppTheme.accent),
-          SizedBox(width: 10.w),
+          Icon(Icons.hourglass_top_rounded, size: _icon, color: AppTheme.accent),
+          SizedBox(width: _gap),
           Expanded(child: Text(dealWaitingText(name, title, thing: thing), maxLines: 3, overflow: TextOverflow.ellipsis, style: _titleStyle)),
           SizedBox(width: 8.w),
           OutlinedButton(
             key: const ValueKey<String>('dealWithdraw'),
-            style: _secondary,
+            style: _secondary(context),
             onPressed: busy ? null : () => onWithdraw(),
             child: const Text(kDealWithdraw),
           ),
@@ -345,15 +420,15 @@ class _AnswerBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Frame(
+    return _Section(
       bandKey: 'answer',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(Icons.handshake_outlined, size: 22.r, color: AppTheme.accent),
-              SizedBox(width: 10.w),
+              Icon(Icons.handshake_outlined, size: _icon, color: AppTheme.accent),
+              SizedBox(width: _gap),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -365,14 +440,14 @@ class _AnswerBand extends StatelessWidget {
               ),
             ],
           ),
-          SizedBox(height: 10.h),
+          SizedBox(height: 6.h),
           Row(
             children: <Widget>[
               Expanded(
                 flex: 3,
                 child: ElevatedButton(
                   key: const ValueKey<String>('dealYes'),
-                  style: _primary,
+                  style: _primary(context),
                   onPressed: busy ? null : () => onYes(),
                   child: Text(dealYes(thing)),
                 ),
@@ -382,7 +457,7 @@ class _AnswerBand extends StatelessWidget {
                 flex: 1,
                 child: OutlinedButton(
                   key: const ValueKey<String>('dealNo'),
-                  style: _secondary,
+                  style: _secondary(context),
                   onPressed: busy ? null : () => onNo(),
                   child: const Text(kDealNo),
                 ),
@@ -397,9 +472,12 @@ class _AnswerBand extends StatelessWidget {
 
 /// «تم الاتفاق»: what the deal came to, and under it (S-B) the question to the person who took the property, or the rating.
 class _ConfirmedBand extends StatelessWidget {
-  const _ConfirmedBand({required this.deal, required this.name, required this.busy, required this.onRate});
+  const _ConfirmedBand({required this.deal, required this.title, required this.name, required this.busy, required this.onRate});
 
   final Deal deal;
+
+  /// The ad's title as the line names it: '' when the card's header names it already.
+  final String title;
   final String name;
   final bool busy;
   final Future<void> Function() onRate;
@@ -409,18 +487,18 @@ class _ConfirmedBand extends StatelessWidget {
     final bool owner = deal.mine == DealSide.owner;
     final DealNote note = dealNoteOf(deal);
     final DealReview? review = deal.review;
-    return _Frame(
+    return _Section(
       bandKey: 'confirmed',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
           Row(
             children: <Widget>[
-              Icon(Icons.task_alt_outlined, size: 20.r, color: _confirmedInk),
-              SizedBox(width: 10.w),
+              Icon(Icons.task_alt_outlined, size: _icon, color: _confirmedInk),
+              SizedBox(width: _gap),
               Expanded(
                 child: Text(
-                  owner ? dealConfirmedOwner(name, deal.advertTitle) : dealConfirmedTaker(deal.advertTitle, thing: deal.thing),
+                  owner ? dealConfirmedOwner(name, title) : dealConfirmedTaker(title, thing: deal.thing),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w600, color: _confirmedInk, height: 1.35),
@@ -429,12 +507,12 @@ class _ConfirmedBand extends StatelessWidget {
             ],
           ),
           if (note == DealNote.rate) ...<Widget>[
-            Divider(height: 18.h, color: AppTheme.accent.withValues(alpha: 0.2)),
+            SizedBox(height: 8.h),
             Row(
               key: const ValueKey<String>('dealRatePrompt'),
               children: <Widget>[
-                Icon(Icons.star_rounded, size: 22.r, color: kStarGold),
-                SizedBox(width: 10.w),
+                Icon(Icons.star_rounded, size: _icon, color: kStarGold),
+                SizedBox(width: _gap),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -447,7 +525,7 @@ class _ConfirmedBand extends StatelessWidget {
                 SizedBox(width: 8.w),
                 ElevatedButton(
                   key: const ValueKey<String>('dealRate'),
-                  style: _primary,
+                  style: _primary(context),
                   onPressed: busy ? null : () => onRate(),
                   child: const Text(kDealRateButton),
                 ),
@@ -455,27 +533,30 @@ class _ConfirmedBand extends StatelessWidget {
             ),
           ],
           if (note == DealNote.rated && review != null) ...<Widget>[
-            Divider(height: 18.h, color: AppTheme.accent.withValues(alpha: 0.2)),
-            Column(
+            SizedBox(height: 6.h),
+            Padding(
               key: const ValueKey<String>('dealRated'),
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Flexible(
-                      child: Text(owner ? dealRatedMe(name) : dealRatedByMe(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: _titleStyle),
-                    ),
-                    SizedBox(width: 8.w),
-                    ReviewStars(rating: review.rate, size: 15.r),
-                    SizedBox(width: 4.w),
-                    Text(_scoreText(review.rate), style: _adStyle),
+              padding: EdgeInsetsDirectional.only(start: _indent),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(owner ? dealRatedMe(name) : dealRatedByMe(name), maxLines: 1, overflow: TextOverflow.ellipsis, style: _titleStyle),
+                      ),
+                      SizedBox(width: 8.w),
+                      ReviewStars(rating: review.rate, size: 15.r),
+                      SizedBox(width: 4.w),
+                      Text(_scoreText(review.rate), style: _adStyle),
+                    ],
+                  ),
+                  if (review.body.isNotEmpty) ...<Widget>[
+                    SizedBox(height: 2.h),
+                    Text(review.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: _noteStyle),
                   ],
-                ),
-                if (review.body.isNotEmpty) ...<Widget>[
-                  SizedBox(height: 4.h),
-                  Text(review.body, maxLines: 3, overflow: TextOverflow.ellipsis, style: _noteStyle),
                 ],
-              ],
+              ),
             ),
           ],
         ],
@@ -497,12 +578,12 @@ class _ResultBand extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _Frame(
+    return _Section(
       bandKey: kind.name,
       child: Row(
         children: <Widget>[
-          Icon(icon, size: 20.r, color: color),
-          SizedBox(width: 10.w),
+          Icon(icon, size: _icon, color: color),
+          SizedBox(width: _gap),
           Expanded(
             child: Text(
               text,
