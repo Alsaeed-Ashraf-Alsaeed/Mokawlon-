@@ -229,6 +229,20 @@ enum PropertyOfferType {
     }
   }
 
+  /// What a viewer reads in place of that licence's number: a badge naming who
+  /// licensed it (owner, 13 Nov 2026: «any licence don't show the number just
+  /// show a badge as nafath licensed fal licensed and so on»).
+  String? get extraLicenceBadge {
+    switch (this) {
+      case PropertyOfferType.dailyRent:
+        return 'مرخّص من وزارة السياحة';
+      case PropertyOfferType.offPlanSale:
+        return 'مرخّص من وافي';
+      default:
+        return null;
+    }
+  }
+
   /// What the price field means under this offer. Drawn beside the amount on
   /// the card, the detail page and the form.
   String get priceUnitLabel {

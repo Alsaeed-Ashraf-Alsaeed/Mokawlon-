@@ -33,6 +33,7 @@ import '../widgets/properties/property_card.dart';
 import '../widgets/properties/save_property_button.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
+import 'package:real_state/data.dart' show Moderators;
 import 'package:real_state/data/api/property_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
@@ -44,7 +45,10 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 /// regulation requires the advertiser's name, the licence number shown
 /// prominently, its expiry, and the FAL number for brokers — so they are a
 /// bordered block above the fold of the details, not a line buried in text.
-/// The licence row says [kVerifiedAd] in place of the number (owner, 12 Nov 2026), its number one tap away.
+/// The owner decided otherwise for the numbers (12 and 13 Nov 2026): a viewer
+/// reads every licence as a badge ([kVerifiedAd] while the ad's licence is
+/// live, [kFalLicensed], an extra licence's issuer) and no number anywhere, not
+/// even on a tap; a moderator still reads every number, and the expiry.
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -521,6 +525,27 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final String expiryLabel = expiry == null
         ? ''
         : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
+    // The badges, each in a licence number's place, then the publisher's own from their profile, the same chips their
+    // profile page draws: [kVerifiedAd] while the ad's licence is live (the board's card's rule), [kFalLicensed] for a
+    // broker's FAL licence, an extra licence's issuer. A moderator reads the numbers instead ([_licenceNumbers]).
+    final bool moderating = widget.reviewBar != null || Moderators.drawsTab();
+    final PublicProfile? who = _publisherProfile;
+    final List<Widget> badges = <Widget>[
+      if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired)
+        const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
+      if (!moderating && property.falLicenseNumber.trim().isNotEmpty)
+        const AppChip(key: ValueKey<String>('propertyFalLicensed'), label: kFalLicensed, icon: Icons.badge_outlined),
+      if (!moderating && property.extraLicenseNumber.trim().isNotEmpty)
+        AppChip(
+          key: const ValueKey<String>('propertyExtraLicensed'),
+          label: property.offerType.extraLicenceBadge ?? kLicensed,
+          icon: Icons.workspace_premium_outlined,
+        ),
+      if (who?.verified ?? false)
+        const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
+      if (who?.nafathVerified ?? false)
+        const AppChip(key: ValueKey<String>('propertyPublisherNafath'), label: kPublicNafath, icon: Icons.shield_outlined),
+    ];
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
     final bool mine = _isMine || _mineOnServer;
     final UserModel? me = mine ? _me : null;
@@ -579,37 +604,16 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                     ),
             ),
           ),
-          // The licence as «إعلان موثّق», its number one tap away (owner, 12 Nov 2026: «in the property details page don't
-          // display the ad verification number, hide it and write verified ad»).
-          if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
+          // Every licence as a badge, never its number (owner, 12 Nov 2026: «in the property details page don't display
+          // the ad verification number, hide it and write verified ad»; 13 Nov, asked whether one tap away would do: «no
+          // licence number but type verified», then «any licence don't show the number just show a badge as nafath
+          // licensed fal licensed and so on»). A moderator, who checks the licences, reads their numbers in the badges'
+          // place, and the ad's expiry: on the review queue's page ([PropertyPage.reviewBar]) and wherever a listed
+          // moderator opens the advert.
+          if (moderating) ..._licenceNumbers(wanted: wanted, expiryLabel: expiryLabel),
+          if (badges.isNotEmpty) ...<Widget>[
             SizedBox(height: 8.h),
-            InkWell(
-              key: const ValueKey<String>('propertyVerifiedAd'),
-              onTap: () => _showLicence(expiryLabel),
-              child: Row(
-                children: <Widget>[
-                  Icon(Icons.verified, size: 15.r, color: AppTheme.accent),
-                  SizedBox(width: 6.w),
-                  Text(
-                    kVerifiedAd,
-                    style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
-                  ),
-                ],
-              ),
-            ),
-          ],
-          if (property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
-            SizedBox(height: 8.h),
-            _disclosureRow(Icons.badge_outlined, 'رخصة فال',
-                property.falLicenseNumber),
-          ],
-          if (property.extraLicenseNumber.trim().isNotEmpty) ...<Widget>[
-            SizedBox(height: 8.h),
-            _disclosureRow(
-              Icons.workspace_premium_outlined,
-              property.offerType.extraLicenceLabel ?? 'ترخيص إضافي',
-              property.extraLicenseNumber,
-            ),
+            Wrap(spacing: 6.w, runSpacing: 6.h, children: badges),
           ],
           SizedBox(height: 8.h),
           Text(
@@ -621,35 +625,26 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     );
   }
 
-  /// The licence's number and expiry, under «إعلان موثّق».
-  void _showLicence(String expiryLabel) {
-    showModalBottomSheet<void>(
-      context: context,
-      builder: (BuildContext sheet) => SafeArea(
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(20.w, 18.h, 20.w, 22.h),
-          child: Column(
-            key: const ValueKey<String>('propertyLicenceSheet'),
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Row(children: <Widget>[
-                Icon(Icons.verified, size: 18.r, color: AppTheme.accent),
-                SizedBox(width: 6.w),
-                Text(kVerifiedAd, style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary)),
-              ]),
-              SizedBox(height: 12.h),
-              _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber),
-              if (expiryLabel.isNotEmpty) ...<Widget>[
-                SizedBox(height: 8.h),
-                _disclosureRow(Icons.event_outlined, 'ينتهي في', expiryLabel),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+  /// The licences' numbers, for a moderator, who checks them: the ad's with its expiry, a broker's FAL, an extra one.
+  List<Widget> _licenceNumbers({required bool wanted, required String expiryLabel}) => <Widget>[
+        if (!wanted && property.adLicenseNumber.trim().isNotEmpty) ...<Widget>[
+          SizedBox(height: 8.h),
+          _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber),
+          if (expiryLabel.isNotEmpty) ...<Widget>[
+            SizedBox(height: 8.h),
+            _disclosureRow(Icons.event_outlined, 'ينتهي في', expiryLabel),
+          ],
+        ],
+        if (property.falLicenseNumber.trim().isNotEmpty) ...<Widget>[
+          SizedBox(height: 8.h),
+          _disclosureRow(Icons.badge_outlined, 'رخصة فال', property.falLicenseNumber),
+        ],
+        if (property.extraLicenseNumber.trim().isNotEmpty) ...<Widget>[
+          SizedBox(height: 8.h),
+          _disclosureRow(Icons.workspace_premium_outlined, property.offerType.extraLicenceLabel ?? 'ترخيص إضافي',
+              property.extraLicenseNumber),
+        ],
+      ];
 
   /// [awaited], when given, stands in for [value] while it is read.
   Widget _disclosureRow(IconData icon, String label, String value, {Widget? lead, Widget? awaited}) {

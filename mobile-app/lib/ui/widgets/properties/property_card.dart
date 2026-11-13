@@ -12,9 +12,16 @@ import '../home/animations.dart';
 import '../home/remote_image.dart';
 
 /// What an advert's licence line says in place of its number, on the card and on the advert's page (owner, 12 Nov 2026:
-/// «don't display the ad verification number, hide it and write verified ad»). The number stays one tap away, on the
-/// advert's page.
+/// «don't display the ad verification number, hide it and write verified ad»; 13 Nov: «no licence number but type
+/// verified»). No viewer reads the number anywhere, not even on a tap; a moderator reads it on the advert's page.
 const String kVerifiedAd = 'إعلان موثّق';
+
+/// A broker's FAL licence, as a badge in place of its number (owner, 13 Nov 2026: «any licence don't show the number
+/// just show a badge as nafath licensed fal licensed and so on»).
+const String kFalLicensed = 'مرخّص من فال';
+
+/// An extra licence's badge when its offer type names no issuer ([PropertyOfferType.extraLicenceBadge]).
+const String kLicensed = 'مرخّص';
 
 /// What a [PropertyCard] measures, in `.w` design units.
 ///
@@ -30,7 +37,7 @@ const String kVerifiedAd = 'إعلان موثّق';
 /// three answers and a scroll. The cover lost 22dp and the body's padding and
 /// gaps lost the rest; nothing was removed, including the REGA licence line,
 /// which is required on every advertisement. (Since 12 Nov 2026 that line reads
-/// [kVerifiedAd], drawn at the same size, and the number is on the advert's page.)
+/// [kVerifiedAd], drawn at the same size, and only a moderator reads the number, on the advert's page.)
 ///
 /// 186 was two pixels too few — the licence row overflowed on both the board
 /// and the home carousel. The height is a fixed box around content whose own

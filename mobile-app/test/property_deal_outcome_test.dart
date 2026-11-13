@@ -13,6 +13,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data.dart' show ModeratorSession;
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/my_ratings_api.dart' show MyRatingsStore;
 import 'package:real_state/data/api/public_profile_api.dart';
@@ -34,7 +35,8 @@ import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/widgets/properties/deal_outcome.dart';
-import 'package:real_state/ui/widgets/properties/property_card.dart' show kVerifiedAd, propertyPriceLabel;
+import 'package:real_state/ui/widgets/properties/property_card.dart'
+    show kFalLicensed, kLicensed, kVerifiedAd, propertyPriceLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -422,11 +424,11 @@ void main() {
   // page don't display the ad verification number, hide it and write verified ad».
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
-            String owner = '', String name = 'سلطان', String picture = '', bool isCard = false}) =>
+            String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = ''}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
-          adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard,
+          adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard, falLicenseNumber: fal, extraLicenseNumber: extra,
         );
 
     testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
@@ -475,17 +477,81 @@ void main() {
       expect(tester.widget<PublicProfilePage>(find.byType(PublicProfilePage)).initial, isNull);
     });
 
-    testWidgets('«إعلان موثّق» in place of the number; a tap shows the number and its expiry', (WidgetTester tester) async {
-      await _pump(tester, PropertyPage(property: ad(), profiles: _Profiles(null)), const <Property>[]);
-      expect(find.text(kVerifiedAd), findsOneWidget);
-      expect(find.textContaining('L-77'), findsNothing, reason: 'the number is not on the page');
-      expect(find.textContaining('رقم ترخيص الإعلان'), findsNothing);
-      await tester.ensureVisible(find.byKey(const ValueKey<String>('propertyVerifiedAd')));
-      await tester.tap(find.byKey(const ValueKey<String>('propertyVerifiedAd')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('propertyLicenceSheet')), findsOneWidget);
+    // The owner, 13 Nov 2026, asked whether one tap away would do: «no licence number but type verified», then «any
+    // licence don't show the number just show a badge as nafath licensed fal licensed and so on».
+    testWidgets('a viewer reads every licence as a badge, and no number anywhere, not even on a tap', (WidgetTester tester) async {
+      for (final (PropertyOfferType offer, String extraBadge) in <(PropertyOfferType, String)>[
+        (PropertyOfferType.dailyRent, 'مرخّص من وزارة السياحة'),
+        (PropertyOfferType.offPlanSale, 'مرخّص من وافي'),
+        (PropertyOfferType.sale, kLicensed),
+      ]) {
+        await _pump(tester,
+            PropertyPage(key: UniqueKey(), property: ad(offer: offer, fal: 'F-55', extra: 'X-99'), profiles: _Profiles(null)),
+            const <Property>[]);
+        for (final String badge in <String>[kVerifiedAd, kFalLicensed, extraBadge]) {
+          expect(find.text(badge), findsOneWidget, reason: '$offer: $badge');
+        }
+        for (final String hidden in <String>['L-77', 'F-55', 'X-99', '2027-05-01', 'رقم ترخيص', 'رخصة فال', 'ينتهي في']) {
+          expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden');
+        }
+        for (final String key in <String>['propertyVerifiedAd', 'propertyFalLicensed', 'propertyExtraLicensed']) {
+          await tester.ensureVisible(find.byKey(ValueKey<String>(key)));
+          await tester.tap(find.byKey(ValueKey<String>(key)));
+          await tester.pumpAndSettle();
+          expect(find.byType(BottomSheet), findsNothing, reason: '$offer: $key opens nothing');
+        }
+        for (final String hidden in <String>['L-77', 'F-55', 'X-99']) {
+          expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: '$offer: $hidden, not even on a tap');
+        }
+      }
+    });
+
+    testWidgets('a moderator, who checks them, reads every number and the ad\'s expiry in the badges\' place: on the review '
+        'queue\'s page, and as a listed moderator from anywhere', (WidgetTester tester) async {
+      addTearDown(ModeratorSession.instance.forget);
+      for (final (String how, bool listed, Widget? bar) in <(String, bool, Widget?)>[
+        ('the review queue\'s page', false, const SizedBox(key: ValueKey<String>('reviewBar'))),
+        ('a listed moderator, from anywhere', true, null),
+      ]) {
+        ModeratorSession.instance.standing(listed: listed, elevated: false);
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(offer: PropertyOfferType.dailyRent, fal: 'F-55', extra: 'X-99'),
+            reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
+        for (final String number in <String>['L-77', '2027-05-01', 'F-55', 'X-99']) {
+          expect(find.text(number), findsOneWidget, reason: '$how: $number');
+        }
+        for (final String badge in <String>[kVerifiedAd, kFalLicensed, 'مرخّص من وزارة السياحة']) {
+          expect(find.text(badge), findsNothing, reason: '$how: the number, not the badge «$badge»');
+        }
+      }
+    });
+
+    testWidgets('the publisher\'s own badges come from their profile, the same chips their profile page draws',
+        (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(property: ad(), profiles: _Profiles(PublicProfile.tryParse(_who(verified: true, nafath: true)))),
+          const <Property>[]);
+      await tester.pump();
+      expect(find.text(kPublicVerified), findsOneWidget);
+      expect(find.text(kPublicNafath), findsOneWidget);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(PublicProfile.tryParse(_who()))),
+          const <Property>[]);
+      await tester.pump();
+      expect(find.text(kVerifiedAd), findsOneWidget, reason: 'CONTROL: the badges are built');
+      expect(find.text(kPublicVerified), findsNothing);
+      expect(find.text(kPublicNafath), findsNothing);
+    });
+
+    testWidgets('a lapsed licence: no «إعلان موثّق» for a viewer, as on the board\'s card; a moderator still reads the '
+        'number with its expiry', (WidgetTester tester) async {
+      addTearDown(ModeratorSession.instance.forget);
+      await _pump(tester, PropertyPage(property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyPublisherProfile')), findsOneWidget, reason: 'CONTROL: the strip is built');
+      expect(find.text(kVerifiedAd), findsNothing);
+      expect(find.textContaining('L-77', findRichText: true), findsNothing);
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(expiry: '2020-01-01'), profiles: _Profiles(null)),
+          const <Property>[]);
       expect(find.text('L-77'), findsOneWidget);
-      expect(find.text('2027-05-01'), findsOneWidget);
+      expect(find.text('2020-01-01'), findsOneWidget);
     });
 
     testWidgets('no licence, or a wanted ad (which carries none to show): no «إعلان موثّق»', (WidgetTester tester) async {
@@ -603,9 +669,9 @@ void main() {
 }
 
 
-Map<String, dynamic> _who() => <String, dynamic>{
+Map<String, dynamic> _who({bool verified = false, bool nafath = false}) => <String, dynamic>{
       'name': 'سلطان', 'imageUrl': 'https://img.test/s.jpg', 'kind': 'customer', 'city': 'الرياض', 'joinedAt': '2026-10-01',
-      'verified': false, 'nafathVerified': false, 'contractorSlug': null,
+      'verified': verified, 'nafathVerified': nafath, 'contractorSlug': null,
       'ratings': <String, dynamic>{
         'overall': <String, dynamic>{'count': 0, 'avg': null}, 'project': <String, dynamic>{'count': 0, 'avg': null},
         'property': <String, dynamic>{'count': 0, 'avg': null}, 'good': <String, dynamic>{'count': 0, 'avg': null},

@@ -115,7 +115,8 @@ void main() {
       // The owner's rule for the advert's page, on its card too (12 Nov 2026); the literal pins the TEXT, not the name.
       expect(kVerifiedAd, 'إعلان موثّق');
       expect(find.text(kVerifiedAd), findsOneWidget);
-      expect(find.textContaining('7200012345'), findsNothing, reason: 'the number is on the advert\'s page, one tap away');
+      expect(find.textContaining('7200012345', findRichText: true), findsNothing,
+          reason: 'no viewer reads the number anywhere (owner, 13 Nov 2026)');
       expect(find.textContaining('ترخيص الإعلان'), findsNothing);
       expect(find.textContaining('850,000'), findsOneWidget);
       expect(find.textContaining('النرجس'), findsWidgets);
