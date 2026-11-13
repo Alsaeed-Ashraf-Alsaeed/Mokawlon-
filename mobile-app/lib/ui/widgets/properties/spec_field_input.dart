@@ -9,6 +9,30 @@ import '../../../data/catalogue/spec_field.dart' show kOtherOption, kOtherTextMa
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
 
+/// A choice question this long is drawn with a search box above its chips (B6, the project form's long lists: «نوع النظام» has
+/// nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions stay as they were.
+const int kSearchableChoices = 15;
+
+/// What the search box compares, on both sides: Arabic letters that people type either way are made one (أ إ آ → ا, ة → ه,
+/// ى → ي, ؤ → و, ئ → ي), the short vowels and the tatweel go, and spaces are folded.
+String searchFold(String text) => text
+    .replaceAll(RegExp('[\u064B-\u0652\u0640]'), '')
+    .replaceAll(RegExp('[أإآ]'), 'ا')
+    .replaceAll('ة', 'ه')
+    .replaceAll('ى', 'ي')
+    .replaceAll('ؤ', 'و')
+    .replaceAll('ئ', 'ي')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim()
+    .toLowerCase();
+
+/// Whether [option] answers the search [query]: every word of the query is in it, after [searchFold]. An empty query
+/// matches everything.
+bool choiceMatches(String option, String query) {
+  final String o = searchFold(option);
+  return searchFold(query).split(' ').where((String w) => w.isNotEmpty).every(o.contains);
+}
+
 /// One generated question from the property catalogue.
 ///
 /// The form's third step is nothing but a column of these, one per
@@ -51,6 +75,10 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
   late final TextEditingController _otherController =
       TextEditingController(text: _currentOtherText());
 
+  /// What the search box over a long choice question holds ([kSearchableChoices]). The page's own state only: it filters
+  /// what is drawn and never what is stored.
+  final TextEditingController _search = TextEditingController();
+
   String _currentOtherText() {
     final dynamic v = widget.value;
     if (v is List) {
@@ -78,6 +106,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
   void dispose() {
     _controller?.dispose();
     _otherController.dispose();
+    _search.dispose();
     super.dispose();
   }
 
@@ -156,11 +185,31 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
         : <String>[if (widget.value is String) widget.value as String];
     // The answers that are «أخرى», written or not: they are shown by one chip, not by a chip each.
     final bool otherPicked = widget.allowOther && selected.any(isOtherAnswer);
+    // A long question is searched: a chip shows while it matches, and always while it is chosen, so an answer never
+    // disappears from under the customer. «أخرى» always shows: it is where a choice that is not listed goes.
+    final bool searchable = widget.field.options.length >= kSearchableChoices;
+    final String query = searchable ? _search.text : '';
+    bool shown(String option) => selected.contains(option) || choiceMatches(option, query);
+    final bool none = searchable &&
+        searchFold(query).isNotEmpty &&
+        !widget.field.options.any((String o) => !(widget.allowOther && o == kOtherOption) && choiceMatches(o, query));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         _label(),
         SizedBox(height: 8.h),
+        if (searchable) ...<Widget>[
+          _searchBox(),
+          SizedBox(height: 8.h),
+        ],
+        if (none) ...<Widget>[
+          Text(
+            widget.allowOther ? 'لا يوجد خيار بهذا الاسم — اختر «أخرى» واكتبه' : 'لا يوجد خيار بهذا الاسم',
+            key: const ValueKey<String>('spec-search-none'),
+            style: TextStyle(fontSize: 12.r, color: AppTheme.textFaint),
+          ),
+          SizedBox(height: 8.h),
+        ],
         Wrap(
           spacing: 8.w,
           runSpacing: 8.h,
@@ -168,7 +217,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             // A question that already lists a plain «أخرى» is drawn with the reserved one at the end instead,
             // so there is one «أخرى» chip, and it has the box.
             for (final String option in widget.field.options)
-              if (!(widget.allowOther && option == kOtherOption))
+              if (!(widget.allowOther && option == kOtherOption) && shown(option))
               ChoiceChip(
                 label: Text(option, style: TextStyle(fontSize: 12.r)),
                 selected: selected.contains(option),
@@ -208,6 +257,33 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
           _otherBox(multi: multi, selected: selected),
         ],
       ],
+    );
+  }
+
+  /// The search box over a long choice question: it narrows the chips as the customer types.
+  Widget _searchBox() {
+    return TextField(
+      key: const ValueKey<String>('spec-search'),
+      controller: _search,
+      enabled: widget.enabled,
+      maxLines: 1,
+      textDirection: TextDirection.rtl,
+      textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 14.r),
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        hintText: 'ابحث في الخيارات',
+        hintStyle: TextStyle(fontSize: 13.r, color: AppTheme.textFaint),
+        prefixIcon: Icon(Icons.search, size: 20.r, color: AppTheme.textFaint),
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14.r),
+          borderSide: BorderSide(color: AppTheme.border),
+        ),
+      ),
     );
   }
 
