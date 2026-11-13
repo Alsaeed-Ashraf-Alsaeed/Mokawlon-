@@ -412,12 +412,24 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
     return null;
   }
 
+  /// The advertiser, with their picture: a tap opens their profile (S-C3b). The same line on a waiting row and on a
+  /// history row. No name is «بدون اسم», as the site and the projects queue say (rev22, Q-N4).
+  Widget _who(Property property, TextStyle style) => QueuePersonLine(
+        row: property,
+        profiles: widget.profiles,
+        child: Text(
+          'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
+          style: style,
+        ),
+      );
+
   Widget _history() => QueueHistoryList<Property>(
         key: ValueKey<QueueTab>(_tab),
         tab: _tab,
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
         tile: (BuildContext ctx, Property p, Widget footer) =>
             PropertyListTile(property: p, onTap: () => openPropertyPage(context, p), trailing: footer),
+        person: (Property p) => _who(p, TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
         // A sold or rented advert says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays (an
         // approved advert can still be hidden, closed or not: moderator_takedown.dart's rule, unchanged).
         badgeOf: (Property p) =>
@@ -516,16 +528,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              // The advertiser, with their picture: a tap opens their profile (S-C3b).
-              QueuePersonLine(
-                row: property,
-                profiles: widget.profiles,
-                // No name is «بدون اسم», as the site and the projects queue say (rev22, Q-N4).
-                child: Text(
-                  'المعلن: ${property.ownerName.trim().isEmpty ? 'بدون اسم' : property.ownerName} (${property.advertiserRole.label})',
-                  style: style,
-                ),
-              ),
+              _who(property, style),
               if (facts.isNotEmpty) Text(facts.join('\n'), style: style),
             ],
           ),

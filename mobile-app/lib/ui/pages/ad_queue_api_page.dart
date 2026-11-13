@@ -282,10 +282,25 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
     );
   }
 
+  /// The publisher, with their picture: a tap opens their profile (S-C3b). The same line on a waiting row and on a
+  /// history row.
+  Widget _who(SponsoredAd ad) => QueuePersonLine(
+        row: ad,
+        profiles: widget.profiles,
+        child: Text(
+          ad.publisherName.trim().isNotEmpty ? ad.publisherName : ad.callablePhone,
+          textAlign: TextAlign.right,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
+        ),
+      );
+
   Widget _history() => QueueHistoryList<SponsoredAd>(
         key: ValueKey<QueueTab>(_tab),
         tab: _tab,
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        person: _who,
         tile: (BuildContext ctx, SponsoredAd a, Widget footer) =>
             SponsoredAdListTile(ad: a, onTap: () => _openPublished(a), trailing: footer),
         badgeOf: (SponsoredAd a) => a.status.label,
@@ -348,27 +363,13 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
   /// without its delete, which this backend has no door for.
   Widget _controls(SponsoredAd ad) {
     final bool busy = _busy.contains(ad.id);
-    final String who = ad.publisherName.trim().isNotEmpty ? ad.publisherName : ad.callablePhone;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Row(
           children: <Widget>[
             const Spacer(),
-            Flexible(
-              // The publisher, with their picture: a tap opens their profile (S-C3b).
-              child: QueuePersonLine(
-                row: ad,
-                profiles: widget.profiles,
-                child: Text(
-                  who,
-                  textAlign: TextAlign.right,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
-                ),
-              ),
-            ),
+            Flexible(child: _who(ad)),
             SizedBox(width: 6.w),
             AppChip(
               label: SponsoredAdStatus.pending.label,

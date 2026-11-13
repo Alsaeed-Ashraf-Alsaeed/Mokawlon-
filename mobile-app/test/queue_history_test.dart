@@ -220,6 +220,7 @@ void main() {
             return read(cursor);
           },
           tile: (BuildContext ctx, _Row r, Widget footer) => Column(children: <Widget>[Text(r.title), footer]),
+          person: (_Row r) => Text('who:${r.title}'),
           badgeOf: (_Row r) => '«${r.status}»',
           isPublished: (_Row r) => r.status == 'approved',
           isRejected: (_Row r) => r.status == 'rejected',
@@ -243,6 +244,25 @@ void main() {
       expect(find.text('لا يوجد شيء في هذا التبويب'), findsOneWidget);
       expect(find.text('الصفحة التالية'), findsNothing);
       expect(find.text('أول القائمة'), findsNothing);
+    });
+
+    testWidgets('each row\'s footer opens on its publisher, the line its queue hands in, above the badge', (WidgetTester tester) async {
+      await _host(tester, list(QueueTab.all, (_) async => const QueuePage<_Row>(<_Row>[
+            (title: 'مرفوض', status: 'rejected', note: 'صور غير واضحة'),
+            (title: 'بانتظار', status: 'pending', note: ''),
+            (title: 'منشور', status: 'approved', note: ''),
+          ], null)));
+      await _settle(tester);
+      final List<Element> badges = find.byKey(const ValueKey<String>('queue-row-badge')).evaluate().toList();
+      expect(badges, hasLength(3));
+      final List<String> rows = <String>['مرفوض', 'بانتظار', 'منشور'];
+      for (int i = 0; i < rows.length; i++) {
+        final Finder who = find.text('who:${rows[i]}');
+        expect(who, findsOneWidget, reason: 'the ${rows[i]} row names nobody');
+        // In its own footer: below its title, above its own badge.
+        expect(tester.getTopLeft(who).dy, greaterThan(tester.getTopLeft(find.text(rows[i])).dy));
+        expect(tester.getTopLeft(who).dy, lessThan(tester.getTopLeft(find.byElementPredicate((Element e) => e == badges[i])).dy));
+      }
     });
 
     testWidgets('each row its badge; a rejected one its reason and no action; a waiting one its badge only',

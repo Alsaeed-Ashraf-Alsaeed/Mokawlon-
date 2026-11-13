@@ -261,10 +261,23 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
     );
   }
 
+  /// The customer: a tap opens their profile (S-C3b). Their picture is the card's header avatar above, so the line draws
+  /// none of its own. The same line on a waiting row and on a history row.
+  Widget _who(AskedService project) => QueuePersonLine(
+        row: project,
+        profiles: widget.profiles,
+        avatar: false,
+        child: Text(
+          project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
+          style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+        ),
+      );
+
   Widget _history() => QueueHistoryList<AskedService>(
         key: ValueKey<QueueTab>(_tab),
         tab: _tab,
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
+        person: _who,
         tile: (BuildContext ctx, AskedService r, Widget footer) => Padding(
           padding: EdgeInsets.fromLTRB(14.w, 6.h, 14.w, 0),
           child: Column(
@@ -368,17 +381,7 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
               crossAxisAlignment: WrapCrossAlignment.center,
               runSpacing: 6.h,
               children: <Widget>[
-                // The customer: a tap opens their profile (S-C3b). Their picture is the card's header avatar above, so
-                // the line draws none of its own.
-                QueuePersonLine(
-                  row: project,
-                  profiles: widget.profiles,
-                  avatar: false,
-                  child: Text(
-                    project.customerName.trim().isEmpty ? 'بدون اسم' : project.customerName,
-                    style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
-                  ),
-                ),
+                _who(project),
                 if (busy)
                   SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2))
                 else

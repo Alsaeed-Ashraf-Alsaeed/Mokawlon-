@@ -66,12 +66,17 @@ class QueueTabBar extends StatelessWidget {
 
 /// One kind's history tab: [read] a page of [tab], each row drawn by [tile] with the footer this
 /// list builds. [onLapsed] is the queue's own step-up: the page leaves for the gate.
+///
+/// The footer opens on [person]: the row's publisher, the same name line its queue draws on «قيد المراجعة» (their
+/// picture, and a tap that opens their profile; queue_person_line.dart). A row a moderator published or refused is read
+/// for who sent it as much as a waiting one (S-C3b; the owner, 12 Nov 2026: «the same avatar on the admin page»).
 class QueueHistoryList<T> extends StatefulWidget {
   const QueueHistoryList({
     super.key,
     required this.tab,
     required this.read,
     required this.tile,
+    required this.person,
     required this.badgeOf,
     required this.isPublished,
     required this.isRejected,
@@ -84,6 +89,7 @@ class QueueHistoryList<T> extends StatefulWidget {
   final QueueTab tab;
   final Future<QueuePage<T>> Function(QueueTab tab, String? cursor) read;
   final Widget Function(BuildContext context, T item, Widget footer) tile;
+  final Widget Function(T item) person;
   final String Function(T item) badgeOf;
   final bool Function(T item) isPublished;
   final bool Function(T item) isRejected;
@@ -184,6 +190,9 @@ class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> with ReadsAga
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
+          // Sized to the name, so the tap is the name's and not the row's width.
+          Align(alignment: AlignmentDirectional.centerStart, child: widget.person(item)),
+          SizedBox(height: 6.h),
           Align(
             alignment: AlignmentDirectional.centerStart,
             child: Container(

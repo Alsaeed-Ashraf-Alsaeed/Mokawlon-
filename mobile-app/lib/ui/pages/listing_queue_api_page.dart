@@ -303,12 +303,18 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
                 );
   }
 
+  /// The seller, with their picture: a tap opens their profile (S-C3b). The same line on a waiting row and on a history
+  /// row.
+  Widget _who(Listing listing, TextStyle style) =>
+      QueuePersonLine(row: listing, profiles: widget.profiles, child: Text('المعلن: ${listing.ownerName}', style: style));
+
   Widget _history() => QueueHistoryList<Listing>(
         key: ValueKey<QueueTab>(_tab),
         tab: _tab,
         read: (QueueTab tab, String? cursor) => _queue.byTab(tab, cursor: cursor),
         tile: (BuildContext ctx, Listing l, Widget footer) =>
             ListingListTile(listing: l, onTap: () => openListingPage(context, l), trailing: footer),
+        person: (Listing l) => _who(l, TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
         // A sold good says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays, as for a property.
         badgeOf: (Listing l) => l.status == ListingStatus.approved && l.dealStatus == ListingDealStatus.sold ? l.dealStatus.label : l.status.label,
         isPublished: listingIsLive,
@@ -389,8 +395,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              // The seller, with their picture: a tap opens their profile (S-C3b).
-              QueuePersonLine(row: listing, profiles: widget.profiles, child: Text('المعلن: ${listing.ownerName}', style: style)),
+              _who(listing, style),
               Text(
                 <String>[
                   'الصنف: ${listing.typeLabel} · ${listing.offerType.label}',
