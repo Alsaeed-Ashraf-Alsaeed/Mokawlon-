@@ -14,6 +14,7 @@ import 'package:real_state/ui/widgets/project_cancelled_banner.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
 import '../../data/models/chat_message_model.dart';
 import '../../data/models/chat_thread_model.dart';
@@ -153,6 +154,17 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   /// What this conversation is about (0436; the owner, 12 Nov 2026: «every listing has its own chat»): the list's row at once, then
   /// the room's own read of the thread. Null for the pair's general conversation, which is about no advert.
   late ChatThreadModel? _about = widget.thread != null && widget.thread!.isAboutAdvert ? widget.thread : null;
+
+  /// The other party deleted their account (0442; the owner, 13 Nov 2026, through general: «just in the chat write this account
+  /// does not exist»): the list's row at once, then the room's own read of the thread. The room names them «حساب غير موجود»
+  /// and says «هذا الحساب غير موجود» where the composer was: nothing can be sent to nobody. No notice, no push.
+  late bool _otherGone = widget.thread?.otherGone ?? false;
+
+  /// Who the room is with, as it draws them: «حساب غير موجود» once they deleted their account, whatever name it was opened with.
+  String get _otherName => _otherGone ? ChatApi.gone : widget.otherName;
+
+  /// Where the composer was, once the other party is gone.
+  static const String goneNotice = 'هذا الحساب غير موجود';
   bool _openingAdvert = false;
 
   Future<void> _openAdvert() async {
@@ -194,6 +206,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       if (thread == null || !mounted) return;
       final String picture = thread.otherImageUrl(widget.myPhone);
       if (picture != _otherImageUrl) setState(() => _otherImageUrl = picture);
+      if (thread.otherGone != _otherGone) setState(() => _otherGone = thread.otherGone);
       if (thread.isAboutAdvert && (_about == null || _about!.advertId != thread.advertId)) setState(() => _about = thread);
       if (thread.requestId.isEmpty) return;
       final project = await users.loadBoardProject(thread.requestId);
@@ -373,11 +386,11 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               // Their picture once the thread's read has named it (the room is handed a name and an
               // account, never an address); the first letter of their name until then, and for
               // someone with no picture.
-              _PersonAvatar(key: const ValueKey<String>('chatHeaderAvatar'), name: widget.otherName, imageUrl: _otherImageUrl, size: 34.r),
+              _PersonAvatar(key: const ValueKey<String>('chatHeaderAvatar'), name: _otherName, imageUrl: _otherImageUrl, size: 34.r),
               SizedBox(width: 10.w),
               Expanded(
                 child: Text(
-                  widget.otherName,
+                  _otherName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -396,14 +409,14 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
             // holds; the menu hides itself for anything that is not one.
             authorPhone: '',
             authorId: widget.otherPhone,
-            authorName: widget.otherName,
+            authorName: _otherName,
             kind: ReportedContentKind.chatMessage,
             contentId: widget.chatId,
             // One-to-one chat is the surface Apple probes hardest on 1.2, and
             // the moderator needs the thread id to read what was actually sent.
             // The site's sentence; no phone — the report names both parties
             // already, and a summary is kept as it was written.
-            contentSummary: 'محادثة مع ${widget.otherName}',
+            contentSummary: 'محادثة مع $_otherName',
             onBlocked: () => Navigator.of(context).maybePop(),
           ),
         ],
@@ -418,7 +431,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
             // «تم إلغاء هذا المشروع», to both sides, above the messages.
             if (_projectCancelled) const ProjectCancelledBanner(),
             // The property deal (S-A): the publisher's question, the wait, the other person's question, or what came of it.
-            DealStrip(cubit: _deals, otherName: widget.otherName, hidden: _keyboardUp),
+            // No deal is offered to an account that is gone (0435 voided any proposal naming it when it left).
+            DealStrip(cubit: _deals, otherName: _otherName, hidden: _keyboardUp || _otherGone),
             Expanded(
               child: BlocBuilder<ChatCubit, ChatStates>(
                 buildWhen: (_, s) => _isMine(s),
@@ -438,6 +452,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
                       tone: EmptyStateTone.error,
                     );
                   }
+                  // Nobody to write to: the empty room says so, rather than inviting a first message.
+                  if (_otherGone && state.messages.isEmpty) {
+                    return const AppEmptyState(icon: Icons.person_off_outlined, title: goneNotice, tone: EmptyStateTone.error);
+                  }
                   if (state.messages.isEmpty) {
                     return _empty();
                   }
@@ -454,11 +472,14 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
                 final ChatRoomState? room = _isMine(state) ? state as ChatRoomState : null;
                 final String? notice = room?.notice;
                 final bool ended = room?.ended ?? false;
+                // An empty room with nobody in it says so in its middle; one with messages, here, under them.
+                final bool goneHere = _otherGone && !ended && (room?.messages.isNotEmpty ?? false);
                 return Column(
                   mainAxisSize: MainAxisSize.min,
                   children: <Widget>[
-                    if (notice != null && !_closedEmpty(room!)) _RoomNotice(text: notice, last: ended),
-                    if (!ended) _composerBar(),
+                    if (notice != null && !_closedEmpty(room!)) _RoomNotice(text: notice, last: ended || _otherGone),
+                    if (goneHere) const _RoomNotice(key: ValueKey<String>('chatGoneNotice'), text: goneNotice, last: true),
+                    if (!ended && !_otherGone) _composerBar(),
                   ],
                 );
               },
@@ -523,7 +544,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       mine: mine,
       avatar: _PersonAvatar(
         key: ValueKey<String>('chatAvatar-${message.id}'),
-        name: mine ? (me?.name ?? '') : widget.otherName,
+        name: mine ? (me?.name ?? '') : _otherName,
         imageUrl: mine ? (me?.imageUrl ?? '') : _otherImageUrl,
         size: 30.r,
       ),
@@ -760,7 +781,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
 /// What the room's live window says: an outage, until messages come again, or
 /// why the conversation ended — the site's room draws it in the same place.
 class _RoomNotice extends StatelessWidget {
-  const _RoomNotice({required this.text, required this.last});
+  const _RoomNotice({super.key, required this.text, required this.last});
 
   final String text;
 

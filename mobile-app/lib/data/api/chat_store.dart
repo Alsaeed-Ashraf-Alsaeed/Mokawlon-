@@ -154,9 +154,12 @@ class ChatApi implements ChatStore {
   /// J4's page and the room's window. J3 answers its own newest twenty-five.
   static const int messagesPageSize = ChatStore.messagesPageSize;
 
-  /// The other party when the API names nobody: a deleted account's name is '' on J1 and J3. The
-  /// boards' words for an owner with no name.
+  /// The other party when the API names nobody: an account with no name. The boards' words for an owner with no name.
   static const String someone = 'أحد المستخدمين';
+
+  /// The other party when they DELETED their account (0442's `otherGone`): the card's and the room's name for them. Their
+  /// name is '' on J1 and J3 then (0210), but '' alone is not gone: a live account can have no name ([someone]).
+  static const String gone = 'حساب غير موجود';
 
   /// J2's cap on a conversation's label: what is longer is cut to it, between characters, so the
   /// conversation is opened rather than refused.
@@ -378,12 +381,14 @@ class ChatApi implements ChatStore {
   static ChatThreadModel _thread(Map<dynamic, dynamic> row, String myPhone) {
     final String other = _text(row['otherId']);
     final String name = _text(row['otherName']).trim();
+    // Only `true` is gone: a server before 0442 sends nothing, and that says nothing.
+    final bool otherGone = row['otherGone'] == true;
     final Object? unread = row['unread'];
     final bool spoken = row['lastMessageAt'] != null;
     return ChatThreadModel(
       id: _text(row['id']),
       participants: <String>[myPhone, other],
-      participantNames: <String, String>{other: name.isEmpty ? someone : name},
+      participantNames: <String, String>{other: otherGone ? gone : (name.isEmpty ? someone : name)},
       lastMessageText: _text(row['lastMessageText']),
       // A thread nobody has written in yet has no last message; its time is its creation's.
       lastMessageAt: _at(spoken ? row['lastMessageAt'] : row['createdAt']),
@@ -395,6 +400,7 @@ class ChatApi implements ChatStore {
       // What it is about (0436): both or neither, as the server keeps them; a kind this build does not know is no advert.
       advertKind: ChatAdvertKind.of(_text(row['advertKind'])) == null || _text(row['advertId']).isEmpty ? '' : _text(row['advertKind']),
       advertId: ChatAdvertKind.of(_text(row['advertKind'])) == null ? '' : _text(row['advertId']),
+      otherGone: otherGone,
     );
   }
 

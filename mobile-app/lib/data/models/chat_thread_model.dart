@@ -23,6 +23,7 @@ class ChatThreadModel {
     this.participantImages = const <String, String>{},
     this.advertKind = '',
     this.advertId = '',
+    this.otherGone = false,
   });
 
   final String id;
@@ -73,6 +74,11 @@ class ChatThreadModel {
   final String advertKind;
   final String advertId;
 
+  /// The other party DELETED their account (0442's `otherGone`; the owner, 13 Nov 2026, through general: «just in the chat write
+  /// this account does not exist»). Only a deletion: a suspended or blocked party is not gone. A server that does not send it
+  /// has said nothing, so it is false. Not read from the name: a live account's name can be '' too.
+  final bool otherGone;
+
   /// Whether this conversation is about one advert (a property, a good, a sponsored ad or a project).
   bool get isAboutAdvert => ChatAdvertKind.of(advertKind) != null && advertId.isNotEmpty;
 
@@ -93,6 +99,7 @@ class ChatThreadModel {
     Map<String, String>? participantImages,
     String? advertKind,
     String? advertId,
+    bool? otherGone,
   }) =>
       ChatThreadModel(
         id: id ?? this.id,
@@ -107,6 +114,7 @@ class ChatThreadModel {
         participantImages: participantImages ?? this.participantImages,
         advertKind: advertKind ?? this.advertKind,
         advertId: advertId ?? this.advertId,
+        otherGone: otherGone ?? this.otherGone,
       );
 
   /// Deterministic id from the two numbers, sorted.
@@ -176,6 +184,7 @@ class ChatThreadModel {
       requestId: asString(json['requestId']),
       advertKind: asString(json['advertKind']),
       advertId: asString(json['advertId']),
+      otherGone: json['otherGone'] == true,
     );
   }
 }

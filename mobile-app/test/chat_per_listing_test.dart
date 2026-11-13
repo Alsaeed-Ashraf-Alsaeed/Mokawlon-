@@ -35,6 +35,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/widgets/chat/chat_about.dart';
+import 'package:real_state/ui/widgets/chat/deal_strip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -327,6 +328,7 @@ void main() {
           participantImages: const <String, String>{_a: 'https://files.mokawlon.com/public/images/a.webp'},
           advertKind: kind,
           advertId: advert,
+          otherGone: true,
         );
 
     testWidgets('a card about an ad keeps naming it after its room is left (the patch the tab makes as the room goes)',
@@ -377,30 +379,173 @@ void main() {
       final ChatThreadModel row = (state?.threads ?? const <ChatThreadModel>[]).firstWhere((ChatThreadModel t) => t.id == _chatP);
       expect(row.lastMessageText, 'هل ما زال متاحا؟', reason: 'CONTROL: the newest message was carried');
       expect(row.lastMessageAt, at, reason: 'CONTROL: the newest message was carried');
-      expect(<Object>[row.advertKind, row.advertId, row.requestId, row.projectSummary, row.participantImages],
-          <Object>[listed.advertKind, listed.advertId, listed.requestId, listed.projectSummary, listed.participantImages]);
+      expect(<Object>[row.advertKind, row.advertId, row.requestId, row.projectSummary, row.participantImages, row.otherGone],
+          <Object>[listed.advertKind, listed.advertId, listed.requestId, listed.projectSummary, listed.participantImages, listed.otherGone]);
     });
 
     test('copyWith keeps every field it is not given, and every field the model declares is one it takes', () {
       final ChatThreadModel t = whole(_chatP, kind: 'request', advert: _ad, summary: 'ترميم مطبخ', minute: 7);
-      expect(<bool>[t.projectSummary.isNotEmpty, t.requestId.isNotEmpty, t.participantImages.isNotEmpty, t.advertKind != t.advertId],
-          <bool>[true, true, true, true], reason: 'CONTROL: no field the comparison reads is at its default or equal to another');
+      expect(<bool>[t.projectSummary.isNotEmpty, t.requestId.isNotEmpty, t.participantImages.isNotEmpty, t.advertKind != t.advertId, t.otherGone],
+          <bool>[true, true, true, true, true], reason: 'CONTROL: no field the comparison reads is at its default or equal to another');
       final ChatThreadModel c = t.copyWith();
       expect(<Object>[c.id, c.participants, c.participantNames, c.lastMessageText, c.lastMessageAt, c.lastMessageSender, c.unread,
-            c.projectSummary, c.requestId, c.participantImages, c.advertKind, c.advertId],
+            c.projectSummary, c.requestId, c.participantImages, c.advertKind, c.advertId, c.otherGone],
           <Object>[t.id, t.participants, t.participantNames, t.lastMessageText, t.lastMessageAt, t.lastMessageSender, t.unread,
-            t.projectSummary, t.requestId, t.participantImages, t.advertKind, t.advertId]);
+            t.projectSummary, t.requestId, t.participantImages, t.advertKind, t.advertId, t.otherGone]);
       expect(t.copyWith(lastMessageText: 'جديد').lastMessageText, 'جديد');
       // A field added to the model must be added to copyWith, or a patch drops it again: the constructor's fields, read from the
-      // source, are the twelve listed above and the twelve copyWith names.
+      // source, are the thirteen listed above and the thirteen copyWith names.
       final String src = File('lib/data/models/chat_thread_model.dart').readAsStringSync();
       final String ctor = src.substring(src.indexOf('  ChatThreadModel({'), src.indexOf('});', src.indexOf('  ChatThreadModel({')));
       final List<String> fields = RegExp(r'this\.(\w+)').allMatches(ctor).map((Match m) => m.group(1)!).toList();
-      const List<String> twelve = <String>['id', 'participants', 'participantNames', 'lastMessageText', 'lastMessageAt',
-        'lastMessageSender', 'unread', 'projectSummary', 'requestId', 'participantImages', 'advertKind', 'advertId'];
-      expect(fields, twelve);
+      const List<String> thirteen = <String>['id', 'participants', 'participantNames', 'lastMessageText', 'lastMessageAt',
+        'lastMessageSender', 'unread', 'projectSummary', 'requestId', 'participantImages', 'advertKind', 'advertId', 'otherGone'];
+      expect(fields, thirteen);
       final String copy = src.substring(src.indexOf('ChatThreadModel copyWith({'), src.indexOf('}) =>', src.indexOf('ChatThreadModel copyWith({')));
-      expect(RegExp(r'\? (\w+),').allMatches(copy).map((Match m) => m.group(1)!).toList(), twelve);
+      expect(RegExp(r'\? (\w+),').allMatches(copy).map((Match m) => m.group(1)!).toList(), thirteen);
+    });
+  });
+
+  // THE GONE PARTY (0442; the owner, 13 Nov 2026, through general: «just in the chat write this account does not exist»). The other
+  // party deleted their account: the card and the room name them «حساب غير موجود», and the room says «هذا الحساب غير موجود» where
+  // the composer was. Only `otherGone: true` is gone: a live account can have no name, and a server before 0442 sends nothing.
+  group('THE GONE PARTY', () {
+    const String me = '01a0c1d2-0000-7000-8000-0000000000b9', other = '01a0c1d2-0000-7000-8000-0000000000b1';
+    const String goneName = 'حساب غير موجود', goneNotice = 'هذا الحساب غير موجود';
+    Map<String, dynamic> row(String id, {required String name, Object? gone, bool sendGone = true}) => <String, dynamic>{
+          'id': id, 'otherId': other, 'otherName': name, 'otherImageUrl': '', 'projectSummary': '', 'requestId': null,
+          'advertKind': null, 'advertId': null, 'lastMessageText': '', 'lastMessageAt': null, 'lastMessageMine': false,
+          'unread': 0, 'createdAt': '2026-11-12T10:00:00.000Z', if (sendGone) 'otherGone': gone,
+        };
+    ChatApi api(Map<String, Object> answers) => ChatApi(ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+          tokens: MemoryTokenStore(Tokens(accountId: me, accessToken: 'acc', accessExpiresAt: DateTime.utc(2099),
+              refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+          client: MockClient((http.Request req) async => http.Response(jsonEncode(answers[req.url.path] ?? <String, Object>{}), 200,
+              headers: const <String, String>{'content-type': 'application/json; charset=utf-8'})),
+        ));
+    Map<String, Object?> page(List<Object> items) => <String, Object?>{'items': items, 'nextCursor': null};
+    List<Object?> who(ChatThreadModel t) => <Object?>[t.id, t.otherName(_me), t.otherGone];
+
+    test('J1: only otherGone true is gone, and names them «حساب غير موجود»; no name alone, a missing field, or a string is not', () async {
+      final ChatPage<ChatThreadModel> got = await api(<String, Object>{
+        '/api/v1/chats': page(<Object>[
+          row('gone', name: '', gone: true), row('gone-named', name: 'سلطان', gone: true),
+          row('nameless', name: '', gone: false), row('older-server', name: 'سلطان', sendGone: false),
+          row('older-nameless', name: '', sendGone: false), row('string', name: 'سلطان', gone: 'true'), row('null', name: 'سلطان'),
+        ]),
+      }).fetchThreads(myPhone: _me);
+      expect(got.items.map(who), <List<Object?>>[
+        <Object?>['gone', goneName, true], <Object?>['gone-named', goneName, true],
+        <Object?>['nameless', ChatApi.someone, false], <Object?>['older-server', 'سلطان', false],
+        <Object?>['older-nameless', ChatApi.someone, false], <Object?>['string', 'سلطان', false], <Object?>['null', 'سلطان', false],
+      ]);
+    });
+
+    test('J3, the room\'s own read, says gone the same way', () async {
+      final ChatStore read = api(<String, Object>{
+        '/api/v1/chats/g': <String, Object?>{'thread': row('g', name: '', gone: true), 'messages': <Object>[]},
+        '/api/v1/chats/n': <String, Object?>{'thread': row('n', name: '', gone: false), 'messages': <Object>[]},
+      });
+      expect(who((await read.thread('g', myPhone: _me))!), <Object?>['g', goneName, true]);
+      expect(who((await read.thread('n', myPhone: _me))!), <Object?>['n', ChatApi.someone, false]);
+    });
+
+    testWidgets('THE CARD, drawn from J1: the gone party is «حساب غير موجود», a nameless live one «أحد المستخدمين»',
+        (WidgetTester tester) async {
+      final ChatCubit chat = ChatCubit(store: api(<String, Object>{
+        '/api/v1/chats': page(<Object>[row(_chatP, name: '', gone: true), row(_chatG, name: '', gone: false)]),
+      }));
+      addTearDown(chat.close);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => BlocProvider<ChatCubit>.value(
+          value: chat,
+          child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: ChatsPage(myPhone: _me, asTab: true)))),
+        ),
+      ));
+      await _frames(tester);
+      expect(find.text(goneName), findsOneWidget);
+      expect(find.text(ChatApi.someone), findsOneWidget);
+    });
+
+    Future<void> open(WidgetTester tester, {ChatThreadModel? thread, UsersCubit? users}) async {
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final ChatCubit chat = ChatCubit(store: store);
+      addTearDown(chat.close);
+      final DealCubit deals = DealCubit(_Deals(), _chatP);
+      addTearDown(deals.close);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ChatCubit>.value(value: chat),
+            if (users != null) BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: MaterialApp(
+            home: Directionality(
+              textDirection: TextDirection.rtl,
+              child: ChatRoomPage(chatId: _chatP, myPhone: _me, otherPhone: _a, otherName: 'سلطان', deals: deals, thread: thread),
+            ),
+          ),
+        ),
+      ));
+      await _frames(tester);
+    }
+
+    Future<void> said(WidgetTester tester) async {
+      store.windows.last.add(<ChatMessageModel>[
+        ChatMessageModel(id: 'm1', senderPhone: _a, text: 'هل ما زال متاحا؟', sentAt: DateTime.utc(2026, 11, 12, 11)),
+      ]);
+      await _frames(tester);
+    }
+
+    Finder header(String text) => find.descendant(of: find.byType(AppBar), matching: find.text(text));
+    ChatThreadModel gone(bool g) => _row(_chatP).copyWith(participantNames: <String, String>{_a: g ? goneName : 'سلطان'}, otherGone: g);
+
+    testWidgets('THE ROOM, opened from a gone row with messages: named «حساب غير موجود», the notice where the composer was, and no '
+        'composer', (WidgetTester tester) async {
+      await open(tester, thread: gone(true));
+      await said(tester);
+      expect(find.text('هل ما زال متاحا؟'), findsOneWidget, reason: 'CONTROL: the messages are drawn');
+      expect(header(goneName), findsOneWidget);
+      expect(header('سلطان'), findsNothing, reason: 'the name it was opened with is not drawn');
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('chatGoneNotice')), matching: find.text(goneNotice)), findsOneWidget);
+      expect(find.byType(TextField), findsNothing, reason: 'a composer to nobody');
+      expect(tester.widget<DealStrip>(find.byType(DealStrip)).hidden, isTrue, reason: 'a deal offered to nobody');
+    });
+
+    testWidgets('THE ROOM, empty, with a gone party: says it in its middle, invites no first message, and has no composer',
+        (WidgetTester tester) async {
+      await open(tester, thread: gone(true));
+      store.windows.last.add(const <ChatMessageModel>[]);
+      await _frames(tester);
+      expect(find.text(goneNotice), findsOneWidget, reason: 'said once, in the middle');
+      expect(find.byKey(const ValueKey<String>('chatGoneNotice')), findsNothing);
+      expect(find.text('ابدأ المحادثة برسالة'), findsNothing);
+      expect(find.byType(TextField), findsNothing);
+    });
+
+    testWidgets('THE ROOM, a live party (CONTROL): its name, its composer, no notice', (WidgetTester tester) async {
+      await open(tester, thread: gone(false));
+      await said(tester);
+      expect(header('سلطان'), findsOneWidget);
+      expect(find.text(goneNotice), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
+      expect(tester.widget<DealStrip>(find.byType(DealStrip)).hidden, isFalse);
+    });
+
+    testWidgets('THE ROOM, opened anywhere else with a name in hand: its own read of the thread says gone, and the name and the '
+        'composer go', (WidgetTester tester) async {
+      store.one = gone(true);
+      await open(tester, users: _Me());
+      await said(tester);
+      expect(store.said, contains('J3 $_chatP'));
+      expect(header(goneName), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('chatGoneNotice')), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
     });
   });
 }
