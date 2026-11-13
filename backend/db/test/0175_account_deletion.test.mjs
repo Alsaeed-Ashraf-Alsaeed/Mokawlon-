@@ -27,7 +27,13 @@ before(async () => {
   await db.connect(); await app.connect();
   await db.query('TRUNCATE accounts, legacy_slugs CASCADE');
 });
-after(async () => { await db?.end(); await app?.end(); });
+after(async () => {
+  // Every subject is made a moderator (subject() below), and the tests that never delete theirs leave that moderator
+  // live. A later file on the same database then has a stranger among its moderators: 0373's deadlock case («every
+  // moderator related») was refused `complaint_routed` in a run of 0175 and 0373 alone. This file ends what it made.
+  await db?.query('DELETE FROM moderators WHERE account_id IN (SELECT id FROM accounts WHERE phone LIKE $1)', [`+96${BLOCK}%`]);
+  await db?.end(); await app?.end();
+});
 
 const one = async (sql, p = []) => (await db.query(sql, p)).rows[0]?.v;
 
