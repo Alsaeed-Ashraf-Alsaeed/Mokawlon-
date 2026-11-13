@@ -1,13 +1,17 @@
 // منصة مقاولون — «المحادثات» (/me/chats) and one conversation (/me/chats/[id]) on the new backend (W-14b): read in the
-// visitor's own transaction through core's J1 and J3, the room handed what J3 answers and nothing more; the Firebase
-// build left as it was.
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactElement } from "react";
+// visitor's own transaction through core's J1, J8 and J3, the room handed what J3 answers and nothing more; the Firebase
+// build left as it was. The chats page has the app's tabs and cards since W1 of the closed-chats plan: it is rendered to
+// HTML here, with core's own row mapping in between (the stand-in transaction answers as chat_threads_open would), and read
+// as a browser gets it — every tab and chip a link, every red count, every card's words, and no photograph of a listing.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const server = vi.hoisted(() => ({
   mode: "api" as "api" | "firebase", asked: [] as string[], visitor: true,
   tx: [] as Array<{ text: string; values?: unknown[] }>,
   threads: [] as Record<string, unknown>[], messages: [] as Record<string, unknown>[],
+  counts: {} as Record<string, number>,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => server.mode }));
@@ -25,6 +29,8 @@ vi.mock("@/lib/auth/account", () => ({
         if (text.includes("FROM chat_threads_open t WHERE t.id = $1")) {
           return { rows: server.threads.filter((t) => t.id === values?.[0]) };
         }
+        // J8 with its tabs: one row of sums.
+        if (text.includes("AS open_all")) return { rows: [server.counts] };
         if (text.includes("FROM chat_threads_open t") && text.includes("ORDER BY")) {
           // J1's limit is its last parameter: since the chats page's tabs (13 Nov 2026) J1 binds what it uses, so a first page
           // with no tab binds the limit alone, and a next page the cursor's two keys before it.
@@ -43,12 +49,31 @@ vi.mock("@/lib/data/chat", () => ({
   myThread: async () => (server.asked.push("myThread (Firebase)"), null),
 }));
 vi.mock("@/lib/firebase/admin", () => ({ adminDb: () => { throw new Error("Firebase read on the API build"); } }));
+// The catalogues the boards read, stood in: asked only when a card names a place or a person has trades.
+vi.mock("@/lib/data/placeCatalogue", () => ({
+  places: () => (server.asked.push("places"), {
+    cardPlaceNames: async (row: { cityId: number | null; districtId: number | null }) => ({
+      city: row.cityId === 1 ? "الرياض" : null, district: row.districtId === 10 ? "الملقا" : null,
+    }),
+  }),
+}));
+vi.mock("@/lib/data/tradeCatalogue", () => ({
+  trades: () => (server.asked.push("trades"), {
+    tradeNames: async (ids: number[]) => ids.map((n) => ({ 7: "سباك", 9: "كهربائي" } as Record<number, string>)[n]).filter(Boolean),
+  }),
+}));
+// Drawn as plain markup, each keeping its name so a tree walk finds it (the room's tests read the tree, the inbox's the HTML).
 vi.mock("@/components/me/MeShell", () => ({
-  MeShell: function MeShell(p: { children?: unknown }) { return p.children ?? null; },
-  Empty: function Empty() { return null; },
+  MeShell: function MeShell(p: { title: string; children?: ReactNode }) { return createElement("main", { "data-title": p.title }, p.children); },
+  Empty: function Empty(p: { text: string }) { return createElement("p", { "data-empty": "" }, p.text); },
 }));
 vi.mock("@/components/motion/Reveal", () => ({ Reveal: function Reveal(p: { children?: unknown }) { return p.children ?? null; } }));
-vi.mock("@/components/nav/AppLink", () => ({ AppLink: function AppLink(p: { children?: unknown }) { return p.children ?? null; } }));
+vi.mock("@/components/nav/AppLink", () => ({
+  AppLink: function AppLink(p: { href: string; children?: ReactNode; className?: string; "aria-current"?: string }) {
+    return createElement("a", { href: p.href, "aria-current": p["aria-current"], "data-class": p.className }, p.children);
+  },
+}));
+vi.mock("next/image", () => ({ default: function Image(p: { src: string; alt: string }) { return createElement("img", { src: p.src, alt: p.alt }); } }));
 vi.mock("@/components/chat/ChatRoom", () => ({ ChatRoom: function ChatRoom() { return null; } }));
 vi.mock("@/components/chat/ChatRoomApi", () => ({ ChatRoomApi: function ChatRoomApi() { return null; } }));
 vi.mock("next/navigation", async (original) => ({
@@ -61,18 +86,26 @@ const uuid = (kind: number, n: number) => `0199${kind}${String(n).padStart(3, "0
 const ME = uuid(1, 1);
 const T = (n: number) => uuid(2, n);
 const M = (n: number) => uuid(3, n);
+const ADVERT = uuid(5, 1);
 
-/** A chat_threads_open row, the visitor on the low side when `low`. */
-function threadRow(n: number, other: { id: string; name: string }, opts: { low?: boolean; unread?: [number, number] } = {}) {
+/** A chat_threads_open row, the visitor on the low side when `low`; `card` is what J1's card subqueries add (about, person). */
+function threadRow(n: number, other: { id: string; name: string }, opts: {
+  low?: boolean; unread?: [number, number]; kind?: string; about?: Record<string, unknown>; person?: Record<string, unknown>;
+  closed?: "agreed" | "readOnly"; summary?: string; image?: string; gone?: boolean;
+} = {}) {
   const low = opts.low ?? true;
   const [mine, theirs] = opts.unread ?? [0, 0];
   const at = `2026-10-${String(30 - (n % 28)).padStart(2, "0")} 09:00:00.123456+00`;
   return {
     id: T(n), party_low: low ? ME : other.id, party_high: low ? other.id : ME,
-    project_summary: n === 1 ? "ترميم حمام" : "", request_id: null, last_message_text: `آخر رسالة ${n}`,
+    project_summary: opts.summary ?? (n === 1 ? "ترميم حمام" : ""), request_id: null, last_message_text: `آخر رسالة ${n}`,
     last_message_at: at, last_message_sender: other.id, unread_low: low ? mine : theirs, unread_high: low ? theirs : mine,
     created_at: "2026-10-01 09:00:00+00", name_low: low ? "أنا" : other.name, name_high: low ? other.name : "أنا",
-    image_low: "", image_high: "", me: ME, sort_key: at,
+    image_low: low ? "" : opts.image ?? "", image_high: low ? opts.image ?? "" : "", me: ME, sort_key: at,
+    advert_kind: opts.kind ?? null, advert_id: opts.kind ? ADVERT : null,
+    gone_low: !low && (opts.gone ?? false), gone_high: low && (opts.gone ?? false),
+    closed_at: opts.closed ? "2026-10-02 09:00:00+00" : null, closed_as: opts.closed ?? null,
+    about: opts.about ?? null, person: opts.person ?? null,
   };
 }
 /** A messages row, newest first as J3's read orders them. */
@@ -80,10 +113,16 @@ const messageRow = (n: number, mine: boolean) => ({
   id: M(n), sender_id: mine ? ME : uuid(4, 1), text: `رسالة ${n}`, image_url: null,
   sent_at: `2026-10-31T09:${String(n % 60).padStart(2, "0")}:00Z`, me: ME,
 });
+/** J8's row: every sum 0 but those given. */
+function counts(given: Record<string, number> = {}): Record<string, number> {
+  const row: Record<string, number> = { n: 0 };
+  for (const s of ["open", "closed"]) for (const k of ["all", "property", "listing", "request", "people"]) row[`${s}_${k}`] = 0;
+  return { ...row, ...given };
+}
 
 beforeEach(() => {
   server.mode = "api"; server.asked.length = 0; server.visitor = true; server.tx.length = 0;
-  server.threads = []; server.messages = [];
+  server.threads = []; server.messages = []; server.counts = counts();
 });
 
 function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
@@ -97,72 +136,226 @@ function elements(node: unknown, out: ReactElement[] = []): ReactElement[] {
 const named = (tree: ReactElement[], name: string) =>
   tree.filter((e) => typeof e.type === "function" && (e.type as { name?: string }).name === name);
 const props = <P>(e: ReactElement) => e.props as P;
-/** The words a tree draws, in order ('' draws nothing). */
-const words = (tree: ReactElement[]) =>
-  tree.flatMap((e) => [(e.props as { children?: unknown }).children].flat()
-    .filter((c) => (typeof c === "string" && c !== "") || typeof c === "number"));
 
-async function inbox(cursor?: string) {
+/** An async server component's output, awaited, all the way down; anything else is left to React. */
+async function resolved(node: ReactNode): Promise<ReactNode> {
+  if (Array.isArray(node)) return Promise.all(node.map(resolved));
+  if (!isValidElement(node)) return node;
+  const el = node as ReactElement<{ children?: ReactNode }>;
+  if (typeof el.type === "function" && el.type.constructor.name === "AsyncFunction") {
+    return resolved(await (el.type as (p: unknown) => Promise<ReactNode>)(el.props));
+  }
+  if (el.props.children === undefined) return el;
+  return { ...el, props: { ...el.props, children: await resolved(el.props.children) } } as ReactElement;
+}
+
+/** The chats page at `query`, as the HTML a browser gets. */
+async function inbox(query: Record<string, string> = {}): Promise<string> {
   const { default: ChatsPage } = await import("@/app/me/chats/page");
-  return elements(await ChatsPage({ searchParams: Promise.resolve(cursor === undefined ? {} : { cursor }) }));
+  return renderToStaticMarkup(await resolved(await ChatsPage({ searchParams: Promise.resolve(query) })) as ReactElement);
 }
 async function chat(id: string) {
   const { default: ChatRoomPage } = await import("@/app/me/chats/[id]/page");
   return elements(await ChatRoomPage({ params: Promise.resolve({ id }) }));
 }
 
-describe("the inbox on the new backend: J1, as the visitor", () => {
-  it("reads the first fifty in the visitor's transaction, and nothing from Firebase", async () => {
+/** The links an HTML carries, in order: their address, whether they are the current one, their words (each tag a |), and their markup. */
+function links(html: string): { href: string; current: boolean; text: string; html: string }[] {
+  return [...html.matchAll(/<a href="([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g)].map(([, href, attrs, inner]) => ({
+    href: href.replaceAll("&amp;", "&"), current: /aria-current="/.test(attrs), text: inner.replace(/<[^>]+>/g, "|"), html: inner,
+  }));
+}
+/** The words of an HTML fragment, its tags as one space. */
+const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+/** The tab and chip links: those to the chats page itself, minus the next page's. */
+const tabLinks = (html: string) => links(html).filter((l) => /^\/me\/chats(\?|$)/.test(l.href) && !l.href.includes("cursor="));
+
+describe("«المحادثات» on the new backend: J1 by tab and J8, as the visitor", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-13T12:00:00.000Z")); });
+  afterEach(() => vi.useRealTimers());
+
+  it("reads the tab's page, then every tab's count, in the visitor's one transaction, and nothing from Firebase", async () => {
     await inbox();
     expect(server.asked).toEqual(["asVisitor"]);
-    expect(server.tx).toHaveLength(1);
+    expect(server.tx).toHaveLength(2);
+    // J1, «مفتوحة» «الكل»: the open chats, no kind, a page of 20 asked as 21 (the app's page).
     expect(server.tx[0].text).toContain("FROM chat_threads_open t");
-    // The limit alone: no cursor and no tab, so nothing else is bound (the call the site makes today, J1 with neither tab).
-    expect(server.tx[0].values).toEqual([51]);
+    expect(server.tx[0].text).toContain("t.closed_at IS NULL");
+    expect(server.tx[0].text).not.toContain("t.advert_kind = $");
+    expect(server.tx[0].values).toEqual([21]);
+    // J8: one pass, every tab's sum.
+    expect(server.tx[1].text).toContain("AS open_all");
+    expect(server.tx[1].text).toContain("AS closed_people");
   });
 
-  it("draws each conversation by the other party's name — «أحد المستخدمين» for a deleted one — and the visitor's unread", async () => {
-    server.threads = [
-      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, { unread: [2, 7] }),
-      threadRow(2, { id: uuid(4, 2), name: "" }, { low: false, unread: [0, 5] }),
+  it("each tab asks J1 its own state and kind; «الأشخاص» under «مغلقة» is «الكل» there", async () => {
+    const people = "coalesce(t.advert_kind, '') NOT IN ('property', 'listing', 'request')";
+    const cases: [Record<string, string>, string, unknown[], string | null][] = [
+      [{ state: "open" }, "t.closed_at IS NULL", [21], null],
+      [{ state: "open", kind: "property" }, "t.closed_at IS NULL", ["property", 21], "t.advert_kind = $1"],
+      [{ state: "open", kind: "request" }, "t.closed_at IS NULL", ["request", 21], "t.advert_kind = $1"],
+      [{ state: "open", kind: "listing" }, "t.closed_at IS NULL", ["listing", 21], "t.advert_kind = $1"],
+      [{ state: "open", kind: "people" }, "t.closed_at IS NULL", [21], people],
+      [{ kind: "people" }, "t.closed_at IS NULL", [21], people],
+      [{ state: "closed" }, "t.closed_at IS NOT NULL", [21], null],
+      [{ state: "closed", kind: "listing" }, "t.closed_at IS NOT NULL", ["listing", 21], "t.advert_kind = $1"],
+      [{ state: "closed", kind: "people" }, "t.closed_at IS NOT NULL", [21], null],
     ];
-    const tree = await inbox();
-    const drawn = words(tree);
-    expect(drawn).toEqual(["مؤسسة ضحى", "ترميم حمام", "آخر رسالة 1", 2, "أحد المستخدمين", "آخر رسالة 2"]);
-    expect(named(tree, "AppLink").map((l) => props<{ href: string }>(l).href)).toEqual([`/me/chats/${T(1)}`, `/me/chats/${T(2)}`]);
+    for (const [query, state, values, kind] of cases) {
+      server.tx.length = 0;
+      await inbox(query);
+      const j1 = server.tx[0];
+      expect(j1.text, JSON.stringify(query)).toContain(state);
+      expect(j1.values, JSON.stringify(query)).toEqual(values);
+      if (kind) expect(j1.text, JSON.stringify(query)).toContain(kind);
+      else expect(j1.text, JSON.stringify(query)).not.toMatch(/\bt\.advert_kind = \$|coalesce\(t\.advert_kind/);
+    }
   });
 
-  it("a fifty-first conversation is the next page, asked by J1's cursor from the fiftieth", async () => {
-    server.threads = Array.from({ length: 51 }, (_, i) => threadRow(i + 1, { id: uuid(4, i + 1), name: `مقاول ${i + 1}` }));
-    const links = named(await inbox(), "AppLink").map((l) => props<{ href: string }>(l).href);
-    expect(links).toHaveLength(51);
-    const next = links[50];
-    expect(next.startsWith("/me/chats?cursor=")).toBe(true);
-    server.tx.length = 0;
-    await inbox(decodeURIComponent(next.slice("/me/chats?cursor=".length)));
-    expect(server.tx[0].values).toEqual([server.threads[49].sort_key, T(50), 51]);
+  it("the two top tabs and the chips are links to their tabs, in the app's order, the one shown current", async () => {
+    expect(tabLinks(await inbox()).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
+      ["مفتوحة", "/me/chats", true], ["مغلقة", "/me/chats?state=closed", false],
+      ["الكل", "/me/chats", true], ["العقارات", "/me/chats?state=open&kind=property", false],
+      ["المشاريع", "/me/chats?state=open&kind=request", false], ["السلع", "/me/chats?state=open&kind=listing", false],
+      ["الأشخاص", "/me/chats?state=open&kind=people", false],
+    ]);
+    // «مغلقة»: four chips, no «الأشخاص».
+    expect(tabLinks(await inbox({ state: "closed", kind: "listing" })).map((l) => [l.text.replaceAll("|", ""), l.href, l.current])).toEqual([
+      ["مفتوحة", "/me/chats", false], ["مغلقة", "/me/chats?state=closed", true],
+      ["الكل", "/me/chats?state=closed", false], ["العقارات", "/me/chats?state=closed&kind=property", false],
+      ["المشاريع", "/me/chats?state=closed&kind=request", false], ["السلع", "/me/chats?state=closed&kind=listing", true],
+    ]);
   });
 
-  it("no next page draws no link to one", async () => {
+  it("the red counts are J8's: on each top tab and on each chip's corner, «99+» above 99, nothing at 0", async () => {
+    server.counts = counts({ n: 100, open_all: 150, open_property: 3, open_people: 0, closed_all: 7, closed_listing: 100 });
+    const counted = (html: string) => tabLinks(html).map((l) => l.text.split("|").filter(Boolean));
+    expect(counted(await inbox())).toEqual([
+      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "99+"], ["العقارات", "3"], ["المشاريع"], ["السلع"], ["الأشخاص"],
+    ]);
+    expect(counted(await inbox({ state: "closed" }))).toEqual([
+      ["مفتوحة", "99+"], ["مغلقة", "7"], ["الكل", "7"], ["العقارات"], ["المشاريع"], ["السلع", "99+"],
+    ]);
+    // A numeral kept left to right, so «99+» never reads «+99».
+    expect(await inbox()).toContain('dir="ltr">99+</span>');
+  });
+
+  it("each card as the app draws it: a property's, a closed project's, a person's, a sponsored ad's, a deleted account's", async () => {
+    server.threads = [
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+        kind: "property", unread: [2, 0], about: {
+          title: "شقة في الملقا", mine: false, status: "live", property_type: "apartment", offer_type: "yearlyRent",
+          offer_group: "rent", price: 85000, price_negotiable: false, area: 120, bedrooms: 3, bathrooms: 2, city_id: 1,
+          district_id: 10, deal: { state: "proposed", mine: false },
+        },
+      }),
+      threadRow(2, { id: uuid(4, 2), name: "أبو فهد" }, {
+        kind: "request", closed: "readOnly", low: false, about: {
+          title: "ترميم فيلا", mine: false, status: "completed", project_type_key: "structure", trades: [], budget_min: 50000,
+          budget_max: 80000, is_urgent: true, applications_count: 5, city_id: 1, district_id: null, quote: "approved", hire: null,
+        },
+      }),
+      threadRow(3, { id: uuid(4, 3), name: "مؤسسة البناء" }, {
+        image: "https://files.mokawlon.com/public/avatars/b.webp", person: {
+          kind: "contractor", city: "جدة", verified: true, nafath_verified: true, ratings_overall_count: 12,
+          ratings_overall_avg: "4.5", trades: [{ tradeId: 7, ordinal: 1, isPrimary: true }, { tradeId: 9, ordinal: 2, isPrimary: false }],
+        },
+      }),
+      threadRow(4, { id: uuid(4, 4), name: "" }, {
+        kind: "sponsoredAd", about: { title: "خصم على العزل", mine: true, status: "live", price: 500, price_text: "", city_id: 1 },
+        person: { kind: "customer", city: null, verified: false, nafath_verified: false, ratings_overall_count: 0, ratings_overall_avg: null },
+      }),
+      threadRow(5, { id: uuid(4, 5), name: "" }, { summary: "ترميم قديم", gone: true }),
+    ];
+    const html = await inbox();
+    const cards = links(html).filter((l) => l.href.startsWith("/me/chats/"));
+    expect(cards.map((c) => c.href)).toEqual([1, 2, 3, 4, 5].map((n) => `/me/chats/${T(n)}`));
+    const said = cards.map((c) => text(c.text.replaceAll("|", " ")));
+    expect(said).toEqual([
+      "م مؤسسة ضحى المعلن منذ 15 يومًا آخر رسالة 1 2 شقة في الملقا متاح شقة · إيجار سنوي · 3 غرف نوم · 2 دورات مياه · 120 م² · الرياض · الملقا 85,000 ريال / سنويًا بانتظار التأكيد",
+      "أ أبو فهد العميل منذ 16 يومًا آخر رسالة 2 ترميم فيلا مكتمل بناء عظم · 5 متقدم · الرياض من 50,000 إلى 80,000 ريال للقراءة فقط",
+      "مؤسسة البناء مقاول منذ 17 يومًا جدة · 4.5 (12) · سباك · كهربائي آخر رسالة 3",
+      "أ أحد المستخدمين صاحب مشروع أو عقار منذ 18 يومًا آخر رسالة 4 بخصوص إعلانك: خصم على العزل متاح",
+      "حساب غير موجود منذ 19 يومًا آخر رسالة 5 بخصوص: ترميم قديم",
+    ]);
+    // The two marks, named for a screen reader in the app's words.
+    expect(cards[2].html).toContain('aria-label="حساب موثق"');
+    expect(cards[2].html).toContain('aria-label="موثق عبر النفاذ الوطني"');
+    // Each catalogue asked once, for the cards that need it.
+    expect(server.asked).toEqual(["asVisitor", "places", "trades"]);
+  });
+
+  it("no photograph of a listing: the one picture on a card is the person's own", async () => {
+    const photo = "https://files.mokawlon.com/public/avatars/b.webp";
+    server.threads = [
+      threadRow(1, { id: uuid(4, 1), name: "مؤسسة ضحى" }, {
+        kind: "property", image: photo, about: {
+          title: "شقة", mine: false, status: "live", property_type: "apartment", offer_type: "sale", offer_group: "sale",
+          price: 1, area: 1, bedrooms: 1, bathrooms: 1, city_id: 1, district_id: 10, deal: null,
+          cover: "https://files.mokawlon.com/public/listing/cover.webp", photos: 5,
+        },
+      }),
+      threadRow(2, { id: uuid(4, 2), name: "سعد" }, { kind: "listing", about: { title: "أسمنت", mine: false, status: "live", category_key: "cement" } }),
+    ];
+    const html = await inbox();
+    expect([...html.matchAll(/<img [^>]*>/g)].map((m) => m[0])).toEqual([`<img src="${photo}" alt=""/>`]);
+    expect(html).not.toContain("cover.webp");
+  });
+
+  it("no catalogue is asked when no card needs a name", async () => {
     server.threads = [threadRow(1, { id: uuid(4, 1), name: "مقاول" })];
-    const links = named(await inbox(), "AppLink").map((l) => props<{ href: string }>(l).href);
-    expect(links).toEqual([`/me/chats/${T(1)}`]);
+    await inbox();
+    expect(server.asked).toEqual(["asVisitor"]);
   });
 
-  it("a cursor that is not J1's starts again from the first page, asking nothing", async () => {
-    await expect(inbox("not-a-cursor")).rejects.toThrow("NEXT_REDIRECT /me/chats");
-    expect(server.tx).toEqual([]);
+  it("a twenty-first conversation is the next page: its link carries the tab and the tab's cursor, and follows it", async () => {
+    server.threads = Array.from({ length: 21 }, (_, i) => threadRow(i + 1, { id: uuid(4, i + 1), name: `مقاول ${i + 1}` }, { kind: "listing" }));
+    const html = await inbox({ state: "closed", kind: "listing" });
+    expect(links(html).filter((l) => l.href.startsWith("/me/chats/"))).toHaveLength(20);
+    const next = links(html).find((l) => l.href.includes("cursor="))!;
+    expect(next.text).toBe("محادثات أقدم");
+    expect(next.href.startsWith("/me/chats?state=closed&kind=listing&cursor=")).toBe(true);
+    server.tx.length = 0;
+    await inbox(Object.fromEntries(new URL(next.href, "https://x.invalid").searchParams));
+    expect(server.tx[0].values).toEqual(["listing", server.threads[19].sort_key, T(20), 21]);
   });
 
-  it("nobody signed in goes to the sign-in page", async () => {
+  it("a cursor of another tab, or none at all, reads this tab from the top, and nothing is asked for it", async () => {
+    server.threads = Array.from({ length: 21 }, (_, i) => threadRow(i + 1, { id: uuid(4, i + 1), name: `مقاول ${i + 1}` }));
+    const minted = new URL(links(await inbox()).find((l) => l.href.includes("cursor="))!.href, "https://x.invalid").searchParams.get("cursor")!;
+    // Minted for «مفتوحة» «الكل», and good there.
+    server.tx.length = 0;
+    await inbox({ cursor: minted });
+    expect(server.tx[0].values).toEqual([server.threads[19].sort_key, T(20), 21]);
+    for (const [query, top] of [
+      [{ state: "closed", kind: "property", cursor: minted }, "/me/chats?state=closed&kind=property"],
+      [{ state: "open", kind: "people", cursor: minted }, "/me/chats?state=open&kind=people"],
+      [{ cursor: "not-a-cursor" }, "/me/chats"],
+    ] as [Record<string, string>, string][]) {
+      server.tx.length = 0;
+      await expect(inbox(query)).rejects.toThrow(`NEXT_REDIRECT ${top}`);
+      expect(server.tx, JSON.stringify(query)).toEqual([]);
+    }
+  });
+
+  it("an empty tab says what it would hold, in the app's words", async () => {
+    expect(await inbox({ state: "closed", kind: "property" })).toContain('<p data-empty="">لا توجد محادثات مغلقة عن عقارات</p>');
+    expect(await inbox({ state: "open", kind: "people" })).toContain('<p data-empty="">لا توجد محادثات مع أشخاص بعد</p>');
+    expect(await inbox()).toContain('<p data-empty="">لا توجد محادثات بعد</p>');
+  });
+
+  it("nobody signed in goes to the sign-in page, and back to the tab after", async () => {
     server.visitor = false;
     await expect(inbox()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fchats");
+    await expect(inbox({ state: "closed" })).rejects.toThrow(`NEXT_REDIRECT /login?next=${encodeURIComponent("/me/chats?state=closed")}`);
   });
 
-  it("the Firebase build still reads Firebase", async () => {
+  it("the Firebase build still reads Firebase, and draws its one list", async () => {
     server.mode = "firebase";
-    await inbox();
+    const html = await inbox({ state: "closed" });
     expect(server.asked).toEqual(["currentPhone", "myThreads (Firebase)"]);
+    expect(html).not.toContain("مغلقة");
+    expect(html).toContain("لا توجد محادثات");
   });
 });
 

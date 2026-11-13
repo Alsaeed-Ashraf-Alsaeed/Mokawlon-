@@ -1,0 +1,201 @@
+// منصة مقاولون
+// © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import Image from "next/image";
+import { AppLink as Link } from "@/components/nav/AppLink";
+import {
+  ABOUT_LEAD, PUBLIC_NAFATH, PUBLIC_VERIFIED,
+  type AdvertKind, type CardAvatar, type CardChip, type CardPanel, type ChatCardView, type ChipIcon, type ChipTone,
+} from "@/lib/models/chatCard";
+
+/**
+ * One conversation on «المحادثات», the approved compact card (chat_card.dart), in the site's own card: who, their role and
+ * marks, when; the person's line on a people chat; the last message and the unread count; then what the chat is about in one
+ * tinted panel. Everything it says is `chatCardView`'s; this only draws it. No photograph of a listing.
+ */
+export function ChatCard({ view: v }: { view: ChatCardView }) {
+  const unread = v.unread > 0;
+  return (
+    <Link
+      href={v.href}
+      spinner={false}
+      className={`card lift block p-4 ${unread ? "border-accent/40 bg-tint/20" : ""}`}
+    >
+      <div className="flex items-start gap-3">
+        <Avatar avatar={v.avatar} unread={unread} />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <p className="flex min-w-0 flex-1 items-center gap-1.5">
+              <span className={`truncate text-[15px] ${unread ? "font-bold" : "font-semibold"} ${v.gone ? "text-ink-faint" : "text-ink"}`}>
+                {v.name}
+              </span>
+              {v.role && (
+                <span className="max-w-[60%] shrink-0 truncate rounded-full bg-tint/70 px-2 py-0.5 text-[11px] font-semibold text-accent">
+                  {v.role}
+                </span>
+              )}
+              {v.verified && (
+                <span role="img" aria-label={PUBLIC_VERIFIED} className="inline-flex shrink-0 text-accent">
+                  <Icon name="verified" size={15} />
+                </span>
+              )}
+              {v.nafath && (
+                <span role="img" aria-label={PUBLIC_NAFATH} className="inline-flex shrink-0 text-accent">
+                  <Icon name="shield" size={15} />
+                </span>
+              )}
+            </p>
+            <span className={`shrink-0 text-xs ${unread ? "font-bold text-accent" : "text-ink-faint"}`}>{v.time}</span>
+          </div>
+          {v.personLine && (
+            <p className="mt-0.5 flex min-w-0 items-center gap-1 truncate text-xs text-ink-muted">
+              {[
+                v.personLine.city && <span key="city">{v.personLine.city}</span>,
+                v.personLine.rating && (
+                  <span key="rating" className="inline-flex items-center gap-0.5">
+                    <span className="inline-flex text-[#B26A00]"><Icon name="star" size={13} filled /></span>
+                    {`${v.personLine.rating.avg} (${v.personLine.rating.count})`}
+                  </span>
+                ),
+                v.personLine.trades && <span key="trades" className="truncate">{v.personLine.trades}</span>,
+              ].filter(Boolean).flatMap((part, i) => (i === 0 ? [part] : [<span key={`dot-${i}`} aria-hidden="true">·</span>, part]))}
+            </p>
+          )}
+          <div className="mt-1 flex items-center gap-2">
+            <p className={`min-w-0 flex-1 truncate text-sm ${unread ? "text-ink" : "text-ink-muted"}`}>{v.last}</p>
+            {v.unreadLabel && (
+              <span className="grid min-w-6 shrink-0 place-items-center rounded-full bg-accent px-1.5 py-0.5 text-xs font-bold tabular-nums text-white" dir="ltr">
+                {v.unreadLabel}
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+      {v.panel && <Panel panel={v.panel} />}
+    </Link>
+  );
+}
+
+/** What the chat is about: a listing's panel, a sponsored ad's one line, or an old chat's label, as the app draws each. */
+function Panel({ panel: p }: { panel: CardPanel }) {
+  if (p.kind === "label") {
+    return (
+      <p className="mt-2.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-faint">
+        <span className="inline-flex shrink-0"><Icon name="history" size={13} /></span>
+        <span className="truncate">{p.text}</span>
+      </p>
+    );
+  }
+  if (p.kind === "ad") {
+    return (
+      <div className="mt-3 flex items-center gap-2 rounded-xl bg-tint/30 px-3 py-2">
+        <KindIcon kind="sponsoredAd" />
+        <p className="min-w-0 flex-1 truncate text-[13px]">
+          <span className="font-semibold text-accent">{p.lead}</span>
+          <span className="font-bold text-ink">{p.title}</span>
+        </p>
+        {p.status && <Chip chip={p.status} />}
+      </div>
+    );
+  }
+  const chips = [p.deal, p.footer].filter((c): c is CardChip => c !== null);
+  return (
+    <div className="mt-3 rounded-xl bg-tint/30 px-3 py-2.5">
+      <div className="flex items-center gap-2">
+        {p.advert ? <KindIcon kind={p.advert} /> : <span className="inline-flex shrink-0 text-accent"><Icon name="request" size={15} /></span>}
+        <p className="min-w-0 flex-1 truncate text-[14px] font-bold text-ink">{p.title}</p>
+        {p.status && <Chip chip={p.status} />}
+      </div>
+      {p.facts && <p className="mt-1 truncate text-xs text-ink-muted">{p.facts}</p>}
+      {(p.price || chips.length > 0) && (
+        // The price whole, never cut: a line of its own when the chips leave it no room (an ellipsis on a number reads as
+        // another number). With no price the chips sit at the end, as the app's do.
+        <div className={`mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 ${p.price ? "justify-between" : "justify-end"}`}>
+          {p.price && <span className="text-[14px] font-bold text-accent">{p.price}</span>}
+          {chips.length > 0 && (
+            <span className="flex flex-wrap gap-1.5">
+              {chips.map((c) => <Chip key={c.label} chip={c} />)}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A chip's ink, the app's (chatCard.ts's ChipTone), each on itself at a tenth. */
+const TONE: Readonly<Record<ChipTone, string>> = {
+  accent: "bg-accent/10 text-accent",
+  amber: "bg-[#B26A00]/10 text-[#B26A00]",
+  blue: "bg-[#1565C0]/10 text-[#1565C0]",
+  confirmed: "bg-[#2F8F5B]/10 text-[#2F8F5B]",
+  declined: "bg-[#B3402B]/10 text-[#B3402B]",
+  muted: "bg-ink-muted/10 text-ink-muted",
+  faint: "bg-ink-faint/10 text-ink-faint",
+};
+
+function Chip({ chip }: { chip: CardChip }) {
+  return (
+    <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${TONE[chip.tone]}`}>
+      {chip.icon && <Icon name={chip.icon} size={12} />}
+      {chip.label}
+    </span>
+  );
+}
+
+/** The kind's own mark, named for a screen reader by the app's lead for it («بخصوص العقار» …). */
+function KindIcon({ kind }: { kind: AdvertKind }) {
+  return (
+    <span role="img" aria-label={ABOUT_LEAD[kind]} className="inline-flex shrink-0 text-accent">
+      <Icon name={kind} size={15} />
+    </span>
+  );
+}
+
+/** Their picture once the thread names one; else the first letter of their name, or a person for none; a deleted account's,
+ *  the person-off mark. White on green while unread, as the app's. */
+function Avatar({ avatar, unread }: { avatar: CardAvatar; unread: boolean }) {
+  const ring = "grid size-10 shrink-0 place-items-center rounded-full";
+  if (avatar.kind === "gone") {
+    return <span className={`${ring} bg-black/10 text-ink-faint`}><Icon name="personOff" size={18} /></span>;
+  }
+  if (avatar.kind === "photo") {
+    return <Image src={avatar.src} alt="" width={40} height={40} className="size-10 shrink-0 rounded-full bg-tint object-cover" />;
+  }
+  const ink = unread ? "bg-accent text-white" : "bg-tint/80 text-accent";
+  return avatar.kind === "letter"
+    ? <span className={`${ring} ${ink} text-[15px] font-bold`} aria-hidden="true">{avatar.letter}</span>
+    : <span className={`${ring} ${ink}`}><Icon name="person" size={19} /></span>;
+}
+
+type IconName = ChipIcon | AdvertKind | "shield" | "star" | "history" | "person" | "personOff";
+
+/** The few marks the card draws, in outline as the app's Material ones are; none of them carries a word on its own. */
+function Icon({ name, size, filled = false }: { name: IconName; size: number; filled?: boolean }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill={filled ? "currentColor" : "none"} stroke="currentColor"
+      strokeWidth={filled ? 0 : 1.9} strokeLinecap="round" strokeLinejoin="round">
+      {PATHS[name]}
+    </svg>
+  );
+}
+
+const PATHS: Readonly<Record<IconName, React.ReactNode>> = {
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
+  hourglass: <path d="M6 3h12M6 21h12M7 3v3a5 5 0 0 0 10 0V3M7 21v-3a5 5 0 0 1 10 0v3" />,
+  taskAlt: <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.8" /></>,
+  highlightOff: <><circle cx="12" cy="12" r="9" /><path d="M9 9l6 6M15 9l-6 6" /></>,
+  verified: <><path d="M12 3l2.4 1.8 3-.2.9 2.9 2.4 1.8-1 2.7 1 2.7-2.4 1.8-.9 2.9-3-.2L12 21l-2.4-1.8-3 .2-.9-2.9-2.4-1.8 1-2.7-1-2.7 2.4-1.8.9-2.9 3 .2z" /><path d="M8.8 12.2l2.2 2.2 4.2-4.2" /></>,
+  handshake: <><path d="M3 11l4-4 3 2 2-1 3 2 3-2 3 3" /><path d="M7 13l3 3 2-1 2 2 3-3" /></>,
+  quote: <><path d="M7 3h7l4 4v14H7z" /><path d="M14 3v4h4M10 12h5M10 16h5" /></>,
+  forum: <><path d="M4 5h11v8H8l-4 3z" /><path d="M15 9h5v8l-3-2h-6v-2" /></>,
+  property: <><path d="M3 11l9-7 9 7v9H3z" /><path d="M9 20v-6h6v6" /></>,
+  listing: <><path d="M4 9l1-5h14l1 5M4 9v11h16V9" /><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" /></>,
+  request: <><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 11h6M9 15h4" /></>,
+  sponsoredAd: <><path d="M3 11l15-5v12L3 14z" /><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6" /></>,
+  shield: <path d="M12 3l7 3v6c0 4.5-3 7.6-7 9-4-1.4-7-4.5-7-9V6z" />,
+  star: <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z" />,
+  history: <><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5M12 7v5l3 2" /></>,
+  person: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></>,
+  personOff: <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0M3 3l18 18" /></>,
+};
