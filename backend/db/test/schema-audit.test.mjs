@@ -2333,7 +2333,12 @@ describe('every table can be addressed and secured', () => {
     // without the property being satisfied, which is the very class this gate drains.
     // 56 since batch 40: batches 37–40 converted 45 matchers to constraint names (0060, 0070,
     // 0110, 0140, 0150, as-the-app-role) as their doors were named.
-    const DECLARED_UNNAMED = 43;
+    // 45 since 0444, two sites in its test, said here as this gate asks. The two quote doors
+    // (the gate and the re-file) refuse an account that has left in app_session_assert's own
+    // words, «session_invalid: …» (0221, unnamed there), because that prefix is what core's
+    // isSessionEnded reads to answer 401 `session_revoked`: the prose is the API's contract.
+    // Each site asserts the refusal's own name (quote_contractor_here) beside the prefix.
+    const DECLARED_UNNAMED = 45;
     const debt = unnamedSites.size;
     assert.ok(debt <= DECLARED_UNNAMED,
       `${debt} lines now test our own refusal text, up from ${DECLARED_UNNAMED}. A new one is `
