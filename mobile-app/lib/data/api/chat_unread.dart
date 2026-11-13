@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../models/chat_tab.dart';
 import 'api_client.dart';
 import 'secure_token_store.dart';
 
@@ -19,19 +20,27 @@ import 'secure_token_store.dart';
 ///
 /// A slow answer never lands over a later one: each read is numbered, and only the latest is kept
 /// (the same guard the queue's filters use).
+///
+/// The same read counts each tab of the chats page ([tabs]; PLAN §6.4, §19.4): J8's `tabs`, ten numbers, one per top tab and
+/// chip, each capped at 100 by the server. They come from the server, never from the rows a page happens to hold.
 class ChatUnread extends ChangeNotifier {
-  ChatUnread(this._read);
+  /// [read] answers the total alone: no tab is counted.
+  ChatUnread(Future<int> Function() read) : _read = (() async => ChatUnreadRead(await read()));
+
+  /// [read] answers the total and the tabs.
+  ChatUnread.withTabs(Future<ChatUnreadRead> Function() read) : _read = read;
 
   factory ChatUnread.fromEnvironment() => ChatUnread.api(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
 
-  /// Over [client]: `GET /chats/unread`, signed; a body with no whole `unread` reads as 0.
-  factory ChatUnread.api(ApiClient client) => ChatUnread(() async {
+  /// Over [client]: `GET /chats/unread`, signed; a body with no whole `unread` reads as 0, and one with no `tabs` (a server
+  /// before them) counts no tab.
+  factory ChatUnread.api(ApiClient client) => ChatUnread.withTabs(() async {
         final Map<String, dynamic> json = await client.getJson('/chats/unread', auth: true);
         final Object? n = json['unread'];
-        return n is int ? n : 0;
+        return ChatUnreadRead(n is int ? n : 0, tabs: ChatUnreadTabs.fromWire(json['tabs']));
       });
 
-  final Future<int> Function() _read;
+  final Future<ChatUnreadRead> Function() _read;
 
   /// The server's cap, and the number above which the badge says «99+».
   static const int cap = 100;
@@ -61,6 +70,7 @@ class ChatUnread extends ChangeNotifier {
   }
 
   int _count = 0;
+  ChatUnreadTabs? _tabs;
   int _reads = 0;
 
   /// 0 – [cap]. 0 draws no badge.
@@ -69,12 +79,21 @@ class ChatUnread extends ChangeNotifier {
   /// What the badge says: «99+» above [shownMax], else the number, else nothing.
   String? get label => _count <= 0 ? null : (_count > shownMax ? '$shownMax+' : '$_count');
 
+  /// Each tab's count as the last read said it; null until a read names them (and from a server that does not).
+  ChatUnreadTabs? get tabs => _tabs;
+
+  /// [tab]'s count, 0 – [cap]; 0 where none is known.
+  int countOf(ChatTab tab) => _tabs?.of(tab) ?? 0;
+
+  /// What a count says on the page: «99+» above [shownMax], else the number, else nothing.
+  static String? labelOf(int n) => n <= 0 ? null : (n > shownMax ? '$shownMax+' : '$n');
+
   Future<void> refresh() async {
     final int read = ++_reads;
     try {
-      final int n = await _read();
+      final ChatUnreadRead n = await _read();
       if (read != _reads) return;
-      _set(n);
+      _set(n.unread, n.tabs);
     } catch (_) {
       // Keeps what it had.
     }
@@ -83,13 +102,59 @@ class ChatUnread extends ChangeNotifier {
   /// Signed out: the next account must not inherit this one's number.
   void clear() {
     _reads++;
-    _set(0);
+    _set(0, null);
   }
 
-  void _set(int n) {
-    final int next = n < 0 ? 0 : (n > cap ? cap : n);
-    if (next == _count) return;
+  void _set(int n, ChatUnreadTabs? tabs) {
+    final int next = _capped(n);
+    if (next == _count && tabs == _tabs) return;
     _count = next;
+    _tabs = tabs;
     notifyListeners();
   }
+
+  static int _capped(int n) => n < 0 ? 0 : (n > cap ? cap : n);
+}
+
+/// One J8 answer: the total, and each tab's count when the server sends them.
+class ChatUnreadRead {
+  const ChatUnreadRead(this.unread, {this.tabs});
+
+  final int unread;
+  final ChatUnreadTabs? tabs;
+}
+
+/// J8's `tabs` (PLAN §6.4): `{open: {all, property, listing, request, people}, closed: {…}}`, each a whole number capped at
+/// [ChatUnread.cap]. A number that is missing or not whole counts 0.
+@immutable
+class ChatUnreadTabs {
+  const ChatUnreadTabs(this._counts);
+
+  final Map<ChatTab, int> _counts;
+
+  int of(ChatTab tab) => _counts[tab] ?? 0;
+
+  /// The `tabs` object, or null when there is none (a server before it).
+  static ChatUnreadTabs? fromWire(Object? json) {
+    if (json is! Map) return null;
+    final Map<ChatTab, int> counts = <ChatTab, int>{};
+    for (final ChatTabState state in ChatTabState.values) {
+      final Object? row = json[state.wire];
+      if (row is! Map) continue;
+      for (final ChatTabKind kind in ChatTabKind.values) {
+        final Object? n = row[kind.wire];
+        if (n is int) counts[ChatTab(state, kind)] = ChatUnread._capped(n);
+      }
+    }
+    return ChatUnreadTabs(Map<ChatTab, int>.unmodifiable(counts));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is ChatUnreadTabs &&
+      other._counts.length == _counts.length &&
+      _counts.entries.every((MapEntry<ChatTab, int> e) => other._counts[e.key] == e.value);
+
+  @override
+  int get hashCode => Object.hashAllUnordered(_counts.entries.map((MapEntry<ChatTab, int> e) => Object.hash(e.key, e.value)));
 }

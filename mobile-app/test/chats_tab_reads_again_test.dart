@@ -18,6 +18,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
@@ -34,9 +35,13 @@ class _Store implements ChatStore {
   int reads = 0;
   Completer<void>? hold;
 
+  /// The tab each read was for: the page reads the tab it shows, «مفتوحة · الكل» here.
+  final Set<String> tabs = <String>{};
+
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     reads++;
+    tabs.add('${state?.wire}/${kind?.wire}');
     final List<ChatThreadModel> page = pages[min(reads - 1, pages.length - 1)];
     await hold?.future;
     return ChatPage<ChatThreadModel>(items: page, cursor: null, hasMore: false);
@@ -120,6 +125,7 @@ void main() {
     expect(store.reads, 2);
     expect(find.text('بعد'), findsOneWidget);
     expect(find.text('محادثة جديدة'), findsOneWidget, reason: 'a conversation begun while another tab was in front shows');
+    expect(store.tabs, <String>{'open/all'}, reason: 'every read is of the tab the page shows');
   });
 
   testWidgets('while the read is out the list stays drawn, with no skeleton over it', (WidgetTester tester) async {

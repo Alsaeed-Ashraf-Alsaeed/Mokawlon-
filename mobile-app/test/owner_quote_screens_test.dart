@@ -25,6 +25,7 @@ import 'package:real_state/data/api/reports_api.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/content_report_model.dart';
@@ -73,7 +74,7 @@ class _AccountChat implements ChatStore {
   @override
   Future<void> markRead({required String chatId, required String myPhone}) async {}
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) => throw UnimplementedError();
   @override
   Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
       throw UnimplementedError();

@@ -1136,7 +1136,7 @@ void main() {
       server.requests.clear();
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
       await pumpEventQueue();
-      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'the list is the state: J1 is asked again');
+      expect(server.said, <String>['GET /api/v1/chats?limit=20&state=open'], reason: 'the list is the state: J1 is asked again');
 
       // A room opened over the kept tab — a profile's «مراسلة», a quote's, a push — and nothing walks back through
       // the list. A message lands in it after the block and before M2 answers (a slow network; a block made offline,
@@ -1155,7 +1155,7 @@ void main() {
       m2.complete();
       await blocking;
       await pumpEventQueue();
-      expect(server.said, <String>['GET /api/v1/chats?limit=20'], reason: 'a room is the state: the kept list is read again');
+      expect(server.said, <String>['GET /api/v1/chats?limit=20&state=open'], reason: 'a room is the state: the kept list is read again');
       expect((cubit.state as ChatThreadsState).threads.map((ChatThreadModel t) => t.id), <String>[_t1]);
       cubit.leaveRoom(held, chatId: _t1, otherParty: _other);
     });
@@ -1597,7 +1597,7 @@ void main() {
       expect(blocks.calls, <String>['PUT $_other']);
       expect(find.byType(ChatRoomPage), findsNothing, reason: 'the block closes the room');
       expect(find.text(_name), findsNothing, reason: "the blocked person's conversation is off the tab");
-      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20']);
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20&state=open']);
       await tester.pump(const Duration(seconds: 5));
     });
 
@@ -1613,10 +1613,10 @@ void main() {
       // «المحظورون»'s «إلغاء الحظر».
       await BlockedUsers.instance.unblock(_gone, ownerPhone: _me);
       await tester.pump(const Duration(milliseconds: 300));
-      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20']);
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20&state=open']);
       nav.pop();
       await tester.pumpAndSettle();
-      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20'],
+      expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats?limit=20&state=open'],
           reason: "the room left is the tab's: patched, nothing read for it");
       expect(<Object?>[find.text(_name).evaluate().length, find.text(second).evaluate().length], <Object?>[1, 1],
           reason: 'the conversation is back on the tab');
@@ -1642,7 +1642,7 @@ void main() {
         ),
       ));
       await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text('لا توجد محادثات'), findsOneWidget, reason: 'the tab is empty, or this proves nothing');
+      expect(find.text('لا توجد محادثات بعد'), findsOneWidget, reason: 'the tab is empty, or this proves nothing');
       unawaited(nav.currentState!.push(MaterialPageRoute<void>(
           builder: (_) => const ChatRoomPage(chatId: _t1, myPhone: _me, otherPhone: _other, otherName: _name))));
       for (int i = 0; i < 6; i++) {
@@ -1652,7 +1652,7 @@ void main() {
       nav.currentState!.pop();
       await tester.pumpAndSettle();
       expect(server.said.where((String s) => !s.endsWith('/stream')), <String>['GET /api/v1/chats/$_t1']);
-      expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات').evaluate().length], <Object?>[1, 0]);
+      expect(<Object?>[find.text(_name).evaluate().length, find.text('لا توجد محادثات بعد').evaluate().length], <Object?>[1, 0]);
     });
   });
 

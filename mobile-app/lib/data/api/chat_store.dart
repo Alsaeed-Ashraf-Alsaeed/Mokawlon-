@@ -4,15 +4,19 @@
 import 'dart:async';
 import 'dart:math' show min;
 
+import '../models/chat_about_model.dart';
 import '../models/chat_message_model.dart';
+import '../models/chat_tab.dart';
 import '../models/chat_thread_model.dart';
 import '../text_cut.dart';
 import 'page.dart' show PageCursor;
 import 'api_client.dart';
 import 'chat_nudge.dart';
+import 'places_api.dart';
 import 'saved_remote.dart' show isApiId;
 import 'secure_token_store.dart';
 import 'sse.dart';
+import 'trades_api.dart';
 
 /// Who a conversation is opened with: their name, their phone, and their account, which J2 takes; or,
 /// from a property's or a listing's page, the advert, whose publisher J2 finds itself (owner, 27 Oct
@@ -70,8 +74,15 @@ abstract class ChatStore {
   /// What the thread list shows for a photo message.
   static const String imagePreviewText = '📷 صورة';
 
-  /// One page of my conversations, newest activity first; [cursor] is the previous page's.
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor});
+  /// One page of my conversations, newest activity first; [cursor] is the previous page's, of the same tab. [state] and [kind]
+  /// name the tab (J1's `state` and `kind`): the conversations still open or those whose listing closed, and of one kind of
+  /// listing or the people chats; none, every conversation (the legacy call). A tab's cursor goes back only to that tab.
+  Future<ChatPage<ChatThreadModel>> fetchThreads({
+    required String myPhone,
+    PageCursor? cursor,
+    ChatTabState? state,
+    ChatTabKind? kind,
+  });
 
   /// The newest messages of [chatId], newest first, at most [ChatStore.messagesPageSize] of them.
   /// Live: J7, the conversation's stream, which also takes what this store sends at once.
@@ -125,13 +136,30 @@ String chatPhotoPath(String chatId, String messageId) =>
     '/api/v1/chats/${Uri.encodeComponent(chatId)}/messages/${Uri.encodeComponent(messageId)}/photo';
 
 class ChatApi implements ChatStore {
-  ChatApi(this._client, {Duration Function(int failures)? retryDelay, Duration silence = quietLimit})
-      : _retryDelay = retryDelay ?? backOff,
-        _silence = silence;
+  ChatApi(
+    this._client, {
+    Duration Function(int failures)? retryDelay,
+    Duration silence = quietLimit,
+    Future<PlaceNames> Function()? places,
+    Future<TradeNames> Function()? trades,
+  })  : _retryDelay = retryDelay ?? backOff,
+        _silence = silence,
+        _places = places,
+        _trades = trades;
 
-  factory ChatApi.fromEnvironment() => ChatApi(ApiClient.fromEnvironment(tokens: SecureTokenStore()));
+  /// The app's: the place and trade catalogues are the ones every board reads, downloaded once per process.
+  factory ChatApi.fromEnvironment() => ChatApi(
+        ApiClient.fromEnvironment(tokens: SecureTokenStore()),
+        places: () => PlacesApi.shared().catalogue(),
+        trades: () => TradesApi.shared().catalogue(),
+      );
 
   final ApiClient _client;
+
+  /// Where a card's place and trade ids are named (PLAN §6.3, §19.4): the catalogues the boards already hold, read only when a
+  /// row carries an id to name, and once per process. None, or one that fails: the card leaves those names out.
+  final Future<PlaceNames> Function()? _places;
+  final Future<TradeNames> Function()? _trades;
 
   /// How long a room waits before asking J7 again after [failures] failures in a row.
   final Duration Function(int failures) _retryDelay;
@@ -168,21 +196,77 @@ class ChatApi implements ChatStore {
   /// The rooms being watched, by id: what a send adds its message to.
   final Map<String, _Room> _rooms = <String, _Room>{};
 
+  /// J1. A cursor names the tab it was minted for, and the server refuses another tab's, or one minted before its shape
+  /// changed (400 `bad_cursor`): that page is read from the top instead, as an owner's list does (`readOwnerPage`), and the
+  /// cubit keeps each conversation once.
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({
+    required String myPhone,
+    PageCursor? cursor,
+    ChatTabState? state,
+    ChatTabKind? kind,
+  }) async {
     final Object? after = cursor?.token;
-    final Map<String, dynamic> json = await _client.getJson('/chats', auth: true, query: <String, Object?>{
-      'limit': '$threadsPageSize',
-      if (after is String && after.isNotEmpty) 'cursor': after,
-    });
+    final bool continued = after is String && after.isNotEmpty;
+    Map<String, Object?> query(bool withCursor) => <String, Object?>{
+          'limit': '$threadsPageSize',
+          if (state != null) 'state': state.wire,
+          if (kind != null && kind != ChatTabKind.all) 'kind': kind.wire,
+          if (withCursor) 'cursor': after,
+        };
+    Map<String, dynamic> json;
+    try {
+      json = await _client.getJson('/chats', auth: true, query: query(continued));
+    } on ApiException catch (e) {
+      if (!continued || e.code != 'bad_cursor') rethrow;
+      json = await _client.getJson('/chats', auth: true, query: query(false));
+    }
     final Object? rows = json['items'];
-    final List<ChatThreadModel> items = <ChatThreadModel>[
+    final List<Map<dynamic, dynamic>> named = <Map<dynamic, dynamic>>[
       for (final Map<dynamic, dynamic> row in (rows is List ? rows : const <dynamic>[]).whereType<Map<dynamic, dynamic>>())
-        if (_text(row['id']).isNotEmpty && _text(row['otherId']).isNotEmpty) _thread(row, myPhone),
+        if (_text(row['id']).isNotEmpty && _text(row['otherId']).isNotEmpty) row,
     ];
+    final ChatNames names = await _namesFor(named);
+    final List<ChatThreadModel> items = <ChatThreadModel>[for (final Map<dynamic, dynamic> row in named) _thread(row, myPhone, names)];
     final Object? next = json['nextCursor'];
     final bool more = next is String && next.isNotEmpty;
     return ChatPage<ChatThreadModel>(items: items, cursor: more ? PageCursor(next) : null, hasMore: more);
+  }
+
+  /// The names [rows] need: the place catalogue when one names a place, the trade catalogue when a person names a trade. None
+  /// asked when none is needed, and a catalogue that cannot be read names nothing: the card leaves the name out.
+  Future<ChatNames> _namesFor(List<Map<dynamic, dynamic>> rows) async {
+    bool place = false, trade = false;
+    for (final Map<dynamic, dynamic> row in rows) {
+      final Object? about = row['about'];
+      if (about is Map && (about['cityId'] is num || about['districtId'] is num)) place = true;
+      final Object? person = row['person'];
+      if (person is Map && person['trades'] is List && (person['trades'] as List).isNotEmpty) trade = true;
+    }
+    PlaceNames? places;
+    TradeNames? trades;
+    if (place && _places != null) {
+      try {
+        places = await _places();
+      } catch (_) {
+        places = null;
+      }
+    }
+    if (trade && _trades != null) {
+      try {
+        trades = await _trades();
+      } catch (_) {
+        trades = null;
+      }
+    }
+    if (places == null && trades == null) return ChatNames.none;
+    final PlaceNames? p = places;
+    final TradeNames? t = trades;
+    return ChatNames(
+      city: p == null ? ChatNames.none.city : p.cityName,
+      district: p == null ? ChatNames.none.district : p.districtName,
+      trade: t == null ? ChatNames.none.trade : t.label,
+    );
   }
 
   /// J7 while somebody listens: its `snapshot` (J3's shape) fills the window, each `message` joins
@@ -303,7 +387,8 @@ class ChatApi implements ChatStore {
   @override
   Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async {
     final Object? row = (await _client.getJson('/chats/${Uri.encodeComponent(chatId)}', auth: true))['thread'];
-    return row is Map && _text(row['id']).isNotEmpty && _text(row['otherId']).isNotEmpty ? _thread(row, myPhone) : null;
+    if (row is! Map || _text(row['id']).isEmpty || _text(row['otherId']).isEmpty) return null;
+    return _thread(row, myPhone, await _namesFor(<Map<dynamic, dynamic>>[row]));
   }
 
   @override
@@ -383,14 +468,24 @@ class ChatApi implements ChatStore {
   }
 
   /// A J1 or J3 thread, keyed as the room and the list draw it: the caller by [myPhone], the other
-  /// party by account.
-  static ChatThreadModel _thread(Map<dynamic, dynamic> row, String myPhone) {
+  /// party by account. [names] names the ids its card carries.
+  ///
+  /// Closed (0447) only on `closedAs` 'agreed' or 'readOnly' WITH a `closedAt` the device can read: a word this build does not
+  /// know, a missing field (a server before 0447) or one half alone is open, and then both halves are dropped, so `closedAt` is
+  /// null exactly when `closedAs` is ''. `about` is read for the advert the thread names, `person` only on a people chat (PLAN
+  /// §19.2: what is about no property, good or project), and each is null where the server sends none.
+  static ChatThreadModel _thread(Map<dynamic, dynamic> row, String myPhone, [ChatNames names = ChatNames.none]) {
     final String other = _text(row['otherId']);
     final String name = _text(row['otherName']).trim();
     // Only `true` is gone: a server before 0442 sends nothing, and that says nothing.
     final bool otherGone = row['otherGone'] == true;
     final Object? unread = row['unread'];
     final bool spoken = row['lastMessageAt'] != null;
+    final String advertKind =
+        ChatAdvertKind.of(_text(row['advertKind'])) == null || _text(row['advertId']).isEmpty ? '' : _text(row['advertKind']);
+    final String closedAs = _text(row['closedAs']);
+    final DateTime? closedAt = row['closedAt'] is String ? DateTime.tryParse(row['closedAt'] as String)?.toLocal() : null;
+    final bool closed = (closedAs == ChatThreadModel.agreed || closedAs == ChatThreadModel.readOnly) && closedAt != null;
     return ChatThreadModel(
       id: _text(row['id']),
       participants: <String>[myPhone, other],
@@ -404,9 +499,13 @@ class ChatApi implements ChatStore {
       requestId: _text(row['requestId']),
       participantImages: <String, String>{other: _text(row['otherImageUrl']).trim()},
       // What it is about (0436): both or neither, as the server keeps them; a kind this build does not know is no advert.
-      advertKind: ChatAdvertKind.of(_text(row['advertKind'])) == null || _text(row['advertId']).isEmpty ? '' : _text(row['advertKind']),
+      advertKind: advertKind,
       advertId: ChatAdvertKind.of(_text(row['advertKind'])) == null ? '' : _text(row['advertId']),
       otherGone: otherGone,
+      closedAt: closed ? closedAt : null,
+      closedAs: closed ? closedAs : '',
+      about: ChatAbout.fromWire(row['about'], advertKind: advertKind, names: names),
+      person: ChatTabKind.of(advertKind) == ChatTabKind.people ? ChatPerson.fromWire(row['person'], names: names) : null,
     );
   }
 

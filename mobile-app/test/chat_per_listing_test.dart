@@ -24,7 +24,9 @@ import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/deals_api.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/chat_about_model.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -52,7 +54,7 @@ class _Store implements ChatStore {
   final List<StreamController<List<ChatMessageModel>>> windows = <StreamController<List<ChatMessageModel>>>[];
 
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     said.add('J1');
     return ChatPage<ChatThreadModel>(items: rows, cursor: null, hasMore: false);
   }
@@ -314,7 +316,15 @@ void main() {
   group('THE WALK BACK', () {
     // Every field set, and set by the constructor: a fixture built through copyWith would carry copyWith's own faults into the
     // expectation (the first mutation round: three mutants of copyWith survived a fixture made with it).
-    ChatThreadModel whole(String id, {required String kind, required String advert, required String summary, int minute = 0}) =>
+    ChatThreadModel whole(String id,
+            {required String kind,
+            required String advert,
+            required String summary,
+            int minute = 0,
+            DateTime? closedAt,
+            String closedAs = '',
+            ChatAbout? about,
+            ChatPerson? person}) =>
         ChatThreadModel(
           id: id,
           participants: const <String>[_me, _a],
@@ -329,6 +339,10 @@ void main() {
           advertKind: kind,
           advertId: advert,
           otherGone: true,
+          closedAt: closedAt,
+          closedAs: closedAs,
+          about: about,
+          person: person,
         );
 
     testWidgets('a card about an ad keeps naming it after its room is left (the patch the tab makes as the room goes)',
@@ -384,25 +398,33 @@ void main() {
     });
 
     test('copyWith keeps every field it is not given, and every field the model declares is one it takes', () {
-      final ChatThreadModel t = whole(_chatP, kind: 'request', advert: _ad, summary: 'ترميم مطبخ', minute: 7);
-      expect(<bool>[t.projectSummary.isNotEmpty, t.requestId.isNotEmpty, t.participantImages.isNotEmpty, t.advertKind != t.advertId, t.otherGone],
-          <bool>[true, true, true, true, true], reason: 'CONTROL: no field the comparison reads is at its default or equal to another');
+      final ChatThreadModel t = whole(_chatP, kind: 'request', advert: _ad, summary: 'ترميم مطبخ', minute: 7,
+          closedAt: DateTime.utc(2026, 11, 13, 9), closedAs: ChatThreadModel.agreed,
+          about: const ChatAboutRequest(status: ChatAboutStatus.completed, title: 'ترميم مطبخ', mine: true),
+          person: const ChatPerson(contractor: true, city: 'الرياض'));
+      expect(<bool>[t.projectSummary.isNotEmpty, t.requestId.isNotEmpty, t.participantImages.isNotEmpty, t.advertKind != t.advertId, t.otherGone,
+            t.closedAt != null, t.closedAs.isNotEmpty, t.about != null, t.person != null],
+          <bool>[true, true, true, true, true, true, true, true, true],
+          reason: 'CONTROL: no field the comparison reads is at its default or equal to another');
       final ChatThreadModel c = t.copyWith();
-      expect(<Object>[c.id, c.participants, c.participantNames, c.lastMessageText, c.lastMessageAt, c.lastMessageSender, c.unread,
-            c.projectSummary, c.requestId, c.participantImages, c.advertKind, c.advertId, c.otherGone],
-          <Object>[t.id, t.participants, t.participantNames, t.lastMessageText, t.lastMessageAt, t.lastMessageSender, t.unread,
-            t.projectSummary, t.requestId, t.participantImages, t.advertKind, t.advertId, t.otherGone]);
+      expect(<Object?>[c.id, c.participants, c.participantNames, c.lastMessageText, c.lastMessageAt, c.lastMessageSender, c.unread,
+            c.projectSummary, c.requestId, c.participantImages, c.advertKind, c.advertId, c.otherGone, c.closedAt, c.closedAs, c.about,
+            c.person],
+          <Object?>[t.id, t.participants, t.participantNames, t.lastMessageText, t.lastMessageAt, t.lastMessageSender, t.unread,
+            t.projectSummary, t.requestId, t.participantImages, t.advertKind, t.advertId, t.otherGone, t.closedAt, t.closedAs, t.about,
+            t.person]);
       expect(t.copyWith(lastMessageText: 'جديد').lastMessageText, 'جديد');
       // A field added to the model must be added to copyWith, or a patch drops it again: the constructor's fields, read from the
-      // source, are the thirteen listed above and the thirteen copyWith names.
+      // source, are the ones listed here, and so are the ones copyWith names. ONE list, compared with both.
       final String src = File('lib/data/models/chat_thread_model.dart').readAsStringSync();
       final String ctor = src.substring(src.indexOf('  ChatThreadModel({'), src.indexOf('});', src.indexOf('  ChatThreadModel({')));
       final List<String> fields = RegExp(r'this\.(\w+)').allMatches(ctor).map((Match m) => m.group(1)!).toList();
-      const List<String> thirteen = <String>['id', 'participants', 'participantNames', 'lastMessageText', 'lastMessageAt',
-        'lastMessageSender', 'unread', 'projectSummary', 'requestId', 'participantImages', 'advertKind', 'advertId', 'otherGone'];
-      expect(fields, thirteen);
+      const List<String> declared = <String>['id', 'participants', 'participantNames', 'lastMessageText', 'lastMessageAt',
+        'lastMessageSender', 'unread', 'projectSummary', 'requestId', 'participantImages', 'advertKind', 'advertId', 'otherGone',
+        'closedAt', 'closedAs', 'about', 'person'];
+      expect(fields, declared);
       final String copy = src.substring(src.indexOf('ChatThreadModel copyWith({'), src.indexOf('}) =>', src.indexOf('ChatThreadModel copyWith({')));
-      expect(RegExp(r'\? (\w+),').allMatches(copy).map((Match m) => m.group(1)!).toList(), thirteen);
+      expect(RegExp(r'\? (\w+),').allMatches(copy).map((Match m) => m.group(1)!).toList(), declared);
     });
   });
 

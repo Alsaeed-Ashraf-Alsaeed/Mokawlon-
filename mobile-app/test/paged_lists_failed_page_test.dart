@@ -23,6 +23,7 @@ import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
@@ -117,7 +118,7 @@ class _Store implements ChatStore {
   int nextThreads = 0, older = 0;
 
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     if (cursor == null) {
       return ChatPage<ChatThreadModel>(
           items: <ChatThreadModel>[for (int i = 0; i < 12; i++) _thread(i)], cursor: const PageCursor('next'), hasMore: true);

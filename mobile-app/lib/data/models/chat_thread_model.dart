@@ -1,7 +1,9 @@
 // منصة مقاولون
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'chat_about_model.dart';
 import 'chat_message_model.dart';
+import 'chat_tab.dart';
 import 'json_parsing.dart';
 
 /// A conversation between exactly two people, at `chats/{chatId}`.
@@ -24,6 +26,10 @@ class ChatThreadModel {
     this.advertKind = '',
     this.advertId = '',
     this.otherGone = false,
+    this.closedAt,
+    this.closedAs = '',
+    this.about,
+    this.person,
   });
 
   final String id;
@@ -79,6 +85,36 @@ class ChatThreadModel {
   /// has said nothing, so it is false. Not read from the name: a live account's name can be '' too.
   final bool otherGone;
 
+  /// When the listing this conversation is about closed it (0447's `closed_at`; the owner, 13 Nov 2026: «closed means the lisiting
+  /// is closed»), null while it is open. Null exactly when [closedAs] is '': the parser sets both or neither ([ChatApi]).
+  final DateTime? closedAt;
+
+  /// How it closed for the caller (0447's `closed_as`): 'agreed', the pair who agreed, who keep writing; 'readOnly', everyone
+  /// else; '' while it is open. A word this build does not know is '' (open), never closed.
+  final String closedAs;
+
+  /// What its card shows of the listing it is about (PLAN §6.3), null for none ([ChatAbout]).
+  final ChatAbout? about;
+
+  /// What its card shows of the other person, on a chat about no property, good or project (PLAN §19.4), null otherwise.
+  final ChatPerson? person;
+
+  /// 0447's two words for a closed conversation.
+  static const String agreed = 'agreed';
+  static const String readOnly = 'readOnly';
+
+  /// Whether its listing closed it.
+  bool get isClosed => closedAs.isNotEmpty;
+
+  /// The top tab it is listed under.
+  ChatTabState get tabState => isClosed ? ChatTabState.closed : ChatTabState.open;
+
+  /// The chip it is listed under, by what it is about ([ChatTabKind.of]).
+  ChatTabKind get tabKind => ChatTabKind.of(advertKind);
+
+  /// Whether [tab] lists it: its own top tab, and «الكل» or its own chip.
+  bool listedUnder(ChatTab tab) => tab.state == tabState && (tab.kind == ChatTabKind.all || tab.kind == tabKind);
+
   /// Whether this conversation is about one advert (a property, a good, a sponsored ad or a project).
   bool get isAboutAdvert => ChatAdvertKind.of(advertKind) != null && advertId.isNotEmpty;
 
@@ -100,6 +136,10 @@ class ChatThreadModel {
     String? advertKind,
     String? advertId,
     bool? otherGone,
+    DateTime? closedAt,
+    String? closedAs,
+    ChatAbout? about,
+    ChatPerson? person,
   }) =>
       ChatThreadModel(
         id: id ?? this.id,
@@ -115,6 +155,10 @@ class ChatThreadModel {
         advertKind: advertKind ?? this.advertKind,
         advertId: advertId ?? this.advertId,
         otherGone: otherGone ?? this.otherGone,
+        closedAt: closedAt ?? this.closedAt,
+        closedAs: closedAs ?? this.closedAs,
+        about: about ?? this.about,
+        person: person ?? this.person,
       );
 
   /// Deterministic id from the two numbers, sorted.

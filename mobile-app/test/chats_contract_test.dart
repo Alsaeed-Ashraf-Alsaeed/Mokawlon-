@@ -15,6 +15,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/ui/pages/chats_page.dart';
@@ -36,7 +37,7 @@ class _Store implements ChatStore {
   Completer<void>? hold;
 
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     await hold?.future;
     if (fail) throw Exception('offline');
     return ChatPage<ChatThreadModel>(items: items, cursor: null, hasMore: false);
@@ -120,8 +121,8 @@ void main() {
   testWidgets('an empty list and a failed read keep the card at the top, above what they say', (WidgetTester tester) async {
     await _pump(tester, _Store(const <ChatThreadModel>[]), asTab: true);
     expect(_card, findsOneWidget);
-    expect(find.text('لا توجد محادثات'), findsOneWidget, reason: 'CONTROL: the empty list is drawn');
-    expect(tester.getBottomLeft(_card).dy, lessThanOrEqualTo(tester.getTopLeft(find.text('لا توجد محادثات')).dy));
+    expect(find.text('لا توجد محادثات بعد'), findsOneWidget, reason: 'CONTROL: the empty list is drawn');
+    expect(tester.getBottomLeft(_card).dy, lessThanOrEqualTo(tester.getTopLeft(find.text('لا توجد محادثات بعد')).dy));
 
     await _pump(tester, _Store(const <ChatThreadModel>[], fail: true), asTab: false);
     expect(_card, findsOneWidget);

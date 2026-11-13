@@ -32,6 +32,7 @@ import 'package:real_state/data/api/contractors_reads.dart' show ReviewsPage;
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
@@ -105,7 +106,7 @@ class _Chat implements ChatStore {
   @override
   Future<void> markRead({required String chatId, required String myPhone}) => throw UnimplementedError();
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) => throw UnimplementedError();
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) => throw UnimplementedError();
   @override
   Future<ChatPage<ChatMessageModel>> fetchOlderMessages({required String chatId, required PageCursor before, required String myPhone}) =>
       throw UnimplementedError();

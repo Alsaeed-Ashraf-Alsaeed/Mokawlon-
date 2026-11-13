@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/chat_nudge.dart';
 import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
@@ -29,7 +30,7 @@ class _Store implements ChatStore {
   bool fail = false;
 
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     reads++;
     if (fail) throw StateError('offline');
     return ChatPage<ChatThreadModel>(items: pages[min(reads - 1, pages.length - 1)], cursor: null, hasMore: false);

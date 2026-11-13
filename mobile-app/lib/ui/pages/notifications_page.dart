@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
@@ -805,9 +806,10 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
     case NotificationTarget.myPortfolio:
       return ProfileProjectsPage(cubit: users);
     case NotificationTarget.myChats:
-    // A chat that closed with its listing (0447): the chats page, until it has its «مغلقة» tab to open on (the plan's B6).
-    case NotificationTarget.myClosedChats:
       return ChatsPage(myPhone: phone);
+    case NotificationTarget.myClosedChats:
+      // A chat that closed with its listing (0447, «تم إغلاق الإعلان» / «تم إغلاق المشروع»): the chats page on «مغلقة».
+      return ChatsPage(myPhone: phone, initialState: ChatTabState.closed);
     case NotificationTarget.ratings:
       // Every rating the reader was given, as the rating card on the profile opens it (S-R).
       return RatingsPage(seed: me.ratings);

@@ -20,6 +20,7 @@ import 'package:real_state/data/api/chat_store.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/chat_message_model.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/chat_thread_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/chat_cubit/chat_states.dart';
@@ -50,7 +51,7 @@ class _FirestorePages implements ChatStore {
   final List<ChatThreadModel> rows;
 
   @override
-  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor}) async {
+  Future<ChatPage<ChatThreadModel>> fetchThreads({required String myPhone, PageCursor? cursor, ChatTabState? state, ChatTabKind? kind}) async {
     final int from = (cursor?.token as int?) ?? 0;
     final int to = min(from + ChatStore.threadsPageSize, rows.length);
     return ChatPage<ChatThreadModel>(

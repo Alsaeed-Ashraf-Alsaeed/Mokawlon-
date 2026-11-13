@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/chat_tab.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/notifications_cubit/notifications_cubit.dart';
@@ -34,7 +35,7 @@ const Map<String, Type> _lists = <String, Type>{
   'myRequests': MyRequestsPage,
   'myPortfolio': ProfileProjectsPage,
   'myChats': ChatsPage,
-  // 0447 (owner, 13 Nov 2026): «تم إغلاق الإعلان» names the chats page's «مغلقة», with no id; until that tab exists, the chats page.
+  // 0447 (owner, 13 Nov 2026): «تم إغلاق الإعلان» names the chats page's «مغلقة», with no id: the chats page, on «مغلقة» (B6).
   'myClosedChats': ChatsPage,
   // S-R (owner, 12 Nov 2026): the notice of a rating names the reader's own page of ratings, with no id.
   'ratings': RatingsPage,
@@ -109,6 +110,10 @@ void main() {
     final Widget chats = (await resolveNotificationTarget(ctx, 'myChats', null))!;
     expect((chats as ChatsPage).myPhone, _me);
     expect(chats.asTab, isFalse);
+    expect(chats.initialState, ChatTabState.open, reason: 'a chat\'s notice opens the open chats');
+    final Widget closed = (await resolveNotificationTarget(ctx, 'myClosedChats', null))!;
+    expect(<Object>[(closed as ChatsPage).myPhone, closed.asTab, closed.initialState], <Object>[_me, false, ChatTabState.closed],
+        reason: '«تم إغلاق الإعلان» opens the chats page on «مغلقة»');
   });
 
   testWidgets('the requests list, pushed, has a bar with a way back', (WidgetTester tester) async {

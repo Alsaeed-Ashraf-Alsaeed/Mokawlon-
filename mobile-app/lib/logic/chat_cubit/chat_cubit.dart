@@ -17,6 +17,7 @@ import '../../data/api/photo_uploads.dart';
 import '../../data/api/secure_token_store.dart';
 import '../../data/api/uploads_api.dart';
 import '../../data/models/chat_message_model.dart';
+import '../../data/models/chat_tab.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../moderation/blocked_users.dart';
 import '../moderation/content_filter.dart';
@@ -36,28 +37,32 @@ class ChatCubit extends Cubit<ChatStates> {
   StreamSubscription<String>? _pushes;
 
   /// A push about a conversation heard while the app is open (owner, 12 Nov 2026: «use FCM to update everything, because
-  /// now messages are not updated when someone sends a message»). The list is read again from its first page and replaces
-  /// what is drawn when it comes: never emptied first, so a list on screen does not flash, and the memory a return to the
-  /// tab is served from ([threadsTtl]) is this read, not the list from before the push. Nothing before a list was ever asked
-  /// for; a failed read leaves the list as it was (and so does a cubit closed meanwhile: its emit refuses, and is caught).
-  /// The list read again, quietly: its first page, replacing what is drawn without emptying it, kept as drawn when the read
-  /// fails. The chats tab chosen again asks for it (the owner, 12 Nov 2026, first-hand: «update any page you navigate to
-  /// it»); the same read as a push about a conversation.
-  Future<void> readThreadsAgain() => _onConversationPush();
-
+  /// now messages are not updated when someone sends a message»). The tab shown is read again from its first page, quietly
+  /// ([readTabAgain]), and every other tab is marked stale: the push names a conversation, not the tab it is under, so each
+  /// other tab reads its first page when it is next shown. Nothing before a list was ever asked for. The counts are read by
+  /// the push itself (PushService: J8 once per chat push), not again here.
   Future<void> _onConversationPush() async {
+    if (!_asked || _myPhone.isEmpty) return;
+    _staleExcept(_current);
+    await _readQuietly(_current);
+  }
+
+  /// The tab shown read again, quietly ([readTabAgain]).
+  Future<void> readThreadsAgain() => readTabAgain(_myPhone, _current);
+
+  /// [tab] read again, quietly: the page shown again (the owner, 12 Nov 2026, first-hand: «update any page you navigate to
+  /// it»: the chats tab chosen again, a push heard while it is on screen, the app back from the background). Its first page
+  /// replaces what is drawn when it comes, never emptied first, so a list on screen does not flash, and the memory a return is
+  /// served from ([threadsTtl]) is this read. A failed read leaves the list as it was. Every other tab is marked stale (what
+  /// moved meanwhile may be under any of them), and the counts are read again (J8).
+  Future<void> readTabAgain(String myPhone, ChatTab tab) async {
+    if (myPhone.isNotEmpty) _myPhone = myPhone;
     if (_myPhone.isEmpty) return;
-    try {
-      final ChatPage<ChatThreadModel> page = await _store.fetchThreads(myPhone: _myPhone);
-      _threads
-        ..clear()
-        ..addAll(page.items);
-      _threadCursor = page.cursor;
-      _threadsCompleted = !page.hasMore;
-      _emitThreads();
-    } catch (_) {
-      // The list stays as it was; the next push, a pull or a return reads again.
-    }
+    _current = tab;
+    _asked = true;
+    _countsAgain();
+    _staleExcept(tab);
+    await _readQuietly(tab);
   }
 
   /// The conversations: the API's J1–J7, built once, on first use, as the
@@ -101,9 +106,24 @@ class ChatCubit extends Cubit<ChatStates> {
       );
 
   /// The conversation [chatId], for a screen that holds only its id
-  /// ([ChatStore.thread]); null where nothing is read for it.
-  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) =>
-      _store.thread(chatId, myPhone: myPhone);
+  /// ([ChatStore.thread]); null where nothing is read for it. A room reads its thread this way, so a listing that closed or
+  /// opened while the room had it is seen here ([_stateRead]).
+  Future<ChatThreadModel?> thread(String chatId, {required String myPhone}) async {
+    final ChatThreadModel? read = await _store.thread(chatId, myPhone: myPhone);
+    if (read != null && !isClosed) _stateRead(read);
+    return read;
+  }
+
+  /// A conversation read on its own (J3) whose state is not the one a tab lists it under: its listing closed, or opened again,
+  /// while its room was open (0447). Both states' tabs are stale, and the tab shown reads its first page again, quietly.
+  void _stateRead(ChatThreadModel read) {
+    final bool moved = _tabs.values.any((_TabList l) => l.rows.any((ChatThreadModel t) => t.id == read.id && t.closedAs != read.closedAs));
+    if (!moved) return;
+    for (final _TabList l in _tabs.values) {
+      l.stale = true;
+    }
+    if (_asked) unawaited(_readQuietly(_current));
+  }
 
   /// What a screen says when [open] fails: the API's refusal in its own
   /// sentence — a blocked pair or a conversation a block has closed, the
@@ -112,43 +132,45 @@ class ChatCubit extends Cubit<ChatStates> {
   static String openFailure(Object error) =>
       error is ApiException ? apiMessage(error) : 'تعذر فتح المحادثة، حاول مرة أخرى';
 
-  // ---- conversation list ----
-  final List<ChatThreadModel> _threads = <ChatThreadModel>[];
+  // ---- conversation list, one per tab (PLAN §10.1) ----
+  /// Each tab's list, its place and its freshness, by tab: the tabs asked for so far.
+  final Map<ChatTab, _TabList> _tabs = <ChatTab, _TabList>{};
+  _TabList _list(ChatTab tab) => _tabs.putIfAbsent(tab, _TabList.new);
+
+  /// The tab shown: the one a page last opened, read again, or refreshed. A push about a conversation reads it again.
+  ChatTab _current = ChatTab.openAll;
 
   /// Whose inbox this is. Needed to work out the *other* party in a thread,
   /// which is the one a block applies to. Set on the first [loadThreads].
   String _myPhone = '';
-  PageCursor? _threadCursor;
-  bool _threadsCompleted = false;
-  bool _loadingThreads = false;
-  Completer<void>? _threadsLoad;
 
-  /// When the first page of threads was last read from the server.
-  ///
-  /// The same five-minute window `UsersCubit`, `NotificationsCubit`,
-  /// `SponsoredCubit` and `PropertiesCubit` give their first pages. This was
-  /// the one list in the app without one: every entry to the chats tab, and
-  /// the walk back from every room, re-read twenty thread documents to learn
+  /// When each tab's first page was last read from the server ([_TabList.loadedAt]): the same five-minute window `UsersCubit`,
+  /// `NotificationsCubit`, `SponsoredCubit` and `PropertiesCubit` give their first pages. This was the one list in the app
+  /// without one: every entry to the chats tab, and the walk back from every room, re-read twenty thread documents to learn
   /// what one local patch already knew (see [patchThreadAfterRoom]).
-  DateTime? _threadsLoadedAt;
   static const Duration threadsTtl = Duration(minutes: 5);
 
-  bool get _threadsFresh =>
-      _threadsLoadedAt != null &&
-      DateTime.now().difference(_threadsLoadedAt!) < threadsTtl;
+  /// Whether a list was ever asked for. The chats tab is built once and kept (the shell's IndexedStack), so from then on a
+  /// list somebody will see is held whatever the cubit's state is: a room opened from a profile, a quote, an advert or a push
+  /// is pushed over the tab with no walk back through it, and brings the list up to date as it is left ([leaveRoom]).
+  bool _asked = false;
 
-  /// The list as it was last drawn — null until [loadThreads] first asks for
-  /// it. The chats tab is built once and kept (the shell's IndexedStack), so
-  /// from then on a list somebody will see is held whatever the cubit's state
-  /// is: a room opened from a profile, a quote, an advert or a push is pushed
-  /// over the tab with no walk back through it, and brings the list up to date
-  /// as it is left ([leaveRoom]).
+  /// The list as it was last drawn: every tab asked for. Null until one was.
   ChatThreadsState? _listShown;
 
-  /// Whether the conversation list as drawn ([_listShown]) ends on a failed page. Its scroll listener
-  /// asks for nothing while it does, so only «إعادة المحاولة» or a refresh asks again (the sweep of rev22's F-1 on MINE-CURSOR-APP: a trigger that fires on each scroll frame near the end
-  /// asked again on each frame after a failure, against a server already failing).
-  bool get threadsFailed => _listShown?.error != null;
+  /// The list as it was last drawn, for a page built while a room is the cubit's state.
+  ChatThreadsState? get listShown => _listShown;
+
+  /// Whether [tab]'s list as drawn ends on a failed page. Its scroll listener asks for nothing while it does, so only «إعادة
+  /// المحاولة» or a refresh asks again (the sweep of rev22's F-1 on MINE-CURSOR-APP: a trigger that fires on each scroll frame
+  /// near the end asked again on each frame after a failure, against a server already failing).
+  bool tabFailed(ChatTab tab) => _tabs[tab]?.error != null;
+
+  /// [tabFailed] for the tab shown.
+  bool get threadsFailed => tabFailed(_current);
+
+  /// Whether [tab] was marked to be read again when it is next shown ([_staleExcept], [_stateRead]).
+  bool tabStale(ChatTab tab) => _tabs[tab]?.stale ?? false;
 
   // ---- open conversation ----
   StreamSubscription<List<ChatMessageModel>>? _messageSub;
@@ -199,127 +221,239 @@ class ChatCubit extends Cubit<ChatStates> {
   // Conversation list
   // =========================================================================
 
-  /// [reset] restarts from page one. Inside [threadsTtl] of the last first
-  /// page that is served from memory; [force] — pull-to-refresh — goes to the
-  /// network regardless.
+  /// [tab] chosen: the page opened on it, or its chip or its top tab tapped (PLAN §10.1). Its first page is read when it is not
+  /// fresh (never read, read more than [threadsTtl] ago, or marked stale), the rows it holds drawn meanwhile; and the counts.
+  Future<void> openTab(String myPhone, ChatTab tab) async {
+    _myPhone = myPhone;
+    _current = tab;
+    _asked = true;
+    _countsAgain();
+    final _TabList l = _list(tab);
+    // Fresh, or its read already out (a chip tapped away and back while it was): drawn as it is, nothing asked again.
+    if (l.fresh || l.flying > 0) {
+      _emitThreads();
+      return;
+    }
+    if (l.rows.isNotEmpty) {
+      _emitThreads();
+      await _readQuietly(tab);
+      return;
+    }
+    await _readFirst(tab, quiet: false);
+  }
+
+  /// [tab] shown again after a page above it closed (a room): nothing is read, the room patched its own row
+  /// ([patchThreadAfterRoom]), unless the tab was marked stale meanwhile (a push heard under the room, a conversation whose
+  /// listing closed or opened while its room was open): then its first page, quietly, and the counts.
+  Future<void> showTabAgain(String myPhone, ChatTab tab) async {
+    _myPhone = myPhone;
+    _current = tab;
+    _asked = true;
+    if (!(_tabs[tab]?.stale ?? false)) return;
+    _countsAgain();
+    await _readQuietly(tab);
+  }
+
+  /// Pull-to-refresh, and the failed first page's «إعادة المحاولة»: [tab]'s first page now, fresh or not, and the counts. What
+  /// is drawn stays until the answer replaces it; a failure says so where the list ends.
+  Future<void> refreshTab(String myPhone, ChatTab tab) async {
+    _myPhone = myPhone;
+    _current = tab;
+    _asked = true;
+    _countsAgain();
+    await _readFirst(tab, quiet: false);
+  }
+
+  /// The failed read's «إعادة المحاولة» at the list's end: the page that failed, the first or the next.
+  Future<void> retryTab(String myPhone, ChatTab tab) =>
+      (_tabs[tab]?.errorAtTop ?? false) ? refreshTab(myPhone, tab) : loadThreads(myPhone, tab: tab);
+
+  /// [tab]'s list ([_current] when none is named). [reset] reads it from its first page; inside [threadsTtl] of the last
+  /// first page that is served from memory, and [force] goes to the network regardless. Without [reset], its next page.
   Future<void> loadThreads(
     String myPhone, {
     bool reset = false,
     bool force = false,
+    ChatTab? tab,
   }) async {
-    if (reset && !force && _threads.isNotEmpty && _threadsFresh) {
-      _myPhone = myPhone;
+    _myPhone = myPhone;
+    _asked = true;
+    final ChatTab t = tab ?? _current;
+    if (!reset) return _readNext(t);
+    if (!force && _list(t).fresh) {
       _emitThreads();
       return;
     }
-    if (_loadingThreads) {
-      // Scroll spam is free to drop — the running load already covers it. An
-      // explicit refresh is not: returning here made pull-to-refresh, and the
-      // walk back from a just-read room, silent no-ops whenever a page fetch
-      // was in flight — the thread kept its unread badge and stale preview.
-      // Same lesson as UsersCubit._inFlight: a reset waits the running load
-      // out and then goes to the network, which is what was asked for.
-      if (!reset) return;
-      while (_threadsLoad != null) {
-        await _threadsLoad!.future;
-      }
-    }
-    _myPhone = myPhone;
-    if (reset) {
-      _threads.clear();
-      _threadCursor = null;
-      _threadsCompleted = false;
-    }
-    if (_threadsCompleted) return;
+    await _readFirst(t, quiet: false);
+  }
 
-    _loadingThreads = true;
-    final Completer<void> load = Completer<void>();
-    _threadsLoad = load;
-    _emitThreads(loading: _threads.isEmpty, loadingMore: _threads.isNotEmpty);
-
+  /// [tab]'s first page. It replaces the rows when it answers, and moves the tab's place (its cursor) only then: a read that
+  /// fails keeps the rows and the place they were drawn at (LESSONS, «a list's place moves only on the answer»). Each read
+  /// takes the tab's next number, and an answer to a read a later one overtook is dropped. [quiet]: nothing drawn while it is
+  /// out, and a failure says nothing.
+  Future<void> _readFirst(ChatTab tab, {required bool quiet}) async {
+    final _TabList l = _list(tab);
+    final int seq = ++l.seq;
+    // A next page out is overtaken: its answer will be dropped, so its spinner goes now.
+    final bool overtook = l.loadingMore;
+    l.loadingMore = false;
+    if (!quiet) {
+      l.loading = l.rows.isEmpty;
+      l.error = null;
+    }
+    l.fly();
+    if (!quiet || overtook) _emitThreads();
     try {
-      final ChatPage<ChatThreadModel> page = await _store.fetchThreads(
-        myPhone: myPhone,
-        cursor: _threadCursor,
-      );
-      if (_threadCursor == null) _threadsLoadedAt = DateTime.now();
-      // Once each: a conversation drawn from a room left ([leaveRoom]) can sort
-      // level with the last row loaded, and come again with the next page.
-      final Set<String> held = <String>{for (final ChatThreadModel t in _threads) t.id};
-      _threads.addAll(page.items.where((ChatThreadModel t) => held.add(t.id)));
-      _threadCursor = page.cursor;
-      _threadsCompleted = !page.hasMore;
-      _loadingThreads = false;
+      final ChatPage<ChatThreadModel> page =
+          await _store.fetchThreads(myPhone: _myPhone, state: tab.state, kind: tab.kind);
+      if (isClosed || seq != l.seq) return;
+      // In the server's order, as it answered: a read is never sorted again here.
+      l.rows
+        ..clear()
+        ..addAll(_once(page.items));
+      l.cursor = page.cursor;
+      l.completed = !page.hasMore;
+      l.loadedAt = DateTime.now();
+      l.stale = false;
+      l.loading = false;
+      l.error = null;
       _emitThreads();
     } catch (error) {
-      _loadingThreads = false;
-      // Surfaced, never swallowed — a failed page must not look like "the end".
-      _emitThreads(error: _describe(error));
+      if (isClosed || seq != l.seq) return;
+      l.loading = false;
+      // Surfaced, never swallowed — a failed page must not look like "the end". A quiet read keeps the list as it was.
+      if (!quiet) {
+        l.error = _describe(error);
+        l.errorAtTop = true;
+      }
+      if (!quiet || overtook) _emitThreads();
     } finally {
-      _threadsLoad = null;
-      load.complete();
+      l.land();
     }
   }
 
+  /// [tab]'s next page, after its cursor. Nothing while a read of the tab is out (scroll spam: the read out covers it), and the
+  /// first page instead when the tab holds no place to go on from.
+  Future<void> _readNext(ChatTab tab) async {
+    final _TabList l = _list(tab);
+    if (l.flying > 0 || l.completed) return;
+    final PageCursor? after = l.cursor;
+    if (after == null) return _readFirst(tab, quiet: false);
+    final int seq = ++l.seq;
+    l.loadingMore = true;
+    l.error = null;
+    l.fly();
+    _emitThreads();
+    try {
+      final ChatPage<ChatThreadModel> page =
+          await _store.fetchThreads(myPhone: _myPhone, cursor: after, state: tab.state, kind: tab.kind);
+      if (isClosed || seq != l.seq) return;
+      // Once each: a conversation drawn from a room left ([leaveRoom]) can sort level with the last row loaded, and come again
+      // with the next page; and a cursor the server refused is read from the top (ChatApi.fetchThreads), its rows held already.
+      // The SET is kept, not the order, as an owner's list keeps it (`readOwnerPage`): a row newer than those drawn, from a
+      // first page read in a refused cursor's place, is drawn below them until the next read from the top.
+      final Set<String> held = <String>{for (final ChatThreadModel t in l.rows) t.id};
+      l.rows.addAll(page.items.where((ChatThreadModel t) => held.add(t.id)));
+      l.cursor = page.cursor;
+      l.completed = !page.hasMore;
+      l.loadingMore = false;
+      _emitThreads();
+    } catch (error) {
+      if (isClosed || seq != l.seq) return;
+      l.loadingMore = false;
+      l.error = _describe(error);
+      l.errorAtTop = false;
+      _emitThreads();
+    } finally {
+      l.land();
+    }
+  }
+
+  /// [tab]'s first page, quietly, after any read of it still out: one read queued whatever number of events asks for it while
+  /// it waits, and the answer replaces the list without emptying it first.
+  Future<void> _readQuietly(ChatTab tab) async {
+    final _TabList l = _list(tab);
+    if (l.quietQueued) return;
+    l.quietQueued = true;
+    try {
+      while (l.flying > 0) {
+        await l.landed;
+        if (isClosed) return;
+      }
+    } finally {
+      l.quietQueued = false;
+    }
+    if (isClosed) return;
+    await _readFirst(tab, quiet: true);
+  }
+
+  /// Every tab but [shown] reads its first page when it is next shown, whatever its five minutes say.
+  void _staleExcept(ChatTab shown) {
+    for (final MapEntry<ChatTab, _TabList> e in _tabs.entries) {
+      if (e.key != shown) e.value.stale = true;
+    }
+  }
+
+  /// The counts of every tab and the bottom bar's (J8), read again: one read, never a poll.
+  void _countsAgain() => ChatUnread.refreshShared();
+
+  static Iterable<ChatThreadModel> _once(Iterable<ChatThreadModel> rows) {
+    final Set<String> seen = <String>{};
+    return rows.where((ChatThreadModel t) => seen.add(t.id));
+  }
+
   /// Re-emits the list with the current block list applied — loading, or
-  /// failed, as it was drawn — once it has been asked for ([_listShown]),
-  /// whether the list or a room is the cubit's state.
+  /// failed, as it was drawn — once it has been asked for, whether the list or
+  /// a room is the cubit's state.
   void _onBlockListChanged() {
-    if (_listShown != null) _redrawThreads();
+    if (_asked) _redrawThreads();
   }
 
   /// The list again, as it was drawn — a page on its way, or failed, still
   /// says so — for a change that read nothing.
-  void _redrawThreads() {
-    final ChatThreadsState? shown = _listShown;
-    _emitThreads(
-      loading: shown?.loading ?? false,
-      loadingMore: shown?.loadingMore ?? false,
-      error: shown?.error,
-    );
-  }
+  void _redrawThreads() => _emitThreads();
 
   /// The server's block list moved (BlockedUsers.serverListChanged — an API
   /// build only). J1 leaves out the conversation of a pair one of whom blocked
-  /// the other, and gives it back when the block is lifted, so a list already
-  /// asked for ([_listShown]) is read again now — its first page — whether the
+  /// the other, and gives it back when the block is lifted, so every tab is
+  /// stale, and the tab shown is read again now — its first page — whether the
   /// list or a room is the cubit's state: a room left reads only its own
   /// conversation ([_readRoomLeft]), and none of a blocked party's, so nothing
   /// else brings the block's move to the kept tab before a pull. A list never
   /// asked for is read when the tab opens.
   void _onServerListChanged() {
-    _threadsLoadedAt = null;
-    if (_listShown != null) {
-      unawaited(loadThreads(_myPhone, reset: true, force: true));
+    for (final _TabList l in _tabs.values) {
+      l.stale = true;
+    }
+    if (_asked) {
+      unawaited(loadThreads(_myPhone, reset: true, force: true, tab: _current));
     }
   }
 
-  void _emitThreads({
-    bool loading = false,
-    bool loadingMore = false,
-    String? error,
-  }) {
+  void _emitThreads() {
     // Guideline 1.2: blocking has to stop the messages, not just close the
     // room. Every other feed in the app filters on `BlockedUsers` (see
     // `UsersCubit`); the inbox is the one surface where an abusive user can
     // still reach someone, so it matters most here.
     //
-    // Filtered on the way out rather than on the way in: `_threads` stays the
-    // raw fetched page so `_threadCursor` keeps advancing over real documents
-    // — dropping items before they are stored would let a run of blocked
-    // threads look like the end of the list — and an unblock re-shows the
-    // conversation without refetching.
-    final List<ChatThreadModel> visible = _threads
-        .where((ChatThreadModel t) =>
-            !BlockedUsers.instance.contains(t.otherParticipant(_myPhone)))
-        .toList();
-
+    // Filtered on the way out rather than on the way in, tab by tab: each
+    // tab's rows stay the raw fetched pages so its cursor keeps advancing over
+    // real documents — dropping items before they are stored would let a run of
+    // blocked threads look like the end of the list — and an unblock re-shows
+    // the conversation without refetching.
+    bool shown(ChatThreadModel t) => !BlockedUsers.instance.contains(t.otherParticipant(_myPhone));
     final ChatThreadsState next = ChatThreadsState(
-      threads: List<ChatThreadModel>.unmodifiable(visible),
-      loading: loading,
-      loadingMore: loadingMore,
-      completed: _threadsCompleted,
-      error: error,
+      tab: _current,
+      tabs: Map<ChatTab, ChatTabView>.unmodifiable(<ChatTab, ChatTabView>{
+        for (final MapEntry<ChatTab, _TabList> e in _tabs.entries)
+          e.key: ChatTabView(
+            threads: List<ChatThreadModel>.unmodifiable(e.value.rows.where(shown)),
+            loading: e.value.loading,
+            loadingMore: e.value.loadingMore,
+            completed: e.value.completed,
+            error: e.value.error,
+          ),
+      }),
     );
     _listShown = next;
     _safeEmit(next);
@@ -495,9 +629,10 @@ class ChatCubit extends Cubit<ChatStates> {
     // One write, and only when it would change: the thread list already
     // holds my unread count for this room, and re-opening a conversation with
     // nothing unread was a billed write every time.
-    for (final ChatThreadModel t in _threads) {
-      if (t.id == chatId && t.unreadFor(myPhone) == 0) return;
-    }
+    final List<ChatThreadModel> held = <ChatThreadModel>[
+      for (final _TabList l in _tabs.values) ...l.rows.where((ChatThreadModel t) => t.id == chatId),
+    ];
+    if (held.isNotEmpty && held.every((ChatThreadModel t) => t.unreadFor(myPhone) == 0)) return;
     try {
       await _store.markRead(chatId: chatId, myPhone: myPhone);
       // The tab's red count: one read after the conversation is marked read.
@@ -516,19 +651,21 @@ class ChatCubit extends Cubit<ChatStates> {
   /// carried into the row as another room took it, [_carryWindow]). Both are
   /// patched in place here; nothing is read. The tab's walk-back calls it as
   /// the room goes, and [leaveRoom] for every room left, wherever it was
-  /// opened from.
+  /// opened from. In EVERY tab that holds it: «الكل» and its own chip.
   void patchThreadAfterRoom({required String chatId, required String myPhone}) {
-    final int index = _threads.indexWhere((ChatThreadModel t) => t.id == chatId);
-    if (index < 0) return;
-    final ChatThreadModel thread = _threads[index];
-
     final ChatMessageModel? newest = _openChatId == chatId && _recent.isNotEmpty
         ? _recent.last
         : null;
-
-    _threads[index] = _previewed(thread, newest, unread: <String, int>{...thread.unread, myPhone: 0});
-    _sortThreads();
-    _redrawThreads();
+    bool patched = false;
+    for (final _TabList l in _tabs.values) {
+      final int index = l.rows.indexWhere((ChatThreadModel t) => t.id == chatId);
+      if (index < 0) continue;
+      final ChatThreadModel thread = l.rows[index];
+      l.rows[index] = _previewed(thread, newest, unread: <String, int>{...thread.unread, myPhone: 0});
+      _sortThreads(l.rows);
+      patched = true;
+    }
+    if (patched) _redrawThreads();
   }
 
   /// Carries the live window's newest message into its own conversation's
@@ -541,11 +678,13 @@ class ChatCubit extends Cubit<ChatStates> {
   void _carryWindow() {
     final String? chatId = _openChatId;
     if (chatId == null || _recent.isEmpty) return;
-    final int index = _threads.indexWhere((ChatThreadModel t) => t.id == chatId);
-    if (index < 0) return;
-    final ChatThreadModel thread = _threads[index];
-    _threads[index] = _previewed(thread, _recent.last, unread: thread.unread);
-    _sortThreads();
+    for (final _TabList l in _tabs.values) {
+      final int index = l.rows.indexWhere((ChatThreadModel t) => t.id == chatId);
+      if (index < 0) continue;
+      final ChatThreadModel thread = l.rows[index];
+      l.rows[index] = _previewed(thread, _recent.last, unread: thread.unread);
+      _sortThreads(l.rows);
+    }
   }
 
   /// [thread] with [newest] as its preview — its text, or the image line for a
@@ -575,12 +714,12 @@ class ChatCubit extends Cubit<ChatStates> {
   /// without the id a patch that changed nothing could reorder such a list into
   /// an order the server never gave — and the conversations migrated undated
   /// were all opened at one stand-in instant, so that tie is long.
-  void _sortThreads() => _threads.sort((ChatThreadModel a, ChatThreadModel b) {
+  static void _sortThreads(List<ChatThreadModel> rows) => rows.sort((ChatThreadModel a, ChatThreadModel b) {
         final int byTime = b.lastMessageAt.compareTo(a.lastMessageAt);
         return byTime != 0 ? byTime : b.id.compareTo(a.id);
       });
 
-  bool _listed(String chatId) => _threads.any((ChatThreadModel t) => t.id == chatId);
+  bool _listed(String chatId) => _tabs.values.any((_TabList l) => l.rows.any((ChatThreadModel t) => t.id == chatId));
 
   /// Brings the kept list up to date with the conversation of a room just
   /// left, [chatId] with [otherParty]. Listed, its row is patched from the
@@ -599,23 +738,23 @@ class ChatCubit extends Cubit<ChatStates> {
   }
 
   /// One read for one conversation (J3: the thread and its newest messages),
-  /// drawn only where it sorts among the rows loaded — below the last, a
-  /// later page brings it. Where it names no thread, the list's first page
-  /// again.
+  /// drawn only in the tabs its state and its chip match ([ChatThreadModel.listedUnder]: its top tab's «الكل» and its own
+  /// chip), and in each only where it sorts among the rows loaded — below the last, a later page brings it. Where it names no
+  /// thread, the tab shown's first page again.
   Future<void> _readRoomLeft(String chatId) async {
     // A page on its way may bring it.
-    while (_threadsLoad != null) {
-      await _threadsLoad!.future;
+    while (_tabs.values.any((_TabList l) => l.flying > 0)) {
+      await Future.wait(<Future<void>>[for (final _TabList l in _tabs.values) l.landed]);
       if (isClosed) return;
     }
     if (_listed(chatId)) {
       patchThreadAfterRoom(chatId: chatId, myPhone: _myPhone);
       return;
     }
-    // Nothing loaded to sort among, and not the list's end: a list never asked
-    // for (the tab not opened — it reads its own first page when it is), or
-    // one whose first page failed (its retry reads it, with this in it).
-    if (_threads.isEmpty && !_threadsCompleted) return;
+    // Nothing loaded to sort among in any tab, and no list's end: no list ever
+    // asked for (the tab not opened — it reads its own first page when it is), or
+    // only ones whose first page failed (a retry reads it, with this in it).
+    if (!_tabs.values.any((_TabList l) => l.ready)) return;
     final ChatThreadModel? thread;
     try {
       thread = await _store.thread(chatId, myPhone: _myPhone);
@@ -625,20 +764,23 @@ class ChatCubit extends Cubit<ChatStates> {
     }
     if (isClosed) return;
     if (thread == null) {
-      await loadThreads(_myPhone, reset: true, force: true);
+      await loadThreads(_myPhone, reset: true, force: true, tab: _current);
       return;
     }
     // A page that landed meanwhile may have brought it. One still on its way
     // is held off by its own once-each; a first page on its way (a pull)
     // leaves nothing loaded to sort among, and brings it itself.
     if (_listed(chatId)) return;
-    if (!_threadsCompleted &&
-        (_threads.isEmpty || thread.lastMessageAt.isBefore(_threads.last.lastMessageAt))) {
-      return;
+    bool drew = false;
+    for (final ChatTab tab in ChatTab.holding(thread.tabState, thread.tabKind)) {
+      final _TabList? l = _tabs[tab];
+      if (l == null || !l.ready) continue;
+      if (!l.completed && (l.rows.isEmpty || thread.lastMessageAt.isBefore(l.rows.last.lastMessageAt))) continue;
+      l.rows.add(thread);
+      _sortThreads(l.rows);
+      drew = true;
     }
-    _threads.add(thread);
-    _sortThreads();
-    _redrawThreads();
+    if (drew) _redrawThreads();
   }
 
   void _emitRoom({
@@ -688,4 +830,57 @@ class ChatCubit extends Cubit<ChatStates> {
     _pushes?.cancel();
     return super.close();
   }
+}
+
+/// One tab's list (PLAN §10.1): its rows as the server paged them, its place, whether it ended, what is out and what failed, when
+/// its first page last answered, and whether it must be read again when next shown.
+class _TabList {
+  final List<ChatThreadModel> rows = <ChatThreadModel>[];
+
+  /// Where the next page starts: the server's cursor for THIS tab, moved only by this tab's own answers.
+  PageCursor? cursor;
+  bool completed = false;
+
+  /// Its first page is out with nothing drawn: the skeleton.
+  bool loading = false;
+
+  /// Its next page is out: the spinner where the list ends.
+  bool loadingMore = false;
+
+  /// What the last read the list asked for failed with, said where the list ends (a quiet read never sets it); [errorAtTop]
+  /// when that read was a first page.
+  String? error;
+  bool errorAtTop = false;
+
+  /// When its first page last answered ([ChatCubit.threadsTtl]).
+  DateTime? loadedAt;
+
+  /// Read its first page when it is next shown, whatever [loadedAt] says. A flag of its own, never a cleared [loadedAt]
+  /// (LESSONS, «a null with two meanings»).
+  bool stale = false;
+
+  /// Each read takes the next number; an answer to a read a later one overtook is dropped.
+  int seq = 0;
+
+  /// Reads out, and [landed] once none is.
+  int flying = 0;
+  Completer<void>? _landing;
+  bool quietQueued = false;
+
+  void fly() {
+    if (flying++ == 0) _landing = Completer<void>();
+  }
+
+  void land() {
+    if (--flying > 0) return;
+    _landing?.complete();
+    _landing = null;
+  }
+
+  Future<void> get landed => _landing?.future ?? Future<void>.value();
+
+  bool get fresh => loadedAt != null && !stale && DateTime.now().difference(loadedAt!) < ChatCubit.threadsTtl;
+
+  /// Its rows are the server's to sort a conversation among: some loaded, or the list's end.
+  bool get ready => rows.isNotEmpty || completed;
 }

@@ -2,34 +2,61 @@
 // © 2026 مؤسسة ضحى القمة للمقاولات. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../../data/models/chat_message_model.dart';
+import '../../data/models/chat_tab.dart';
 import '../../data/models/chat_thread_model.dart';
 
 abstract class ChatStates {}
 
 class ChatInitialState extends ChatStates {}
 
-/// Conversation list.
+/// One tab's conversations as drawn (PLAN §10.1: the cubit keeps a list per tab, [ChatTab]).
 ///
 /// `error` is kept separate from `completed` on purpose: the rest of this app
 /// conflated "no more data" with "the request failed", which is how every
 /// network error ended up looking like an empty list.
-class ChatThreadsState extends ChatStates {
-  ChatThreadsState({
+class ChatTabView {
+  const ChatTabView({
     required this.threads,
     this.loading = false,
     this.loadingMore = false,
     this.completed = false,
     this.error,
+    this.asked = true,
   });
+
+  /// A tab never asked for: drawn as one whose first page is on its way.
+  static const ChatTabView unasked = ChatTabView(threads: <ChatThreadModel>[], asked: false);
 
   final List<ChatThreadModel> threads;
   final bool loading;
   final bool loadingMore;
   final bool completed;
   final String? error;
+  final bool asked;
 
   bool get hasError => error != null;
-  bool get isEmpty => threads.isEmpty && !loading && !hasError;
+  bool get isEmpty => asked && threads.isEmpty && !loading && !hasError;
+}
+
+/// The conversation list: every tab asked for, each as drawn ([tabs]), and the tab the page shows ([tab]). A page draws its own
+/// tab's view: two pages can hear the one cubit (the kept tab, and the page a notice opens over it), each on its own tab.
+class ChatThreadsState extends ChatStates {
+  ChatThreadsState({required this.tab, required this.tabs});
+
+  final ChatTab tab;
+  final Map<ChatTab, ChatTabView> tabs;
+
+  ChatTabView viewOf(ChatTab of) => tabs[of] ?? ChatTabView.unasked;
+
+  /// The tab shown, and what it holds: [tab]'s view.
+  ChatTabView get view => viewOf(tab);
+  List<ChatThreadModel> get threads => view.threads;
+  bool get loading => view.loading;
+  bool get loadingMore => view.loadingMore;
+  bool get completed => view.completed;
+  String? get error => view.error;
+  bool get hasError => view.hasError;
+  bool get isEmpty => view.isEmpty;
 }
 
 /// One open conversation.
