@@ -14,6 +14,13 @@
  * from the API's own address for it (`chatPhotoPath`), which answers a party with a signed GET; a migrated one from
  * the address it kept. «إبلاغ» and «حظر» name the other party by their account, which only the conversation's two
  * parties are told (J3's `otherId`).
+ *
+ * A chat closed with its advert (W2 of the closed-chats plan, the app's B4; `./roomClosure`): read-only, the composer gives
+ * way to «هذه المحادثة مغلقة لأن الإعلان أُغلق» («… المشروع …» for a project) and a line under the header says the advert
+ * closed; the two who agreed keep the composer, and the line says they may go on. A send J5 refuses because the advert closed
+ * closes the room at once and offers the words back («نسخ الرسالة»). Back on the tab, the room reads J3 once, so it closes,
+ * or opens again, while the visitor looks away. An account that is gone is said first: «هذا الحساب غير موجود» where the
+ * composer was, and «حساب غير موجود» as their name.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
@@ -29,6 +36,9 @@ import { fullOnlyPhoto } from "@/lib/photoLadder";
 import { photoRetry } from "@/lib/photoRetry";
 import { safeImageUrl } from "@/lib/safe";
 import { LiveRoom, messageTime, roomMessages, sleepFor, type RoomMessage, type RoomView } from "./chatRoomEngine";
+import {
+  COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomName, type ClosingView, type RoomClosure,
+} from "./roomClosure";
 
 /** The Firebase room's sentence for a photo that did not go (ChatRoom's sendImage). */
 export const PHOTO_FAILED = "تعذر رفع الصورة";
@@ -65,11 +75,13 @@ export function ChatRoomApi({
   initial,
   initialUnread,
   hasOlder,
+  closure,
 }: {
   chatId: string;
   /** The other party's account, for «إبلاغ» and «حظر» (J3's `otherId`). Kept for a deleted account too — J3 blanks
    *  only its name and picture — so both show for a deleted party, as the app's ModerationMenu does. */
   otherId: string;
+  /** Their name as J3 gave it («أحد المستخدمين» for none); the room says «حساب غير موجود» instead once they are gone. */
   otherName: string;
   /** The newest messages, oldest first, as the page read them. */
   initial: RoomMessage[];
@@ -78,6 +90,9 @@ export function ChatRoomApi({
   initialUnread: number;
   /** The page read a whole page, so there may be older messages to ask for. */
   hasOlder: boolean;
+  /** Whether the chat closed with its advert, and how; whether it is about a project; whether the other party is gone:
+   *  as the page's J3 read it (`roomClosure`). */
+  closure: RoomClosure;
 }) {
   const [view, setView] = useState<RoomView>({ messages: initial, notice: null, ended: false });
   const room = useRef<LiveRoom | null>(null);
@@ -124,6 +139,27 @@ export function ChatRoomApi({
     bottom.current?.scrollIntoView({ block: "end" });
   }, [newestId]);
 
+  // The closing (`./roomClosure`), from the page's read; made once, on the first render, and holding no listener or clock
+  // until the effect below or a refused send gives it one.
+  const [closing, setClosing] = useState<ClosingView>(() => ({ closure, unsent: null }));
+  const closer = useRef<RoomClosing | null>(null);
+  if (closer.current === null) closer.current = new RoomClosing(closure, () => readChat(chatId), setClosing);
+
+  // Back on the tab: J3 once, so a chat that closed (or opened again) while the visitor looked away says so. One read per
+  // return; none while the tab is hidden, and none on opening, which the page has just read.
+  useEffect(() => {
+    const c = closer.current;
+    if (!c) return;
+    const back = () => {
+      if (document.visibilityState === "visible") void c.readAgain();
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => {
+      document.removeEventListener("visibilitychange", back);
+      c.quiet();
+    };
+  }, []);
+
   /**
    * Sends what the box holds, as the app's _send: the words, the waiting photograph, or both in one message (J5). Both
    * leave the box at once and come back if the send fails, unless something new was typed meanwhile; words typed while
@@ -166,7 +202,10 @@ export function ChatRoomApi({
       room.current?.take([{ id: r.data.id, mine: true, text: body, imageUrl: null, sentAt: r.data.sentAt }]);
       return true;
     }
-    if (r.error.code === "not_found" || r.error.code === "blocked") room.current?.end(apiMessage(r.error));
+    // The advert closed (0448): the room is read-only at once, and the words can be copied from the bar, since the box
+    // that keeps them gives way to the notice.
+    if (isAdvertClosed(r.error)) closer.current?.refused(body);
+    else if (r.error.code === "not_found" || r.error.code === "blocked") room.current?.end(apiMessage(r.error));
     else setError(apiMessage(r.error));
     return false;
   }
@@ -191,6 +230,9 @@ export function ChatRoomApi({
       }
       if (r.error.code === "not_found" || r.error.code === "blocked") {
         room.current?.end(apiMessage(r.error));
+      } else if (isAdvertClosed(r.error)) {
+        // As the words' refusal; a photograph alone leaves nothing to copy.
+        closer.current?.refused(body);
       } else if (r.error.code === "conflict" && r.error.reason === "already_used") {
         // Sent already. Each send uploads anew, so the room never sends one upload twice itself; this is J5's answer
         // for a retry the door below it made (apiRequest after a refresh). The stream brings the message.
@@ -226,14 +268,39 @@ export function ChatRoomApi({
     }
   }
 
+  /** «نسخ الرسالة»: what was typed, to the clipboard; the bar goes, as a bar's action takes it away. */
+  function copyUnsent(typed: string) {
+    void navigator.clipboard?.writeText(typed).catch(() => {});
+    closer.current?.dismiss();
+  }
+
   const said = view.notice ?? error;
+  const plan = closingPlan(closing.closure, { empty: view.messages.length === 0, ended: view.ended, notice: view.notice });
+  const name = roomName(otherName, closing.closure.gone);
+  const notice = closedNotice(closing.closure.project);
+  const unsent = closing.unsent;
 
   return (
     <>
       <div className="panel flex h-[calc(100dvh-var(--header-h)-15rem)] min-h-[26rem] flex-col overflow-hidden">
         <div className="flex items-center justify-between gap-3 border-b border-black/5 px-5 py-3">
-          <span className="truncate text-sm font-semibold">{otherName}</span>
+          <span className="truncate text-sm font-semibold">{name}</span>
         </div>
+
+        {/* What became of the advert, a line of its own under the header (the app draws it in its top card, which the
+            site's room does not have): the quiet ink and a lock when it closed, the confirmed green and a check for the two
+            who agreed. */}
+        {plan.line && (
+          <p
+            data-closed-line={plan.line.agreed ? "agreed" : "readOnly"}
+            className={`flex items-center gap-2 border-b border-black/5 px-5 py-2.5 text-[13px] font-semibold leading-relaxed ${
+              plan.line.agreed ? "text-[#2F8F5B]" : "text-ink-muted"
+            }`}
+          >
+            <RoomMark name={plan.line.agreed ? "taskAlt" : "lock"} size={16} />
+            {plan.line.text}
+          </p>
+        )}
 
         {/* `polite` so an arriving message is announced without interrupting; `additions` so the whole
             conversation is not re-read when the list re-renders. */}
@@ -250,12 +317,22 @@ export function ChatRoomApi({
               </button>
             </li>
           )}
-          {view.messages.length === 0 && !(view.ended && view.notice) && (
+          {plan.middle === "invite" && (
             // The app's empty room (chat_room_page.dart's _empty), word for word; a room ended with nothing to show says
             // only why (its _closedEmpty).
             <li className="py-16 text-center">
               <p className="font-semibold text-ink-muted">ابدأ المحادثة برسالة</p>
               <p className="mt-1 text-sm text-ink-faint">اكتب رسالتك في الأسفل — سيصل إشعار للطرف الآخر فوراً.</p>
+            </li>
+          )}
+          {(plan.middle === "gone" || plan.middle === "closed") && (
+            // Nobody to write to, or nothing that can be sent: an empty room says so in its middle, as the app's
+            // AppEmptyState does, rather than inviting a first message.
+            <li data-notice={plan.middle} className="flex flex-col items-center py-16 text-center">
+              <span className="grid size-16 place-items-center rounded-full bg-[#C62828]/[0.08] text-[#C62828]">
+                <RoomMark name={plan.middle === "gone" ? "personOff" : "lock"} size={30} />
+              </span>
+              <p className="mt-4 font-bold text-ink">{plan.middle === "gone" ? GONE_NOTICE : notice}</p>
             </li>
           )}
           {view.messages.map((m) => (
@@ -288,93 +365,131 @@ export function ChatRoomApi({
           </p>
         )}
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-          className="border-t border-line/70 bg-ground/60 p-4"
-        >
-          {/* The waiting photograph, above the words, with «×» to take it out of the box (the app's
-              _pendingPhotoPreview). */}
-          {pending && preview && (
-            <div className="relative mb-3 ms-[3.375rem] inline-block">
-              {/* A picture in this browser's memory, never fetched: an <img>, not the image optimizer. */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={preview} alt="الصورة المرفقة" className="size-[72px] rounded-xl object-cover" />
-              <button
-                type="button"
-                onClick={() => setPending(null)}
-                disabled={busy}
-                aria-label="إزالة الصورة"
-                title="إزالة الصورة"
-                className="absolute -end-2 -top-2 grid size-7 place-items-center rounded-full bg-black/80 text-white disabled:opacity-50"
-              >
-                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-                  <path d="M6 6l12 12M18 6 6 18" />
+        {/* Where the composer was, under the messages, as the app's _RoomNotice: the gone account first, then the closing. */}
+        {plan.bottom && (
+          <p data-notice={plan.bottom} className="mx-5 mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-sm text-red-700">
+            {plan.bottom === "gone" ? GONE_NOTICE : notice}
+          </p>
+        )}
+
+        {plan.composer && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className="border-t border-line/70 bg-ground/60 p-4"
+          >
+            {/* The waiting photograph, above the words, with «×» to take it out of the box (the app's
+                _pendingPhotoPreview). */}
+            {pending && preview && (
+              <div className="relative mb-3 ms-[3.375rem] inline-block">
+                {/* A picture in this browser's memory, never fetched: an <img>, not the image optimizer. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={preview} alt="الصورة المرفقة" className="size-[72px] rounded-xl object-cover" />
+                <button
+                  type="button"
+                  onClick={() => setPending(null)}
+                  disabled={busy}
+                  aria-label="إزالة الصورة"
+                  title="إزالة الصورة"
+                  className="absolute -end-2 -top-2 grid size-7 place-items-center rounded-full bg-black/80 text-white disabled:opacity-50"
+                >
+                  <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
+              </div>
+            )}
+            <div className="flex items-end gap-2.5">
+              {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
+              <label title="إرفاق صورة" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
+                <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
                 </svg>
+                <span className="sr-only">إرفاق صورة</span>
+                <input
+                  type="file"
+                  accept={CHAT_PHOTO_TYPES}
+                  className="sr-only"
+                  disabled={busy || view.ended}
+                  onChange={(e) => {
+                    // Into the box, not sent: «إرسال» sends it. Picking again replaces the one waiting.
+                    const file = e.target.files?.[0] ?? null;
+                    if (file) setPending(file);
+                    // Cleared so the same file, picked again after it was taken out, fires `change` again.
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send();
+                  }
+                }}
+                rows={1}
+                maxLength={4000}
+                disabled={view.ended}
+                placeholder="اكتب رسالتك"
+                aria-label="نص الرسالة"
+                className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
+              />
+              <button
+                type="submit"
+                disabled={busy || view.ended || (!text.trim() && !pending)}
+                aria-busy={sendingPhoto}
+                className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
+              >
+                {sendingPhoto && (
+                  <span aria-hidden="true" className="me-2 inline-block size-4 animate-spin rounded-full border-2 border-white/40 border-t-white align-[-3px]" />
+                )}
+                إرسال
               </button>
             </div>
-          )}
-          <div className="flex items-end gap-2.5">
-            {/* As the Firebase room's: `sr-only`, not `hidden`, so the input stays in the tab order. */}
-            <label title="إرفاق صورة" className="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full bg-accent-soft text-accent transition-colors duration-fast hover:bg-tint focus-within:outline focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-accent">
-              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M20 11.5 12.3 19a4.6 4.6 0 0 1-6.5-6.5l7.9-7.9a3.1 3.1 0 0 1 4.3 4.3l-7.8 7.9a1.5 1.5 0 0 1-2.2-2.2l7.1-7.1" />
-              </svg>
-              <span className="sr-only">إرفاق صورة</span>
-              <input
-                type="file"
-                accept={CHAT_PHOTO_TYPES}
-                className="sr-only"
-                disabled={busy || view.ended}
-                onChange={(e) => {
-                  // Into the box, not sent: «إرسال» sends it. Picking again replaces the one waiting.
-                  const file = e.target.files?.[0] ?? null;
-                  if (file) setPending(file);
-                  // Cleared so the same file, picked again after it was taken out, fires `change` again.
-                  e.target.value = "";
-                }}
-              />
-            </label>
-            <textarea
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
-                }
-              }}
-              rows={1}
-              maxLength={4000}
-              disabled={view.ended}
-              placeholder="اكتب رسالتك"
-              aria-label="نص الرسالة"
-              className="max-h-32 min-h-11 flex-1 resize-none rounded-2xl border border-line bg-surface px-4 py-2.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent disabled:opacity-50"
-            />
-            <button
-              type="submit"
-              disabled={busy || view.ended || (!text.trim() && !pending)}
-              aria-busy={sendingPhoto}
-              className="btn btn-primary h-11 shrink-0 px-5 disabled:opacity-50"
-            >
-              {sendingPhoto && (
-                <span aria-hidden="true" className="me-2 inline-block size-4 animate-spin rounded-full border-2 border-white/40 border-t-white align-[-3px]" />
-              )}
-              إرسال
-            </button>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
       {otherId && (
         <ReportOrBlock
           subject={{ account: otherId }}
           kind="chatMessage"
           contentId={chatId}
-          contentSummary={`محادثة مع ${otherName}`}
+          contentSummary={`محادثة مع ${name}`}
         />
       )}
+      {/* The send the server refused because the advert closed, said as the app's bar says it, with the words to copy
+          (none for a photograph alone); it goes by itself after six seconds. Over the centre's seal (z-40), as the
+          notifications' bar is. */}
+      {unsent && (
+        <div
+          role="status"
+          className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center justify-between gap-4 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-xl"
+        >
+          <span>{unsent.said}</span>
+          {unsent.typed !== "" && (
+            <button type="button" onClick={() => copyUnsent(unsent.typed)} className="shrink-0 font-bold text-amber-200 hover:text-white">
+              {COPY_UNSENT}
+            </button>
+          )}
+        </div>
+      )}
     </>
+  );
+}
+
+/** The few marks the closing draws, in outline as the app's Material ones are (W1's card draws the same): a lock, a
+ *  check in a circle, and a person struck out. None carries a word on its own. */
+function RoomMark({ name, size }: { name: "lock" | "taskAlt" | "personOff"; size: number }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.9}
+      strokeLinecap="round" strokeLinejoin="round" className="shrink-0">
+      {name === "lock" && <><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>}
+      {name === "taskAlt" && <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.7 2.7L16 9.8" /></>}
+      {name === "personOff" && <><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0M3 3l18 18" /></>}
+    </svg>
   );
 }

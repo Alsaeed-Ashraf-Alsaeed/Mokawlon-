@@ -409,6 +409,8 @@ describe("one conversation on the new backend: J3, as the visitor", () => {
       initial: [1, 2, 3].map((n) => ({
         id: M(n), mine: n === 2, text: `رسالة ${n}`, imageUrl: null, sentAt: new Date(messageRow(n, false).sent_at).toISOString(),
       })),
+      // Open, about no project, nobody gone (W2: chatRoomClosed.test.ts holds the rest).
+      closure: { closedAs: "", project: false, gone: false },
     });
     const [shell] = named(tree, "MeShell");
     expect(props<{ title: string; lede?: string }>(shell)).toMatchObject({ title: "مؤسسة ضحى", lede: "ترميم حمام" });

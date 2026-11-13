@@ -11,6 +11,7 @@ import { displayName, messageFromJson, otherParty } from "@/lib/models/chat";
 import { ChatRoom } from "@/components/chat/ChatRoom";
 import { ChatRoomApi } from "@/components/chat/ChatRoomApi";
 import { partyName, roomMessages } from "@/components/chat/chatRoomEngine";
+import { roomClosure, roomName } from "@/components/chat/roomClosure";
 import { MeShell } from "@/components/me/MeShell";
 import { decodeSegment } from "@/lib/safe";
 import { AppLink as Link } from "@/components/nav/AppLink";
@@ -43,6 +44,10 @@ export default async function ChatRoomPage({ params }: Params) {
  * threadWithMessages, the API's J3, under the conversations' row security), so a conversation that is not theirs —
  * and one a block has closed — is not found, as J3 answers 404 for both. A conversation's id is a uuid there; any
  * other is no conversation, and is not asked.
+ *
+ * The same read says whether the chat closed with its advert and how, and whether the other party deleted their account
+ * (`roomClosure`, W2 of the closed-chats plan): the room draws both from it with no read of its own, and the heading names
+ * a gone account «حساب غير موجود», as the room does.
  */
 async function apiRoom(chatId: string) {
   if (!UUID.test(chatId)) notFound();
@@ -51,9 +56,10 @@ async function apiRoom(chatId: string) {
   if (!found.value) notFound();
   const { thread, messages } = found.value;
   const name = partyName(thread.otherName);
+  const closure = roomClosure(thread);
 
   return (
-    <MeShell title={name} lede={thread.projectSummary || undefined} action={allChats}>
+    <MeShell title={roomName(thread.otherName, closure.gone)} lede={thread.projectSummary || undefined} action={allChats}>
       <ChatRoomApi
         chatId={thread.id}
         otherId={thread.otherId}
@@ -61,6 +67,7 @@ async function apiRoom(chatId: string) {
         initial={roomMessages(messages)}
         initialUnread={thread.unread}
         hasOlder={messages.length >= FIRST_PAGE}
+        closure={closure}
       />
     </MeShell>
   );

@@ -68,7 +68,10 @@ const T = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
 const taken: unknown[] = [];
 const draw = () => {
   hooks.i = 0; hooks.r = 0;
-  const tree = ChatRoomApi({ chatId: T, otherId: "acc-b", otherName: "مؤسسة البناء", initial: [], initialUnread: 0, hasOlder: false }) as unknown;
+  const tree = ChatRoomApi({
+    chatId: T, otherId: "acc-b", otherName: "مؤسسة البناء", initial: [], initialUnread: 0, hasOlder: false,
+    closure: { closedAs: "", project: false, gone: false },
+  }) as unknown;
   // The room's LiveRoom is made in an effect; a stand-in takes what the room lays in.
   hooks.refs[0].current ??= { take: (m: unknown[]) => taken.push(...m), end: (s: string) => taken.push(`ended ${s}`) };
   return tree;

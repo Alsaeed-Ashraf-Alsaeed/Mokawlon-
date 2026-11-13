@@ -196,6 +196,21 @@ imported by nothing since the marketplace moved to listings). Who is offered
 each of those buttons, on which build, is those pages' and is not yet in this
 file (outstanding).
 
+**Closed with its advert, on the site (W2 of the closed-chats plan; the app's
+B4, 32e7563d).** The site's room takes from the page's J3 read whether the chat
+closed (`closedAs` beside a `closedAt`), whether it is about a project, and
+whether the other party deleted their account (`roomClosure.ts`). Read-only: the
+whole composer gives way to «هذه المحادثة مغلقة لأن الإعلان أُغلق» («… المشروع
+…» for a project; in the middle, with a lock, when there is no message), and a
+line under the room's header says «تم إغلاق هذا الإعلان». Agreed: the composer
+stays and the line says «تم الاتفاق وأُغلق الإعلان، ويمكنكما متابعة المحادثة»
+in the confirmed green (the site's room has no deal band to say it instead). J5's
+`advert_closed` closes the room at once, with «لم تُرسل رسالتك: …» for six
+seconds and «نسخ الرسالة» when words were typed. Shown again, the tab reads J3
+once, and a read older than a refusal does not open the room. A gone account is
+said first («حساب غير موجود», «هذا الحساب غير موجود»), a room the server ended
+first of all.
+
 ### 1.3 Sub-surfaces opened from the room
 
 * **Photo source sheet** — `showModalBottomSheet` from `_sendPhoto()`

@@ -20,8 +20,9 @@ export interface RoomMessage {
   sentAt: string;
 }
 
-/** The other party's name, and «أحد المستخدمين» for an account the server names with '' — a deleted one, as the
- *  app's API build words it (ChatApi's thread). */
+/** The other party's name, and «أحد المستخدمين» for an account the server names with '', as the app's API build words
+ *  it (ChatApi.someone). An account they DELETED is named by J3's `otherGone`, not by its blank name: «حساب غير موجود»
+ *  (`roomName`, ChatApi.gone). */
 export function partyName(name: string): string {
   return name.trim() || "أحد المستخدمين";
 }

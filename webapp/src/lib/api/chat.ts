@@ -24,8 +24,9 @@ const path = (id: string) => `/chats/${encodeURIComponent(id)}`;
 const fresh = ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: "no-store" })) as typeof fetch;
 
 /** GET /chats/:id (J3): the thread and its newest 25 messages, oldest first; 404 for a conversation that is not the
- *  visitor's or that a block has closed. */
-export function readChat(id: string, fetcher: typeof fetch = fresh): Promise<ApiResult<{ messages: WireMessage[] }>> {
+ *  visitor's or that a block has closed. The thread is read by `roomClosure` (whether it closed, whether its other party
+ *  is gone), so it is left unshaped here. */
+export function readChat(id: string, fetcher: typeof fetch = fresh): Promise<ApiResult<{ thread: unknown; messages: WireMessage[] }>> {
   return apiRequest("GET", path(id), undefined, fetcher, { signedOnly: true });
 }
 

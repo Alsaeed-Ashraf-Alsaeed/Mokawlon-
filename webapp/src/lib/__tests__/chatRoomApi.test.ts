@@ -22,7 +22,7 @@ const event = (name: string, data: unknown, eventId = ""): SseEvent =>
   ({ event: name, data: typeof data === "string" ? data : JSON.stringify(data), id: eventId });
 
 describe("the window: one message per id, in the server's order", () => {
-  it("names a deleted account «أحد المستخدمين», as the app does, and keeps any other name", () => {
+  it("names an account the server names with '' «أحد المستخدمين» (ChatApi.someone), and keeps any other name", () => {
     expect(partyName("")).toBe("أحد المستخدمين");
     expect(partyName("   ")).toBe("أحد المستخدمين");
     expect(partyName("مؤسسة ضحى")).toBe("مؤسسة ضحى");

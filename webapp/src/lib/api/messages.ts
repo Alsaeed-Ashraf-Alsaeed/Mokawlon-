@@ -183,6 +183,10 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   not_cancellable: "لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن",
   request_hired: "لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.",
   request_cancelled: "أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.",
+  // J5 into a chat that closed when its advert closed (0448; the closed-chats plan, W2): only the two who agreed keep
+  // writing. The room says it in its own words, by the advert's kind, and keeps what was typed (`roomClosure`); this is the
+  // line for anywhere else the refusal is said, as the app's kApiConflictMessages has it (32e7563d).
+  advert_closed: "أُغلقت هذه المحادثة، ولا يمكن إرسال رسائل فيها",
 };
 
 /**
