@@ -797,16 +797,27 @@ button:disabled,
 
 /* Headings carry the tighter tracking the fluid ramp defines; anything set at
    a heading size but rendered as a <p> (a card title, a stat figure) still
-   reads as body type without this. */
-h1,
-h2,
-h3 {
-  text-wrap: balance;
-}
+   reads as body type without this.
 
-p,
-li {
-  text-wrap: pretty;
+   In the base layer, under every utility. Outside any layer these two rules
+   outranked every Tailwind class whatever its specificity (an unlayered
+   declaration beats a layered one), and `text-wrap` sets the half of
+   `white-space: nowrap` that stops a wrap: every <p>, <li> and <h1-3> the site
+   marks `truncate` wrapped onto two to four lines instead of ending in an
+   ellipsis (twenty of them on 13 Nov 2026: the cards' titles, names, facts,
+   places and a good's figure). Here they stay the default a class can
+   change. */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
 }
 
 /* Images arrive over Saudi mobile links. A tinted ground under every one of
