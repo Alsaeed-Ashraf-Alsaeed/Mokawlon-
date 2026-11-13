@@ -254,8 +254,10 @@ describe("«الأشخاص»: a chat about no listing is a normal chat with a pe
     const v = view(thread({ person: person({ kind: "customer", city: null, verified: false, nafathVerified: false, rating: null, trades: [{ tradeId: 7 }] }) }),
       { ...NO_NAMES, trades: ["سباك"] });
     expect(v).toMatchObject({ role: "صاحب مشروع أو عقار", verified: false, nafath: false, personLine: null, panel: null });
-    // Anything but the exact word is a customer; a rating of no count is none.
-    expect(view(thread({ person: person({ kind: "Contractor", rating: { avg: 5, count: 0 } }) })).role).toBe("صاحب مشروع أو عقار");
+    // Anything but the exact word is a customer; a rating of no count is none, so this line has nothing to say.
+    const uncounted = view(thread({ person: person({ kind: "Contractor", rating: { avg: 5, count: 0 } }) }));
+    expect(uncounted.role).toBe("صاحب مشروع أو عقار");
+    expect(uncounted.personLine).toBeNull();
   });
 
   it("each part of the line on its own: a rating alone, trades alone, at most three, each once", () => {
@@ -264,6 +266,10 @@ describe("«الأشخاص»: a chat about no listing is a normal chat with a pe
     expect(view(thread({ person: person({ kind: "contractor", trades: [{ tradeId: 1 }] }) }), { ...NO_NAMES, trades: [" نجار ", "نجار", "", "دهان", "سباك", "حداد"] }).personLine)
       .toEqual({ city: "", rating: null, trades: "نجار · دهان · سباك" });
     expect(cardTrades(["a", "b", "c", "d"])).toHaveLength(MAX_TRADES);
+    // A rating counted zero is no rating, as core sends none (chat.ts's personOf: `overall.count > 0`) and the app reads none
+    // (ChatPerson.fromWire: `count > 0`): beside a city, the line names the city alone, never «0.0 (0)».
+    expect(view(thread({ person: person({ kind: "contractor", city: "جدة", rating: { avg: 4, count: 0 }, trades: [] }) })).personLine)
+      .toEqual({ city: "جدة", rating: null, trades: "" });
   });
 
   it("no person (a server before it, or one who left): no role, no marks, no line", () => {

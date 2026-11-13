@@ -77,8 +77,10 @@ async function contractor(mode: "api" | "firebase"): Promise<string> {
   return html(async () => (await import("@/app/contractor/[address]/page")).default({ params: Promise.resolve({ address: "moassasat-albinaa-7h3k" }) } as never));
 }
 
-/** A sponsored ad's page whose view carries the advertiser's typed number, on the build `mode`. */
-async function ad(mode: "api" | "firebase"): Promise<string> {
+/** A sponsored ad's page whose view carries the advertiser's typed number, on the build `mode`; `keyed`, whether the view
+ *  carries the advert's id on the new backend: on the API build always, and on a Firebase sign-in only where its public
+ *  pages read the new backend (MOKAWLON_PUBLIC_READS=postgres, which signInMode allows beside a Firebase sign-in). */
+async function ad(mode: "api" | "firebase", keyed = mode === "api"): Promise<string> {
   state.mode = mode;
   const { adDetailFromCore } = await import("@/lib/models/adDetail");
   const view = adDetailFromCore({
@@ -86,7 +88,7 @@ async function ad(mode: "api" | "firebase"): Promise<string> {
     districtId: null, districtRaw: "", price: 500, priceText: "٥٠٠ ريال", postedAt: "2026-09-01T07:00:00.000Z", expiresAt: null,
     coverImage: null, tradeIds: [], locationUrl: "", images: [],
   } as never, { trades: [], place: null });
-  state.found = { kind: "page", view: { ...view, contactPhone: NUMBER, advertKey: mode === "api" ? view.advertKey : null } };
+  state.found = { kind: "page", view: { ...view, contactPhone: NUMBER, advertKey: keyed ? view.advertKey : null } };
   return html(async () => (await import("@/app/ads/[id]/page")).default({ params: Promise.resolve({ id: "khasm-al-azl-7h3k" }) } as never));
 }
 
@@ -131,6 +133,16 @@ describe("contact through the app only: «مراسلة», and no number in the p
     const advert = await ad("firebase");
     expect(outside(advert)).toEqual([]);
     expect(starters(advert)).toEqual([]);
+  });
+
+  it("a Firebase sign-in opens no chat by the advert even where the page reads the new backend: J2 needs its session", async () => {
+    // The view carries the advert's id (MOKAWLON_PUBLIC_READS=postgres beside MOKAWLON_SIGN_IN=firebase), so only the
+    // sign-in decides: no starter, and no number, call or WhatsApp either.
+    const advert = await ad("firebase", true);
+    expect(advert).not.toContain("<x-start-chat");
+    expect(outside(advert)).toEqual([]);
+    // CONTROL: the same keyed view on the API build draws its «مراسلة».
+    expect(starters(await ad("api", true))).toHaveLength(1);
   });
 
   it("CONTROL: a call, a WhatsApp and a number are each found, however spelled", () => {
