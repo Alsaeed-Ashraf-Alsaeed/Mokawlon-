@@ -14,6 +14,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
 import '../widgets/home/remote_image.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'idea_gallery_page.dart';
 import 'ideabook_page.dart';
 
@@ -23,6 +24,13 @@ import 'ideabook_page.dart';
 /// for a stronger version of the same reason: collecting pictures is the first
 /// thing somebody does on an app like this, and gating it behind sign-in would
 /// mean asking for a phone number before the app has shown what it is for.
+///
+/// Signed in, the shelf is the server's too: it is drawn from this device's
+/// copy at once and the server's is read behind it when the page opens and
+/// each time it is shown again ([ReadsAgainWhenShown]), so a book made,
+/// renamed or filled on the site or on another phone is here (the owner, 12
+/// Nov 2026: «update any page you navigate to it»). Each read is one N1, and
+/// an N2 only for a book newer there; a guest's shelf reads nothing.
 class IdeabooksPage extends StatefulWidget {
   const IdeabooksPage({super.key});
 
@@ -30,14 +38,19 @@ class IdeabooksPage extends StatefulWidget {
   State<IdeabooksPage> createState() => _IdeabooksPageState();
 }
 
-class _IdeabooksPageState extends State<IdeabooksPage> {
+class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<IdeabooksPage> {
   late final UsersCubit _cubit;
 
   @override
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<UsersCubit>(context);
+    readAgain();
   }
+
+  /// The server's shelf, merged in: inside the store's day-long window too, as on a sign-in.
+  @override
+  Future<void> readAgain() => Ideabooks.instance.syncFromServer(_cubit.phone, force: true);
 
   Future<void> _create() async {
     if (Ideabooks.instance.isFull) {

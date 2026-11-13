@@ -10,6 +10,7 @@ import '../../styles/app_theme.dart';
 import '../../styles/motion.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
+import '../widgets/reads_again_when_shown.dart';
 
 /// "الحسابات المحظورة" — everyone this device has blocked, with an unblock
 /// beside each one.
@@ -22,9 +23,11 @@ import '../widgets/home/animations.dart';
 /// list is a local set, and an unblock has to remove the row immediately.
 ///
 /// The server holds the list, so it is read again each time the page opens —
-/// one M1 — so a block made or lifted on another device or on
-/// the site is here, and each row is the account's name as the API gives it
-/// («حساب» where it gives none), not a number the API never publishes.
+/// one M1 — and each time it is shown again ([ReadsAgainWhenShown]: a page
+/// above it closing, or a push heard while it is shown), so a block made or
+/// lifted on another device or on the site is here, and each row is the
+/// account's name as the API gives it («حساب» where it gives none), not a
+/// number the API never publishes.
 class BlockedAccountsPage extends StatefulWidget {
   const BlockedAccountsPage({super.key});
 
@@ -32,12 +35,17 @@ class BlockedAccountsPage extends StatefulWidget {
   State<BlockedAccountsPage> createState() => _BlockedAccountsPageState();
 }
 
-class _BlockedAccountsPageState extends State<BlockedAccountsPage> {
+class _BlockedAccountsPageState extends State<BlockedAccountsPage> with ReadsAgainWhenShown<BlockedAccountsPage> {
   @override
   void initState() {
     super.initState();
     BlockedUsers.instance.syncFromServer(userPhone ?? '', force: true);
   }
+
+  /// The opening read, again: one M1. The store lays what is still to send over the answer, so an
+  /// unblock tapped while it is out is not undone.
+  @override
+  Future<void> readAgain() => BlockedUsers.instance.syncFromServer(userPhone ?? '', force: true);
 
   /// What a row says for [id]: the name the server gave, or «حساب».
   static String _labelOf(String id) {

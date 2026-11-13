@@ -53,6 +53,11 @@ class IdeabooksStore extends ChangeNotifier {
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'remote': _remote};
 
+  /// For a widget test of a screen that reads [Ideabooks.instance]: the server it talks to, or
+  /// null for the API again (as `BlockedUsers.remoteForTesting`).
+  @visibleForTesting
+  set remoteForTesting(IdeabooksRemote? remote) => _chosenRemote = remote;
+
   /// Moves on every change of whose shelf is in memory ([load], [clearInMemory]). A sync that
   /// started on one shelf and answers on another is dropped: the server's books are one
   /// account's, and the phone alone cannot tell — an account signed out and back in is the same

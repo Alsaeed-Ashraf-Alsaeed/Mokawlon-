@@ -17,6 +17,7 @@ import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/profile/profile_sheets.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'idea_gallery_page.dart';
 import 'idea_photo_page.dart';
 import 'ideabooks_page.dart';
@@ -30,6 +31,9 @@ import 'ideabooks_page.dart';
 /// no way to hand any of it over. The request they publish from here carries
 /// the photos, the trades those photos imply, and a note per photo if they
 /// wrote one.
+///
+/// Read like the shelf ([IdeabooksPage]): the server's copy behind this
+/// device's, when the page opens and each time it is shown again.
 class IdeabookPage extends StatefulWidget {
   const IdeabookPage({super.key, required this.bookId});
 
@@ -39,7 +43,7 @@ class IdeabookPage extends StatefulWidget {
   State<IdeabookPage> createState() => _IdeabookPageState();
 }
 
-class _IdeabookPageState extends State<IdeabookPage> {
+class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<IdeabookPage> {
   late final UsersCubit _cubit;
 
   bool _requesting = false;
@@ -48,7 +52,11 @@ class _IdeabookPageState extends State<IdeabookPage> {
   void initState() {
     super.initState();
     _cubit = BlocProvider.of<UsersCubit>(context);
+    readAgain();
   }
+
+  @override
+  Future<void> readAgain() => Ideabooks.instance.syncFromServer(_cubit.phone, force: true);
 
   Ideabook? get _book => Ideabooks.instance.bookById(widget.bookId);
 

@@ -28,6 +28,7 @@ import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/data/models/content_report_model.dart';
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -377,6 +378,44 @@ void main() {
       expect(find.text('مؤسسة الاختبار'), findsOneWidget);
       expect(find.text('حساب'), findsOneWidget);
       expect(find.textContaining('01a0c1d2'), findsNothing, reason: 'an account id is not a label');
+    });
+
+    testWidgets('shown again (a page above it closing, a push heard while it is shown) it reads the list again and draws what the server now holds; covered, a push heard waits',
+        (WidgetTester tester) async {
+      final GlobalKey<NavigatorState> navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(navigatorKey: navigator, home: const BlockedAccountsPage()),
+      ));
+      Future<void> settle() async {
+        for (int i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+
+      await settle();
+      expect(server.calls, <String>['GET'], reason: 'the opening read');
+      expect(find.text('مؤسسة الاختبار'), findsOneWidget);
+
+      unawaited(navigator.currentState!.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة أخرى')))));
+      await settle();
+      // Lifted on the site, and another account blocked there, while a page covers the list.
+      server.list
+        ..removeWhere((BlockedAccount a) => a.id == _a)
+        ..add(const BlockedAccount(_c, name: 'مؤسسة أخرى'));
+      ShownPageNudge.pushHeard();
+      await settle();
+      expect(server.calls, <String>['GET'], reason: 'covered: a push heard waits for the list to be shown again');
+
+      navigator.currentState!.pop();
+      await settle();
+      expect(server.calls, <String>['GET', 'GET'], reason: 'a page above it closing reads the list again: one M1');
+      expect(find.text('مؤسسة أخرى'), findsOneWidget, reason: 'a block made elsewhere is drawn');
+      expect(find.text('مؤسسة الاختبار'), findsNothing, reason: 'a block lifted elsewhere leaves the list');
+
+      ShownPageNudge.pushHeard();
+      await settle();
+      expect(server.calls, <String>['GET', 'GET', 'GET'], reason: 'a push heard while the list is shown reads it again');
     });
 
     testWidgets('an unblock names the account in its snackbar, and «تراجع» blocks it again with its name', (WidgetTester tester) async {
