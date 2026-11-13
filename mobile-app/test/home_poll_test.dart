@@ -60,7 +60,7 @@ class _Contractors implements ContractorsReads {
 class _Ideas implements IdeasReads {
   final _Gate gate = _Gate();
   @override
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async {
     final int n = await gate.pass();
     return IdeasPage(<IdeaPhoto>[
       IdeaPhoto(

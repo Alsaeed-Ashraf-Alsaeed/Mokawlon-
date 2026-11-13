@@ -75,7 +75,7 @@ class _Pages implements IdeasReads {
   final List<IdeasPage> pages;
   final List<String> asked = <String>[];
   @override
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async {
     asked.add('$reset|$trade|$city');
     return pages.isEmpty ? IdeasPage.end : pages.removeAt(0);
   }
@@ -116,6 +116,16 @@ void main() {
       // CONTROL: the sentinel is no filter, and that does ask.
       await api.paginateIdeas(reset: true, city: AllCities.cities.first);
       expect(s.gallery.single.url.queryParameters, <String, String>{'limit': '24'});
+    });
+
+    test('the limit goes as asked, clamped to 1..50 (C7\'s MAX_LIMIT); none asked is C7\'s own page of 24', () async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[_item('p1')], 'nextCursor': 'more'}));
+      final IdeasApi api = s.api();
+      await api.paginateIdeas(reset: true, limit: 30);
+      await api.paginateIdeas(reset: true, limit: 80);
+      await api.paginateIdeas(reset: true, limit: 0);
+      await api.paginateIdeas(reset: true);
+      expect(s.gallery.map((http.Request r) => r.url.queryParameters['limit']), <String>['30', '50', '1', '24']);
     });
 
     test('the absence of nextCursor is the end, and an ended shape asks nothing more until reset', () async {

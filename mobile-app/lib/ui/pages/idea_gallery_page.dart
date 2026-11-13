@@ -19,6 +19,7 @@ import '../widgets/home/home_style.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'idea_photo_page.dart';
 import 'ideabooks_page.dart';
 
@@ -49,7 +50,7 @@ class IdeaGalleryPage extends StatefulWidget {
   State<IdeaGalleryPage> createState() => _IdeaGalleryPageState();
 }
 
-class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
+class _IdeaGalleryPageState extends State<IdeaGalleryPage> with ReadsAgainWhenShown<IdeaGalleryPage> {
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
 
@@ -112,13 +113,15 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> {
 
     // Stated rather than inherited, so an `initialTrade` that differs from what
     // is loaded is recognised as a filter change and re-pages. When it matches,
-    // the TTL guard inside the cubit turns this into a free re-emit.
-    _cubit.paginateIdeas(
-      trade: _trade ?? '',
-      city: _city,
-      keepFilters: false,
-    );
+    // the photographs held are drawn at once and read again behind them (the
+    // owner, 12 Nov 2026: «update any page you navigate to it»).
+    _cubit.openIdeas(trade: _trade, city: _city);
   }
+
+  /// Shown again (a photo's page closed over it, or a push heard while it is
+  /// shown): the gallery read again as far as it was walked, under its filters.
+  @override
+  Future<void> readAgain() => _cubit.readIdeasAgain();
 
   @override
   void dispose() {

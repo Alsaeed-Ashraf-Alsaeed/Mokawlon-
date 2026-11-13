@@ -26,7 +26,15 @@ import '../models/idea_model.dart';
 ///      contractor's.
 ///   5. a page is a page of photographs; the cubit's rounds are bounded.
 abstract class IdeasReads {
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city});
+  /// Photographs a page holds when no limit is asked: C7's own default (`DEFAULT_LIMIT`, `backend/core/src/ideas.ts`).
+  static const int pageSize = 24;
+
+  /// The most photographs one page holds: C7's `MAX_LIMIT` (`backend/core/src/ideas.ts`).
+  static const int maxPageSize = 50;
+
+  /// A page of the gallery. [limit] is the photographs to ask for, [pageSize] when not given and never more than
+  /// [maxPageSize]: a read again asks for as many as the gallery it replaces (`UsersCubit.readIdeasAgain`).
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit});
 }
 
 class IdeasPage {

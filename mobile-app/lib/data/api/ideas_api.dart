@@ -30,13 +30,10 @@ class IdeasApi implements IdeasReads {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  /// C7's own default page.
-  static const int pageSize = 24;
-
   final Map<String, _Position> _positions = <String, _Position>{};
 
   @override
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async {
     final _Position position = _positions.putIfAbsent('ideas|$trade|$city', () => _Position());
     // From the top asks as if the place were new, and the place moves only once the server answers: a read that
     // fails leaves it where it was, under the photographs the cubit keeps (`ContractorsApi.paginateAllWorkers`).
@@ -58,7 +55,7 @@ class IdeasApi implements IdeasReads {
       if (tradeId != null) 'trade': '$tradeId',
       if (cityId != null) 'city': '$cityId',
       if (cursor != null) 'cursor': cursor,
-      'limit': '$pageSize',
+      'limit': '${(limit ?? IdeasReads.pageSize).clamp(1, IdeasReads.maxPageSize)}',
     });
     final List<dynamic> items = json['items'] is List ? json['items'] as List : const <dynamic>[];
     final dynamic next = json['nextCursor'];

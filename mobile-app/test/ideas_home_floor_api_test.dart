@@ -18,7 +18,7 @@ class _Ideas implements IdeasReads {
   int calls = 0;
 
   @override
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async {
     calls++;
     if (_pages.isEmpty) return IdeasPage.end;
     return _pages.removeAt(0);

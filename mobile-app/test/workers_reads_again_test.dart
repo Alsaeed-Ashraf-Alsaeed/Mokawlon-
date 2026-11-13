@@ -264,7 +264,7 @@ void main() {
     test('nothing is read for a walk past 150 rows', () async {
       final _Directory server = _Directory()..serve(400, 'قبل');
       final UsersCubit cubit = await _ratingsWalked(server, 11);
-      expect(cubit.workersByRating.length, greaterThan(UsersCubit.workersAgainMaxRows));
+      expect(cubit.workersByRating.length, greaterThan(UsersCubit.readAgainMaxRows));
       server.asked.clear();
       await cubit.readWorkersByRatingAgain();
       expect(server.asked, isEmpty);

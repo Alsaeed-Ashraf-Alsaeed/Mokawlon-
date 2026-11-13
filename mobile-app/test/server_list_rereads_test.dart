@@ -123,7 +123,7 @@ class _Ideas implements IdeasReads {
   int? failFrom;
 
   @override
-  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city}) async {
+  Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async {
     asked.add('reset=$reset trade=$trade city=$city');
     if (hold != null) await hold!.future;
     if (failFrom != null && asked.length > failFrom!) throw const ApiException(0, 'network');

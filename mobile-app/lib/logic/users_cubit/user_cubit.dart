@@ -695,15 +695,16 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
-  /// The most rows [readWorkersAgain] and [readWorkersByRatingAgain] read back in one return: ten pages of a list.
-  static const int workersAgainMaxRows = 150;
+  /// The most rows a list's read again reads back in one return ([readWorkersAgain], [readWorkersByRatingAgain],
+  /// [readIdeasAgain]): ten pages of the directory, six of the gallery.
+  static const int readAgainMaxRows = 150;
 
   /// The directory read again, quietly, when its page is shown again or a push is heard while it is on screen (the
   /// owner, 12 Nov 2026, first-hand: «update any page you navigate to it», «every push FCM notification should refresh
   /// its relevant page»): as many rows as it holds, from the top, swapped in when they land, so the list stays drawn
   /// and the place scrolled to keeps rows under it. A read that fails keeps what was shown and says nothing: nobody
   /// asked for it. A list held for another filter, or none (the page left, or another directory page closed over this
-  /// one), is read the page's own way, from its first page. Nothing is read for a walk past [workersAgainMaxRows].
+  /// one), is read the page's own way, from its first page. Nothing is read for a walk past [readAgainMaxRows].
   /// Asked again while one is out, it is that one: never two at once.
   Future<void> readWorkersAgain({String? location, String? service}) => _workersAgain ??=
       _readWorkersAgain(location: location, service: service).whenComplete(() => _workersAgain = null);
@@ -718,9 +719,9 @@ class UsersCubit extends Cubit<UserStates> {
       return;
     }
     final int shown = workers.length;
-    if (shown > workersAgainMaxRows) return;
+    if (shown > readAgainMaxRows) return;
     await _runGuarded('workers', () async {
-      final _ReadAgain again =
+      final _ReadAgain<UserModel> again =
           await _readWorkersFromTop(shown, service: service, location: AllCities.placeOrNull(location));
       // Left while the read was out ([resetWorkersWhenDisposeWorkersPage]): a directory not held is not drawn into.
       if (_workersKey != key || !again.landed) return;
@@ -742,9 +743,9 @@ class UsersCubit extends Cubit<UserStates> {
     await _awaitInFlight(_ratingsKey);
     if (isClosed) return;
     final int shown = workersByRating.length;
-    if (shown > workersAgainMaxRows) return;
+    if (shown > readAgainMaxRows) return;
     await _runGuarded(_ratingsKey, () async {
-      final _ReadAgain again = await _readWorkersFromTop(shown, byRating: true);
+      final _ReadAgain<UserModel> again = await _readWorkersFromTop(shown, byRating: true);
       if (!again.landed) return;
       workersByRating = again.rows;
       _markLoaded(_ratingsKey, completed: again.exhausted);
@@ -752,44 +753,69 @@ class UsersCubit extends Cubit<UserStates> {
     });
   }
 
-  /// [rows] of the directory (a page at least) read again from the top, in requests of up to
-  /// [ContractorsReads.maxPageSize]. The API moves its place in the list only once a request is answered, so the rows
-  /// that landed are the ones that place now follows: none, and the list shown stays as it was; some, and they replace
-  /// it, a list the next page continues (a failure part way leaves it unfinished, never ended).
-  Future<_ReadAgain> _readWorkersFromTop(int rows, {String? service, String? location, bool byRating = false}) async {
-    final int want = rows < ContractorsReads.pageSize ? ContractorsReads.pageSize : rows;
-    final List<UserModel> fresh = <UserModel>[];
+  /// [rows] of the directory read again from the top ([_readFromTop]).
+  Future<_ReadAgain<UserModel>> _readWorkersFromTop(int rows, {String? service, String? location, bool byRating = false}) =>
+      _readFromTop<UserModel>(
+        rows,
+        pageSize: ContractorsReads.pageSize,
+        maxPageSize: ContractorsReads.maxPageSize,
+        failure: byRating ? 'readWorkersByRatingAgain' : 'readWorkersAgain',
+        ask: (bool fromTop, int limit) async {
+          final QueryPage page = await _reads.paginateAllWorkers(
+            reset: fromTop,
+            service: service,
+            location: location,
+            byRating: byRating ? true : null,
+            limit: limit,
+          );
+          return (
+            rows: <(String, UserModel)>[for (final PageRow row in page.wellFormed) (row.id, UserModel.fromJson(row.data))],
+            exhausted: page.exhausted,
+          );
+        },
+      );
+
+  /// [rows] of a list (a page of [pageSize] at least) read again from the top, in requests of up to [maxPageSize]:
+  /// [ask] makes one request, from the top or on from the one before, and answers its rows by id and whether the list
+  /// ended there. The APIs move their place in a list only once a request is answered, so the rows that landed are the
+  /// ones that place now follows: none, and the list shown stays as it was; some, and they replace it, a list the next
+  /// page continues (a failure part way leaves it unfinished, never ended).
+  Future<_ReadAgain<T>> _readFromTop<T>(
+    int rows, {
+    required int pageSize,
+    required int maxPageSize,
+    required String failure,
+    required Future<_Asked<T>> Function(bool fromTop, int limit) ask,
+  }) async {
+    final int want = rows < pageSize ? pageSize : rows;
+    final List<T> fresh = <T>[];
     final Set<String> seen = <String>{};
     bool landed = false;
     bool exhausted = false;
     try {
       while (fresh.length < want) {
         final int left = want - fresh.length;
-        final QueryPage page = await _reads.paginateAllWorkers(
-          reset: !landed,
-          service: service,
-          location: location,
-          byRating: byRating ? true : null,
-          limit: left < ContractorsReads.maxPageSize ? left : ContractorsReads.maxPageSize,
-        );
+        // Each caller's [ask] has already parsed its rows the way its first page does (the directory through
+        // `wellFormed`, the gallery through IdeasApi's own parse), so what comes back is never raw server rows.
+        final _Asked<T> asked = await ask(!landed, left < maxPageSize ? left : maxPageSize);
         landed = true;
         int added = 0;
-        for (final PageRow row in page.wellFormed) {
-          // A row the keyset walk met twice (a rating that moved between two requests) is drawn once.
-          if (!seen.add(row.id)) continue;
-          fresh.add(UserModel.fromJson(row.data));
+        for (final (String id, T row) in asked.rows) {
+          // A row the keyset walk met twice (one that moved between two requests) is drawn once.
+          if (!seen.add(id)) continue;
+          fresh.add(row);
           added++;
         }
-        exhausted = page.exhausted;
+        exhausted = asked.exhausted;
         // A request that brought nothing new ends the walk, so no answer can keep it asking: the list it read is what
         // the API's place follows, and the next page continues from there.
         if (exhausted || added == 0) break;
       }
     } catch (e, s) {
-      _logError(byRating ? 'readWorkersByRatingAgain' : 'readWorkersAgain', e, s);
+      _logError(failure, e, s);
       exhausted = false;
     }
-    return _ReadAgain(fresh, landed: landed, exhausted: exhausted);
+    return _ReadAgain<T>(fresh, landed: landed, exhausted: exhausted);
   }
 
   // ===========================================================================
@@ -972,6 +998,53 @@ class UsersCubit extends Cubit<UserStates> {
       trade: ideasTrade,
       city: ideasCity,
     ));
+  }
+
+  /// «معرض الأفكار» opened on [trade] and [city]: photographs held for them (the home carousel's, or the gallery's
+  /// own from before) are drawn at once and read again behind them ([readIdeasAgain]); another filter, or none held,
+  /// is read from its first page ([paginateIdeas]).
+  Future<void> openIdeas({String? trade, String? city}) {
+    if (ideas.isNotEmpty && _tradeOrNull(trade) == ideasTrade && _cityOrNull(city) == ideasCity) {
+      emitIdeasStates();
+      return readIdeasAgain();
+    }
+    return paginateIdeas(trade: trade ?? '', city: city, keepFilters: false);
+  }
+
+  /// The gallery read again, quietly, the way [readWorkersAgain] reads the directory: when «معرض الأفكار» is shown
+  /// again, opened over the photographs the cubit holds ([openIdeas]), or a push is heard while it is on screen. As
+  /// far as it was walked, under its filters as they stand (a filter chosen meanwhile waits for it: [paginateIdeas]
+  /// waits for the read out); nothing past [readAgainMaxRows]. The home carousel shares the list and reads only its
+  /// first page, and never while a page covers it. Asked again while one is out, it is that one.
+  Future<void> readIdeasAgain() => _ideasAgain ??= _readIdeasAgain().whenComplete(() => _ideasAgain = null);
+  Future<void>? _ideasAgain;
+
+  Future<void> _readIdeasAgain() async {
+    await _awaitInFlight(_ideasKey);
+    if (isClosed) return;
+    final int shown = ideas.length;
+    if (shown > readAgainMaxRows) return;
+    final String? trade = ideasTrade;
+    final String? city = ideasCity;
+    await _runGuarded(_ideasKey, () async {
+      final _ReadAgain<IdeaPhoto> again = await _readFromTop<IdeaPhoto>(
+        shown,
+        pageSize: IdeasReads.pageSize,
+        maxPageSize: IdeasReads.maxPageSize,
+        failure: 'readIdeasAgain',
+        ask: (bool fromTop, int limit) async {
+          final IdeasPage page = await _ideas.paginateIdeas(reset: fromTop, trade: trade, city: city, limit: limit);
+          return (
+            rows: <(String, IdeaPhoto)>[for (final IdeaPhoto photo in page.photos) (photo.id, photo)],
+            exhausted: page.exhausted,
+          );
+        },
+      );
+      if (!again.landed) return;
+      ideas = again.rows;
+      _markLoaded('$_ideasKey|${_ideasFilterKey(trade, city)}', completed: again.exhausted);
+      _safeEmit(IdeasStates(ideas, again.exhausted, trade: trade, city: city));
+    });
   }
 
   /// The trade counterpart of [_cityOrNull].
@@ -2610,11 +2683,14 @@ num _safeMoney(num value) {
   return value > kMaxQuotePrice ? kMaxQuotePrice : value;
 }
 
-/// What [UsersCubit._readWorkersFromTop] read: the rows, whether any request was answered, and whether the list ended.
-class _ReadAgain {
+/// What [UsersCubit._readFromTop] read: the rows, whether any request was answered, and whether the list ended.
+class _ReadAgain<T> {
   const _ReadAgain(this.rows, {required this.landed, required this.exhausted});
 
-  final List<UserModel> rows;
+  final List<T> rows;
   final bool landed;
   final bool exhausted;
 }
+
+/// One request of a read again ([UsersCubit._readFromTop]): its rows by id, and whether the list ended there.
+typedef _Asked<T> = ({List<(String, T)> rows, bool exhausted});
