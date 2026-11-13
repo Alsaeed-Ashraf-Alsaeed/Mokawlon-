@@ -1165,6 +1165,29 @@ List<SpecField> fieldsFor(PropertyTypeSpec spec, PropertyOfferType offer) {
   ];
 }
 
+/// The licences a type's questions hold, each one's number written as text, and the badge a viewer reads in the
+/// number's place on the advert's page (owner, 13 Nov 2026: «any licence don't show the number just show a badge as
+/// nafath licensed fal licensed and so on»; the same day phone found «رقم رخصة البناء» printed in the specs table).
+/// Each is named for the licence, not for who issued it, so the municipality's two read apart. The tourism one reads
+/// as the daily rent's own licence does ([PropertyOfferType.extraLicenceBadge]), so an advert holding both shows it
+/// once. A moderator, who checks them, still reads the numbers in the specs table. A licence question added to the
+/// catalogue belongs here: a test holds every question whose label names a licence to this map.
+const Map<String, String> kLicenceSpecBadges = <String, String>{
+  'buildingPermit': 'رخصة بناء',
+  'industrialLicense': 'رخصة صناعية',
+  'tourismLicense': 'مرخّص من وزارة السياحة',
+  'wellLicense': 'رخصة بئر',
+  'municipalLicense': 'رخصة بلدية',
+  'healthLicense': 'ترخيص صحي',
+  'educationLicense': 'ترخيص تعليمي',
+};
+
+/// Whether [answer], given to a licence question, holds a number: a digit, Western or Arabic-Indic (or a stored number
+/// other than 0). An answer written with none («لا يوجد», «قيد الإصدار») is no licence to badge and no number to hide,
+/// so it stays as written.
+bool licenceNumberGiven(Object? answer) =>
+    (answer is num && answer != 0) || (answer is String && RegExp(r'[0-9٠-٩۰-۹]').hasMatch(answer));
+
 /// Validates a filled `specs` map against the catalogue, returning one Arabic
 /// message — the first problem found — or `null` when the answers pass.
 ///

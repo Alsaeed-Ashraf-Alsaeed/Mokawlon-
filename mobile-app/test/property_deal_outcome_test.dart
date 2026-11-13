@@ -562,6 +562,124 @@ void main() {
       expect(find.text(kVerifiedAd), findsNothing);
     });
 
+    // phone's crop on 5556, 13 Nov 2026: the specs table printed «رقم رخصة البناء 1111» to every viewer. The owner's «any
+    // licence don't show the number just show a badge» covers the licences a type's questions hold too.
+    Property typed(String type, Map<String, dynamic> specs, {PropertyOfferType offer = PropertyOfferType.sale, String extra = ''}) =>
+        Property(
+          id: 'ad-2', title: 'إعلان للاختبار', ownerPhone: '', ownerName: 'سلطان', date: _future, propertyType: type,
+          dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
+          adLicenseNumber: 'L-77', adLicenseExpiry: '2027-05-01', extraLicenseNumber: extra, specs: specs,
+        );
+    // The question: a type that asks it, the number written, the question as the form asks it, the badge. By value.
+    const Map<String, (String, String, String, String)> licences = <String, (String, String, String, String)>{
+      'buildingPermit': ('villa', 'BP-4471', 'رقم رخصة البناء', 'رخصة بناء'),
+      'industrialLicense': ('factory', 'IN-4472', 'رقم الرخصة الصناعية', 'رخصة صناعية'),
+      'tourismLicense': ('hotel', 'TL-4473', 'رقم الترخيص السياحي', 'مرخّص من وزارة السياحة'),
+      'wellLicense': ('farm', 'WL-4474', 'رقم رخصة البئر', 'رخصة بئر'),
+      'municipalLicense': ('shop', 'ML-4475', 'رقم الرخصة البلدية', 'رخصة بلدية'),
+      'healthLicense': ('clinic', 'HL-4476', 'رقم الترخيص الصحي', 'ترخيص صحي'),
+      'educationLicense': ('school', 'EL-4477', 'رقم ترخيص التعليم', 'ترخيص تعليمي'),
+    };
+    final Finder specsBuilt = find.text('عمر العقار');
+
+    testWidgets('a licence the specs hold: a viewer reads its badge, and its number neither in the specs table nor anywhere, '
+        'not even on a tap', (WidgetTester tester) async {
+      for (final MapEntry<String, (String, String, String, String)> l in licences.entries) {
+        final (String type, String number, String question, String badge) = l.value;
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: typed(type, <String, dynamic>{l.key: number, 'ageYears': 7}),
+            profiles: _Profiles(null)), const <Property>[]);
+        expect(specsBuilt, findsOneWidget, reason: '${l.key}: CONTROL, the specs table is built');
+        final Finder chip = find.byKey(ValueKey<String>('propertySpecLicence-${l.key}'));
+        expect(chip, findsOneWidget, reason: l.key);
+        expect(find.text(badge), findsOneWidget, reason: '${l.key}: «$badge»');
+        expect(find.textContaining(number, findRichText: true), findsNothing, reason: '${l.key}: $number');
+        expect(find.textContaining(question, findRichText: true), findsNothing, reason: '${l.key}: «$question»');
+        await tester.ensureVisible(chip);
+        await tester.tap(chip);
+        await tester.pumpAndSettle();
+        expect(find.byType(BottomSheet), findsNothing, reason: '${l.key}: the badge opens nothing');
+        expect(find.textContaining(number, findRichText: true), findsNothing, reason: '${l.key}: $number, not even on a tap');
+      }
+    });
+
+    testWidgets('a licence answer with no number in it stays as written and earns no badge; Arabic-Indic digits are a number',
+        (WidgetTester tester) async {
+      await _pump(tester, PropertyPage(property: typed('villa', <String, dynamic>{'buildingPermit': 'قيد الإصدار', 'ageYears': 7}),
+          profiles: _Profiles(null)), const <Property>[]);
+      expect(specsBuilt, findsOneWidget, reason: 'CONTROL: the specs table is built');
+      expect(find.text('رقم رخصة البناء'), findsOneWidget);
+      expect(find.text('قيد الإصدار'), findsOneWidget);
+      expect(find.text('رخصة بناء'), findsNothing, reason: 'no licence to badge');
+      await _pump(tester, PropertyPage(key: UniqueKey(),
+          property: typed('villa', <String, dynamic>{'buildingPermit': '١٢٣٤', 'ageYears': 7}), profiles: _Profiles(null)),
+          const <Property>[]);
+      expect(specsBuilt, findsOneWidget, reason: 'CONTROL: the specs table is built');
+      expect(find.text('رخصة بناء'), findsOneWidget);
+      expect(find.textContaining('١٢٣٤', findRichText: true), findsNothing);
+      expect(find.textContaining('رقم رخصة البناء', findRichText: true), findsNothing);
+    });
+
+    testWidgets('a moderator reads the specs\' licence numbers in the table, and no badge in their place: on the review '
+        'queue\'s page, and as a listed moderator from anywhere', (WidgetTester tester) async {
+      addTearDown(ModeratorSession.instance.forget);
+      for (final (String how, bool listed, Widget? bar) in <(String, bool, Widget?)>[
+        ('the review queue\'s page', false, const SizedBox(key: ValueKey<String>('reviewBar'))),
+        ('a listed moderator, from anywhere', true, null),
+      ]) {
+        ModeratorSession.instance.standing(listed: listed, elevated: false);
+        await _pump(tester, PropertyPage(key: UniqueKey(),
+            property: typed('villa', <String, dynamic>{'buildingPermit': 'BP-4471', 'ageYears': 7}), reviewBar: bar,
+            profiles: _Profiles(null)), const <Property>[]);
+        expect(specsBuilt, findsOneWidget, reason: '$how: CONTROL, the specs table is built');
+        expect(find.text('رقم رخصة البناء'), findsOneWidget, reason: how);
+        expect(find.text('BP-4471'), findsOneWidget, reason: how);
+        expect(find.text('رخصة بناء'), findsNothing, reason: '$how: the number, not the badge');
+      }
+    });
+
+    testWidgets('one badge per licence: a daily-rent hotel apartment\'s tourism licence and the offer\'s own read the same, '
+        'and show once', (WidgetTester tester) async {
+      expect(kPropertyTypes['hotelApartment']!.offerTypes, contains(PropertyOfferType.dailyRent), reason: 'the case exists');
+      await _pump(tester, PropertyPage(property: typed('hotelApartment', <String, dynamic>{'tourismLicense': 'TL-4473', 'ageYears': 7},
+          offer: PropertyOfferType.dailyRent, extra: 'X-99'), profiles: _Profiles(null)), const <Property>[]);
+      expect(specsBuilt, findsOneWidget, reason: 'CONTROL: the specs table is built');
+      expect(find.text('مرخّص من وزارة السياحة'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertyExtraLicensed')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertySpecLicence-tourismLicense')), findsNothing);
+      for (final String hidden in <String>['TL-4473', 'X-99', 'رقم الترخيص السياحي']) {
+        expect(find.textContaining(hidden, findRichText: true), findsNothing, reason: hidden);
+      }
+    });
+
+    test('every question whose label names a licence has its badge, and is a text question; the badges are these; no type '
+        'asks two', () {
+      final Set<String> named = <String>{};
+      for (final PropertyTypeSpec spec in kPropertyTypes.values) {
+        for (final PropertyOfferType offer in spec.offerTypes) {
+          final List<String> asked = <String>[];
+          for (final SpecField field in fieldsFor(spec, offer)) {
+            if (!RegExp('رخص|ترخيص|تصريح').hasMatch(field.label)) continue;
+            named.add(field.key);
+            asked.add(field.key);
+            expect(field.kind, SpecKind.text, reason: '${spec.key}.${field.key}');
+          }
+          expect(asked.length, lessThan(2), reason: '${spec.key} under $offer asks $asked: the page draws one badge each');
+        }
+      }
+      expect(named, kLicenceSpecBadges.keys.toSet());
+      expect(kLicenceSpecBadges, <String, String>{for (final MapEntry<String, (String, String, String, String)> l in licences.entries) l.key: l.value.$4});
+      expect(kLicenceSpecBadges['tourismLicense'], PropertyOfferType.dailyRent.extraLicenceBadge, reason: 'so it shows once');
+    });
+
+    test('a licence answer holds a number when it holds a digit, Western or Arabic-Indic', () {
+      for (final Object? yes in <Object?>['1111', 'BP-4471', '١٢٣٤', '۱۲۳۴', 'رخصة ٥٥/أ', 1111]) {
+        expect(licenceNumberGiven(yes), isTrue, reason: '$yes');
+      }
+      for (final Object? no in <Object?>['لا يوجد', 'قيد الإصدار', '', '   ', null, 0, true, <String>['1']]) {
+        expect(licenceNumberGiven(no), isFalse, reason: '$no');
+      }
+    });
+
     // mokawlon-25's crop on 5558, 12 Nov 2026: opened from a board's card, which names no publisher, the row read
     // «أحد المستخدمين» for the moment before the advert's own read landed, and then the name.
     group('opened from a board\'s card', () {

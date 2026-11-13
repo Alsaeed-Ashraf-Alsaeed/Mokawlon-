@@ -47,8 +47,9 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 /// bordered block above the fold of the details, not a line buried in text.
 /// The owner decided otherwise for the numbers (12 and 13 Nov 2026): a viewer
 /// reads every licence as a badge ([kVerifiedAd] while the ad's licence is
-/// live, [kFalLicensed], an extra licence's issuer) and no number anywhere, not
-/// even on a tap; a moderator still reads every number, and the expiry.
+/// live, [kFalLicensed], an extra licence's issuer, and each licence the specs
+/// hold, [kLicenceSpecBadges]) and no number anywhere, not even on a tap; a
+/// moderator still reads every number, and the expiry.
 class PropertyPage extends StatefulWidget {
   const PropertyPage({super.key, required this.property, this.reviewBar, this.profiles});
 
@@ -527,20 +528,30 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
     // The badges, each in a licence number's place, then the publisher's own from their profile, the same chips their
     // profile page draws: [kVerifiedAd] while the ad's licence is live (the board's card's rule), [kFalLicensed] for a
-    // broker's FAL licence, an extra licence's issuer. A moderator reads the numbers instead ([_licenceNumbers]).
-    final bool moderating = widget.reviewBar != null || Moderators.drawsTab();
+    // broker's FAL licence, an extra licence's issuer, each licence the specs hold. A moderator reads the numbers
+    // instead ([_licenceNumbers], and the specs table).
+    final bool moderating = _moderating;
     final PublicProfile? who = _publisherProfile;
+    final String? extraBadge =
+        property.extraLicenseNumber.trim().isEmpty ? null : property.offerType.extraLicenceBadge ?? kLicensed;
     final List<Widget> badges = <Widget>[
       if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired)
         const AppChip(key: ValueKey<String>('propertyVerifiedAd'), label: kVerifiedAd, icon: Icons.verified),
       if (!moderating && property.falLicenseNumber.trim().isNotEmpty)
         const AppChip(key: ValueKey<String>('propertyFalLicensed'), label: kFalLicensed, icon: Icons.badge_outlined),
-      if (!moderating && property.extraLicenseNumber.trim().isNotEmpty)
+      if (!moderating && extraBadge != null)
         AppChip(
           key: const ValueKey<String>('propertyExtraLicensed'),
-          label: property.offerType.extraLicenceBadge ?? kLicensed,
+          label: extraBadge,
           icon: Icons.workspace_premium_outlined,
         ),
+      if (!moderating)
+        for (final MapEntry<String, String> licence in _specLicenceBadges(shown: extraBadge))
+          AppChip(
+            key: ValueKey<String>('propertySpecLicence-${licence.key}'),
+            label: licence.value,
+            icon: Icons.workspace_premium_outlined,
+          ),
       if (who?.verified ?? false)
         const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
       if (who?.nafathVerified ?? false)
@@ -623,6 +634,24 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         ],
       ),
     );
+  }
+
+  /// Whether the licences' numbers are drawn: to a moderator, who checks them, on the review queue's page
+  /// ([PropertyPage.reviewBar]) and wherever a listed moderator opens the advert. Everybody else reads badges.
+  bool get _moderating => widget.reviewBar != null || Moderators.drawsTab();
+
+  /// The badges a viewer reads in place of the licence numbers this advert's specs hold ([kLicenceSpecBadges]), keyed by
+  /// the question, in the catalogue's order, and none that repeats the extra licence's, [shown]. No type asks two
+  /// licence questions, so no two of these repeat each other.
+  List<MapEntry<String, String>> _specLicenceBadges({required String? shown}) {
+    final PropertyTypeSpec? spec = property.typeSpec;
+    if (spec == null) return const <MapEntry<String, String>>[];
+    return <MapEntry<String, String>>[
+      for (final SpecField field in fieldsFor(spec, property.offerType))
+        if (kLicenceSpecBadges[field.key] case final String badge
+            when badge != shown && licenceNumberGiven(property.specs[field.key]))
+          MapEntry<String, String>(field.key, badge),
+    ];
   }
 
   /// The licences' numbers, for a moderator, who checks them: the ad's with its expiry, a broker's FAL, an extra one.
@@ -732,6 +761,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     for (final SpecField field in fieldsFor(spec, property.offerType)) {
       final dynamic value = property.specs[field.key];
       if (value == null) continue;
+      // A licence's number, to a viewer: its badge in the licence strip instead ([_specLicenceBadges]).
+      if (!_moderating && kLicenceSpecBadges.containsKey(field.key) && licenceNumberGiven(value)) continue;
       String label;
       if (value is bool) {
         if (!value) continue; // "لا" rows are noise; absence says it.
